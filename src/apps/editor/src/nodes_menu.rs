@@ -123,21 +123,23 @@ pub fn show_nodes_menu_modal(
         return;
     };
     match context {
-        NodesMenuContext::Place => commands.push(commands::AddNode {
+        NodesMenuContext::Place => commands.push(commands::graph::AddNode {
             definition,
             pos: at,
         }),
         NodesMenuContext::CompleteWire(dangling) => {
-            commands.push(commands::AddNodeCompletingWire {
+            commands.push(commands::graph::AddNodeCompletingWire {
                 definition,
                 pos: at,
                 dangling,
             })
         }
-        NodesMenuContext::InsertIntoWire(wire) => commands.push(commands::InsertNodeIntoWire {
-            definition,
-            wire,
-            center: at,
-        }),
+        NodesMenuContext::InsertIntoWire(wire) => {
+            commands.push(commands::graph::InsertNodeIntoWire {
+                definition,
+                wire,
+                center: at,
+            })
+        }
     }
 }

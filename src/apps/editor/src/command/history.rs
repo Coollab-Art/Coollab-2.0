@@ -25,7 +25,7 @@ pub struct History {
     /// The key of the last committed entry that may still absorb a
     /// coalescing command, and when it was committed. Cleared by anything
     /// that makes `done.last()` a different entry than it refers to - undo,
-    /// redo, a command with another key - and by `EndEdit`.
+    /// redo, a command with another key - and by `EndEntry`.
     last_coalesce: Option<(CoalesceKey, f64)>,
 }
 
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn end_edit_splits_a_gesture_from_the_next_one_with_the_same_key() {
+    fn end_entry_splits_a_gesture_from_the_next_one_with_the_same_key() {
         let mut minter = NodeIdMinter::new().unwrap();
         let mut document = Document::new();
         let mut history = History::new();

@@ -22,10 +22,12 @@ use runtime::{Runtime, configure_default_surface, register_system_variables};
 use utils::{Error, ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
-use crate::command::server::{CommandAnswer, RequestKind, Server, ServerResponse, mcp};
+use crate::command::server::{
+    AwaitingWindowCapture, CommandAnswer, Protocol, RequestKind, Server, ServerResponse, mcp,
+};
 use crate::command::{
-    self, Command, CommandContext, CommandOutcome, CommandQueue, History, Palette, PaletteRow,
-    ReportedError, commands, keymap, registry,
+    self, Command, CommandContext, CommandOutcome, CommandOutput, CommandQueue, History, Palette,
+    PaletteRow, ReportedError, commands, keymap, registry,
 };
 use crate::document::{Document, NodeIdMinter};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
@@ -35,6 +37,14 @@ use crate::preview::Preview;
 use crate::tabs::{Tab, TabViewerImpl, create_dock_state};
 use crate::theme;
 use graph::{CompileKey, RuntimePreview};
+
+/// Whether the window is on screen. A hidden one draws nothing to its
+/// surface, but runs every frame and answers every command the same.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WindowMode {
+    Visible,
+    Hidden,
+}
 
 pub struct AppState {
     nodes_lib: NodesLibrary,
@@ -66,7 +76,11 @@ pub struct AppState {
     /// Smoothed over several frames, because the raw per-frame rate flickers
     /// too fast to read.
     frames_per_second: f32,
+    /// Clients waiting for `window.screenshot`, answered once this frame
+    /// is painted.
+    window_captures: Vec<AwaitingWindowCapture>,
     pub window: Arc<Window>,
+    window_mode: WindowMode,
     device: wgpu::Device,
     queue: wgpu::Queue,
     surface: wgpu::Surface<'static>,
@@ -78,7 +92,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(window: Arc<Window>, port: Option<u16>) -> Self {
+    pub fn new(window: Arc<Window>, port: Option<u16>, window_mode: WindowMode) -> Self {
         let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
@@ -152,6 +166,7 @@ impl AppState {
 
         Self {
             window,
+            window_mode,
             nodes_lib,
             node_watcher: watcher,
             document: Document::new(),
@@ -169,6 +184,7 @@ impl AppState {
             last_error: None,
             nodes_menu_request: None,
             frames_per_second: 0.0,
+            window_captures: Vec::new(),
             device,
             queue,
             surface,
@@ -228,11 +244,13 @@ impl AppState {
         let preview = self.preview.as_ref();
         let mut preview_source = RuntimePreview {
             runtime: &mut self.runtime,
+            blackboard: &self.blackboard,
             preview,
         };
         let preview_size = &mut self.preview_size;
         let last_error = &mut self.last_error;
         let frames_per_second = self.frames_per_second;
+        let window_captures = &mut self.window_captures;
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             let style = egui_dock::Style::from_egui(ui.style());
             let mut viewer = TabViewerImpl {
@@ -309,7 +327,7 @@ impl AppState {
                 }
             }
             if let Some(server) = server {
-                answer_server_requests(server, &mut ctx);
+                answer_server_requests(server, &mut ctx, window_captures);
             }
         });
 
@@ -339,28 +357,38 @@ fn run_command(
     outcome
 }
 
-/// Runs what clients asked over HTTP since last frame and answers each.
-fn answer_server_requests(server: &Server, ctx: &mut CommandContext) {
+/// Runs what clients asked over HTTP since last frame and answers each - or,
+/// for a window capture, sets it aside to answer once the frame is painted.
+fn answer_server_requests(
+    server: &Server,
+    ctx: &mut CommandContext,
+    window_captures: &mut Vec<AwaitingWindowCapture>,
+) {
     for request in server.take_requests() {
-        let (kind, request) = request.into_parts();
-        let response = match kind {
-            RequestKind::Command(call) => {
-                let answer: CommandAnswer = registry::parse(call)
-                    .and_then(|command| run_command(command, ctx, Some(server)))
-                    .into();
-                ServerResponse::json(200, &answer)
-            }
-            RequestKind::Mcp(message) => {
-                let mut run = |call| {
-                    registry::parse(call)
-                        .and_then(|command| run_command(command, ctx, Some(server)))
-                };
-                match mcp::respond(&message, &mut run) {
-                    Some(answer) => ServerResponse::json(200, &answer),
-                    None => ServerResponse::accepted(),
-                }
-            }
+        let (kind, answer) = request.into_parts();
+        let mut run = |call| {
+            registry::parse(call).and_then(|command| run_command(command, ctx, Some(server)))
         };
-        request.respond(response);
+        match kind {
+            RequestKind::Command(call) => match run(call) {
+                Ok(CommandOutcome::Done(CommandOutput::PendingWindowCapture)) => {
+                    window_captures.push(answer.await_window_capture(Protocol::Command));
+                }
+                outcome => answer.respond(ServerResponse::json(200, &CommandAnswer::from(outcome))),
+            },
+            RequestKind::Mcp(message) => match mcp::respond(&message, &mut run) {
+                Some(mcp::Reply::Now(reply)) => answer.respond(ServerResponse::json(200, &reply)),
+                Some(mcp::Reply::AfterWindowCapture { id }) => {
+                    window_captures.push(answer.await_window_capture(Protocol::Mcp { id }));
+                }
+                None => answer.respond(ServerResponse::accepted()),
+            },
+        }
     }
+}
+
+fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png)?;
+    Ok(png.into_inner())
 }

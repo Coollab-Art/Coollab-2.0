@@ -18,7 +18,11 @@ impl PreviewSource for NoPreview {
         false
     }
 
-    fn preview_png(&mut self) -> Result<Vec<u8>> {
+    fn last_frame_png(&mut self) -> Result<Vec<u8>> {
+        Err("no preview in tests".into())
+    }
+
+    fn render_png(&mut self, _size: utils::ImageSize) -> Result<Vec<u8>> {
         Err("no preview in tests".into())
     }
 }
@@ -92,14 +96,14 @@ impl Editor {
     }
 
     fn add(&mut self, name: &str) -> NodeId {
-        self.node(commands::AddNode {
+        self.node(commands::graph::AddNode {
             definition: def_id(name),
             pos: Pos2::ZERO,
         })
     }
 
     fn connect(&mut self, from: NodeId, to: NodeId, input_name: &str) {
-        self.run(commands::Connect {
+        self.run(commands::graph::Connect {
             from: image_output(from),
             to: input(to, input_name),
         })
@@ -107,11 +111,11 @@ impl Editor {
     }
 
     fn undo(&mut self) {
-        self.run(commands::Undo).unwrap();
+        self.run(commands::history::Undo).unwrap();
     }
 
     fn redo(&mut self) {
-        self.run(commands::Redo).unwrap();
+        self.run(commands::history::Redo).unwrap();
     }
 
     fn wires(&self) -> BTreeSet<Wire<NodeId>> {
@@ -156,7 +160,7 @@ fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
 
     let bridge = wire(a, c, "inputImage");
     editor
-        .run(commands::Delete {
+        .run(commands::graph::Delete {
             nodes: vec![b],
             wires: vec![],
             bridges: vec![bridge],
@@ -199,7 +203,7 @@ fn a_splice_undoes_in_one_step() {
     editor.connect(a, c, "inputImage");
     let before = (editor.nodes(), editor.wires());
 
-    let b = editor.node(commands::InsertNodeIntoWire {
+    let b = editor.node(commands::graph::InsertNodeIntoWire {
         definition: def_id("float_then_image.fs"),
         wire: wire(a, c, "inputImage"),
         center: Pos2::new(100.0, 0.0),
@@ -214,12 +218,12 @@ fn a_splice_undoes_in_one_step() {
 }
 
 /// A drag arrives as one `MoveNodes` per frame; they coalesce, and the
-/// `EndEdit` on release closes the entry so the next drag is its own.
+/// `EndEntry` on release closes the entry so the next drag is its own.
 #[test]
 fn a_drag_is_one_undo_entry_and_lands_back_where_it_began() {
     let mut editor = Editor::new();
     let a = editor.add("generator.fs");
-    let moves = |x: f32| commands::MoveNodes {
+    let moves = |x: f32| commands::graph::MoveNodes {
         moves: vec![egui_noodle::NodeMove {
             id: a,
             to: Pos2::new(x, 0.0),
@@ -229,11 +233,13 @@ fn a_drag_is_one_undo_entry_and_lands_back_where_it_began() {
     for x in [10.0, 20.0, 30.0] {
         editor.run(moves(x)).unwrap();
     }
-    editor.run(commands::EndEdit { key: key.clone() }).unwrap();
+    editor
+        .run(commands::history::EndEntry { key: key.clone() })
+        .unwrap();
     for x in [40.0, 50.0] {
         editor.run(moves(x)).unwrap();
     }
-    editor.run(commands::EndEdit { key }).unwrap();
+    editor.run(commands::history::EndEntry { key }).unwrap();
 
     editor.undo();
     assert_eq!(editor.document.graph().node(a).unwrap().pos.x, 30.0);
@@ -247,17 +253,17 @@ fn a_drag_is_one_undo_entry_and_lands_back_where_it_began() {
 fn a_batch_of_batches_is_one_undo_entry() {
     let mut editor = Editor::new();
     let add = |name: &str| -> Box<dyn Command> {
-        Box::new(commands::AddNode {
+        Box::new(commands::graph::AddNode {
             definition: def_id(name),
             pos: Pos2::ZERO,
         })
     };
     editor
-        .run(commands::Batch {
+        .run(commands::history::Batch {
             label: "outer".to_owned(),
             commands: vec![
                 add("generator.fs"),
-                Box::new(commands::Batch {
+                Box::new(commands::history::Batch {
                     label: "inner".to_owned(),
                     commands: vec![add("generator.fs"), add("post.fs")],
                 }),
@@ -277,15 +283,15 @@ fn a_failing_batch_leaves_the_document_untouched() {
     let a = editor.add("generator.fs");
     let before = (editor.nodes(), editor.wires());
 
-    let outcome = editor.run(commands::Batch {
+    let outcome = editor.run(commands::history::Batch {
         label: "broken".to_owned(),
         commands: vec![
-            Box::new(commands::AddNode {
+            Box::new(commands::graph::AddNode {
                 definition: def_id("generator.fs"),
                 pos: Pos2::ZERO,
             }),
             // Connecting a node to itself is refused.
-            Box::new(commands::Connect {
+            Box::new(commands::graph::Connect {
                 from: image_output(a),
                 to: input(a, "inputImage"),
             }),
@@ -301,16 +307,71 @@ fn a_failing_batch_leaves_the_document_untouched() {
     );
 }
 
+/// Each step answers in its own slot, so a script adding several nodes
+/// learns every id, not just the last.
+#[test]
+fn a_batch_answers_one_output_per_step() {
+    let mut editor = Editor::new();
+    let add = || -> Box<dyn Command> {
+        Box::new(commands::graph::AddNode {
+            definition: def_id("generator.fs"),
+            pos: Pos2::ZERO,
+        })
+    };
+    let outcome = editor
+        .run(commands::history::Batch {
+            label: "add two".to_owned(),
+            commands: vec![add(), add()],
+        })
+        .unwrap();
+    let CommandOutcome::Done(CommandOutput::Batch(outputs)) = outcome else {
+        panic!("expected a batch's outputs, got {outcome:?}");
+    };
+    let [CommandOutput::Node(first), CommandOutput::Node(second)] = outputs.as_slice() else {
+        panic!("expected two nodes, got {outputs:?}");
+    };
+    assert_eq!(editor.nodes(), [*first, *second].into());
+}
+
+/// An undo inside a batch would step the history outside the batch's own
+/// entry; a screenshot would show the editor from before the batch. Refused
+/// before anything runs.
+#[test]
+fn a_batch_refuses_every_step_that_is_not_an_edit() {
+    let mut editor = Editor::new();
+    editor.add("generator.fs");
+    let before = editor.nodes();
+    for refused in [
+        Box::new(commands::history::Undo) as Box<dyn Command>,
+        Box::new(commands::window::Screenshot),
+        Box::new(commands::document::Dump),
+        Box::new(commands::palette::Toggle),
+    ] {
+        let outcome = editor.run(commands::history::Batch {
+            label: "refused".to_owned(),
+            commands: vec![
+                Box::new(commands::graph::AddNode {
+                    definition: def_id("generator.fs"),
+                    pos: Pos2::ZERO,
+                }),
+                refused,
+            ],
+        });
+        assert!(outcome.is_err());
+        assert_eq!(editor.nodes(), before);
+    }
+}
+
 /// An unavailable command is a routine answer with a reason, not an error,
 /// and it does nothing.
 #[test]
 fn an_unavailable_command_is_refused_with_a_reason() {
     let mut editor = Editor::new();
-    let outcome = editor.run(commands::Undo).unwrap();
+    let outcome = editor.run(commands::history::Undo).unwrap();
     assert!(matches!(outcome, CommandOutcome::Unavailable { .. }));
 
     let a = editor.add("generator.fs");
-    let outcome = editor.run(commands::Connect {
+    let outcome = editor.run(commands::graph::Connect {
         from: image_output(a),
         to: input(a, "inputImage"),
     });

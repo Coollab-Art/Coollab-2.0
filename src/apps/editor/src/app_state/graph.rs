@@ -1,7 +1,7 @@
 //! Keeping the preview in step with the document: recompiling when what the
 //! compiled function depends on changes, and rendering one frame of it.
 
-use super::AppState;
+use super::{AppState, encode_png};
 use crate::command::PreviewSource;
 use crate::document::{NodeId, input_id, instance_label};
 use crate::nodes_library::nodes_lib_apply_events;
@@ -11,7 +11,7 @@ use compiler_frontend::nodeslib::switcher_definition_id;
 use compiler_frontend::ui_graph::build_data_graph;
 use egui_noodle::InPin;
 use runtime::{Runtime, register_system_variables};
-use utils::Result;
+use utils::{ImageSize, Result};
 use values::prelude::{IntValue, ValueWithMetadata};
 use variables::prelude::{Blackboard, VariableStore};
 
@@ -158,10 +158,11 @@ impl AppState {
     }
 }
 
-/// The preview as `view.screenshot` reads it: the last rendered frame, read
-/// back from the GPU and PNG-encoded.
+/// The preview as `preview.screenshot` reads it: frames read back from
+/// the GPU and PNG-encoded.
 pub(super) struct RuntimePreview<'a> {
     pub runtime: &'a mut Runtime,
+    pub blackboard: &'a Blackboard,
     pub preview: Option<&'a Preview>,
 }
 
@@ -170,14 +171,18 @@ impl PreviewSource for RuntimePreview<'_> {
         self.preview.is_some()
     }
 
-    fn preview_png(&mut self) -> Result<Vec<u8>> {
+    fn last_frame_png(&mut self) -> Result<Vec<u8>> {
         let Some(preview) = self.preview else {
             return Err("nothing has been rendered yet".into());
         };
-        let image = self.runtime.to_cpu_image_rgba8(&preview.image)?;
-        let mut png = std::io::Cursor::new(Vec::new());
-        image.write_to(&mut png, image::ImageFormat::Png)?;
-        Ok(png.into_inner())
+        encode_png(&self.runtime.to_cpu_image_rgba8(&preview.image)?)
+    }
+
+    /// Time is not stepped: the frame shows the same instant as the one the
+    /// preview just rendered.
+    fn render_png(&mut self, size: ImageSize) -> Result<Vec<u8>> {
+        let image = self.runtime.render(self.blackboard, size)?;
+        encode_png(&self.runtime.to_cpu_image_rgba8(&image)?)
     }
 }
 

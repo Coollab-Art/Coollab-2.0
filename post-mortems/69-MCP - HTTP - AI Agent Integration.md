@@ -24,4 +24,4 @@ The two use cases on the table collapsed differently:
 
 The position is not "MCP is wrong." It is: MCP and HTTP servers are the right reach when a live-state use case justifies them. Dev/debug introspection is not such a use case, and neither are file-based agent operations.
 
-Forward-looking notes (research, open questions, what needs to stabilize before the end-user-agent path is unblocked) are in `Obsidian-Vault/Coollab/AI Agent Integration.md`.
+~~Forward-looking notes (research, open questions, what needs to stabilize before the end-user-agent path is unblocked) are in `Obsidian-Vault/Coollab/AI Agent Integration.md`.~~ That note is gone: the bridge it planned shipped (`178-Editor HTTP and MCP.md`), the headless side moved to `Headless.md`, the identity questions live in `Node Identity.md`, `Variable.md` and `Serialization.md`, and what agents still lack is in `MCP.md`, all in `obsidian-vault/Coollab/`.

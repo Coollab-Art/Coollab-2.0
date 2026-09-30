@@ -22,7 +22,7 @@ const CARD_COLORS: &[Color32] = &[
 #[derive(Clone, Debug, Default)]
 pub struct SwitcherNode {
     /// Which card is lit. Authored state, and also what the editor writes into
-    /// the switcher's `active_scene` variable - see `SetSwitcherActiveCard`.
+    /// the switcher's `active_scene` variable - see `commands::switcher::SetActiveCard`.
     pub active_index: usize,
     pub cards: Vec<SwitcherCard>,
     /// What the switcher crossfades with. `None` cuts.
@@ -105,7 +105,7 @@ pub(super) fn draw_switcher_body(
         ui.horizontal(|ui| {
             for (index, card) in switcher.cards.iter().enumerate() {
                 if draw_switcher_card(ui, card, index == switcher.active_index) {
-                    commands.push(commands::SetSwitcherActiveCard {
+                    commands.push(commands::switcher::SetActiveCard {
                         node: node_id,
                         index,
                     });
@@ -175,7 +175,7 @@ pub(super) fn draw_switcher_body(
         .anchor(to_global * plus_rect)
         .show(|ui| {
             if let Some(definition) = nodes_menu(ui, library, NodeDefinition::is_scene) {
-                commands.push(commands::AddSwitcherCard {
+                commands.push(commands::switcher::AddCard {
                     node: node_id,
                     definition,
                 });
@@ -216,14 +216,14 @@ fn draw_transition_slot(
         .anchor(to_global * response.rect)
         .show(|ui| {
             if ui.button("Cut (no transition)").clicked() {
-                commands.push(commands::SetSwitcherTransition {
+                commands.push(commands::switcher::SetTransition {
                     node: node_id,
                     definition: None,
                 });
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }
             if let Some(definition) = nodes_menu(ui, library, NodeDefinition::is_transition) {
-                commands.push(commands::SetSwitcherTransition {
+                commands.push(commands::switcher::SetTransition {
                     node: node_id,
                     definition: Some(definition),
                 });

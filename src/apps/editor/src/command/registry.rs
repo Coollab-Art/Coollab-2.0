@@ -1,61 +1,71 @@
 //! Every command, by id: what an external caller names it, the schema of its
 //! arguments, and how to build one from JSON. The one list adding a command
-//! must be added to - the palette, `commands.list` and `POST /command` all
+//! must be added to - the palette, `commands_registry.list` and `POST /command` all
 //! read it, so nothing can be reachable from one and not the others. Why a
 //! list rather than link-time registration: `177-Command and Edit.md`.
 
-use super::{Command, commands};
+use super::{Command, Mutates, StaticMutates, commands};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use utils::Result;
 
 pub struct CommandInfo {
-    /// Dotted, `area.verb` - `graph.add_node`. What a client sends, and what
-    /// an MCP tool is called.
+    /// Dotted, `group.verb` - `graph.add_node`, grouped by what the command
+    /// acts on. What a client sends, and what an MCP tool is called.
     pub id: &'static str,
     /// The JSON Schema of the arguments, from the command's own derive. Its
     /// `description` is the struct's doc comment, so the help text is written
     /// once and cannot drift from the code.
     pub schema: fn() -> schemars::Schema,
+    pub mutates: Mutates,
     parse: fn(Value) -> Result<Box<dyn Command>>,
 }
 
+/// The id is spelled from the file: `graph::add_node::AddNode` is
+/// `graph.add_node`, so the two cannot disagree
+/// (`184-Command Ids and Groups.md`). The file path is only named to check it
+/// holds the command; everything else goes through the group's re-export,
+/// the path call sites use.
 macro_rules! entry {
-    ($id:literal, $command:ty) => {
+    ($group:ident :: $file:ident :: $command:ident) => {
         CommandInfo {
-            id: $id,
-            schema: || schemars::schema_for!($command),
-            parse: |args| Ok(Box::new(serde_json::from_value::<$command>(args)?)),
+            id: concat!(stringify!($group), ".", stringify!($file)),
+            schema: || schemars::schema_for!(commands::$group::$command),
+            mutates: <commands::$group::$file::$command as StaticMutates>::MUTATES,
+            parse: |args| {
+                Ok(Box::new(serde_json::from_value::<
+                    commands::$group::$command,
+                >(args)?))
+            },
         }
     };
 }
 
 pub const REGISTRY: &[CommandInfo] = &[
-    entry!("graph.add_node", commands::AddNode),
-    entry!(
-        "graph.add_node_completing_wire",
-        commands::AddNodeCompletingWire
-    ),
-    entry!("graph.insert_node_into_wire", commands::InsertNodeIntoWire),
-    entry!("graph.splice_node_into_wire", commands::SpliceNodeIntoWire),
-    entry!("graph.move_nodes", commands::MoveNodes),
-    entry!("graph.move_nodes_by", commands::MoveNodesBy),
-    entry!("graph.connect", commands::Connect),
-    entry!("graph.delete", commands::Delete),
-    entry!("graph.open_nodes_menu", commands::OpenNodesMenu),
-    entry!("switcher.set_active_card", commands::SetSwitcherActiveCard),
-    entry!("switcher.add_card", commands::AddSwitcherCard),
-    entry!("switcher.set_transition", commands::SetSwitcherTransition),
-    entry!("canvas.select", commands::Select),
-    entry!("edit.undo", commands::Undo),
-    entry!("edit.redo", commands::Redo),
-    entry!("edit.end", commands::EndEdit),
-    entry!("edit.batch", commands::Batch),
-    entry!("view.toggle_palette", commands::TogglePalette),
-    entry!("view.screenshot", commands::Screenshot),
-    entry!("document.dump", commands::DumpDocument),
-    entry!("commands.list", commands::ListCommands),
-    entry!("coollab.status", commands::Status),
+    entry!(graph::add_node::AddNode),
+    entry!(graph::add_node_completing_wire::AddNodeCompletingWire),
+    entry!(graph::insert_node_into_wire::InsertNodeIntoWire),
+    entry!(graph::splice_node_into_wire::SpliceNodeIntoWire),
+    entry!(graph::move_nodes::MoveNodes),
+    entry!(graph::move_nodes_by::MoveNodesBy),
+    entry!(graph::connect::Connect),
+    entry!(graph::delete::Delete),
+    entry!(switcher::set_active_card::SetActiveCard),
+    entry!(switcher::add_card::AddCard),
+    entry!(switcher::set_transition::SetTransition),
+    entry!(canvas::select::Select),
+    entry!(history::undo::Undo),
+    entry!(history::redo::Redo),
+    entry!(history::end_entry::EndEntry),
+    entry!(history::batch::Batch),
+    entry!(nodes_menu::open::Open),
+    entry!(palette::toggle::Toggle),
+    entry!(preview::screenshot::Screenshot),
+    entry!(preview::last_error::LastError),
+    entry!(window::screenshot::Screenshot),
+    entry!(document::dump::Dump),
+    entry!(commands_registry::list::List),
+    entry!(process::status::Status),
 ];
 
 /// One command as a client writes it: its id and, unless it takes none, its
@@ -78,15 +88,21 @@ pub fn parse(call: CommandCall) -> Result<Box<dyn Command>> {
         )
         .into());
     };
-    // A command with no arguments deserializes from `null`; a client that
-    // sends `{}` for one meant the same thing.
+    // Sending nothing and sending `{}` mean the same thing. A command with no
+    // arguments deserializes from `null` and one whose arguments are all
+    // optional from `{}`, so no arguments tries both - the `{}` error last,
+    // since "missing field" is the one that tells a caller what to send.
     let args = match call.args {
         None => Value::Null,
         Some(Value::Object(fields)) if fields.is_empty() => Value::Null,
         Some(args) => args,
     };
-    (info.parse)(args)
-        .map_err(|error| format!("`{}` did not accept these arguments: {error}", call.id).into())
+    let parsed = if args.is_null() {
+        (info.parse)(Value::Null).or_else(|_| (info.parse)(Value::Object(Map::new())))
+    } else {
+        (info.parse)(args)
+    };
+    parsed.map_err(|error| format!("`{}` did not accept these arguments: {error}", call.id).into())
 }
 
 #[cfg(test)]
@@ -122,10 +138,10 @@ mod tests {
     /// arguments".
     #[test]
     fn a_command_without_arguments_takes_none_or_an_empty_object() {
-        assert!(parse(call("edit.undo", json!({}))).is_ok());
+        assert!(parse(call("history.undo", json!({}))).is_ok());
         assert!(
             parse(CommandCall {
-                id: "edit.undo".to_owned(),
+                id: "history.undo".to_owned(),
                 args: None,
             })
             .is_ok()
@@ -133,7 +149,27 @@ mod tests {
     }
 
     /// Every registered command has a schema that says what it is, so
-    /// `commands.list` never hands an agent a nameless tool.
+    /// `commands_registry.list` never hands an agent a nameless tool.
+    /// Same leniency for a command that takes arguments, all of them optional.
+    #[test]
+    fn a_command_with_only_optional_arguments_takes_none() {
+        assert!(
+            parse(CommandCall {
+                id: "preview.screenshot".to_owned(),
+                args: None,
+            })
+            .is_ok()
+        );
+        assert!(parse(call("preview.screenshot", json!({}))).is_ok());
+        assert!(
+            parse(call(
+                "preview.screenshot",
+                json!({ "size": { "width": 64, "height": 32 } })
+            ))
+            .is_ok()
+        );
+    }
+
     #[test]
     fn every_command_documents_itself() {
         for info in REGISTRY {

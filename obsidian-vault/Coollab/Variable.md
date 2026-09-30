@@ -75,7 +75,7 @@
 
 ## Followups from [133-ISF Inputs as Boundary Ports](../../post-mortems/133-ISF%20Inputs%20as%20Boundary%20Ports.md)
 
-- ISF value inputs are pins on the `DtnIsf` node; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by the linker and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the executed OpSequence (the RtFunction idea, see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an args parameter on `Runtime::render`/`preload`.
+- ISF value inputs are pins on the `DtnIsf` node; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by the linker and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the executed RtFunction (the RtFunction idea, see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an args parameter on `Runtime::render`/`preload`.
 - The frontend still registers `Time` / `FrameIndex` / `VideoTime` / `/Exposed/date` variables (the runtime mutates them per frame, and pause/speed is genuine user control). Should these also become input pins fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])?
 - Variable ID collision: see [[Node Identity]].
 

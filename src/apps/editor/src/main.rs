@@ -23,12 +23,13 @@ mod tabs;
 mod theme;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{WindowAttributes, WindowId};
 
-use crate::app_state::AppState;
+use crate::app_state::{AppState, WindowMode};
 
 fn main() {
     tracing_subscriber::fmt::init();
@@ -36,17 +37,22 @@ fn main() {
     let mut app = App {
         state: None,
         port: port_argument(),
+        window_mode: window_mode_argument(),
+        last_hidden_frame: None,
     };
     let event_loop = EventLoop::new().expect("Failed to create event loop");
 
     event_loop.run_app(&mut app).expect("Event loop failed");
 }
 
-#[derive(Default)]
 struct App {
     state: Option<AppState>,
     /// Where the HTTP server starts looking for a free port; `--port N`.
     port: Option<u16>,
+    window_mode: WindowMode,
+    /// When a hidden window last ran a frame. A hidden window gets no
+    /// `RedrawRequested`, so the app paces its frames itself.
+    last_hidden_frame: Option<Instant>,
 }
 
 impl ApplicationHandler for App {
@@ -60,11 +66,29 @@ impl ApplicationHandler for App {
                     WindowAttributes::default()
                         .with_title("Coollab Editor (egui experiment)")
                         .with_maximized(true)
-                        .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0)),
+                        .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+                        .with_visible(self.window_mode == WindowMode::Visible),
                 )
                 .expect("Failed to create window"),
         );
-        self.state = Some(AppState::new(window, self.port));
+        self.state = Some(AppState::new(window, self.port, self.window_mode));
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+
+        let (WindowMode::Hidden, Some(state)) = (self.window_mode, &mut self.state) else {
+            return;
+        };
+        let now = Instant::now();
+        if self
+            .last_hidden_frame
+            .is_none_or(|last| now.duration_since(last) >= FRAME_INTERVAL)
+        {
+            state.render();
+            self.last_hidden_frame = Some(now);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(now + FRAME_INTERVAL));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -96,6 +120,20 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+    }
+}
+
+/// `--hidden`: run without showing the window, for a client driving the
+/// editor over HTTP. It still renders, and `window.screenshot` still
+/// captures the UI.
+fn window_mode_argument() -> WindowMode {
+    if std::env::args()
+        .skip(1)
+        .any(|argument| argument == "--hidden")
+    {
+        WindowMode::Hidden
+    } else {
+        WindowMode::Visible
     }
 }
 

@@ -8,8 +8,9 @@
 //! document mutation it decomposes into. The undo history holds edits only -
 //! re-running a command on redo would mint fresh ids and consult a nodes
 //! library that may have changed since. The commands themselves live one per
-//! file under `commands`, and are always written `commands::Foo`, because
-//! `AddNode` names both a command and an edit. The decisions, and the
+//! file under `commands`, in a module per group, and are always written with
+//! their path (`commands::graph::AddNode`), because `AddNode` names both a
+//! command and an edit. The decisions, and the
 //! alternatives they beat: `177-Command and Edit.md`.
 
 pub mod commands;
@@ -37,8 +38,8 @@ use std::time::Duration;
 use utils::Result;
 
 /// One thing the user can do. Implemented once per action, one file each, in
-/// `commands`.
-pub trait Command {
+/// `commands`, together with its [`StaticMutates`].
+pub trait Command: DynMutates {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput>;
 
     /// Whether it can run now, and if not, what to do about it.
@@ -54,6 +55,40 @@ pub trait Command {
     fn coalesce(&self) -> Option<Coalesce>;
 }
 
+/// What a command mutates, known without building one - which is all the
+/// registry has.
+pub trait StaticMutates {
+    const MUTATES: Mutates;
+}
+
+/// [`StaticMutates::MUTATES`] on a `dyn Command`, which a const cannot be
+/// read from.
+pub trait DynMutates {
+    fn mutates(&self) -> Mutates;
+}
+
+impl<T: StaticMutates> DynMutates for T {
+    fn mutates(&self) -> Mutates {
+        T::MUTATES
+    }
+}
+
+/// What running a command changes. Only a command that mutates the
+/// `Document` may be a step of `history.batch`
+/// (`183-Batch Steps and Outputs.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mutates {
+    /// Through edits the undo history records.
+    Document,
+    /// A query: answers something - the document, a screenshot, the
+    /// editor's status - and changes nothing.
+    Nothing,
+    /// Everything but the document - the undo history, an open menu, the
+    /// palette - which undo never reverts.
+    EditorState,
+}
+
 /// What a command hands back to whoever issued it. `Nothing` for the many
 /// commands that only act.
 #[derive(Debug, PartialEq)]
@@ -63,6 +98,12 @@ pub enum CommandOutput {
     Json(serde_json::Value),
     /// A PNG.
     Image(Vec<u8>),
+    /// One output per step of `history.batch`, in order.
+    Batch(Vec<CommandOutput>),
+    /// The window as this frame paints it, which does not exist yet: whoever is
+    /// waiting for the answer is answered with an `Image` after that paint.
+    /// See `182-Window and Preview Screenshots.md`.
+    PendingWindowCapture,
 }
 
 // By hand, so an image goes over the wire as base64 text with its type named,
@@ -73,34 +114,54 @@ impl Serialize for CommandOutput {
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
         use base64::Engine;
-        use serde::ser::SerializeMap;
-        let mut map = serializer.serialize_map(None)?;
+        use serde::ser::{SerializeMap, SerializeSeq};
         match self {
-            CommandOutput::Nothing => {}
-            CommandOutput::Node(id) => map.serialize_entry("node", id)?,
-            CommandOutput::Json(value) => map.serialize_entry("value", value)?,
+            CommandOutput::Nothing => serializer.serialize_none(),
+            CommandOutput::Node(id) => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("node", id)?;
+                map.end()
+            }
+            CommandOutput::Json(value) => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("value", value)?;
+                map.end()
+            }
             CommandOutput::Image(png) => {
+                let mut map = serializer.serialize_map(Some(2))?;
                 map.serialize_entry("mime_type", "image/png")?;
                 map.serialize_entry(
                     "image_base64",
                     &base64::engine::general_purpose::STANDARD.encode(png),
                 )?;
+                map.end()
             }
+            CommandOutput::Batch(outputs) => {
+                let mut sequence = serializer.serialize_seq(Some(outputs.len()))?;
+                for output in outputs {
+                    sequence.serialize_element(output)?;
+                }
+                sequence.end()
+            }
+            CommandOutput::PendingWindowCapture => Err(serde::ser::Error::custom(
+                "internal error: a pending window capture reached the wire instead of waiting for the frame to be painted",
+            )),
         }
-        map.end()
     }
 }
 
-/// Where `view.screenshot` gets its pixels. A trait so the command layer
-/// depends on "a preview can be read back", not on the runtime and the GPU -
-/// which tests have none of.
+/// Where `preview.screenshot` gets its pixels. A trait so the command
+/// layer depends on "a preview can be read back", not on the runtime and the
+/// GPU - which tests have none of.
 pub trait PreviewSource {
     fn has_preview(&self) -> bool;
     /// The last rendered frame, PNG-encoded.
-    fn preview_png(&mut self) -> Result<Vec<u8>>;
+    fn last_frame_png(&mut self) -> Result<Vec<u8>>;
+    /// One more frame, rendered at `size` and PNG-encoded.
+    fn render_png(&mut self, size: utils::ImageSize) -> Result<Vec<u8>>;
 }
 
-/// How the running server can be reached, for `coollab.status`. `None` until
+/// How the running server can be reached, for `process.status`. `None` until
 /// it is listening.
 #[derive(Clone, Copy, Debug)]
 pub struct ServerInfo {
@@ -140,7 +201,7 @@ pub struct Coalesce {
     /// For gestures that have no release event - a mouse wheel sends discrete
     /// deltas and never says it is done - the idle time after which the next
     /// command starts a new entry instead of merging. `None` where a precise
-    /// end-of-edit signal exists (`commands::EndEdit`), which is always better
+    /// end-of-edit signal exists (`commands::history::EndEntry`), which is always better
     /// than a timeout.
     pub idle_timeout: Option<Duration>,
 }
@@ -181,13 +242,13 @@ pub struct CommandContext<'a> {
     pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
     pub palette: &'a mut Palette,
     pub node_ids: &'a mut NodeIdMinter,
-    /// What `view.screenshot` reads.
+    /// What `preview.screenshot` reads.
     pub preview: &'a mut dyn PreviewSource,
-    /// How the HTTP server can be reached, for `coollab.status`.
+    /// How the HTTP server can be reached, for `process.status`.
     pub server: Option<ServerInfo>,
     /// What the preview is showing over the last frame, if anything went
     /// wrong - a snapshot rather than a borrow, since running a command may
-    /// replace it. Reported by `coollab.status`, so a client driving the
+    /// replace it. Reported by `preview.last_error`, so a client driving the
     /// editor sees the same failure the user does.
     pub last_error: Option<ReportedError>,
     /// For measuring a node before it exists (`Canvas::measure_node`) and

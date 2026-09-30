@@ -10,7 +10,7 @@ use egui::{Color32, Key, RichText};
 const RECENT_SHOWN: usize = 5;
 
 /// View state of the palette. Lives in the app; opened and closed by
-/// `commands::TogglePalette`.
+/// `commands::palette::Toggle`.
 #[derive(Default)]
 pub struct Palette {
     open: bool,

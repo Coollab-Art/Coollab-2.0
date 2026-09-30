@@ -17,7 +17,7 @@ The compiler should be able to export just one specific Scene as a shader. And c
 
 Default Curve -> Image should not go through Shape, but rasterize the Curve directly (can be achieved by having a [[Conversion Graph]] where the cost is higher to go Curve -> Shape -> Image rather then Curve->Image)
 
-- [ ] When compiling and exporting to an OpSequenceDesc, hardcode all constants in the graph, unless they are marked as [[Exposed parameters]]. Only those will be controllable via OSC at runtime, and editable in the UI when importing the scene.
+- [ ] When compiling and exporting to an RtFunctionDesc, hardcode all constants in the graph, unless they are marked as [[Exposed parameters]]. Only those will be controllable via OSC at runtime, and editable in the UI when importing the scene.
 
 - [ ] [[Incremental compilation]]: eg when adding a new scene to a switcher, don't recompile all the other scenes
 - [ ] Should pre-compile all ISFs in the background, so we don't have have to recompile each time we instantiate them

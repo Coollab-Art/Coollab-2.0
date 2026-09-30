@@ -88,13 +88,13 @@ impl NodeGraphState {
         for event in response.events {
             match event {
                 CanvasEvent::ContextMenuRequested { pos } => {
-                    commands.push(commands::OpenNodesMenu {
+                    commands.push(commands::nodes_menu::Open {
                         context: NodesMenuContext::Place,
                         at: Some(pos),
                     });
                 }
                 CanvasEvent::WireDropped { from, pos } => {
-                    commands.push(commands::OpenNodesMenu {
+                    commands.push(commands::nodes_menu::Open {
                         context: NodesMenuContext::CompleteWire(match from {
                             AnyPin::Out(pin) => DanglingWire::FromOutputs(vec![pin]),
                             AnyPin::In(pin) => DanglingWire::ToInputs(vec![pin]),
@@ -103,7 +103,7 @@ impl NodeGraphState {
                     });
                 }
                 CanvasEvent::WireInsertRequested { wire, pos } => {
-                    commands.push(commands::OpenNodesMenu {
+                    commands.push(commands::nodes_menu::Open {
                         context: NodesMenuContext::InsertIntoWire(wire),
                         at: Some(pos),
                     });
@@ -115,7 +115,7 @@ impl NodeGraphState {
                     output,
                     ..
                 } => {
-                    commands.push(commands::SpliceNodeIntoWire {
+                    commands.push(commands::graph::SpliceNodeIntoWire {
                         node,
                         wire,
                         input,
@@ -128,9 +128,9 @@ impl NodeGraphState {
                     let key = CoalesceKey::NodePositions(
                         moves.iter().map(|node_move| node_move.id).collect(),
                     );
-                    commands.push(commands::MoveNodes { moves });
+                    commands.push(commands::graph::MoveNodes { moves });
                     if phase == MovePhase::Finished {
-                        commands.push(commands::EndEdit { key });
+                        commands.push(commands::history::EndEntry { key });
                     }
                 }
                 CanvasEvent::DeleteRequested {
@@ -138,7 +138,7 @@ impl NodeGraphState {
                     wires,
                     bridges,
                 } => {
-                    commands.push(commands::Delete {
+                    commands.push(commands::graph::Delete {
                         nodes,
                         wires,
                         bridges,
@@ -147,7 +147,7 @@ impl NodeGraphState {
                 // The policy the canvas reports is the one `content` declared,
                 // which is `Single` for every input: the command knows.
                 CanvasEvent::ConnectRequested { from, to, .. } => {
-                    commands.push(commands::Connect { from, to });
+                    commands.push(commands::graph::Connect { from, to });
                 }
                 // Selection is view state, read below.
                 CanvasEvent::SelectionChanged { .. } => {}

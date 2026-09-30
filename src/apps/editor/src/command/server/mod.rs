@@ -4,8 +4,9 @@
 //!
 //! One blocking thread owns the listener. A request is handed to the UI
 //! thread over a channel and answered once the UI has run it, inside the
-//! frame like every other command; the listener waits meanwhile, which for a
-//! local caller is a frame's worth of latency. The thread wakes a few times
+//! frame like every other command - or, for a window capture, once the next
+//! frame is painted; the listener waits meanwhile, which for a local caller is
+//! a frame or two of latency. The thread wakes a few times
 //! a second to fan events out over Server-Sent Events to every subscriber -
 //! never a thread per subscriber - and is otherwise parked, so this is not
 //! worth an async runtime.
@@ -123,7 +124,7 @@ impl From<Result<CommandOutcome>> for CommandAnswer {
 /// run time rather than stamped in at build time: a build script that emits any
 /// `rerun-if-changed` stops re-running on ordinary source changes, so a
 /// baked-in timestamp reports the build *before* the one you are running -
-/// exactly the mistake `coollab.status` exists to catch.
+/// exactly the mistake `process.status` exists to catch.
 fn executable_built_at_unix_seconds() -> Option<u64> {
     std::fs::metadata(std::env::current_exe().ok()?)
         .and_then(|metadata| metadata.modified())
@@ -148,7 +149,7 @@ impl Server {
             process_id: std::process::id(),
             project: project.to_owned(),
             launched_at_unix_seconds,
-            build: super::commands::build_identity(executable_built_at_unix_seconds),
+            build: super::commands::process::build_identity(executable_built_at_unix_seconds),
         })?;
         let (request_sender, requests) = sync_channel(64);
         let (events, event_receiver) = std::sync::mpsc::channel();
@@ -201,6 +202,41 @@ impl PendingAnswer {
     pub fn respond(self, response: ServerResponse) {
         // The listener gave up waiting: nobody to answer any more.
         let _ = self.0.send(response);
+    }
+
+    /// Keeps the client waiting for a window capture, answered in the
+    /// protocol it asked in.
+    pub fn await_window_capture(self, protocol: Protocol) -> AwaitingWindowCapture {
+        AwaitingWindowCapture {
+            answer: self,
+            protocol,
+        }
+    }
+}
+
+/// Which endpoint a request came in on, so a late answer is written in its
+/// vocabulary.
+pub enum Protocol {
+    Command,
+    Mcp { id: Value },
+}
+
+/// A client whose command answered `CommandOutput::PendingWindowCapture`,
+/// waiting for the frame to be painted.
+pub struct AwaitingWindowCapture {
+    answer: PendingAnswer,
+    protocol: Protocol,
+}
+
+impl AwaitingWindowCapture {
+    /// `png` is the painted window, or why it could not be captured.
+    pub fn respond(self, png: Result<Vec<u8>>) {
+        let outcome = png.map(|png| CommandOutcome::Done(super::CommandOutput::Image(png)));
+        let response = match self.protocol {
+            Protocol::Command => ServerResponse::json(200, &CommandAnswer::from(outcome)),
+            Protocol::Mcp { id } => ServerResponse::json(200, &mcp::tool_call_answer(id, outcome)),
+        };
+        self.answer.respond(response);
     }
 }
 

@@ -100,16 +100,16 @@ pub fn issue_shortcut_commands(
     // is reached - but the rest is left to whatever text field has the
     // keyboard: Ctrl+Z there is the field's.
     if PALETTE.consume(ui) {
-        commands.push(commands::TogglePalette);
+        commands.push(commands::palette::Toggle);
     }
     if ui.ctx().egui_wants_keyboard_input() {
         return;
     }
     if UNDO.consume(ui) {
-        commands.push(commands::Undo);
+        commands.push(commands::history::Undo);
     }
     if REDO.iter().any(|chord| chord.consume(ui)) {
-        commands.push(commands::Redo);
+        commands.push(commands::history::Redo);
     }
 
     // Arrow keys nudge the selection. Every repeat is a command; they
@@ -124,13 +124,13 @@ pub fn issue_shortcut_commands(
     for (key, delta) in arrows {
         let chord = Chord::logical(Modifiers::NONE, key);
         if !selection.is_empty() && chord.consume(ui) {
-            commands.push(commands::MoveNodesBy {
+            commands.push(commands::graph::MoveNodesBy {
                 nodes: selection.clone(),
                 delta,
             });
         }
         if chord.released(ui) {
-            commands.push(commands::EndEdit {
+            commands.push(commands::history::EndEntry {
                 key: CoalesceKey::NodePositions(selection.clone()),
             });
         }

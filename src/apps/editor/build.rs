@@ -1,6 +1,6 @@
 //! Stamps the build with the git commit, which an external driver checks to
 //! see whether it is talking to the binary it just compiled. It reaches the
-//! code through `env!` - see `commands::Status`.
+//! code through `env!` - see `commands::process::Status`.
 //!
 //! *When* the binary was built is deliberately not stamped here: emitting any
 //! `rerun-if-changed` replaces cargo's default of re-running on every source
@@ -10,14 +10,33 @@
 use std::process::Command;
 
 fn main() {
-    let commit = Command::new("git")
-        .args(["rev-parse", "--short=12", "HEAD"])
+    let commit = git(&["rev-parse", "--short=12", "HEAD"]).unwrap_or_else(|| "unknown".to_owned());
+    println!("cargo:rustc-env=COOLLAB_GIT_COMMIT={commit}");
+
+    // `HEAD` holds only `ref: refs/heads/<branch>`, which a commit does not
+    // touch: the commit moves the branch's ref (or `packed-refs`, once git
+    // has packed it). Watching `HEAD` alone kept reporting the commit of the
+    // last branch switch. `--git-path` also finds them in a worktree.
+    for path in ["HEAD", "packed-refs"] {
+        watch_git_path(path);
+    }
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watch_git_path(&branch);
+    }
+}
+
+fn watch_git_path(path: &str) {
+    if let Some(file) = git(&["rev-parse", "--git-path", path]) {
+        println!("cargo:rerun-if-changed={file}");
+    }
+}
+
+fn git(arguments: &[&str]) -> Option<String> {
+    Command::new("git")
+        .args(arguments)
         .output()
         .ok()
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|commit| commit.trim().to_owned())
-        .unwrap_or_else(|| "unknown".to_owned());
-    println!("cargo:rustc-env=COOLLAB_GIT_COMMIT={commit}");
-    println!("cargo:rerun-if-changed=../../../.git/HEAD");
+        .map(|output| output.trim().to_owned())
 }

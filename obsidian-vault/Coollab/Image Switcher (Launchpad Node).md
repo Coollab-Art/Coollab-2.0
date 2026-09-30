@@ -61,7 +61,7 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 
 - **Version optimization** ([[Performance]]): Hash `active_subgraph_index + active scene's output version` instead of `AlwaysChanges`.
 - **Thumbnails**: Scene cards should show a preview thumbnail (render at small resolution).
-- **Graph outputs are not settled**: Currently `output_node_index` lives inside `OpSequenceDesc` and `execute_graph()` returns `Option<Data>`. But graphs could have 0 outputs (side-effect graphs, e.g. Lua updating Blackboard variables), 1 output (current), or multiple outputs (e.g. image + depth, multiple output windows). Points toward decoupling outputs from the graph: `output_node_index` should probably live outside `OpSequenceDesc`, with the caller specifying which node(s) to read from after execution.
+- **Graph outputs are not settled**: Currently `output_node_index` lives inside `RtFunctionDesc` and `execute_graph()` returns `Option<Data>`. But graphs could have 0 outputs (side-effect graphs, e.g. Lua updating Blackboard variables), 1 output (current), or multiple outputs (e.g. image + depth, multiple output windows). Points toward decoupling outputs from the graph: `output_node_index` should probably live outside `RtFunctionDesc`, with the caller specifying which node(s) to read from after execution.
 
 ## Open after [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md)
 
