@@ -1,5 +1,5 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutcome, CommandOutput, Mutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
     StaticMutates, registry,
 };
 use schemars::JsonSchema;
@@ -18,7 +18,7 @@ pub struct Batch {
 }
 
 impl Command for Batch {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         // Before anything runs, so a refused step has nothing to roll back.
         for command in &self.commands {
             verify_can_be_a_step(command.as_ref())?;
@@ -28,8 +28,14 @@ impl Command for Batch {
             // A sub-command that is unavailable fails the batch: half a batch
             // is not what was asked for.
             match ctx.execute_in_current_history_entry(command)? {
-                CommandOutcome::Done(output) => outputs.push(output),
-                CommandOutcome::Unavailable { reason } => {
+                CommandCompletion::Done(output) => outputs.push(output),
+                // Only document edits are steps, and every one answers now.
+                CommandCompletion::Pending(_) => {
+                    return Err(utils::internal!(
+                        "a batch step answered later, which no step may"
+                    ));
+                }
+                CommandCompletion::Unavailable { reason } => {
                     return Err(format!(
                         "the batch stopped because a step could not run: {reason}"
                     )
@@ -37,7 +43,7 @@ impl Command for Batch {
                 }
             }
         }
-        Ok(CommandOutput::Batch(outputs))
+        Ok(CommandOutput::Batch(outputs).into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

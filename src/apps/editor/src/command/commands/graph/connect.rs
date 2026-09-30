@@ -1,7 +1,8 @@
 use super::{connect_edits, require_nodes};
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::document::NodeId;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -20,7 +21,7 @@ pub struct Connect {
 }
 
 impl Command for Connect {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let wire = Wire {
             from: self.from,
             to: self.to,
@@ -28,7 +29,7 @@ impl Command for Connect {
         for edit in connect_edits(ctx.document, wire) {
             ctx.apply(edit)?;
         }
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

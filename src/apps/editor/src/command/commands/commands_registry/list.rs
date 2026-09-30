@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
-    registry,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates, registry,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -14,7 +14,7 @@ use utils::Result;
 pub struct List;
 
 impl Command for List {
-    fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let commands: Vec<serde_json::Value> = registry::REGISTRY
             .iter()
             .map(|info| {
@@ -27,7 +27,7 @@ impl Command for List {
                 })
             })
             .collect();
-        Ok(CommandOutput::Json(json!({ "commands": commands })))
+        Ok(CommandOutput::Json(json!({ "commands": commands })).into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

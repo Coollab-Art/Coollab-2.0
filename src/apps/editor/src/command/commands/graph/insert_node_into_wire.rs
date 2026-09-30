@@ -1,8 +1,8 @@
 use super::{require_wire, splice_node_into_wire::splice_edits};
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, CommandQueue, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
+    CommandQueue, Mutates, StaticMutates,
 };
 use crate::document::{Edit, NodeId, first_image_input, image_output_of, new_payload};
 use crate::node_graph::GraphContent;
@@ -27,7 +27,7 @@ pub struct InsertNodeIntoWire {
 }
 
 impl Command for InsertNodeIntoWire {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let (Some(image_input), Some(image_output)) = (
             first_image_input(ctx.library, &self.definition),
             image_output_of(ctx.library, &self.definition),
@@ -77,7 +77,7 @@ impl Command for InsertNodeIntoWire {
             ctx.apply(edit)?;
         }
         ctx.node_graph.select_only(id);
-        Ok(CommandOutput::Node(id))
+        Ok(CommandOutput::Node(id).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

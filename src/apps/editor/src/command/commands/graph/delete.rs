@@ -1,7 +1,8 @@
 use super::delete_edits;
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::document::NodeId;
 use egui_noodle::Wire;
@@ -24,12 +25,12 @@ pub struct Delete {
 }
 
 impl Command for Delete {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let edits = delete_edits(ctx.document, &self.nodes, &self.wires, &self.bridges);
         for edit in edits {
             ctx.apply(edit)?;
         }
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

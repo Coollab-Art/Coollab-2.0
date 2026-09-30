@@ -1,5 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -28,14 +29,14 @@ struct RequestedSize {
 }
 
 impl Command for Screenshot {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let png = match self.size {
             None => ctx.preview.last_frame_png()?,
             Some(size) => ctx
                 .preview
                 .render_png(ImageSize::new(size.width, size.height)?)?,
         };
-        Ok(CommandOutput::Image(png))
+        Ok(CommandOutput::Image(png).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

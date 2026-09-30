@@ -1,136 +1,180 @@
-//! MCP over the HTTP server: JSON-RPC 2.0 messages on `POST /mcp`, the
-//! Streamable HTTP transport with plain JSON answers. Every command is a
-//! tool, generated from the registry, so adding a command adds a tool with
-//! no change here. Pure functions over JSON values, so the whole protocol is
-//! testable without a socket.
+//! MCP on `/mcp`, through `rmcp`: every command is a tool, generated from the
+//! registry, so adding a command adds a tool with no change here. `rmcp`
+//! speaks the protocol - every revision, with or without `initialize` -
+//! and this says what the tools are and what calling one answers.
+//!
+//! A call whose answer comes later is waited for briefly, then - for a client
+//! that supports the Tasks extension - handed back as a task to poll, and
+//! otherwise held open until it is done. See `186-Editor Server on rmcp.md`.
 
-use crate::command::{CommandOutcome, CommandOutput, Mutates, registry};
-use serde_json::{Value, json};
-use utils::Result;
+use super::CommandRunner;
+use crate::command::{CommandCompletion, CommandOutput, Mutates, ReportedError, registry};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
+    CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, ListToolsResult,
+    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+};
+use rmcp::service::{RequestContext, RoleServer};
+use rmcp::task_manager::{TaskExit, TaskManager, TaskOptions};
+use rmcp::{ErrorData, ServerHandler};
+use serde_json::{Map, Value, json};
+use std::time::Duration;
 
-/// The MCP protocol revision this speaks.
-const PROTOCOL_VERSION: &str = "2025-06-18";
+/// How long a pending answer is waited for before the call becomes a task.
+/// Arbitrary: long enough for a frame, short enough not to feel stuck.
+const INLINE_WAIT: Duration = Duration::from_secs(1);
 
-/// How [`respond`] answers a message that expects one.
-#[derive(Debug)]
-pub enum Reply {
-    Now(Value),
-    /// A `tools/call` whose result is the window as the next frame paints it:
-    /// answer it with [`tool_call_answer`] once that frame is captured.
-    AfterWindowCapture {
-        id: Value,
-    },
+#[derive(Clone)]
+pub struct McpServer {
+    runner: CommandRunner,
+    /// Shared by every clone: the HTTP service makes one per request.
+    tasks: TaskManager,
+    inline_wait: Duration,
 }
 
-/// Answers one JSON-RPC message. `None` for a notification, which gets no
-/// reply; `run` executes a command call on the UI's behalf.
-pub fn respond(
-    message: &Value,
-    run: &mut dyn FnMut(registry::CommandCall) -> Result<CommandOutcome>,
-) -> Option<Reply> {
-    let id = message.get("id").cloned();
-    let method = message.get("method").and_then(Value::as_str).unwrap_or("");
-    let params = message.get("params").cloned().unwrap_or(Value::Null);
-    // A notification has no id and expects no answer.
-    let id = id?;
-    let result = match method {
-        "initialize" => Ok(json!({
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "coollab", "version": env!("CARGO_PKG_VERSION") },
-        })),
-        "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" => match call_tool(&params, run) {
-            Ok(Ok(CommandOutcome::Done(CommandOutput::PendingWindowCapture))) => {
-                return Some(Reply::AfterWindowCapture { id });
-            }
-            Ok(outcome) => Ok(tool_result(outcome)),
-            Err(error) => Err(error),
-        },
-        _ => Err((-32601, format!("unknown method `{method}`"))),
-    };
-    Some(Reply::Now(envelope(id, result)))
+impl McpServer {
+    pub fn new(runner: CommandRunner) -> Self {
+        Self::with_inline_wait(runner, INLINE_WAIT)
+    }
+
+    fn with_inline_wait(runner: CommandRunner, inline_wait: Duration) -> Self {
+        Self {
+            runner,
+            tasks: TaskManager::new(),
+            inline_wait,
+        }
+    }
 }
 
-/// The answer to a `tools/call` that [`respond`] deferred, now that its
-/// outcome is known.
-pub fn tool_call_answer(id: Value, outcome: Result<CommandOutcome>) -> Value {
-    envelope(id, Ok(tool_result(outcome)))
-}
+impl ServerHandler for McpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tasks()
+                .build(),
+        )
+        .with_server_info(Implementation::new("coollab", env!("CARGO_PKG_VERSION")))
+    }
 
-fn envelope(id: Value, result: std::result::Result<Value, (i64, String)>) -> Value {
-    match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err((code, message)) => json!({
-            "jsonrpc": "2.0", "id": id,
-            "error": { "code": code, "message": message },
-        }),
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(tools().collect()))
+    }
+
+    fn get_tool(&self, name: &str) -> Option<Tool> {
+        tools().find(|tool| tool.name == name)
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let call = registry::CommandCall {
+            id: request.name.into_owned(),
+            args: request.arguments.map(Value::Object),
+        };
+        let pending = match self.runner.run(call).await {
+            Ok(CommandCompletion::Pending(pending)) => pending,
+            completion => return Ok(completion_result(completion).into()),
+        };
+        let mut output = Box::pin(pending.output());
+        tokio::select! {
+            output = &mut output => return Ok(output_result(output).into()),
+            () = tokio::time::sleep(self.inline_wait) => {}
+            // Dropping the wait is the cancellation; nobody reads this answer.
+            () = context.ct.cancelled() => return Ok(cancelled_result().into()),
+        }
+        if context
+            .client_capabilities()
+            .is_some_and(|capabilities| capabilities.supports_tasks())
+        {
+            // No TTL: the protocol cannot extend one, so any value would fail
+            // an export that happens to run longer. The work's lifetime is the
+            // editor's to decide, and a client stops it with `tasks/cancel`.
+            let options = TaskOptions::new().with_ttl_ms(None);
+            let task = self.tasks.spawn(options, move |task| {
+                Box::pin(async move {
+                    tokio::select! {
+                        output = output => Ok(output_result(output)),
+                        () = task.cancelled() => Err(TaskExit::Cancelled),
+                    }
+                })
+            });
+            return Ok(CallToolResponse::Task(CreateTaskResult::new(task)));
+        }
+        // TODO(Commands) A client without Tasks drops a call that stays silent
+        // past its idle timeout (Claude Code: 5 min over HTTP, 30 over stdio).
+        // Progress notifications from the pending work would keep it alive.
+        tokio::select! {
+            output = output => Ok(output_result(output).into()),
+            () = context.ct.cancelled() => Ok(cancelled_result().into()),
+        }
+    }
+
+    async fn get_task(
+        &self,
+        request: GetTaskParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetTaskResult, ErrorData> {
+        Ok(GetTaskResult::new(self.tasks.get_task(&request.task_id)?))
+    }
+
+    async fn cancel_task(
+        &self,
+        request: CancelTaskParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.tasks.cancel_task(&request.task_id)
     }
 }
 
 /// Every registered command, as an MCP tool. The description is the
 /// command's doc comment, via its schema.
-fn tools() -> Vec<Value> {
-    registry::REGISTRY
-        .iter()
-        .map(|info| {
-            let mut schema = (info.schema)().to_value();
-            let description = schema
-                .get("description")
-                .cloned()
-                .unwrap_or(Value::String(String::new()));
-            // A command with no arguments has a `null` schema; MCP wants an
-            // object schema for every tool.
-            if !schema.is_object() || schema.get("type").and_then(Value::as_str) == Some("null") {
-                schema = json!({ "type": "object", "properties": {} });
+fn tools() -> impl Iterator<Item = Tool> {
+    registry::REGISTRY.iter().map(|info| {
+        let schema = (info.schema)().to_value();
+        let description = schema
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        // A command with no arguments has a `null` schema; MCP wants an
+        // object schema for every tool.
+        let input_schema = match schema {
+            Value::Object(schema) if schema.get("type").and_then(Value::as_str) != Some("null") => {
+                schema
             }
-            json!({
-                "name": info.id,
-                "description": description,
-                "inputSchema": schema,
-                // Lets a client run a query without asking the user first.
-                "annotations": { "readOnlyHint": info.mutates == Mutates::Nothing },
-            })
-        })
-        .collect()
-}
-
-/// Runs the call; `Err` only for a malformed request.
-fn call_tool(
-    params: &Value,
-    run: &mut dyn FnMut(registry::CommandCall) -> Result<CommandOutcome>,
-) -> std::result::Result<Result<CommandOutcome>, (i64, String)> {
-    let name = params
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or((-32602, "tools/call needs a `name`".to_owned()))?;
-    let arguments = params.get("arguments").cloned();
-    Ok(run(registry::CommandCall {
-        id: name.to_owned(),
-        args: arguments,
-    }))
+            _ => Map::from_iter([
+                ("type".to_owned(), json!("object")),
+                ("properties".to_owned(), json!({})),
+            ]),
+        };
+        // Lets a client run a query without asking the user first.
+        Tool::new(info.id, description, input_schema)
+            .with_annotations(ToolAnnotations::new().read_only(info.mutates == Mutates::Nothing))
+    })
 }
 
 /// A failure to run is reported *as the tool's result* with `isError`, as MCP
 /// asks, so the model sees the message; a protocol error is only for a
 /// malformed request.
-fn tool_result(outcome: Result<CommandOutcome>) -> Value {
-    let error = |text: String| {
-        json!({
-            "content": [{ "type": "text", "text": text }],
-            "isError": true,
-        })
-    };
-    match outcome {
-        Ok(CommandOutcome::Done(output)) => match successful_tool_result(output) {
-            Ok(result) => result,
-            Err(text) => error(text),
-        },
-        Ok(CommandOutcome::Unavailable { reason }) => {
-            error(format!("Cannot run right now: {reason}"))
+fn completion_result(
+    completion: std::result::Result<CommandCompletion, ReportedError>,
+) -> CallToolResult {
+    match completion {
+        Ok(CommandCompletion::Done(output)) => output_result(Ok(output)),
+        Ok(CommandCompletion::Unavailable { reason }) => {
+            error_result(format!("Cannot run right now: {reason}"))
         }
-        Err(failure) => error(failure.to_string()),
+        Ok(CommandCompletion::Pending(_)) => error_result(
+            utils::internal!("a pending answer was answered as if it were done").to_string(),
+        ),
+        Err(error) => output_result(Err(error)),
     }
 }
 
@@ -138,159 +182,257 @@ fn tool_result(outcome: Result<CommandOutcome>) -> Value {
 /// as an image block, everything else as text. A batch's outputs nest, which
 /// content blocks cannot, so they come as `structuredContent` - with the same
 /// JSON as text too, as MCP asks, for a client that reads only the blocks.
-fn successful_tool_result(output: CommandOutput) -> std::result::Result<Value, String> {
-    let content = match output {
-        CommandOutput::Nothing => vec![json!({ "type": "text", "text": "done" })],
-        CommandOutput::Node(id) => vec![json!({
-            "type": "text",
-            "text": serde_json::to_string(&json!({ "node": id })).unwrap_or_default(),
-        })],
-        CommandOutput::Json(value) => vec![json!({
-            "type": "text",
-            "text": serde_json::to_string_pretty(&value).unwrap_or_default(),
-        })],
-        CommandOutput::Image(png) => {
-            use base64::Engine;
-            vec![json!({
-                "type": "image",
-                "data": base64::engine::general_purpose::STANDARD.encode(png),
-                "mimeType": "image/png",
-            })]
-        }
-        CommandOutput::Batch(_) => {
-            let outputs = serde_json::to_value(&output).map_err(|error| error.to_string())?;
-            return Ok(json!({
-                "content": [{ "type": "text", "text": outputs.to_string() }],
-                "structuredContent": { "outputs": outputs },
-            }));
-        }
-        // `respond` defers these; one reaching here was never waited for.
-        CommandOutput::PendingWindowCapture => {
-            return Err(
-                "internal error: the window capture was never taken - this is a bug".to_owned(),
-            );
-        }
+fn output_result(output: std::result::Result<CommandOutput, ReportedError>) -> CallToolResult {
+    let text = |value: &Value| {
+        serde_json::to_string_pretty(value).unwrap_or_else(|error| error.to_string())
     };
-    Ok(json!({ "content": content }))
+    match output {
+        Ok(CommandOutput::Nothing) => CallToolResult::success(vec![ContentBlock::text("done")]),
+        Ok(CommandOutput::Node(id)) => {
+            CallToolResult::success(vec![ContentBlock::text(text(&json!({ "node": id })))])
+        }
+        Ok(CommandOutput::Json(value)) => {
+            CallToolResult::success(vec![ContentBlock::text(text(&value))])
+        }
+        Ok(CommandOutput::Image(png)) => {
+            use base64::Engine;
+            CallToolResult::success(vec![ContentBlock::image(
+                base64::engine::general_purpose::STANDARD.encode(png),
+                "image/png",
+            )])
+        }
+        Ok(output @ CommandOutput::Batch(_)) => match serde_json::to_value(&output) {
+            Ok(outputs) => CallToolResult::structured(json!({ "outputs": outputs })),
+            Err(error) => error_result(error.to_string()),
+        },
+        Err(error) => error_result(error.message),
+    }
+}
+
+fn error_result(text: String) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(text)])
+}
+
+fn cancelled_result() -> CallToolResult {
+    error_result("cancelled".to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::server::{ServerRequest, command_runner};
+    use crate::command::{PendingOutputSender, pending_output};
+    use rmcp::model::{ClientCapabilities, ClientConfig, ResultType, TaskPayload, TaskStatus};
+    use rmcp::service::RunningService;
+    use rmcp::{RoleClient, ServiceExt};
+    use std::sync::mpsc::Receiver;
 
-    /// A `run` that never runs anything - these tests are about the protocol.
-    fn unused(_: registry::CommandCall) -> Result<CommandOutcome> {
-        Err("not expected to run".into())
+    /// How the fake UI answers a call.
+    enum Answer {
+        Now(Result<CommandCompletion, String>),
+        /// `Pending`, answered with this output after the delay.
+        Later(Duration, CommandOutput),
+        /// `Pending`, and the sender handed to the test to watch.
+        Watched(std::sync::mpsc::Sender<PendingOutputSender>),
     }
 
-    /// The answer to a message that is answered on the spot.
-    fn answered_now(reply: Option<Reply>) -> Value {
-        match reply {
-            Some(Reply::Now(answer)) => answer,
-            other => panic!("expected an answer now, got {other:?}"),
+    /// Answers every request the way `answer` says, on a thread of its own,
+    /// as the UI does between frames.
+    fn fake_ui(
+        requests: Receiver<ServerRequest>,
+        answer: impl Fn(&str) -> Answer + Send + 'static,
+    ) {
+        std::thread::spawn(move || {
+            for ServerRequest { call, reply } in requests {
+                match answer(&call.id) {
+                    Answer::Now(completion) => reply.send(completion.map_err(Into::into)),
+                    Answer::Later(delay, output) => {
+                        let (sender, pending) = pending_output();
+                        reply.send(Ok(CommandCompletion::Pending(pending)));
+                        std::thread::spawn(move || {
+                            std::thread::sleep(delay);
+                            sender.send(Ok(output));
+                        });
+                    }
+                    Answer::Watched(watch) => {
+                        let (sender, pending) = pending_output();
+                        reply.send(Ok(CommandCompletion::Pending(pending)));
+                        let _ = watch.send(sender);
+                    }
+                }
+            }
+        });
+    }
+
+    /// An in-process client of a server whose UI answers as `answer` says.
+    async fn connect(
+        supports_tasks: bool,
+        answer: impl Fn(&str) -> Answer + Send + 'static,
+    ) -> RunningService<RoleClient, ClientConfig> {
+        let (runner, requests) = command_runner();
+        fake_ui(requests, answer);
+        let server = McpServer::with_inline_wait(runner, Duration::from_millis(50));
+        let (server_transport, client_transport) = tokio::io::duplex(1 << 20);
+        tokio::spawn(async move {
+            if let Ok(service) = server.serve(server_transport).await {
+                let _ = service.waiting().await;
+            }
+        });
+        let capabilities = if supports_tasks {
+            ClientCapabilities::builder().enable_tasks().build()
+        } else {
+            ClientCapabilities::default()
+        };
+        ClientConfig::new(capabilities, Implementation::from_build_env())
+            .serve(client_transport)
+            .await
+            .unwrap()
+    }
+
+    async fn call(
+        client: &RunningService<RoleClient, ClientConfig>,
+        name: &str,
+    ) -> CallToolResponse {
+        client
+            .call_tool_once(CallToolRequestParams::new(name.to_owned()))
+            .await
+            .unwrap()
+    }
+
+    fn completed(response: CallToolResponse) -> CallToolResult {
+        match response {
+            CallToolResponse::Complete(result) => result,
+            other => panic!("expected an answer, got {other:?}"),
         }
     }
 
-    #[test]
-    fn a_notification_gets_no_answer() {
-        let message = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-        assert!(respond(&message, &mut unused).is_none());
+    fn done(output: CommandOutput) -> Answer {
+        Answer::Now(Ok(CommandCompletion::Done(output)))
     }
 
-    #[test]
-    fn every_command_is_listed_as_a_tool_with_an_object_schema() {
-        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
-        let answer = answered_now(respond(&message, &mut unused));
-        let tools = answer["result"]["tools"].as_array().unwrap();
+    #[tokio::test]
+    async fn every_command_is_listed_as_a_tool_with_an_object_schema() {
+        let client = connect(false, |_| done(CommandOutput::Nothing)).await;
+        let tools = client.list_all_tools().await.unwrap();
         assert_eq!(tools.len(), registry::REGISTRY.len());
         for tool in tools {
-            assert_eq!(tool["inputSchema"]["type"], "object", "{}", tool["name"]);
-            assert!(
-                tool["description"]
-                    .as_str()
-                    .is_some_and(|text| !text.is_empty())
+            assert_eq!(
+                tool.input_schema.get("type"),
+                Some(&json!("object")),
+                "{}",
+                tool.name
             );
+            assert!(tool.description.is_some_and(|text| !text.is_empty()));
         }
     }
 
     /// The model must see why a call did not run, as the tool's own result.
-    #[test]
-    fn an_unavailable_command_is_a_tool_error_not_a_protocol_error() {
-        let message = json!({
-            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-            "params": { "name": "history.undo" },
-        });
-        let mut run = |_call: registry::CommandCall| {
-            Ok(CommandOutcome::Unavailable {
+    #[tokio::test]
+    async fn an_unavailable_command_is_a_tool_error_not_a_protocol_error() {
+        let client = connect(false, |_| {
+            Answer::Now(Ok(CommandCompletion::Unavailable {
                 reason: "nothing to undo".to_owned(),
-            })
-        };
-        let answer = answered_now(respond(&message, &mut run));
-        assert!(answer.get("error").is_none());
-        assert_eq!(answer["result"]["isError"], true);
-        assert_eq!(answer["id"], 7);
+            }))
+        })
+        .await;
+        let result = completed(call(&client, "history.undo").await);
+        assert_eq!(result.is_error, Some(true));
     }
 
-    #[test]
-    fn an_image_comes_back_inline() {
-        let message = json!({
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": { "name": "preview.screenshot" },
-        });
-        let mut run = |_call: registry::CommandCall| {
-            Ok(CommandOutcome::Done(CommandOutput::Image(vec![1, 2, 3])))
-        };
-        let answer = answered_now(respond(&message, &mut run));
-        assert_eq!(answer["result"]["content"][0]["type"], "image");
-        assert_eq!(answer["result"]["content"][0]["mimeType"], "image/png");
-    }
-
-    /// A window capture is answered after the next paint, and that late
-    /// answer still reaches the call it belongs to.
-    #[test]
-    fn a_window_capture_is_answered_once_the_frame_is_painted() {
-        let message = json!({
-            "jsonrpc": "2.0", "id": 9, "method": "tools/call",
-            "params": { "name": "window.screenshot" },
-        });
-        let mut run = |_call: registry::CommandCall| {
-            Ok(CommandOutcome::Done(CommandOutput::PendingWindowCapture))
-        };
-        let Some(Reply::AfterWindowCapture { id }) = respond(&message, &mut run) else {
-            panic!("the call was answered before the frame was painted");
-        };
-        let answer = tool_call_answer(
-            id,
-            Ok(CommandOutcome::Done(CommandOutput::Image(vec![1, 2, 3]))),
-        );
-        assert_eq!(answer["id"], 9);
-        assert_eq!(answer["result"]["content"][0]["type"], "image");
+    #[tokio::test]
+    async fn an_image_comes_back_inline() {
+        let client = connect(false, |_| done(CommandOutput::Image(vec![1, 2, 3]))).await;
+        let result = completed(call(&client, "preview.screenshot").await);
+        let image = result.content[0].as_image().expect("an image block");
+        assert_eq!(image.mime_type, "image/png");
     }
 
     /// Nested batches keep their shape, which flat content blocks could not.
-    #[test]
-    fn a_batch_answers_its_outputs_nested() {
-        let message = json!({
-            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-            "params": { "name": "history.batch" },
-        });
-        let mut run = |_call: registry::CommandCall| {
-            Ok(CommandOutcome::Done(CommandOutput::Batch(vec![
+    #[tokio::test]
+    async fn a_batch_answers_its_outputs_nested() {
+        let client = connect(false, |_| {
+            done(CommandOutput::Batch(vec![
                 CommandOutput::Nothing,
                 CommandOutput::Batch(vec![CommandOutput::Json(json!(1))]),
-            ])))
-        };
-        let answer = answered_now(respond(&message, &mut run));
+            ]))
+        })
+        .await;
+        let result = completed(call(&client, "history.batch").await);
         assert_eq!(
-            answer["result"]["structuredContent"]["outputs"],
-            json!([null, [{ "value": 1 }]])
+            result.structured_content,
+            Some(json!({ "outputs": [null, [{ "value": 1 }]] }))
         );
     }
 
-    #[test]
-    fn an_unknown_method_is_a_protocol_error() {
-        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "resources/list" });
-        let answer = answered_now(respond(&message, &mut unused));
-        assert!(answer.get("error").is_some());
+    /// A screenshot is ready a frame later: a plain answer, not a task, even
+    /// for a client that could poll one.
+    #[tokio::test]
+    async fn a_quick_pending_answer_comes_back_directly() {
+        let client = connect(true, |_| {
+            Answer::Later(Duration::ZERO, CommandOutput::Image(vec![1]))
+        })
+        .await;
+        let result = completed(call(&client, "window.screenshot").await);
+        assert!(result.content[0].as_image().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_slow_answer_becomes_a_task_for_a_client_that_supports_them() {
+        let client = connect(true, |_| {
+            Answer::Later(Duration::from_millis(300), CommandOutput::Nothing)
+        })
+        .await;
+        let CallToolResponse::Task(created) = call(&client, "window.screenshot").await else {
+            panic!("expected a task");
+        };
+        assert_eq!(created.result_type, ResultType::TASK);
+        let task = loop {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let task = client
+                .peer()
+                .get_task(GetTaskParams::new(created.task.task_id.clone()))
+                .await
+                .unwrap()
+                .task;
+            if task.status().is_terminal() {
+                break task;
+            }
+        };
+        assert_eq!(task.status(), TaskStatus::Completed);
+        assert!(matches!(task.payload, TaskPayload::Completed { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_slow_answer_is_held_open_for_a_client_without_tasks() {
+        let client = connect(false, |_| {
+            Answer::Later(Duration::from_millis(300), CommandOutput::Image(vec![1]))
+        })
+        .await;
+        let result = completed(call(&client, "window.screenshot").await);
+        assert!(result.content[0].as_image().is_some());
+    }
+
+    /// Cancelling the task is what tells the work nobody wants it any more.
+    #[tokio::test]
+    async fn a_cancelled_task_abandons_its_work() {
+        let (watch, senders) = std::sync::mpsc::channel();
+        let client = connect(true, move |_| Answer::Watched(watch.clone())).await;
+        let CallToolResponse::Task(created) = call(&client, "window.screenshot").await else {
+            panic!("expected a task");
+        };
+        let sender = senders.recv().unwrap();
+        assert!(!sender.is_abandoned());
+        client
+            .peer()
+            .cancel_task(CancelTaskParams::new(created.task.task_id.clone()))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !sender.is_abandoned() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the work was never abandoned");
     }
 }

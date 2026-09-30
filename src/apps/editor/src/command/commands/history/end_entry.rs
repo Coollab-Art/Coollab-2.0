@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
+    Mutates, StaticMutates,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -17,9 +17,9 @@ pub struct EndEntry {
 }
 
 impl Command for EndEntry {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         ctx.break_coalescing(&self.key);
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

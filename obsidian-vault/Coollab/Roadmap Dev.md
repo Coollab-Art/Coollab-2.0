@@ -19,9 +19,8 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 ## UI, Editor
 
-- buttons (and menu items etc) that trigger commands (basically all of them) should know what command they relate to, so they can automatically show the coresponding keybind from the keymap. We have no such button right now, right ? Maybe exporting an image to file could be our first one. The menu item would open a window where you select size and path etc, then press go. What would this command Mutates:: be ? It's not quite Nothing, maybe a new type Disk / External ?
-
 - tasks system
+
 
 
 - Make a web version of the Editor ? Would be nice to quickly update it for the beta testers without them having to install new versions all the time. Need to do it early, as it impacts many other decisions (not relying on filesystem too much, or at least finding fallbacks / disable message for everything that can't run on web etc). Maybe prevent people from saving projects on web, so it doesn't break when we release a new version

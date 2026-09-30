@@ -43,7 +43,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 Apps live in `src/apps/`:
 
 - `editor` - main Coollab app (egui/winit). All new UI work goes here.
-- `editor-mcp` - stdio MCP shim, built as the binary `coollab-mcp`. Proxies JSON-RPC to a running editor's `POST /mcp` and lets the client pick which editor when several run; see `178-Editor HTTP and MCP.md`.
+- `editor-mcp` - stdio MCP shim, built as the binary `coollab-mcp`. A typed `rmcp` proxy of a running editor's `/mcp` tools, which lets the client pick which editor when several run; see `178-Editor HTTP and MCP.md`.
 - `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only.
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.

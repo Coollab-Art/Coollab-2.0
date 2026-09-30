@@ -22,12 +22,10 @@ use runtime::{Runtime, configure_default_surface, register_system_variables};
 use utils::{Error, ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
-use crate::command::server::{
-    AwaitingWindowCapture, CommandAnswer, Protocol, RequestKind, Server, ServerResponse, mcp,
-};
+use crate::command::server::{Server, ServerRequest};
 use crate::command::{
-    self, Command, CommandContext, CommandOutcome, CommandOutput, CommandQueue, History, Palette,
-    PaletteRow, ReportedError, commands, keymap, registry,
+    self, Command, CommandCompletion, CommandContext, CommandQueue, History, Palette, PaletteRow,
+    PendingOutputSender, ReportedError, commands, keymap, registry,
 };
 use crate::debug_options::{self, DebugMenu, LOG_RECOMPILES};
 use crate::document::{Document, NodeIdMinter};
@@ -83,7 +81,7 @@ pub struct AppState {
     frames_per_second: f32,
     /// Clients waiting for `window.screenshot`, answered once this frame
     /// is painted.
-    window_captures: Vec<AwaitingWindowCapture>,
+    window_captures: Vec<PendingOutputSender>,
     pub window: Arc<Window>,
     window_mode: WindowMode,
     device: wgpu::Device,
@@ -362,16 +360,19 @@ impl AppState {
             );
             for command in commands.drain() {
                 match run_command(command, &mut ctx, server) {
-                    Ok(CommandOutcome::Done(_)) => {}
-                    Ok(CommandOutcome::Unavailable { reason }) => {
+                    // Nobody waits for a UI command's answer, so a pending one
+                    // is dropped, which abandons its work.
+                    Ok(CommandCompletion::Done(_) | CommandCompletion::Pending(_)) => {}
+                    Ok(CommandCompletion::Unavailable { reason }) => {
                         tracing::info!("command not run: {reason}");
                     }
                     Err(error) => *last_error = Some(error),
                 }
             }
             if let Some(server) = server {
-                answer_server_requests(server, &mut ctx, window_captures);
+                answer_server_requests(server, &mut ctx);
             }
+            window_captures.append(&mut ctx.window_captures);
             if ctx.recompile_requested {
                 *last_compiled = None;
             }
@@ -388,15 +389,16 @@ fn run_command(
     command: Box<dyn Command>,
     ctx: &mut CommandContext,
     server: Option<&Server>,
-) -> Result<CommandOutcome> {
+) -> Result<CommandCompletion> {
     let name = command.display_name();
     let outcome = command::execute(command, ctx);
     if let Some(server) = server {
         server.publish(&serde_json::json!({
             "command": name,
             "status": match &outcome {
-                Ok(CommandOutcome::Done(_)) => "done",
-                Ok(CommandOutcome::Unavailable { .. }) => "unavailable",
+                Ok(CommandCompletion::Done(_)) => "done",
+                Ok(CommandCompletion::Pending(_)) => "pending",
+                Ok(CommandCompletion::Unavailable { .. }) => "unavailable",
                 Err(_) => "error",
             },
         }));
@@ -404,33 +406,13 @@ fn run_command(
     outcome
 }
 
-/// Runs what clients asked over HTTP since last frame and answers each - or,
-/// for a window capture, sets it aside to answer once the frame is painted.
-fn answer_server_requests(
-    server: &Server,
-    ctx: &mut CommandContext,
-    window_captures: &mut Vec<AwaitingWindowCapture>,
-) {
-    for request in server.take_requests() {
-        let (kind, answer) = request.into_parts();
-        let mut run = |call| {
-            registry::parse(call).and_then(|command| run_command(command, ctx, Some(server)))
-        };
-        match kind {
-            RequestKind::Command(call) => match run(call) {
-                Ok(CommandOutcome::Done(CommandOutput::PendingWindowCapture)) => {
-                    window_captures.push(answer.await_window_capture(Protocol::Command));
-                }
-                outcome => answer.respond(ServerResponse::json(200, &CommandAnswer::from(outcome))),
-            },
-            RequestKind::Mcp(message) => match mcp::respond(&message, &mut run) {
-                Some(mcp::Reply::Now(reply)) => answer.respond(ServerResponse::json(200, &reply)),
-                Some(mcp::Reply::AfterWindowCapture { id }) => {
-                    window_captures.push(answer.await_window_capture(Protocol::Mcp { id }));
-                }
-                None => answer.respond(ServerResponse::accepted()),
-            },
-        }
+/// Runs what clients asked over HTTP since last frame and answers each. A
+/// pending answer is awaited on the server's side, not here.
+fn answer_server_requests(server: &Server, ctx: &mut CommandContext) {
+    for ServerRequest { call, reply } in server.take_requests() {
+        reply.send(
+            registry::parse(call).and_then(|command| run_command(command, ctx, Some(server))),
+        );
     }
 }
 

@@ -2,6 +2,7 @@
 //! `window.screenshot`.
 
 use super::{AppState, WindowMode, encode_png};
+use crate::command::CommandOutput;
 use crate::theme;
 use runtime::gpu::texture_pool::{PooledTexture, TextureSpec};
 use runtime::{ColorSpace, ImageData};
@@ -72,7 +73,11 @@ impl AppState {
         // The UI is drawn a second time, into a texture of its own, rather than
         // copied off the surface: a surface need not allow copies, and it is not
         // there at all while minimized. See `182-Window and Preview Screenshots.md`.
-        let due = std::mem::take(&mut self.window_captures);
+        // A capture nobody waits for any more is not worth drawing.
+        let due: Vec<_> = std::mem::take(&mut self.window_captures)
+            .into_iter()
+            .filter(|waiting| !waiting.is_abandoned())
+            .collect();
         let capture = (!due.is_empty()).then(|| {
             let target = self.acquire_capture_target();
             let view = target.create_view(&wgpu::TextureViewDescriptor::default());
@@ -89,8 +94,8 @@ impl AppState {
             let png = self.read_back_png(target);
             for waiting in due {
                 // An error is not `Clone`; a client only ever reads its message.
-                waiting.respond(match &png {
-                    Ok(png) => Ok(png.clone()),
+                waiting.send(match &png {
+                    Ok(png) => Ok(CommandOutput::Image(png.clone())),
                     Err(error) => Err(error.to_string().into()),
                 });
             }

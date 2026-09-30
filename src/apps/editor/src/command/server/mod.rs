@@ -2,14 +2,14 @@
 //! drives the running editor. Native only - nothing above this module may
 //! depend on it, so the editor can still be built for a browser one day.
 //!
-//! One blocking thread owns the listener. A request is handed to the UI
-//! thread over a channel and answered once the UI has run it, inside the
-//! frame like every other command - or, for a window capture, once the next
-//! frame is painted; the listener waits meanwhile, which for a local caller is
-//! a frame or two of latency. The thread wakes a few times
-//! a second to fan events out over Server-Sent Events to every subscriber -
-//! never a thread per subscriber - and is otherwise parked, so this is not
-//! worth an async runtime.
+//! One thread runs a single-threaded tokio runtime serving `axum`: `POST
+//! /command`, `GET /events` (Server-Sent Events) and `/mcp`, which is `rmcp`'s
+//! Streamable HTTP service. A command call is handed to the UI thread over a
+//! channel and run there, inside the frame like every other command; the
+//! request waits for the answer - a frame or two for a local caller. A command
+//! that answers later (`CommandCompletion::Pending`) is then awaited without
+//! holding the UI up, and a client that goes away drops it, which is how the
+//! work learns it was abandoned.
 //!
 //! Guards, per the MCP specification's advice for local servers: bound to
 //! `127.0.0.1`; any request carrying an `Origin` header is refused, since a
@@ -17,18 +17,18 @@
 //! session token, which the editor writes to a file only the user can read.
 //! That token is the security boundary - a caller that has it is a process
 //! running as the user, which could do anything the commands can already.
-//! Why HTTP, why this shape: `178-Editor HTTP and MCP.md`.
+//! Why HTTP, why this shape: `178-Editor HTTP and MCP.md`; why async and
+//! `rmcp`: `186-Editor Server on rmcp.md`.
 
+mod http;
 pub mod mcp;
 
-use super::{CommandOutcome, ServerInfo, registry::CommandCall};
+use super::{CommandCompletion, ReportedError, ServerInfo, registry::CommandCall};
 use editor_session::{SessionFile, SessionRecord};
 use serde::Serialize;
-use serde_json::Value;
-use std::io::Write;
-use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
-use tiny_http::{Header, Method, Response, StatusCode};
+use tokio::sync::{broadcast, oneshot};
 use utils::Result;
 
 /// The first port tried. Not a popular one that other tools squat on, and
@@ -38,84 +38,76 @@ use utils::Result;
 pub const DEFAULT_PORT: u16 = 1509;
 const PORTS_TRIED: u16 = 50;
 
-/// How long the listener waits for the UI to answer one request. A frame is
-/// milliseconds; a compile can take a second or two.
+/// How long a request waits for the UI to run its command. A frame is
+/// milliseconds; a compile can take a second or two. Waiting for a pending
+/// answer afterwards is not bounded by this.
 const UI_ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Server {
     info: ServerInfo,
     requests: Receiver<ServerRequest>,
-    events: Sender<String>,
+    events: broadcast::Sender<String>,
     /// Removed from the session directory when the server is dropped, so a
     /// client does not find an editor that is gone.
     _session_file: SessionFile,
 }
 
-/// What a client asked, waiting for the UI to answer it.
+/// A command call from a client, waiting for the UI to run it.
 pub struct ServerRequest {
-    kind: RequestKind,
-    respond: SyncSender<ServerResponse>,
+    pub call: CommandCall,
+    pub reply: Reply,
 }
 
-pub enum RequestKind {
-    /// `POST /command`: one command call.
-    Command(CommandCall),
-    /// `POST /mcp`: one JSON-RPC message.
-    Mcp(Value),
-}
+/// What answers a [`ServerRequest`].
+pub struct Reply(oneshot::Sender<std::result::Result<CommandCompletion, ReportedError>>);
 
-/// The UI's answer to one request.
-pub struct ServerResponse {
-    pub status: u16,
-    pub body: Vec<u8>,
-    pub content_type: &'static str,
-}
-
-impl ServerResponse {
-    pub fn json(status: u16, body: &impl Serialize) -> Self {
-        match serde_json::to_vec(body) {
-            Ok(body) => Self {
-                status,
-                body,
-                content_type: "application/json",
-            },
-            // Our own answer types always serialize; if one does not, the client
-            // must hear about it rather than get an empty 200.
-            Err(error) => Self {
-                status: 500,
-                body: format!("could not serialize the answer: {error}").into_bytes(),
-                content_type: "text/plain",
-            },
-        }
-    }
-
-    /// A JSON-RPC notification gets no body back, only an acknowledgement.
-    pub fn accepted() -> Self {
-        Self {
-            status: 202,
-            body: Vec::new(),
-            content_type: "text/plain",
-        }
+impl Reply {
+    pub fn send(self, completion: Result<CommandCompletion>) {
+        // The client gave up waiting: nobody to answer any more.
+        let _ = self
+            .0
+            .send(completion.map_err(|error| ReportedError::of(&error)));
     }
 }
 
-/// How the UI answers `POST /command`: the outcome, or why it failed.
-#[derive(Serialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum CommandAnswer {
-    Done { result: super::CommandOutput },
-    Unavailable { reason: String },
-    Error { error: String },
+/// Runs a command call on the UI thread, from the server's.
+#[derive(Clone)]
+pub struct CommandRunner(Sender<ServerRequest>);
+
+pub fn command_runner() -> (CommandRunner, Receiver<ServerRequest>) {
+    let (sender, receiver) = channel();
+    (CommandRunner(sender), receiver)
 }
 
-impl From<Result<CommandOutcome>> for CommandAnswer {
-    fn from(outcome: Result<CommandOutcome>) -> Self {
-        match outcome {
-            Ok(CommandOutcome::Done(result)) => CommandAnswer::Done { result },
-            Ok(CommandOutcome::Unavailable { reason }) => CommandAnswer::Unavailable { reason },
-            Err(error) => CommandAnswer::Error {
-                error: error.to_string(),
-            },
+impl CommandRunner {
+    /// How the UI answered. A `Pending` completion is the caller's to await.
+    pub async fn run(
+        &self,
+        call: CommandCall,
+    ) -> std::result::Result<CommandCompletion, ReportedError> {
+        let (reply, answer) = oneshot::channel();
+        let refused = |message: &str| ReportedError {
+            message: message.to_owned(),
+            is_internal: false,
+        };
+        if self
+            .0
+            .send(ServerRequest {
+                call,
+                reply: Reply(reply),
+            })
+            .is_err()
+        {
+            return Err(refused("the editor is shutting down"));
+        }
+        match tokio::time::timeout(UI_ANSWER_TIMEOUT, answer).await {
+            Ok(Ok(completion)) => completion,
+            Ok(Err(_)) => Err(ReportedError::of(&utils::internal!(
+                "the UI dropped a request without answering it"
+            ))),
+            Err(_) => Err(refused(
+                "the editor did not answer in time - it may be busy compiling or frozen; try again",
+            )),
         }
     }
 }
@@ -140,6 +132,13 @@ impl Server {
     /// file, for a client choosing between several editors.
     pub fn start(preferred_port: u16, project: &str) -> Result<Self> {
         let (listener, port) = bind(preferred_port)?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| format!("could not configure the HTTP listener: {error}"))?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("could not start the HTTP server's runtime: {error}"))?;
         let token = random_token()?;
         let launched_at_unix_seconds = unix_now();
         let executable_built_at_unix_seconds = executable_built_at_unix_seconds();
@@ -151,11 +150,24 @@ impl Server {
             launched_at_unix_seconds,
             build: super::commands::process::build_identity(executable_built_at_unix_seconds),
         })?;
-        let (request_sender, requests) = sync_channel(64);
-        let (events, event_receiver) = std::sync::mpsc::channel();
+        let (runner, requests) = command_runner();
+        // Enough for a burst of commands; a subscriber further behind than
+        // this misses the oldest events rather than holding the editor up.
+        let (events, _) = broadcast::channel(256);
+        let router = http::router(token, runner, events.clone());
         std::thread::Builder::new()
             .name("coollab-http".to_owned())
-            .spawn(move || listen(listener, token, request_sender, event_receiver))
+            .spawn(move || {
+                runtime.block_on(async move {
+                    let served = match tokio::net::TcpListener::from_std(listener) {
+                        Ok(listener) => axum::serve(listener, router).await,
+                        Err(error) => Err(error),
+                    };
+                    if let Err(error) = served {
+                        tracing::error!("the HTTP server stopped: {error}");
+                    }
+                });
+            })
             .map_err(|error| format!("could not start the HTTP server thread: {error}"))?;
         Ok(Self {
             info: ServerInfo {
@@ -173,8 +185,8 @@ impl Server {
         self.info
     }
 
-    /// Everything clients have asked since last frame. Answer each with its
-    /// `respond`; a request left unanswered times out on the client's side.
+    /// Every command clients have sent since last frame. Answer each with its
+    /// `reply`; a request left unanswered times out on the client's side.
     pub fn take_requests(&self) -> Vec<ServerRequest> {
         self.requests.try_iter().collect()
     }
@@ -182,68 +194,16 @@ impl Server {
     /// Sends one event to every `GET /events` subscriber.
     pub fn publish(&self, event: &impl Serialize) {
         if let Ok(json) = serde_json::to_string(event) {
-            // A closed channel means the server thread is gone; nothing to do.
+            // An error only means nobody is subscribed.
             let _ = self.events.send(json);
         }
     }
 }
 
-impl ServerRequest {
-    /// The question, and what answers it.
-    pub fn into_parts(self) -> (RequestKind, PendingAnswer) {
-        (self.kind, PendingAnswer(self.respond))
-    }
-}
-
-/// A client waiting for its answer.
-pub struct PendingAnswer(SyncSender<ServerResponse>);
-
-impl PendingAnswer {
-    pub fn respond(self, response: ServerResponse) {
-        // The listener gave up waiting: nobody to answer any more.
-        let _ = self.0.send(response);
-    }
-
-    /// Keeps the client waiting for a window capture, answered in the
-    /// protocol it asked in.
-    pub fn await_window_capture(self, protocol: Protocol) -> AwaitingWindowCapture {
-        AwaitingWindowCapture {
-            answer: self,
-            protocol,
-        }
-    }
-}
-
-/// Which endpoint a request came in on, so a late answer is written in its
-/// vocabulary.
-pub enum Protocol {
-    Command,
-    Mcp { id: Value },
-}
-
-/// A client whose command answered `CommandOutput::PendingWindowCapture`,
-/// waiting for the frame to be painted.
-pub struct AwaitingWindowCapture {
-    answer: PendingAnswer,
-    protocol: Protocol,
-}
-
-impl AwaitingWindowCapture {
-    /// `png` is the painted window, or why it could not be captured.
-    pub fn respond(self, png: Result<Vec<u8>>) {
-        let outcome = png.map(|png| CommandOutcome::Done(super::CommandOutput::Image(png)));
-        let response = match self.protocol {
-            Protocol::Command => ServerResponse::json(200, &CommandAnswer::from(outcome)),
-            Protocol::Mcp { id } => ServerResponse::json(200, &mcp::tool_call_answer(id, outcome)),
-        };
-        self.answer.respond(response);
-    }
-}
-
-fn bind(preferred_port: u16) -> Result<(tiny_http::Server, u16)> {
+fn bind(preferred_port: u16) -> Result<(std::net::TcpListener, u16)> {
     let mut last_error = None;
     for port in preferred_port..preferred_port.saturating_add(PORTS_TRIED) {
-        match tiny_http::Server::http(("127.0.0.1", port)) {
+        match std::net::TcpListener::bind(("127.0.0.1", port)) {
             Ok(listener) => return Ok((listener, port)),
             Err(error) => last_error = Some(error),
         }
@@ -269,149 +229,4 @@ fn unix_now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|since| since.as_secs())
         .unwrap_or(0)
-}
-
-/// The listener thread: accepts requests, hands the ones that need the UI
-/// over and waits for the answer, keeps `GET /events` subscribers and fans
-/// events out to them between requests.
-fn listen(
-    listener: tiny_http::Server,
-    token: String,
-    requests: SyncSender<ServerRequest>,
-    events: Receiver<String>,
-) {
-    let mut subscribers: Vec<Box<dyn Write + Send>> = Vec::new();
-    loop {
-        match listener.recv_timeout(Duration::from_millis(50)) {
-            Ok(Some(request)) => handle(request, &token, &requests, &mut subscribers),
-            Ok(None) => {}
-            Err(error) => {
-                tracing::error!("the HTTP server stopped: {error}");
-                return;
-            }
-        }
-        for event in events.try_iter() {
-            // A subscriber whose write fails has gone away.
-            subscribers.retain_mut(|subscriber| {
-                write!(subscriber, "data: {event}\n\n")
-                    .and_then(|_| subscriber.flush())
-                    .is_ok()
-            });
-        }
-    }
-}
-
-fn handle(
-    mut request: tiny_http::Request,
-    token: &str,
-    requests: &SyncSender<ServerRequest>,
-    subscribers: &mut Vec<Box<dyn Write + Send>>,
-) {
-    let header = |name: &'static str| -> Option<String> {
-        request
-            .headers()
-            .iter()
-            .find(|header| header.field.equiv(name))
-            .map(|header| header.value.as_str().to_owned())
-    };
-    if header("Origin").is_some() {
-        respond_text(request, 403, "requests from a web page are refused");
-        return;
-    }
-    let authorized = header("Authorization")
-        .is_some_and(|value| value == format!("Bearer {token}"))
-        || header("X-Coollab-Token").is_some_and(|value| value == token);
-    if !authorized {
-        respond_text(
-            request,
-            401,
-            "missing or wrong token - read it from the session file, see guidelines/editor.md",
-        );
-        return;
-    }
-
-    match (request.method(), request.url()) {
-        (Method::Get, "/events") => {
-            // The raw stream, to keep writing to for as long as the client
-            // listens. tiny_http writes nothing itself from here on.
-            let mut writer = request.into_writer();
-            let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n";
-            if writer
-                .write_all(headers.as_bytes())
-                .and_then(|_| writer.flush())
-                .is_ok()
-            {
-                subscribers.push(writer);
-            }
-        }
-        (Method::Post, "/command") => {
-            let body = read_body(&mut request);
-            match serde_json::from_slice::<CommandCall>(&body) {
-                Ok(call) => ask_ui(request, RequestKind::Command(call), requests),
-                Err(error) => respond_text(
-                    request,
-                    400,
-                    &format!(
-                        "the body is not a command call `{{\"id\": ..., \"args\": ...}}`: {error}"
-                    ),
-                ),
-            }
-        }
-        (Method::Post, "/mcp") => {
-            let body = read_body(&mut request);
-            match serde_json::from_slice::<Value>(&body) {
-                Ok(message) => ask_ui(request, RequestKind::Mcp(message), requests),
-                Err(error) => respond_text(request, 400, &format!("the body is not JSON: {error}")),
-            }
-        }
-        _ => respond_text(
-            request,
-            404,
-            "the endpoints are POST /command, POST /mcp and GET /events",
-        ),
-    }
-}
-
-fn read_body(request: &mut tiny_http::Request) -> Vec<u8> {
-    let mut body = Vec::new();
-    // A truncated body shows up as a parse error next, with a better message
-    // than an I/O error here would give.
-    let _ = request.as_reader().read_to_end(&mut body);
-    body
-}
-
-/// Hands the request to the UI and answers with what it says.
-fn ask_ui(request: tiny_http::Request, kind: RequestKind, requests: &SyncSender<ServerRequest>) {
-    let (respond, answer) = sync_channel(1);
-    if requests.send(ServerRequest { kind, respond }).is_err() {
-        respond_text(request, 503, "the editor is shutting down");
-        return;
-    }
-    match answer.recv_timeout(UI_ANSWER_TIMEOUT) {
-        Ok(response) => {
-            let tiny = Response::new(
-                StatusCode(response.status),
-                content_type_header(response.content_type)
-                    .into_iter()
-                    .collect(),
-                std::io::Cursor::new(response.body.clone()),
-                Some(response.body.len()),
-                None,
-            );
-            let _ = request.respond(tiny);
-        }
-        Err(_) => respond_text(request, 504, "the editor did not answer in time"),
-    }
-}
-
-fn respond_text(request: tiny_http::Request, status: u16, text: &str) {
-    let mut response = Response::from_string(text).with_status_code(StatusCode(status));
-    if let Some(header) = content_type_header("text/plain") {
-        response = response.with_header(header);
-    }
-    let _ = request.respond(response);
-}
-
-fn content_type_header(content_type: &str) -> Option<Header> {
-    Header::from_bytes("Content-Type", content_type).ok()
 }

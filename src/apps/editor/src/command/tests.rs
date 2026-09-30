@@ -57,11 +57,11 @@ impl Editor {
     }
 
     /// Runs one top-level command inside an egui frame, as the app does.
-    fn run(&mut self, command: impl Command + 'static) -> Result<CommandOutcome> {
+    fn run(&mut self, command: impl Command + 'static) -> Result<CommandCompletion> {
         self.run_boxed(Box::new(command))
     }
 
-    fn run_boxed(&mut self, command: Box<dyn Command>) -> Result<CommandOutcome> {
+    fn run_boxed(&mut self, command: Box<dyn Command>) -> Result<CommandCompletion> {
         let mut outcome = None;
         let mut command = Some(command);
         let mut no_preview = NoPreview;
@@ -93,7 +93,7 @@ impl Editor {
     /// Runs a command that must succeed and hand back a node.
     fn node(&mut self, command: impl Command + 'static) -> NodeId {
         match self.run(command).unwrap() {
-            CommandOutcome::Done(CommandOutput::Node(id)) => id,
+            CommandCompletion::Done(CommandOutput::Node(id)) => id,
             other => panic!("expected a node, got {other:?}"),
         }
     }
@@ -327,7 +327,7 @@ fn a_batch_answers_one_output_per_step() {
             commands: vec![add(), add()],
         })
         .unwrap();
-    let CommandOutcome::Done(CommandOutput::Batch(outputs)) = outcome else {
+    let CommandCompletion::Done(CommandOutput::Batch(outputs)) = outcome else {
         panic!("expected a batch's outputs, got {outcome:?}");
     };
     let [CommandOutput::Node(first), CommandOutput::Node(second)] = outputs.as_slice() else {
@@ -371,14 +371,14 @@ fn a_batch_refuses_every_step_that_is_not_an_edit() {
 fn an_unavailable_command_is_refused_with_a_reason() {
     let mut editor = Editor::new();
     let outcome = editor.run(commands::history::Undo).unwrap();
-    assert!(matches!(outcome, CommandOutcome::Unavailable { .. }));
+    assert!(matches!(outcome, CommandCompletion::Unavailable { .. }));
 
     let a = editor.add("generator.fs");
     let outcome = editor.run(commands::graph::Connect {
         from: image_output(a),
         to: input(a, "inputImage"),
     });
-    assert!(matches!(outcome, Ok(CommandOutcome::Unavailable { .. })));
+    assert!(matches!(outcome, Ok(CommandCompletion::Unavailable { .. })));
     assert!(editor.wires().is_empty());
 }
 

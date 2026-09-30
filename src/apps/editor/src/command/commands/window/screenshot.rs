@@ -1,5 +1,5 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, Mutates, StaticMutates,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -13,8 +13,8 @@ use utils::Result;
 pub struct Screenshot;
 
 impl Command for Screenshot {
-    fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandOutput> {
-        Ok(CommandOutput::PendingWindowCapture)
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        Ok(CommandCompletion::Pending(ctx.defer_window_capture()))
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

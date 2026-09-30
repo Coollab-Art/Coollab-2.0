@@ -1,0 +1,4 @@
+- `utils::Error` is `Box<dyn std::error::Error>`, which is not `Send` or `Sync`, so an error can't cross a thread. The editor's async HTTP/MCP server (a tokio thread, see `178-Editor HTTP and MCP.md`) has to flatten every error it receives from the UI thread into `command::ReportedError { message, is_internal }`, in both `PendingOutputSender::send` and `server::Reply::send`. Everything except the message and the `is_internal` flag is lost at that boundary.
+	- Every future cross-thread path will hit the same problem: the [[Task]] system, background export, a [[Runtime]] on another thread. See also [[Command]].
+	- Option: `pub type Error = Box<dyn std::error::Error + Send + Sync>`. `InternalError` is only a `String` and a `Backtrace`, so it would still fit. What errors that aren't `Send` flow through `?` today? One would block the change, and finding it is the first step.
+- See also [[Error Logging]], [[Error Message]].

@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
-    registry,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates, registry,
 };
 use crate::debug_options::all_options;
 use schemars::JsonSchema;
@@ -16,7 +16,7 @@ use utils::{DebugOptionKind, Result};
 pub struct List;
 
 impl Command for List {
-    fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let options: Vec<serde_json::Value> = all_options()
             .map(|option| {
                 json!({
@@ -35,9 +35,7 @@ impl Command for List {
             .filter(|info| info.is_debug_button)
             .map(|info| info.id)
             .collect();
-        Ok(CommandOutput::Json(
-            json!({ "options": options, "buttons": buttons }),
-        ))
+        Ok(CommandOutput::Json(json!({ "options": options, "buttons": buttons })).into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

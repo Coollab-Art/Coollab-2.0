@@ -1,8 +1,8 @@
 use super::require_nodes;
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
+    Mutates, StaticMutates,
 };
 use crate::document::{Edit, NodeId};
 use egui::Vec2;
@@ -29,9 +29,9 @@ impl MoveNodesBy {
 }
 
 impl Command for MoveNodesBy {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         if self.delta == Vec2::ZERO {
-            return Ok(CommandOutput::Nothing);
+            return Ok(CommandOutput::Nothing.into());
         }
         for id in self.nodes {
             let Some(node) = ctx.document.graph().node(id) else {
@@ -40,7 +40,7 @@ impl Command for MoveNodesBy {
             let to = node.pos + self.delta;
             ctx.apply(Edit::MoveNode { id, to })?;
         }
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

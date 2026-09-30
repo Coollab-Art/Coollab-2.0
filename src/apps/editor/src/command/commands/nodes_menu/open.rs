@@ -1,6 +1,7 @@
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use egui::Pos2;
@@ -24,14 +25,14 @@ pub struct Open {
 }
 
 impl Command for Open {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         *ctx.nodes_menu_request = Some(NodesMenuRequest {
             context: self.context,
             at: self
                 .at
                 .unwrap_or_else(|| ctx.node_graph.canvas.layout().viewport.center()),
         });
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

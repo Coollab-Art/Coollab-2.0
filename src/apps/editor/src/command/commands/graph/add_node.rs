@@ -1,6 +1,7 @@
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::document::{Edit, new_payload};
 use compiler_frontend::nodeslib::NodeDefinitionId;
@@ -19,7 +20,7 @@ pub struct AddNode {
 }
 
 impl Command for AddNode {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let id = ctx.node_ids.mint();
         let payload = new_payload(ctx.library, &self.definition, id)?;
         ctx.apply(Edit::AddNode {
@@ -29,7 +30,7 @@ impl Command for AddNode {
         })?;
         // What the user just made is what they want to see.
         ctx.node_graph.select_only(id);
-        Ok(CommandOutput::Node(id))
+        Ok(CommandOutput::Node(id).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

@@ -1,7 +1,8 @@
 use super::connect_edits;
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::document::{Edit, first_image_input, image_output_of, new_payload};
 use crate::node_graph::DanglingWire;
@@ -25,7 +26,7 @@ pub struct AddNodeCompletingWire {
 }
 
 impl Command for AddNodeCompletingWire {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let id = ctx.node_ids.mint();
         let image_input = first_image_input(ctx.library, &self.definition);
         let image_output = image_output_of(ctx.library, &self.definition)
@@ -72,7 +73,7 @@ impl Command for AddNodeCompletingWire {
         if !feeds_an_existing_node {
             ctx.node_graph.select_only(id);
         }
-        Ok(CommandOutput::Node(id))
+        Ok(CommandOutput::Node(id).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

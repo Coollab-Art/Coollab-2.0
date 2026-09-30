@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 editor-session = {path = "../../packages/editor-session"}
-serde = {workspace = true, features = ["derive"]}
+# Plain HTTP to 127.0.0.1 only, so no TLS feature.
+rmcp = {workspace = true, features = ["client", "server", "transport-io", "transport-streamable-http-client-reqwest"]}
 serde_json = {workspace = true}
-ureq = {workspace = true, features = ["json"]}
+tokio = {workspace = true, features = ["macros", "rt", "sync", "time"]}

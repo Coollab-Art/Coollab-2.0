@@ -36,12 +36,15 @@ use compiler_frontend::nodeslib::NodesLibrary;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::time::Duration;
+use tokio::sync::oneshot;
 use utils::Result;
 
 /// One thing the user can do. Implemented once per action, one file each, in
 /// `commands`, together with its [`StaticMutates`].
 pub trait Command: DynMutates {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput>;
+    /// Almost always `Done`, via `.into()` on the output; `Pending` for a
+    /// command whose answer only exists later.
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion>;
 
     /// Whether it can run now, and if not, what to do about it.
     fn availability(&self, ctx: &CommandContext) -> Availability;
@@ -90,8 +93,9 @@ pub enum Mutates {
     EditorState,
 }
 
-/// What a command hands back to whoever issued it. `Nothing` for the many
-/// commands that only act.
+/// The value a command hands back to whoever issued it. `Nothing` for the
+/// many commands that only act. How the call itself ended is a
+/// [`CommandCompletion`], which carries this once it is done.
 #[derive(Debug, PartialEq)]
 pub enum CommandOutput {
     Nothing,
@@ -101,10 +105,6 @@ pub enum CommandOutput {
     Image(Vec<u8>),
     /// One output per step of `history.batch`, in order.
     Batch(Vec<CommandOutput>),
-    /// The window as this frame paints it, which does not exist yet: whoever is
-    /// waiting for the answer is answered with an `Image` after that paint.
-    /// See `182-Window and Preview Screenshots.md`.
-    PendingWindowCapture,
 }
 
 // By hand, so an image goes over the wire as base64 text with its type named,
@@ -144,9 +144,6 @@ impl Serialize for CommandOutput {
                 }
                 sequence.end()
             }
-            CommandOutput::PendingWindowCapture => Err(serde::ser::Error::custom(
-                "internal error: a pending window capture reached the wire instead of waiting for the frame to be painted",
-            )),
         }
     }
 }
@@ -187,12 +184,66 @@ pub enum Availability {
     },
 }
 
-/// How a command was answered: done, or refused with a reason the user or an
-/// agent can act on. Refusal is a routine outcome, so it is not an `Err`.
-#[derive(Debug, PartialEq)]
-pub enum CommandOutcome {
+/// How a call ended - the state of the call, where a [`CommandOutput`] is the
+/// value it hands back. Refusal is a routine outcome, so it is not an `Err`.
+/// See `186-Editor Server on rmcp.md`.
+#[derive(Debug)]
+pub enum CommandCompletion {
     Done(CommandOutput),
-    Unavailable { reason: String },
+    /// Answered later, once the work is done - `window.screenshot` after the
+    /// next paint. Whoever waits for it may give up by dropping it.
+    Pending(PendingOutput),
+    /// Refused, with a reason the user or an agent can act on.
+    Unavailable {
+        reason: String,
+    },
+}
+
+impl From<CommandOutput> for CommandCompletion {
+    fn from(output: CommandOutput) -> Self {
+        CommandCompletion::Done(output)
+    }
+}
+
+/// A [`CommandOutput`] that does not exist yet. Errors cross as a
+/// [`ReportedError`], since it may be awaited on another thread.
+#[derive(Debug)]
+pub struct PendingOutput(oneshot::Receiver<std::result::Result<CommandOutput, ReportedError>>);
+
+/// What answers a [`PendingOutput`], held by whoever does the work.
+#[derive(Debug)]
+pub struct PendingOutputSender(oneshot::Sender<std::result::Result<CommandOutput, ReportedError>>);
+
+pub fn pending_output() -> (PendingOutputSender, PendingOutput) {
+    let (sender, receiver) = oneshot::channel();
+    (PendingOutputSender(sender), PendingOutput(receiver))
+}
+
+impl PendingOutput {
+    /// The output, once it exists. An error too if the work was dropped
+    /// without an answer, which is a bug on our side.
+    pub async fn output(self) -> std::result::Result<CommandOutput, ReportedError> {
+        self.0.await.unwrap_or_else(|_| {
+            Err(ReportedError::of(&utils::internal!(
+                "a pending command output was dropped without an answer"
+            )))
+        })
+    }
+}
+
+impl PendingOutputSender {
+    /// Nobody waits for the answer any more - the call was cancelled, or
+    /// issued from the UI, which never waits. Check it before doing the work.
+    pub fn is_abandoned(&self) -> bool {
+        self.0.is_closed()
+    }
+
+    pub fn send(self, output: Result<CommandOutput>) {
+        // An abandoned answer has nobody to reach, which is fine.
+        let _ = self
+            .0
+            .send(output.map_err(|error| ReportedError::of(&error)));
+    }
 }
 
 /// Consecutive commands whose keys are equal merge into one undo entry.
@@ -215,7 +266,8 @@ pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
 }
 
-/// An error the editor is displaying, in the form a client can read.
+/// An error in the form a client can read. Unlike `utils::Error`, it can
+/// cross threads.
 #[derive(Clone, Debug)]
 pub struct ReportedError {
     pub message: String,
@@ -255,6 +307,8 @@ pub struct CommandContext<'a> {
     pub last_error: Option<ReportedError>,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
+    /// `window.screenshot`s waiting for this frame to be painted.
+    pub window_captures: Vec<PendingOutputSender>,
     /// For measuring a node before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
@@ -291,6 +345,7 @@ impl<'a> CommandContext<'a> {
             server,
             last_error,
             recompile_requested: false,
+            window_captures: Vec::new(),
             ui,
             history,
         }
@@ -311,11 +366,20 @@ impl<'a> CommandContext<'a> {
     pub fn execute_in_current_history_entry(
         &mut self,
         command: Box<dyn Command>,
-    ) -> Result<CommandOutcome> {
+    ) -> Result<CommandCompletion> {
         if let Availability::Unavailable { reason } = command.availability(self) {
-            return Ok(CommandOutcome::Unavailable { reason });
+            return Ok(CommandCompletion::Unavailable { reason });
         }
-        command.execute(self).map(CommandOutcome::Done)
+        command.execute(self)
+    }
+
+    /// The window as this frame paints it, which does not exist yet: answered
+    /// with an `Image` after that paint.
+    /// See `182-Window and Preview Screenshots.md`.
+    pub fn defer_window_capture(&mut self) -> PendingOutput {
+        let (sender, pending) = pending_output();
+        self.window_captures.push(sender);
+        pending
     }
 
     pub fn can_undo(&self) -> bool {
@@ -353,7 +417,7 @@ impl<'a> CommandContext<'a> {
 /// Runs a top-level command: opens a history entry, runs the command, commits
 /// the entry - or rolls its edits back if the command failed part-way, so a
 /// failed batch leaves the document untouched. One call, one undo entry.
-pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<CommandOutcome> {
+pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
     let coalesce = command.coalesce();
     let now = ctx.now_in_seconds();
     ctx.history.begin_entry();

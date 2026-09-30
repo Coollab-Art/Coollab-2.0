@@ -1,8 +1,8 @@
 use super::require_nodes;
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, CoalesceKey, Command, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
+    Mutates, StaticMutates,
 };
 use crate::document::{Edit, NodeId};
 use egui_noodle::NodeMove;
@@ -26,7 +26,7 @@ impl MoveNodes {
 }
 
 impl Command for MoveNodes {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         for node_move in self.moves {
             // Already there: nothing to record.
             if ctx
@@ -42,7 +42,7 @@ impl Command for MoveNodes {
                 to: node_move.to,
             })?;
         }
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

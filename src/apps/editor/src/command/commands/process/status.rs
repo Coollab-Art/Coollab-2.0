@@ -1,5 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use editor_session::BuildIdentity;
 use schemars::JsonSchema;
@@ -14,14 +15,14 @@ use utils::Result;
 pub struct Status;
 
 impl Command for Status {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         Ok(CommandOutput::Json(json!({
             "build": build_identity(ctx.server.and_then(|server| server.executable_built_at_unix_seconds)),
             "server": ctx.server.map(|server| json!({
                 "port": server.port,
                 "launched_at_unix_seconds": server.launched_at_unix_seconds,
             })),
-        })))
+        })).into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

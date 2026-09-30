@@ -1,5 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
 use compiler_frontend::nodeslib::NodeDefinitionId;
@@ -15,10 +16,10 @@ pub struct SetTransition {
 }
 
 impl Command for SetTransition {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let switcher = super::switcher_at(ctx, self.node)?;
         if switcher.transition == self.definition {
-            return Ok(CommandOutput::Nothing);
+            return Ok(CommandOutput::Nothing.into());
         }
         let mut switcher = switcher.clone();
         switcher.transition = self.definition;
@@ -26,7 +27,7 @@ impl Command for SetTransition {
             id: self.node,
             payload: GraphNode::new(ctx.library, AuthoredNode::Switcher(switcher), self.node),
         })?;
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

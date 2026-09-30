@@ -1,5 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::document::AuthoredNode;
 use schemars::JsonSchema;
@@ -14,7 +15,7 @@ use utils::Result;
 pub struct Dump;
 
 impl Command for Dump {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let nodes: Vec<serde_json::Value> = ctx
             .document
             .graph()
@@ -40,7 +41,8 @@ impl Command for Dump {
             "wires": ctx.document.graph().wires(),
             "preview_root": ctx.node_graph.preview_root(ctx.document),
             "selection": ctx.node_graph.canvas.selection().nodes,
-        })))
+        }))
+        .into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

@@ -1,5 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandContext, CommandOutput, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
+    StaticMutates,
 };
 use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
 use schemars::JsonSchema;
@@ -14,10 +15,10 @@ pub struct SetActiveCard {
 }
 
 impl Command for SetActiveCard {
-    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let switcher = super::switcher_at(ctx, self.node)?;
         if switcher.active_index == self.index {
-            return Ok(CommandOutput::Nothing);
+            return Ok(CommandOutput::Nothing.into());
         }
         let mut switcher = switcher.clone();
         switcher.active_index = self.index;
@@ -25,7 +26,7 @@ impl Command for SetActiveCard {
             id: self.node,
             payload: GraphNode::new(ctx.library, AuthoredNode::Switcher(switcher), self.node),
         })?;
-        Ok(CommandOutput::Nothing)
+        Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

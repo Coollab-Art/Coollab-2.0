@@ -24,6 +24,9 @@ base64 = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
+# `sync` only: how a command answers later (`PendingOutput`), which the
+# browser build needs too.
+tokio = {workspace = true, features = ["sync"]}
 egui-noodle = { path = "../../packages/egui-noodle", features = ["serde"] }
 okhsl = {workspace = true}
 pollster = {workspace = true}
@@ -35,8 +38,16 @@ winit = {workspace = true}
 # The HTTP server (`command/server/`) and saving the debug options are native
 # only, so the editor itself stays buildable for a browser.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+axum = {workspace = true, features = ["http1", "json", "tokio"]}
 dirs = {workspace = true}
-tiny_http = {workspace = true}
+rmcp = {workspace = true, features = ["server", "transport-streamable-http-server"]}
+tokio = {workspace = true, features = ["macros", "net", "rt", "time"]}
+tokio-stream = {workspace = true, features = ["sync"]}
+
+[dev-dependencies]
+# Drives the MCP server in-process, as a client would.
+rmcp = {workspace = true, features = ["client"]}
+tower = {workspace = true, features = ["util"]}
 
 # `image` is used only to widen egui_extras' image loaders to gif/webp (feature
 # unification), not via its Rust API - cargo-machete can't see that.
