@@ -196,3 +196,31 @@ pub(super) struct CompileKey {
     preview_root: Option<NodeId>,
     library_revision: u64,
 }
+
+impl CompileKey {
+    /// What differs from `previous`, in words.
+    pub(super) fn describe_changes_since(&self, previous: Option<&CompileKey>) -> String {
+        let Some(previous) = previous else {
+            return "nothing compiled yet, or a recompile was asked for".to_owned();
+        };
+        let changes: Vec<&str> = [
+            (
+                self.topology_revision != previous.topology_revision,
+                "the graph's topology",
+            ),
+            (self.payload_key != previous.payload_key, "a node's payload"),
+            (
+                self.preview_root != previous.preview_root,
+                "the previewed node",
+            ),
+            (
+                self.library_revision != previous.library_revision,
+                "the nodes library",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(changed, what)| changed.then_some(what))
+        .collect();
+        changes.join(", ")
+    }
+}

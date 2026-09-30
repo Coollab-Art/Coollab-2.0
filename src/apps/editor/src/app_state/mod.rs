@@ -29,6 +29,7 @@ use crate::command::{
     self, Command, CommandContext, CommandOutcome, CommandOutput, CommandQueue, History, Palette,
     PaletteRow, ReportedError, commands, keymap, registry,
 };
+use crate::debug_options::{self, DebugMenu, LOG_RECOMPILES};
 use crate::document::{Document, NodeIdMinter};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_library::load_nodes_library_watched;
@@ -55,6 +56,10 @@ pub struct AppState {
     commands: CommandQueue,
     node_ids: NodeIdMinter,
     palette: Palette,
+    debug_menu: DebugMenu,
+    /// The debug options that were on when last saved, to save again when
+    /// they differ - whichever command switched one.
+    saved_debug_options: Vec<&'static str>,
     /// `None` when it could not start - the editor works without it, and
     /// says so once in the log.
     server: Option<Server>,
@@ -163,6 +168,14 @@ impl AppState {
         };
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
+        match debug_options::load_options() {
+            Ok(unknown) if unknown.is_empty() => {}
+            Ok(unknown) => tracing::warn!(
+                "saved debug options no longer exist, and are ignored: {}",
+                unknown.join(", ")
+            ),
+            Err(error) => tracing::error!("{error}"),
+        }
 
         Self {
             window,
@@ -174,6 +187,8 @@ impl AppState {
             commands: CommandQueue::default(),
             node_ids: NodeIdMinter::new().expect("Failed to draw a random session id"),
             palette: Palette::default(),
+            debug_menu: DebugMenu::default(),
+            saved_debug_options: debug_options::options_on(),
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
@@ -193,6 +208,19 @@ impl AppState {
             egui_winit_state,
             egui_renderer,
             dock_state: create_dock_state(),
+        }
+    }
+
+    fn save_debug_options_if_changed(&mut self) {
+        let options_on = debug_options::options_on();
+        if options_on == self.saved_debug_options {
+            return;
+        }
+        // Recorded even when saving fails, so the error is logged once
+        // rather than every frame.
+        self.saved_debug_options = options_on;
+        if let Err(error) = debug_options::save_options() {
+            tracing::error!("{error}");
         }
     }
 
@@ -218,6 +246,12 @@ impl AppState {
 
         let compile_key = self.compile_key();
         if self.last_compiled != Some(compile_key) {
+            if LOG_RECOMPILES.is_on() {
+                tracing::info!(
+                    "recompiling the preview - changed: {}",
+                    compile_key.describe_changes_since(self.last_compiled.as_ref())
+                );
+            }
             // Recorded before compiling, so a failing graph is not retried
             // every frame: the last good frame stays up with the error over it.
             self.last_compiled = Some(compile_key);
@@ -239,6 +273,8 @@ impl AppState {
         let commands = &mut self.commands;
         let node_ids = &mut self.node_ids;
         let palette = &mut self.palette;
+        let debug_menu = &mut self.debug_menu;
+        let last_compiled = &mut self.last_compiled;
         let server = self.server.as_ref();
         let nodes_menu_request = &mut self.nodes_menu_request;
         let preview = self.preview.as_ref();
@@ -252,6 +288,11 @@ impl AppState {
         let frames_per_second = self.frames_per_second;
         let window_captures = &mut self.window_captures;
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
+            egui::Panel::top("menu_bar").show(ui, |ui| {
+                egui::MenuBar::new().ui(ui, |ui| debug_menu.show(ui, commands));
+            });
+            debug_options::show_debug_views(ui.ctx(), commands);
+
             let style = egui_dock::Style::from_egui(ui.style());
             let mut viewer = TabViewerImpl {
                 nodes_lib,
@@ -282,6 +323,7 @@ impl AppState {
                     node_graph,
                     nodes_menu_request,
                     palette,
+                    debug_menu,
                     node_ids,
                     &mut preview_source,
                     server.map(Server::info),
@@ -310,6 +352,7 @@ impl AppState {
                 node_graph,
                 nodes_menu_request,
                 palette,
+                debug_menu,
                 node_ids,
                 &mut preview_source,
                 server.map(Server::info),
@@ -329,8 +372,12 @@ impl AppState {
             if let Some(server) = server {
                 answer_server_requests(server, &mut ctx, window_captures);
             }
+            if ctx.recompile_requested {
+                *last_compiled = None;
+            }
         });
 
+        self.save_debug_options_if_changed();
         self.paint_egui(full_output);
     }
 }

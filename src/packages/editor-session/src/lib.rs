@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use utils::Result;
 
+/// The folder Coollab keeps its files in, under each platform's profile
+/// directories. Not `Coollab`, which is Coollab v1's.
+pub const APP_FOLDER_NAME: &str = "Coollab2";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub port: u16,
@@ -100,7 +104,7 @@ pub fn sessions_directory() -> Result<PathBuf> {
                 std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"))
             })
     };
-    base.map(|base| base.join("Coollab").join("sessions"))
+    base.map(|base| base.join(APP_FOLDER_NAME).join("sessions"))
         .ok_or_else(|| {
             "no user profile directory for the session files (LOCALAPPDATA / HOME is not set)"
                 .into()

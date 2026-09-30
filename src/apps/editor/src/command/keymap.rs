@@ -100,7 +100,7 @@ pub fn issue_shortcut_commands(
     // is reached - but the rest is left to whatever text field has the
     // keyboard: Ctrl+Z there is the field's.
     if PALETTE.consume(ui) {
-        commands.push(commands::palette::Toggle);
+        commands.push(commands::palette::Open);
     }
     if ui.ctx().egui_wants_keyboard_input() {
         return;

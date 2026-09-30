@@ -18,6 +18,8 @@ pub struct CommandInfo {
     /// once and cannot drift from the code.
     pub schema: fn() -> schemars::Schema,
     pub mutates: Mutates,
+    /// Also a button in the Debug menu, registered with `debug_entry!`.
+    pub is_debug_button: bool,
     parse: fn(Value) -> Result<Box<dyn Command>>,
 }
 
@@ -28,16 +30,29 @@ pub struct CommandInfo {
 /// the path call sites use.
 macro_rules! entry {
     ($group:ident :: $file:ident :: $command:ident) => {
+        entry!(@debug_button false, $group::$file::$command)
+    };
+    (@debug_button $is_debug_button:literal, $group:ident :: $file:ident :: $command:ident) => {
         CommandInfo {
             id: concat!(stringify!($group), ".", stringify!($file)),
             schema: || schemars::schema_for!(commands::$group::$command),
             mutates: <commands::$group::$file::$command as StaticMutates>::MUTATES,
+            is_debug_button: $is_debug_button,
             parse: |args| {
                 Ok(Box::new(serde_json::from_value::<
                     commands::$group::$command,
                 >(args)?))
             },
         }
+    };
+}
+
+/// An `entry!` that is also a button in the Debug menu. It must take no
+/// arguments, since a button has none to give. A button is a command rather
+/// than a kind of debug option: `185-Debug Options.md`.
+macro_rules! debug_entry {
+    ($group:ident :: $file:ident :: $command:ident) => {
+        entry!(@debug_button true, $group::$file::$command)
     };
 }
 
@@ -59,13 +74,19 @@ pub const REGISTRY: &[CommandInfo] = &[
     entry!(history::end_entry::EndEntry),
     entry!(history::batch::Batch),
     entry!(nodes_menu::open::Open),
-    entry!(palette::toggle::Toggle),
+    entry!(palette::open::Open),
+    entry!(palette::close::Close),
     entry!(preview::screenshot::Screenshot),
     entry!(preview::last_error::LastError),
+    debug_entry!(preview::recompile::Recompile),
     entry!(window::screenshot::Screenshot),
     entry!(document::dump::Dump),
     entry!(commands_registry::list::List),
     entry!(process::status::Status),
+    entry!(debug_menu::open::Open),
+    entry!(debug_menu::close::Close),
+    entry!(debug_options::list::List),
+    entry!(debug_options::set::Set),
 ];
 
 /// One command as a client writes it: its id and, unless it takes none, its
@@ -148,8 +169,6 @@ mod tests {
         );
     }
 
-    /// Every registered command has a schema that says what it is, so
-    /// `commands_registry.list` never hands an agent a nameless tool.
     /// Same leniency for a command that takes arguments, all of them optional.
     #[test]
     fn a_command_with_only_optional_arguments_takes_none() {
@@ -170,6 +189,8 @@ mod tests {
         );
     }
 
+    /// Every registered command has a schema that says what it is, so
+    /// `commands_registry.list` never hands an agent a nameless tool.
     #[test]
     fn every_command_documents_itself() {
         for info in REGISTRY {
@@ -178,6 +199,22 @@ mod tests {
             assert!(
                 description.is_some_and(|text| !text.as_str().unwrap_or("").is_empty()),
                 "`{}` has no doc comment to describe it with",
+                info.id
+            );
+        }
+    }
+
+    /// A button has no arguments to give.
+    #[test]
+    fn every_debug_button_takes_no_arguments() {
+        for info in REGISTRY.iter().filter(|info| info.is_debug_button) {
+            assert!(
+                parse(CommandCall {
+                    id: info.id.to_owned(),
+                    args: None,
+                })
+                .is_ok(),
+                "`{}` is a debug button but needs arguments",
                 info.id
             );
         }

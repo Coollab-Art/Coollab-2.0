@@ -29,6 +29,7 @@ mod tests;
 pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
+use crate::debug_options::DebugMenu;
 use crate::document::{Document, Edit, NodeId, NodeIdMinter};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use compiler_frontend::nodeslib::NodesLibrary;
@@ -241,6 +242,7 @@ pub struct CommandContext<'a> {
     pub node_graph: &'a mut NodeGraphState,
     pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
     pub palette: &'a mut Palette,
+    pub debug_menu: &'a mut DebugMenu,
     pub node_ids: &'a mut NodeIdMinter,
     /// What `preview.screenshot` reads.
     pub preview: &'a mut dyn PreviewSource,
@@ -251,6 +253,8 @@ pub struct CommandContext<'a> {
     /// replace it. Reported by `preview.last_error`, so a client driving the
     /// editor sees the same failure the user does.
     pub last_error: Option<ReportedError>,
+    /// Recompile the preview once this frame's commands have run.
+    pub recompile_requested: bool,
     /// For measuring a node before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
@@ -267,6 +271,7 @@ impl<'a> CommandContext<'a> {
         node_graph: &'a mut NodeGraphState,
         nodes_menu_request: &'a mut Option<NodesMenuRequest>,
         palette: &'a mut Palette,
+        debug_menu: &'a mut DebugMenu,
         node_ids: &'a mut NodeIdMinter,
         preview: &'a mut dyn PreviewSource,
         server: Option<ServerInfo>,
@@ -280,10 +285,12 @@ impl<'a> CommandContext<'a> {
             node_graph,
             nodes_menu_request,
             palette,
+            debug_menu,
             node_ids,
             preview,
             server,
             last_error,
+            recompile_requested: false,
             ui,
             history,
         }

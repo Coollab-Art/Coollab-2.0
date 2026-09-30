@@ -3,6 +3,7 @@
 //! `foldwatch` stays namespaced because `Watcher`/`Event` need disambiguation.
 
 mod base36;
+mod debug_option;
 mod error;
 pub mod foldwatch;
 mod fs;
@@ -14,6 +15,7 @@ mod similarity;
 mod string;
 
 pub use base36::*;
+pub use debug_option::*;
 pub use error::*;
 pub use fs::*;
 pub use image_size::*;

@@ -9,8 +9,9 @@ use egui::{Color32, Key, RichText};
 /// How many recently run commands are shown before the rest.
 const RECENT_SHOWN: usize = 5;
 
-/// View state of the palette. Lives in the app; opened and closed by
-/// `commands::palette::Toggle`.
+/// View state of the palette. Lives in the app; opened by
+/// `commands::palette::Open`, closed by `commands::palette::Close` or by the
+/// modal itself (Escape, a click outside, a row picked).
 #[derive(Default)]
 pub struct Palette {
     open: bool,
@@ -26,11 +27,16 @@ pub struct PaletteRow {
 }
 
 impl Palette {
-    pub fn toggle(&mut self) {
-        self.open = !self.open;
-        if self.open {
+    /// Opens it with an empty search. Already open, it keeps what was typed.
+    pub fn open(&mut self) {
+        if !self.open {
             self.query.clear();
         }
+        self.open = true;
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
     }
 
     pub fn is_open(&self) -> bool {

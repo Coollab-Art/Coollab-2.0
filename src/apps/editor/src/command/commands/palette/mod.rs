@@ -1,3 +1,5 @@
-pub(in crate::command) mod toggle;
+pub(in crate::command) mod close;
+pub(in crate::command) mod open;
 
-pub use toggle::Toggle;
+pub use close::Close;
+pub use open::Open;

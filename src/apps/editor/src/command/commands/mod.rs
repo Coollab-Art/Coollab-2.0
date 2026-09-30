@@ -6,6 +6,8 @@
 
 pub mod canvas;
 pub mod commands_registry;
+pub mod debug_menu;
+pub mod debug_options;
 pub mod document;
 pub mod graph;
 pub mod history;
@@ -23,18 +25,30 @@ use compiler_frontend::nodeslib::NodeDefinitionId;
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `graph::AddNode` is not here -
 /// `nodes_menu::Open` is, and collects the arguments. One line per command;
-/// adding one here is part of adding a command.
+/// adding one here is part of adding a command. Then an "Enable" and a
+/// "Disable" row per debug option, both always there so a user told to run
+/// one gets the state they were told to, whatever they started from.
 pub fn palette_commands() -> Vec<Box<dyn Command>> {
-    vec![
+    let mut palette_commands: Vec<Box<dyn Command>> = vec![
         Box::new(history::Undo),
         Box::new(history::Redo),
         Box::new(nodes_menu::Open {
             context: crate::node_graph::NodesMenuContext::Place,
             at: None,
         }),
-        Box::new(palette::Toggle),
         Box::new(process::Status),
-    ]
+        Box::new(preview::Recompile),
+        Box::new(debug_menu::Open),
+    ];
+    for option in crate::debug_options::all_options() {
+        for value in [true, false] {
+            palette_commands.push(Box::new(debug_options::Set {
+                id: option.id.to_owned(),
+                value,
+            }));
+        }
+    }
+    palette_commands
 }
 
 /// Available only while every node named is in the document.

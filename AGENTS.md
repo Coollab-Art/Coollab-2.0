@@ -36,6 +36,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 - `scripts/` - repo-wide checks that belong to no crate, runnable locally and from CI (e.g. `check_post_mortem_citations.py`, which verifies every `` `NNN-Title.md` `` citation resolves - they sit in doc comments, so a sweeping identifier rename can sed straight through one and nothing else would notice; and `check_command_registry.py`, which verifies every editor command has its entry in `command/registry.rs` and is named like its file, the file being what spells its id).
 - `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs the `scripts/` checks + clippy + tests + the snapshot suite (weekly + manual). `release-build.yml` builds cross-platform executables (manual trigger). See `77-CI Tests and Release Builds.md` for the design.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.).
+- `user-data/` - gitignored. What a debug build of the editor remembers between runs (the debug options that are on), kept in the checkout so it never reaches an installed Coollab.
 
 ## Apps and packages
 

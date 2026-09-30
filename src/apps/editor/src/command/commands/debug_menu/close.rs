@@ -5,13 +5,14 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Open the command palette, or close it if it is open. View state only.
+/// Close the Debug menu. Nothing happens if it is already closed. View
+/// state only.
 #[derive(Deserialize, JsonSchema)]
-pub struct Toggle;
+pub struct Close;
 
-impl Command for Toggle {
+impl Command for Close {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandOutput> {
-        ctx.palette.toggle();
+        ctx.debug_menu.close();
         Ok(CommandOutput::Nothing)
     }
 
@@ -20,7 +21,7 @@ impl Command for Toggle {
     }
 
     fn display_name(&self) -> String {
-        "Command palette".to_owned()
+        "Close the Debug menu".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -28,6 +29,6 @@ impl Command for Toggle {
     }
 }
 
-impl StaticMutates for Toggle {
+impl StaticMutates for Close {
     const MUTATES: Mutates = Mutates::EditorState;
 }

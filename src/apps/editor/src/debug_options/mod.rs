@@ -1,0 +1,67 @@
+//! Adding a debug option is one entry in the `debug_options!` block below;
+//! see `guidelines/editor.md`. Why it is shaped this way:
+//! `185-Debug Options.md`.
+
+mod menu;
+// Native only: a browser has no file to keep them in.
+#[cfg(not(target_arch = "wasm32"))]
+mod persistence;
+mod windows;
+
+pub use menu::DebugMenu;
+#[cfg(not(target_arch = "wasm32"))]
+pub use persistence::{load_options, save_options};
+pub use windows::show_debug_views;
+
+use utils::{DebugOption, Result};
+
+utils::debug_options! {
+    /// Log each recompilation of the preview, with what changed to cause it.
+    pub LOG_RECOMPILES: Toggle = "preview.log_recompiles";
+    /// Outline the widget under the mouse, and show why it is laid out the
+    /// way it is.
+    pub EGUI_DEBUG_ON_HOVER: Toggle = "egui.debug_on_hover";
+    /// egui's own debug views: its settings, the widget under the mouse, its
+    /// memory and its textures.
+    pub EGUI_INSPECTION: Window = "egui.inspection";
+}
+
+/// Every option the editor shows - its own, then those of the packages it
+/// uses, once they declare some.
+pub fn all_options() -> impl Iterator<Item = &'static DebugOption> {
+    ALL.iter().copied()
+}
+
+/// The option named `id`. An unknown id lists what it could have been.
+pub fn find_option(id: &str) -> Result<&'static DebugOption> {
+    all_options().find(|option| option.id == id).ok_or_else(|| {
+        let candidates = utils::list_by_similarity(id, all_options().map(|option| option.id));
+        format!("no debug option named `{id}` - did you mean one of: {candidates}").into()
+    })
+}
+
+/// What the UI calls an option: its id as words, `preview.log_recompiles`
+/// being "Preview: Log recompiles".
+pub fn label(option: &DebugOption) -> String {
+    let (group, name) = option.id.rsplit_once('.').unwrap_or(("", option.id));
+    let words = |text: &str| {
+        let text = text.replace(['_', '.'], " ");
+        let mut characters = text.chars();
+        match characters.next() {
+            Some(first) => first.to_uppercase().chain(characters).collect(),
+            None => String::new(),
+        }
+    };
+    if group.is_empty() {
+        words(name)
+    } else {
+        format!("{}: {}", words(group), words(name))
+    }
+}
+
+pub fn options_on() -> Vec<&'static str> {
+    all_options()
+        .filter(|option| option.is_on())
+        .map(|option| option.id)
+        .collect()
+}

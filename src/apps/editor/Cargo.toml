@@ -13,28 +13,29 @@ utils = {path = "../../packages/utils"}
 values = {path = "../../packages/values"}
 variables = {path = "../../packages/variables"}
 # External
-egui = { version = "0.36", features = ["serde"] }
-egui-wgpu = "0.36"
-egui-winit = "0.36"
-egui_extras = { version = "0.36", features = ["default", "image", "file"] }
+egui = {workspace = true, features = ["serde"]}
+egui-wgpu = {workspace = true}
+egui-winit = {workspace = true}
+egui_extras = {workspace = true, features = ["default", "image", "file"]}
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
-egui_dock = "0.21"
+egui_dock = {workspace = true}
 getrandom = {workspace = true}
 base64 = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 egui-noodle = { path = "../../packages/egui-noodle", features = ["serde"] }
-okhsl = "1"
+okhsl = {workspace = true}
 pollster = {workspace = true}
 tracing = {workspace = true}
 tracing-subscriber = {workspace = true}
 wgpu = {workspace = true}
-winit = "0.30"
+winit = {workspace = true}
 
-# The HTTP server (`command/server/`) is native only, so the editor itself
-# stays buildable for a browser.
+# The HTTP server (`command/server/`) and saving the debug options are native
+# only, so the editor itself stays buildable for a browser.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+dirs = {workspace = true}
 tiny_http = {workspace = true}
 
 # `image` is used only to widen egui_extras' image loaders to gif/webp (feature

@@ -1,0 +1,43 @@
+use super::{EGUI_DEBUG_ON_HOVER, EGUI_INSPECTION, label};
+use crate::command::CommandQueue;
+use crate::command::commands::debug_options::Set;
+use utils::{DebugOption, DebugOptionKind};
+
+/// Applies the options egui reads, and draws the debug windows that are on.
+pub fn show_debug_views(ctx: &egui::Context, commands: &mut CommandQueue) {
+    if ctx.debug_on_hover() != EGUI_DEBUG_ON_HOVER.is_on() {
+        ctx.set_debug_on_hover(EGUI_DEBUG_ON_HOVER.is_on());
+    }
+    show_window(&EGUI_INSPECTION, ctx, commands, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::CollapsingHeader::new("Settings").show(ui, |ui| ctx.settings_ui(ui));
+            egui::CollapsingHeader::new("Inspection").show(ui, |ui| ctx.inspection_ui(ui));
+            egui::CollapsingHeader::new("Memory").show(ui, |ui| ctx.memory_ui(ui));
+            egui::CollapsingHeader::new("Textures").show(ui, |ui| ctx.texture_ui(ui));
+        });
+    });
+}
+
+/// The window of a `Window` option, while it is on. Closing it switches the
+/// option off, through a command like every other change.
+fn show_window(
+    option: &'static DebugOption,
+    ctx: &egui::Context,
+    commands: &mut CommandQueue,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    debug_assert_eq!(option.kind, DebugOptionKind::Window);
+    if !option.is_on() {
+        return;
+    }
+    let mut open = true;
+    egui::Window::new(label(option))
+        .open(&mut open)
+        .show(ctx, add_contents);
+    if !open {
+        commands.push(Set {
+            id: option.id.to_owned(),
+            value: false,
+        });
+    }
+}

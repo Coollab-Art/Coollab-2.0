@@ -82,7 +82,7 @@ fn verify_can_be_a_step(command: &dyn Command) -> Result<()> {
 #[derive(Deserialize, JsonSchema)]
 #[schemars(
     rename = "Batch",
-    description = "Several commands as one: one undo entry, and all or nothing - if one fails part-way, everything before it is rolled back too. How an external caller groups what it sends. Answers an array with one output per step, in order (`null` for a step that returns nothing). Only edits may be steps: queries, undo/redo and UI toggles go in requests of their own, after the batch."
+    description = "Several commands as one: one undo entry, and all or nothing - if one fails part-way, everything before it is rolled back too. How an external caller groups what it sends. Answers an array with one output per step, in order (`null` for a step that returns nothing). Only edits may be steps: queries, undo/redo and editor-state commands (the palette, debug options) go in requests of their own, after the batch."
 )]
 struct BatchCall {
     /// Shown in the palette and the logs for the batch as a whole.

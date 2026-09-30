@@ -11,14 +11,11 @@ target
 **/.tmp-projections
 .claude/settings.local.json
 /private/
+# What a debug build of the editor remembers between runs
+/user-data/
 .obsidian/
 src/apps/editor-dioxus/dist
 src/tests/tmp
 .claude/local
 **/node_modules/
-**/references/
-**/screenshot/
-**/metadata.json
-**/README.md
-**/README.body.md
 .antigravityignore

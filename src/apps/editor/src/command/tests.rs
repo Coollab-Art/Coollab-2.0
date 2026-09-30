@@ -35,6 +35,7 @@ struct Editor {
     node_graph: NodeGraphState,
     nodes_menu_request: Option<NodesMenuRequest>,
     palette: Palette,
+    debug_menu: DebugMenu,
     node_ids: NodeIdMinter,
     history: History,
     egui: egui::Context,
@@ -48,6 +49,7 @@ impl Editor {
             node_graph: NodeGraphState::new(),
             nodes_menu_request: None,
             palette: Palette::default(),
+            debug_menu: DebugMenu::default(),
             node_ids: NodeIdMinter::new().unwrap(),
             history: History::new(),
             egui: egui::Context::default(),
@@ -74,6 +76,7 @@ impl Editor {
                 &mut self.node_graph,
                 &mut self.nodes_menu_request,
                 &mut self.palette,
+                &mut self.debug_menu,
                 &mut self.node_ids,
                 &mut no_preview,
                 None,
@@ -345,7 +348,7 @@ fn a_batch_refuses_every_step_that_is_not_an_edit() {
         Box::new(commands::history::Undo) as Box<dyn Command>,
         Box::new(commands::window::Screenshot),
         Box::new(commands::document::Dump),
-        Box::new(commands::palette::Toggle),
+        Box::new(commands::palette::Open),
     ] {
         let outcome = editor.run(commands::history::Batch {
             label: "refused".to_owned(),

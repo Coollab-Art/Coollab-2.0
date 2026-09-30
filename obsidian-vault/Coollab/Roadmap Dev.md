@@ -19,7 +19,10 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 ## UI, Editor
 
-- the fact the switcher's time pin is required is bad since it is not necessary when there is no transition set
+- buttons (and menu items etc) that trigger commands (basically all of them) should know what command they relate to, so they can automatically show the coresponding keybind from the keymap. We have no such button right now, right ? Maybe exporting an image to file could be our first one. The menu item would open a window where you select size and path etc, then press go. What would this command Mutates:: be ? It's not quite Nothing, maybe a new type Disk / External ?
+
+- tasks system
+
 
 - Make a web version of the Editor ? Would be nice to quickly update it for the beta testers without them having to install new versions all the time. Need to do it early, as it impacts many other decisions (not relying on filesystem too much, or at least finding fallbacks / disable message for everything that can't run on web etc). Maybe prevent people from saving projects on web, so it doesn't break when we release a new version
 - Generate node thumbnails
@@ -142,7 +145,6 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 ## Error logging / debug options
 
-- Debug Option is just a Variable in a blackboard ? (probably not the main blackboard, but another on the side) We can reuse the Even type for buttons Debug Opt, and Boolean for toggle Debug Opts
 - read the TODO(Error)
 - review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
 - setup proper error handling system
@@ -150,15 +152,6 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 	- the editor has no error-surfacing UI at all: everything goes to `tracing`. An internal error (`utils::is_internal`) should be visibly distinguishable from a user error
 - `dir_has_entries` should return an internal error when dir is not found / no right to read
 - always return Errors; avoid `debug!`, logging, etc.; never silently ignore errors / empty-options returned by a call to a function / library
-- "debug options" system (claude should feel free to create some, also it can use them for debugging (need a way to enable / disable them programmatically) Claude should know the list of them to know the debugging tools available to it when it needs to debug something) ((cf `69-MCP - HTTP - AI Agent Integration.md`))
-  - Criterion for the system:
-    - can set them via CLI flags
-    - can set them programmatically
-    - can set them from the UI, and they are serialized (is it a good idea ? it would conflict with setting them from CLI. And do users want it ? They probably only enable it because i tell them to, and then they forget to disable it. If we do so, we should make sure that useful things like framerate are not in debug options)
-    - each app has it's own
-    - each "module" can declare it's own, so that eg any app using the Compiler crate gets the Compiler debug options
-    - must be very easy to add new debug options (use macros ? or a stringly-typed system)
-  - debug option to print whenever we rerender
   - those logs like `debug!("Loading image from disk: {}", canonical_path.display());` should be enable by a debug option ? Or always present is fine ?
   - debug option to output the IrGraph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
   - Revisit this section of AGENTS.md, probably make a dedicated ddebug option section
