@@ -1655,6 +1655,7 @@ dependencies = [
  "utils",
  "values",
  "variables",
+ "web-time",
  "wgpu",
  "winit",
 ]
@@ -5159,6 +5160,7 @@ dependencies = [
  "values",
  "variables",
  "walkdir",
+ "web-time",
  "wgpu",
  "wmidi",
 ]

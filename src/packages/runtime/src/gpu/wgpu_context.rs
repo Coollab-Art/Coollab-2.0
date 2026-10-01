@@ -150,6 +150,8 @@ impl WgpuContext {
 
     /// The adapter and surface survive device loss; only device + queue need replacement.
     pub fn recreate_device(&mut self) -> Result<()> {
+        // TODO(Web) a browser can't block on the device request.
+        #[allow(clippy::disallowed_methods)]
         let (device, queue) = pollster::block_on(
             self.adapter
                 .request_device(&device_descriptor(&self.adapter)),
@@ -198,6 +200,10 @@ impl WgpuContext {
         // Pop every scope even once one has reported, otherwise the stack is unbalanced
         // and the next `pop` panics.
         let mut first_error = None;
+        // TODO(Web) a browser can't block on the pops, which resolve as promises:
+        // the error would have to be reported a frame late. See
+        // `150-Encoder Submit Error Scope.md`.
+        #[allow(clippy::disallowed_methods)]
         for error_scope in error_scopes.into_iter().rev() {
             if let Some(error) = pollster::block_on(error_scope.pop()) {
                 first_error = first_error.or(Some(error));

@@ -23,7 +23,12 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 
 
-- Make a web version of the Editor ? Would be nice to quickly update it for the beta testers without them having to install new versions all the time. Need to do it early, as it impacts many other decisions (not relying on filesystem too much, or at least finding fallbacks / disable message for everything that can't run on web etc). Maybe prevent people from saving projects on web, so it doesn't break when we release a new version
+- [[Web]]: the [[Player]] runs in a browser, and so will a restricted Editor at launch, for outreach: workshops with nothing to install, trying Coollab from a link, remixable shared projects. Not for beta testers: a native update check or the [[Launcher]] gets them new versions for less, and tests the real product. See `188-Web Editor.md`. Today only web-readiness is enforced (`scripts/check_browser_build.py`). Left to do:
+	- The web Player's entry point, and the async GPU work it needs (the `TODO(Web)`s in `runtime`: device creation, error scopes, readback)
+	- Separate the Editor's platform shell (`main.rs`, `app_state`, built on `egui-winit`, which doesn't build for a browser) from the rest, so the rest gets checked for the browser too
+	- Versioned project files with migrations, rather than forbidding saves on the web
+	- WebGPU gaps: no `POLYGON_MODE_LINE` (wireframe renderer), `FLOAT32_FILTERABLE` is optional; `cosmic-text` can't reach system fonts, so bundle them
+	- Where a browser build gets the node library and a node's sibling files (`.vs`, IMPORTED images) from: embedded, or fetched
 - Generate node thumbnails
 - Wire snapping affordance: when a dragged wire comes close enough to a pin, a short link grows out of the pin toward the wire, showing what releasing will connect to. Seen in a node program whose name we lost; Node Wrangler's lazy connect is the same idea at node scale. Belongs in [[egui-noodle]] once `pin_at` drives an overlay.
 - [[TiXL]] has a very good graph UX - study it and write down what specifically works, here or in its note. Our "similar software" notes ([[TiXL]], [[Cables]], [[Notch]], [[Womp]], ...) are bare URLs with no UX observations; this is the file they should feed.

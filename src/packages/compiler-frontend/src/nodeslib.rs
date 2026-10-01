@@ -222,6 +222,8 @@ impl NodeDefinitionId {
     }
 }
 
+// TODO(Web) a browser build embeds the node library or fetches it.
+#[allow(clippy::disallowed_methods)]
 pub fn read_node_content(path: &std::path::Path) -> utils::Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }

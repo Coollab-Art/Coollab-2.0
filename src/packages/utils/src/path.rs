@@ -1,6 +1,8 @@
 use crate::Result;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use url::Url;
 
 /// Falls back to the full path's display string when `path` has no filename
@@ -18,6 +20,7 @@ pub fn display_filename(path: &Path) -> String {
 /// Falls back to the bare `display()` string when stdout is not a terminal (CI
 /// logs, pipes, file redirects), so the raw escape bytes never leak into
 /// non-interactive output.
+#[cfg(not(target_arch = "wasm32"))] // A browser has no terminal
 pub fn file_link_in_terminal(path: &Path) -> String {
     let text = path.display().to_string();
     if !std::io::stdout().is_terminal() {
@@ -32,6 +35,7 @@ pub fn file_link_in_terminal(path: &Path) -> String {
 /// The `file://` URL for `path` (percent-encoded, per RFC 8089), or `None` if
 /// the path cannot be resolved to an absolute path. Correctly handles Windows
 /// drive letters and UNC shares, and non-UTF-8 components on Unix.
+#[cfg(not(target_arch = "wasm32"))] // `Url::from_file_path` doesn't exist there
 pub fn file_uri(path: &Path) -> Option<String> {
     let absolute = std::path::absolute(path).ok()?;
     Url::from_file_path(&absolute).ok().map(String::from)
@@ -46,6 +50,9 @@ pub struct CanonicalizedPath(PathBuf);
 impl CanonicalizedPath {
     /// Errors if the file does not exist or the OS cannot resolve the path
     /// through symlinks.
+    // TODO(Web) always errors in a browser. Paths there would name a file the
+    // user picked or one the page fetched, not a place on disk.
+    #[allow(clippy::disallowed_methods)]
     pub fn new(path: &Path) -> Result<Self> {
         std::fs::canonicalize(path)
             .map(Self)

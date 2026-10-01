@@ -95,7 +95,7 @@ Sources are how equivalence gets asserted rather than asserted-in-a-comment: the
 
 The sharing is structural: a source cannot declare a reference of its own, and there is no per-source tolerance. A source that legitimately can't match is not a source of that test - it belongs to a sibling test whose subject is narrowed to what it *can* express, so the format keeps its coverage. `unit_cube` and `unit_cube_material` are that ladder: PLY and STL carry no material, so the colored cube is a separate test, with OBJ and glTF as its sources.
 
-What that rule is *not* is licence to edit an input until it agrees. OBJ sits out `unit_cube` because assimp fabricates a grey material for a file declaring none, and an `mtl` saying "white" would turn the test green while burying the bug (`TODO(3D)` in `compiler`'s `model_parsing.rs`). The input is kept as `model/failing/unit_cube_obj`, whose reference holds the wrong-but-current darker render - so it passes, and `failing/` is what records that we know it isn't right.
+What that rule is *not* is licence to edit an input until it agrees. OBJ sits out `unit_cube` because assimp fabricates a grey material for a file declaring none, and an `mtl` saying "white" would turn the test green while burying the bug (`TODO(3D)` in `compiler`'s `model_parsing/assimp.rs`). The input is kept as `model/failing/unit_cube_obj`, whose reference holds the wrong-but-current darker render - so it passes, and `failing/` is what records that we know it isn't right.
 
 Two consequences worth knowing:
 

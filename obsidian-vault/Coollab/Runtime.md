@@ -27,3 +27,4 @@
 
 - `Runtime::render` on an empty `RtFunction` returns a transparent image rather than an error (the `HACK` in `executor.rs`), so "no graph loaded" and "a graph that produced nothing" look identical to the caller. Convenient for the [[Editor]]'s empty state, and wrong for anything that needs to tell a blank on purpose from a blank by accident. The no-output case wants a real design - an outcome enum rather than a made-up image?
 
+- `runtime::ndi` and `runtime::render_loop` have no user left: only the deprecated `editor-dioxus` called them. They are native-only now (a browser build has neither), and they are dead code until [[Render Output]] wires NDI and output windows into the [[Editor]]. Keep them as the starting point for that, or delete them and let that work start from `63-NDI Output.md`? (`utils::remove_files_if` is unused too.)

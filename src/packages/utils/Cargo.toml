@@ -4,9 +4,12 @@ name = "utils"
 
 [dependencies]
 bytemuck = {workspace = true, features = ["derive"]}
-notify = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 num-traits = {workspace = true}
 rapidfuzz = {workspace = true}
+
+# Native only: `foldwatch`, `fs` and `file_uri` are.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+notify = {workspace = true}
 url = {workspace = true}
 walkdir = {workspace = true}

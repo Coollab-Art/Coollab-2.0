@@ -236,6 +236,9 @@ pub(super) fn add_imported_images(
     };
     for kv in imported {
         // TODO(ISF) display error to isf dev if "path" is an absolute path
+        // TODO(Web) the node's sibling files come from wherever a browser build
+        // gets the node library from, not from disk.
+        #[allow(clippy::disallowed_methods)]
         let abs_path = path_to_folder_containing_node
             .join(Path::new(&kv.1.PATH))
             .canonicalize()

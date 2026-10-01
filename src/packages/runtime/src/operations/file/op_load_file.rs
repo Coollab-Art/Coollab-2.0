@@ -1,5 +1,7 @@
 use crate::prelude::*;
-use values::prelude::Value;
+#[cfg(target_arch = "wasm32")]
+use utils::unsupported_in_browser;
+use values::prelude::{PathValue, Value};
 
 #[derive(Debug, Clone)]
 pub struct OpLoadFileDesc {
@@ -35,14 +37,7 @@ impl Operation for OpLoadFileDesc {
         if path.raw().as_os_str().is_empty() {
             return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
         }
-        let canonical_path = path.canonical()?;
-        let bytes = std::fs::read(canonical_path).map_err(|e| {
-            format!(
-                "Failed to read '{}': {e} - check the path exists and is readable",
-                canonical_path.display()
-            )
-        })?;
-        Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
+        Ok(vec![Data::Bytes(BytesData(Arc::new(read_file(&path)?)))])
     }
 
     fn kind(&self) -> OpKind {
@@ -52,4 +47,22 @@ impl Operation for OpLoadFileDesc {
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
         ctx.version_from_inputs(&self.inputs())
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_file(path: &PathValue) -> Result<Vec<u8>> {
+    let canonical_path = path.canonical()?;
+    std::fs::read(canonical_path).map_err(|e| {
+        format!(
+            "Failed to read '{}': {e} - check the path exists and is readable",
+            canonical_path.display()
+        )
+        .into()
+    })
+}
+
+// TODO(Web) a file the user picked, or one fetched from the page's server.
+#[cfg(target_arch = "wasm32")]
+fn read_file(_path: &PathValue) -> Result<Vec<u8>> {
+    Err(unsupported_in_browser!("Loading files from disk"))
 }

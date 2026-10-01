@@ -2,10 +2,10 @@
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 use utils::{Error, Result};
 use values::prelude::*;
 use variables::prelude::*;
+use web_time::Instant;
 
 pub struct MidiEvent {
     /// Device name from `port_name()`, sanitized on Linux (ALSA suffix stripped).

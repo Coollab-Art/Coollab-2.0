@@ -87,6 +87,50 @@ macro_rules! internal {
     };
 }
 
+/// A feature this build can't provide because it runs in a browser (no video
+/// decoding, no filesystem, no native libraries, ...). Carrying that in the
+/// value (recovered with [`is_unsupported_in_browser`]) lets the app propose
+/// the fix, which only it knows (a desktop version to download, or none). See
+/// `189-Browser Build Check.md`.
+///
+/// Build one with the [`unsupported_in_browser!`] macro.
+#[derive(Debug)]
+pub struct UnsupportedInBrowserError {
+    feature: String,
+}
+
+impl UnsupportedInBrowserError {
+    pub fn new(feature: String) -> Self {
+        Self { feature }
+    }
+}
+
+impl std::fmt::Display for UnsupportedInBrowserError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} is not available in a browser", self.feature)
+    }
+}
+
+impl std::error::Error for UnsupportedInBrowserError {}
+
+/// Whether this error was built by [`unsupported_in_browser!`].
+pub fn is_unsupported_in_browser(error: &Error) -> bool {
+    error.downcast_ref::<UnsupportedInBrowserError>().is_some()
+}
+
+/// Build an [`Error`] saying a feature isn't available in a browser build.
+/// Same syntax as `format!`, naming the feature.
+///
+/// ```ignore
+/// return Err(unsupported_in_browser!("Video playback"));
+/// ```
+#[macro_export]
+macro_rules! unsupported_in_browser {
+    ($($arg:tt)*) => {
+        $crate::Error::from($crate::UnsupportedInBrowserError::new(format!($($arg)*)))
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +139,13 @@ mod tests {
     fn internal_errors_are_recognized() {
         assert!(is_internal(&internal!("something impossible happened")));
         assert!(!is_internal(&Error::from("a plain user-facing error")));
+    }
+
+    #[test]
+    fn unsupported_in_browser_errors_are_recognized() {
+        assert!(is_unsupported_in_browser(&unsupported_in_browser!("Video")));
+        assert!(!is_unsupported_in_browser(&internal!("a bug")));
+        assert!(!is_unsupported_in_browser(&Error::from("a plain error")));
     }
 
     #[test]

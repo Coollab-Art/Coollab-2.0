@@ -1,22 +1,9 @@
 ﻿// See `66-Video Playback Node.md`
 
 use crate::prelude::*;
+use std::path::Path;
 use std::sync::Mutex;
 use values::prelude::Value;
-
-#[derive(Debug, Clone)]
-pub struct OpVideoPlayerDesc {
-    pub label: Option<String>,
-    pub path: PathBuf,
-    /// Playback time in seconds (fed by a `Time` source).
-    pub time: InputPin<DtyFloat>,
-}
-
-impl OpVideoPlayerDesc {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.time.from]
-    }
-}
 
 /// Runtime materialization of `OpVideoPlayerDesc`. Owns an ffmpeg
 /// `VideoDecoder` and outputs one `ImageData` per execute call, keyed off the

@@ -5,7 +5,6 @@
 mod ffi;
 
 use crate::prelude::*;
-use PathBuf;
 use ffi::{
     NDILIB_SEND_TIMECODE_SYNTHESIZE, NDIlib_FourCC_video_type_e, NDIlib_frame_format_type_e,
     NDIlib_send_create_t, NDIlib_video_frame_v2_t, NdiFunctions,

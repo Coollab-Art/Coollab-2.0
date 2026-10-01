@@ -76,6 +76,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: wasm32-unknown-unknown
 
       - name: Cache cargo registry, git deps, and target/
         if: steps.skip_check.outputs.skip != 'true'
@@ -103,6 +104,12 @@ jobs:
         if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # The crates the Player needs must keep building for a browser, and avoid
+      # the calls that compile there but fail at runtime. See the script.
+      - name: Browser build
+        if: steps.skip_check.outputs.skip != 'true'
+        run: python scripts/check_browser_build.py
 
       - name: Unit tests
         if: steps.skip_check.outputs.skip != 'true'

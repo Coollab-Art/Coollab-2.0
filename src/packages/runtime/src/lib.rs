@@ -23,11 +23,16 @@ mod graph;
 mod image_data;
 mod index_buffer_data;
 pub mod midi;
+// Native only: loads the NDI runtime as a native library.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod ndi;
 pub mod operations;
 mod output;
 pub mod output_configuration;
 mod prelude;
+// Native only: runs on its own thread, and a browser page has one surface, not
+// output windows.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod render_loop;
 mod system_variables;
 mod text_data;

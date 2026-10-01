@@ -1,10 +1,14 @@
+#[cfg(not(target_arch = "wasm32"))]
+use crate::operations::OpVideoPlayer;
 use crate::operations::{
     OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpMathExpression, OpParseFont, OpPerChannel,
-    OpSwitcher, OpTextTemplate, OpUniformBuffer, OpVideoPlayer,
+    OpSwitcher, OpTextTemplate, OpUniformBuffer,
 };
 use crate::prelude::*;
 use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::HashMap;
+#[cfg(target_arch = "wasm32")]
+use utils::unsupported_in_browser;
 use variables::prelude::VariableStore;
 
 /// The runtime's live, executable form of an `RtFunctionDesc`: a graph of
@@ -241,6 +245,9 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
         OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(wgpu, desc)?),
+        #[cfg(not(target_arch = "wasm32"))]
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
+        #[cfg(target_arch = "wasm32")]
+        OperationDesc::VideoPlayer(_) => return Err(unsupported_in_browser!("Video playback")),
     })
 }

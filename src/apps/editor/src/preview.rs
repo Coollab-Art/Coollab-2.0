@@ -60,6 +60,12 @@ pub fn show_preview(
             .show(ui, |ui| {
                 ui.colored_label(color, label);
                 ui.label(error.to_string());
+                if utils::is_unsupported_in_browser(error) {
+                    ui.hyperlink_to(
+                        "Download the desktop version",
+                        "https://coollab-art.com/Download",
+                    );
+                }
             });
     }
 }

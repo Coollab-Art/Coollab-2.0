@@ -1,8 +1,9 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use utils::Result;
+use std::time::Duration;
+use utils::{Result, unsupported_in_browser};
+use web_time::Instant;
 
 /// Captures audio from an input device. The capture runs on a separate high-priority
 /// thread managed by cpal, writing into a ring buffer read from the main thread.
@@ -143,6 +144,10 @@ impl AudioCapture {
 
     /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
     pub fn new_default_device(buffer_duration: Duration) -> Result<Self> {
+        // TODO(Web) capture through `getUserMedia`: cpal's WebAudio host is output only.
+        if cfg!(target_arch = "wasm32") {
+            return Err(unsupported_in_browser!("Audio input"));
+        }
         let host = cpal::default_host();
         let device = host
             .default_input_device()
@@ -152,6 +157,9 @@ impl AudioCapture {
 
     /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
     pub fn new_from_device_info(info: &AudioDeviceInfo, buffer_duration: Duration) -> Result<Self> {
+        if cfg!(target_arch = "wasm32") {
+            return Err(unsupported_in_browser!("Audio input"));
+        }
         let device = find_device_by_id(&info.id)
             .ok_or_else(|| format!("Audio device '{}' not found", info.name))?;
         Self::new_from_device(&device, buffer_duration)

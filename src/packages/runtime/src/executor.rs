@@ -14,6 +14,7 @@ use tracing::debug;
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
+use web_time::Instant;
 
 #[derive(Derivative)]
 #[derivative(Debug)]
@@ -29,7 +30,7 @@ pub struct Runtime {
     /// Max input_duration across all audio nodes in the current graph.
     audio_duration: Option<Duration>,
     // TODO(Runtime) osc_manager
-    last_update_instant: Option<std::time::Instant>,
+    last_update_instant: Option<Instant>,
 }
 
 impl Runtime {
@@ -38,6 +39,9 @@ impl Runtime {
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
         // TODO(Runtime) we shouldn't depend on the window like that
+        // TODO(Web) a browser can't block on the adapter and device requests:
+        // constructing a `Runtime` has to become async.
+        #[allow(clippy::disallowed_methods)]
         let wgpu = {
             pollster::block_on(WgpuContext::new(window, window_size)) // TODO(Runtime) instead of pollster, reuse the tokio runtime?
         };
@@ -47,6 +51,7 @@ impl Runtime {
 
     /// Create a headless Runtime without a window surface.
     pub fn new_headless() -> Self {
+        #[allow(clippy::disallowed_methods)] // TODO(Web) see `new`
         let wgpu = pollster::block_on(WgpuContext::new_headless());
         Self::create(wgpu, None)
     }
@@ -345,7 +350,7 @@ impl Runtime {
 
     /// Returns 0 on the first call. Result is in nanoseconds.
     fn compute_real_delta_time(&mut self) -> i64 {
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         let delta_nanos = match self.last_update_instant {
             Some(prev) => (now - prev).as_nanos() as i64,
             None => 0,

@@ -108,6 +108,8 @@ fn load_custom_vertex_shader(
     base_name: &str,
 ) -> Result<Option<String>> {
     let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
+    // TODO(Web) see the same TODO in `inputs.rs`.
+    #[allow(clippy::disallowed_methods)]
     match std::fs::read_to_string(&vertex_shader_path) {
         Ok(content) => Ok(Some(content)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
