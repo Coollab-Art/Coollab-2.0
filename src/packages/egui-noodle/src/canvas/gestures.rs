@@ -103,6 +103,9 @@ pub(super) struct InsertTarget<I> {
 /// What is under the pointer while nothing is being dragged.
 #[derive(Clone, Copy, Debug)]
 pub struct Hovered<I> {
+    /// Graph space: the pointer, while it is over the canvas and nothing is
+    /// on top of it.
+    pub pos: Option<Pos2>,
     pub wire: Option<Wire<I>>,
     pub pin: Option<AnyPin<I>>,
 }
@@ -111,6 +114,7 @@ pub struct Hovered<I> {
 impl<I> Default for Hovered<I> {
     fn default() -> Self {
         Self {
+            pos: None,
             wire: None,
             pin: None,
         }
@@ -155,6 +159,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         let Some(pointer) = pointer else {
             return;
         };
+        self.hovered.pos = Some(pointer);
         self.hovered.pin = self.layout.pin_at(pointer, style.pin_hit_expansion);
         if self.hovered.pin.is_none() && self.layout.node_at(pointer).is_none() {
             self.hovered.wire = self
