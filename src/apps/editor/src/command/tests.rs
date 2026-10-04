@@ -4,26 +4,35 @@
 use super::commands;
 use super::*;
 use crate::document::test_support::*;
+use crate::files::scratch_folder;
 use crate::node_graph::NodeGraphState;
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::Pos2;
 use egui_noodle::Wire;
 use std::collections::BTreeSet;
 
-/// Tests render nothing, so there is no preview to screenshot.
-struct NoPreview;
+/// Tests render nothing. One that needs a preview turns `rendered` on, and
+/// then a "PNG" is the size it was asked for, as text - what an export test
+/// checks the file against.
+#[derive(Default)]
+struct FakePreview {
+    rendered: bool,
+}
 
-impl PreviewSource for NoPreview {
+impl PreviewSource for FakePreview {
     fn has_preview(&self) -> bool {
-        false
+        self.rendered
     }
 
     fn last_frame_png(&mut self) -> Result<Vec<u8>> {
         Err("no preview in tests".into())
     }
 
-    fn render_png(&mut self, _size: utils::ImageSize) -> Result<Vec<u8>> {
-        Err("no preview in tests".into())
+    fn render_png(&mut self, size: utils::ImageSize) -> Result<Vec<u8>> {
+        if !self.rendered {
+            return Err("no preview in tests".into());
+        }
+        Ok(format!("{}x{}", size.width(), size.height()).into_bytes())
     }
 }
 
@@ -35,8 +44,10 @@ struct Editor {
     node_graph: NodeGraphState,
     nodes_menu_request: Option<NodesMenuRequest>,
     palette: Palette,
+    image_export_dialog: ImageExportDialog,
     node_ids: NodeIdMinter,
     history: History,
+    preview: FakePreview,
     egui: egui::Context,
 }
 
@@ -48,8 +59,10 @@ impl Editor {
             node_graph: NodeGraphState::new(),
             nodes_menu_request: None,
             palette: Palette::default(),
+            image_export_dialog: ImageExportDialog::default(),
             node_ids: NodeIdMinter::new().unwrap(),
             history: History::new(),
+            preview: FakePreview::default(),
             egui: egui::Context::default(),
         }
     }
@@ -62,7 +75,6 @@ impl Editor {
     fn run_boxed(&mut self, command: Box<dyn Command>) -> Result<CommandCompletion> {
         let mut outcome = None;
         let mut command = Some(command);
-        let mut no_preview = NoPreview;
         let egui = self.egui.clone();
         egui.run_ui(Default::default(), |ui| {
             let Some(command) = command.take() else {
@@ -74,8 +86,9 @@ impl Editor {
                 &mut self.node_graph,
                 &mut self.nodes_menu_request,
                 &mut self.palette,
+                &mut self.image_export_dialog,
                 &mut self.node_ids,
-                &mut no_preview,
+                &mut self.preview,
                 None,
                 None,
                 ui,
@@ -409,4 +422,102 @@ fn every_palette_command_judges_its_availability() {
         let outcome = editor.run_boxed(command);
         assert!(outcome.is_ok());
     }
+}
+
+fn size(width: u32, height: u32) -> commands::preview::RequestedSize {
+    commands::preview::RequestedSize { width, height }
+}
+
+fn is_unavailable(completion: CommandCompletion) -> bool {
+    matches!(completion, CommandCompletion::Unavailable { .. })
+}
+
+/// `export_image` never replaces a file - `replace_image` is the destructive
+/// one, and only it may.
+#[test]
+fn exporting_refuses_an_existing_file_and_replacing_overwrites_it() {
+    let mut editor = Editor::new();
+    editor.preview.rendered = true;
+    let path = scratch_folder("export_then_replace").join("image.png");
+
+    editor
+        .run(commands::preview::ExportImage {
+            path: path.clone(),
+            size: size(4, 3),
+        })
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"4x3");
+
+    let again = editor
+        .run(commands::preview::ExportImage {
+            path: path.clone(),
+            size: size(8, 6),
+        })
+        .unwrap();
+    assert!(is_unavailable(again));
+    assert_eq!(std::fs::read(&path).unwrap(), b"4x3");
+
+    editor
+        .run(commands::preview::ReplaceImage {
+            path: path.clone(),
+            size: size(8, 6),
+        })
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"8x6");
+}
+
+#[test]
+fn exporting_before_anything_was_rendered_is_refused() {
+    let mut editor = Editor::new();
+    let path = scratch_folder("export_unrendered").join("image.png");
+    let completion = editor
+        .run(commands::preview::ExportImage {
+            path: path.clone(),
+            size: size(4, 3),
+        })
+        .unwrap();
+    assert!(is_unavailable(completion));
+    assert!(!path.exists());
+}
+
+/// The dialog's settings are what a plugin sets and exports with, without
+/// the dialog ever being shown.
+#[test]
+fn the_dialog_exports_its_settings_while_closed() {
+    let mut editor = Editor::new();
+    editor.preview.rendered = true;
+    let path = scratch_folder("dialog_export").join("image.png");
+
+    let completion = editor.run(commands::image_export_dialog::Export).unwrap();
+    assert!(is_unavailable(completion), "no path is set yet");
+
+    editor
+        .run(commands::image_export_dialog::Set {
+            width: Some(5),
+            height: None,
+            path: Some(path.clone()),
+        })
+        .unwrap();
+    editor.run(commands::image_export_dialog::Export).unwrap();
+    let full_hd_height = utils::ImageSize::FULL_HD.height();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        format!("5x{full_hd_height}").into_bytes()
+    );
+}
+
+#[test]
+fn setting_a_zero_size_is_an_error_and_keeps_the_last_one() {
+    let mut editor = Editor::new();
+    let before = editor.image_export_dialog.settings.clone();
+    assert!(
+        editor
+            .run(commands::image_export_dialog::Set {
+                width: Some(0),
+                height: None,
+                path: None,
+            })
+            .is_err()
+    );
+    assert_eq!(editor.image_export_dialog.settings, before);
 }

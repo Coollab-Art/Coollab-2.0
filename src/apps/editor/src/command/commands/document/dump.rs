@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::AuthoredNode;
 use schemars::JsonSchema;
@@ -58,6 +58,6 @@ impl Command for Dump {
     }
 }
 
-impl StaticMutates for Dump {
-    const MUTATES: Mutates = Mutates::Nothing;
+impl StaticRisk for Dump {
+    const RISK: Risk = Risk::ReadOnly;
 }

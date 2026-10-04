@@ -1,5 +1,5 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -30,6 +30,6 @@ impl Command for Screenshot {
     }
 }
 
-impl StaticMutates for Screenshot {
-    const MUTATES: Mutates = Mutates::Nothing;
+impl StaticRisk for Screenshot {
+    const RISK: Risk = Risk::ReadOnly;
 }

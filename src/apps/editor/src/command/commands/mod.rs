@@ -10,6 +10,7 @@ pub mod debug_options;
 pub mod document;
 pub mod graph;
 pub mod history;
+pub mod image_export_dialog;
 pub mod nodes_menu;
 pub mod palette;
 pub mod preview;
@@ -31,12 +32,12 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
     let mut palette_commands: Vec<Box<dyn Command>> = vec![
         Box::new(history::Undo),
         Box::new(history::Redo),
-        Box::new(nodes_menu::Open {
-            context: crate::node_graph::NodesMenuContext::Place,
-            at: None,
-        }),
+        Box::new(nodes_menu::Open::default()),
         Box::new(process::Status),
         Box::new(preview::Recompile),
+        Box::new(image_export_dialog::Open),
+        Box::new(image_export_dialog::Export),
+        Box::new(image_export_dialog::Replace),
         Box::new(debug_options::ResetAll),
     ];
     for option in crate::debug_options::all_options() {

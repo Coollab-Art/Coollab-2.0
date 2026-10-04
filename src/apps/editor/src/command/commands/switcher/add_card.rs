@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
 use crate::node_graph::SwitcherCard;
@@ -53,6 +53,6 @@ impl Command for AddCard {
     }
 }
 
-impl StaticMutates for AddCard {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for AddCard {
+    const RISK: Risk = Risk::Undoable;
 }

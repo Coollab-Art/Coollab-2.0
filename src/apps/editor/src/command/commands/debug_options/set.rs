@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::debug_options::{find_option, label};
 use schemars::JsonSchema;
@@ -49,6 +49,6 @@ impl Command for Set {
     }
 }
 
-impl StaticMutates for Set {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for Set {
+    const RISK: Risk = Risk::NonDestructive;
 }

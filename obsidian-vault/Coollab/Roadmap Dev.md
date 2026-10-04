@@ -21,7 +21,13 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 - tasks system
 
+- to distinguish "editing a slider in the editor" vs "editing the value during a show, like via midi or osc or timeline or script or trigger etc" maybe we have a Play mode like unity ? This would also prevent people from forgetting to switch to perfmor mode / on-air before a show. This clarifies : you can edit varaibles during a show, and when you stop it everything is back to initial state, ready to be played again from the beginning. The thing to avoid : it's confusing in Unity when you edit something during Play, and then at the end of play you lose your edits. Maybe we have two separate panels: everything changed in the editor, even during play, is persisted, and you have a separate Perform panel whose edits are only for one Play session ?
+This also maybe clarifies the question of the VariableRegistry which is both a runtime concept, and also manipulated by the editor. Maybe instead we keep the two worlds separate ? Maybe this even means Editor could be done with web tech, since VaraibleRegistry is purely a Player concern, which can have its ugly debuggin ui in egui. Maybe all the nice editor stuff is done in web, and all the debug tooling and Player UI is done in egui ? BUt probably complicates things, and ideally we wouldstill reuse the same Variable widget (eg slider for float variable), and variable types to edit both in the editor and at runtime. Maybe we even keep a single VariableRegistry, and startng Play just makes a copy of the variable registry so edits done during play don't affect the original in the inspector ?
+The Play could start a new window(s) of the Player, so that the editor stays separate, and starts a Player process when it wants to play. This way it is the exact same mode as if the player was started directly from the project, without going through the Editor
+Problem : it might be too complex of a system for people who just want to patch and hack around. The unity model is better for big projects, profesionnal users. We would lose the immediacy of "i midi learn this slider, and now i can move it with my controller". Or maybe we keep the "immediate mode", and also have a dedicated Play mode that oopens the proper fullscreen window, so people are still forced to use it, it still properly enables perf optimizations, and doesn'tt persist anything that happens during Play (unless it was edited manually via the editor)
 
+- do the split editor / window, so we can do web build, headless editor / player, etc What is the proper way to handle vsync ? Respecting the vsync the screen wants, not an arbitrary 60 number
+- `CommandContext` grows by one field, one positional `new()` parameter and two threading lines at its construction sites in `app_state` for every menu or dialog a command can open (`palette`, `nodes_menu_request`, `image_export_dialog`). Group the editor's view state into one struct passed as a single `&mut`? Ties into splitting `AppState` in [[Editor]].
 
 - [[Web]]: the [[Player]] runs in a browser, and so will a restricted Editor at launch, for outreach: workshops with nothing to install, trying Coollab from a link, remixable shared projects. Not for beta testers: a native update check or the [[Launcher]] gets them new versions for less, and tests the real product. See `188-Web Editor.md`. Today only web-readiness is enforced (`scripts/check_browser_build.py`). Left to do:
 	- The web Player's entry point, and the async GPU work it needs (the `TODO(Web)`s in `runtime`: device creation, error scopes, readback)
@@ -35,6 +41,14 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - is there still a point in `to_ui_graph` ? now that we own the model, the model could be the ui graph directly, passed to noodle for displaying, and the the compiler for compiling
 
 - nodes minimap, like the nodes lib i used to use in Coollab
+
+- Maybe if two UI nodes have the same name+category+etc we just create one node, but it has a dropdown to select between the two actual nodes. This way we could have a Blur node, and if we (or someone else) wants to implement another blur algorithm, it will end up as an option on the usual Blur node. For the users it's nice it means there is a simple concept (Blur), no confusing "Over (light)" and "Over (paint)". And they can switch the "mode" to see what works best for them.
+
+## Scenes
+
+Maybe a module can also indicate if a param is slow to change at runtime, eg if it can't/doesn't want to keep things loaded all the time. This would say "hey this is a configuration, but please don't play with it at runtime, or at least warn your users they shouldn't do that"
+
+In Coollab, an input port of a scene should be told if what it receives is animated or not, so it can optimize even across function call boundaries.
 
 ## IrGraph
 
@@ -146,6 +160,10 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
   - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
 - PB: when creating a node group that eg represents a 3D scenes, users want to manipulate its output as a single Model pin, not separate vertex and index buffers etc. So, maybe not in the IR graph, but at least in the data graph, or even one lever higher, we need to have more complex pins to store eg a full 3D scene.
 - node menu with thumbnails, auto-gen thumbnails for every node, including your custom scene (right-click -> regenerate thumbnail to update it ? Or do we update auto after every save of the scene ? By rendering with the scene with all its params at default value, time at 0 etc)
+
+## Cool effects
+
+- Very efficient blur: https://youtu.be/YJVYX8tllj4
 
 ## Error logging / debug options
 

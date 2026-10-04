@@ -21,6 +21,8 @@ use crate::{Error, Result};
     serde::Serialize,
     serde::Deserialize,
 )]
+// Through `new`, so a deserialized size holds the same promise as a built one.
+#[serde(try_from = "UncheckedImageSize")]
 #[repr(C)]
 pub struct ImageSize {
     width: u32,
@@ -83,6 +85,20 @@ impl ImageSize {
 
     pub fn aspect_ratio(&self) -> f32 {
         self.width as f32 / self.height as f32
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct UncheckedImageSize {
+    width: u32,
+    height: u32,
+}
+
+impl TryFrom<UncheckedImageSize> for ImageSize {
+    type Error = Error;
+
+    fn try_from(size: UncheckedImageSize) -> Result<Self> {
+        Self::new(size.width, size.height)
     }
 }
 

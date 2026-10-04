@@ -2,7 +2,7 @@ use super::{require_wire, splice_node_into_wire::splice_edits};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
-    CommandQueue, Mutates, StaticMutates,
+    CommandQueue, Risk, StaticRisk,
 };
 use crate::document::{Edit, NodeId, first_image_input, image_output_of, new_payload};
 use crate::node_graph::GraphContent;
@@ -111,6 +111,6 @@ impl Command for InsertNodeIntoWire {
     }
 }
 
-impl StaticMutates for InsertNodeIntoWire {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for InsertNodeIntoWire {
+    const RISK: Risk = Risk::Undoable;
 }

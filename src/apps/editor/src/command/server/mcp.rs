@@ -8,7 +8,7 @@
 //! otherwise held open until it is done. See `186-Editor Server on rmcp.md`.
 
 use super::CommandRunner;
-use crate::command::{CommandCompletion, CommandOutput, Mutates, ReportedError, registry};
+use crate::command::{CommandCompletion, CommandOutput, ReportedError, Risk, registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
     CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, ListToolsResult,
@@ -154,9 +154,14 @@ fn tools() -> impl Iterator<Item = Tool> {
                 ("properties".to_owned(), json!({})),
             ]),
         };
-        // Lets a client run a query without asking the user first.
-        Tool::new(info.id, description, input_schema)
-            .with_annotations(ToolAnnotations::new().read_only(info.mutates == Mutates::Nothing))
+        // A client runs a read-only tool without asking the user first, and
+        // asks before a destructive one - which MCP assumes of every tool
+        // that does not say otherwise.
+        Tool::new(info.id, description, input_schema).with_annotations(
+            ToolAnnotations::new()
+                .read_only(info.risk == Risk::ReadOnly)
+                .destructive(info.risk == Risk::Destructive),
+        )
     })
 }
 

@@ -1,7 +1,7 @@
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::{Edit, new_payload};
 use compiler_frontend::nodeslib::NodeDefinitionId;
@@ -55,6 +55,6 @@ impl Command for AddNode {
     }
 }
 
-impl StaticMutates for AddNode {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for AddNode {
+    const RISK: Risk = Risk::Undoable;
 }

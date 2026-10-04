@@ -1,7 +1,7 @@
 use super::require_nodes;
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::NodeId;
 use schemars::JsonSchema;
@@ -41,8 +41,8 @@ impl Command for Select {
     }
 }
 
-impl StaticMutates for Select {
+impl StaticRisk for Select {
     // TODO(Editor) an edit only while the selection decides which node the
-    // preview renders; `Mutates::EditorState` once the output is chosen properly.
-    const MUTATES: Mutates = Mutates::Document;
+    // preview renders; `Risk::NonDestructive` once the output is chosen properly.
+    const RISK: Risk = Risk::Undoable;
 }

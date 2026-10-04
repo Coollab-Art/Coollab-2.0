@@ -30,6 +30,7 @@ pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
 use crate::document::{Document, Edit, NodeId, NodeIdMinter};
+use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use compiler_frontend::nodeslib::NodesLibrary;
@@ -40,8 +41,8 @@ use tokio::sync::oneshot;
 use utils::Result;
 
 /// One thing the user can do. Implemented once per action, one file each, in
-/// `commands`, together with its [`StaticMutates`].
-pub trait Command: DynMutates {
+/// `commands`, together with its [`StaticRisk`].
+pub trait Command: DynRisk {
     /// Almost always `Done`, via `.into()` on the output; `Pending` for a
     /// command whose answer only exists later.
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion>;
@@ -59,38 +60,54 @@ pub trait Command: DynMutates {
     fn coalesce(&self) -> Option<Coalesce>;
 }
 
-/// What a command mutates, known without building one - which is all the
-/// registry has.
-pub trait StaticMutates {
-    const MUTATES: Mutates;
+/// What a command can cost the user, known without building one - which is
+/// all the registry has.
+pub trait StaticRisk {
+    const RISK: Risk;
 }
 
-/// [`StaticMutates::MUTATES`] on a `dyn Command`, which a const cannot be
-/// read from.
-pub trait DynMutates {
-    fn mutates(&self) -> Mutates;
+/// [`StaticRisk::RISK`] on a `dyn Command`, which a const cannot be read
+/// from.
+pub trait DynRisk {
+    fn risk(&self) -> Risk;
 }
 
-impl<T: StaticMutates> DynMutates for T {
-    fn mutates(&self) -> Mutates {
-        T::MUTATES
+impl<T: StaticRisk> DynRisk for T {
+    fn risk(&self) -> Risk {
+        T::RISK
     }
 }
 
-/// What running a command changes. Only a command that mutates the
-/// `Document` may be a step of `history.batch`
-/// (`183-Batch Steps and Outputs.md`).
+/// What running a command can cost the user, from nothing to something lost.
+/// A command declares the first variant that holds, from the top. Each
+/// consumer reads one: only `Undoable` commands may be steps of
+/// `history.batch` (`183-Batch Steps and Outputs.md`), and MCP clients get
+/// `ReadOnly` as `readOnlyHint` and `Destructive` as `destructiveHint`.
+///
+/// It belongs to the command's type, read without building one, so a command
+/// whose risk would depend on its arguments is two commands instead:
+/// `preview.export_image` and `preview.replace_image`. See
+/// `190-Command Risk.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Mutates {
-    /// Through edits the undo history records.
-    Document,
+pub enum Risk {
     /// A query: answers something - the document, a screenshot, the
     /// editor's status - and changes nothing.
-    Nothing,
-    /// Everything but the document - the undo history, an open menu, the
-    /// palette - which undo never reverts.
-    EditorState,
+    ReadOnly,
+    /// Through edits the undo history records, so Ctrl+Z reverts it.
+    Undoable,
+    /// Changes what undo does not record, but loses nothing: the undo history
+    /// itself, an open menu, a debug option, a file written where there was
+    /// none.
+    NonDestructive,
+    /// May lose something - replaces a file.
+    Destructive,
+}
+
+/// A command's id, spelled from its file by the registry: what a button or a
+/// key binding names the command by, via its type.
+pub trait CommandId {
+    const ID: &'static str;
 }
 
 /// The value a command hands back to whoever issued it. `Nothing` for the
@@ -294,6 +311,7 @@ pub struct CommandContext<'a> {
     pub node_graph: &'a mut NodeGraphState,
     pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
     pub palette: &'a mut Palette,
+    pub image_export_dialog: &'a mut ImageExportDialog,
     pub node_ids: &'a mut NodeIdMinter,
     /// What `preview.screenshot` reads.
     pub preview: &'a mut dyn PreviewSource,
@@ -327,6 +345,7 @@ impl<'a> CommandContext<'a> {
         node_graph: &'a mut NodeGraphState,
         nodes_menu_request: &'a mut Option<NodesMenuRequest>,
         palette: &'a mut Palette,
+        image_export_dialog: &'a mut ImageExportDialog,
         node_ids: &'a mut NodeIdMinter,
         preview: &'a mut dyn PreviewSource,
         server: Option<ServerInfo>,
@@ -340,6 +359,7 @@ impl<'a> CommandContext<'a> {
             node_graph,
             nodes_menu_request,
             palette,
+            image_export_dialog,
             node_ids,
             preview,
             server,

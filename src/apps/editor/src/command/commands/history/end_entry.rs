@@ -1,6 +1,6 @@
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
-    Mutates, StaticMutates,
+    Risk, StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -35,6 +35,6 @@ impl Command for EndEntry {
     }
 }
 
-impl StaticMutates for EndEntry {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for EndEntry {
+    const RISK: Risk = Risk::NonDestructive;
 }

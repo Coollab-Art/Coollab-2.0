@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -31,6 +31,6 @@ impl Command for Recompile {
     }
 }
 
-impl StaticMutates for Recompile {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for Recompile {
+    const RISK: Risk = Risk::NonDestructive;
 }

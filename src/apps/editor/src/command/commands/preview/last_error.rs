@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -40,6 +40,6 @@ impl Command for LastError {
     }
 }
 
-impl StaticMutates for LastError {
-    const MUTATES: Mutates = Mutates::Nothing;
+impl StaticRisk for LastError {
+    const RISK: Risk = Risk::ReadOnly;
 }

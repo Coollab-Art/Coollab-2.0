@@ -16,6 +16,7 @@ mod graph;
 mod painting;
 mod ui_automation;
 
+use egui::Button;
 use std::sync::Arc;
 use winit::window::Window;
 
@@ -29,8 +30,10 @@ use crate::command::{
     self, Command, CommandCompletion, CommandContext, CommandQueue, History, Palette, PaletteRow,
     PendingOutputSender, ReportedError, commands, keymap, registry,
 };
+use crate::command_button::command_button;
 use crate::debug_options::{self, DebugMenu, LOG_RECOMPILES};
 use crate::document::{Document, NodeIdMinter};
+use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_library::load_nodes_library_watched;
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -57,6 +60,7 @@ pub struct AppState {
     commands: CommandQueue,
     node_ids: NodeIdMinter,
     palette: Palette,
+    image_export_dialog: ImageExportDialog,
     debug_menu: DebugMenu,
     /// The debug options that were on when last saved, to save again when
     /// they differ - whichever command switched one.
@@ -192,6 +196,7 @@ impl AppState {
             commands: CommandQueue::default(),
             node_ids: NodeIdMinter::new().expect("Failed to draw a random session id"),
             palette: Palette::default(),
+            image_export_dialog: ImageExportDialog::default(),
             debug_menu: DebugMenu::default(),
             saved_debug_options: debug_options::options_on(),
             server,
@@ -281,6 +286,8 @@ impl AppState {
         let commands = &mut self.commands;
         let node_ids = &mut self.node_ids;
         let palette = &mut self.palette;
+        let image_export_dialog = &mut self.image_export_dialog;
+        let window = self.window.as_ref();
         let debug_menu = &mut self.debug_menu;
         let last_compiled = &mut self.last_compiled;
         let server = self.server.as_ref();
@@ -298,7 +305,28 @@ impl AppState {
         let mut ui_tree_requests = Vec::new();
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             egui::Panel::top("menu_bar").show(ui, |ui| {
-                egui::MenuBar::new().ui(ui, |ui| debug_menu.show(ui, commands));
+                egui::MenuBar::new().ui(ui, |ui| {
+                    ui.menu_button("File", |ui| {
+                        command_button::<commands::image_export_dialog::Open>(
+                            ui,
+                            commands,
+                            Button::new("Export image..."),
+                        );
+                    });
+                    ui.menu_button("Edit", |ui| {
+                        command_button::<commands::history::Undo>(
+                            ui,
+                            commands,
+                            Button::new("Undo"),
+                        );
+                        command_button::<commands::history::Redo>(
+                            ui,
+                            commands,
+                            Button::new("Redo"),
+                        );
+                    });
+                    debug_menu.show(ui, commands);
+                });
             });
             debug_options::show_debug_views(ui.ctx(), commands);
 
@@ -320,7 +348,9 @@ impl AppState {
             // Outside the dock, so it is centred on the screen and lives on the
             // top layer rather than inside the canvas's transformed sublayer.
             show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
-            keymap::issue_shortcut_commands(ui, node_graph, commands);
+            image_export_dialog.show(ui.ctx(), window, commands);
+            keymap::issue_shortcut_commands(ui, commands);
+            node_graph.issue_nudge_commands(ui, commands);
 
             if palette.is_open() {
                 // Each row is judged against the editor as it stands, with
@@ -332,6 +362,7 @@ impl AppState {
                     node_graph,
                     nodes_menu_request,
                     palette,
+                    image_export_dialog,
                     node_ids,
                     &mut preview_source,
                     server.map(Server::info),
@@ -360,6 +391,7 @@ impl AppState {
                 node_graph,
                 nodes_menu_request,
                 palette,
+                image_export_dialog,
                 node_ids,
                 &mut preview_source,
                 server.map(Server::info),

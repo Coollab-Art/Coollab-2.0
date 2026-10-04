@@ -1,5 +1,9 @@
 //! Keyboard shortcuts, as commands. A chord names a command; pressing it
-//! issues one, the same way a button or a gesture does.
+//! issues one, the same way a button or a gesture does. Only commands that
+//! take no arguments can be bound - a chord has none to give - and a binding
+//! names its command by type, so the label a button shows for it
+//! ([`chords_label`]) and the command a press builds cannot disagree
+//! (`191-Command Buttons and Key Bindings.md`).
 //!
 //! A chord says whether it means a *character* or a *key position*. `Ctrl+S`
 //! is meaningful as a character and should stay `Ctrl+S` on every layout;
@@ -7,9 +11,8 @@
 //! on AZERTY, where the letters differ. The choice belongs to the binding,
 //! not the command: a command has no intrinsic preference.
 
-use super::{CoalesceKey, CommandQueue, commands};
-use crate::node_graph::NodeGraphState;
-use egui::{Key, Modifiers, Vec2};
+use super::{Command, CommandId, CommandQueue, commands};
+use egui::{Key, Modifiers};
 
 /// One key combination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +44,7 @@ impl Chord {
     /// Whether the chord was pressed this frame, consuming the press so no
     /// other widget acts on it. Repeats count, so a held key fires every
     /// repeat - what a nudge wants.
-    fn consume(self, ui: &egui::Ui) -> bool {
+    pub fn consume(self, ui: &egui::Ui) -> bool {
         match self.key {
             KeySpec::Logical(key) => ui.input_mut(|input| input.consume_key(self.modifiers, key)),
             KeySpec::Physical(key) => ui.input_mut(|input| {
@@ -68,71 +71,129 @@ impl Chord {
 
     /// Whether the chord's key was released this frame - the edit-done signal
     /// for a held key.
-    fn released(self, ui: &egui::Ui) -> bool {
-        let key = match self.key {
+    pub fn released(self, ui: &egui::Ui) -> bool {
+        ui.input(|input| input.key_released(self.key()))
+    }
+
+    /// How a menu item or a button shows it: "Ctrl+Z", or "Cmd+Z" on macOS.
+    // TODO(Editor) a positional chord should read as the key at that position
+    // in the user's layout - physical `W` is "Z" on AZERTY.
+    fn label(self, ctx: &egui::Context) -> String {
+        ctx.format_shortcut(&egui::KeyboardShortcut::new(self.modifiers, self.key()))
+    }
+
+    fn key(self) -> Key {
+        match self.key {
             KeySpec::Logical(key) | KeySpec::Physical(key) => key,
-        };
-        ui.input(|input| input.key_released(key))
+        }
     }
 }
 
-/// Redo has two popular chords; both are honoured, Ctrl+Y first because it
-/// is the primary one on Windows and Linux. macOS expects Cmd+Shift+Z, so
-/// "primary" will want to be per platform once the palette shows shortcuts.
-pub const UNDO: Chord = Chord::logical(Modifiers::COMMAND, Key::Z);
-pub const PALETTE: Chord = Chord::logical(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
-pub const REDO: [Chord; 2] = [
+/// Redo has two popular chords; both are honoured, and both are shown, Ctrl+Y
+/// first because it is the primary one on Windows and Linux. macOS expects
+/// Cmd+Shift+Z first, so the order will want to be per platform.
+const UNDO: Chord = Chord::logical(Modifiers::COMMAND, Key::Z);
+const REDO: [Chord; 2] = [
     Chord::logical(Modifiers::COMMAND, Key::Y),
     Chord::logical(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z),
 ];
+const PALETTE: Chord = Chord::logical(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
+const EXPORT_IMAGE: Chord = Chord::logical(Modifiers::COMMAND, Key::E);
+const ADD_NODE: Chord = Chord::logical(Modifiers::NONE, Key::A);
 
-/// How far one arrow-key press nudges the selected nodes, in graph units.
-const NUDGE: f32 = 10.0;
+const BINDINGS: &[Binding] = &[
+    Binding::new::<commands::history::Undo>(&[UNDO], WhileTyping::Yields),
+    Binding::new::<commands::history::Redo>(&REDO, WhileTyping::Yields),
+    // How the palette is reached, so it works from anywhere.
+    Binding::new::<commands::palette::Open>(&[PALETTE], WhileTyping::Fires),
+    Binding::new::<commands::image_export_dialog::Open>(&[EXPORT_IMAGE], WhileTyping::Yields),
+    Binding::new::<commands::nodes_menu::Open>(&[ADD_NODE], WhileTyping::Yields),
+];
 
-/// Reads this frame's keys and issues the commands they are bound to. Nothing
-/// happens while a text field has the keyboard: Ctrl+Z there is the field's.
-pub fn issue_shortcut_commands(
-    ui: &egui::Ui,
-    node_graph: &NodeGraphState,
-    commands: &mut CommandQueue,
-) {
-    // The palette's own chord works from anywhere - it is how the palette
-    // is reached - but the rest is left to whatever text field has the
-    // keyboard: Ctrl+Z there is the field's.
-    if PALETTE.consume(ui) {
-        commands.push(commands::palette::Open);
-    }
-    if ui.ctx().egui_wants_keyboard_input() {
-        return;
-    }
-    if UNDO.consume(ui) {
-        commands.push(commands::history::Undo);
-    }
-    if REDO.iter().any(|chord| chord.consume(ui)) {
-        commands.push(commands::history::Redo);
-    }
+/// Chords bound to one command, primary first.
+struct Binding {
+    chords: &'static [Chord],
+    command_id: &'static str,
+    build: fn() -> Box<dyn Command>,
+    while_typing: WhileTyping,
+}
 
-    // Arrow keys nudge the selection. Every repeat is a command; they
-    // coalesce into one undo entry, which the key's release closes.
-    let selection = &node_graph.canvas.selection().nodes;
-    let arrows = [
-        (Key::ArrowLeft, Vec2::new(-NUDGE, 0.0)),
-        (Key::ArrowRight, Vec2::new(NUDGE, 0.0)),
-        (Key::ArrowUp, Vec2::new(0.0, -NUDGE)),
-        (Key::ArrowDown, Vec2::new(0.0, NUDGE)),
-    ];
-    for (key, delta) in arrows {
-        let chord = Chord::logical(Modifiers::NONE, key);
-        if !selection.is_empty() && chord.consume(ui) {
-            commands.push(commands::graph::MoveNodesBy {
-                nodes: selection.clone(),
-                delta,
-            });
+/// What a binding does while a text field has the keyboard.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WhileTyping {
+    /// Leaves the key to the field: Ctrl+Z there is the field's.
+    Yields,
+    Fires,
+}
+
+impl Binding {
+    const fn new<C: Command + CommandId + Default + 'static>(
+        chords: &'static [Chord],
+        while_typing: WhileTyping,
+    ) -> Self {
+        Self {
+            chords,
+            command_id: C::ID,
+            build: build::<C>,
+            while_typing,
         }
-        if chord.released(ui) {
-            commands.push(commands::history::EndEntry {
-                key: CoalesceKey::NodePositions(selection.clone()),
-            });
+    }
+}
+
+fn build<C: Command + Default + 'static>() -> Box<dyn Command> {
+    Box::new(C::default())
+}
+
+/// Reads this frame's keys and issues the commands they are bound to.
+pub fn issue_shortcut_commands(ui: &egui::Ui, commands: &mut CommandQueue) {
+    let typing = ui.ctx().egui_wants_keyboard_input();
+    for binding in BINDINGS {
+        if typing && binding.while_typing == WhileTyping::Yields {
+            continue;
+        }
+        if binding.chords.iter().any(|chord| chord.consume(ui)) {
+            commands.push_boxed((binding.build)());
+        }
+    }
+}
+
+/// Every chord bound to the command, as a button shows them - "Ctrl+Y /
+/// Ctrl+Shift+Z". `None` when it has none.
+pub fn chords_label(ctx: &egui::Context, command_id: &str) -> Option<String> {
+    let binding = BINDINGS
+        .iter()
+        .find(|binding| binding.command_id == command_id)?;
+    let labels: Vec<String> = binding
+        .chords
+        .iter()
+        .map(|chord| chord.label(ctx))
+        .collect();
+    Some(labels.join(" / "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A second binding for the same command would never be shown, and one
+    /// chord bound twice would issue both commands.
+    #[test]
+    fn no_command_and_no_chord_is_bound_twice() {
+        let mut ids: Vec<&str> = BINDINGS.iter().map(|binding| binding.command_id).collect();
+        let binding_count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), binding_count);
+
+        let chords: Vec<Chord> = BINDINGS
+            .iter()
+            .flat_map(|binding| binding.chords.iter().copied())
+            .collect();
+        for (index, chord) in chords.iter().enumerate() {
+            assert!(
+                !chords[index + 1..].contains(chord),
+                "{chord:?} is bound twice"
+            );
         }
     }
 }

@@ -2,7 +2,7 @@ use super::require_nodes;
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
-    Mutates, StaticMutates,
+    Risk, StaticRisk,
 };
 use crate::document::{Edit, NodeId};
 use egui::Vec2;
@@ -64,6 +64,6 @@ impl Command for MoveNodesBy {
     }
 }
 
-impl StaticMutates for MoveNodesBy {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for MoveNodesBy {
+    const RISK: Risk = Risk::Undoable;
 }

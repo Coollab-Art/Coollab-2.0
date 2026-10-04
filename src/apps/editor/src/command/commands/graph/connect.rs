@@ -1,8 +1,8 @@
 use super::{connect_edits, require_nodes};
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::NodeId;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -50,6 +50,6 @@ impl Command for Connect {
     }
 }
 
-impl StaticMutates for Connect {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for Connect {
+    const RISK: Risk = Risk::Undoable;
 }

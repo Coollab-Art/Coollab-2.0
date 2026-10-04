@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
 use compiler_frontend::nodeslib::NodeDefinitionId;
@@ -59,6 +59,6 @@ impl Command for SetTransition {
     }
 }
 
-impl StaticMutates for SetTransition {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for SetTransition {
+    const RISK: Risk = Risk::Undoable;
 }

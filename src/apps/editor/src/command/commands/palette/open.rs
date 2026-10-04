@@ -1,13 +1,13 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
 /// Open the command palette, with an empty search. View state only.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 pub struct Open;
 
 impl Command for Open {
@@ -29,6 +29,6 @@ impl Command for Open {
     }
 }
 
-impl StaticMutates for Open {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for Open {
+    const RISK: Risk = Risk::NonDestructive;
 }

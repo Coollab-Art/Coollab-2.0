@@ -1,7 +1,7 @@
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use egui::Pos2;
@@ -18,19 +18,34 @@ use utils::Result;
 pub struct Open {
     /// What the picked node should do.
     pub context: NodesMenuContext,
-    /// Graph space: where the picked node goes. `None` - the palette has no
-    /// position - puts it at the centre of the view.
+    /// Graph space: where the picked node goes. `None` - a key or the
+    /// palette has no position - puts it under the pointer if the pointer is
+    /// over the canvas, and at the centre of the view otherwise.
     #[schemars(with = "Option<schema::Xy>")]
     pub at: Option<Pos2>,
+}
+
+/// To place a node, wherever the pointer is: what a key binding issues.
+impl Default for Open {
+    fn default() -> Self {
+        Self {
+            context: NodesMenuContext::Place,
+            at: None,
+        }
+    }
 }
 
 impl Command for Open {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         *ctx.nodes_menu_request = Some(NodesMenuRequest {
             context: self.context,
-            at: self
-                .at
-                .unwrap_or_else(|| ctx.node_graph.canvas.layout().viewport.center()),
+            at: self.at.unwrap_or_else(|| {
+                let canvas = &ctx.node_graph.canvas;
+                canvas
+                    .hovered()
+                    .pos
+                    .unwrap_or_else(|| canvas.layout().viewport.center())
+            }),
         });
         Ok(CommandOutput::Nothing.into())
     }
@@ -48,6 +63,6 @@ impl Command for Open {
     }
 }
 
-impl StaticMutates for Open {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for Open {
+    const RISK: Risk = Risk::NonDestructive;
 }

@@ -1,8 +1,8 @@
 use super::delete_edits;
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::NodeId;
 use egui_noodle::Wire;
@@ -58,6 +58,6 @@ impl Command for Delete {
     }
 }
 
-impl StaticMutates for Delete {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for Delete {
+    const RISK: Risk = Risk::Undoable;
 }

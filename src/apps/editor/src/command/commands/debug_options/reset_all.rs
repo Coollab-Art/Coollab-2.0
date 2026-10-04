@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::debug_options::all_options;
 use schemars::JsonSchema;
@@ -8,7 +8,7 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Switch every debug option off, and keep them off after a restart.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 pub struct ResetAll;
 
 impl Command for ResetAll {
@@ -38,6 +38,6 @@ impl Command for ResetAll {
     }
 }
 
-impl StaticMutates for ResetAll {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for ResetAll {
+    const RISK: Risk = Risk::NonDestructive;
 }

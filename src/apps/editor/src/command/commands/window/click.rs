@@ -1,5 +1,5 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, Mutates, StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
 use crate::ui_tree::WidgetQuery;
 use schemars::JsonSchema;
@@ -38,6 +38,6 @@ impl Command for Click {
 
 // Not `Document`, although the click may well change it: those changes are
 // the commands the widget issues, each its own undo entry.
-impl StaticMutates for Click {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for Click {
+    const RISK: Risk = Risk::NonDestructive;
 }

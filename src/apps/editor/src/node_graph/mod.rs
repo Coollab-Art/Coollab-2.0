@@ -17,11 +17,12 @@ mod switcher;
 pub use content::GraphContent;
 pub use switcher::*;
 
+use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, NodeId};
 use crate::theme::Palette;
 use compiler_frontend::nodeslib::NodesLibrary;
-use egui::{Pos2, Ui};
+use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{AnyPin, Canvas, CanvasEvent, CanvasStyle, InPin, MovePhase, OutPin, Wire};
 use std::collections::BTreeSet;
 use style::v1_style;
@@ -156,6 +157,39 @@ impl NodeGraphState {
 
         if let Some(&selected) = single(&self.canvas.selection().nodes) {
             self.last_single_selection = Some(selected);
+        }
+    }
+
+    /// Arrow keys nudge the selection. Every repeat is a command; they
+    /// coalesce into one undo entry, which the key's release closes. Nothing
+    /// happens while a text field has the keyboard.
+    pub fn issue_nudge_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
+        /// How far one arrow-key press nudges the selected nodes, in graph units.
+        const NUDGE: f32 = 10.0;
+
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let selection = &self.canvas.selection().nodes;
+        let arrows = [
+            (Key::ArrowLeft, Vec2::new(-NUDGE, 0.0)),
+            (Key::ArrowRight, Vec2::new(NUDGE, 0.0)),
+            (Key::ArrowUp, Vec2::new(0.0, -NUDGE)),
+            (Key::ArrowDown, Vec2::new(0.0, NUDGE)),
+        ];
+        for (key, delta) in arrows {
+            let chord = Chord::logical(Modifiers::NONE, key);
+            if !selection.is_empty() && chord.consume(ui) {
+                commands.push(commands::graph::MoveNodesBy {
+                    nodes: selection.clone(),
+                    delta,
+                });
+            }
+            if chord.released(ui) {
+                commands.push(commands::history::EndEntry {
+                    key: CoalesceKey::NodePositions(selection.clone()),
+                });
+            }
         }
     }
 }

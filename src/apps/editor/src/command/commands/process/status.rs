@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use editor_session::BuildIdentity;
 use schemars::JsonSchema;
@@ -38,8 +38,8 @@ impl Command for Status {
     }
 }
 
-impl StaticMutates for Status {
-    const MUTATES: Mutates = Mutates::Nothing;
+impl StaticRisk for Status {
+    const RISK: Risk = Risk::ReadOnly;
 }
 
 /// What tells one build of the editor from another. Also what the session

@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates, registry,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk, registry,
 };
 use crate::debug_options::all_options;
 use schemars::JsonSchema;
@@ -51,6 +51,6 @@ impl Command for List {
     }
 }
 
-impl StaticMutates for List {
-    const MUTATES: Mutates = Mutates::Nothing;
+impl StaticRisk for List {
+    const RISK: Risk = Risk::ReadOnly;
 }

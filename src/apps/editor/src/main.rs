@@ -10,12 +10,15 @@
 
 mod app_state;
 mod command;
+mod command_button;
 mod debug_options;
 mod document;
+mod files;
 // No tab hosts it any more: a gradient editor belongs in the Inspector, as the
 // widget for a gradient parameter, which the Inspector does not show yet.
 #[allow(dead_code)]
 mod gradient_editor;
+mod image_export_dialog;
 mod node_graph;
 mod nodes_library;
 mod nodes_menu;

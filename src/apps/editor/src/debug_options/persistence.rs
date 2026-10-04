@@ -30,18 +30,9 @@ pub fn load_options() -> Result<Vec<String>> {
 
 pub fn save_options() -> Result<()> {
     let path = options_file()?;
-    if let Some(directory) = path.parent() {
-        std::fs::create_dir_all(directory)
-            .map_err(|error| format!("could not create {}: {error}", directory.display()))?;
-    }
     let options: Vec<&'static DebugOption> = all_options().collect();
-    std::fs::write(&path, to_json(&options)?).map_err(|error| {
-        format!(
-            "could not save the debug options to {}: {error}",
-            path.display()
-        )
-        .into()
-    })
+    crate::files::write_file(&path, to_json(&options)?.as_bytes())
+        .map_err(|error| format!("could not save the debug options: {error}").into())
 }
 
 /// Only the options that are on: every option starts off, so the file

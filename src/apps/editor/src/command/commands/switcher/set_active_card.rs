@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
 use schemars::JsonSchema;
@@ -53,6 +53,6 @@ impl Command for SetActiveCard {
     }
 }
 
-impl StaticMutates for SetActiveCard {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for SetActiveCard {
+    const RISK: Risk = Risk::Undoable;
 }

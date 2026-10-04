@@ -1,8 +1,8 @@
 use super::{connect_edits, require_nodes, require_wire};
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::{Document, Edit, NodeId};
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
@@ -67,8 +67,8 @@ impl Command for SpliceNodeIntoWire {
     }
 }
 
-impl StaticMutates for SpliceNodeIntoWire {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for SpliceNodeIntoWire {
+    const RISK: Risk = Risk::Undoable;
 }
 
 /// The edits that splice `node` into `wire`: the wire goes, its source feeds

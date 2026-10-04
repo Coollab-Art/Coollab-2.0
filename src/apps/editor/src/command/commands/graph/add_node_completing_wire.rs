@@ -1,8 +1,8 @@
 use super::connect_edits;
 use crate::command::schema;
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use crate::document::{Edit, first_image_input, image_output_of, new_payload};
 use crate::node_graph::DanglingWire;
@@ -101,6 +101,6 @@ impl Command for AddNodeCompletingWire {
     }
 }
 
-impl StaticMutates for AddNodeCompletingWire {
-    const MUTATES: Mutates = Mutates::Document;
+impl StaticRisk for AddNodeCompletingWire {
+    const RISK: Risk = Risk::Undoable;
 }

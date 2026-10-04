@@ -1,13 +1,13 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
 /// Step the document forward one undone entry.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 pub struct Redo;
 
 impl Command for Redo {
@@ -37,6 +37,6 @@ impl Command for Redo {
     }
 }
 
-impl StaticMutates for Redo {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for Redo {
+    const RISK: Risk = Risk::NonDestructive;
 }

@@ -1,13 +1,13 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates, registry,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk, registry,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 use utils::Result;
 
-/// Every command, with its id, what it mutates, its description and the JSON Schema
+/// Every command, with its id, what it risks, its description and the JSON Schema
 /// of its arguments. How a script or an agent discovers what it can ask for -
 /// read this instead of guessing names.
 #[derive(Deserialize, JsonSchema)]
@@ -21,7 +21,7 @@ impl Command for List {
                 let schema = (info.schema)().to_value();
                 json!({
                     "id": info.id,
-                    "mutates": info.mutates,
+                    "risk": info.risk,
                     "description": schema.get("description").cloned().unwrap_or_default(),
                     "schema": schema,
                 })
@@ -43,6 +43,6 @@ impl Command for List {
     }
 }
 
-impl StaticMutates for List {
-    const MUTATES: Mutates = Mutates::Nothing;
+impl StaticRisk for List {
+    const RISK: Risk = Risk::ReadOnly;
 }

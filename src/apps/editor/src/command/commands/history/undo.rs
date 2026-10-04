@@ -1,6 +1,6 @@
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Mutates,
-    StaticMutates,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -8,7 +8,7 @@ use utils::Result;
 
 /// Step the document back one entry. Produces no edits of its own, so it is
 /// never on the undo stack itself.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 pub struct Undo;
 
 impl Command for Undo {
@@ -39,6 +39,6 @@ impl Command for Undo {
     }
 }
 
-impl StaticMutates for Undo {
-    const MUTATES: Mutates = Mutates::EditorState;
+impl StaticRisk for Undo {
+    const RISK: Risk = Risk::NonDestructive;
 }

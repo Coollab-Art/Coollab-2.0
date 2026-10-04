@@ -2,7 +2,8 @@ use super::{all_options, label};
 use crate::command::commands::debug_options::{ResetAll, Set};
 use crate::command::registry::{self, CommandCall, CommandInfo};
 use crate::command::{Command, CommandQueue};
-use egui::{Align, Key, Layout, PopupCloseBehavior, RichText};
+use crate::command_button::{command_button, with_chords};
+use egui::{Align, Button, Key, Layout, PopupCloseBehavior, RichText};
 use utils::DebugOption;
 
 /// View state of the Debug menu: opened and closed by its button, or closed
@@ -73,10 +74,8 @@ fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQue
                     .and_then(|description| description.as_str())
                     .unwrap_or_default()
                     .to_owned();
-                let clicked = ui
-                    .button(command.display_name())
-                    .on_hover_text(description)
-                    .clicked();
+                let button = with_chords(ui, Button::new(command.display_name()), info.id);
+                let clicked = ui.add(button).on_hover_text(description).clicked();
                 if clicked || picked_with_enter {
                     commands.push_boxed(command);
                 }
@@ -85,9 +84,7 @@ fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQue
     }
 
     ui.separator();
-    if ui.button("Reset all").clicked() {
-        commands.push(ResetAll);
-    }
+    command_button::<ResetAll>(ui, commands, Button::new("Reset all"));
 }
 
 /// One row of the Debug menu.

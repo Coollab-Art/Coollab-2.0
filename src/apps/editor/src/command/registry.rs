@@ -4,7 +4,7 @@
 //! read it, so nothing can be reachable from one and not the others. Why a
 //! list rather than link-time registration: `177-Command and Edit.md`.
 
-use super::{Command, Mutates, StaticMutates, commands};
+use super::{Command, CommandId, Risk, StaticRisk, commands};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use utils::Result;
@@ -17,7 +17,7 @@ pub struct CommandInfo {
     /// `description` is the struct's doc comment, so the help text is written
     /// once and cannot drift from the code.
     pub schema: fn() -> schemars::Schema,
-    pub mutates: Mutates,
+    pub risk: Risk,
     /// Also a button in the Debug menu, registered with `debug_entry!`.
     pub is_debug_button: bool,
     parse: fn(Value) -> Result<Box<dyn Command>>,
@@ -34,9 +34,9 @@ macro_rules! entry {
     };
     (@debug_button $is_debug_button:literal, $group:ident :: $file:ident :: $command:ident) => {
         CommandInfo {
-            id: concat!(stringify!($group), ".", stringify!($file)),
+            id: <commands::$group::$command as CommandId>::ID,
             schema: || schemars::schema_for!(commands::$group::$command),
-            mutates: <commands::$group::$file::$command as StaticMutates>::MUTATES,
+            risk: <commands::$group::$file::$command as StaticRisk>::RISK,
             is_debug_button: $is_debug_button,
             parse: |args| {
                 Ok(Box::new(serde_json::from_value::<
@@ -56,7 +56,21 @@ macro_rules! debug_entry {
     };
 }
 
-pub const REGISTRY: &[CommandInfo] = &[
+/// The registry, and a [`CommandId`] for every command in it - spelled the
+/// same way, so code naming the type gets the same id a client sends.
+macro_rules! registry {
+    ($($entry:ident!($group:ident :: $file:ident :: $command:ident)),* $(,)?) => {
+        $(
+            impl CommandId for commands::$group::$command {
+                const ID: &'static str = concat!(stringify!($group), ".", stringify!($file));
+            }
+        )*
+
+        pub const REGISTRY: &[CommandInfo] = &[$($entry!($group::$file::$command)),*];
+    };
+}
+
+registry! {
     entry!(graph::add_node::AddNode),
     entry!(graph::add_node_completing_wire::AddNodeCompletingWire),
     entry!(graph::insert_node_into_wire::InsertNodeIntoWire),
@@ -78,6 +92,8 @@ pub const REGISTRY: &[CommandInfo] = &[
     entry!(palette::close::Close),
     entry!(preview::screenshot::Screenshot),
     entry!(preview::last_error::LastError),
+    entry!(preview::export_image::ExportImage),
+    entry!(preview::replace_image::ReplaceImage),
     debug_entry!(preview::recompile::Recompile),
     entry!(window::screenshot::Screenshot),
     entry!(window::ui_tree::UiTree),
@@ -88,7 +104,12 @@ pub const REGISTRY: &[CommandInfo] = &[
     entry!(debug_options::list::List),
     entry!(debug_options::set::Set),
     entry!(debug_options::reset_all::ResetAll),
-];
+    entry!(image_export_dialog::open::Open),
+    entry!(image_export_dialog::close::Close),
+    entry!(image_export_dialog::set::Set),
+    entry!(image_export_dialog::export::Export),
+    entry!(image_export_dialog::replace::Replace),
+}
 
 /// One command as a client writes it: its id and, unless it takes none, its
 /// arguments.
