@@ -8,6 +8,3 @@
 	path = src-external/assimp
 	url = https://github.com/killianguilland/assimp.git
 	branch = feature/gltf-mesh-quantization
-[submodule "src/packages/egui-noodle"]
-	path = src/packages/egui-noodle
-	url = https://github.com/Coollab-Art/egui-noodle.git
