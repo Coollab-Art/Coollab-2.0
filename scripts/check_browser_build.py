@@ -27,9 +27,6 @@ CRATES = ["runtime", "compiler", "compiler-frontend", "tasks"]
 
 def main() -> int:
     command = ["cargo", "clippy", "--target", "wasm32-unknown-unknown"]
-    # Locally, one job: parallel builds make the machine lag. CI has it to itself.
-    if not os.environ.get("CI"):
-        command += ["-j", "1"]
     for crate in CRATES:
         command += ["-p", crate]
     command += ["--", "-D", "warnings"]

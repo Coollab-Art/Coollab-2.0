@@ -120,10 +120,12 @@ fn apply_json_to_value(
             value.0 = glam::I64Vec4::from_array(ints(json_value, "IVec4")?);
         }
         ValueWithMetadata::Mat3(value, _meta) => {
-            value.0 = glam::DMat3::from_cols_array_2d(&matrix_columns(json_value, "Mat3")?);
+            value.0 =
+                glam::DMat3::from_rows_slice(matrix_rows::<3>(json_value, "Mat3")?.as_flattened());
         }
         ValueWithMetadata::Mat4(value, _meta) => {
-            value.0 = glam::DMat4::from_cols_array_2d(&matrix_columns(json_value, "Mat4")?);
+            value.0 =
+                glam::DMat4::from_rows_slice(matrix_rows::<4>(json_value, "Mat4")?.as_flattened());
         }
         ValueWithMetadata::Color(value, _meta) => {
             let [r, g, b, a] = floats(json_value, "Color")?;
@@ -209,9 +211,8 @@ fn ints<const N: usize>(
 }
 
 /// Parse an `N`x`N` matrix written **row-major** (`[[m00, m01, ..], [m10, ..], ..]`
-/// so it reads like the math), returning it as glam's column-major 2D storage
-/// (`columns[c][r]`) for `Mat*::from_cols_array_2d`.
-fn matrix_columns<const N: usize>(
+/// so it reads like the math).
+fn matrix_rows<const N: usize>(
     json_value: &serde_json::Value,
     type_name: &str,
 ) -> utils::Result<[[f64; N]; N]> {
@@ -221,14 +222,11 @@ fn matrix_columns<const N: usize>(
     if rows.len() != N {
         return Err(format!("{type_name} variable expects {N} rows, got {}", rows.len()).into());
     }
-    let mut columns = [[0.0f64; N]; N];
-    for (r, row) in rows.iter().enumerate() {
-        let row = floats::<N>(row, type_name)?;
-        for (c, element) in row.into_iter().enumerate() {
-            columns[c][r] = element;
-        }
+    let mut matrix = [[0.0f64; N]; N];
+    for (row, json_row) in matrix.iter_mut().zip(rows) {
+        *row = floats::<N>(json_row, type_name)?;
     }
-    Ok(columns)
+    Ok(matrix)
 }
 
 #[cfg(test)]
@@ -328,7 +326,7 @@ mod tests {
         .unwrap();
         match value {
             ValueWithMetadata::Mat3(value, _) => assert_eq!(
-                value.0.transpose().to_cols_array(),
+                value.0.to_rows_array(),
                 [0., 1., 2., 3., 4., 5., 6., 7., 8.]
             ),
             _ => unreachable!(),

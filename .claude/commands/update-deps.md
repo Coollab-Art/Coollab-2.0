@@ -4,13 +4,13 @@ description: Update dependencies and our forks - changelog per dependency, what 
 
 Run by hand; a SessionStart hook (`.claude/hooks/update_deps_reminder.py`) reminds once the last run is over 30 days old. The report lives in the conversation only: we decide together and act on it right away, nothing is written down besides the code changes.
 
-Every cargo call is pinned to one job (`-j 1`) and runs from `src/`. The npm side (`website/`, `src/tests/isf-reference-compare/`) is out of scope. Why the workflow is shaped this way: `203-Dependency Updates.md`.
+Every cargo call runs from `src/`. The npm side (`website/`, `src/tests/isf-reference-compare/`) is out of scope. Why the workflow is shaped this way: `203-Dependency Updates.md`.
 
 ## 1. Inventory
 
 Collect what is outdated, without changing anything:
 
-- **Direct Rust dependencies**: `cargo upgrade --dry-run --incompatible` (from `cargo-edit`; if missing, `cargo install cargo-edit -j 1`). It covers `[workspace.dependencies]` and every member, so non-workspace deps show up too. It treats the renamed `ffmpeg = {package = "ffmpeg-the-third"}` as pinned and skips it - check that one with `--pinned`, or against FFmpeg below.
+- **Direct Rust dependencies**: `cargo upgrade --dry-run --incompatible` (from `cargo-edit`; if missing, `cargo install cargo-edit`). It covers `[workspace.dependencies]` and every member, so non-workspace deps show up too. It treats the renamed `ffmpeg = {package = "ffmpeg-the-third"}` as pinned and skips it - check that one with `--pinned`, or against FFmpeg below.
 - **Lockfile-only bumps**: `cargo update --dry-run`. These are semver-compatible and mostly transitive - give a count and the names, no changelog.
 - **wgpu fork** (`src-external/wgpu`): `git fetch upstream --tags`, then the newest `v*` release tag against the base `trunk` sits on (`git describe --tags --abbrev=0 trunk`). The fork must match the crates.io `wgpu` version (`guidelines/glsl.md`), so it moves only together with `wgpu`.
 - **assimp fork** (`src-external/assimp`): `git fetch upstream` and `git fetch killian`; how far `upstream/master` is past `git merge-base origin/trunk upstream/master`; which carried branches landed upstream (`gh pr list -R assimp/assimp --author killianguilland --state all`); whether Killian pushed newer versions of them (`killian/<branch>` vs `origin/<branch>`); the assimp version `asset-importer-sys` binds against (`assimp-version.txt` in its registry source).
@@ -39,7 +39,7 @@ Then **stop and let the user decide**.
 
 ## 3. Apply
 
-In this order, building (`cargo build -j 1`) after each group and fixing breakage before the next one:
+In this order, building (`cargo build`) after each group and fixing breakage before the next one:
 
 1. `cargo update`.
 2. Each chosen major bump, one coupled group at a time: `cargo upgrade --incompatible -p <crate>...`.
@@ -58,7 +58,7 @@ The user has authorized creating commits in the fork submodules and pushing to t
 1. The target tag is exactly the crates.io `wgpu` version chosen in step 3.
 2. `git rebase --onto <new tag> <old tag> glsl-in/<name>` for each branch. Drop a branch whose change upstream now has (`git cherry`, or the upstream changelog), and remove its mentions in post-mortem 42 and the vault.
 3. Rebuild `trunk`: `git checkout -B trunk <new tag>`, then `git merge --no-ff glsl-in/<name>` for each remaining branch.
-4. `RUST_MIN_STACK=33554432 cargo test -p naga -j 1` from `src-external/wgpu` (the stack size is for an unrelated upstream test that overflows on Windows debug, `guidelines/glsl.md`).
+4. `RUST_MIN_STACK=33554432 cargo test -p naga` from `src-external/wgpu` (the stack size is for an unrelated upstream test that overflows on Windows debug, `guidelines/glsl.md`).
 5. Push the branches and `trunk`.
 
 **assimp** (`origin` = Coollab-Art/assimp, `upstream` = assimp/assimp, `killian` = killianguilland/assimp, whose branches are the PRs we carry). Same scheme as wgpu, on `upstream/master`:
@@ -74,7 +74,7 @@ Implement the adoptions the user agreed to, as ordinary work under the usual gui
 
 ## 6. Verify
 
-- `cargo clippy -j 1` (the `/end-session-recap` run counts).
+- `cargo clippy` (the `/end-session-recap` run counts).
 - The snapshot suite only for the groups a bump can move pixels in (`wgpu`, naga, `image`, `glsl-lang`, `egui` for UI tests) - name the reason before launching it.
 - `python scripts/check_browser_build.py` when a crate the Player needs was bumped.
 

@@ -15,4 +15,3 @@ How Coollab gets from a commit to a user's machine on [[Windows]], [[macOS]] and
 - Windows code signing, so SmartScreen stops warning about an "unknown publisher" - e.g. Azure Trusted Signing?
 - A layered Icon Composer `.icon` for macOS 26 (Liquid Glass). Needs the Mac GUI app; the squircle `.icns` already avoids the grey plate.
 - Project files: extension, icon and file association, owned by the [[Launcher]] (it picks the Coollab version a project needs), once the extension is decided.
-- `deploy-website.yml` still uses `actions/checkout@v4` and `actions/setup-node@v4` (Node 20, forced onto Node 24 with a warning). Bump them when the website deploy can be watched.

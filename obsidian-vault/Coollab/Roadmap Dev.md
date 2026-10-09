@@ -43,6 +43,7 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - make debug print also show in console
 - Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
+- [[Audio]] capture errors: wire the `TODO(Audio) report error` sites (`runtime/src/audio/capture.rs`, `executor.rs`) through cpal 0.18's single `cpal::Error` (`kind()` + `message()`). Surface `ErrorKind::PermissionDenied` (mic access denied by the OS) and `DeviceBusy` to the user with a fix to try. Don't rely on `ErrorKind::DeviceChanged` on WASAPI yet: cpal added, removed and re-added it across 0.18.x
 
 - Telemetry? But people don't like it. What is maybe reasonable to measure? Or have them auto-send a report on a crash, or even internal warning/error?
 

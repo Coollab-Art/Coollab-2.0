@@ -9,7 +9,7 @@ Windows-only. On Linux/macOS, `ffmpeg-sys-the-third` finds FFmpeg via `pkg-confi
 Run `update.py` with the target FFmpeg major.minor version:
 
 ```bash
-python src/packages/ffmpeg-prebuilt/update.py 8.1
+python src/packages/ffmpeg-prebuilt/update.py 9.0
 ```
 
 When bumping the FFmpeg major version, also bump `ffmpeg-the-third`'s version in `src/Cargo.toml` to a release whose `+ffmpeg-X.Y` build metadata matches.

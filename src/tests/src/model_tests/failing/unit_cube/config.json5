@@ -8,7 +8,7 @@
 // fabricates a grey material for an OBJ that declares none, so it renders darker
 // than the three formats that leave us on our own default. Adding an mtl saying
 // "white" would make this test pass while hiding that - see the TODO(3D) in
-// `compiler`'s `model_parsing.rs`. It lives in `failing/unit_cube_obj` instead,
+// `compiler`'s `model_parsing/assimp.rs`. It lives in `failing/unit_cube_obj` instead,
 // which states the claim and goes green the day the importer is fixed; move the
 // OBJ back in here then.
 [

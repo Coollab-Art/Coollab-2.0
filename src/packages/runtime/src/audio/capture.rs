@@ -204,7 +204,7 @@ impl AudioCapture {
     ) -> Result<cpal::Stream> {
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => device.build_input_stream(
-                &config.config(),
+                config.config(),
                 move |data: &[f32], _: &cpal::InputCallbackInfo| {
                     if let Ok(mut buf) = buffer.lock() {
                         buf.write_interleaved(data);
@@ -212,7 +212,7 @@ impl AudioCapture {
                     version.fetch_add(1, Ordering::Relaxed);
                 },
                 move |err| {
-                    if matches!(err, cpal::StreamError::DeviceNotAvailable) {
+                    if err.kind() == cpal::ErrorKind::DeviceNotAvailable {
                         device_lost.store(true, Ordering::Relaxed);
                     }
                     // TODO(Audio) report error
@@ -328,16 +328,8 @@ fn find_device_by_id(id: &cpal::DeviceId) -> Option<cpal::Device> {
 }
 
 fn device_name(device: &cpal::Device) -> String {
-    // On Windows, cpal's `description().name()` returns generic names like "Microphone".
-    // The actual product name (e.g. "G433 Gaming Headset") is in the `extended` field,
-    // which comes from Windows' DEVPKEY_Device_FriendlyName (e.g. "Microphone (G433 Gaming Headset)").
-    // We prefer that when available.
-    // This works on all platforms: macOS and Linux already return good names in `name()`.
-    let Some(description) = device.description().ok() else {
-        return "Unknown device".to_owned();
-    };
-    if let Some(friendly) = description.extended().first() {
-        return friendly.clone();
+    match device.description() {
+        Ok(description) => description.to_string(),
+        Err(_) => "Unknown device".to_owned(),
     }
-    description.to_string()
 }

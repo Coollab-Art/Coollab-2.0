@@ -198,17 +198,18 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
         let mut pbr_mat = PbrMaterial::default();
         if let Some(mat) = scene.material(mesh.material_index()) {
             // TODO(3D): "the file declares no material" does not reach here the
-            // same way in every format, and it should. glTF, PLY and STL leave us
-            // on `PbrMaterial::default()`, but assimp's OBJ importer fabricates a
-            // grey default material when the file has no `mtllib` - so
-            // `diffuse_color()` below is Some, and the same mesh renders visibly
-            // darker as an OBJ than in any other format. We want to know a
-            // material is absent and always fall back to our own default; that
-            // needs a fix on the assimp side (or a way to tell its fabricated
-            // material from an authored one), not a workaround here. The tests'
-            // `model/failing/unit_cube_obj` holds the darker render this
-            // currently produces, beside `model/core/unit_cube` holding what it
-            // should look like.
+            // same way in every format, and it should. assimp's OBJ importer
+            // fabricates a grey default material when the file has no `mtllib` -
+            // so `diffuse_color()` below is Some, and the same mesh renders
+            // visibly darker as an OBJ than as a PLY or STL. assimp names every
+            // such fabricated material `AI_DEFAULT_MATERIAL_NAME`, so it can be
+            // told apart, but skipping it by name is not the fix: the glTF
+            // importer fabricates one too, holding glTF's spec-defined default
+            // (which `model/core/triangle`, `box_vertex_colors` and `simple_skin`
+            // render with), and skipping it changes those. Which formats'
+            // defaults we honour, and what our own fallback is, is still to be
+            // decided. `model/failing/unit_cube_obj` and `model/failing/unit_cube`
+            // track it.
             if let Some(base_color) = mat.base_color() {
                 pbr_mat.base_color = [base_color.x, base_color.y, base_color.z, base_color.w];
             } else if let Some(diffuse) = mat.diffuse_color() {

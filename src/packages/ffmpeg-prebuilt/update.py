@@ -6,7 +6,7 @@ Usage:
     python update.py <version>
 
 Example:
-    python update.py 8.1
+    python update.py 9.0
 
 Downloads BtbN's `ffmpeg-n<version>-latest-win64-lgpl-shared-<version>.zip`,
 extracts it, and replaces `bin/`, `lib/`, `include/`, and `LICENSE.txt` in
@@ -54,7 +54,7 @@ def main() -> int:
             zf.extractall(extracted_root)
 
         # The zip contains a single top-level directory like
-        # `ffmpeg-n8.1-latest-win64-lgpl-shared-8.1/`.
+        # `ffmpeg-n9.0-latest-win64-lgpl-shared-9.0/`.
         top_entries = [entry for entry in extracted_root.iterdir() if entry.is_dir()]
         if len(top_entries) != 1:
             print(f"Expected exactly 1 top-level directory, got {len(top_entries)}", file=sys.stderr)

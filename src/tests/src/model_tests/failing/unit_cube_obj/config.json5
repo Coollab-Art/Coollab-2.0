@@ -8,7 +8,7 @@
 // `core/unit_cube`'s - compare the two images by eye, don't wait for a red line.
 // Then the OBJ moves into `core/unit_cube` as a fourth source and this folder is
 // deleted. The fix is in the importer, see the TODO(3D) in `compiler`'s
-// `model_parsing.rs`; an mtl declaring white would hide it.
+// `model_parsing/assimp.rs`; an mtl declaring white would hide it.
 [
   {}
 ]

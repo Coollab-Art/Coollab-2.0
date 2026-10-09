@@ -73,9 +73,9 @@ This keeps the runtime generic and ISF-free.
 
 ## Device Change Handling
 
-cpal has no device change notification API (open issue since 2020). Our approach:
+~~cpal has no device change notification API (open issue since 2020).~~ Since cpal 0.18 (bumped 2026-10-09) it has `ErrorKind::DeviceChanged`, WASAPI and CoreAudio default streams reroute on their own when the system default changes, and ALSA/PipeWire report a disconnect - but WASAPI's `DeviceChanged` reporting was added, removed and re-added across 0.18.x, so we don't rely on it yet. Our approach:
 
-- cpal's error callback sets an `AtomicBool` flag on `StreamError::DeviceNotAvailable`
+- cpal's error callback sets an `AtomicBool` flag on ~~`StreamError::DeviceNotAvailable`~~ `ErrorKind::DeviceNotAvailable` (cpal 0.18)
 - `maybe_reconnect()` only acts when `device_lost` is set; it tries to reconnect to the **same device** (by ID), not the default. This respects the user's device selection.
 
 ## Audio Device Selection
@@ -88,4 +88,4 @@ The user can select an audio device via the editor UI. The Runtime provides `set
 
 ## Device Name Display
 
-On Windows, cpal's `DeviceDescription::name()` returns generic names like "Microphone". The actual product name (e.g. "Microphone (G433 Gaming Headset)") is in the `extended` field, from Windows' `DEVPKEY_Device_FriendlyName`. We prefer `extended().first()` when available, falling back to `description.to_string()`. This works on all platforms: macOS and Linux already return good names in `name()`.
+~~On Windows, cpal's `DeviceDescription::name()` returns generic names like "Microphone". The actual product name (e.g. "Microphone (G433 Gaming Headset)") is in the `extended` field, from Windows' `DEVPKEY_Device_FriendlyName`. We prefer `extended().first()` when available, falling back to `description.to_string()`. This works on all platforms: macOS and Linux already return good names in `name()`.~~ Since cpal 0.18 (bumped 2026-10-09), WASAPI fills `name()` from `DEVPKEY_Device_FriendlyName` itself, so we just display `description.to_string()` on every platform.
