@@ -71,6 +71,8 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: always
       RUSTFLAGS: -D warnings  # fail the job on any compiler warning, cascades to every cargo invocation below
+      # What releases ship on Windows: statically linked DXC (see runtime's Cargo.toml).
+      FEATURES: ${{ matrix.os == 'windows-latest' && '--features runtime/static-dxc' || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,7 +100,7 @@ jobs:
       # caps lints on dependencies, so third-party warnings won't block us.
       - name: Clippy
         working-directory: src
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets ${{ env.FEATURES }} -- -D warnings
 
       # TEMPORARY(CI) The editor's tests crash with an access violation on the
       # Windows runner only (WARP), not on a dev machine forcing WARP. One test at
@@ -110,12 +112,12 @@ jobs:
         working-directory: src
         env:
           RUST_BACKTRACE: 1
-        run: cargo test -p editor -- --test-threads=1 --nocapture
+        run: cargo test -p editor ${{ env.FEATURES }} -- --test-threads=1 --nocapture
 
       - name: Unit tests
         working-directory: src
         shell: bash
-        run: cargo test --workspace ${{ runner.os == 'Windows' && '--exclude editor' || '' }}
+        run: cargo test --workspace ${{ env.FEATURES }} ${{ runner.os == 'Windows' && '--exclude editor' || '' }}
 
       # The task scheduler's `#[ignore]`d real-thread stress battery (see guidelines/tasks.md).
       - name: Task scheduler stress tests
@@ -128,7 +130,7 @@ jobs:
       # instead of wrapping, and backtraces aren't munged by optimization.
       - name: Snapshot tests
         working-directory: src
-        run: cargo run -p tests -- --verbose
+        run: cargo run -p tests ${{ env.FEATURES }} -- --verbose
 
       - name: Upload failed snapshot diffs
         if: failure()

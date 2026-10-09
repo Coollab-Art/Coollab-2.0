@@ -111,9 +111,10 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           save-cache: 'false'
+      # Statically linked DXC, so DX12-only machines can compile the 3D renderer's shaders (see runtime's Cargo.toml).
       - name: Build
         working-directory: src
-        run: cargo build -p editor --release
+        run: cargo build -p editor --release --features static-dxc
       - uses: actions/download-artifact@v8
         with:
           name: licenses
@@ -122,6 +123,7 @@ jobs:
         run: |
           cp src/target/release/editor.exe package/Coollab/Coollab.exe
           cp -r "$NODES" package/Coollab/res
+          curl -fsSL https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler/main/LICENSE.TXT -o package/Coollab/licenses/dxc.txt
           (cd package && 7z a -tzip "../Coollab-$VERSION-windows-x86_64.zip" Coollab)
       - uses: actions/upload-artifact@v7
         with:

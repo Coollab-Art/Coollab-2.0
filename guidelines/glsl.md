@@ -1,6 +1,17 @@
-# GLSL / Shader Compilation - Gotchas
+# GLSL / Shader Compilation
 
 On-demand deep-dive for shader compilation (`compiler`'s `glsl` for AST work and naga lowering, `shader_interface` for reflection, `isf` for the ISF pipeline). Read before touching GLSL transforms, UBO/bind-group reflection, or the Y-flip convention. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
+
+## Writing shaders that render the same on every GPU
+
+For the shaders of the nodes we ship (`src/apps/editor/res/Nodes`) and of the tests. A project must look the same on every machine and in the browser Player, and one set of snapshot references is shared by CI's lavapipe, WARP and Metal (`77-CI Tests and Release Builds.md`).
+
+- **No `fract(sin(x) * 43758.5453)` hash.** `sin`'s precision is vendor-specific, so every random value comes out different on each GPU. Use the integer hash instead: copy the `DETERMINISTIC HASH FUNCTIONS` block from `src/tests/src/isf_tests/generator/cloudy_shapes.fs`, feed floats in through `floatBitsToUint`, and map the result to [0, 1) with `float_0_to_1_from_uint`.
+  - Hash *exact* values only: a cell id from `floor`, a pixel coordinate, `TIME`. The bits of a computed float differ between GPUs as much as the float itself does.
+- **Guard what can be NaN** - `normalize` of a vector that can be zero, `sqrt`/`pow` of a negative, a division by zero. GPUs disagree on these: one returns 0, another returns NaN, which then spreads to black. Write `v / max(length(v), 1e-20)`, not `normalize(v)`, when `v` can vanish.
+- **No exact equality on a computed float** (`length(d) == 0.`): it holds on one GPU and not on another.
+- **What remains is precision drift** (blurs, feedback loops, long raymarches). Cover it with a per-test `ssim` in the test's sidecar, with the measured value in a comment, and only for differences you can't see. A visible difference means the shader isn't deterministic yet.
+- Changing a test shader this way changes what it renders, so its references get regenerated - say so when you do it, since ISF references are otherwise never refreshed for a visible change (`guidelines/testing.md`).
 
 ## Gotchas
 

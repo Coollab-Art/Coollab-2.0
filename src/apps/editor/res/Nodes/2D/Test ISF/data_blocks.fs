@@ -86,18 +86,36 @@ precision highp float;
 // based on :www.patriciogonzalezvivo.com/2015/thebookofshaders/10/ikeda-03.frag
 // from :thebookofshaders.com  by Patricio Gonzalez Vivo
 ///////////////////////////////////////////
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
+// The seeds are user inputs, so they go into the hash: changing one still changes the pattern.
 float ranf(in float x) {
-    return fract(sin(x) * 1e4);
+    return float_0_to_1_from_uint(uint_hash_1D_to_1D(floatBitsToUint(x)));
 }
 float rant(in vec2 st) {
-    return fract(sin(dot(st.xy, vec2(seed1, seed2))) * seed3);
+    uvec2 seeds = uvec2(floatBitsToUint(seed1) ^ floatBitsToUint(seed3), floatBitsToUint(seed2));
+    return float_0_to_1_from_uint(uint_hash_2D_to_1D(floatBitsToUint(st) ^ seeds));
 }
 float random(in float x) {
-    return fract(sin(x) * seed);
-} // original value was 43758.5453
+    return float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(floatBitsToUint(x), floatBitsToUint(seed))));
+}
 float random(in vec2 st) {
-    return fract(sin(dot(st.xy, vec2(seed * 0.5, seed * 2.0))) * seed);
-} // 12.9898,	78.233,  & 43758.5453
+    return float_0_to_1_from_uint(uint_hash_2D_to_1D(floatBitsToUint(st) ^ uvec2(floatBitsToUint(seed))));
+}
 float pattern(vec2 st, vec2 v, float t) {
     vec2 p = floor(st + v);
     return step(t, rant(100. + p * .000001) + ranf(p.x) * 0.5);

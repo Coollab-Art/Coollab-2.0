@@ -242,8 +242,10 @@ void main() {
                                local_glitch_size,
                            TIME));
     } else {
-      random.x = rand(vec2(xy.x, TIME));
-      random.y = rand(vec2(xy.y, TIME));
+      // The exact pixel coordinate, not `xy`: that one comes out of a division
+      // whose rounding differs between GPUs, and so does its hash.
+      random.x = rand(vec2(gl_FragCoord.x, TIME));
+      random.y = rand(vec2(gl_FragCoord.y, TIME));
     }
 
     //	if doing a horizontal glitch do a random shift
