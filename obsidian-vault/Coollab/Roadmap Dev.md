@@ -1,38 +1,34 @@
-## Cleanup
+## Laying a solid foundation for the Editor, doing all the big systems that get more and more costly the later you do them, and that help development as soon as they are in
 
-- tell it that we are cross platform and shouldn't accept something that works just on windows 
+Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?). Big cool systems that we had in v1 that we should port?
 
-- setup a workflow to update dependencies regularly (including our forks, we should merge latest upstream into them): when updating claude should give me a changelog, we should consider if new features of the lib could be useful to us and if we should change things to use them (new egui widget, new graphics feature in wgpu etc)
-
-- reorganize structure of the docs folder ?
-
-Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
-- User Documentation, very important to keep it updated when we change things. And ideally have it nicely integrated inside the software, eg having it contextually when hovering some UI elements or a given node. And also have interactive examples/tutorials directly in the software?
-- Changelog (listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are)
-- Telemetry -> but people don't like it
-- Launcher -> for later, for now people can buy on steam to get auto-updates
-- Button "Report bug" that sends us the logs and a message from the user, and their project file
-- User Settings
-- Command Palette is very nice, with fuzzy search, and recent commands
-- Profiler
-
-## Laying a solid foundation for the Editor
+Does CI run every single kind of tests we have for all the crates etc? Command tests, Tasks tests, Runtime snapshot test etc?
 
 ### Commands
 
-Setup test for each command? Eg you run it then assert that the state of the document / ui / etc has changed?
+- In the palette:
+  - fuzzy search
+  - list recent commands first
 
 ### Tasks system
+
+- what is the different between child task and slice ? Are they both useful? What are typical use cases for both ?
+
+- in the Monitor debug window:
+  - can we make it so when we clikck on one of the columns of the table it sorts by that, and reclicking changes order? Eg i would like to sort by ID, but newest id first. And maybe sometimes i want to sort by Age, etc. Does egui have a built-in thing for that? If not maybe we should do our own very good Table widget, it will be useful in several situations.
+  - on the "Main: 0 queued Gpu: 0 queued Cpu: 0 queued Blocking: 0 queued" line it's hard to read, maybe make each lane on a new line?
+  - cancelling a slice did nothing, i guess it should have cancelled itself and the parent?
 
 - Guideline: never do slow things on the UI thread. The [[Task]] system exists for that; what still runs on the UI thread, and the hot-reload and [[Autosave]] triggers still to build on it, are listed in [[Task]].
 - design Debug Options system. Eg to monitor all tasks, see the invisible ones (the ones that don't have a progress bar). Need the toaster notif system from Coollab v1
 - ask fable to make a deep correctness review, any bug in that system would be very annoying
 
-### Log file
+### Error logging / debug options / log file / auto-reports
 
-- automatically attached when using the "Report a bug" button (which also attaches current project file, without the assets like images, only if the user allows it)
-
-### Error logging / debug options
+- do the log file
+- will that logfile (which needs to be redirected to stdout etc for easy testing) / improved error reporting system help with tests ? And/or require tests of their own?
+  - automatically attached when using the "Report a bug" button (which also attaches current project file, without the assets like images, only if the user allows it)
+- Button "Report bug": sends us the logs and a message from the user, and their project file
 
 - read the TODO(Error)
 - review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
@@ -52,27 +48,38 @@ Setup test for each command? Eg you run it then assert that the state of the doc
 - Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
 
+### Claude setup
+
+- reorganize structure of the docs folder ?
+- are our Gotchas sections really relevant?
+- Isn't info too much duplicated between markdown files, doc comments etc? What is the best organization?
+
+### Telemetry?
+
+But people don't like it. What is maybe reasonable to measure? Or have them auto-send a report on a crash, or even internal warning/error?
+
+### Serialization
+
+- setup backward compatibility now?
+- need its own solid battery of tests?
+
+### User Settings
+
 ### Split editor / window
 
 - do the split editor / window, so we can do web build, headless editor / player, etc What is the proper way to handle vsync ? Respecting the vsync the screen wants, not an arbitrary 60 number
 - `CommandContext` grows by one field, one positional `new()` parameter and two threading lines at its construction sites in `app_state` for every menu or dialog a command can open (`palette`, `nodes_menu_request`, `image_export_dialog`). Group the editor's view state into one struct passed as a single `&mut`? Ties into splitting `AppState` in [[Editor]].
 - how to make sure the runtime rendering doesn't conflict with ui rendering and slow it down ? Especially since they share textures (the UI displays them). (I think the Task System already solved this, at least partially)
 
-### Serialization
+### Changelog
 
-- setup backward compatibility now?
+- listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are
 
-### Properly select what is the current output node
+### User Documentation
 
-### Nodes Library / Nodes Menu
+- very important to keep it updated when we change things. And ideally have it nicely integrated inside the software, eg having it contextually when hovering some UI elements or a given node. And also have interactive examples/tutorials directly in the software?
 
-- node menu with thumbnails, auto-gen thumbnails for every node, including your custom scene (right-click -> regenerate thumbnail to update it ? Or do we update auto after every save of the scene ? By rendering with the scene with all its params at default value, time at 0 etc)
-- Maybe if two UI nodes have the same name+category+etc we just create one node, but it has a dropdown to select between the two actual nodes. This way we could have a Blur node, and if we (or someone else) wants to implement another blur algorithm, it will end up as an option on the usual Blur node. For the users it's nice it means there is a simple concept (Blur), no confusing "Over (light)" and "Over (paint)". And they can switch the "mode" to see what works best for them.
-
-### No Sleep
-
-eg when exporting video you can turn the screen off but keep computer running
-during Play you must keep the screen on
+- need its own kinds of tests? Eg asserting that everything has a documentation?
 
 ### Web version
 
@@ -83,12 +90,14 @@ during Play you must keep the screen on
 	- WebGPU gaps: no `POLYGON_MODE_LINE` (wireframe renderer), `FLOAT32_FILTERABLE` is optional; `cosmic-text` can't reach system fonts, so bundle them
 	- Where a browser build gets the node library and a node's sibling files (`.vs`, IMPORTED images) from: embedded, or fetched
 
-### Improve nodes UX
+- need to run all the tests (eg UI tests) in Browser too, on top of windows+mac+linux (do we need to test each browser separately ? Chrome+Firefox+Safari at least? Since every other browser reuses the core of one of those three right?)
 
-- Wire snapping affordance: when a dragged wire comes close enough to a pin, a short link grows out of the pin toward the wire, showing what releasing will connect to. Seen in a node program whose name we lost; Node Wrangler's lazy connect is the same idea at node scale. Belongs in [[egui-noodle]] once `pin_at` drives an overlay.
-- [[TiXL]] and [[Blender]] have a very good graph UX, take some inspiratoin
-- is there still a point in `to_ui_graph` ? now that we own the model, the model could be the ui graph directly, passed to noodle for displaying, and the the compiler for compiling
-- nodes minimap, like the nodes lib i used to use in Coollab
+### Launcher / Auto-updates
+
+-> for later, for now people can buy on steam to get auto-updates
+(will become important when we setup the "1€ per month to get updates one month in advance" and will want to release new versions very regularly with nice small updates, fixes, etc)
+
+Also auto-updates? At least for the launcher, maybe we can do it for the Editor for now, bypassing the launcher, as long as we ensure serialization is always compatible, at least during the beta/ptut period
 
 ### Profiling / Benchmark
 
@@ -96,8 +105,13 @@ during Play you must keep the screen on
 - Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
 - Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
   - The true thing is we should see the generated RtFunction, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
+- Tests like at Smode that assert the perfs of something haven't gotten worse? Both for UI and Runtime?
 
 ### Tests
+
+- every node that ships with the actual Coollab editor should be snapshot tested to ensure it always renders the same (same code as thumbnails, a modifier gets a standard test image it applies to (might be a different image than from thumbnails: thumbnails want to be aesthetic and showcase the feature properly, tests with simply want to use test pattern? Or maybe its better to use the same rendering as thumbnails exactly, ensuring thumbnails always render the same))
+
+- src/tests is actually just the tests for the runtime / renderer, so maybe it should move inside that crate? The UI tests live inside the editor, etc
 
 - should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
 
@@ -109,7 +123,14 @@ during Play you must keep the screen on
 
 - "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
 
-## What does it take to finally make some cool creations?
+### No Sleep
+
+eg when exporting video you can turn the screen off but keep computer running
+during Play you must keep the screen on
+
+## What does it take to finally make some cool creations? (i.e. what does the PTUT want, but that is not a priority in terms of saving time in the long run)
+
+### Properly select what is the current output node
 
 ### Make a selection of useful ISF effects
 
@@ -135,6 +156,18 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 
 - save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
   - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
+
+### Nodes Library / Nodes Menu
+
+- node menu with thumbnails, auto-gen thumbnails for every node, including your custom scene (right-click -> regenerate thumbnail to update it ? Or do we update auto after every save of the scene ? By rendering with the scene with all its params at default value, time at 0 etc)
+- Maybe if two UI nodes have the same name+category+etc we just create one node, but it has a dropdown to select between the two actual nodes. This way we could have a Blur node, and if we (or someone else) wants to implement another blur algorithm, it will end up as an option on the usual Blur node. For the users it's nice it means there is a simple concept (Blur), no confusing "Over (light)" and "Over (paint)". And they can switch the "mode" to see what works best for them.
+
+### Improve nodes UX
+
+- Wire snapping affordance: when a dragged wire comes close enough to a pin, a short link grows out of the pin toward the wire, showing what releasing will connect to. Seen in a node program whose name we lost; Node Wrangler's lazy connect is the same idea at node scale. Belongs in [[egui-noodle]] once `pin_at` drives an overlay.
+- [[TiXL]] and [[Blender]] have a very good graph UX, take some inspiratoin
+- is there still a point in `to_ui_graph` ? now that we own the model, the model could be the ui graph directly, passed to noodle for displaying, and the the compiler for compiling
+- nodes minimap, like the nodes lib i used to use in Coollab
 
 ## Perform mode / Play mode
 

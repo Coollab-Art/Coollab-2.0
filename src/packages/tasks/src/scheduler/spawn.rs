@@ -3,7 +3,7 @@
 
 use super::{Inner, KeyedEntry};
 use crate::context::panic_message;
-use crate::handle::{Shared, cancelled_error, is_cancelled};
+use crate::handle::{Origin, Shared, cancelled_error, is_cancelled};
 use crate::queue::{Entry, Work};
 use crate::record::{Kind, Policy, Record, Schedule};
 use crate::{
@@ -14,6 +14,7 @@ use async_task::Runnable;
 use std::any::{Any, TypeId};
 use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::task::Poll;
 use utils::{Result, internal, lock};
 use web_time::Instant;
@@ -24,9 +25,10 @@ pub(crate) struct SliceOutcome {
     pub error: Option<String>,
 }
 
-/// A slice's closure as the context builds it: answers its own handle, and
-/// reports how it ended for the record.
-pub(crate) type SliceRun = Box<dyn FnOnce(&mut dyn Any) -> SliceOutcome + Send>;
+/// A slice's closure as the context builds it, handed its own record so it
+/// can see its cancellation: answers its own handle, and reports how it
+/// ended for the record.
+pub(crate) type SliceRun = Box<dyn FnOnce(&Record, &mut dyn Any) -> SliceOutcome + Send>;
 
 /// A slice as the context hands it over: where it runs, and what runs.
 pub(crate) struct SliceSpec {
@@ -50,6 +52,13 @@ impl Inner {
         parent: Option<&Arc<Record>>,
         schedule: Option<Schedule>,
     ) -> Result<TaskHandle<T::Output>> {
+        if self.shutdown.load(Ordering::Relaxed) {
+            return Err(format!(
+                "{} cannot start: the task system is shutting down",
+                task.name()
+            )
+            .into());
+        }
         let now = self.now();
         let key = task.key();
         let policy = Policy {
@@ -68,27 +77,37 @@ impl Inner {
             )
             .into());
         }
-        let map_key = key
+        // The keyed map stays locked from the lookup to the insertion, so two
+        // spawns of one key from two threads cannot both miss and both run.
+        let mut keyed = key
             .as_ref()
-            .map(|(key, _)| (TypeId::of::<T::Output>(), key.clone()));
-        if let (Some(map_key), Some((_, key_policy))) = (&map_key, &key)
-            && let Some(live) = self.live_keyed(map_key)
+            .map(|(key, policy)| ((TypeId::of::<T::Output>(), key.clone()), *policy))
+            .map(|(map_key, policy)| (map_key, policy, lock(&self.keyed)));
+        let mut superseded = None;
+        if let Some((map_key, key_policy, keyed)) = &keyed
+            && let Some(live) = keyed
+                .get(map_key)
+                .filter(|entry| !entry.record.is_finished() && !entry.record.is_cancelled())
         {
             match key_policy {
                 KeyPolicy::Dedup => {
-                    let shared = live.shared.downcast::<Shared<T::Output>>().map_err(|_| {
-                        internal!(
-                            "a keyed task's output is not the type its key was registered with"
-                        )
-                    })?;
+                    let shared = live
+                        .shared
+                        .clone()
+                        .downcast::<Shared<T::Output>>()
+                        .map_err(|_| {
+                            internal!(
+                                "a keyed task's output is not the type its key was registered with"
+                            )
+                        })?;
                     return Ok(TaskHandle::new(
                         shared,
-                        live.record,
+                        live.record.clone(),
                         Arc::downgrade(self),
-                        false,
+                        Origin::Join,
                     ));
                 }
-                KeyPolicy::Supersede => self.cancel(live.record.id),
+                KeyPolicy::Supersede => superseded = Some(live.record.clone()),
             }
         }
         let schedule = schedule.unwrap_or(Schedule {
@@ -111,15 +130,23 @@ impl Inner {
         lock(&self.live).insert(record.id, record.clone());
         if let Some(parent) = parent {
             parent.add_child(record.id);
+            // Born into a cancelled task: the cascade already ran.
+            if parent.is_cancelled() {
+                record.cancel();
+            }
         }
-        if let Some(map_key) = map_key {
-            lock(&self.keyed).insert(
-                map_key,
+        if let Some((map_key, _, keyed)) = &mut keyed {
+            keyed.insert(
+                map_key.clone(),
                 KeyedEntry {
                     record: record.clone(),
                     shared: shared.clone(),
                 },
             );
+        }
+        drop(keyed);
+        if let Some(superseded) = superseded {
+            self.cancel(superseded.id);
         }
         let inner = Arc::downgrade(self);
         let context = TaskContext {
@@ -135,10 +162,9 @@ impl Inner {
                 // Stops at the next poll once cancelled, and turns a panic
                 // into a failure rather than taking the worker down.
                 let output = std::future::poll_fn(|cx| {
-                    if record.is_cancelled() {
+                    if record.store_waker_unless_cancelled(cx.waker()) {
                         return Poll::Ready(Err(cancelled_error()));
                     }
-                    record.store_waker(cx.waker());
                     let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         run.as_mut().poll(cx)
                     }));
@@ -174,7 +200,12 @@ impl Inner {
         // record's flag, which also reaches a task nobody holds a handle to.
         async_task.detach();
         runnable.schedule();
-        Ok(TaskHandle::new(shared, record, Arc::downgrade(self), true))
+        Ok(TaskHandle::new(
+            shared,
+            record,
+            Arc::downgrade(self),
+            Origin::Spawn,
+        ))
     }
 
     pub(crate) fn spawn_slice(
@@ -201,17 +232,21 @@ impl Inner {
             },
             Schedule {
                 ready_at: now,
-                deadline_at: parent.schedule().deadline_at,
+                deadline_at: None,
             },
             now,
         ));
         lock(&self.live).insert(record.id, record.clone());
         parent.add_child(record.id);
+        // Born into a cancelled task: the cascade already ran.
+        if parent.is_cancelled() {
+            record.cancel();
+        }
         let inner = Arc::downgrade(self);
         let finishing = record.clone();
         let run = spec.run;
         let work: crate::queue::SliceWork = Box::new(move |resource: &mut dyn Any| {
-            let outcome = run(resource);
+            let outcome = run(&finishing, resource);
             if let Some(inner) = inner.upgrade() {
                 inner.finish(&finishing, outcome.state, outcome.error);
             }

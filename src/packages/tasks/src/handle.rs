@@ -3,6 +3,7 @@ use crate::scheduler::{Inner, current_record};
 use crate::{HandleDrop, TaskId, TaskState};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::task::{Context, Poll, Waker};
 use utils::lock;
@@ -54,6 +55,14 @@ impl std::error::Error for SharedError {
 pub(crate) struct Shared<T> {
     slot: OnceLock<std::result::Result<T, SharedError>>,
     wakers: Mutex<Vec<Waker>>,
+    /// Handles that may cancel the task when dropped. "Nobody wants the
+    /// answer any more" is true only when the last of them goes, so a
+    /// `Dedup` joiner keeps the task alive after the first spawner left
+    /// (`192-Task System.md`). Starts at one for the spawner's handle: counted here rather than when
+    /// that handle is built, since a joiner can arrive (and leave, and find
+    /// the count at zero) between the task's registration and the end of
+    /// the spawn.
+    owners: AtomicUsize,
 }
 
 impl<T> Default for Shared<T> {
@@ -61,8 +70,18 @@ impl<T> Default for Shared<T> {
         Self {
             slot: OnceLock::new(),
             wakers: Mutex::new(Vec::new()),
+            owners: AtomicUsize::new(1),
         }
     }
+}
+
+/// How a handle came to be, which says whether its ownership is already
+/// counted.
+pub(crate) enum Origin {
+    /// The spawner's handle: counted by `Shared::default`.
+    Spawn,
+    /// A `Dedup` joiner's handle: counted now, under the keyed map's lock.
+    Join,
 }
 
 impl<T: Clone> Shared<T> {
@@ -94,13 +113,15 @@ impl<T: Clone> Shared<T> {
 
 /// A spawned task, as its spawner holds it: a future for its output, plus
 /// cancel and inspection. What dropping it does is the task's
-/// [`HandleDrop`]; a handle from a `Dedup` spawn never cancels on drop, since
-/// the task was somebody else's first.
+/// [`HandleDrop`], applied when the *last* handle goes: a `Dedup` spawn
+/// hands out another handle to the same task, and the task outlives
+/// whichever of them is dropped first.
 pub struct TaskHandle<T> {
     shared: Arc<Shared<T>>,
     record: Arc<Record>,
     tasks: Weak<Inner>,
-    /// Whether dropping this handle may cancel the task.
+    /// Whether this handle is counted in `Shared::owners`; `false` once
+    /// detached.
     owns: bool,
 }
 
@@ -120,13 +141,16 @@ impl<T: Clone> TaskHandle<T> {
         shared: Arc<Shared<T>>,
         record: Arc<Record>,
         tasks: Weak<Inner>,
-        owns: bool,
+        origin: Origin,
     ) -> Self {
+        if let Origin::Join = origin {
+            shared.owners.fetch_add(1, Ordering::AcqRel);
+        }
         Self {
             shared,
             record,
             tasks,
-            owns,
+            owns: true,
         }
     }
 
@@ -166,7 +190,19 @@ impl<T: Clone> TaskHandle<T> {
 
     /// Lets the task outlive this handle whatever its [`HandleDrop`] says.
     pub fn detach(mut self) {
+        self.release_ownership();
+    }
+}
+
+impl<T> TaskHandle<T> {
+    /// Stops counting this handle among the task's owners; `true` if it was
+    /// the last one.
+    fn release_ownership(&mut self) -> bool {
+        if !self.owns {
+            return false;
+        }
         self.owns = false;
+        self.shared.owners.fetch_sub(1, Ordering::AcqRel) == 1
     }
 }
 
@@ -190,11 +226,21 @@ impl<T: Clone> Future for TaskHandle<T> {
 
 impl<T> Drop for TaskHandle<T> {
     fn drop(&mut self) {
-        if self.owns
-            && self.record.policy.handle_drop == HandleDrop::Cancel
-            && !self.record.is_finished()
-            && let Some(tasks) = self.tasks.upgrade()
+        if !self.release_ownership()
+            || self.record.policy.handle_drop != HandleDrop::Cancel
+            || self.record.is_finished()
         {
+            return;
+        }
+        let Some(tasks) = self.tasks.upgrade() else {
+            return;
+        };
+        // A `Dedup` joiner may be arriving right now: it looks the task up
+        // and becomes an owner under the keyed map's lock, so the count is
+        // read again under that lock, and the key is withdrawn there before
+        // the cancel, so nobody joins a task on its way out.
+        let still_unowned = || self.shared.owners.load(Ordering::Acquire) == 0;
+        if tasks.withdraw_key_if(&self.record, still_unowned) {
             tasks.cancel(self.record.id);
         }
     }

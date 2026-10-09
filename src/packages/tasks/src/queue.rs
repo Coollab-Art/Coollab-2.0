@@ -4,15 +4,15 @@
 //! lane holds tens of entries, not thousands.
 
 use crate::record::{Priority, Record};
+use crate::sync::{Mutex, lock};
 use crate::{Lane, TaskState};
 use async_task::Runnable;
 use std::any::Any;
-use std::sync::{Arc, Mutex};
-use utils::lock;
+use std::sync::Arc;
 use web_time::Instant;
 
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::Condvar;
+use crate::sync::{Condvar, ignore_poison};
 
 /// A slice, ready to be handed its lane's resource.
 pub(crate) type SliceWork = Box<dyn FnOnce(&mut dyn Any) + Send>;
@@ -27,6 +27,16 @@ pub(crate) enum Work {
 pub(crate) struct Entry {
     pub record: Arc<Record>,
     pub work: Work,
+}
+
+/// What `pop_ready` found when nothing could run: when to look again, and
+/// the queue's generation at that moment, which `wait` compares against so
+/// a notification sent between the two is not slept through.
+// Only `wait` reads it, which a browser has no worker to call.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) struct Idle {
+    pub next_ready_at: Option<Instant>,
+    generation: u64,
 }
 
 /// The four lanes' queues. Shared by the registry and the workers, so a
@@ -45,16 +55,31 @@ impl Lanes {
         }
     }
 
+    /// Dropping an entry can queue another (a dropped slice wakes its task,
+    /// which lands on its lane), so this repeats until every lane is empty.
     pub fn clear_all(&self) {
-        for lane in &self.0 {
-            lane.clear();
+        while self.0.iter().any(|lane| lane.len() > 0) {
+            for lane in &self.0 {
+                lane.clear();
+            }
         }
     }
 }
 
 #[derive(Default)]
+struct Queue {
+    entries: Vec<Entry>,
+    /// Bumped by every push and every notification, under the same lock as
+    /// the entries: the classic lost-wakeup guard. A worker that scanned the
+    /// queue, found nothing, and is about to sleep would otherwise miss a
+    /// push or a cancel that landed in between, and sleep until the next
+    /// one - forever on a quiet lane, which also hangs `shutdown`'s join.
+    generation: u64,
+}
+
+#[derive(Default)]
 pub(crate) struct LaneQueue {
-    entries: Mutex<Vec<Entry>>,
+    queue: Mutex<Queue>,
     /// Wakes a worker when an entry arrives or becomes runnable.
     #[cfg(not(target_arch = "wasm32"))]
     condvar: Condvar,
@@ -62,17 +87,22 @@ pub(crate) struct LaneQueue {
 
 impl LaneQueue {
     pub fn push(&self, entry: Entry) {
-        lock(&self.entries).push(entry);
-        self.notify();
+        {
+            let mut queue = lock(&self.queue);
+            queue.entries.push(entry);
+            queue.generation += 1;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.condvar.notify_all();
     }
 
     /// The most urgent entry that may run now, or else when the earliest
     /// entry waiting on time becomes ready (`None` if nothing does). One scan.
-    pub fn pop_ready(&self, now: Instant, perform: bool) -> Result<Entry, Option<Instant>> {
-        let mut entries = lock(&self.entries);
+    pub fn pop_ready(&self, now: Instant, perform: bool) -> Result<Entry, Idle> {
+        let mut queue = lock(&self.queue);
         let mut best: Option<(usize, Priority)> = None;
         let mut next_ready_at: Option<Instant> = None;
-        for (index, entry) in entries.iter().enumerate() {
+        for (index, entry) in queue.entries.iter().enumerate() {
             match entry.record.runnable_priority(now, perform) {
                 Some(priority) => {
                     if best.is_none_or(|(_, best)| priority > best) {
@@ -88,32 +118,42 @@ impl LaneQueue {
             }
         }
         match best {
-            Some((index, _)) => Ok(entries.swap_remove(index)),
-            None => Err(next_ready_at),
+            Some((index, _)) => Ok(queue.entries.swap_remove(index)),
+            None => Err(Idle {
+                next_ready_at,
+                generation: queue.generation,
+            }),
         }
     }
 
     pub fn len(&self) -> usize {
-        lock(&self.entries).len()
+        lock(&self.queue).entries.len()
     }
 
-    /// Blocks until notified, or until `until` if given. Spurious returns are
-    /// fine: the caller just looks again.
+    /// Blocks until notified, or until `idle.next_ready_at` if given. Returns
+    /// at once if the queue changed since `idle` was taken. Spurious returns
+    /// are fine: the caller just looks again.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn wait(&self, until: Option<Instant>, now: Instant) {
-        let entries = lock(&self.entries);
+    pub fn wait(&self, idle: Idle, now: Instant) {
+        let queue = lock(&self.queue);
+        if queue.generation != idle.generation {
+            return;
+        }
         // The guard the wait hands back is dropped right away: the caller
         // looks at the queue again through `pop_ready`.
-        match until {
-            Some(until) => drop(utils::ignore_poison(
+        match idle.next_ready_at {
+            Some(until) => drop(ignore_poison(
                 self.condvar
-                    .wait_timeout(entries, until.saturating_duration_since(now)),
+                    .wait_timeout(queue, until.saturating_duration_since(now)),
             )),
-            None => drop(utils::ignore_poison(self.condvar.wait(entries))),
+            None => drop(ignore_poison(self.condvar.wait(queue))),
         }
     }
 
+    /// Something that may make a queued entry runnable changed: a cancel, a
+    /// resume, a moved ready time, Perform mode.
     pub fn notify(&self) {
+        lock(&self.queue).generation += 1;
         #[cfg(not(target_arch = "wasm32"))]
         self.condvar.notify_all();
     }
@@ -122,9 +162,10 @@ impl LaneQueue {
     /// `async-task`'s sense; a slice's sender drops with its closure, which
     /// answers its handle with "cancelled".
     pub fn clear(&self) {
-        let entries = std::mem::take(&mut *lock(&self.entries));
+        let entries = std::mem::take(&mut lock(&self.queue).entries);
         for entry in &entries {
             entry.record.set_state_if_live(TaskState::Cancelled);
+            entry.record.forget_waker();
         }
     }
 }

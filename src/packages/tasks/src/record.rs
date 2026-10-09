@@ -2,17 +2,16 @@
 //! after: identity, policy, scheduling state, progress and timing. Shared
 //! (`Arc`) by the registry, the lane queues, the handle and the context.
 
+use crate::sync::{AtomicBool, AtomicU8, Mutex, Ordering, lock};
 use crate::{
     Family, HandleDrop, InPerform, Lane, OnQuit, Progress, TaskInfo, TaskKey, TimingInfo,
     Visibility,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::Waker;
 use std::time::Duration;
-use utils::lock;
 use web_time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -138,9 +137,9 @@ pub(crate) struct Record {
     pub name: String,
     pub details: String,
     pub kind: Kind,
-    /// A slice's parent, which it reads its family, deadline and Perform
-    /// policy through, so a parent boosted after its slices were queued
-    /// lifts them too.
+    /// A slice's or a child task's parent, which it reads its family,
+    /// deadline and Perform policy through, so a parent boosted after its
+    /// slices were queued lifts them too.
     pub parent: Option<Arc<Record>>,
     pub policy: Policy,
     pub progress: Progress,
@@ -224,6 +223,22 @@ impl Record {
         }
     }
 
+    /// When the task is due, as the scheduler sees it: its own deadline or
+    /// its parent's, whichever is earlier. A slice or a child task is part
+    /// of its parent's work, so it is due when the parent is
+    /// (`192-Task System.md`).
+    pub fn effective_deadline_at(&self) -> Option<Instant> {
+        let own = lock(&self.scheduling).schedule.deadline_at;
+        match self
+            .parent
+            .as_ref()
+            .and_then(|parent| parent.effective_deadline_at())
+        {
+            Some(parents) => Some(own.map_or(parents, |own| own.min(parents))),
+            None => own,
+        }
+    }
+
     /// Raises the effective family to at least `family`; never lowers it.
     pub fn boost_to(&self, family: Family) {
         let mut scheduling = lock(&self.scheduling);
@@ -275,22 +290,45 @@ impl Record {
 
     /// Flags the task cancelled and wakes it, so it stops at its next poll.
     /// Its children are the scheduler's to cancel, since it has the registry.
+    ///
+    /// The flag is set under the waker's lock, the same lock
+    /// [`Self::store_waker_unless_cancelled`] reads it under, so a poll on
+    /// another thread either sees the flag or has left a waker here for us
+    /// to wake. Checked and stored separately, a cancel landing between the
+    /// poll's check and its store would wake nobody, and a task awaiting
+    /// something that never fires would stay `Waiting` forever.
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
-        self.wake();
+        let waker = {
+            let mut slot = lock(&self.waker);
+            self.cancelled.store(true, Ordering::Release);
+            slot.take()
+        };
+        // Outside the lock: waking runs the scheduler's `schedule` closure,
+        // and the app's wake hook with it.
+        if let Some(waker) = waker {
+            waker.wake();
+        }
     }
 
-    pub fn store_waker(&self, waker: &Waker) {
+    /// The poll's side of [`Self::cancel`]: `true` if cancelled, in which
+    /// case nothing is stored and the poll is over; else `waker` is kept so a
+    /// later cancel reaches it.
+    pub fn store_waker_unless_cancelled(&self, waker: &Waker) -> bool {
         let mut slot = lock(&self.waker);
+        if self.cancelled.load(Ordering::Acquire) {
+            return true;
+        }
         if !slot.as_ref().is_some_and(|stored| stored.will_wake(waker)) {
             *slot = Some(waker.clone());
         }
+        false
     }
 
-    pub fn wake(&self) {
-        if let Some(waker) = lock(&self.waker).take() {
-            waker.wake();
-        }
+    /// The waker keeps `async-task`'s allocation alive, and that allocation
+    /// holds this record as its metadata: a cycle, unless the waker goes
+    /// once the task can never be polled again.
+    pub fn forget_waker(&self) {
+        *lock(&self.waker) = None;
     }
 
     pub fn schedule(&self) -> Schedule {
@@ -325,13 +363,12 @@ impl Record {
         if !cancelled && (held || schedule.ready_at > now) {
             return None;
         }
-        let due = schedule
-            .deadline_at
-            .is_some_and(|deadline_at| deadline_at <= now);
+        let deadline_at = self.effective_deadline_at();
+        let due = deadline_at.is_some_and(|deadline_at| deadline_at <= now);
         Some((
             cancelled,
             due,
-            Reverse(if due { schedule.deadline_at } else { None }),
+            Reverse(if due { deadline_at } else { None }),
             self.effective_family(),
             Reverse(self.id),
         ))
@@ -349,10 +386,9 @@ impl Record {
     pub fn began_poll(&self, now: Instant) {
         let mut timing = lock(&self.timing);
         if timing.waited_for_lane.is_none() {
-            let schedule = self.schedule();
-            timing.waited_for_lane = Some(now.saturating_duration_since(schedule.ready_at));
-            timing.missed_deadline_by = schedule
-                .deadline_at
+            timing.waited_for_lane = Some(now.saturating_duration_since(self.schedule().ready_at));
+            timing.missed_deadline_by = self
+                .effective_deadline_at()
                 .filter(|deadline_at| *deadline_at < now)
                 .map(|deadline_at| now.saturating_duration_since(deadline_at));
         }
@@ -372,6 +408,7 @@ impl Record {
     pub fn finish(&self, state: TaskState, error: Option<String>, now: Instant) {
         debug_assert!(state.is_terminal());
         self.set_state_if_live(state);
+        self.forget_waker();
         lock(&self.timing).finished_at = Some(now);
         *lock(&self.error) = error;
     }

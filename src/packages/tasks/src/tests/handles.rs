@@ -1,0 +1,345 @@
+use super::*;
+
+#[test]
+fn supersede_cancels_the_task_with_the_same_key() {
+    let (tasks, _, log) = tasks();
+    let key = || Some((TaskKey("compile".to_owned()), KeyPolicy::Supersede));
+    let mut first = probe("first", Family::Awaited, &log);
+    first.key = key();
+    let mut second = probe("second", Family::Awaited, &log);
+    second.key = key();
+    let first = tasks.spawn(first).unwrap();
+    let second = tasks.spawn(second).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["second"]);
+    assert!(is_cancelled(&first.try_output().unwrap().unwrap_err()));
+    assert_eq!(second.try_output().unwrap().unwrap(), 1);
+}
+
+#[test]
+fn dedup_returns_the_task_already_in_flight() {
+    let (tasks, _, log) = tasks();
+    let key = || Some((TaskKey("thumbnail/7".to_owned()), KeyPolicy::Dedup));
+    let mut first = probe("first", Family::Visible, &log);
+    first.key = key();
+    let mut second = probe("second", Family::Visible, &log);
+    second.key = key();
+    let first = tasks.spawn(first).unwrap();
+    let second = tasks.spawn(second).unwrap();
+    assert_eq!(first.id(), second.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["first"]);
+    assert_eq!(first.try_output().unwrap().unwrap(), 1);
+    assert_eq!(second.try_output().unwrap().unwrap(), 1);
+    // Once it is done, the key is free again.
+    let mut third = probe("third", Family::Visible, &log);
+    third.key = key();
+    let third = tasks.spawn(third).unwrap();
+    assert_ne!(third.id(), first.id());
+}
+
+#[test]
+fn dropping_the_handle_cancels_or_detaches_as_the_task_declared() {
+    let (tasks, _, log) = tasks();
+    let mut cancelled = probe("cancelled", Family::Visible, &log);
+    cancelled.handle_drop = HandleDrop::Cancel;
+    drop(tasks.spawn(cancelled).unwrap());
+    let mut detached = probe("detached", Family::Visible, &log);
+    detached.handle_drop = HandleDrop::Detach;
+    drop(tasks.spawn(detached).unwrap());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["detached"]);
+    let states: Vec<TaskState> = tasks
+        .snapshot()
+        .into_iter()
+        .map(|info| info.state)
+        .collect();
+    assert!(states.contains(&TaskState::Cancelled));
+    assert!(states.contains(&TaskState::Done));
+}
+
+#[test]
+fn a_dedup_task_outlives_the_first_handle_while_another_awaits_it() {
+    let (tasks, _, log) = tasks();
+    let key = || Some((TaskKey("thumbnail/7".to_owned()), KeyPolicy::Dedup));
+    let spawn = |name| {
+        let mut task = probe(name, Family::Visible, &log);
+        task.handle_drop = HandleDrop::Cancel;
+        task.key = key();
+        tasks.spawn(task).unwrap()
+    };
+    let first = spawn("first");
+    let second = spawn("second");
+    drop(first);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(second.try_output().unwrap().unwrap(), 1);
+    // With the last handle gone, the task is nobody's and is cancelled.
+    let third = spawn("third");
+    let fourth = spawn("fourth");
+    drop(third);
+    drop(fourth);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["first"]);
+}
+
+#[test]
+fn an_error_is_shared_by_every_dedup_handle_and_keeps_its_classification() {
+    let (tasks, _, log) = tasks();
+    let spawn = |name, body: Option<Body>| {
+        let mut task = probe(name, Family::Visible, &log);
+        task.key = Some((TaskKey("same".to_owned()), KeyPolicy::Dedup));
+        task.body = body;
+        tasks.spawn(task).unwrap()
+    };
+    let first = spawn("first", body(|_| async { Err(utils::internal!("bug")) }));
+    let second = spawn("second", None);
+    poll_all(&tasks, Lane::Cpu);
+    for handle in [&first, &second] {
+        let error = handle.try_output().unwrap().unwrap_err();
+        assert!(utils::is_internal(&error));
+        assert!(!is_cancelled(&error));
+    }
+    let third = spawn("third", body(|_| std::future::pending()));
+    let fourth = spawn("fourth", None);
+    poll_all(&tasks, Lane::Cpu);
+    third.cancel();
+    poll_all(&tasks, Lane::Cpu);
+    assert!(is_cancelled(&fourth.try_output().unwrap().unwrap_err()));
+}
+
+#[test]
+fn a_key_is_per_output_type() {
+    #[derive(Debug)]
+    struct Other;
+    impl Task for Other {
+        type Output = String;
+        fn name(&self) -> String {
+            "other".to_owned()
+        }
+        fn family(&self) -> Family {
+            Family::Visible
+        }
+        fn lane(&self) -> Lane {
+            Lane::Cpu
+        }
+        fn deadline(&self) -> Option<Duration> {
+            None
+        }
+        fn on_handle_drop(&self) -> HandleDrop {
+            HandleDrop::Detach
+        }
+        fn visibility(&self) -> Visibility {
+            Visibility::Invisible
+        }
+        fn in_perform(&self) -> InPerform {
+            InPerform::Continue
+        }
+        fn on_app_quit(&self) -> OnQuit {
+            OnQuit::Cancel
+        }
+        fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+            Some((TaskKey("same".to_owned()), KeyPolicy::Dedup))
+        }
+        async fn run(self, _: TaskContext) -> Result<String> {
+            Ok(String::new())
+        }
+    }
+    let (tasks, _, log) = tasks();
+    let mut task = probe("probe", Family::Visible, &log);
+    task.key = Some((TaskKey("same".to_owned()), KeyPolicy::Dedup));
+    let probe = tasks.spawn(task).unwrap();
+    // Another output type is not "the same work": its own task, not a join.
+    let other = tasks.spawn(Other).unwrap();
+    assert_ne!(other.id(), probe.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(other.try_output().unwrap().unwrap(), "");
+    assert_eq!(probe.try_output().unwrap().unwrap(), 1);
+}
+
+#[test]
+fn a_key_is_free_again_once_its_task_is_cancelled() {
+    let (tasks, _, log) = tasks();
+    let spawn = |name| {
+        let mut task = probe(name, Family::Visible, &log);
+        task.key = Some((TaskKey("same".to_owned()), KeyPolicy::Dedup));
+        tasks.spawn(task).unwrap()
+    };
+    let first = spawn("first");
+    first.cancel();
+    let second = spawn("second");
+    assert_ne!(first.id(), second.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["second"]);
+}
+
+#[test]
+fn detach_keeps_a_cancel_policy_task_running() {
+    let (tasks, _, log) = tasks();
+    let mut task = probe("task", Family::Visible, &log);
+    task.handle_drop = HandleDrop::Cancel;
+    tasks.spawn(task).unwrap().detach();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["task"]);
+}
+
+/// A parent that spawns a child task with `child_policy`, keeps its handle,
+/// and then awaits forever.
+fn parent_of(log: &Log, child_policy: HandleDrop) -> Probe {
+    let mut parent = probe("parent", Family::Visible, log);
+    let child_log = log.clone();
+    parent.body = body(move |task| async move {
+        let mut child = probe("child", Family::Visible, &child_log);
+        child.handle_drop = child_policy;
+        child.body = body(|_| std::future::pending());
+        let _child = task.spawn(child)?;
+        std::future::pending::<()>().await;
+        Ok(1)
+    });
+    parent
+}
+
+#[test]
+fn a_child_task_is_cancelled_with_its_parent_and_listed_under_it() {
+    let (tasks, _, log) = tasks();
+    let parent = tasks.spawn(parent_of(&log, HandleDrop::Detach)).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["parent", "child"]);
+    let children = tasks.info(parent.id()).unwrap().children;
+    assert_eq!(children.len(), 1);
+    assert_eq!(tasks.info(children[0]).unwrap().parent, Some(parent.id()));
+    tasks.cancel(parent.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(children[0]).unwrap().state, TaskState::Cancelled);
+}
+
+#[test]
+fn a_child_task_is_cancelled_when_its_parent_fails() {
+    let (tasks, _, log) = tasks();
+    let mut parent = probe("parent", Family::Visible, &log);
+    let child_log = log.clone();
+    parent.body = body(move |task| async move {
+        let mut child = probe("child", Family::Visible, &child_log);
+        child.handle_drop = HandleDrop::Detach;
+        child.body = body(|_| std::future::pending());
+        task.spawn(child)?.detach();
+        Err("the parent failed".into())
+    });
+    let parent = tasks.spawn(parent).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(parent.id()).unwrap().state, TaskState::Failed);
+    let child = tasks.info(parent.id()).unwrap().children[0];
+    assert_eq!(tasks.info(child).unwrap().state, TaskState::Cancelled);
+}
+
+#[test]
+fn an_unawaited_child_outlives_a_done_parent_as_its_own_handle_policy_says() {
+    let (tasks, _, log) = tasks();
+    let mut parent = probe("parent", Family::Visible, &log);
+    let child_log = log.clone();
+    parent.body = body(move |task| async move {
+        for (name, policy) in [
+            ("kept", HandleDrop::Detach),
+            ("dropped", HandleDrop::Cancel),
+        ] {
+            let mut child = probe(name, Family::Visible, &child_log);
+            child.handle_drop = policy;
+            // Both handles drop with the parent's run.
+            let _handle = task.spawn(child)?;
+        }
+        Ok(1)
+    });
+    let parent = tasks.spawn(parent).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(parent.id()).unwrap().state, TaskState::Done);
+    assert_eq!(logged(&log), ["parent", "kept"]);
+}
+
+#[test]
+fn a_failing_child_does_not_fail_the_parent_that_awaits_it() {
+    let (tasks, _, log) = tasks();
+    let mut parent = probe("parent", Family::Visible, &log);
+    let child_log = log.clone();
+    parent.body = body(move |task| async move {
+        let mut child = probe("child", Family::Visible, &child_log);
+        child.body = body(|_| async { Err("the child failed".into()) });
+        match task.spawn(child)?.await {
+            Ok(value) => Ok(value),
+            Err(_) => Ok(99),
+        }
+    });
+    let parent = tasks.spawn(parent).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(parent.try_output().unwrap().unwrap(), 99);
+}
+
+#[test]
+fn a_boost_follows_a_chain_of_awaiters() {
+    let (tasks, _, log) = tasks();
+    let last = tasks
+        .spawn(probe("last", Family::Background, &log))
+        .unwrap();
+    let mut middle = probe("middle", Family::Background, &log);
+    middle.body = body(move |_| last);
+    let middle = tasks.spawn(middle).unwrap();
+    tasks
+        .spawn(probe("visible", Family::Visible, &log))
+        .unwrap();
+    let mut first = probe("first", Family::Awaited, &log);
+    first.body = body(move |_| middle);
+    tasks.spawn(first).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["first", "middle", "last", "visible"]);
+}
+
+#[test]
+fn cancelling_an_awaiter_drops_its_handle_so_the_awaited_task_follows_its_own_policy() {
+    for (policy, expected) in [
+        (HandleDrop::Cancel, TaskState::Cancelled),
+        (HandleDrop::Detach, TaskState::Done),
+    ] {
+        let (tasks, _, log) = tasks();
+        let mut awaited = probe("awaited", Family::Background, &log);
+        awaited.handle_drop = policy;
+        awaited.body = body(|task| async move {
+            task.yield_now().await;
+            Ok(1)
+        });
+        let awaited = tasks.spawn(awaited).unwrap();
+        let awaited_id = awaited.id();
+        let mut awaiter = probe("awaiter", Family::Awaited, &log);
+        awaiter.body = body(move |_| awaited);
+        let awaiter = tasks.spawn(awaiter).unwrap();
+        // The awaiter runs and awaits; the awaited one has yielded once.
+        tasks.poll(Lane::Cpu, &mut (), Budget::Count(2));
+        tasks.cancel(awaiter.id());
+        poll_all(&tasks, Lane::Cpu);
+        assert_eq!(tasks.info(awaited_id).unwrap().state, expected);
+    }
+}
+
+#[test]
+fn a_child_task_is_due_when_its_parent_is() {
+    let (tasks, clock, log) = tasks();
+    let mut parent = probe("parent", Family::Background, &log);
+    parent.deadline = Some(Duration::from_millis(10));
+    let child_log = log.clone();
+    parent.body = body(move |task| async move {
+        let mut child = probe("child", Family::Background, &child_log);
+        child.body = body(|_| async { Ok(1) });
+        task.spawn(child)?.await
+    });
+    tasks.spawn(parent).unwrap();
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    tasks
+        .spawn(probe("awaited", Family::Awaited, &log))
+        .unwrap();
+    clock.advance(Duration::from_millis(20));
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["parent", "child", "awaited"]);
+    let child = tasks
+        .snapshot()
+        .into_iter()
+        .find(|info| info.name == "child")
+        .unwrap();
+    assert_eq!(child.timing.missed_deadline_by_ms, Some(10));
+}

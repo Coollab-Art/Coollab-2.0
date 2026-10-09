@@ -106,7 +106,7 @@ impl<T: Task> Trigger<T> {
     /// A run is queued or in progress.
     pub fn is_armed(&self) -> bool {
         let state = lock(&self.inner.state);
-        state.pending.is_some() || state.running.is_some() || state.rearm_when_done
+        state.live_pending().is_some() || state.running.is_some() || state.rearm_when_done
     }
 
     /// The queued or running task, to look it up in the registry.
@@ -114,7 +114,18 @@ impl<T: Task> Trigger<T> {
         let state = lock(&self.inner.state);
         state
             .running
-            .or_else(|| state.pending.as_ref().map(|pending| pending.record.id))
+            .or_else(|| state.live_pending().map(|pending| pending.record.id))
+    }
+}
+
+impl State {
+    /// The queued task, unless it was cancelled before it could start (from
+    /// the monitor, or by Perform mode), in which case the next arm spawns
+    /// a new one.
+    fn live_pending(&self) -> Option<&Pending> {
+        self.pending
+            .as_ref()
+            .filter(|pending| !pending.record.is_finished())
     }
 }
 
@@ -139,9 +150,7 @@ impl<T: Task> TriggerInner<T> {
             },
             deadline_at: Some(first_arm + self.coalesce.max_delay),
         };
-        if let Some(pending) = &state.pending
-            && !pending.record.is_finished()
-        {
+        if let Some(pending) = state.live_pending() {
             pending.record.set_schedule(schedule(pending.first_arm));
             tasks.notify_lane(pending.record.lane());
             return Ok(());
@@ -164,12 +173,19 @@ impl<T: Task> TriggerInner<T> {
         Ok(())
     }
 
-    fn on_started(&self, id: TaskId) {
+    fn on_started(self: &Arc<Self>, id: TaskId) -> Running<T> {
         let mut state = lock(&self.state);
         state.pending = None;
         state.running = Some(id);
+        Running {
+            trigger: Arc::downgrade(self),
+        }
     }
 
+    /// Whatever ended the run: `Running`'s drop, so a cancelled or panicked
+    /// run reports too. Called from `run` itself, it would be skipped
+    /// exactly then, and the trigger would believe it running forever -
+    /// every later arm only setting `rearm_when_done`.
     fn on_finished(self: &Arc<Self>) {
         let rearm = {
             let mut state = lock(&self.state);
@@ -238,13 +254,24 @@ impl<T: Task> Task for Triggered<T> {
     }
 
     async fn run(self, task: TaskContext) -> Result<Self::Output> {
-        if let Some(trigger) = self.trigger.upgrade() {
-            trigger.on_started(task.id());
-        }
-        let output = self.task.run(task).await;
+        let _running = self
+            .trigger
+            .upgrade()
+            .map(|trigger| trigger.on_started(task.id()));
+        self.task.run(task).await
+    }
+}
+
+/// Held by a triggered task's `run` while it runs; its drop is what tells
+/// the trigger the run is over, however it ended.
+struct Running<T: Task> {
+    trigger: Weak<TriggerInner<T>>,
+}
+
+impl<T: Task> Drop for Running<T> {
+    fn drop(&mut self) {
         if let Some(trigger) = self.trigger.upgrade() {
             trigger.on_finished();
         }
-        output
     }
 }

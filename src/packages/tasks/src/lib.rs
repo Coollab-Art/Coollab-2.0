@@ -17,6 +17,7 @@ mod progress;
 mod queue;
 mod record;
 mod scheduler;
+mod sync;
 mod task;
 mod trigger;
 
@@ -36,5 +37,7 @@ pub use scheduler::{Budget, Clock, Config, PollOutcome, QuitPlan, Tasks};
 pub use task::{HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskKey, Visibility};
 pub use trigger::{Coalesce, Trigger};
 
-#[cfg(test)]
+#[cfg(all(test, loom))]
+mod loom_tests;
+#[cfg(all(test, not(loom)))]
 mod tests;

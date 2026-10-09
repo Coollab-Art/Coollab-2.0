@@ -48,7 +48,10 @@ pub enum Budget {
     Time(Duration),
     /// At most this many entries.
     Count(usize),
-    /// Everything that is ready.
+    /// Everything that was queued when the poll began, ready or not; what the
+    /// poll itself queues (a slice, a task that yielded) waits for the next
+    /// one, so a task yielding in a loop cannot keep the lane forever
+    /// (`192-Task System.md`).
     All,
 }
 
@@ -74,7 +77,7 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 type WakeHook = Box<dyn Fn(Lane) + Send + Sync>;
 
 /// Finished tasks kept for the monitor.
-const FINISHED_KEPT: usize = 100;
+pub(crate) const FINISHED_KEPT: usize = 100;
 
 struct KeyedEntry {
     record: Arc<Record>,
@@ -86,8 +89,10 @@ struct KeyedEntry {
 pub(crate) struct Inner {
     lanes: Arc<Lanes>,
     live: Mutex<HashMap<TaskId, Arc<Record>>>,
-    /// Snapshots, since a finished task never changes again.
-    finished: Mutex<VecDeque<TaskInfo>>,
+    /// The records themselves, snapshotted on read: a task finishes *inside*
+    /// its last poll, so a snapshot taken at the finish would miss that
+    /// poll's timing - for a one-poll task like a compile, all of it.
+    finished: Mutex<VecDeque<Arc<Record>>>,
     keyed: Mutex<HashMap<(TypeId, TaskKey), KeyedEntry>>,
     next_id: AtomicU64,
     /// Told whenever a lane gets work, so the app can request a frame for
@@ -187,22 +192,21 @@ impl Tasks {
         let now = self.0.now();
         // Snapshotting locks each record; not under the registry's lock, so
         // a worker finishing a task doesn't wait on the UI thread.
-        let live: Vec<Arc<Record>> = lock(&self.0.live).values().cloned().collect();
-        let mut infos: Vec<TaskInfo> = live.iter().map(|record| record.snapshot(now)).collect();
-        infos.extend(lock(&self.0.finished).iter().cloned());
+        let mut records: Vec<Arc<Record>> = lock(&self.0.live).values().cloned().collect();
+        records.extend(lock(&self.0.finished).iter().cloned());
+        let mut infos: Vec<TaskInfo> = records.iter().map(|record| record.snapshot(now)).collect();
         infos.sort_by_key(|info| info.id);
         infos
     }
 
     pub fn info(&self, id: TaskId) -> Option<TaskInfo> {
-        let now = self.0.now();
-        if let Some(record) = lock(&self.0.live).get(&id) {
-            return Some(record.snapshot(now));
-        }
-        lock(&self.0.finished)
-            .iter()
-            .find(|info| info.id == id)
-            .cloned()
+        let record = lock(&self.0.live).get(&id).cloned().or_else(|| {
+            lock(&self.0.finished)
+                .iter()
+                .find(|record| record.id == id)
+                .cloned()
+        });
+        record.map(|record| record.snapshot(self.0.now()))
     }
 
     /// Entries queued on `lane`, ready or not.
@@ -224,8 +228,9 @@ impl Tasks {
         plan
     }
 
-    /// Stops the workers, then drops every queued task. A task still awaited
-    /// by someone never answers after this; call it once nothing waits.
+    /// Stops the workers, then cancels and drops every live task, whatever
+    /// it was doing. A task still awaited by someone never answers after
+    /// this; call it once nothing waits.
     pub fn shutdown(&self) {
         self.0.shutdown();
     }
@@ -258,27 +263,14 @@ impl Inner {
         TaskId(self.next_id.fetch_add(1, Ordering::Relaxed))
     }
 
-    /// The keyed task still worth joining or superseding: live, and not
-    /// already on its way out.
-    fn live_keyed(&self, key: &(TypeId, TaskKey)) -> Option<KeyedEntry> {
-        lock(&self.keyed)
-            .get(key)
-            .filter(|entry| !entry.record.is_finished() && !entry.record.is_cancelled())
-            .map(|entry| KeyedEntry {
-                record: entry.record.clone(),
-                shared: entry.shared.clone(),
-            })
-    }
-
     fn finish(&self, record: &Arc<Record>, state: TaskState, error: Option<String>) {
-        let now = self.now();
-        record.finish(state, error, now);
+        record.finish(state, error, self.now());
         lock(&self.live).remove(&record.id);
         // Finished slices are not kept: a task with hundreds of them would
         // push every real task out of the monitor's history.
         if record.kind == Kind::Task {
             let mut finished = lock(&self.finished);
-            finished.push_back(record.snapshot(now));
+            finished.push_back(record.clone());
             while finished.len() > FINISHED_KEPT {
                 finished.pop_front();
             }
@@ -295,6 +287,26 @@ impl Inner {
                 self.cancel(child);
             }
         }
+    }
+
+    /// Takes the task's key out of the map if `condition` still holds under
+    /// the map's lock, the lock a spawn joins or supersedes under. `true`
+    /// (always, for a task without a key) means the caller may go on and
+    /// cancel: no spawn will find the task any more.
+    pub(crate) fn withdraw_key_if(
+        &self,
+        record: &Record,
+        condition: impl FnOnce() -> bool,
+    ) -> bool {
+        let Some(key) = &record.policy.key else {
+            return true;
+        };
+        let mut keyed = lock(&self.keyed);
+        if !condition() {
+            return false;
+        }
+        keyed.retain(|(_, entry_key), entry| entry_key != key || entry.record.id != record.id);
+        true
     }
 
     pub(crate) fn cancel(&self, id: TaskId) {

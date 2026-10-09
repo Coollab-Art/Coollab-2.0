@@ -116,6 +116,25 @@ jobs:
         working-directory: src
         run: cargo test --workspace
 
+      # The task system's stress battery: real threads hammering the
+      # scheduler for seconds per test, `#[ignore]`d so a local
+      # `cargo test` stays fast. See `guidelines/tasks.md`.
+      - name: Task system stress battery
+        if: steps.skip_check.outputs.skip != 'true'
+        working-directory: src
+        run: cargo test -p tasks -- --ignored
+
+      # Model-checks the task system's two thread handshakes with loom, which
+      # explores every interleaving. `--cfg loom` swaps the crate's sync
+      # primitives, so this is a separate build in its own target directory.
+      - name: Task system model checks (loom)
+        if: steps.skip_check.outputs.skip != 'true'
+        working-directory: src
+        env:
+          RUSTFLAGS: -D warnings --cfg loom
+          CARGO_TARGET_DIR: target/loom
+        run: cargo test -p tasks --release
+
       # Debug profile (no --release) shares cargo artifacts with the clippy + test
       # steps above (release would mean a full second compile of wgpu/winit/naga).
       # Debug also catches more bugs: `debug_assert!` fires, integer overflow panics

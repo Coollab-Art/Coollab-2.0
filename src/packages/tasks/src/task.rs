@@ -119,8 +119,9 @@ pub trait Task: Debug + Send + 'static {
     /// `Main`-lane body runs on the UI thread.
     fn lane(&self) -> Lane;
     /// Counted from when the task is ready to run. Once due, the task runs
-    /// ahead of every family. Soft: it waits for a free thread like any
-    /// other, and the registry counts how late it ran.
+    /// ahead of every family, and so do its slices and child tasks, which
+    /// are due when it is. Soft: it waits for a free thread like any other,
+    /// and the registry counts how late it ran.
     fn deadline(&self) -> Option<Duration>;
     fn on_handle_drop(&self) -> HandleDrop;
     fn visibility(&self) -> Visibility;

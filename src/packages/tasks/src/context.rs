@@ -87,8 +87,10 @@ impl TaskContext {
         self.slice(Lane::Main, work)
     }
 
-    /// A task of its own, a child of this one: cancelled with it, shown
-    /// under it.
+    /// A task of its own, a child of this one: cancelled with it, at least
+    /// as important as it, due when it is, shown under it. Its own
+    /// [`crate::HandleDrop`] says what happens when this task returns without
+    /// awaiting it.
     pub fn spawn<T: Task>(&self, task: T) -> Result<TaskHandle<T::Output>> {
         self.tasks()?.spawn_task(task, Some(&self.record), None)
     }
@@ -108,9 +110,11 @@ impl TaskContext {
                 tasks: self.tasks.clone(),
             };
         };
-        let parent = self.record.clone();
-        let closure = Box::new(move |resource: &mut dyn Any| {
-            let output = if parent.is_cancelled() {
+        // Its own record, not the parent's: cancelling the parent cascades to
+        // it, and so does dropping its handle or cancelling it from the
+        // monitor.
+        let closure = Box::new(move |slice: &Record, resource: &mut dyn Any| {
+            let output = if slice.is_cancelled() {
                 Err(cancelled_error())
             } else {
                 match resource.downcast_mut::<G>() {

@@ -20,7 +20,8 @@ use crate::queue::Lanes;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Weak;
 #[cfg(not(target_arch = "wasm32"))]
-use utils::{Result, lock};
+use utils::Result;
+use utils::lock;
 
 thread_local! {
     /// The task being polled on this thread, so a handle awaited from inside
@@ -43,6 +44,12 @@ impl Inner {
     }
 
     pub(super) fn enqueue(&self, entry: Entry) {
+        if self.shutdown.load(Ordering::Relaxed) {
+            // Nothing will poll it; dropping it drops the future or the slice.
+            entry.record.set_state_if_live(TaskState::Cancelled);
+            entry.record.forget_waker();
+            return;
+        }
         let lane = entry.record.lane();
         self.lanes.get(lane).push(entry);
         if let Some(hook) = self.wake_hook.get() {
@@ -53,6 +60,7 @@ impl Inner {
     pub(super) fn poll(&self, lane: Lane, resource: &mut dyn Any, budget: Budget) -> PollOutcome {
         let queue = self.lanes.get(lane);
         let started = self.now();
+        let present = queue.len();
         let mut ran = 0;
         loop {
             let exhausted = match budget {
@@ -60,7 +68,7 @@ impl Inner {
                 Budget::Time(time) => {
                     ran > 0 && self.now().saturating_duration_since(started) >= time
                 }
-                Budget::All => false,
+                Budget::All => ran >= present,
             };
             if exhausted {
                 break;
@@ -107,14 +115,19 @@ impl Inner {
         }
     }
 
-    /// Workers first, lanes after: nothing can re-queue an entry once the
-    /// workers are joined, so what is cleared stays cleared.
+    /// Workers first, then every live task is cancelled: its wake lands in
+    /// `enqueue`, which drops it (the flag is set), so no future outlives
+    /// the shutdown - not even one awaiting something that never fires.
     pub(super) fn shutdown(&self) {
         self.shutdown.store(true, Ordering::Relaxed);
         self.lanes.notify_all();
         #[cfg(not(target_arch = "wasm32"))]
         for worker in std::mem::take(&mut *lock(&self.workers)) {
             let _ = worker.join();
+        }
+        let live: Vec<Arc<Record>> = lock(&self.live).values().cloned().collect();
+        for record in live {
+            record.cancel();
         }
         self.lanes.clear_all();
     }
@@ -155,9 +168,9 @@ fn worker_loop(inner: Weak<Inner>, lanes: Arc<Lanes>, lane: Lane) {
         let now = inner.now();
         match queue.pop_ready(now, inner.is_perform()) {
             Ok(entry) => inner.run_entry(entry, &mut ()),
-            Err(next_ready_at) => {
+            Err(idle) => {
                 drop(inner);
-                queue.wait(next_ready_at, now);
+                queue.wait(idle, now);
             }
         }
     }
