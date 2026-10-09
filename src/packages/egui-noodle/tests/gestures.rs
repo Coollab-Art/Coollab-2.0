@@ -84,7 +84,13 @@ fn wire(from: u32, to: u32) -> Wire<u32> {
 
 /// Two unconnected nodes side by side, drawn once so the layout exists.
 fn harness() -> Harness<'static, App> {
-    harness_with(&[(LEFT, Pos2::new(-250.0, -50.0)), (RIGHT, Pos2::new(100.0, -50.0))], &[])
+    harness_with(
+        &[
+            (LEFT, Pos2::new(-250.0, -50.0)),
+            (RIGHT, Pos2::new(100.0, -50.0)),
+        ],
+        &[],
+    )
 }
 
 /// `LEFT` wired into `RIGHT`, and `BELOW` free under the wire.
@@ -292,7 +298,10 @@ fn dragging_a_selection_moves_every_node_in_it_alike() {
 fn a_dragged_node_snaps_to_its_neighbour_unless_shift_is_held() {
     for (modifiers, snaps) in [(Modifiers::NONE, true), (Modifiers::SHIFT, false)] {
         let mut harness = harness_with(
-            &[(LEFT, Pos2::new(-250.0, -50.0)), (RIGHT, Pos2::new(100.0, 0.0))],
+            &[
+                (LEFT, Pos2::new(-250.0, -50.0)),
+                (RIGHT, Pos2::new(100.0, 0.0)),
+            ],
             &[],
         );
         let zoom = harness.state().canvas.view.zoom;
@@ -365,7 +374,13 @@ fn a_node_dropped_on_a_wire_is_spliced_into_it_unless_alt_is_held() {
         let grab = header(&harness, BELOW);
         let target = on_wire(&harness, wire(LEFT, RIGHT));
 
-        drag_with(&mut harness, grab, target, PointerButton::Primary, modifiers);
+        drag_with(
+            &mut harness,
+            grab,
+            target,
+            PointerButton::Primary,
+            modifiers,
+        );
 
         let spliced = emitted(&harness, |event| {
             matches!(event, CanvasEvent::NodeDroppedOnWire { node: BELOW, .. })
@@ -464,7 +479,12 @@ fn a_right_click_removes_a_wire_or_asks_for_the_menu_on_empty_canvas() {
     assert!(harness.state().graph.wires().is_empty());
 
     let empty = empty_spot(&harness);
-    click_at(&mut harness, empty, PointerButton::Secondary, Modifiers::NONE);
+    click_at(
+        &mut harness,
+        empty,
+        PointerButton::Secondary,
+        Modifiers::NONE,
+    );
     assert!(emitted(&harness, |event| matches!(
         event,
         CanvasEvent::ContextMenuRequested { .. }
@@ -554,4 +574,3 @@ fn a_widget_inside_a_node_wins_over_dragging_the_node() {
     assert_ne!(harness.state().value, 0.0);
     assert_eq!(harness.state().graph.node(LEFT).unwrap().pos, start);
 }
-
