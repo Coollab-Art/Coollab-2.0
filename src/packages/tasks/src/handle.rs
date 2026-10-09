@@ -91,7 +91,10 @@ impl<T: Clone> Shared<T> {
         let _ = self
             .slot
             .set(output.map_err(|error| SharedError(Arc::new(error))));
-        for waker in lock(&self.wakers).drain(..) {
+        // Woken outside the lock: a wake runs a scheduler's `schedule`, or
+        // whatever an awaiter outside the system does in its waker.
+        let wakers: Vec<Waker> = lock(&self.wakers).drain(..).collect();
+        for waker in wakers {
             waker.wake();
         }
     }

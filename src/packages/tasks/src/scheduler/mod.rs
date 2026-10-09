@@ -8,8 +8,8 @@ mod spawn;
 pub(crate) use run::current_record;
 pub(crate) use spawn::{SliceOutcome, SliceSpec, outcome_of};
 
-use crate::queue::Lanes;
-use crate::record::{Kind, Record};
+use crate::queue::{Lanes, Reschedule};
+use crate::record::{Kind, Record, Schedule};
 use crate::{
     Family, InPerform, Lane, OnQuit, Task, TaskHandle, TaskId, TaskInfo, TaskKey, TaskState,
 };
@@ -139,7 +139,7 @@ impl Tasks {
     }
 
     pub fn spawn<T: Task>(&self, task: T) -> Result<TaskHandle<T::Output>> {
-        self.0.spawn_task(task, None, None)
+        self.0.spawn_task(task, None, None, None)
     }
 
     /// Runs what is ready on `lane`, within `budget`, handing `resource` to
@@ -196,6 +196,8 @@ impl Tasks {
         records.extend(lock(&self.0.finished).iter().cloned());
         let mut infos: Vec<TaskInfo> = records.iter().map(|record| record.snapshot(now)).collect();
         infos.sort_by_key(|info| info.id);
+        // A task finishing between the two reads above is in both.
+        infos.dedup_by_key(|info| info.id);
         infos
     }
 
@@ -264,16 +266,48 @@ impl Inner {
     }
 
     fn finish(&self, record: &Arc<Record>, state: TaskState, error: Option<String>) {
-        record.finish(state, error, self.now());
-        lock(&self.live).remove(&record.id);
-        // Finished slices are not kept: a task with hundreds of them would
-        // push every real task out of the monitor's history.
-        if record.kind == Kind::Task {
+        self.finish_delivering(record, state, error, || {});
+    }
+
+    /// Ends a task, in this order: the registry forgets it, `deliver` lands
+    /// its output, the record turns terminal. So the cancel an awaiter may
+    /// issue the moment the output wakes it (dropping a `HandleDrop::Cancel`
+    /// handle) finds no live task, and cannot cascade to children the task
+    /// meant to leave running; and `is_finished` never says yes before
+    /// `try_output` can answer. Once per record: a second call (a panic
+    /// reaching `run_entry` after the first) is a no-op. See
+    /// `192-Task System.md`.
+    pub(super) fn finish_delivering(
+        &self,
+        record: &Arc<Record>,
+        state: TaskState,
+        error: Option<String>,
+        deliver: impl FnOnce(),
+    ) {
+        {
+            // Moved from `live` to `finished` under the latter's lock, so a
+            // reader that misses it in one finds it in the other. Finished
+            // slices are not kept: a task with hundreds of them would push
+            // every real task out of the monitor's history.
             let mut finished = lock(&self.finished);
-            finished.push_back(record.clone());
-            while finished.len() > FINISHED_KEPT {
-                finished.pop_front();
+            if lock(&self.live).remove(&record.id).is_none() {
+                return;
             }
+            if record.kind == Kind::Task {
+                finished.push_back(record.clone());
+                while finished.len() > FINISHED_KEPT {
+                    finished.pop_front();
+                }
+            }
+        }
+        deliver();
+        record.finish(state, error, self.now());
+        // Nor do finished slices stay listed under their task, where
+        // thousands would pile up.
+        if record.kind == Kind::Slice
+            && let Some(parent) = &record.parent
+        {
+            parent.remove_child(record.id);
         }
         if let Some(key) = &record.policy.key {
             // Keyed by output type too, which the record doesn't know; the
@@ -287,6 +321,18 @@ impl Inner {
                 self.cancel(child);
             }
         }
+        // Last, so the hook sees the registry without the task: a trigger
+        // re-arming from it spawns afresh instead of joining a keyed task on
+        // its way out.
+        if let Some(hook) = record.take_on_finish() {
+            hook(record);
+        }
+    }
+
+    /// Moves a queued task's ready time and deadline, if it is still waiting
+    /// for its first poll; see `LaneQueue::reschedule`.
+    pub(crate) fn reschedule(&self, record: &Record, schedule: Schedule) -> Reschedule {
+        self.lanes.get(record.lane()).reschedule(record, schedule)
     }
 
     /// Takes the task's key out of the map if `condition` still holds under
@@ -327,11 +373,14 @@ impl Inner {
     fn set_perform(&self, on: bool) {
         self.perform.store(on, Ordering::Relaxed);
         if on {
+            // Started, not "running": a held task woken from an await sits
+            // in a queue with whatever it allocated, which is what Perform
+            // forbids keeping. Only entries that never ran are held
+            // (`192-Task System.md`).
             let started: Vec<TaskId> = lock(&self.live)
                 .values()
                 .filter(|record| {
-                    record.policy.in_perform == InPerform::Hold
-                        && matches!(record.state(), TaskState::Running | TaskState::Waiting)
+                    record.policy.in_perform == InPerform::Hold && record.has_started()
                 })
                 .map(|record| record.id)
                 .collect();
@@ -340,6 +389,24 @@ impl Inner {
             }
         }
         self.lanes.notify_all();
+    }
+}
+
+#[cfg(test)]
+impl Tasks {
+    /// Pops the next runnable entry of `lane` without running it: what a
+    /// worker does between its pop and its first poll of the entry, for a
+    /// test to step into that window.
+    pub(crate) fn pop_by_hand(&self, lane: Lane) -> Option<crate::queue::Entry> {
+        self.0
+            .lanes
+            .get(lane)
+            .pop_ready(self.0.now(), self.0.is_perform())
+            .ok()
+    }
+
+    pub(crate) fn run_by_hand(&self, entry: crate::queue::Entry, resource: &mut dyn Any) {
+        self.0.run_entry(entry, resource);
     }
 }
 

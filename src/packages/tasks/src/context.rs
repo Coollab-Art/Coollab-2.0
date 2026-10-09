@@ -92,7 +92,8 @@ impl TaskContext {
     /// [`crate::HandleDrop`] says what happens when this task returns without
     /// awaiting it.
     pub fn spawn<T: Task>(&self, task: T) -> Result<TaskHandle<T::Output>> {
-        self.tasks()?.spawn_task(task, Some(&self.record), None)
+        self.tasks()?
+            .spawn_task(task, Some(&self.record), None, None)
     }
 
     fn slice<G: 'static, R: Send + 'static>(
@@ -161,7 +162,8 @@ pub(crate) fn panic_message(panic: &(dyn Any + Send)) -> String {
         .unwrap_or_else(|| "(no message)".to_owned())
 }
 
-/// The result of a slice. Dropping it before the slice ran skips the slice.
+/// The result of a slice. Dropping it before the slice answered skips the
+/// slice.
 pub struct SliceHandle<R> {
     receiver: oneshot::Receiver<Result<R>>,
     /// `None` only when the slice could not be spawned at all.
@@ -181,8 +183,16 @@ impl<R> Future for SliceHandle<R> {
 
 impl<R> Drop for SliceHandle<R> {
     fn drop(&mut self) {
-        if let Some(record) = &self.record
-            && !record.is_finished()
+        // Whether the slice answered is read off the channel, not the
+        // record: the slice sends before its record is finished, and the
+        // common case - awaited, then dropped - must not cancel a slice that
+        // is over and wake the whole lane for it.
+        let unanswered = matches!(
+            self.receiver.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        );
+        if unanswered
+            && let Some(record) = &self.record
             && let Some(tasks) = self.tasks.upgrade()
         {
             tasks.cancel(record.id);

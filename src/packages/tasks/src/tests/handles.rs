@@ -343,3 +343,86 @@ fn a_child_task_is_due_when_its_parent_is() {
         .unwrap();
     assert_eq!(child.timing.missed_deadline_by_ms, Some(10));
 }
+
+/// A waker that drops the handle it was registered from: what an awaiter
+/// does when the output it waited for lands and it has no more use for the
+/// handle. Runs inside the task's own finish, before the registry has
+/// forgotten the task.
+struct DropsHandleOnWake(Mutex<Option<TaskHandle<u32>>>);
+
+impl std::task::Wake for DropsHandleOnWake {
+    fn wake(self: Arc<Self>) {
+        drop(self.0.lock().unwrap().take());
+    }
+}
+
+#[test]
+fn a_handle_dropped_by_the_wake_of_its_output_does_not_cancel_what_the_task_left_running() {
+    let (tasks, _, log) = tasks();
+    let mut parent = probe("parent", Family::Visible, &log);
+    parent.handle_drop = HandleDrop::Cancel;
+    let child_log = log.clone();
+    parent.body = body(move |task| async move {
+        let mut child = probe("child", Family::Visible, &child_log);
+        child.handle_drop = HandleDrop::Detach;
+        child.body = body(|_| std::future::pending());
+        task.spawn(child)?.detach();
+        Ok(1)
+    });
+    let mut parent = tasks.spawn(parent).unwrap();
+    let parent_id = parent.id();
+    let awaiter = Arc::new(DropsHandleOnWake(Mutex::new(None)));
+    let waker = std::task::Waker::from(awaiter.clone());
+    assert!(
+        Pin::new(&mut parent)
+            .poll(&mut std::task::Context::from_waker(&waker))
+            .is_pending()
+    );
+    *awaiter.0.lock().unwrap() = Some(parent);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["parent", "child"]);
+    assert_eq!(tasks.info(parent_id).unwrap().state, TaskState::Done);
+    // The handle went as the output landed, with the parent `Done` already:
+    // nothing to cancel, so the child it detached is still waiting.
+    let child = tasks.info(parent_id).unwrap().children[0];
+    assert_eq!(tasks.info(child).unwrap().state, TaskState::Waiting);
+}
+
+/// A waker that polls the handle again from inside the wake, which
+/// registers itself on the output slot the wake is being sent from.
+struct PollsAgainOnWake(Mutex<Option<TaskHandle<u32>>>);
+
+impl std::task::Wake for PollsAgainOnWake {
+    fn wake(self: Arc<Self>) {
+        if let Some(handle) = self.0.lock().unwrap().as_mut() {
+            let waker = std::task::Waker::noop();
+            let poll = Pin::new(handle).poll(&mut std::task::Context::from_waker(waker));
+            assert!(poll.is_ready());
+        }
+    }
+}
+
+#[test]
+fn an_awaiter_may_poll_its_handle_again_from_inside_its_wake() {
+    let (tasks, _, log) = tasks();
+    let mut handle = tasks.spawn(probe("task", Family::Visible, &log)).unwrap();
+    let awaiter = Arc::new(PollsAgainOnWake(Mutex::new(None)));
+    let waker = std::task::Waker::from(awaiter.clone());
+    assert!(
+        Pin::new(&mut handle)
+            .poll(&mut std::task::Context::from_waker(&waker))
+            .is_pending()
+    );
+    *awaiter.0.lock().unwrap() = Some(handle);
+    // On its own thread with a timeout: the failure mode is the output
+    // slot's waker lock taken twice, which hangs rather than panics.
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        poll_all(&tasks, Lane::Cpu);
+        let _ = done.send(());
+    });
+    assert!(
+        finished.recv_timeout(Duration::from_secs(5)).is_ok(),
+        "waking the awaiter deadlocked"
+    );
+}

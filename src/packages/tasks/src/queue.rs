@@ -3,7 +3,7 @@
 //! by a trigger takes effect without re-sorting anything. Linear scans: a
 //! lane holds tens of entries, not thousands.
 
-use crate::record::{Priority, Record};
+use crate::record::{Priority, Record, Schedule};
 use crate::sync::{Mutex, lock};
 use crate::{Lane, TaskState};
 use async_task::Runnable;
@@ -27,6 +27,19 @@ pub(crate) enum Work {
 pub(crate) struct Entry {
     pub record: Arc<Record>,
     pub work: Work,
+}
+
+/// What `reschedule` found: whether the entry's ready time could still be
+/// moved, or the task had left the queue for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reschedule {
+    /// Still waiting for its first poll: the new schedule is what it runs by.
+    Moved,
+    /// Already polled, or being popped for it, or flagged cancelled: moving
+    /// its schedule would change nothing, since it is past the point where
+    /// the ready time is read.
+    Started,
+    Finished,
 }
 
 /// What `pop_ready` found when nothing could run: when to look again, and
@@ -92,8 +105,37 @@ impl LaneQueue {
             queue.entries.push(entry);
             queue.generation += 1;
         }
+        // One entry needs one worker; waking every sleeper on the lane for
+        // each slice an export starts would have them all scan and go back
+        // to sleep. A worker between its scan and its sleep sees the
+        // generation move instead (`192-Task System.md`).
+        #[cfg(not(target_arch = "wasm32"))]
+        self.condvar.notify_one();
+    }
+
+    /// Moves a queued entry's ready time and deadline, under the lock a pop
+    /// takes it out from under, so the caller learns for sure whether the
+    /// move landed before the entry's first poll or the task is past it
+    /// (`192-Task System.md`).
+    pub fn reschedule(&self, record: &Record, schedule: Schedule) -> Reschedule {
+        let mut queue = lock(&self.queue);
+        let queued = queue
+            .entries
+            .iter()
+            .any(|entry| entry.record.id == record.id);
+        if record.is_finished() {
+            return Reschedule::Finished;
+        }
+        // Queued again after a yield is still started; cancelled, it runs
+        // only to finish.
+        if !queued || record.has_started() || record.is_cancelled() {
+            return Reschedule::Started;
+        }
+        record.set_schedule(schedule);
+        queue.generation += 1;
         #[cfg(not(target_arch = "wasm32"))]
         self.condvar.notify_all();
+        Reschedule::Moved
     }
 
     /// The most urgent entry that may run now, or else when the earliest

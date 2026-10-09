@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 /// Each question is about a fact of the instance, so the same task type can
 /// land in different families, and a handle re-declares its family when the
 /// answer changes (a thumbnail scrolling into view). Within a family, tasks
-/// run in the order they became ready. Declared in ascending order so the
-/// derived `Ord` is "more important".
+/// run in spawn order. Declared in ascending order so the derived `Ord` is
+/// "more important".
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]

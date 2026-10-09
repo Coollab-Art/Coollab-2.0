@@ -299,3 +299,25 @@ fn snapshots_name_the_task_and_what_it_declared() {
     assert_eq!(info.parent, None);
     assert!(!info.paused);
 }
+
+#[test]
+fn a_task_woken_after_the_registry_is_gone_is_freed() {
+    let (tasks, _, log) = tasks();
+    let (sender, receiver) = tokio::sync::oneshot::channel::<()>();
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|_| async move {
+        let _ = receiver.await;
+        Ok(1)
+    });
+    let handle = tasks.spawn(task).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(handle.state(), TaskState::Waiting);
+    let record = Arc::downgrade(handle.record());
+    drop(handle);
+    drop(tasks);
+    // The wake finds no registry to queue the task on, so the task drops
+    // there; its record must not keep its own waker, or the two keep each
+    // other alive.
+    let _ = sender.send(());
+    assert!(record.upgrade().is_none());
+}

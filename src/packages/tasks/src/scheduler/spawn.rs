@@ -5,7 +5,7 @@ use super::{Inner, KeyedEntry};
 use crate::context::panic_message;
 use crate::handle::{Origin, Shared, cancelled_error, is_cancelled};
 use crate::queue::{Entry, Work};
-use crate::record::{Kind, Policy, Record, Schedule};
+use crate::record::{FinishHook, Kind, Policy, Record, Schedule};
 use crate::{
     Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle,
     TaskState, Visibility,
@@ -46,11 +46,14 @@ pub(crate) fn outcome_of<T>(output: &Result<T>) -> (TaskState, Option<String>) {
 }
 
 impl Inner {
+    /// `schedule` and `on_finish` are a trigger's: when its task may run,
+    /// and how it learns the run is over.
     pub(crate) fn spawn_task<T: Task>(
         self: &Arc<Self>,
         task: T,
         parent: Option<&Arc<Record>>,
         schedule: Option<Schedule>,
+        on_finish: Option<FinishHook>,
     ) -> Result<TaskHandle<T::Output>> {
         if self.shutdown.load(Ordering::Relaxed) {
             return Err(format!(
@@ -125,6 +128,9 @@ impl Inner {
             now,
         ));
         let shared = Arc::new(Shared::<T::Output>::default());
+        if let Some(on_finish) = on_finish {
+            record.set_on_finish(on_finish);
+        }
         // Registered before it can run, so a task that finishes at once is
         // found by the finish.
         lock(&self.live).insert(record.id, record.clone());
@@ -178,22 +184,31 @@ impl Inner {
                 })
                 .await;
                 let (state, error) = outcome_of(&output);
-                shared.set(output);
                 match inner.upgrade() {
-                    Some(inner) => inner.finish(&record, state, error),
+                    Some(inner) => {
+                        inner.finish_delivering(&record, state, error, || shared.set(output));
+                    }
                     // Shutting down: nobody reads the registry any more.
-                    None => record.finish(state, error, Instant::now()),
+                    None => {
+                        shared.set(output);
+                        record.finish(state, error, Instant::now());
+                    }
                 }
             }
         };
         let (runnable, async_task) = async_task::Builder::new().metadata(record.clone()).spawn(
             move |_| future,
             move |runnable: Runnable<Arc<Record>>| {
-                if let Some(inner) = inner.upgrade() {
-                    inner.enqueue_future(runnable);
+                match inner.upgrade() {
+                    Some(inner) => inner.enqueue_future(runnable),
+                    // The registry is gone: the runnable drops, and the
+                    // future with it. Its record's waker would keep the
+                    // allocation - and so the record - alive forever.
+                    None => {
+                        runnable.metadata().set_state_if_live(TaskState::Cancelled);
+                        runnable.metadata().forget_waker();
+                    }
                 }
-                // Else the registry is gone and the runnable drops, which
-                // drops the future.
             },
         );
         // The handle, not `async-task`'s `Task`, is what cancels: through the

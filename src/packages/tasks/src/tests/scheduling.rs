@@ -334,3 +334,39 @@ fn the_wake_hook_names_each_lane_that_gets_work() {
         [Lane::Cpu, Lane::Gpu, Lane::Cpu, Lane::Main, Lane::Cpu]
     );
 }
+
+#[test]
+fn entering_perform_cancels_a_held_task_that_yielded_rather_than_holding_it() {
+    let (tasks, _, log) = tasks();
+    let mut held = probe("held", Family::Visible, &log);
+    held.in_perform = InPerform::Hold;
+    held.body = body(|task| async move {
+        task.yield_now().await;
+        Ok(1)
+    });
+    let held = tasks.spawn(held).unwrap();
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    // Started, and queued again by its yield: in Perform, a started task is
+    // cancelled, never kept with whatever it allocated.
+    assert_eq!(held.state(), TaskState::Queued);
+    tasks.set_perform(true);
+    poll_all(&tasks, Lane::Cpu);
+    assert!(is_cancelled(&held.try_output().unwrap().unwrap_err()));
+    assert_eq!(tasks.queued(Lane::Cpu), 0);
+}
+
+#[test]
+fn a_held_task_that_slipped_into_perform_runs_to_the_end_with_its_slices() {
+    let (tasks, _, log) = tasks();
+    let mut held = probe("held", Family::Visible, &log);
+    held.in_perform = InPerform::Hold;
+    held.body = body(|task| async move { task.cpu(|| 1).await });
+    let held = tasks.spawn(held).unwrap();
+    // Popped by a worker just before Perform was entered: it starts anyway,
+    // and must then finish rather than wait on slices Perform holds.
+    let entry = tasks.pop_by_hand(Lane::Cpu).unwrap();
+    tasks.set_perform(true);
+    tasks.run_by_hand(entry, &mut ());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(held.try_output().unwrap().unwrap(), 1);
+}

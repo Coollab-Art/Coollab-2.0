@@ -2,12 +2,10 @@
 //! hot-reload. The thing that changes arms the trigger; the trigger owns at
 //! most one queued task, moving its ready time as changes keep coming.
 
-use crate::record::{Record, Schedule};
+use crate::queue::Reschedule;
+use crate::record::{FinishHook, Record, Schedule};
 use crate::scheduler::Inner;
-use crate::{
-    Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskId, TaskKey,
-    Tasks, Visibility,
-};
+use crate::{Task, TaskId, TaskState, Tasks};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use utils::lock;
@@ -63,16 +61,39 @@ struct TriggerInner<T: Task> {
 #[derive(Default)]
 struct State {
     last_run_finished_at: Option<Instant>,
-    /// The queued task, not started yet.
-    pending: Option<Pending>,
-    running: Option<TaskId>,
-    /// Armed while the task ran: the changes it did not see want a run of
-    /// their own once it finishes.
-    rearm_when_done: bool,
+    /// The task queued or running now, until the registry reports it over.
+    current: Option<Current>,
+    /// Changes that arrived once `current` had started, which it cannot
+    /// see: a run of their own once it is over.
+    rearm: Option<Armed>,
 }
 
-struct Pending {
+/// The changes one run answers: when the first and the last of them
+/// arrived, and whether one of them asked to run at once.
+#[derive(Clone, Copy)]
+struct Armed {
     first_arm: Instant,
+    last_arm: Instant,
+    force: bool,
+}
+
+impl Armed {
+    fn new(now: Instant, force: bool) -> Self {
+        Self {
+            first_arm: now,
+            last_arm: now,
+            force,
+        }
+    }
+
+    fn add(&mut self, now: Instant, force: bool) {
+        self.last_arm = now;
+        self.force |= force;
+    }
+}
+
+struct Current {
+    armed: Armed,
     record: Arc<Record>,
 }
 
@@ -94,78 +115,89 @@ impl<T: Task> Trigger<T> {
 
     /// Something changed: a task will run, when the settings say.
     pub fn arm(&self) -> Result<()> {
-        self.inner.arm(false)
+        self.inner.arm_now(false)
     }
 
     /// Runs as soon as a lane picks it up, settings aside: the final save
-    /// before quitting.
+    /// before quitting. Forced while a run is in progress, the run that
+    /// follows it is as prompt.
     pub fn force(&self) -> Result<()> {
-        self.inner.arm(true)
+        self.inner.arm_now(true)
     }
 
-    /// A run is queued or in progress.
+    /// A run is queued or in progress, or owed to changes a run could not
+    /// see.
     pub fn is_armed(&self) -> bool {
         let state = lock(&self.inner.state);
-        state.live_pending().is_some() || state.running.is_some() || state.rearm_when_done
+        state.current.is_some() || state.rearm.is_some()
     }
 
     /// The queued or running task, to look it up in the registry.
     pub fn task(&self) -> Option<TaskId> {
-        let state = lock(&self.inner.state);
-        state
-            .running
-            .or_else(|| state.live_pending().map(|pending| pending.record.id))
-    }
-}
-
-impl State {
-    /// The queued task, unless it was cancelled before it could start (from
-    /// the monitor, or by Perform mode), in which case the next arm spawns
-    /// a new one.
-    fn live_pending(&self) -> Option<&Pending> {
-        self.pending
+        lock(&self.inner.state)
+            .current
             .as_ref()
-            .filter(|pending| !pending.record.is_finished())
+            .map(|current| current.record.id)
     }
 }
 
 impl<T: Task> TriggerInner<T> {
-    fn arm(self: &Arc<Self>, force: bool) -> Result<()> {
-        let tasks = self
-            .tasks
-            .upgrade()
-            .ok_or_else(|| internal!("the task system is gone, but a trigger was armed"))?;
-        let now = tasks.now();
-        let mut state = lock(&self.state);
-        if state.running.is_some() {
-            state.rearm_when_done = true;
-            return Ok(());
-        }
+    fn arm_now(self: &Arc<Self>, force: bool) -> Result<()> {
+        let tasks = self.tasks()?;
+        self.arm(&tasks, Armed::new(tasks.now(), force))
+    }
+
+    /// Folds `armed` into the task that will answer it: the queued one if it
+    /// has not started (its ready time moves), the next one if it has
+    /// (the running task cannot see the change), a new one if there is none.
+    /// Which of the three is settled under the lane's lock, so a task
+    /// popped by a worker this very instant counts as started and the
+    /// change is never folded into a schedule nobody reads any more
+    /// (`192-Task System.md`).
+    fn arm(self: &Arc<Self>, tasks: &Arc<Inner>, mut armed: Armed) -> Result<()> {
+        let mut guard = lock(&self.state);
+        let state = &mut *guard;
         let last_run_finished_at = state.last_run_finished_at;
-        let schedule = |first_arm: Instant| Schedule {
-            ready_at: if force {
-                now
-            } else {
-                self.coalesce.ready_at(first_arm, now, last_run_finished_at)
-            },
-            deadline_at: Some(first_arm + self.coalesce.max_delay),
-        };
-        if let Some(pending) = state.live_pending() {
-            pending.record.set_schedule(schedule(pending.first_arm));
-            tasks.notify_lane(pending.record.lane());
-            return Ok(());
+        if let Some(current) = &mut state.current {
+            let mut folded = current.armed;
+            folded.add(armed.last_arm, armed.force);
+            match tasks.reschedule(&current.record, self.schedule(folded, last_run_finished_at)) {
+                Reschedule::Moved => {
+                    current.armed = folded;
+                    return Ok(());
+                }
+                Reschedule::Started => {
+                    match &mut state.rearm {
+                        Some(rearm) => rearm.add(armed.last_arm, armed.force),
+                        None => state.rearm = Some(armed),
+                    }
+                    return Ok(());
+                }
+                // Over, but its finish hook has not reported yet: the next
+                // task is spawned here, and the hook finds it in place.
+                Reschedule::Finished => {}
+            }
         }
-        let first_arm = now;
+        if let Some(rearm) = state.rearm.take() {
+            armed.first_arm = rearm.first_arm;
+            armed.force |= rearm.force;
+        }
+        let on_finish: FinishHook = {
+            let trigger = Arc::downgrade(self);
+            Box::new(move |record: &Record| {
+                if let Some(trigger) = trigger.upgrade() {
+                    trigger.on_finished(record);
+                }
+            })
+        };
         let handle = tasks.spawn_task(
-            Triggered {
-                task: (self.factory)(),
-                trigger: Arc::downgrade(self),
-            },
+            (self.factory)(),
             None,
-            Some(schedule(first_arm)),
+            Some(self.schedule(armed, last_run_finished_at)),
+            Some(on_finish),
         )?;
-        state.pending = Some(Pending {
-            first_arm,
+        state.current = Some(Current {
+            armed,
             record: handle.record().clone(),
         });
         // The trigger, not a handle, is what keeps the task.
@@ -173,105 +205,63 @@ impl<T: Task> TriggerInner<T> {
         Ok(())
     }
 
-    fn on_started(self: &Arc<Self>, id: TaskId) -> Running<T> {
-        let mut state = lock(&self.state);
-        state.pending = None;
-        state.running = Some(id);
-        Running {
-            trigger: Arc::downgrade(self),
+    fn schedule(&self, armed: Armed, last_run_finished_at: Option<Instant>) -> Schedule {
+        Schedule {
+            ready_at: if armed.force {
+                armed.last_arm
+            } else {
+                self.coalesce
+                    .ready_at(armed.first_arm, armed.last_arm, last_run_finished_at)
+            },
+            deadline_at: Some(armed.first_arm + self.coalesce.max_delay),
         }
     }
 
-    /// Whatever ended the run: `Running`'s drop, so a cancelled or panicked
-    /// run reports too. Called from `run` itself, it would be skipped
-    /// exactly then, and the trigger would believe it running forever -
-    /// every later arm only setting `rearm_when_done`.
-    fn on_finished(self: &Arc<Self>) {
+    /// From the registry, once it has forgotten the task - however the run
+    /// ended, and even if it never started.
+    fn on_finished(self: &Arc<Self>, record: &Record) {
+        let Ok(tasks) = self.tasks() else {
+            return;
+        };
         let rearm = {
             let mut state = lock(&self.state);
-            state.running = None;
-            state.last_run_finished_at = self.tasks.upgrade().map(|tasks| tasks.now());
-            std::mem::take(&mut state.rearm_when_done)
+            if state
+                .current
+                .as_ref()
+                .is_some_and(|current| current.record.id == record.id)
+            {
+                state.current = None;
+            }
+            // A cancelled run was cut off, before it started or in the
+            // middle of its work: nothing to space the next run from.
+            if record.state() != TaskState::Cancelled {
+                state.last_run_finished_at = Some(tasks.now());
+            }
+            state.rearm.take()
         };
-        if rearm {
-            // Nowhere to report a refusal from inside the finishing task; the
-            // next change arms again anyway.
-            let _ = self.arm(false);
+        match rearm {
+            // Nowhere to report a refusal from inside the finishing task;
+            // the next change arms again anyway.
+            Some(rearm) => {
+                let _ = self.arm(&tasks, rearm);
+            }
+            // A task spawned while this one was finishing was spaced from
+            // the run before; now that this one is counted, space it again.
+            None => {
+                let state = lock(&self.state);
+                if let Some(current) = &state.current {
+                    tasks.reschedule(
+                        &current.record,
+                        self.schedule(current.armed, state.last_run_finished_at),
+                    );
+                }
+            }
         }
     }
-}
 
-/// The task a trigger spawns: the factory's, with the trigger told when it
-/// starts and finishes.
-struct Triggered<T: Task> {
-    task: T,
-    trigger: Weak<TriggerInner<T>>,
-}
-
-impl<T: Task> std::fmt::Debug for Triggered<T> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&self.task, formatter)
-    }
-}
-
-impl<T: Task> Task for Triggered<T> {
-    type Output = T::Output;
-
-    fn name(&self) -> String {
-        self.task.name()
-    }
-
-    fn family(&self) -> Family {
-        self.task.family()
-    }
-
-    fn lane(&self) -> Lane {
-        self.task.lane()
-    }
-
-    fn deadline(&self) -> Option<Duration> {
-        self.task.deadline()
-    }
-
-    fn on_handle_drop(&self) -> HandleDrop {
-        self.task.on_handle_drop()
-    }
-
-    fn visibility(&self) -> Visibility {
-        self.task.visibility()
-    }
-
-    fn in_perform(&self) -> InPerform {
-        self.task.in_perform()
-    }
-
-    fn on_app_quit(&self) -> OnQuit {
-        self.task.on_app_quit()
-    }
-
-    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        self.task.key()
-    }
-
-    async fn run(self, task: TaskContext) -> Result<Self::Output> {
-        let _running = self
-            .trigger
+    fn tasks(&self) -> Result<Arc<Inner>> {
+        self.tasks
             .upgrade()
-            .map(|trigger| trigger.on_started(task.id()));
-        self.task.run(task).await
-    }
-}
-
-/// Held by a triggered task's `run` while it runs; its drop is what tells
-/// the trigger the run is over, however it ended.
-struct Running<T: Task> {
-    trigger: Weak<TriggerInner<T>>,
-}
-
-impl<T: Task> Drop for Running<T> {
-    fn drop(&mut self) {
-        if let Some(trigger) = self.trigger.upgrade() {
-            trigger.on_finished();
-        }
+            .ok_or_else(|| internal!("the task system is gone, but a trigger was armed"))
     }
 }

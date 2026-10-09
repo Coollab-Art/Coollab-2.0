@@ -321,7 +321,8 @@ ops:
             if self.maybe_cancelled(info, &by_id) {
                 return None;
             }
-            if info.paused || (self.perform && known.holds) {
+            // Only an entry that never ran is held.
+            if info.paused || (self.perform && known.holds && info.timing.polls == 0) {
                 continue;
             }
             // Due when any task above it is due; the model's children
@@ -470,9 +471,10 @@ ops:
         self.perform = !self.perform;
         self.ops.push(format!("perform {}", self.perform));
         if self.perform {
-            // Entering Perform cancels the held tasks that already started.
+            // Entering Perform cancels the held tasks that already started -
+            // a yielded one, queued again, included.
             for info in self.tasks.snapshot() {
-                if matches!(info.state, TaskState::Running | TaskState::Waiting)
+                if info.timing.polls > 0
                     && let Some(known) = self.known.get_mut(&info.id)
                     && known.holds
                 {

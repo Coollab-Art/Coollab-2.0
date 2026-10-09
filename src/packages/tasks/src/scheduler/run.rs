@@ -87,7 +87,7 @@ impl Inner {
 
     /// One poll of a future, or one slice. Each turns the cancelled flag into
     /// its own `Cancelled` output, so a cancelled entry runs like any other.
-    fn run_entry(&self, entry: Entry, resource: &mut dyn Any) {
+    pub(super) fn run_entry(&self, entry: Entry, resource: &mut dyn Any) {
         let Entry { record, work } = entry;
         let began = self.now();
         record.set_state_if_live(TaskState::Running);

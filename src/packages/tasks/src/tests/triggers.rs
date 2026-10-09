@@ -308,3 +308,115 @@ fn a_trigger_is_rearmed_by_changes_during_its_run_only_once() {
     assert_eq!(logged(&log), ["save", "save"]);
     assert!(!trigger.is_armed());
 }
+
+/// A triggered task that yields once, so a test can catch it mid-run.
+fn yielding_trigger(tasks: &Tasks, log: &Log, coalesce: Coalesce) -> Trigger<Probe> {
+    let factory_log = log.clone();
+    Trigger::new(tasks, coalesce, move || {
+        let mut save = probe("save", Family::Background, &factory_log);
+        save.body = body(|task| async move {
+            task.yield_now().await;
+            Ok(1)
+        });
+        save
+    })
+}
+
+const AT_ONCE: Coalesce = Coalesce {
+    settle: Duration::ZERO,
+    min_interval: Duration::ZERO,
+    max_delay: Duration::from_secs(30),
+};
+
+#[test]
+fn a_change_right_after_the_queued_run_was_cancelled_is_not_lost() {
+    let (tasks, clock, log) = tasks();
+    let trigger = reload_trigger(&tasks, &log, SLOW);
+    trigger.arm().unwrap();
+    tasks.cancel(trigger.task().unwrap());
+    // Before any lane noticed the cancel: the queued task is still there,
+    // but will only ever run to finish as cancelled.
+    trigger.arm().unwrap();
+    assert!(trigger.is_armed());
+    poll_all(&tasks, Lane::Cpu);
+    clock.advance(SLOW.settle);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["reload"]);
+    assert!(!trigger.is_armed());
+}
+
+#[test]
+fn changes_during_a_run_are_answered_when_they_settle_not_when_the_run_ends() {
+    let (tasks, clock, log) = tasks();
+    let trigger = yielding_trigger(
+        &tasks,
+        &log,
+        Coalesce {
+            settle: Duration::from_millis(100),
+            min_interval: Duration::ZERO,
+            max_delay: Duration::from_millis(150),
+        },
+    );
+    trigger.force().unwrap();
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    assert_eq!(logged(&log), ["save"]);
+    // A change the run cannot see; it settles 100 ms from now, and must
+    // have been answered 150 ms from now - counted from the change, not
+    // from the end of the run it missed.
+    trigger.arm().unwrap();
+    clock.advance(Duration::from_millis(120));
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["save", "save"]);
+}
+
+#[test]
+fn a_force_during_a_run_makes_the_next_run_immediate() {
+    let (tasks, _, log) = tasks();
+    let trigger = yielding_trigger(&tasks, &log, SLOW);
+    trigger.force().unwrap();
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    trigger.force().unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["save", "save"]);
+    assert!(!trigger.is_armed());
+}
+
+#[test]
+fn a_rearm_of_a_dedup_keyed_task_spawns_the_next_run_instead_of_joining_the_last() {
+    let (tasks, _, log) = tasks();
+    let factory_log = log.clone();
+    let trigger = Trigger::new(&tasks, AT_ONCE, move || {
+        let mut save = probe("save", Family::Background, &factory_log);
+        save.key = Some((TaskKey("save".to_owned()), KeyPolicy::Dedup));
+        save.body = body(|task| async move {
+            task.yield_now().await;
+            Ok(1)
+        });
+        save
+    });
+    trigger.force().unwrap();
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    trigger.arm().unwrap();
+    // The re-arm happens as the first run finishes: it must find the key
+    // free, not join the task on its way out and lose the run.
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["save", "save"]);
+    assert!(!trigger.is_armed());
+}
+
+#[test]
+fn a_change_landing_as_a_worker_pops_the_task_still_gets_a_run() {
+    let (tasks, _, log) = tasks();
+    let trigger = reload_trigger(&tasks, &log, AT_ONCE);
+    trigger.force().unwrap();
+    // The window between a worker's pop and its first poll: the entry is
+    // out of the queue, the task has not run. A change now cannot reach
+    // the run about to start, so it is owed one of its own.
+    let entry = tasks.pop_by_hand(Lane::Cpu).unwrap();
+    trigger.arm().unwrap();
+    tasks.run_by_hand(entry, &mut ());
+    assert_eq!(logged(&log), ["reload"]);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["reload", "reload"]);
+    assert!(!trigger.is_armed());
+}

@@ -121,6 +121,21 @@ pub(crate) struct Policy {
     pub key: Option<TaskKey>,
 }
 
+pub(crate) type FinishHook = Box<dyn FnOnce(&Record) + Send>;
+
+/// `Mutex<Option<FinishHook>>` whose `Debug` says only whether a hook is
+/// set, since a closure has none.
+struct FinishHookSlot(Mutex<Option<FinishHook>>);
+
+impl std::fmt::Debug for FinishHookSlot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FinishHookSlot")
+            .field("is_set", &lock(&self.0).is_some())
+            .finish()
+    }
+}
+
 /// Higher runs first: a cancelled entry (so it finishes promptly), then a due
 /// one (earliest deadline first), then the family, then the spawn order.
 pub(crate) type Priority = (
@@ -145,8 +160,14 @@ pub(crate) struct Record {
     pub progress: Progress,
     state: AtomicU8,
     cancelled: AtomicBool,
+    /// Set by its first poll and never cleared: what tells a task that
+    /// yielded (queued again, with its resources) from one that never ran.
+    started: AtomicBool,
     /// The task's latest waker, so cancelling it can wake it.
     waker: Mutex<Option<Waker>>,
+    /// Run once by the registry after it has forgotten the task, on every
+    /// terminal path that goes through the registry (not on shutdown).
+    on_finish: FinishHookSlot,
     scheduling: Mutex<Scheduling>,
     timing: Mutex<Timing>,
     children: Mutex<Vec<TaskId>>,
@@ -176,7 +197,9 @@ impl Record {
             progress: Progress::default(),
             state: AtomicU8::new(TaskState::Queued.as_u8()),
             cancelled: AtomicBool::new(false),
+            started: AtomicBool::new(false),
             waker: Mutex::new(None),
+            on_finish: FinishHookSlot(Mutex::new(None)),
             scheduling: Mutex::new(Scheduling {
                 schedule,
                 family_override: None,
@@ -288,6 +311,20 @@ impl Record {
         self.cancelled.load(Ordering::Acquire)
     }
 
+    /// Whether the task has had a poll: once it has, it may hold resources
+    /// between polls, and "queued" only means it was woken.
+    pub fn has_started(&self) -> bool {
+        self.started.load(Ordering::Acquire)
+    }
+
+    pub fn set_on_finish(&self, hook: FinishHook) {
+        *lock(&self.on_finish.0) = Some(hook);
+    }
+
+    pub fn take_on_finish(&self) -> Option<FinishHook> {
+        lock(&self.on_finish.0).take()
+    }
+
     /// Flags the task cancelled and wakes it, so it stops at its next poll.
     /// Its children are the scheduler's to cancel, since it has the registry.
     ///
@@ -339,10 +376,15 @@ impl Record {
         lock(&self.scheduling).schedule = schedule;
     }
 
-    /// Whether Perform mode holds this entry: its own policy, or its parent's
-    /// for a slice.
+    /// Whether Perform mode keeps this entry from starting: its own policy,
+    /// or its parent's for a slice. Only a task that never ran is held - one
+    /// that started is cancelled on entering Perform instead
+    /// (`Inner::set_perform`), since holding it would keep whatever it
+    /// allocated, which is the one thing Perform forbids. The one that
+    /// slips through (popped as Perform was entered) runs to the end,
+    /// slices included.
     pub fn holds_in_perform(&self) -> bool {
-        self.policy.in_perform == InPerform::Hold
+        (self.policy.in_perform == InPerform::Hold && !self.has_started())
             || self
                 .parent
                 .as_ref()
@@ -378,12 +420,17 @@ impl Record {
         lock(&self.children).push(child);
     }
 
+    pub fn remove_child(&self, child: TaskId) {
+        lock(&self.children).retain(|id| *id != child);
+    }
+
     pub fn children(&self) -> Vec<TaskId> {
         lock(&self.children).clone()
     }
 
     /// Called around each poll by the lane that runs it.
     pub fn began_poll(&self, now: Instant) {
+        self.started.store(true, Ordering::Release);
         let mut timing = lock(&self.timing);
         if timing.waited_for_lane.is_none() {
             timing.waited_for_lane = Some(now.saturating_duration_since(self.schedule().ready_at));
