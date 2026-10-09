@@ -91,7 +91,23 @@ precision highp float;
 
 #define S(a, b, t) smoothstep(a, b, t)
 
-float N1(float n) { return fract(sin(n) * 43758.5453123); }
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
+float N1(float n) { return float_0_to_1_from_uint(uint_hash_1D_to_1D(floatBitsToUint(n))); }
 
 float N11(float p) {
   float fl = floor(p);
@@ -100,8 +116,8 @@ float N11(float p) {
 }
 
 float N21(vec2 p) {
-  return fract(sin(p.x * floor(seed1) + p.y * floor(seed2)) *
-               floor(seed2 + seed1));
+  uvec2 seeds = floatBitsToUint(vec2(floor(seed1), floor(seed2)));
+  return float_0_to_1_from_uint(uint_hash_2D_to_1D(floatBitsToUint(p) ^ seeds));
 }
 
 vec2 N22(vec2 p) { return vec2(N21(p), N21(p + floor(seed2))); }

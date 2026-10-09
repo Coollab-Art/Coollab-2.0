@@ -57,8 +57,24 @@ vec4 getToColor(vec2 inUV) { return IMG_NORM_PIXEL(endImage, inUV); }
 
 const float TAU = 6.283185307179586;
 
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
 float hash(vec2 cell) {
-  return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453123);
+  return float_0_to_1_from_uint(uint_hash_2D_to_1D(floatBitsToUint(cell)));
 }
 
 // A unit vector pointing somewhere random, one per lattice corner.

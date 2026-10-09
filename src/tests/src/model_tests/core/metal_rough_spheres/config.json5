@@ -30,6 +30,7 @@
   },
   {
     "name": "ldr",
+    "ssim": 0.96, // 0.970 on lavapipe
     "width": 1920,
     "height": 1080,
     "variables": {

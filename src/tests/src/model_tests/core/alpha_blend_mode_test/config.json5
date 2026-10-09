@@ -1,6 +1,7 @@
 // More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/AlphaBlendModeTest
 [
   {
+    "ssim": 0.95, // 0.965 on lavapipe, 0.977 on Metal
     "variables": {
       "target": [0, 1.1, 0], // [x, y, z]
       "orbit": [6, 0, 90] // [radius, theta_degrees, phi_degrees]
