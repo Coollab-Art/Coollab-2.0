@@ -99,10 +99,11 @@ pub(super) fn draw_node<C: NodeContent>(
             StrokeKind::Middle,
         )),
     );
+    let scaled_header = Rect::from_min_max(scaled_rect.min, pos2(scaled_rect.max.x, header_bottom));
     node_ui.painter().set(
         header_slot,
         Shape::rect_filled(
-            Rect::from_min_max(scaled_rect.min, pos2(scaled_rect.max.x, header_bottom)),
+            scaled_header,
             CornerRadius {
                 nw: rounding.nw,
                 ne: rounding.ne,
@@ -138,6 +139,7 @@ pub(super) fn draw_node<C: NodeContent>(
 
     NodeLayout {
         rect,
+        header: to_graph * scaled_header,
         header_color: header_fill,
         inputs,
         outputs,

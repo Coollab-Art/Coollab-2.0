@@ -40,3 +40,7 @@ One frame of `Canvas::show`, in order:
 `NodeContent` is content-only - it sees each payload **read-only** and never the graph - so nothing it draws can change the model or invalidate the layout mid-frame. What a body wants to change it reports to the application through whatever the implementing type carries (a command queue, say), exactly as the canvas reports its own events. Its one structural hook is `splice_pins`, which says which pins a node uses when dropped on a wire, and which wire a chain closes over when the node is deleted (`Graph::bridges_over`).
 
 `make_room` computes the slide-apart positions at once and hands them back as moves for the application to apply with the splice they belong to; `measure_node` gives the inserted node's size beforehand, from a sizing pass. Only the animation stays in the view: each slid node is drawn short of its new position by an offset that eases to zero, so the graph is right immediately and no in-between frame ever reaches the model.
+
+## Testing an application's canvas (`src/testing.rs`)
+
+The canvas publishes where a gesture has to start: `NodeLayout::grab_point` picks a node up, `WireLayout::point_off_insert_button` reaches a wire rather than its `+`. `testing` turns a gesture into the events a real pointer sends (`drag`, `click`, `double_click`), for a headless harness such as `egui_kittest`. Both are what `tests/gestures.rs` drives the canvas with, so an application's tests and ours press in the same places.

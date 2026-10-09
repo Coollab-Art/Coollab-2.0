@@ -21,6 +21,8 @@ pub struct GraphLayout<I> {
 #[derive(Clone, Debug)]
 pub struct NodeLayout {
     pub rect: Rect,
+    /// The header row, across the node's width.
+    pub header: Rect,
     /// What the header was filled with, which is also what marks the node as
     /// selected under `SelectionColor::Own`.
     pub header_color: Color32,
@@ -78,6 +80,12 @@ impl<I> Default for GraphLayout<I> {
 }
 
 impl NodeLayout {
+    /// Where a press picks the node up: the middle of its header, which only
+    /// the title sits in unless `NodeContent::header` puts a widget there.
+    pub fn grab_point(&self) -> Pos2 {
+        self.header.center()
+    }
+
     /// Every pin with the rect it was drawn in.
     pub fn pins<I: NodeIdentifier>(
         &self,
@@ -124,6 +132,7 @@ impl NodeLayout {
     pub(super) fn translated(&self, offset: Vec2, culled: bool) -> NodeLayout {
         NodeLayout {
             rect: self.rect.translate(offset),
+            header: self.header.translate(offset),
             header_color: self.header_color,
             inputs: self
                 .inputs
@@ -151,10 +160,22 @@ impl<I> WireLayout<I> {
     /// Where the wire's `+` sits: the middle of its longest run, which on a
     /// forward wire is the horizontal bus into the target.
     pub fn insert_point(&self) -> Option<Pos2> {
+        self.longest_segment()
+            .map(|(start, end)| start.lerp(end, 0.5))
+    }
+
+    /// A point on the wire away from its `+`, where a click or a stroke
+    /// reaches the wire itself rather than the button.
+    pub fn point_off_insert_button(&self) -> Option<Pos2> {
+        self.longest_segment()
+            .map(|(start, end)| start.lerp(end, 0.25))
+    }
+
+    fn longest_segment(&self) -> Option<(Pos2, Pos2)> {
         self.polyline
             .windows(2)
             .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
-            .map(|segment| segment[0].lerp(segment[1], 0.5))
+            .map(|segment| (segment[0], segment[1]))
     }
 
     pub fn insert_button_rect(&self, size: f32) -> Option<Rect> {
@@ -271,6 +292,7 @@ mod tests {
     fn node(rect: Rect) -> NodeLayout {
         NodeLayout {
             rect,
+            header: rect,
             header_color: Color32::WHITE,
             inputs: vec![],
             outputs: vec![],
@@ -367,5 +389,34 @@ mod tests {
         assert_eq!(layout.pin_at(pos2(0.0, 27.0), 6.0), Some(second));
         assert_eq!(layout.pin_at(pos2(0.0, 27.0), 0.0), Some(second));
         assert_eq!(layout.pin_at(pos2(0.0, 60.0), 6.0), None);
+    }
+
+    /// A test clicking a wire must reach the wire and not its `+`.
+    #[test]
+    fn the_point_off_the_insert_button_is_on_the_wire_and_clear_of_the_button() {
+        let wire = WireLayout {
+            wire: Wire {
+                from: OutPin {
+                    node: NodeId(0),
+                    output: OutputId(0),
+                },
+                to: InPin {
+                    node: NodeId(1),
+                    input: InputId(0),
+                },
+            },
+            from: pos2(0.0, 0.0),
+            to: pos2(300.0, 50.0),
+            polyline: vec![
+                pos2(0.0, 0.0),
+                pos2(100.0, 0.0),
+                pos2(100.0, 50.0),
+                pos2(300.0, 50.0),
+            ],
+            color: Color32::WHITE,
+        };
+        let point = wire.point_off_insert_button().unwrap();
+        assert!(distance_to_polyline(&wire.polyline, point) < 0.01);
+        assert!(!wire.insert_button_rect(14.0).unwrap().contains(point));
     }
 }

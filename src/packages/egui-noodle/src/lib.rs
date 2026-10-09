@@ -6,6 +6,7 @@
 
 mod canvas;
 mod model;
+pub mod testing;
 
 pub use canvas::*;
 pub use model::*;

@@ -10,7 +10,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, ConnectionPolicy, Graph, InPin, InputId, InputSpec,
-    MovePhase, NodeContent, OutPin, OutputId, OutputSpec, Wire,
+    MovePhase, NodeContent, OutPin, OutputId, OutputSpec, Wire, testing,
 };
 
 /// Every node has one input and one output, and a value to drag in its body.
@@ -150,8 +150,10 @@ fn on_screen(harness: &Harness<App>, graph_pos: Pos2) -> Pos2 {
 }
 
 fn header(harness: &Harness<App>, node: u32) -> Pos2 {
-    let rect = harness.state().canvas.layout().nodes[&node].rect;
-    on_screen(harness, rect.center_top() + Vec2::new(0.0, 6.0))
+    on_screen(
+        harness,
+        harness.state().canvas.layout().nodes[&node].grab_point(),
+    )
 }
 
 fn output_pin(harness: &Harness<App>, node: u32) -> Pos2 {
@@ -164,15 +166,17 @@ fn input_pin(harness: &Harness<App>, node: u32) -> Pos2 {
     on_screen(harness, layout.input(in_pin(node)).unwrap().rect.center())
 }
 
-/// A point on a wire, away from its `+` button: a quarter of the way along
-/// the segment whose middle holds it.
+/// A point on a wire, away from its `+` button.
 fn on_wire(harness: &Harness<App>, wire: Wire<u32>) -> Pos2 {
-    let polyline = &harness.state().canvas.layout().wire(wire).unwrap().polyline;
-    let longest = polyline
-        .windows(2)
-        .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
-        .unwrap();
-    on_screen(harness, longest[0].lerp(longest[1], 0.25))
+    let layout = harness.state().canvas.layout();
+    on_screen(
+        harness,
+        layout
+            .wire(wire)
+            .unwrap()
+            .point_off_insert_button()
+            .unwrap(),
+    )
 }
 
 /// Empty canvas, well clear of every node and wire.
@@ -180,8 +184,13 @@ fn empty_spot(harness: &Harness<App>) -> Pos2 {
     on_screen(harness, Pos2::new(-50.0, 300.0))
 }
 
-/// Press at `from`, move to `to` over a few frames, release there - with
-/// `button`, holding `modifiers` throughout.
+fn send(harness: &mut Harness<App>, events: Vec<Event>) {
+    for event in events {
+        harness.event(event);
+    }
+    harness.run();
+}
+
 fn drag_with(
     harness: &mut Harness<App>,
     from: Pos2,
@@ -189,26 +198,7 @@ fn drag_with(
     button: PointerButton,
     modifiers: Modifiers,
 ) {
-    const STEPS: usize = 5;
-    harness.event(Event::ModifiersChanged(modifiers));
-    harness.hover_at(from);
-    harness.event(Event::PointerButton {
-        pos: from,
-        button,
-        pressed: true,
-        modifiers,
-    });
-    for step in 1..=STEPS {
-        harness.hover_at(from.lerp(to, step as f32 / STEPS as f32));
-    }
-    harness.event(Event::PointerButton {
-        pos: to,
-        button,
-        pressed: false,
-        modifiers,
-    });
-    harness.event(Event::ModifiersChanged(Modifiers::NONE));
-    harness.run();
+    send(harness, testing::drag(from, to, button, modifiers));
 }
 
 fn drag(harness: &mut Harness<App>, from: Pos2, to: Pos2) {
@@ -216,18 +206,7 @@ fn drag(harness: &mut Harness<App>, from: Pos2, to: Pos2) {
 }
 
 fn click_at(harness: &mut Harness<App>, pos: Pos2, button: PointerButton, modifiers: Modifiers) {
-    harness.event(Event::ModifiersChanged(modifiers));
-    harness.hover_at(pos);
-    for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos,
-            button,
-            pressed,
-            modifiers,
-        });
-    }
-    harness.event(Event::ModifiersChanged(Modifiers::NONE));
-    harness.run();
+    send(harness, testing::click(pos, button, modifiers));
 }
 
 fn selected_nodes(harness: &Harness<App>) -> Vec<u32> {
@@ -495,18 +474,7 @@ fn a_right_click_removes_a_wire_or_asks_for_the_menu_on_empty_canvas() {
 fn double_clicking_a_wire_asks_for_a_node_to_insert() {
     let mut harness = harness_with_wire();
     let on_the_wire = on_wire(&harness, wire(LEFT, RIGHT));
-    harness.hover_at(on_the_wire);
-    for _ in 0..2 {
-        for pressed in [true, false] {
-            harness.event(Event::PointerButton {
-                pos: on_the_wire,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
-    }
-    harness.run();
+    send(&mut harness, testing::double_click(on_the_wire));
 
     assert!(emitted(&harness, |event| matches!(
         event,
