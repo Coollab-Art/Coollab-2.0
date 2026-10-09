@@ -81,5 +81,6 @@ Implement the adoptions the user agreed to, as ordinary work under the usual gui
 ## 7. Close
 
 1. Write today's date (`YYYY-MM-DD`) into `.claude/dependencies-updated-on`, which resets the reminder.
-2. Sweep docs and notes for the old version numbers of what was bumped (`grep -rn "<old version>"` over `guidelines/`, `post-mortems/`, `obsidian-vault/`, `AGENTS.md`, crate READMEs) and fix them.
-3. Run `/end-session-recap`.
+2. Delete the build artifacts the update made obsolete: `cargo sweep --installed` from `src/` (`cargo install cargo-sweep` if missing) removes everything built by a toolchain that is no longer installed, so run `rustup toolchain uninstall <old version>` first when the pin moved. Cargo never deletes stale artifacts by itself, which is how `target/` grows past 100 GB.
+3. Sweep docs and notes for the old version numbers of what was bumped (`grep -rn "<old version>"` over `guidelines/`, `post-mortems/`, `obsidian-vault/`, `AGENTS.md`, crate READMEs) and fix them.
+4. Run `/end-session-recap`.

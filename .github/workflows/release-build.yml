@@ -6,7 +6,9 @@ name: Release build
 #
 # Never ships a commit whose test suite hasn't passed on all three OSes: `gate`
 # looks for a green `test.yml` run on this exact commit, and `tests` runs the
-# suite first when there is none.
+# suite when there is none - alongside the builds, not before them, so a release
+# takes as long as the slower of the two. The final `release` job is what says
+# whether the run is a release: download the packages only from a run where it's green.
 #
 # The macOS job needs six repository secrets (APPLE_DEVELOPER_ID_CERTIFICATE,
 # APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, APPLE_ID_USERNAME,
@@ -95,9 +97,7 @@ jobs:
           path: licenses-out/
 
   windows:
-    needs: [gate, tests, licenses]
-    # Runs when `tests` passed or was skipped (the gate found a green run).
-    if: ${{ !failure() && !cancelled() }}
+    needs: licenses
     runs-on: windows-latest
     defaults:
       run:
@@ -135,9 +135,7 @@ jobs:
   # cmake crate sets CMAKE_OSX_ARCHITECTURES per target) and merged with lipo,
   # so there is no Intel runner to pay for and a single download for users.
   macos:
-    needs: [gate, tests, licenses]
-    # Runs when `tests` passed or was skipped (the gate found a green run).
-    if: ${{ !failure() && !cancelled() }}
+    needs: licenses
     runs-on: macos-14
     env:
       # Matches LSMinimumSystemVersion in Info.plist; also read by asset-importer-sys for assimp.
@@ -208,9 +206,7 @@ jobs:
   # Staged as an install prefix (bin/, share/), which both the tarball and the
   # Flatpak use as is - the editor finds its files in ../share/coollab/res.
   linux:
-    needs: [gate, tests, licenses]
-    # Runs when `tests` passed or was skipped (the gate found a green run).
-    if: ${{ !failure() && !cancelled() }}
+    needs: licenses
     runs-on: ubuntu-22.04
     env:
       VERSION: ${{ needs.licenses.outputs.version }}
@@ -280,3 +276,28 @@ jobs:
           bundle: Coollab-${{ needs.licenses.outputs.version }}-linux-x86_64.flatpak
           manifest-path: ${{ env.RESOURCES }}/${{ env.APP_ID }}.yml
           upload-artifact: true
+
+  # The verdict: green only when the commit is tested (an earlier green run the gate
+  # found, or `tests` above) and every package built.
+  release:
+    needs: [gate, tests, windows, macos, linux, flatpak]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tested and built
+        env:
+          GATE: ${{ needs.gate.result }}
+          TESTS: ${{ needs.tests.result }}
+          BUILDS: ${{ needs.windows.result }} ${{ needs.macos.result }} ${{ needs.linux.result }} ${{ needs.flatpak.result }}
+        run: |
+          echo "gate: $GATE, tests: $TESTS, builds (windows macos linux flatpak): $BUILDS"
+          if [ "$GATE" != success ] || { [ "$TESTS" != success ] && [ "$TESTS" != skipped ]; }; then
+            echo "::error::This commit is not tested - these packages must not be released."
+            exit 1
+          fi
+          for result in $BUILDS; do
+            if [ "$result" != success ]; then
+              echo "::error::A package failed to build."
+              exit 1
+            fi
+          done
