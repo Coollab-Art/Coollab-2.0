@@ -5,7 +5,7 @@ description: >
 
 inputs:
   targets:
-    description: Extra rustup targets, comma-separated.
+    description: Rustup targets beyond those of src/rust-toolchain.toml, comma-separated.
     default: ''
   save-cache:
     description: >
@@ -26,10 +26,17 @@ runs:
       shell: bash
       run: git submodule update --init --recursive src-external/wgpu src-external/assimp
 
-    - uses: dtolnay/rust-toolchain@stable
-      with:
-        components: clippy
-        targets: ${{ inputs.targets }}
+    # The version, components and wasm target come from src/rust-toolchain.toml.
+    - name: Install the pinned Rust toolchain
+      shell: bash
+      working-directory: src
+      env:
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        rustup toolchain install
+        if [ -n "$TARGETS" ]; then
+          rustup target add ${TARGETS//,/ }
+        fi
 
     - uses: Swatinem/rust-cache@v2
       with:

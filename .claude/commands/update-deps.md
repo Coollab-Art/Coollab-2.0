@@ -16,7 +16,7 @@ Collect what is outdated, without changing anything:
 - **assimp fork** (`src-external/assimp`): `git fetch upstream` and `git fetch killian`; how far `upstream/master` is past `git merge-base origin/trunk upstream/master`; which carried branches landed upstream (`gh pr list -R assimp/assimp --author killianguilland --state all`); whether Killian pushed newer versions of them (`killian/<branch>` vs `origin/<branch>`); the assimp version `asset-importer-sys` binds against (`assimp-version.txt` in its registry source).
 - **FFmpeg**: the bundled version is in `src/packages/ffmpeg-prebuilt/include/libavutil/ffversion.h`; compare with the latest release on BtbN/FFmpeg-Builds.
 - **GitHub Actions**: major versions of each `uses:` in `.github/workflows/*.yml`.
-- **Toolchain**: `rustup check`.
+- **Toolchain**: the `channel` pinned in `src/rust-toolchain.toml` against the latest stable (`rustup check`). CI uses the pin too, so a new stable only reaches it through this command.
 
 ## 2. Changelogs and assessment
 
@@ -45,6 +45,7 @@ In this order, building (`cargo build -j 1`) after each group and fixing breakag
 2. Each chosen major bump, one coupled group at a time: `cargo upgrade --incompatible -p <crate>...`.
 3. FFmpeg: `python src/packages/ffmpeg-prebuilt/update.py <major.minor>`, then the matching `ffmpeg-the-third`. It only builds with `runtime`'s `video` feature, so build that too.
 4. GitHub Action version bumps.
+5. The toolchain: the new `channel` in `src/rust-toolchain.toml`, then fix its new warnings (CI denies them) - deprecations included.
 
 A bump that brings in a new crate goes through the dependency rules of `guidelines/GENERAL.md` - check its license (`cargo tree -e normal -i <crate>`), copyleft is not acceptable.
 

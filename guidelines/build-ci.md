@@ -1,6 +1,10 @@
-# Build Tooling / CI - Gotchas
+# Build Tooling / CI
 
 On-demand deep-dive for build tooling (cargo wrappers, build scripts, sccache) and CI. Read before touching `xtask`, `build.rs` files, or the GitHub Actions workflows. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
+
+## Rules
+
+- **The Rust version is pinned in `src/rust-toolchain.toml`, for the dev machine and CI alike** - bump it only through `/update-deps`. A workflow job that builds `src/` gets its toolchain from `.github/actions/setup-rust`, never from `dtolnay/rust-toolchain@stable`, which would bring back a CI on a newer Rust than the one devs build with.
 
 ## Gotchas
 
