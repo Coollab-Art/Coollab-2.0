@@ -275,7 +275,7 @@ impl VideoDecoder {
         })
     }
 
-    /// `Err` with `is_eof = true` on end-of-stream, a real error otherwise.
+    /// `Err(DecodeError::Eof)` on end-of-stream, `Err(DecodeError::Other)` on a real error.
     fn decode_next_frame(&mut self) -> std::result::Result<image::RgbaImage, DecodeError> {
         let mut decoded_frame = ffmpeg::frame::Video::empty();
 

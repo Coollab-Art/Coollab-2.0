@@ -18,6 +18,20 @@ pub(crate) use loom::sync::{Condvar, Mutex, MutexGuard};
 
 use std::sync::LockResult;
 
+/// `AtomicU8::try_update`, which `std` renamed from `fetch_update` (now
+/// deprecated) and `loom` still calls `fetch_update`.
+pub(crate) fn try_update(
+    atomic: &AtomicU8,
+    set_order: Ordering,
+    fetch_order: Ordering,
+    update: impl FnMut(u8) -> Option<u8>,
+) -> Result<u8, u8> {
+    #[cfg(not(loom))]
+    return atomic.try_update(set_order, fetch_order, update);
+    #[cfg(loom)]
+    return atomic.fetch_update(set_order, fetch_order, update);
+}
+
 /// `mutex.lock()` with poisoning ignored, as `utils::lock` does for `std`'s.
 pub(crate) fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     ignore_poison(mutex.lock())

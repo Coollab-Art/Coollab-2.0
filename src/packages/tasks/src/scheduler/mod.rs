@@ -392,7 +392,8 @@ impl Inner {
     }
 }
 
-#[cfg(test)]
+// The hand-polled tests' helpers, which the loom build (`loom_tests`) doesn't use.
+#[cfg(all(test, not(loom)))]
 impl Tasks {
     /// Pops the next runnable entry of `lane` without running it: what a
     /// worker does between its pop and its first poll of the entry, for a

@@ -2,7 +2,7 @@
 //! after: identity, policy, scheduling state, progress and timing. Shared
 //! (`Arc`) by the registry, the lane queues, the handle and the context.
 
-use crate::sync::{AtomicBool, AtomicU8, Mutex, Ordering, lock};
+use crate::sync::{AtomicBool, AtomicU8, Mutex, Ordering, lock, try_update};
 use crate::{
     Family, HandleDrop, InPerform, Lane, OnQuit, Progress, TaskInfo, TaskKey, TimingInfo,
     Visibility,
@@ -282,11 +282,12 @@ impl Record {
 
     /// Only while live: a finished task keeps its final state.
     pub fn set_state_if_live(&self, state: TaskState) {
-        let _ = self
-            .state
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                (!TaskState::from_u8(current).is_terminal()).then_some(state.as_u8())
-            });
+        let _ = try_update(
+            &self.state,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+            |current| (!TaskState::from_u8(current).is_terminal()).then_some(state.as_u8()),
+        );
     }
 
     /// `from` to `to`, if the state is still `from`.

@@ -13,8 +13,10 @@
 // folder it is actually in. Not finding it means cmake didn't build Draco at all, which is
 // worth failing loudly over.
 //
-// The library name is `draco` on every platform because the toolchain file sets
-// `ASSIMP_BUILD_DRACO_STATIC`, whose target carries `OUTPUT_NAME draco`.
+// The library is `draco` because the toolchain file sets `ASSIMP_BUILD_DRACO_STATIC`, whose
+// target carries `OUTPUT_NAME draco` - plus a `d` in a debug cmake build outside MSVC
+// (`dracod`), where assimp's `ASSIMP_INJECT_DEBUG_POSTFIX` suffixes every library. Missing
+// that suffix is what kept Linux and macOS CI red.
 //
 // TODO(Compiler) Delete this file when the toolchain file goes - both halves go away
 // together once `asset-importer-sys` grows a `draco` cargo feature.
@@ -46,11 +48,10 @@ fn main() {
     };
     // Where cmake installs it, checked first so the recursive search rarely walks the
     // whole build tree.
-    let Some(draco_folder) = ["lib", "lib64"]
+    let Some((draco_folder, draco_name)) = ["lib", "lib64"]
         .iter()
-        .map(|folder| cmake_output.join(folder))
-        .find(|folder| contains_draco(folder))
-        .or_else(|| find_draco_folder(&cmake_output))
+        .find_map(|folder| draco_in(&cmake_output.join(folder)))
+        .or_else(|| find_draco(&cmake_output))
     else {
         panic!(
             "assimp's cmake build in {} produced no Draco library. Check that `src/.cargo/assimp-draco-toolchain.cmake` is still picked up (CMAKE_TOOLCHAIN_FILE in `src/.cargo/config.toml`), then `cargo clean -p asset-importer-sys` to force a fresh cmake configure.",
@@ -58,25 +59,27 @@ fn main() {
         );
     };
     println!("cargo:rustc-link-search=native={}", draco_folder.display());
-    println!("cargo:rustc-link-lib=static=draco");
+    println!("cargo:rustc-link-lib=static={draco_name}");
 }
 
-/// The folder holding `libdraco.a` (Unix) or `draco.lib` (MSVC), searched recursively so
-/// it doesn't matter which `lib`/`lib64`/`build/lib/<profile>` cmake chose.
-fn find_draco_folder(directory: &Path) -> Option<PathBuf> {
-    if contains_draco(directory) {
-        return Some(directory.to_path_buf());
-    }
-    std::fs::read_dir(directory)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .find_map(|subfolder| find_draco_folder(&subfolder))
+/// The folder holding the Draco library and its link name, searched recursively so it
+/// doesn't matter which `lib`/`lib64`/`build/lib/<profile>` cmake chose.
+fn find_draco(directory: &Path) -> Option<(PathBuf, &'static str)> {
+    draco_in(directory).or_else(|| {
+        std::fs::read_dir(directory)
+            .ok()?
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .find_map(|subfolder| find_draco(&subfolder))
+    })
 }
 
-fn contains_draco(directory: &Path) -> bool {
-    ["libdraco.a", "draco.lib"]
-        .iter()
-        .any(|name| directory.join(name).is_file())
+fn draco_in(directory: &Path) -> Option<(PathBuf, &'static str)> {
+    ["draco", "dracod"].into_iter().find_map(|name| {
+        [format!("lib{name}.a"), format!("{name}.lib")]
+            .iter()
+            .any(|file| directory.join(file).is_file())
+            .then(|| (directory.to_path_buf(), name))
+    })
 }
