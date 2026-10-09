@@ -40,7 +40,9 @@ fn main() {
         .map(PathBuf::from)
         .and_then(|include| include.parent().map(Path::to_path_buf))
     else {
-        panic!("DEP_ASSIMP_INCLUDE is not set: is `asset-importer-sys` still a direct dependency of `compiler`?");
+        panic!(
+            "DEP_ASSIMP_INCLUDE is not set: is `asset-importer-sys` still a direct dependency of `compiler`?"
+        );
     };
     // Where cmake installs it, checked first so the recursive search rarely walks the
     // whole build tree.

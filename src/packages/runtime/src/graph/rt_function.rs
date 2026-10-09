@@ -251,7 +251,8 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::VideoPlayer(_) => {
             let message = "Video playback is disabled for now - we're working on it and it will come back in a future version.";
             return Err(if cfg!(debug_assertions) {
-                format!("{message} (dev: rebuild with `--features video` to turn it back on)").into()
+                format!("{message} (dev: rebuild with `--features video` to turn it back on)")
+                    .into()
             } else {
                 message.into()
             });

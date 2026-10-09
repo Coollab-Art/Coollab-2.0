@@ -284,7 +284,7 @@ impl Record {
     pub fn set_state_if_live(&self, state: TaskState) {
         let _ = self
             .state
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 (!TaskState::from_u8(current).is_terminal()).then_some(state.as_u8())
             });
     }

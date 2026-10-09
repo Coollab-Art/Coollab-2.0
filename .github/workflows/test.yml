@@ -119,11 +119,13 @@ jobs:
           path: src/tests/tmp/
           if-no-files-found: ignore
 
-  # The checks that don't depend on the OS, once.
+  # The checks that don't depend on the OS, once. Not ubuntu-22.04 like the
+  # Linux test leg: its FFmpeg (4.4) is too old for the `video` clippy step's
+  # bindings, which need 5.1+.
   checks:
     needs: skip_check
     if: needs.skip_check.outputs.skip != 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: 0
       CARGO_TERM_COLOR: always

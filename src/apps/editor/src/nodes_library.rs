@@ -22,7 +22,11 @@ pub fn shipped_nodes_folder() -> Result<PathBuf> {
         return Ok(in_sources);
     }
     // Only the packaged path: the sources one is the build machine's, meaningless to a user.
-    Err(format!("the node files are missing from {}. Reinstall Coollab.", packaged.display()).into())
+    Err(format!(
+        "the node files are missing from {}. Reinstall Coollab.",
+        packaged.display()
+    )
+    .into())
 }
 
 /// Where each package puts `res/`, relative to the executable: inside the
