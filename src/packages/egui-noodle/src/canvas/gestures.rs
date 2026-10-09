@@ -36,7 +36,7 @@ pub(super) enum Gesture<I> {
     DraggingWire {
         /// The pin the drag started on. Always a new wire: an input that is
         /// already wired keeps its wire until the new one lands. See
-        /// `4-Input Arbitration.md`.
+        /// `198-Input Arbitration.md`.
         origin: AnyPin<I>,
         current: Pos2,
     },

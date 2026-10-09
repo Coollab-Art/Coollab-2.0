@@ -1,0 +1,14 @@
+Coollab is made of applications and of libraries, under two licenses.
+
+Applications - GNU General Public License v3.0 or later (see LICENSE-GPL-3.0):
+  src/apps/
+  src/packages/compiler-frontend/
+
+Libraries and tooling - Boost Software License 1.0 (see LICENSE-BSL-1.0):
+  src/packages/ (except compiler-frontend)
+  src/tests/
+  src/xtask/
+
+Each crate's `license` field in its Cargo.toml says which one applies to it.
+
+Code under src-external/ is third-party and keeps its own license.

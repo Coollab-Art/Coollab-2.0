@@ -1,13 +1,13 @@
 // See `66-Video Playback Node.md`
 
-// Native only: FFmpeg doesn't build for a browser, where instantiating the op
-// fails instead (see `rt_function.rs`).
+// Behind the `video` feature, and native only: FFmpeg doesn't build for a
+// browser. Elsewhere instantiating the op fails instead (see `rt_function.rs`).
 // TODO(Video) a browser backend (`HTMLVideoElement` or WebCodecs) once the
 // decoder has had its dedicated pass - see [[Video Playback]].
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 mod ffmpeg;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 pub use ffmpeg::OpVideoPlayer;
 
 use crate::prelude::*;

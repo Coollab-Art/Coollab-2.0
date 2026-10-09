@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "editor-session"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 serde = {workspace = true, features = ["derive"]}

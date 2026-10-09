@@ -29,7 +29,7 @@ use crate::node_graph::SwitcherNode;
 /// across peers: `site` is drawn at random once per session, `counter` counts
 /// up within it, so two sessions - or two people - can never mint the same
 /// id. Never recycled. Minted by [`NodeIdMinter`], never by the graph. See
-/// `2-Node and Wire Identity.md` in `egui-noodle` for why identity is the
+/// `196-Node and Wire Identity.md` in `egui-noodle` for why identity is the
 /// application's.
 #[derive(
     Clone,

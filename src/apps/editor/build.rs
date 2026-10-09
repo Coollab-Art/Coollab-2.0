@@ -6,6 +6,9 @@
 //! `rerun-if-changed` replaces cargo's default of re-running on every source
 //! change, so a timestamp baked in here would only move when the branch does.
 //! `build_identity` reads the executable's own modification time instead.
+//!
+//! On Windows it also embeds the icon, the manifest (DPI awareness, long
+//! paths, Common Controls v6) and the version info into the executable.
 
 use std::process::Command;
 
@@ -22,6 +25,25 @@ fn main() {
     }
     if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch_git_path(&branch);
+    }
+
+    #[cfg(windows)]
+    embed_windows_resources();
+}
+
+#[cfg(windows)]
+fn embed_windows_resources() {
+    println!("cargo:rerun-if-changed=app-resources/icons/Coollab.ico");
+    println!("cargo:rerun-if-changed=app-resources/Coollab.manifest");
+    let mut resource = winresource::WindowsResource::new();
+    resource
+        .set_icon("app-resources/icons/Coollab.ico")
+        .set_manifest_file("app-resources/Coollab.manifest")
+        .set("ProductName", "Coollab")
+        .set("FileDescription", "Coollab")
+        .set("OriginalFilename", "Coollab.exe");
+    if let Err(error) = resource.compile() {
+        panic!("could not embed the Windows resources: {error}");
     }
 }
 

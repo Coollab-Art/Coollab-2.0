@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "tasks"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 utils = {path = "../utils"}

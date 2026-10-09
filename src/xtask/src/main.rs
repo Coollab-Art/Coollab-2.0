@@ -1,6 +1,7 @@
 //! Workspace task runner. Sets `FFMPEG_DIR` per target OS, then forwards all
 //! args to cargo. Run via `cargo xtask <cargo-subcommand> [args...]`, e.g.
-//! `cargo xtask build -p tests`.
+//! `cargo xtask build -p editor --features video`. Only needed with the
+//! `video` feature, the one thing that builds FFmpeg.
 //!
 //! Why this exists: cargo's `[env]` in `.cargo/config.toml` is global - there's
 //! no way to set environment variables conditionally based on the build target.

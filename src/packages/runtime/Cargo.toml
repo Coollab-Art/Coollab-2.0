@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "runtime"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 # Internal
@@ -35,11 +37,18 @@ wmidi = {workspace = true}
 # behind `#[cfg(not(target_arch = "wasm32"))]`, returning an
 # `unsupported_in_browser!` error there instead.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ffmpeg = {workspace = true}
-ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
+ffmpeg = {workspace = true, optional = true}
+ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt", optional = true}
 libc = {workspace = true}
 libloading = {workspace = true}
 walkdir = {workspace = true}
+
+[features]
+# The video player node, decoded with FFmpeg. Off by default while video playback
+# waits for its dedicated pass (see [[Video Playback]]): building it needs FFmpeg
+# installed on Linux/macOS, and shipping it means bundling FFmpeg on every platform.
+# See `201-Cross-Platform Release Builds.md`.
+video = ["dep:ffmpeg", "dep:ffmpeg-prebuilt"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # An `Operation` is `Send + Sync`, which wgpu's WebGPU types only are with this.

@@ -13,6 +13,7 @@ Reach for the project's helper instead of the raw/std one.
 
 ## Gotchas
 
+- **`wgpu::Instance::default()` ignores `WGPU_BACKEND`** - only `InstanceDescriptor::from_env_or_default()` reads it, and `WgpuContext` uses the default. Setting the variable to pick a backend (CI once set `WGPU_BACKEND=vulkan` for lavapipe) does nothing; it only appeared to work because there was a single adapter.
 - **An operation owning an `RtFunction` makes `Send + Sync` recurse back through `Box<dyn Operation>`** - and on into wgpu's types, so the default `recursion_limit` of 128 runs out with a bare `overflow evaluating the requirement NumericType: Sync` pointing at whichever `impl Operation` happened to tip it over. The crate sets `#![recursion_limit = "256"]` in `lib.rs`; adding another `RtFunction`-owning field (the switcher's transition was the one that tipped it) may need it raised again. Nothing is actually wrong at the point the error names.
 - **On wasm, wgpu's WebGPU types are not `Send`/`Sync`**, so every `impl Operation` fails there with `Rc<RefCell<WebBufferMapState>> cannot be shared between threads safely`. `runtime`'s wasm-only `wgpu` entry enables `fragile-send-sync-non-atomic-wasm`, which is sound only while the browser build has no threads (no `atomics` target feature). Turning threads on for wasm means revisiting `Operation: Send + Sync`.
 - **Bind group limit is 8** (wgpu hard cap). Currently solved by packing into 2 groups (shared + per-pass), don't create a bing group per texture.

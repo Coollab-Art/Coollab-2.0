@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "compiler-frontend"
+license = "GPL-3.0-or-later"
+publish = false
 
 [dependencies]
 # Internal

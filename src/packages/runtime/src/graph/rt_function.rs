@@ -1,4 +1,4 @@
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 use crate::operations::OpVideoPlayer;
 use crate::operations::{
     OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpMathExpression, OpParseFont, OpPerChannel,
@@ -245,8 +245,17 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
         OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(wgpu, desc)?),
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
+        #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
+        OperationDesc::VideoPlayer(_) => {
+            let message = "Video playback is disabled for now - we're working on it and it will come back in a future version.";
+            return Err(if cfg!(debug_assertions) {
+                format!("{message} (dev: rebuild with `--features video` to turn it back on)").into()
+            } else {
+                message.into()
+            });
+        }
         #[cfg(target_arch = "wasm32")]
         OperationDesc::VideoPlayer(_) => return Err(unsupported_in_browser!("Video playback")),
     })

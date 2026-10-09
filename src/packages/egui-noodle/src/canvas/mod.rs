@@ -53,7 +53,7 @@ pub struct Canvas<I> {
     /// Where the nodes reported in this frame's `NodesMoved` are drawn, since
     /// the graph only learns of the move after `show` returns. Without it a
     /// dropped node would flash back to where it started for one frame. See
-    /// `1-Application Owns the Model.md` on the transient offset.
+    /// `195-Application Owns the Model.md` on the transient offset.
     settled: BTreeMap<I, Pos2>,
 }
 
@@ -186,7 +186,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         // wires, background response), the nodes, and the overlay. The nodes
         // get their own because their content is laid out at the zoom when
         // zoomed in, so text is rasterised at the size it is shown at instead
-        // of magnified - see `content_scale` and `5-Crisp Text.md`.
+        // of magnified - see `content_scale` and `199-Crisp Text.md`.
         // Direct sublayers of the panel's layer, not chained: egui keeps
         // siblings in the order first seen, while nested sublayers are
         // unspecified.

@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "editor-mcp"
+license = "GPL-3.0-or-later"
+publish = false
 
 # Ships as `coollab-mcp`: it is what a user types into an MCP client's config,
 # on a machine where "editor-mcp" says nothing about which product it belongs

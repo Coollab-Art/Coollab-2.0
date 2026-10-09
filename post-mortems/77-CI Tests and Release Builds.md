@@ -2,7 +2,7 @@
 
 *2026 May 25*
 
-Shipped two GitHub Actions workflows: [.github/workflows/test.yml](../.github/workflows/test.yml) (weekly Sunday cron + manual, Linux only, runs clippy + tests + snapshot suite against lavapipe) and [.github/workflows/release-build.yml](../.github/workflows/release-build.yml) (manual-only, 4-OS native matrix). The decisions below all sit downstream of GitHub Actions pricing for private repos.
+Shipped two GitHub Actions workflows: [.github/workflows/test.yml](../.github/workflows/test.yml) (weekly Sunday cron + manual, ~~Linux only~~ Linux, Windows and macOS since `201-Cross-Platform Release Builds.md`, runs clippy + tests + snapshot suite ~~against lavapipe~~) and [.github/workflows/release-build.yml](../.github/workflows/release-build.yml) (manual-only, 4-OS native matrix). The decisions below all sit downstream of GitHub Actions pricing for private repos.
 
 ## Pricing context
 
@@ -84,7 +84,7 @@ CI runs `cargo run -p tests` (no `--release`). Two reasons:
 
 ## Cross-compile vs native matrix
 
-Chose native matrix: `ubuntu-latest`, `windows-latest`, `macos-13` (x86_64), `macos-14` (arm64). Each runner builds its own platform; FFmpeg comes from apt (Linux), brew (macOS), or the bundled Windows prebuilt in [src/packages/ffmpeg-prebuilt/](../src/packages/ffmpeg-prebuilt/).
+Chose native matrix: ~~`ubuntu-latest`, `windows-latest`, `macos-13` (x86_64), `macos-14` (arm64). Each runner builds its own platform; FFmpeg comes from apt (Linux), brew (macOS), or the bundled Windows prebuilt in [src/packages/ffmpeg-prebuilt/](../src/packages/ffmpeg-prebuilt/).~~ `ubuntu-22.04`, `windows-latest`, and `macos-14` building one universal app for both Mac architectures; FFmpeg is no longer built by default. See `201-Cross-Platform Release Builds.md`.
 
 Rejected: cross-compile everything from Linux. FFmpeg cross-compile is genuinely hard — would need bundled macOS prebuilts sourced via Homebrew bottle extraction or third-party prebuilts, plus a zigbuild/osxcross toolchain. The deeper analysis is in `68-xtask Build Wrapper.md` (FFmpeg env-var research) and `75-xtask Demoted to CI Only.md` (xtask scope decision).
 

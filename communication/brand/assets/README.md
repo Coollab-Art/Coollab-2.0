@@ -5,6 +5,11 @@ Canonical visual assets for communication work. The full image/video dump lives 
 ## In this folder
 
 - `logo_512x512.png` - the logo mark, at 512x512 so it can be downscaled on the fly to whatever size a platform needs.
+- `logo.png` - the logo mark at full resolution (2360x2360), the shape filling the canvas.
+- `logo_LARGE_Color_BG-transparent_Coollab.png` - the logo mark with margin around it (3840x3840), transparent background.
+- `logo_LARGE_Color_BG-dark_Coollab.png` - the same on the brand's dark background.
+
+The app icons in `src/apps/editor/app-resources/icons/` are generated from these by `scripts/generate_icons.py`.
 - `banner.jpg` - the banner, **with** the Coollab text. Use this one by default.
 - `banner no-text.jpg` - the banner **without** text. Only for when the banner serves as a background for other content/text on top.
 

@@ -1,0 +1,32 @@
+# Flatpak manifest for the release bundle. It repackages the binary that
+# release-build.yml already built on ubuntu-22.04 (staged in `flatpak-staging/`
+# next to this file, laid out as an install prefix) instead of compiling inside
+# flatpak-builder: a bundle doesn't need to build from source, Flathub will.
+app-id: com.coollab_art.Coollab
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: Coollab
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # GPU rendering.
+  - --device=dri
+  # MIDI controllers, and webcams for the Webcam node.
+  - --device=all
+  # Audio input for the audio-reactive nodes.
+  - --socket=pulseaudio
+  # The HTTP/MCP server the editor runs.
+  - --share=network
+  # Projects reference images and models next to them, which the file
+  # chooser portal's one-file-at-a-time access would break.
+  - --filesystem=home
+modules:
+  - name: coollab
+    buildsystem: simple
+    build-commands:
+      - cp -r . /app/
+    sources:
+      - type: dir
+        path: flatpak-staging

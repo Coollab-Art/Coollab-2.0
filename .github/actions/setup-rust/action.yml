@@ -1,0 +1,38 @@
+name: Set up the Rust workspace
+description: >
+  What every job that builds `src/` needs after checking out the repo: the
+  submodules the workspace path-deps live in, the Rust toolchain, and the cargo cache.
+
+inputs:
+  targets:
+    description: Extra rustup targets, comma-separated.
+    default: ''
+  save-cache:
+    description: >
+      Whether to save target/ to the cache at the end. Off for the release jobs:
+      their large release caches would evict the test jobs' and are rarely reused.
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # Selective init: pull only the submodules the workspace path-deps need
+    # (naga inside src-external/wgpu, and the assimp sources that
+    # asset-importer-sys compiles). The repo also has a private
+    # obsidian-vault/Coollab/private-notes submodule the workspace
+    # doesn't need - skipping it avoids any private-submodule auth question.
+    # See post-mortems/77-CI Tests and Release Builds.md.
+    - name: Init required submodules
+      shell: bash
+      run: git submodule update --init --recursive src-external/wgpu src-external/assimp
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy
+        targets: ${{ inputs.targets }}
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: src
+        cache-on-failure: true
+        save-if: ${{ inputs.save-cache }}

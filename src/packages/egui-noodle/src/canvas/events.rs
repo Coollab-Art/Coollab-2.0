@@ -7,7 +7,7 @@ use egui::Pos2;
 /// What the user did on the canvas this frame. The canvas never changes the
 /// graph itself: the application applies these - directly with
 /// [`Graph::apply`], or by turning each into a command it can undo. See
-/// `1-Application Owns the Model.md`.
+/// `195-Application Owns the Model.md`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CanvasEvent<I> {
     /// Nodes are being dragged, or were just dropped. Reported **every frame
@@ -17,7 +17,7 @@ pub enum CanvasEvent<I> {
     /// waits for `MovePhase::Finished`. Every dragged node is listed each
     /// time, whether or not it moved this frame, so the set is the same across
     /// the drag - what an application grouping the drag into one undo entry
-    /// keys on. Why every frame: `6-Application Owns Identity.md`.
+    /// keys on. Why every frame: `200-Application Owns Identity.md`.
     NodesMoved {
         moves: Vec<NodeMove<I>>,
         phase: MovePhase,
@@ -27,7 +27,7 @@ pub enum CanvasEvent<I> {
     /// `bridges` are the wires that close the chains the removed nodes sat
     /// in (`A -> B -> C` less `B` is `A -> C`), computed by
     /// [`Graph::bridges_over`] from each node's `splice_pins`. Why the event
-    /// carries them: `1-Application Owns the Model.md`.
+    /// carries them: `195-Application Owns the Model.md`.
     DeleteRequested {
         nodes: Vec<I>,
         wires: Vec<Wire<I>>,

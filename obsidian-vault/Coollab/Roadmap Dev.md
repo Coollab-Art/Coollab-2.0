@@ -2,17 +2,7 @@
 
 Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?). Big cool systems that we had in v1 that we should port?
 
-Does CI run every single kind of tests we have for all the crates etc? Command tests, Tasks tests, Runtime snapshot test etc?
-
-### Commands
-
-- In the palette:
-  - fuzzy search
-  - list recent commands first
-
 ### Tasks system
-
-- what is the different between child task and slice ? Are they both useful? What are typical use cases for both ?
 
 - in the Monitor debug window:
   - can we make it so when we clikck on one of the columns of the table it sorts by that, and reclicking changes order? Eg i would like to sort by ID, but newest id first. And maybe sometimes i want to sort by Age, etc. Does egui have a built-in thing for that? If not maybe we should do our own very good Table widget, it will be useful in several situations.
@@ -20,12 +10,13 @@ Does CI run every single kind of tests we have for all the crates etc? Command t
   - cancelling a slice did nothing, i guess it should have cancelled itself and the parent?
 
 - Guideline: never do slow things on the UI thread. The [[Task]] system exists for that; what still runs on the UI thread, and the hot-reload and [[Autosave]] triggers still to build on it, are listed in [[Task]].
-- design Debug Options system. Eg to monitor all tasks, see the invisible ones (the ones that don't have a progress bar). Need the toaster notif system from Coollab v1
-- ask fable to make a deep correctness review, any bug in that system would be very annoying
+- Need the toaster notif system from Coollab v1 for progress bars
 
 ### Merge Editor branch into main
 
 ### Error logging / debug options / log file / auto-reports
+
+- need a way to see which Coollab version people are running. (Put it in the log file, and maybe also in the window title bar? Or at least a visible info in an About box?)
 
 - do the log file
 - will that logfile (which needs to be redirected to stdout etc for easy testing) / improved error reporting system help with tests ? And/or require tests of their own?
@@ -90,8 +81,6 @@ Does CI run every single kind of tests we have for all the crates etc? Command t
 (will become important when we setup the "1€ per month to get updates one month in advance" and will want to release new versions very regularly with nice small updates, fixes, etc)
 
 Also auto-updates? At least for the launcher, maybe we can do it for the Editor for now, bypassing the launcher, as long as we ensure serialization is always compatible, at least during the beta/ptut period
-
-Versionning number, start at alpha-1.0
 
 ### Web version
 
@@ -395,7 +384,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - [[Scene]]
 - [[Mapping]]
 - Output to wifi (LED)
-- Choose a [[License]]
 - Color Ramp
 	- Color Spaces
 		- I need to learn more about HDR. Are there things I need to think about now to prepare support in the future?

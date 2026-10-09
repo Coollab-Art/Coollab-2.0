@@ -8,6 +8,9 @@
 //! package, not here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
+// No console window next to a released Coollab. Debug builds keep it, for the logs.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod command;
 mod command_button;
 mod debug_options;
@@ -41,12 +44,18 @@ use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::window::{WindowAttributes, WindowId};
+use winit::window::{Icon, WindowAttributes, WindowId};
 
 use crate::command::server::DEFAULT_PORT;
 use crate::editor_state::EditorEnvironment;
 use crate::editor_window::{EditorWindow, WindowMode};
 use crate::nodes_library::{load_nodes_library_watched, shipped_nodes_folder};
+
+/// Must match the names of the `.desktop` file and the icons in `app-resources/`
+/// (and `APP_ID` in `scripts/generate_icons.py`): Linux desktops find our icon
+/// through the `.desktop` file named after the window's app id.
+#[cfg(target_os = "linux")]
+const APP_ID: &str = "com.coollab_art.Coollab";
 
 fn main() {
     tracing_subscriber::fmt::init();
@@ -85,20 +94,11 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
         }
         let window = Arc::new(
             event_loop
-                .create_window(
-                    WindowAttributes::default()
-                        .with_title("Coollab Editor (egui experiment)")
-                        .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
-                        // AccessKit must be attached before the window is
-                        // first shown. Not maximized yet either: on Windows,
-                        // winit maximizes a hidden window by showing it, then
-                        // hides it again, which flashes it on screen.
-                        .with_visible(false),
-                )
+                .create_window(window_attributes())
                 .expect("Failed to create window"),
         );
         let started = (|| -> Result<EditorWindow> {
-            let (nodes_lib, node_watcher) = load_nodes_library_watched(shipped_nodes_folder())?;
+            let (nodes_lib, node_watcher) = load_nodes_library_watched(shipped_nodes_folder()?)?;
             let environment = EditorEnvironment {
                 user_data_directory: user_data_directory()?,
                 nodes_lib,
@@ -112,6 +112,15 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             Ok(state) => state,
             Err(error) => {
                 tracing::error!("the editor could not start: {error}");
+                // A released build has no console to read the log in.
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.window_mode == WindowMode::Visible {
+                    rfd::MessageDialog::new()
+                        .set_level(rfd::MessageLevel::Error)
+                        .set_title("Coollab could not start")
+                        .set_description(error.to_string())
+                        .show();
+                }
                 event_loop.exit();
                 return;
             }
@@ -181,6 +190,41 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             _ => {}
         }
     }
+}
+
+fn window_attributes() -> WindowAttributes {
+    let attributes = WindowAttributes::default()
+        .with_title("Coollab")
+        .with_window_icon(window_icon())
+        .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+        // AccessKit must be attached before the window is first shown. Not
+        // maximized yet either: on Windows, winit maximizes a hidden window by
+        // showing it, then hides it again, which flashes it on screen.
+        .with_visible(false);
+    // Both traits name the method `with_name`, hence the qualified calls.
+    #[cfg(target_os = "linux")]
+    let attributes = {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        use winit::platform::x11::WindowAttributesExtX11;
+        let attributes = WindowAttributesExtWayland::with_name(attributes, APP_ID, "Coollab");
+        WindowAttributesExtX11::with_name(attributes, APP_ID, "Coollab")
+    };
+    attributes
+}
+
+/// The icon in the title bar, the taskbar and alt-tab on Windows and X11.
+/// macOS takes it from the `.app` bundle and Wayland from the `.desktop` file,
+/// and both ignore this.
+fn window_icon() -> Option<Icon> {
+    image::load_from_memory(include_bytes!("../app-resources/icons/window.png"))
+        .map_err(|error| error.to_string())
+        .and_then(|image| {
+            let image = image.into_rgba8();
+            let (width, height) = image.dimensions();
+            Icon::from_rgba(image.into_raw(), width, height).map_err(|error| error.to_string())
+        })
+        .inspect_err(|error| tracing::error!("the window icon could not be decoded: {error}"))
+        .ok()
 }
 
 /// Where the editor keeps what it remembers between runs. A debug build

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Coollab
+GenericName=Generative art
+Comment=Generative visuals for everyone
+Exec=Coollab
+Icon=com.coollab_art.Coollab
+StartupWMClass=com.coollab_art.Coollab
+Categories=Graphics;2DGraphics;3DGraphics;RasterGraphics;
+Keywords=generative;nodes;art;shader;VJ;motion design;

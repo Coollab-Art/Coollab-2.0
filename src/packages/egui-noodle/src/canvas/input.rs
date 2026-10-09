@@ -18,7 +18,7 @@ impl<I: NodeIdentifier> Canvas<I> {
     /// slider stays a slider; pins come after the frames, so they win the
     /// node's edge. Under the command modifier a frame only senses clicks:
     /// click toggles the selection, while a drag falls through to the
-    /// background. See `4-Input Arbitration.md`.
+    /// background. See `198-Input Arbitration.md`.
     pub(super) fn register_interactors<N>(
         &self,
         nodes_ui: &mut Ui,

@@ -47,7 +47,7 @@ AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `g
 4. **Architecture description** (Three Big Components, Desc Pattern). Does the description still match the workspace? Are component file paths and key types current? Are the active vs deprecated app statuses correct?
 5. **Coding Guidelines** (`guidelines/`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
 6. **Gotchas** (`guidelines/`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
-7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, FFmpeg install). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
+7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, system packages, the optional FFmpeg for `video`). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
 8. **`guidelines/testing.md`** explains the workflow of using the test framework to develop new features, plus the rules a test should follow. Are the steps still up to date? Is how the test framework works still described accurately?
 
 Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.

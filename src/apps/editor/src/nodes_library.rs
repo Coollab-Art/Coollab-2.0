@@ -5,11 +5,42 @@ use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_cont
 use std::path::{Path, PathBuf};
 use utils::{Result, foldwatch};
 
-/// Where the node definitions we ship live.
-// TODO(Editor) Next to the sources, so only a checkout finds them: an
-// installed Coollab needs them next to the executable.
-pub fn shipped_nodes_folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes")
+/// Where the node definitions we ship live. A debug build reads them from the
+/// sources, so editing one shows up live. A release build looks where the
+/// packages put them first, then in the sources, for a release build run from
+/// its `target/` folder. See `201-Cross-Platform Release Builds.md`.
+pub fn shipped_nodes_folder() -> Result<PathBuf> {
+    let in_sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
+    if cfg!(debug_assertions) {
+        return Ok(in_sources);
+    }
+    let packaged = packaged_resources_folder()?.join("Nodes");
+    if packaged.is_dir() {
+        return Ok(packaged);
+    }
+    if in_sources.is_dir() {
+        return Ok(in_sources);
+    }
+    // Only the packaged path: the sources one is the build machine's, meaningless to a user.
+    Err(format!("the node files are missing from {}. Reinstall Coollab.", packaged.display()).into())
+}
+
+/// Where each package puts `res/`, relative to the executable: inside the
+/// `.app` bundle on macOS, in `share/coollab` of the install prefix on Linux
+/// (the Flatpak's `/app` and the tarball alike), next to it on Windows.
+fn packaged_resources_folder() -> Result<PathBuf> {
+    let executable = std::env::current_exe()
+        .map_err(|error| format!("could not locate the Coollab executable: {error}"))?;
+    let executable_folder = executable
+        .parent()
+        .ok_or_else(|| format!("{} has no parent folder", executable.display()))?;
+    Ok(if cfg!(target_os = "macos") {
+        executable_folder.join("../Resources/res")
+    } else if cfg!(target_os = "windows") {
+        executable_folder.join("res")
+    } else {
+        executable_folder.join("../share/coollab/res")
+    })
 }
 
 /// The node files under `nodes_path`, and the watcher that keeps the library
@@ -31,7 +62,7 @@ pub fn load_nodes_library_watched(
 
 #[cfg(test)]
 fn load_nodes_library() -> NodesLibrary {
-    load_nodes_library_watched(shipped_nodes_folder())
+    load_nodes_library_watched(shipped_nodes_folder().unwrap())
         .unwrap()
         .0
 }

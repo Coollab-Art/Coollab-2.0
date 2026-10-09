@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "utils"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 bytemuck = {workspace = true, features = ["derive"]}

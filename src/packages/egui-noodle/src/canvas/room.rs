@@ -7,7 +7,7 @@
 //! undo entry as the insert that caused them. What stays in the view is only
 //! the animation: each slid node is drawn short of its new position by an
 //! offset that eases to zero, so the graph is right immediately and the eye
-//! sees a slide. Why synchronous: `6-Application Owns Identity.md`.
+//! sees a slide. Why synchronous: `200-Application Owns Identity.md`.
 
 use super::{Canvas, CanvasStyle, NodeMove};
 use crate::{Graph, NodeIdentifier, Wire};

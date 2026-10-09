@@ -160,7 +160,7 @@ pub(super) struct NodeMarks<I> {
 /// Paints one node's outline and its pins, in the same pass as the node so
 /// that a node drawn later covers them - they belong to it, not to the canvas.
 /// The outline goes under the pins, so a selected node's pins stay whole. Why
-/// not on the overlay: `5-Crisp Text.md`.
+/// not on the overlay: `199-Crisp Text.md`.
 ///
 /// `layout` is in graph units; `scale` puts it in the units the nodes layer is
 /// drawn in.
@@ -238,7 +238,7 @@ pub(super) struct NodePlacement<I> {
 /// `NodeContent` is laid out in - the zoom, when zoomed in past 1, so that
 /// text is rasterised at the size it is shown at. Multiply a hard-coded
 /// graph-space size by it before handing it to a widget. See
-/// `5-Crisp Text.md`.
+/// `199-Crisp Text.md`.
 pub fn content_scale(ui: &Ui) -> f32 {
     ui.ctx()
         .data(|data| data.get_temp(content_scale_key(ui.layer_id())))

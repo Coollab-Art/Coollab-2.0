@@ -1,6 +1,12 @@
 [package]
 edition = "2024"
 name = "editor"
+version = "2.0.0-alpha.1"
+license = "GPL-3.0-or-later"
+publish = false
+
+[features]
+video = ["runtime/video"]
 
 [dependencies]
 # Internal
@@ -50,6 +56,10 @@ rfd = {workspace = true}
 rmcp = {workspace = true, features = ["server", "transport-streamable-http-server"]}
 tokio = {workspace = true, features = ["macros", "net", "rt", "time"]}
 tokio-stream = {workspace = true, features = ["sync"]}
+
+# Embeds the icon, the manifest and the version info into the executable.
+[target.'cfg(windows)'.build-dependencies]
+winresource = {workspace = true}
 
 [dev-dependencies]
 # Runs the whole editor UI headless, for `test_harness`.

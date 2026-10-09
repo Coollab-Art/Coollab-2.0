@@ -1,13 +1,17 @@
 [workspace]
-exclude = ["apps/editor-dioxus"] # Deprecated, kept as reference only — see CLAUDE.md
+exclude = [
+  "apps/editor-dioxus", # Deprecated, kept as reference only - see AGENTS.md
+  # Only built through `runtime`'s `video` feature. As a member, `--workspace`
+  # would build it, and its build.rs fails wherever FFmpeg isn't set up.
+  "packages/ffmpeg-prebuilt",
+]
 members = [
   "apps/editor",
   "apps/editor-mcp",
   "packages/compiler",
   "packages/compiler-frontend",
   "packages/editor-session",
-  "packages/egui-noodle", # git submodule, also a standalone publishable crate - see its AGENTS.md
-  "packages/ffmpeg-prebuilt",
+  "packages/egui-noodle",
   "packages/ir_derive",
   "packages/runtime",
   "packages/runtime_derive",
@@ -27,6 +31,8 @@ ab_glyph = "0.2.32"
 async-task = "4.7"
 loom = "0.7"
 asset-importer = { version = "0.8.0", default-features = false }
+# Only for the `DEP_ASSIMP_INCLUDE` it exports to `compiler`'s build.rs. Keep in step with asset-importer.
+asset-importer-sys = "0.8.0"
 axum = { version = "0.8", default-features = false }
 base64 = "0.23"
 bytemuck = "1.25"
@@ -37,6 +43,7 @@ cosmic-text = "0.19"
 cpal = "0.17"
 derivative = "2"
 dirs = "7.0"
+eframe = "0.36"
 egui = "0.36"
 egui-wgpu = "0.36"
 egui-winit = "0.36"
@@ -87,6 +94,7 @@ walkdir = "2.5"
 web-time = "1.1"
 wgpu = "30.0"
 winit = "0.30"
+winresource = "0.1.31"
 wmidi = "4"
 sys-locale = "0.3"
 

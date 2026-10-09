@@ -1,7 +1,11 @@
 name: Tests
 
 # Design rationale (schedule, lavapipe, skip-if-quiet, submodule handling, lint gating):
-# see post-mortems/77-CI Tests and Release Builds.md.
+# see post-mortems/77-CI Tests and Release Builds.md, and 201-Cross-Platform Release Builds.md
+# for the 3-OS matrix.
+#
+# A schedule always runs on the default branch, so the weekly run only ever
+# tests `main`. To test another branch, dispatch this workflow on it manually.
 
 on:
   schedule:
@@ -11,37 +15,29 @@ on:
     # the suite at the end of each session - this is the safety net, not the primary check.
     - cron: '0 2 * * 0'
   workflow_dispatch:
+  # `release-build.yml` calls this when the commit it releases has no green run yet.
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  tests:
+  # Only commits to src/ or src-external/ can change test output. On scheduled
+  # runs, skip if nothing relevant changed in the last 7 days (matching the
+  # weekly cron). Manual and release-triggered runs always proceed.
+  # Its own job, so a quiet week shows up as *skipped* jobs rather than as
+  # a green run that tested nothing - `release-build.yml` relies on telling them apart.
+  skip_check:
     runs-on: ubuntu-latest
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: always
-      RUSTFLAGS: -D warnings  # fail the job on any compiler warning, cascades to every cargo invocation below
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        if: github.event_name == 'schedule'
         with:
           submodules: false
-          fetch-depth: 50  # enough history for the 24h skip-if-quiet check below
-
-      # Selective init: pull only the submodules the workspace path-deps need
-      # (naga inside src-external/wgpu, our own src/packages/egui-noodle, and
-      # the assimp sources that asset-importer-sys compiles). The repo also has a private
-      # obsidian-vault/Coollab/private-notes submodule the workspace
-      # doesn't need - skipping it avoids any private-submodule auth question.
-      # See post-mortems/77-CI Tests and Release Builds.md.
-      - name: Init required submodules
-        run: git submodule update --init --recursive src-external/wgpu src-external/assimp src/packages/egui-noodle
-
-      # Only commits to src/ or src-external/ can change test output. On scheduled
-      # runs, skip if nothing relevant changed in the last 7 days (matching the
-      # weekly cron). Manual triggers always proceed.
-      - name: Skip if no code changes in last 7 days
-        id: skip_check
+          fetch-depth: 50  # enough history for the 7-day check below
+      - id: check
         if: github.event_name == 'schedule'
         run: |
           if [ -z "$(git log --since='7 days ago' --oneline -- src/ src-external/)" ]; then
@@ -49,110 +45,140 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # FFmpeg: video/audio decoding (libav*-dev). Mesa/Vulkan: software
-      # rendering for wgpu via lavapipe (mesa-vulkan-drivers, libvulkan1,
-      # libgl1-mesa-dri). ALSA: required by cpal at compile time
-      # (libasound2-dev). libblas3: dlopen'd at runtime via Ubuntu's FFmpeg
-      # libavfilter on this distro - compile succeeds without it, the binary
-      # then fails to start with "libblas.so.3: cannot open shared object file".
+  # Clippy, the unit tests and the snapshot suite, on every OS: platform-gated
+  # code only compiles where its platform is, and rendering is what differs.
+  tests:
+    needs: skip_check
+    if: needs.skip_check.outputs.skip != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each renders the snapshot suite on a software or virtualized GPU:
+        # Linux on lavapipe (software Vulkan), Windows on WARP (the DX12
+        # software adapter every Windows image has), macOS on the runner's
+        # paravirtualized Metal device. The same setups wgpu's own CI uses.
+        # ubuntu-22.04 rather than -latest: it is also where releases are
+        # built, for its older glibc (see release-build.yml).
+        os: [ubuntu-22.04, windows-latest, macos-14]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings  # fail the job on any compiler warning, cascades to every cargo invocation below
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+
+      # Mesa/Vulkan: software rendering for wgpu via lavapipe (mesa-vulkan-drivers,
+      # libvulkan1, libgl1-mesa-dri). ALSA: required by cpal at compile time
+      # (libasound2-dev).
       #
       # No caching. We tried `awalsh128/cache-apt-pkgs-action@v1` and burnt
       # multiple CI runs on its edge cases (stale keys, postinst scripts
       # silently skipped on restore breaking libblas3's update-alternatives
       # symlink). Plain apt installs in ~30s; reliability over speed for a
       # weekly job.
-      - name: Install system libraries
-        if: steps.skip_check.outputs.skip != 'true'
+      - name: Install system libraries (Linux)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
-            mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri \
-            libasound2-dev \
-            libblas3
+          sudo apt-get install -y --no-install-recommends             mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri             libasound2-dev
 
-      - name: Install Rust toolchain
-        if: steps.skip_check.outputs.skip != 'true'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-          targets: wasm32-unknown-unknown
-
-      - name: Cache cargo registry, git deps, and target/
-        if: steps.skip_check.outputs.skip != 'true'
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src
-          cache-on-failure: true
+      - uses: ./.github/actions/setup-rust
 
       # Fail fast on any clippy lint. RUSTFLAGS=-D warnings (set at job level) also
       # turns compiler warnings into errors. Both apply to workspace code only - cargo
       # caps lints on dependencies, so third-party warnings won't block us.
-      # Cheap and compile-free, so it runs before the expensive steps. Citations
-      # live in doc comments, where nothing else would catch a broken one.
-      - name: Post-mortem citations resolve
-        if: steps.skip_check.outputs.skip != 'true'
-        run: python scripts/check_post_mortem_citations.py
-
-      # A command file without a registry entry compiles and is unreachable
-      # from the palette, commands.list, POST /command and MCP alike.
-      - name: Every command is registered
-        if: steps.skip_check.outputs.skip != 'true'
-        run: python scripts/check_command_registry.py
-
       - name: Clippy
-        if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # The crates the Player needs must keep building for a browser, and avoid
-      # the calls that compile there but fail at runtime. See the script.
-      - name: Browser build
-        if: steps.skip_check.outputs.skip != 'true'
-        run: python scripts/check_browser_build.py
-
       - name: Unit tests
-        if: steps.skip_check.outputs.skip != 'true'
         working-directory: src
         run: cargo test --workspace
 
-      # The task system's stress battery: real threads hammering the
-      # scheduler for seconds per test, `#[ignore]`d so a local
-      # `cargo test` stays fast. See `guidelines/tasks.md`.
-      - name: Task system stress battery
-        if: steps.skip_check.outputs.skip != 'true'
+      # The task scheduler's `#[ignore]`d real-thread stress battery (see guidelines/tasks.md).
+      - name: Task scheduler stress tests
         working-directory: src
         run: cargo test -p tasks -- --ignored
-
-      # Model-checks the task system's two thread handshakes with loom, which
-      # explores every interleaving. `--cfg loom` swaps the crate's sync
-      # primitives, so this is a separate build in its own target directory.
-      - name: Task system model checks (loom)
-        if: steps.skip_check.outputs.skip != 'true'
-        working-directory: src
-        env:
-          RUSTFLAGS: -D warnings --cfg loom
-          CARGO_TARGET_DIR: target/loom
-        run: cargo test -p tasks --release
 
       # Debug profile (no --release) shares cargo artifacts with the clippy + test
       # steps above (release would mean a full second compile of wgpu/winit/naga).
       # Debug also catches more bugs: `debug_assert!` fires, integer overflow panics
       # instead of wrapping, and backtraces aren't munged by optimization.
-      # WGPU_BACKEND=vulkan + the mesa-vulkan-drivers package routes wgpu to
-      # lavapipe (software Vulkan).
-      - name: Snapshot tests (lavapipe)
-        if: steps.skip_check.outputs.skip != 'true'
+      - name: Snapshot tests
         working-directory: src
-        env:
-          WGPU_BACKEND: vulkan
-        run: |
-          cargo run -p tests -- --verbose
+        run: cargo run -p tests -- --verbose
 
       - name: Upload failed snapshot diffs
-        if: failure() && steps.skip_check.outputs.skip != 'true'
-        uses: actions/upload-artifact@v4
+        if: failure()
+        uses: actions/upload-artifact@v7
         with:
-          name: snapshot-diffs
+          name: snapshot-diffs-${{ matrix.os }}
           path: src/tests/tmp/
           if-no-files-found: ignore
+
+  # The checks that don't depend on the OS, once.
+  checks:
+    needs: skip_check
+    if: needs.skip_check.outputs.skip != 'true'
+    runs-on: ubuntu-22.04
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+
+      # Citations live in doc comments, where nothing else would catch a broken one.
+      - name: Post-mortem citations resolve
+        run: python scripts/check_post_mortem_citations.py
+
+      # A command file without a registry entry compiles and is unreachable
+      # from the palette, commands.list, POST /command and MCP alike.
+      - name: Every command is registered
+        run: python scripts/check_command_registry.py
+
+      # ALSA for cpal. FFmpeg (libav*-dev) for the `video` clippy step, and
+      # libblas3, which Ubuntu's libavfilter dlopens.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             libasound2-dev             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev             libblas3
+
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      # Every dependency's license is on the allowlist in src/deny.toml.
+      - name: Dependency licenses
+        working-directory: src
+        run: cargo deny check licenses
+
+      # The video player is off by default (see runtime's Cargo.toml); this
+      # keeps it compiling until it comes back.
+      - name: Clippy (video feature)
+        working-directory: src
+        run: cargo clippy -p runtime --features video -- -D warnings
+
+      # The crates the Player needs must keep building for a browser, and avoid
+      # the calls that compile there but fail at runtime. See the script.
+      - name: Browser build
+        run: python scripts/check_browser_build.py
+
+      # loom's model checking of the task scheduler's handshakes (see
+      # guidelines/tasks.md). Its cfg rebuilds every dependency, hence its own
+      # target directory.
+      - name: Task scheduler model checking (loom)
+        working-directory: src
+        env:
+          CARGO_TARGET_DIR: target/loom
+          RUSTFLAGS: --cfg loom -D warnings
+        run: cargo test -p tasks --release

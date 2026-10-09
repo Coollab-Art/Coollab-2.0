@@ -4,7 +4,7 @@
 //! Wires are orthogonal - horizontal, vertical, horizontal - with rounded
 //! corners. One polyline serves drawing, hit-testing, box-selecting and
 //! cutting alike, so what the user grabs is by construction what they see.
-//! See `3-Orthogonal Wires.md`.
+//! See `197-Orthogonal Wires.md`.
 
 use egui::{Pos2, Rangef, Rect, Vec2, pos2};
 

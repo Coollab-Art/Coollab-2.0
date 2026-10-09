@@ -93,7 +93,7 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 - **Declare external dependency versions in the workspace `Cargo.toml`** (`[workspace.dependencies]`) and reference them from package `Cargo.toml` via `{workspace = true}`.
 - **Workspace pins the version; the consuming crate picks the features.** Keep `[workspace.dependencies]` to a bare version (`strum = "0.28"`) and enable features per crate (`strum = {workspace = true, features = ["derive"]}`), like `serde`. Features unify across the build graph so this doesn't change what compiles, but it documents what each crate actually needs and stays correct if a crate is ever built in isolation.
 - **Use the latest version when adding a new dependency** - check crates.io first, e.g. `cargo search <crate> --limit 1`
-- **Check the license when adding a new dependency** - copyleft is not acceptable (e.g. `dssim-core` is AGPL-3.0 and was rejected for SSIM comparison in favor of `image-compare`; see `77-CI Tests and Release Builds.md`)
+- **Check the license when adding a new dependency** - copyleft is not acceptable: the libraries must stay usable by closed-source apps, and the apps are GPL only because we chose it for them (e.g. `dssim-core` is AGPL-3.0 and was rejected for SSIM comparison in favor of `image-compare`; see `77-CI Tests and Release Builds.md`). CI enforces it: `cargo deny check licenses` against the allowlist in `src/deny.toml`. A file-scoped copyleft (MPL-2.0) is fine.
 
 ### Testing
 

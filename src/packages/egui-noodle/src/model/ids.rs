@@ -5,8 +5,8 @@ use std::hash::Hash;
 /// graph stores and compares ids and never mints or interprets one - which
 /// identity scheme a document needs (a session counter, a peer-unique pair, a
 /// UUID) is the application's decision, so `Graph<N, I>` takes it as a
-/// parameter and offers no default. See `2-Node and Wire Identity.md` and
-/// `6-Application Owns Identity.md`.
+/// parameter and offers no default. See `196-Node and Wire Identity.md` and
+/// `200-Application Owns Identity.md`.
 ///
 /// Whatever the scheme, an id must **never be recycled**: an id held across
 /// its node's deletion must never address a different node later. That is

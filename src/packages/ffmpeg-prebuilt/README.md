@@ -1,6 +1,6 @@
 # ffmpeg-prebuilt
 
-Bundles a Windows FFmpeg distribution (DLLs, MSVC import libraries, headers) sourced from [BtbN's LGPL-shared releases](https://github.com/BtbN/FFmpeg-Builds/releases), plus a `build.rs` that copies the DLLs into `target/<profile>/` for any binary that depends on this crate.
+Bundles a Windows FFmpeg distribution (DLLs, MSVC import libraries, headers) sourced from [BtbN's LGPL-shared releases](https://github.com/BtbN/FFmpeg-Builds/releases), plus a `build.rs` that copies the DLLs into `target/<profile>/` for any binary that depends on this crate. Only `runtime`'s opt-in `video` feature pulls it in, which is also why it sits in the workspace's `exclude` rather than its members.
 
 Windows-only. On Linux/macOS, `ffmpeg-sys-the-third` finds FFmpeg via `pkg-config` instead - see [`66-Video Playback Node.md`](../../../post-mortems/66-Video%20Playback%20Node.md) for the rationale.
 

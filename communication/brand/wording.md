@@ -18,6 +18,7 @@ Remove the markdown syntax on platform that don't support it.
   - [General / showcase](#general--showcase)
   - [VJ / live performance](#vj--live-performance)
   - [Dev / tech / open-source](#dev--tech--open-source)
+- [Where this wording is copied](#where-this-wording-is-copied)
 
 
 ## Descriptions
@@ -130,3 +131,11 @@ Wishlist Coollab on Steam - (Steam page URL)
 ### Dev / tech / open-source
 
 `#opensource #glsl #shaders #nodebased #graphicsprogramming`
+
+## Where this wording is copied
+
+When a description or the tagline changes here, update its living copies too. Deliverables are snapshots of their day and stay as they are.
+
+- **Tagline**: `README.md`, `website/docusaurus.config.js` (`tagline`), `website/src/components/Hero.js`, `website/src/pages/index.js` (page `description`), and in the Linux packages: `src/apps/editor/app-resources/com.coollab_art.Coollab.desktop` (`Comment=`) and `com.coollab_art.Coollab.metainfo.xml` (`<summary>`).
+- **Core + Extra descriptions**: `README.md`, and `<description>` in `src/apps/editor/app-resources/com.coollab_art.Coollab.metainfo.xml`. That one is what Linux software stores show, and Flathub once Coollab is listed there.
+- **Profile bio**: on each platform's own profile, which grep can't find - update them by hand.

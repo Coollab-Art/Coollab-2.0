@@ -5,15 +5,14 @@ edition = "2024"
 rust-version = "1.95"
 license = "BSL-1.0"
 description = "Node-graph canvas for egui where the application owns the model and the widget is a pure view"
-repository = "https://github.com/Coollab-Art/egui-noodle"
+repository = "https://github.com/Coollab-Art/Coollab-2.0"
+publish = false
 keywords = ["egui", "node-graph", "nodes", "gui"]
 categories = ["gui"]
 
-# Versions are pinned here, never inherited from a workspace: this crate must
-# build when cloned on its own. See AGENTS.md.
 [dependencies]
-egui = "0.36"
-serde = { version = "1.0", optional = true, features = ["derive"] }
+egui = {workspace = true}
+serde = {workspace = true, optional = true, features = ["derive"]}
 
 [features]
 # Serialize the ids, pins, wires and events, for an application that saves
@@ -21,6 +20,6 @@ serde = { version = "1.0", optional = true, features = ["derive"] }
 serde = ["dep:serde", "egui/serde"]
 
 [dev-dependencies]
-eframe = "0.36"
+eframe = {workspace = true}
 # Drives the canvas headlessly in `tests/`, with real pointer input.
-egui_kittest = "0.36"
+egui_kittest = {workspace = true}

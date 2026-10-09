@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 /// id. Policy - what a wire dropped on an occupied input should do - lives
 /// above them, in `Graph::apply` and `insert_into_wire`, so an application
 /// with its own rules can build on the primitives directly. See
-/// `1-Application Owns the Model.md`, `2-Node and Wire Identity.md` and
-/// `6-Application Owns Identity.md`.
+/// `195-Application Owns the Model.md`, `196-Node and Wire Identity.md` and
+/// `200-Application Owns Identity.md`.
 pub struct Graph<N, I: NodeIdentifier> {
     /// Keyed by id, so iteration order is stable across runs - the compiled
     /// output must not depend on hash order.
