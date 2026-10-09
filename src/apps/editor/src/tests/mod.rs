@@ -18,9 +18,9 @@ use crate::command::commands::graph::{AddNode, Connect};
 use crate::document::NodeId;
 use crate::document::test_support::{def_id, image_output, input};
 use crate::test_harness::TestEditor;
-use egui::{Modifiers, PointerButton, Pos2, Vec2};
+use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
-use egui_noodle::Wire;
+use egui_noodle::{Wire, testing};
 use std::collections::BTreeSet;
 
 /// Places a node of the test library, top-left corner at `pos` in graph
@@ -84,79 +84,39 @@ fn on_screen(editor: &TestEditor, graph_pos: Pos2) -> Pos2 {
 
 /// Where a node's header is on screen: what grabs it to drag it.
 fn header_on_screen(editor: &TestEditor, node: NodeId) -> Pos2 {
-    let rect = editor.node_graph().canvas.layout().nodes[&node].rect;
-    on_screen(editor, rect.center_top() + Vec2::new(0.0, 6.0))
+    let layout = editor.node_graph().canvas.layout();
+    on_screen(editor, layout.nodes[&node].grab_point())
 }
 
-/// A point on a wire, on screen, away from the `+` button: a quarter of the
-/// way along the segment whose middle holds it.
+/// A point on a wire, on screen, away from its `+` button.
 fn wire_on_screen(editor: &TestEditor, wire: Wire<NodeId>) -> Pos2 {
-    let polyline = &editor
-        .node_graph()
-        .canvas
-        .layout()
+    let layout = editor.node_graph().canvas.layout();
+    let point = layout
         .wire(wire)
-        .expect("the wire was drawn")
-        .polyline;
-    let longest = polyline
-        .windows(2)
-        .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
-        .expect("a wire has a segment");
-    on_screen(editor, longest[0].lerp(longest[1], 0.25))
+        .and_then(|drawn| drawn.point_off_insert_button())
+        .expect("the wire was drawn");
+    on_screen(editor, point)
 }
 
-/// Press at `from`, move to `to` over a few frames, release there - holding
-/// `modifiers` throughout.
+/// A primary-button drag, holding `modifiers` throughout.
 fn drag(editor: &mut TestEditor, from: Pos2, to: Pos2, modifiers: Modifiers) {
-    const STEPS: usize = 5;
-    let ui = editor.ui();
-    ui.event(egui::Event::ModifiersChanged(modifiers));
-    ui.hover_at(from);
-    ui.event(egui::Event::PointerButton {
-        pos: from,
-        button: PointerButton::Primary,
-        pressed: true,
-        modifiers,
-    });
-    for step in 1..=STEPS {
-        ui.hover_at(from.lerp(to, step as f32 / STEPS as f32));
-    }
-    ui.event(egui::Event::PointerButton {
-        pos: to,
-        button: PointerButton::Primary,
-        pressed: false,
-        modifiers,
-    });
-    ui.event(egui::Event::ModifiersChanged(Modifiers::NONE));
-    editor.settle();
+    send(
+        editor,
+        testing::drag(from, to, PointerButton::Primary, modifiers),
+    );
 }
 
 fn click_at(editor: &mut TestEditor, pos: Pos2, button: PointerButton) {
-    let ui = editor.ui();
-    ui.hover_at(pos);
-    for pressed in [true, false] {
-        ui.event(egui::Event::PointerButton {
-            pos,
-            button,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
-    editor.settle();
+    send(editor, testing::click(pos, button, Modifiers::NONE));
 }
 
 fn double_click_at(editor: &mut TestEditor, pos: Pos2) {
-    let ui = editor.ui();
-    ui.hover_at(pos);
-    for _ in 0..2 {
-        for pressed in [true, false] {
-            ui.event(egui::Event::PointerButton {
-                pos,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
+    send(editor, testing::double_click(pos));
+}
+
+fn send(editor: &mut TestEditor, events: Vec<egui::Event>) {
+    for event in events {
+        editor.ui().event(event);
     }
     editor.settle();
 }
