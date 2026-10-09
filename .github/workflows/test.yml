@@ -21,6 +21,10 @@ on:
         type: choice
         options: [all, ubuntu-22.04, windows-latest, macos-14]
         default: all
+      skip_extras:
+        description: Skip the slow `_extras*` snapshot groups (~150 heavy 3D models, most of the 30+ minutes Windows and Linux spend rendering on the CPU). The weekly run always includes them, and a run like this doesn't count as green for a release.
+        type: boolean
+        default: false
   # `release-build.yml` calls this when the commit it releases has no green run yet.
   workflow_call:
 
@@ -54,6 +58,8 @@ jobs:
   # Clippy, the unit tests and the snapshot suite, on every OS: platform-gated
   # code only compiles where its platform is, and rendering is what differs.
   tests:
+    # The suffix is what tells `release-build.yml`'s gate that this run skipped the extras.
+    name: tests (${{ matrix.os }})${{ inputs.skip_extras && ' - no extras' || '' }}
     needs: skip_check
     if: needs.skip_check.outputs.skip != 'true'
     strategy:
@@ -117,7 +123,7 @@ jobs:
       # instead of wrapping, and backtraces aren't munged by optimization.
       - name: Snapshot tests
         working-directory: src
-        run: cargo run -p tests ${{ env.FEATURES }} -- --verbose
+        run: cargo run -p tests ${{ env.FEATURES }} -- --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
 
       - name: Upload failed snapshot diffs
         if: failure()

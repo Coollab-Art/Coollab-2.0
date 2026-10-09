@@ -41,9 +41,9 @@ jobs:
           for run_id in $(gh api "repos/${{ github.repository }}/actions/workflows/test.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=20" --jq '.workflow_runs[].id'); do
             # A scheduled run that skipped its tests is "successful" too: require
             # the 3 OSes of the matrix and the OS-independent checks to have
-            # actually passed.
+            # actually passed, the `_extras*` snapshot groups included.
             passed=$(gh api "repos/${{ github.repository }}/actions/runs/$run_id/jobs" \
-              --jq '[.jobs[] | select(.name != "skip_check")] | length == 4 and all(.conclusion == "success")')
+              --jq '[.jobs[] | select(.name != "skip_check")] | length == 4 and all(.conclusion == "success") and all(.name | contains("no extras") | not)')
             if [ "$passed" = true ]; then
               tested=true
               echo "Run $run_id tested ${{ github.sha }} on every OS."
