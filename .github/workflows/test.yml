@@ -102,22 +102,9 @@ jobs:
         working-directory: src
         run: cargo clippy --workspace --all-targets ${{ env.FEATURES }} -- -D warnings
 
-      # TEMPORARY(CI) The editor's tests crash with an access violation on the
-      # Windows runner only (WARP), not on a dev machine forcing WARP. One test at
-      # a time with its output shown names the test that crashes. Remove this step,
-      # and the `--exclude editor` below, once the crash is fixed.
-      - name: Editor tests, one at a time (Windows crash diagnosis)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        working-directory: src
-        env:
-          RUST_BACKTRACE: 1
-        run: cargo test -p editor ${{ env.FEATURES }} -- --test-threads=1 --nocapture
-
       - name: Unit tests
         working-directory: src
-        shell: bash
-        run: cargo test --workspace ${{ env.FEATURES }} ${{ runner.os == 'Windows' && '--exclude editor' || '' }}
+        run: cargo test --workspace ${{ env.FEATURES }}
 
       # The task scheduler's `#[ignore]`d real-thread stress battery (see guidelines/tasks.md).
       - name: Task scheduler stress tests

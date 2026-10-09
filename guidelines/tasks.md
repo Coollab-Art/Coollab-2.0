@@ -14,6 +14,7 @@ On-demand deep-dive for the `tasks` package and everything that runs through it.
 
 ## Gotchas
 
+- **`loom`'s atomics lag `std`'s API** - they still call `try_update` `fetch_update`, which `std` deprecated. `sync::try_update` picks the right one per build; add a shim like it when `std` renames another method the handshakes use. The loom build also treats test helpers it doesn't use as dead code, so the hand-polled tests' helpers are `#[cfg(all(test, not(loom)))]`.
 - **A lane's resource exists only while that lane is polled.** `task.gpu(|runtime: &mut Runtime| ..)` is handed the `&mut` the editor passed to `Tasks::poll(Lane::Gpu, &mut self.runtime, ..)`, downcast from `&mut dyn Any`, for the duration of that one closure. Asking for a type the lane is not polled with is an internal error, and a task cannot hold the GPU across an `.await` - which is the point of slicing.
 - **Dropping a handle may cancel the task.** `HandleDrop::Cancel` tasks die with their handle; call `detach()` to keep one running after the handle goes (the `tasks.start_dummy` command does). The policy fires when the *last* handle goes: a `KeyPolicy::Dedup` spawn hands out another handle to the same task, and the task outlives whichever handle is dropped first.
 - **A key identifies "the same work" together with the output type.** The keyed map is keyed by `(TypeId of Output, TaskKey)`, so a `Dedup` spawn with the same key but another output type is a task of its own, not a join, and a `Supersede` with another output type cancels nothing.
