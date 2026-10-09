@@ -108,6 +108,13 @@ jobs:
         working-directory: src
         run: cargo clippy --workspace --all-targets ${{ env.FEATURES }} -- -D warnings
 
+      # One build with every target, so the unit tests and the snapshot runner below
+      # share its artifacts: `cargo run -p tests` alone would resolve the dependencies'
+      # features for `tests` only, which differ, and rebuild ~80 crates.
+      - name: Build
+        working-directory: src
+        run: cargo build --workspace --all-targets ${{ env.FEATURES }}
+
       - name: Unit tests
         working-directory: src
         run: cargo test --workspace ${{ env.FEATURES }}
@@ -117,13 +124,14 @@ jobs:
         working-directory: src
         run: cargo test -p tasks -- --ignored
 
-      # Debug profile (no --release) shares cargo artifacts with the clippy + test
-      # steps above (release would mean a full second compile of wgpu/winit/naga).
+      # Debug profile (no --release) reuses the Build step's artifacts (release
+      # would mean a full second compile of wgpu/winit/naga).
       # Debug also catches more bugs: `debug_assert!` fires, integer overflow panics
       # instead of wrapping, and backtraces aren't munged by optimization.
       - name: Snapshot tests
         working-directory: src
-        run: cargo run -p tests ${{ env.FEATURES }} -- --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
+        # The binary the Build step made, not `cargo run`, which would rebuild (see Build).
+        run: ./target/debug/tests --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
 
       - name: Upload failed snapshot diffs
         if: failure()
