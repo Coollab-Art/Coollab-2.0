@@ -16,6 +16,22 @@ inputs:
 runs:
   using: composite
   steps:
+    # A Linux runner starts with ~14 GB free, which a debug build of the workspace,
+    # its tests and the snapshot runner outgrow ("No space left on device"). These
+    # preinstalled toolchains are ~20 GB we never use.
+    - name: Free disk space (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        df -h /
+
+    # Our own crates' full debug info is most of target/ (dependencies already build
+    # without it, see src/Cargo.toml). Line tables keep file:line in backtraces.
+    - name: Smaller debug info
+      shell: bash
+      run: echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+
     # Selective init: pull only the submodules the workspace path-deps need
     # (naga inside src-external/wgpu, and the assimp sources that
     # asset-importer-sys compiles). The repo also has a private
