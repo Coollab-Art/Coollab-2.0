@@ -133,6 +133,10 @@ pub(super) fn draw_switcher_body(
     );
     let plus_id = ui.id().with(("switcher_plus", node_id));
     let plus_response = ui.interact(plus_rect, plus_id, egui::Sense::click());
+    // Painted rather than a `Button`, so it says what it is itself - to a
+    // screen reader, and to `window.click`. So does each card (`draw_switcher_card`).
+    plus_response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Add a scene"));
 
     // Keep the button visible while the cursor is on it, even if the + sits
     // slightly outside `body_rect`.
@@ -240,6 +244,15 @@ fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, is_active: bool) -> bool
 
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(card_size, card_size), egui::Sense::click());
+    // Painted, so it says what it is itself, as the `+` does.
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Button,
+            true,
+            is_active,
+            &card.definition.name,
+        )
+    });
 
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0 * scale, Color32::from_rgb(30, 30, 30));

@@ -6,7 +6,7 @@
 //! it done swaps the function in. In between the last good frame stays up,
 //! with a spinner once the wait is long enough to notice.
 
-use super::{AppState, encode_png};
+use super::{EditorState, encode_png};
 use crate::command::PreviewSource;
 use crate::document::{NodeId, input_id, instance_label};
 use crate::nodes_library::nodes_lib_apply_events;
@@ -105,7 +105,7 @@ impl Task for PreviewCompile {
     }
 }
 
-impl AppState {
+impl EditorState {
     /// Start compiling what the user authored, superseding a compile still
     /// running. The runtime keeps the function it has until the new one
     /// lands, so the preview goes on showing the last good frame meanwhile.
@@ -250,11 +250,14 @@ impl AppState {
     // for latency, this poll kept as a periodic Background task as the safety
     // net), with the reload itself as the task.
     pub(super) fn poll_node_files(&mut self) {
-        if let Err(error) = self.node_watcher.poll() {
+        let Some(node_watcher) = &mut self.node_watcher else {
+            return;
+        };
+        if let Err(error) = node_watcher.poll() {
             tracing::error!("Node watcher poll failed: {error}");
             return;
         }
-        let changed = nodes_lib_apply_events(&mut self.node_watcher, &mut self.nodes_lib);
+        let changed = nodes_lib_apply_events(node_watcher, &mut self.nodes_lib);
         // An edited shader may have dropped an input some wire was plugged
         // into. It reaches the preview through the library revision in the
         // compile key.
@@ -303,7 +306,7 @@ impl PreviewSource for RuntimePreview<'_> {
     }
 }
 
-/// What the runtime's function was compiled from - see `AppState::compile_key`.
+/// What the runtime's function was compiled from - see `EditorState::compile_key`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
     topology_revision: u64,

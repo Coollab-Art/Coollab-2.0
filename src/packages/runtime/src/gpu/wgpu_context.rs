@@ -39,6 +39,37 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
     }
 }
 
+/// An adapter, and a device with everything the Runtime needs - for its own
+/// `WgpuContext`, or for an app that creates the device itself and hands it
+/// to `Runtime::new_from_existing`. `compatible_surface` guides the choice of
+/// adapter.
+pub async fn request_gpu(
+    instance: &wgpu::Instance,
+    compatible_surface: Option<&wgpu::Surface<'_>>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface,
+            // Bucketing exists to stop untrusted content fingerprinting the
+            // GPU via its exact limits. We are a desktop app, so report the
+            // real limits.
+            apply_limit_buckets: false,
+        })
+        .await
+        .map_err(|error| {
+            format!("no usable GPU was found ({error}) - try updating your graphics drivers")
+        })?;
+    let (device, queue) = adapter
+        .request_device(&device_descriptor(&adapter))
+        .await
+        .map_err(|error| {
+            format!("could not open the GPU ({error}) - try updating your graphics drivers")
+        })?;
+    Ok((adapter, device, queue))
+}
+
 /// See `27-Wgpu Error Handling.md`.
 fn setup_device_error_handlers(
     device: &wgpu::Device,
@@ -116,22 +147,7 @@ impl WgpuContext {
         instance: &wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
     ) -> Self {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface,
-                // Bucketing exists to stop untrusted content fingerprinting the
-                // GPU via its exact limits. We are a desktop app, so report the
-                // real limits.
-                apply_limit_buckets: false,
-            })
-            .await
-            .unwrap();
-        let (device, queue) = adapter
-            .request_device(&device_descriptor(&adapter))
-            .await
-            .unwrap();
+        let (adapter, device, queue) = request_gpu(instance, compatible_surface).await.unwrap();
 
         let device_lost_message = Arc::new(Mutex::new(None));
         let uncaptured_error = Arc::new(Mutex::new(None));

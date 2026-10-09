@@ -97,18 +97,6 @@ mod native {
     }
 }
 
-/// An empty folder of its own under the temp folder, for a test that writes
-/// files. Per process, so two test runs at once don't empty each other's.
-#[cfg(test)]
-pub fn scratch_folder(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir()
-        .join(format!("coollab-editor-tests-{}", std::process::id()))
-        .join(name);
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,7 +104,8 @@ mod tests {
     /// The promise `preview.export_image` makes: it never replaces a file.
     #[test]
     fn creating_a_new_file_refuses_an_existing_one_and_leaves_it_unchanged() {
-        let path = scratch_folder("create_new").join("image.png");
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("image.png");
         create_new_file(&path, b"first").unwrap();
         assert!(create_new_file(&path, b"second").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"first");
@@ -124,7 +113,8 @@ mod tests {
 
     #[test]
     fn writing_replaces_an_existing_file_and_creates_missing_folders() {
-        let path = scratch_folder("write").join("nested").join("image.png");
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("nested").join("image.png");
         write_file(&path, b"first").unwrap();
         write_file(&path, b"second").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"second");

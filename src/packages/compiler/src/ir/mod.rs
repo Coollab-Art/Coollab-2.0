@@ -227,7 +227,7 @@ macro_rules! impl_ir_node {
         impl $crate::data_graph::TypedDataNode for $ty {
             type Outputs = $outputs;
             fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
-                let index = graph.push($crate::ir::IntoIrNode::into_node(self));
+                let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
                 <$outputs as $crate::data_graph::StaticOutputs>::at_node(index)
             }
         }
@@ -256,7 +256,7 @@ macro_rules! impl_ir_node {
             impl $crate::data_graph::TypedDataNode for $ty {
                 type Outputs = $crate::pin::OutputPin<[<Dty $data_type>]>;
                 fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
-                    let index = graph.push($crate::ir::IntoIrNode::into_node(self));
+                    let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
                     $crate::pin::OutputPin::new($crate::pin::OutputPinAddress::new(index))
                 }
             }
@@ -357,7 +357,7 @@ impl IntoIrNode for IrNode {
 impl TypedDataNode for IrNode {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.push(self.clone());
+        let index = graph.add_erased_node(self.clone());
         OutputPins::of_node(index, &self)
     }
 }
@@ -400,7 +400,7 @@ impl IrGraph {
 
     /// Append one already-erased node, returning where it landed. The primitive
     /// every atomic's `expand_into` is built on.
-    pub(crate) fn push(&mut self, node: IrNode) -> NodeIndex {
+    pub(crate) fn add_erased_node(&mut self, node: IrNode) -> NodeIndex {
         let index = NodeIndex(self.nodes.len());
         self.nodes.push(node);
         index

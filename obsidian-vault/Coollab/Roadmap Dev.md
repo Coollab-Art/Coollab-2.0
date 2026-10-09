@@ -23,10 +23,15 @@ Does CI run every single kind of tests we have for all the crates etc? Command t
 - design Debug Options system. Eg to monitor all tasks, see the invisible ones (the ones that don't have a progress bar). Need the toaster notif system from Coollab v1
 - ask fable to make a deep correctness review, any bug in that system would be very annoying
 
+### Merge Editor branch into main
+
 ### Error logging / debug options / log file / auto-reports
 
 - do the log file
 - will that logfile (which needs to be redirected to stdout etc for easy testing) / improved error reporting system help with tests ? And/or require tests of their own?
+  - Helps through one in-process error sink, not through the log text: `TestEditor` fails a test on any error the editor surfaced that the test did not expect (`194-Editor UI Tests.md`). Today it reads the preview's error; once the sink exists, it reads that instead. Tests never parse log lines; a failing test prints the captured log for whoever reads it
+  - Its own tests: internal vs user errors reach different surfaces, the log file and the console get the same entries, the bug report attaches the project without assets and only with consent. Not the format of a line
+  - Error kinds as dedicated error structs recovered with `downcast_ref` (as `InternalError` is), added one at a time when code branches on one - first candidate: the export dialog offering Replace on a file that exists. A test then asserts that kind
   - automatically attached when using the "Report a bug" button (which also attaches current project file, without the assets like images, only if the user allows it)
 - Button "Report bug": sends us the logs and a message from the user, and their project file
 
@@ -48,15 +53,7 @@ Does CI run every single kind of tests we have for all the crates etc? Command t
 - Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
 - go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
 
-### Claude setup
-
-- reorganize structure of the docs folder ?
-- are our Gotchas sections really relevant?
-- Isn't info too much duplicated between markdown files, doc comments etc? What is the best organization?
-
-### Telemetry?
-
-But people don't like it. What is maybe reasonable to measure? Or have them auto-send a report on a crash, or even internal warning/error?
+- Telemetry? But people don't like it. What is maybe reasonable to measure? Or have them auto-send a report on a crash, or even internal warning/error?
 
 ### Serialization
 
@@ -67,9 +64,15 @@ But people don't like it. What is maybe reasonable to measure? Or have them auto
 
 ### Split editor / window
 
-- do the split editor / window, so we can do web build, headless editor / player, etc What is the proper way to handle vsync ? Respecting the vsync the screen wants, not an arbitrary 60 number
-- `CommandContext` grows by one field, one positional `new()` parameter and two threading lines at its construction sites in `app_state` for every menu or dialog a command can open (`palette`, `nodes_menu_request`, `image_export_dialog`). Group the editor's view state into one struct passed as a single `&mut`? Ties into splitting `AppState` in [[Editor]].
+- What is the proper way to handle vsync ? Respecting the vsync the screen wants, not an arbitrary 60 number
+- `CommandContext` grows by one field, one positional `new()` parameter and two threading lines at its construction sites in `editor_state` for every menu or dialog a command can open (`palette`, `nodes_menu_request`, `image_export_dialog`). Group the editor's view state into one struct passed as a single `&mut`?
 - how to make sure the runtime rendering doesn't conflict with ui rendering and slow it down ? Especially since they share textures (the UI displays them). (I think the Task System already solved this, at least partially)
+
+### Claude setup
+
+- reorganize structure of the docs folder ?
+- are our Gotchas sections really relevant?
+- Isn't info too much duplicated between markdown files, doc comments etc? What is the best organization?
 
 ### Changelog
 
@@ -81,23 +84,25 @@ But people don't like it. What is maybe reasonable to measure? Or have them auto
 
 - need its own kinds of tests? Eg asserting that everything has a documentation?
 
-### Web version
-
-- [[Web]]: the [[Player]] runs in a browser, and so will a restricted Editor at launch, for outreach: workshops with nothing to install, trying Coollab from a link, remixable shared projects. Not for beta testers: a native update check or the [[Launcher]] gets them new versions for less, and tests the real product. See `188-Web Editor.md`. Today only web-readiness is enforced (`scripts/check_browser_build.py`). Left to do:
-	- The web Player's entry point, and the async GPU work it needs (the `TODO(Web)`s in `runtime`: device creation, error scopes, readback)
-	- Separate the Editor's platform shell (`main.rs`, `app_state`, built on `egui-winit`, which doesn't build for a browser) from the rest, so the rest gets checked for the browser too
-	- Versioned project files with migrations, rather than forbidding saves on the web
-	- WebGPU gaps: no `POLYGON_MODE_LINE` (wireframe renderer), `FLOAT32_FILTERABLE` is optional; `cosmic-text` can't reach system fonts, so bundle them
-	- Where a browser build gets the node library and a node's sibling files (`.vs`, IMPORTED images) from: embedded, or fetched
-
-- need to run all the tests (eg UI tests) in Browser too, on top of windows+mac+linux (do we need to test each browser separately ? Chrome+Firefox+Safari at least? Since every other browser reuses the core of one of those three right?)
-
 ### Launcher / Auto-updates
 
 -> for later, for now people can buy on steam to get auto-updates
 (will become important when we setup the "1€ per month to get updates one month in advance" and will want to release new versions very regularly with nice small updates, fixes, etc)
 
 Also auto-updates? At least for the launcher, maybe we can do it for the Editor for now, bypassing the launcher, as long as we ensure serialization is always compatible, at least during the beta/ptut period
+
+Versionning number, start at alpha-1.0
+
+### Web version
+
+- [[Web]]: the [[Player]] runs in a browser, and so will a restricted Editor at launch, for outreach: workshops with nothing to install, trying Coollab from a link, remixable shared projects. Not for beta testers: a native update check or the [[Launcher]] gets them new versions for less, and tests the real product. See `188-Web Editor.md`. Today only web-readiness is enforced (`scripts/check_browser_build.py`). Left to do:
+	- The web Player's entry point, and the async GPU work it needs (the `TODO(Web)`s in `runtime`: device creation, error scopes, readback)
+	- Make the Editor crate build without `winit` / `egui-winit` outside its platform shell (`main.rs`, `editor_window.rs`), so the rest gets checked for the browser too. `EditorState` no longer needs a window, but still takes a `winit::Window` as the file picker's parent
+	- Versioned project files with migrations, rather than forbidding saves on the web
+	- WebGPU gaps: no `POLYGON_MODE_LINE` (wireframe renderer), `FLOAT32_FILTERABLE` is optional; `cosmic-text` can't reach system fonts, so bundle them
+	- Where a browser build gets the node library and a node's sibling files (`.vs`, IMPORTED images) from: embedded, or fetched
+
+- need to run all the tests (eg UI tests) in Browser too, on top of windows+mac+linux (do we need to test each browser separately ? Chrome+Firefox+Safari at least? Since every other browser reuses the core of one of those three right?)
 
 ### Profiling / Benchmark
 
@@ -137,6 +142,8 @@ during Play you must keep the screen on
 - Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
 
 ### Let people import their own ISF
+
+- In release  (or should it be a separate flag?) don't hot reload the built in nodes, only the folder with the ones added by the user. Should we include_dir! the built-in nodes to bake them in the exe? If there are many isn't it a problem?
 
 ### Reintroduce v1's nodes? Or export scenes from v1 to v2
 
@@ -305,6 +312,9 @@ Problem : it might be too complex of a system for people who just want to patch 
   - **Steam** - a store page (Krita-style: free, optional paid). Worth it for distribution + wishlists, but it's a real commitment (Steamworks onboarding, the $100 fee, store assets). Create it when we're ready to sell/distribute, then announce via its dashboard (no API).
   - **Product Hunt** - a one-off launch day (cf. PixiEditor). Pick the date deliberately, prep the gallery + maker comment (`/cross-post` produces `product-hunt.txt`). Fully manual.
   - When either goes live, add it via `/update-link` and flip its row in `brand/links.md` from *planned* to live.
+
+- Announce Beta + "corwdfunding strategy": 
+  - I release the first beta for everyone once it is ready, and then for updates they land with 1 month delay free and open source. Basically I have two version of the code: the one I am working one, and that patreons get access, and then after 1 month each bit of code moves into the public version of the code. This allows me to keep the project fully free and open-source, while still giving some perks to the people who help me support the project. The money is not meant to become my salary, this would require too many people to donate and I don't necessarily expect that to happen any time soon. But it allows me to make cool stuff happen, like an in-person meeting / party, or paying the trip for interns to go some cool places like conferences, festivals to play their creation etc. First goal might be to help pay the trip to Lille for the ptut. I can ask them to ask around them for people to donate, all the Imacs etc. And we can make cool insta stories showing what we have been able to do with the money people gave us! And pitch the next monetary goal, like in-person meeting / party that would be so amazing. It's cool if people can see goals: what their money will be used for, we can eg give an estimate of how much it would cost for a trip for 4 persons in Lille.
 
 ## Pull Request / publish
 

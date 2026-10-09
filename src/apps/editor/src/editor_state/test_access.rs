@@ -1,0 +1,55 @@
+use super::EditorState;
+use crate::command::{Answer, Command, History, Palette, Reply};
+use crate::document::Document;
+use crate::image_export_dialog::ImageExportDialog;
+use crate::node_graph::NodeGraphState;
+use compiler_frontend::nodeslib::NodesLibrary;
+use utils::Error;
+
+/// What `test_harness` reads and does, which the editor itself never needs.
+#[cfg(test)]
+impl EditorState {
+    /// Runs `command` with the next frame's commands. The answer arrives once
+    /// that frame has run.
+    pub fn request(&mut self, command: Box<dyn Command>) -> Answer {
+        let (reply, answer) = Reply::new();
+        self.requests.push((command, reply));
+        answer
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    pub fn node_graph(&self) -> &NodeGraphState {
+        &self.node_graph
+    }
+
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+
+    pub fn image_export_dialog(&self) -> &ImageExportDialog {
+        &self.image_export_dialog
+    }
+
+    /// For a test that edits a node's file, as the watcher would.
+    pub fn nodes_lib_mut(&mut self) -> &mut NodesLibrary {
+        &mut self.nodes_lib
+    }
+
+    /// What the preview shows over its last frame, if anything went wrong.
+    pub fn last_error(&self) -> Option<&Error> {
+        self.last_error.as_ref()
+    }
+
+    /// Whether a compile is in flight, or a command's work is still waiting
+    /// on a frame.
+    pub fn is_busy(&self) -> bool {
+        self.compiling.is_some() || self.wants_accesskit() || !self.window_captures.is_empty()
+    }
+}

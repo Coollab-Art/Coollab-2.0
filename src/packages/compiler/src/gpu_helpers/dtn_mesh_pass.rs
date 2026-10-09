@@ -213,13 +213,13 @@ impl DtnMeshPass {
         producer: OutputPin<DtyVertexBuffer>,
     ) -> Result<()> {
         let attributes = self.verified_attributes(attributes)?;
-        self.push_vertex_buffer(attributes, step_mode, producer);
+        self.add_vertex_buffer_resolved(attributes, step_mode, producer);
         Ok(())
     }
 
     /// The per-frame `add_vertex_buffer` with names already resolved, so the baked
     /// path can resolve once and reuse the indices to derive its element count.
-    fn push_vertex_buffer(
+    fn add_vertex_buffer_resolved(
         &mut self,
         attributes: Vec<usize>,
         step_mode: wgpu::VertexStepMode,
@@ -255,7 +255,7 @@ impl DtnMeshPass {
         let mut vertex_buffer = DtnVertexBuffer::new(data, element_count);
         vertex_buffer.label = Some(self.vertex_attributes.names(&attributes));
         let producer = graph.add_node(vertex_buffer);
-        self.push_vertex_buffer(attributes, step_mode, producer);
+        self.add_vertex_buffer_resolved(attributes, step_mode, producer);
         Ok(())
     }
 

@@ -2,29 +2,38 @@
 //! the files on disk.
 
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
-use std::path::Path;
-use utils::foldwatch;
+use std::path::{Path, PathBuf};
+use utils::{Result, foldwatch};
 
-/// The node files we ship, and the watcher that keeps the library in step with
-/// them.
-// TODO(Editor) Surface this through Result instead of panicking - needs
-// AppState::new to become Result<Self>. The surrounding .expect() calls follow
-// the same pattern.
-pub fn load_nodes_library_watched() -> (NodesLibrary, foldwatch::Watcher) {
-    let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
-    let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])
-        .expect("Failed to start node watcher");
-    if let Err(error) = watcher.poll() {
-        tracing::error!("Node watcher poll failed: {error}");
-    }
+/// Where the node definitions we ship live.
+// TODO(Editor) Next to the sources, so only a checkout finds them: an
+// installed Coollab needs them next to the executable.
+pub fn shipped_nodes_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes")
+}
+
+/// The node files under `nodes_path`, and the watcher that keeps the library
+/// in step with them.
+pub fn load_nodes_library_watched(
+    nodes_path: PathBuf,
+) -> Result<(NodesLibrary, foldwatch::Watcher)> {
+    let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"]).map_err(|error| {
+        format!(
+            "could not watch the node files in {}: {error}",
+            nodes_path.display()
+        )
+    })?;
+    watcher.poll()?;
     let mut nodes_lib = NodesLibrary::new(nodes_path);
     nodes_lib_apply_events(&mut watcher, &mut nodes_lib);
-    (nodes_lib, watcher)
+    Ok((nodes_lib, watcher))
 }
 
 #[cfg(test)]
 fn load_nodes_library() -> NodesLibrary {
-    load_nodes_library_watched().0
+    load_nodes_library_watched(shipped_nodes_folder())
+        .unwrap()
+        .0
 }
 
 /// Drain the watcher's pending events into the library. Shared by startup and

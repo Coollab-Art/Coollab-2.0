@@ -59,7 +59,7 @@ impl Shim {
             let mut selected = lock(&self.selected);
             choose(&sessions, &mut selected)?
         };
-        let peer = self.editor(&session).await?;
+        let peer = self.connected_editor(&session).await?;
         Ok((session, peer))
     }
 
@@ -75,10 +75,10 @@ impl Shim {
                     .to_owned(),
             );
         };
-        self.editor(session).await
+        self.connected_editor(session).await
     }
 
-    async fn editor(&self, session: &SessionRecord) -> Result<Peer<RoleClient>, String> {
+    async fn connected_editor(&self, session: &SessionRecord) -> Result<Peer<RoleClient>, String> {
         let mut editors = self.editors.lock().await;
         if let Some(client) = editors.get(&session.process_id)
             && !client.is_closed()
@@ -266,7 +266,7 @@ impl ServerHandler for Shim {
         request: GetTaskParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<GetTaskResult, ErrorData> {
-        let editor = self.task_editor(&request.task_id).await?;
+        let editor = self.editor_of_task(&request.task_id).await?;
         editor
             .get_task(request)
             .await
@@ -278,7 +278,7 @@ impl ServerHandler for Shim {
         request: CancelTaskParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<(), ErrorData> {
-        let editor = self.task_editor(&request.task_id).await?;
+        let editor = self.editor_of_task(&request.task_id).await?;
         editor
             .cancel_task(request)
             .await
@@ -312,7 +312,7 @@ impl ServerHandler for Shim {
 }
 
 impl Shim {
-    async fn task_editor(&self, task_id: &str) -> Result<Peer<RoleClient>, ErrorData> {
+    async fn editor_of_task(&self, task_id: &str) -> Result<Peer<RoleClient>, ErrorData> {
         let process_id = lock(&self.task_editors).get(task_id).copied();
         let Some(process_id) = process_id else {
             return Err(ErrorData::invalid_params(

@@ -1,0 +1,245 @@
+//! Everything the editor owns, and the work of one frame: recompile the graph
+//! if it changed, render it, then draw the UI that displays the result.
+//!
+//! No window: a host runs the frames. `editor_window` hosts it in a winit
+//! window, `test_harness` in an `egui_kittest` harness. A host feeds each
+//! frame its input, runs `before_frame`, `ui` and `after_frame` in that
+//! order, and paints the output if it has somewhere to show it. Why the
+//! split: `194-Editor UI Tests.md`.
+//!
+//! The `Runtime` shares the wgpu device egui draws with, and graph rendering
+//! runs synchronously on the UI thread, right before egui; compiling runs as a
+//! task on the Cpu lane (see `graph`). That is the simplest shape, deliberately,
+//! not the settled one - how the editor should hold and share a `Runtime` is
+//! still open (see `obsidian-vault/Coollab/Editor.md` and `Runtime.md`).
+//!
+//! The UI thread owns the task system's Main and Gpu lanes, and polls them
+//! every frame: Main before the UI, Gpu right after the live render.
+//!
+//! What the editor owns lives here; the frame's steps in `frame`; keeping the
+//! preview compiled and rendered in `graph`; drawing the UI into a texture in
+//! `painting`; answering `window.ui_tree` / `window.click` in
+//! `ui_automation`; what tests read in `test_access`.
+
+mod frame;
+mod graph;
+mod painting;
+#[cfg(test)]
+mod test_access;
+mod ui_automation;
+
+pub use painting::PaintTarget;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use winit::window::Window;
+
+use compiler_frontend::nodeslib::NodesLibrary;
+use runtime::{Runtime, register_system_variables};
+use utils::{Error, ImageSize, Result, foldwatch};
+use variables::prelude::Blackboard;
+
+use crate::command::server::Server;
+use crate::command::{Command, CommandQueue, History, Palette, PendingOutputSender, Reply};
+use crate::debug_options::{self, DebugMenu};
+use crate::document::{Document, NodeIdMinter};
+use crate::image_export_dialog::ImageExportDialog;
+use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::preview::Preview;
+use crate::tabs::{Tab, create_dock_state};
+use crate::theme;
+use graph::{CompileKey, Compiling};
+use tasks::{Lane, Tasks};
+use ui_automation::UiAutomation;
+
+/// Everything the editor takes from outside itself: where it keeps what it
+/// remembers between runs, which nodes it offers, whether it serves HTTP,
+/// which window its dialogs belong to. Nothing below `EditorState::new` reads
+/// a path, a setting or the environment on its own, which is what lets a test
+/// start from scratch.
+pub struct EditorEnvironment {
+    /// Where every setting the editor persists is read and written.
+    pub user_data_directory: PathBuf,
+    pub nodes_lib: NodesLibrary,
+    /// What keeps `nodes_lib` in step with its files. `None` for a library
+    /// that never changes.
+    pub node_watcher: Option<foldwatch::Watcher>,
+    /// The first port the HTTP server tries. `None` serves nothing, and
+    /// writes no session file.
+    pub server_port: Option<u16>,
+    /// What the OS file picker is modal to. `None` without a window.
+    pub dialog_parent: Option<Arc<Window>>,
+}
+
+pub struct EditorState {
+    nodes_lib: NodesLibrary,
+    /// `None` for a library that never changes.
+    node_watcher: Option<foldwatch::Watcher>,
+    user_data_directory: PathBuf,
+    document: Document,
+    history: History,
+    /// What the UI asked for this frame, run once the frame is built.
+    commands: CommandQueue,
+    node_ids: NodeIdMinter,
+    palette: Palette,
+    image_export_dialog: ImageExportDialog,
+    debug_menu: DebugMenu,
+    /// The debug options that were on when last saved, to save again when
+    /// they differ - whichever command switched one.
+    saved_debug_options: Vec<&'static str>,
+    /// `None` when it could not start - the editor works without it, and
+    /// says so once in the log.
+    server: Option<Server>,
+    node_graph: NodeGraphState,
+    /// What the runtime's function was last compiled from. Recompiling when
+    /// the current key differs is what keeps the preview in step with the
+    /// graph, without any code path having to remember to set a flag.
+    last_compiled: Option<CompileKey>,
+    tasks: Tasks,
+    /// The preview's compile in flight, until the frame that applies it.
+    compiling: Option<Compiling>,
+    runtime: Runtime,
+    blackboard: Blackboard,
+    preview: Option<Preview>,
+    /// The size the Preview tab had last frame - an input to rendering, known
+    /// before anything has been rendered and kept when a compile fails.
+    preview_size: Option<ImageSize>,
+    /// What went wrong the last time we tried to compile or render.
+    last_error: Option<Error>,
+    /// What the nodes menu is open for. `None` while it is closed.
+    nodes_menu_request: Option<NodesMenuRequest>,
+    /// Smoothed over several frames, because the raw per-frame rate flickers
+    /// too fast to read.
+    frames_per_second: f32,
+    /// Clients waiting for `window.screenshot`, answered once this frame
+    /// is painted.
+    window_captures: Vec<PendingOutputSender>,
+    ui_automation: UiAutomation,
+    /// What the OS file picker is modal to. `None` without a window.
+    dialog_parent: Option<Arc<Window>>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// Draws egui with the device the runtime renders with, so the preview's
+    /// texture is shown without a copy.
+    egui_renderer: egui_wgpu::Renderer,
+    /// What `egui_renderer` draws into, which a window capture must match.
+    target_format: wgpu::TextureFormat,
+    dock_state: egui_dock::DockState<Tab>,
+    /// Commands issued in-process, each with where its answer goes. Run
+    /// after the UI's, with the server's.
+    requests: Vec<(Box<dyn Command>, Reply)>,
+}
+
+impl EditorState {
+    /// `egui_ctx` is the context the host runs frames with, and
+    /// `target_format` the format it paints egui into.
+    pub fn new(
+        egui_ctx: &egui::Context,
+        runtime: Runtime,
+        target_format: wgpu::TextureFormat,
+        environment: EditorEnvironment,
+    ) -> Result<Self> {
+        let EditorEnvironment {
+            user_data_directory,
+            nodes_lib,
+            node_watcher,
+            server_port,
+            dialog_parent,
+        } = environment;
+        let device = runtime.wgpu().device.clone();
+        let queue = runtime.wgpu().queue.clone();
+
+        egui_extras::install_image_loaders(egui_ctx);
+        theme::apply(egui_ctx, &theme::Palette::dark());
+        let egui_renderer = egui_wgpu::Renderer::new(
+            &device,
+            target_format,
+            egui_wgpu::RendererOptions::default(),
+        );
+
+        let tasks = Tasks::new(tasks::Config::default())?;
+        // The Main and Gpu lanes only run inside a frame, so work for them
+        // asks for one.
+        tasks.set_wake_hook({
+            let egui_ctx = egui_ctx.clone();
+            move |lane| {
+                if matches!(lane, Lane::Main | Lane::Gpu) {
+                    egui_ctx.request_repaint();
+                }
+            }
+        });
+
+        let server = server_port.and_then(|port| match Server::start(port, "untitled") {
+            Ok(server) => {
+                tracing::info!("HTTP server listening on 127.0.0.1:{}", server.info().port);
+                Some(server)
+            }
+            Err(error) => {
+                tracing::error!("the editor cannot be driven over HTTP this session: {error}");
+                None
+            }
+        });
+        let mut blackboard = Blackboard::default();
+        register_system_variables(&mut blackboard);
+        load_debug_options(&user_data_directory);
+
+        Ok(Self {
+            nodes_lib,
+            node_watcher,
+            user_data_directory,
+            document: Document::new(),
+            history: History::new(),
+            commands: CommandQueue::default(),
+            node_ids: NodeIdMinter::new()?,
+            palette: Palette::default(),
+            image_export_dialog: ImageExportDialog::default(),
+            debug_menu: DebugMenu::default(),
+            saved_debug_options: debug_options::options_on(),
+            server,
+            node_graph: NodeGraphState::new(),
+            last_compiled: None,
+            tasks,
+            compiling: None,
+            runtime,
+            blackboard,
+            preview: None,
+            preview_size: None,
+            last_error: None,
+            nodes_menu_request: None,
+            frames_per_second: 0.0,
+            window_captures: Vec::new(),
+            ui_automation: UiAutomation::installed_on(egui_ctx),
+            dialog_parent,
+            device,
+            queue,
+            egui_renderer,
+            target_format,
+            dock_state: create_dock_state(),
+            requests: Vec::new(),
+        })
+    }
+}
+
+/// Switches on the debug options saved in `user_data_directory`, and only
+/// those: every other one is switched off, whatever an earlier editor in
+/// this process left on.
+fn load_debug_options(user_data_directory: &Path) {
+    debug_options::switch_all_off();
+    #[cfg(not(target_arch = "wasm32"))]
+    match debug_options::load_options(user_data_directory) {
+        Ok(unknown) if unknown.is_empty() => {}
+        Ok(unknown) => tracing::warn!(
+            "saved debug options no longer exist, and are ignored: {}",
+            unknown.join(", ")
+        ),
+        Err(error) => tracing::error!("{error}"),
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = user_data_directory; // A browser saves none.
+}
+
+fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png)?;
+    Ok(png.into_inner())
+}

@@ -72,7 +72,7 @@ impl TypedDataNode for DtnConstantDyn {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let data_type = self.data_type();
-        let index = graph.push(IrNode::Constant(self));
+        let index = graph.add_erased_node(IrNode::Constant(self));
         OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }
 }
@@ -89,7 +89,7 @@ where
 {
     type Outputs = OutputPin<V::DataType>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.push(self.into_node());
+        let index = graph.add_erased_node(self.into_node());
         OutputPin::new(OutputPinAddress::new(index))
     }
 }

@@ -65,6 +65,12 @@ pub fn label(option: &DebugOption) -> String {
     }
 }
 
+pub fn switch_all_off() {
+    for option in all_options() {
+        option.set(false);
+    }
+}
+
 pub fn options_on() -> Vec<&'static str> {
     all_options()
         .filter(|option| option.is_on())

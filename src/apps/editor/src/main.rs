@@ -1,18 +1,19 @@
 //! Active Coollab editor app: egui + winit, single window. Owns a
 //! `NodesLibrary`, a `Document`, a `NodeGraphState` and a `Runtime`, and renders egui on each
 //! `RedrawRequested`. What it owns and what one frame does live in
-//! `app_state/`.
+//! `editor_state/`; the window that hosts it in `editor_window`.
 //!
 //! UI-only - anything that other apps (MapGyver, Chataigne) might also want
 //! belongs in `compiler-frontend`, `compiler`, `runtime`, or a shared
 //! package, not here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
-mod app_state;
 mod command;
 mod command_button;
 mod debug_options;
 mod document;
+mod editor_state;
+mod editor_window;
 mod files;
 // No tab hosts it any more: a gradient editor belongs in the Inspector, as the
 // widget for a gradient parameter, which the Inspector does not show yet.
@@ -24,19 +25,28 @@ mod nodes_library;
 mod nodes_menu;
 mod preview;
 mod tabs;
+#[cfg(test)]
+mod test_harness;
+#[cfg(test)]
+mod tests;
 mod theme;
 mod ui_tree;
 
 use egui_winit::accesskit_winit;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use utils::Result;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{WindowAttributes, WindowId};
 
-use crate::app_state::{AppState, WindowMode};
+use crate::command::server::DEFAULT_PORT;
+use crate::editor_state::EditorEnvironment;
+use crate::editor_window::{EditorWindow, WindowMode};
+use crate::nodes_library::{load_nodes_library_watched, shipped_nodes_folder};
 
 fn main() {
     tracing_subscriber::fmt::init();
@@ -58,7 +68,7 @@ fn main() {
 }
 
 struct App {
-    state: Option<AppState>,
+    state: Option<EditorWindow>,
     /// Where the HTTP server starts looking for a free port; `--port N`.
     port: Option<u16>,
     window_mode: WindowMode,
@@ -87,7 +97,25 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 )
                 .expect("Failed to create window"),
         );
-        let mut state = AppState::new(window, self.port, self.window_mode);
+        let started = (|| -> Result<EditorWindow> {
+            let (nodes_lib, node_watcher) = load_nodes_library_watched(shipped_nodes_folder())?;
+            let environment = EditorEnvironment {
+                user_data_directory: user_data_directory()?,
+                nodes_lib,
+                node_watcher: Some(node_watcher),
+                server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
+                dialog_parent: Some(window.clone()),
+            };
+            EditorWindow::new(window.clone(), self.window_mode, environment)
+        })();
+        let mut state = match started {
+            Ok(state) => state,
+            Err(error) => {
+                tracing::error!("the editor could not start: {error}");
+                event_loop.exit();
+                return;
+            }
+        };
         state.egui_winit_state.init_accesskit(
             event_loop,
             &state.window,
@@ -153,6 +181,21 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             _ => {}
         }
     }
+}
+
+/// Where the editor keeps what it remembers between runs. A debug build
+/// keeps it in the repository (`user-data/`, gitignored), so what is
+/// switched on while developing never reaches an installed Coollab, and
+/// two checkouts do not share it.
+fn user_data_directory() -> Result<PathBuf> {
+    if cfg!(debug_assertions) {
+        return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../user-data"));
+    }
+    dirs::config_dir()
+        .map(|directory| directory.join(editor_session::APP_FOLDER_NAME))
+        .ok_or_else(|| {
+            "no user configuration directory to keep the settings in (is HOME set?)".into()
+        })
 }
 
 /// `--hidden`: run without showing the window, for a client driving the

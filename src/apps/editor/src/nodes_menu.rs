@@ -2,26 +2,42 @@ use crate::command::{CommandQueue, commands};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use compiler_frontend::nodeslib::{NodeDefinition, NodeDefinitionId, NodesLibrary};
 
-/// Placeholder until nodes carry real thumbnails (see `Roadmap Dev.md`,
-/// "Generate node thumbnails"). The hue is derived from the name so a node
-/// keeps the same swatch between frames and is easy to re-find in the grid.
-fn thumbnail_placeholder(ui: &mut egui::Ui, node_name: &str, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+/// One node of the menu: its thumbnail over its name, clickable as a whole.
+/// One widget rather than a thumbnail and a label in a clickable scope, so no
+/// part of it takes the click for itself, and it says what it is to AccessKit.
+fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
+    const THUMBNAIL_SIZE: f32 = 150.0;
+
+    let galley = ui.painter().layout_no_wrap(
+        node_name.to_owned(),
+        egui::TextStyle::Body.resolve(ui.style()),
+        ui.visuals().text_color(),
+    );
+    let spacing = ui.spacing().item_spacing.y;
+    let size = egui::vec2(
+        THUMBNAIL_SIZE.max(galley.size().x),
+        THUMBNAIL_SIZE + spacing + galley.size().y,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, node_name));
+
+    let thumbnail = egui::Rect::from_center_size(
+        egui::pos2(rect.center().x, rect.top() + THUMBNAIL_SIZE / 2.0),
+        egui::Vec2::splat(THUMBNAIL_SIZE),
+    );
+    // Placeholder until nodes carry real thumbnails (see `Roadmap Dev.md`,
+    // "Generate node thumbnails"). The hue is derived from the name so a node
+    // keeps the same swatch between frames and is easy to re-find in the grid.
     let hue = utils::stable_hash(node_name) as f32 / u64::MAX as f32;
     let color = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.5, 0.35, 1.0));
-    ui.painter().rect_filled(rect, 4.0, color);
-}
-
-fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
-    // Return a click-sensing response so callers can detect selection.
-    ui.scope(|ui| {
-        ui.vertical_centered(|ui| {
-            thumbnail_placeholder(ui, node_name, 150.0);
-            ui.label(node_name);
-        });
-    })
-    .response
-    .interact(egui::Sense::click())
+    ui.painter().rect_filled(thumbnail, 4.0, color);
+    let text_position = egui::pos2(
+        rect.center().x - galley.size().x / 2.0,
+        thumbnail.bottom() + spacing,
+    );
+    ui.painter()
+        .galley(text_position, galley, ui.visuals().text_color());
+    response
 }
 
 /// The grid of every node the caller accepts. Returns the node the user picked,

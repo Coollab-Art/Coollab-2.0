@@ -91,6 +91,8 @@ Any test folder can hold a `config.json5` listing variants, each getting its own
 
 The snapshot proves the whole thing renders right, but it won't tell you which helper broke when it doesn't. So alongside the snapshot, you should still add some unit tests for the fiddly bits - a parser, a math routine, an edge case. `guidelines/GENERAL.md`'s "Add many unit tests, but only for non-trivial logic" is the guide for what's actually worth covering.
 
+The editor's own tests - a headless `TestEditor` driven with commands, clicks and keys, asserting logical state rather than images - follow different rules: see "Testing the editor" in `guidelines/editor.md`.
+
 ## Gotchas
 
 - **A test `Kind`'s `#[strum(serialize = "...")]` string and a test's group are directory levels of `refs/`** - refs live at `refs/<kind>/<group>/<test>[-<variant>].{png,txt}` (and both are still baked into every flat `tmp/` filename). So renaming either means `git mv`-ing the matching refs *folder* in the same commit; the runner reports the un-moved ones as orphans rather than failing silently. Rename freely - just do the `git mv`. The serialize string is also the `--kind` CLI filter value, so update the docs that quote it. Moving a test between groups (out of `failing`, in or out of an `_extras*`) moves its refs the same way.

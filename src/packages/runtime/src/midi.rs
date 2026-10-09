@@ -212,7 +212,7 @@ impl MidiManager {
     /// Drain events and apply matching mappings to the blackboard. Returns any
     /// per-event errors (e.g. a fader mapped to an unsupported variable type) for
     /// the caller to surface; one failing event doesn't stop the rest.
-    pub fn process_events(&self, blackboard: &mut dyn VariableStore) -> Vec<Error> {
+    pub fn drain_and_apply_events(&self, blackboard: &mut dyn VariableStore) -> Vec<Error> {
         self.apply_events(&self.drain_events(), blackboard)
     }
 

@@ -44,6 +44,6 @@ impl IntoIrNode for DtnFrameHistoryWrite {
 impl TypedDataNode for DtnFrameHistoryWrite {
     type Outputs = ();
     fn expand_into(self, graph: &mut IrGraph) {
-        graph.push(self.into_node());
+        graph.add_erased_node(self.into_node());
     }
 }

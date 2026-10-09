@@ -1,12 +1,13 @@
 use super::all_options;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use utils::{DebugOption, Result};
 
-/// Switches on the options the saved file names. Returns the ids it names
-/// that no option has any more, for the caller to warn about.
-pub fn load_options() -> Result<Vec<String>> {
-    let path = options_file()?;
+/// Switches on the options the file saved in `user_data_directory` names.
+/// Returns the ids it names that no option has any more, for the caller to
+/// warn about.
+pub fn load_options(user_data_directory: &Path) -> Result<Vec<String>> {
+    let path = options_file(user_data_directory);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -28,8 +29,8 @@ pub fn load_options() -> Result<Vec<String>> {
     })
 }
 
-pub fn save_options() -> Result<()> {
-    let path = options_file()?;
+pub fn save_options(user_data_directory: &Path) -> Result<()> {
+    let path = options_file(user_data_directory);
     let options: Vec<&'static DebugOption> = all_options().collect();
     crate::files::write_file(&path, to_json(&options)?.as_bytes())
         .map_err(|error| format!("could not save the debug options: {error}").into())
@@ -58,23 +59,8 @@ fn apply_json(text: &str, options: &[&DebugOption]) -> Result<Vec<String>> {
     Ok(unknown)
 }
 
-fn options_file() -> Result<PathBuf> {
-    Ok(user_data_directory()?.join("debug_options.json"))
-}
-
-/// Where the editor keeps what it remembers between runs. A debug build
-/// keeps it in the repository (`user-data/`, gitignored), so what is
-/// switched on while developing never reaches an installed Coollab, and
-/// two checkouts do not share it.
-fn user_data_directory() -> Result<PathBuf> {
-    if cfg!(debug_assertions) {
-        return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../user-data"));
-    }
-    dirs::config_dir()
-        .map(|directory| directory.join(editor_session::APP_FOLDER_NAME))
-        .ok_or_else(|| {
-            "no user configuration directory to save the debug options in (is HOME set?)".into()
-        })
+fn options_file(user_data_directory: &Path) -> PathBuf {
+    user_data_directory.join("debug_options.json")
 }
 
 #[cfg(test)]

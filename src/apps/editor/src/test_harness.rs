@@ -1,0 +1,265 @@
+//! The whole editor, UI included, run headless in an `egui_kittest` harness:
+//! what an editor test drives with commands, clicks and keys, and asserts on
+//! through the document, the history and the AccessKit tree.
+//!
+//! Every test editor starts from scratch: its own empty user data folder, no
+//! HTTP server, a fixed nodes library. And every test fails on an error the
+//! editor surfaced that it did not take with `take_error`. Why it is shaped
+//! this way: `194-Editor UI Tests.md`.
+
+use crate::command::registry::{self, CommandCall};
+use crate::command::{Command, CommandCompletion, CommandOutput, ReportedError};
+use crate::document::NodeId;
+use crate::document::test_support::library;
+use crate::editor_state::{EditorEnvironment, EditorState};
+use egui_kittest::Harness;
+use runtime::{Runtime, request_gpu};
+use std::ops::{Deref, DerefMut};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+use utils::{Error, Result};
+
+/// Debug options are process-wide (`185-Debug Options.md`), so two editors
+/// running at once would switch each other's. One test editor at a time.
+static ONE_EDITOR_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// One GPU device for every test editor: requesting one costs about a
+/// second. Each editor still gets its own `Runtime`, so no GPU state is
+/// shared but the device's.
+static GPU: OnceLock<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> = OnceLock::new();
+
+/// How long a test waits for the editor to settle - a compile on a worker,
+/// a command answered after a later frame - before it fails.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+pub struct TestEditor {
+    harness: Harness<'static, Option<EditorState>>,
+    /// `None` only while `restart` hands it on.
+    user_data: Option<TempDir>,
+    /// What the preview showed last step, to spot a new error.
+    last_seen_error: Option<String>,
+    surfaced_errors: Vec<ReportedError>,
+    _one_at_a_time: MutexGuard<'static, ()>,
+}
+
+impl TestEditor {
+    pub fn new() -> Self {
+        Self::with_user_data(tempfile::tempdir().unwrap())
+    }
+
+    fn with_user_data(user_data: TempDir) -> Self {
+        // A test that failed while holding it leaves nothing behind that the
+        // next one depends on: every editor resets the debug options.
+        let one_at_a_time = ONE_EDITOR_AT_A_TIME
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1280.0, 720.0))
+            // Real frames are this far apart, and double clicks and the
+            // history's idle timeout are measured in frames' time.
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(
+                |ui, editor: &mut Option<EditorState>| {
+                    if let Some(editor) = editor {
+                        editor.before_frame();
+                        editor.ui(ui);
+                        editor.after_frame();
+                    }
+                },
+                None,
+            );
+        let environment = EditorEnvironment {
+            user_data_directory: user_data.path().to_owned(),
+            nodes_lib: library(),
+            node_watcher: None,
+            server_port: None,
+            dialog_parent: None,
+        };
+        let (adapter, device, queue) = GPU
+            .get_or_init(|| {
+                pollster::block_on(request_gpu(&wgpu::Instance::default(), None)).unwrap()
+            })
+            .clone();
+        let editor = EditorState::new(
+            &harness.ctx,
+            Runtime::new_from_existing(adapter, device, queue),
+            wgpu::TextureFormat::Rgba8Unorm,
+            environment,
+        )
+        .unwrap();
+        *harness.state_mut() = Some(editor);
+        // The editor's theme brought its animations back.
+        harness
+            .ctx
+            .all_styles_mut(|style| style.animation_time = 0.0);
+
+        let mut test_editor = Self {
+            harness,
+            user_data: Some(user_data),
+            last_seen_error: None,
+            surfaced_errors: Vec::new(),
+            _one_at_a_time: one_at_a_time,
+        };
+        test_editor.settle();
+        test_editor
+    }
+
+    /// Closes the editor and opens a new one on the same user data folder,
+    /// as a user quitting and relaunching would.
+    pub fn restart(mut self) -> Self {
+        let user_data = self.user_data.take().unwrap();
+        drop(self);
+        Self::with_user_data(user_data)
+    }
+
+    /// For kittest's queries (`get_by_label`, `get_by_role`, ...) and input
+    /// (`key_press`, `drag_at`, ...). Input lands on the next `step`.
+    pub fn ui(&self) -> &Harness<'static, Option<EditorState>> {
+        &self.harness
+    }
+
+    /// One frame, or one per input event queued since the last.
+    pub fn step(&mut self) {
+        // A `window.click` the editor resolved, landing as a host's input
+        // does.
+        let clicks = self
+            .harness
+            .state_mut()
+            .as_mut()
+            .unwrap()
+            .take_input_events();
+        for click in clicks {
+            self.harness.event(click);
+        }
+        self.harness.step();
+        self.note_surfaced_error();
+    }
+
+    /// Frames until the editor has nothing left in flight - the preview
+    /// compiled, every command answered - and egui asks for no more: a
+    /// window that just opened takes a few frames to find its size.
+    pub fn settle(&mut self) {
+        self.step_until("the editor settled", |editor| {
+            !editor.is_busy() && !editor.wants_another_frame()
+        });
+    }
+
+    /// Steps until `done` holds, failing the test after `PATIENCE`.
+    fn step_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        let started = Instant::now();
+        loop {
+            self.step();
+            if done(self) {
+                return;
+            }
+            assert!(started.elapsed() < PATIENCE, "{what}: not in {PATIENCE:?}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn wants_another_frame(&self) -> bool {
+        self.harness
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|viewport| viewport.repaint_delay.is_zero())
+    }
+
+    /// Runs one command as a client would, and waits for its answer, a
+    /// pending one included.
+    pub fn run_command(&mut self, command: impl Command + 'static) -> Result<CommandCompletion> {
+        self.run_boxed_command(Box::new(command))
+    }
+
+    /// The same, with the command spelled as JSON - exactly what an agent
+    /// sends over MCP.
+    pub fn run_command_from_json(
+        &mut self,
+        id: &str,
+        args: serde_json::Value,
+    ) -> Result<CommandCompletion> {
+        let command = registry::parse(CommandCall {
+            id: id.to_owned(),
+            args: Some(args),
+        })?;
+        self.run_boxed_command(command)
+    }
+
+    pub fn run_boxed_command(&mut self, command: Box<dyn Command>) -> Result<CommandCompletion> {
+        let mut answer = self.harness.state_mut().as_mut().unwrap().request(command);
+        self.step();
+        let completion = answer
+            .try_recv()
+            .expect("the command ran in that frame")
+            .map_err(|error| Error::from(error.message))?;
+        let CommandCompletion::Pending(mut pending) = completion else {
+            self.settle();
+            return Ok(completion);
+        };
+        let mut output = None;
+        self.step_until("the command answered", |_| {
+            output = pending.try_output();
+            output.is_some()
+        });
+        self.settle();
+        output
+            .unwrap() // unwrap() is safe: `step_until` returned once it was `Some`
+            .map(CommandCompletion::Done)
+            .map_err(|error| Error::from(error.message))
+    }
+
+    /// Runs a command that must succeed and hand back a node.
+    pub fn node(&mut self, command: impl Command + 'static) -> NodeId {
+        match self.run_command(command).unwrap() {
+            CommandCompletion::Done(CommandOutput::Node(id)) => id,
+            other => panic!("expected a node, got {other:?}"),
+        }
+    }
+
+    /// The oldest error the editor surfaced that no test took yet. Taking
+    /// it is what tells the harness it was expected. A test asserts on
+    /// `is_internal`, never on the message.
+    pub fn take_error(&mut self) -> Option<ReportedError> {
+        (!self.surfaced_errors.is_empty()).then(|| self.surfaced_errors.remove(0))
+    }
+
+    fn note_surfaced_error(&mut self) {
+        let Some(editor) = self.harness.state().as_ref() else {
+            return;
+        };
+        let current = editor.last_error().map(ReportedError::of);
+        let message = current.as_ref().map(|error| error.message.clone());
+        if let Some(error) = current
+            && self.last_seen_error != message
+        {
+            self.surfaced_errors.push(error);
+        }
+        self.last_seen_error = message;
+    }
+}
+
+impl Deref for TestEditor {
+    type Target = EditorState;
+
+    fn deref(&self) -> &EditorState {
+        self.harness.state().as_ref().unwrap()
+    }
+}
+
+impl DerefMut for TestEditor {
+    fn deref_mut(&mut self) -> &mut EditorState {
+        self.harness.state_mut().as_mut().unwrap()
+    }
+}
+
+impl Drop for TestEditor {
+    fn drop(&mut self) {
+        if !std::thread::panicking() && !self.surfaced_errors.is_empty() {
+            panic!(
+                "the editor surfaced errors the test did not expect: {:#?}",
+                self.surfaced_errors
+            );
+        }
+    }
+}

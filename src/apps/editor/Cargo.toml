@@ -52,7 +52,11 @@ tokio = {workspace = true, features = ["macros", "net", "rt", "time"]}
 tokio-stream = {workspace = true, features = ["sync"]}
 
 [dev-dependencies]
+# Runs the whole editor UI headless, for `test_harness`.
+egui_kittest = {workspace = true}
 # Drives the MCP server in-process, as a client would.
 rmcp = {workspace = true, features = ["client"]}
+# Each test editor's own user data folder.
+tempfile = {workspace = true}
 tower = {workspace = true, features = ["util"]}
 

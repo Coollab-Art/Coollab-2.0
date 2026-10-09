@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::debug_options::all_options;
+use crate::debug_options::{all_options, switch_all_off};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -13,9 +13,7 @@ pub struct ResetAll;
 
 impl Command for ResetAll {
     fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        for option in all_options() {
-            option.set(false);
-        }
+        switch_all_off();
         Ok(CommandOutput::Nothing.into())
     }
 

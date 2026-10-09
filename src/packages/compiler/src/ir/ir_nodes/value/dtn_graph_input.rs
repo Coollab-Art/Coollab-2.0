@@ -31,7 +31,7 @@ impl TypedDataNode for DtnGraphInputDyn {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let data_type = self.data_type;
-        let index = graph.push(IrNode::GraphInput(self));
+        let index = graph.add_erased_node(IrNode::GraphInput(self));
         OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }
 }
@@ -81,7 +81,7 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnGraphInput<T> {
 impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnGraphInput<T> {
     type Outputs = OutputPin<T>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.push(self.into_node());
+        let index = graph.add_erased_node(self.into_node());
         OutputPin::new(OutputPinAddress::new(index))
     }
 }

@@ -1,39 +1,42 @@
-//! Putting the UI egui built on the window's surface, and into a PNG for
+//! Drawing the UI egui built onto the host's surface, and into a PNG for
 //! `window.screenshot`.
 
-use super::{AppState, WindowMode, encode_png};
+use super::{EditorState, encode_png};
 use crate::command::CommandOutput;
 use crate::theme;
 use runtime::gpu::texture_pool::{PooledTexture, TextureSpec};
 use runtime::{ColorSpace, ImageData};
 use utils::{ImageSize, Result};
 
-impl AppState {
-    pub fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
-        if size.width > 0 && size.height > 0 {
-            self.surface_config.width = size.width;
-            self.surface_config.height = size.height;
-            self.surface.configure(&self.device, &self.surface_config);
-        }
-    }
+/// What a host paints a frame onto.
+pub struct PaintTarget {
+    /// The surface texture to present, when there is one on screen.
+    pub surface_texture: Option<wgpu::SurfaceTexture>,
+    /// The target's size, and so the size of a `window.screenshot`.
+    pub size_in_pixels: [u32; 2],
+}
 
-    /// Rasterize the UI egui just built and put it on the screen, and answer
-    /// the window captures that were waiting for this frame.
-    pub(super) fn paint_egui(&mut self, mut full_output: egui::FullOutput) {
-        self.egui_winit_state
-            .handle_platform_output(&self.window, full_output.platform_output);
-
-        let paint_jobs = self
-            .egui_ctx
-            .tessellate(full_output.shapes, full_output.pixels_per_point);
+impl EditorState {
+    /// Rasterize the UI egui just built onto `target`, and answer the window
+    /// captures that were waiting for this frame. The target's format is the
+    /// one `EditorState::new` was given.
+    pub fn paint(
+        &mut self,
+        ctx: &egui::Context,
+        shapes: Vec<egui::epaint::ClippedShape>,
+        mut textures_delta: egui::TexturesDelta,
+        pixels_per_point: f32,
+        target: PaintTarget,
+    ) {
+        let paint_jobs = ctx.tessellate(shapes, pixels_per_point);
 
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [self.surface_config.width, self.surface_config.height],
-            pixels_per_point: full_output.pixels_per_point,
+            size_in_pixels: target.size_in_pixels,
+            pixels_per_point,
         };
 
         // Upload egui textures
-        for (id, image_deltas) in full_output.textures_delta.set.drain() {
+        for (id, image_deltas) in textures_delta.set.drain() {
             for image_delta in &image_deltas {
                 self.egui_renderer
                     .update_texture(&self.device, &self.queue, id, image_delta);
@@ -53,17 +56,7 @@ impl AppState {
         );
         command_buffers.push(upload_encoder.finish());
 
-        // A minimized window has no surface to draw on, and a hidden one has
-        // nobody to show it to. The capture below needs neither.
-        let surface_texture = match self.window_mode {
-            WindowMode::Hidden => None,
-            WindowMode::Visible => match self.surface.get_current_texture() {
-                wgpu::CurrentSurfaceTexture::Success(texture)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => Some(texture),
-                _ => None,
-            },
-        };
-        if let Some(surface_texture) = &surface_texture {
+        if let Some(surface_texture) = &target.surface_texture {
             let view = surface_texture
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
@@ -79,19 +72,19 @@ impl AppState {
             .filter(|waiting| !waiting.is_abandoned())
             .collect();
         let capture = (!due.is_empty()).then(|| {
-            let target = self.acquire_capture_target();
-            let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+            let capture_target = self.acquire_capture_target(target.size_in_pixels);
+            let view = capture_target.create_view(&wgpu::TextureViewDescriptor::default());
             command_buffers.push(self.encode_egui_pass(&view, &paint_jobs, &screen_descriptor));
-            target
+            capture_target
         });
 
         self.queue.submit(command_buffers);
-        if let Some(surface_texture) = surface_texture {
+        if let Some(surface_texture) = target.surface_texture {
             self.queue.present(surface_texture);
         }
 
-        if let Some(target) = capture {
-            let png = self.read_back_png(target);
+        if let Some(capture_target) = capture {
+            let png = self.read_back_png(capture_target);
             for waiting in due {
                 // An error is not `Clone`; a client only ever reads its message.
                 waiting.send(match &png {
@@ -102,7 +95,7 @@ impl AppState {
         }
 
         // Free released egui textures
-        for id in full_output.textures_delta.free.drain() {
+        for id in textures_delta.free.drain() {
             self.egui_renderer.free_texture(&id);
         }
     }
@@ -142,14 +135,14 @@ impl AppState {
         encoder.finish()
     }
 
-    /// Same size and format as the surface, since egui's pipeline was built
-    /// for that format.
-    fn acquire_capture_target(&mut self) -> PooledTexture {
+    /// Same size and format as the host's target, since egui's pipeline was
+    /// built for that format.
+    fn acquire_capture_target(&mut self, [width, height]: [u32; 2]) -> PooledTexture {
         self.runtime.texture_pool_mut().acquire(
             &self.device,
             &TextureSpec {
-                size: ImageSize::new_clamped(self.surface_config.width, self.surface_config.height),
-                format: self.surface_config.format,
+                size: ImageSize::new_clamped(width, height),
+                format: self.target_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::COPY_SRC,

@@ -23,12 +23,12 @@
 mod http;
 pub mod mcp;
 
-use super::{CommandCompletion, ReportedError, ServerInfo, registry::CommandCall};
+use super::{CommandCompletion, Reply, ReportedError, ServerInfo, registry::CommandCall};
 use editor_session::{SessionFile, SessionRecord};
 use serde::Serialize;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::broadcast;
 use utils::Result;
 
 /// The first port tried. Not a popular one that other tools squat on, and
@@ -58,18 +58,6 @@ pub struct ServerRequest {
     pub reply: Reply,
 }
 
-/// What answers a [`ServerRequest`].
-pub struct Reply(oneshot::Sender<std::result::Result<CommandCompletion, ReportedError>>);
-
-impl Reply {
-    pub fn send(self, completion: Result<CommandCompletion>) {
-        // The client gave up waiting: nobody to answer any more.
-        let _ = self
-            .0
-            .send(completion.map_err(|error| ReportedError::of(&error)));
-    }
-}
-
 /// Runs a command call on the UI thread, from the server's.
 #[derive(Clone)]
 pub struct CommandRunner(Sender<ServerRequest>);
@@ -85,19 +73,12 @@ impl CommandRunner {
         &self,
         call: CommandCall,
     ) -> std::result::Result<CommandCompletion, ReportedError> {
-        let (reply, answer) = oneshot::channel();
+        let (reply, answer) = Reply::new();
         let refused = |message: &str| ReportedError {
             message: message.to_owned(),
             is_internal: false,
         };
-        if self
-            .0
-            .send(ServerRequest {
-                call,
-                reply: Reply(reply),
-            })
-            .is_err()
-        {
+        if self.0.send(ServerRequest { call, reply }).is_err() {
             return Err(refused("the editor is shutting down"));
         }
         match tokio::time::timeout(UI_ANSWER_TIMEOUT, answer).await {

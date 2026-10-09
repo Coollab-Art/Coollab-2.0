@@ -77,8 +77,13 @@ impl ImageExportDialog {
     }
 
     /// Draws the dialog if it is open. Every change goes to `commands`.
-    /// `window` is what the OS file picker is modal to.
-    pub fn show(&mut self, ctx: &egui::Context, window: &Window, commands: &mut CommandQueue) {
+    /// `window` is what the OS file picker is modal to, when there is one.
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        window: Option<&Window>,
+        commands: &mut CommandQueue,
+    ) {
         // Whether or not the dialog is still open: the user picked a path.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = self.poll_picked_file() {
@@ -180,19 +185,19 @@ fn show_path(ui: &mut Ui, path: &Path, commands: &mut CommandQueue) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn show_browse_button(ui: &mut Ui, window: &Window, picking_file: &mut Option<PickedFile>) {
+fn show_browse_button(ui: &mut Ui, window: Option<&Window>, picking_file: &mut Option<PickedFile>) {
     let clicked = ui
         .add_enabled(picking_file.is_none(), Button::new("Browse..."))
         .clicked();
     if clicked {
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .add_filter("PNG", &["png"])
+            .set_file_name("image.png");
+        if let Some(window) = window {
+            dialog = dialog.set_parent(window);
+        }
         *picking_file = Some(PickedFile {
-            future: Box::pin(
-                rfd::AsyncFileDialog::new()
-                    .set_parent(window)
-                    .add_filter("PNG", &["png"])
-                    .set_file_name("image.png")
-                    .save_file(),
-            ),
+            future: Box::pin(dialog.save_file()),
             waker: std::sync::Arc::new(RepaintWaker(ui.ctx().clone())).into(),
         });
     }

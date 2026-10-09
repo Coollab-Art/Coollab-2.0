@@ -524,6 +524,18 @@ void main() { gl_FragColor = vec4(1.0); }
 void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endImage), progress); }
 "#;
 
+    /// Valid ISF metadata around GLSL that does not compile: the user's
+    /// mistake, not a bug of ours.
+    pub const BROKEN: &str = r#"/*
+{
+  "DESCRIPTION": "broken",
+  "CATEGORIES": [],
+  "INPUTS": []
+}
+*/
+void main() { gl_FragColor = not_declared_anywhere; }
+"#;
+
     pub fn def_id(name: &str) -> NodeDefinitionId {
         NodeDefinitionId {
             tab: "2D".into(),
@@ -548,6 +560,9 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
             .unwrap();
         library
             .add_or_replace_node(&def_id("crossfade.fs"), TRANSITION.into())
+            .unwrap();
+        library
+            .add_or_replace_node(&def_id("broken.fs"), BROKEN.into())
             .unwrap();
         library
     }

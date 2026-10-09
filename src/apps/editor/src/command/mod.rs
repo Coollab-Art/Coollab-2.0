@@ -23,8 +23,6 @@ pub(crate) mod schema;
 // depend on it, so the rest of the editor stays buildable for a browser.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
-#[cfg(test)]
-mod tests;
 
 pub use history::History;
 pub use palette::{Palette, PaletteRow};
@@ -245,6 +243,35 @@ impl PendingOutput {
                 "a pending command output was dropped without an answer"
             )))
         })
+    }
+}
+
+/// Where the answer to a command issued from outside the UI goes - a client's
+/// over HTTP, a test's - once the frame that runs it has.
+pub struct Reply(oneshot::Sender<std::result::Result<CommandCompletion, ReportedError>>);
+
+/// The other end of a [`Reply`].
+pub type Answer = oneshot::Receiver<std::result::Result<CommandCompletion, ReportedError>>;
+
+impl Reply {
+    pub fn new() -> (Self, Answer) {
+        let (sender, receiver) = oneshot::channel();
+        (Self(sender), receiver)
+    }
+
+    pub fn send(self, completion: Result<CommandCompletion>) {
+        // The caller gave up waiting: nobody to answer any more.
+        let _ = self
+            .0
+            .send(completion.map_err(|error| ReportedError::of(&error)));
+    }
+}
+
+#[cfg(test)]
+impl PendingOutput {
+    /// The output, if it has arrived.
+    pub fn try_output(&mut self) -> Option<std::result::Result<CommandOutput, ReportedError>> {
+        self.0.try_recv().ok()
     }
 }
 
