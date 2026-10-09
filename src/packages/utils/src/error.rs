@@ -1,7 +1,10 @@
 /// Project-wide error type. Use this and `Result<T>` instead of `anyhow::Error`
 /// throughout the workspace - the compiler and runtime must surface every
 /// error via `Result` so the snapshot test suite can detect them.
-pub type Error = Box<dyn std::error::Error>;
+///
+/// `Send + Sync` so an error can cross threads as it is: a task's result, a
+/// command answered from another thread, a `Runtime` on a render thread.
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
 /// Project-wide `Result` alias paired with [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -68,9 +71,21 @@ impl std::fmt::Debug for InternalError {
 impl std::error::Error for InternalError {}
 
 /// Whether this error was built by [`internal!`], i.e. reports a bug in our own
-/// code rather than a user or environment problem.
+/// code rather than a user or environment problem. Looks through the `source`
+/// chain, so an error wrapped to be shared or carried (a task's) keeps its
+/// classification.
 pub fn is_internal(error: &Error) -> bool {
-    error.downcast_ref::<InternalError>().is_some()
+    is_in_chain::<InternalError>(error)
+}
+
+/// Whether `error`, or any error in its `source` chain, is an `E` - how a
+/// classification survives being wrapped to be shared or carried.
+pub fn is_in_chain<E: std::error::Error + 'static>(error: &Error) -> bool {
+    std::iter::successors(
+        Some(&**error as &(dyn std::error::Error + 'static)),
+        |error| error.source(),
+    )
+    .any(|error| error.is::<E>())
 }
 
 /// Build an [`Error`] reporting a bug in our own code. Same syntax as `format!`.
@@ -113,9 +128,10 @@ impl std::fmt::Display for UnsupportedInBrowserError {
 
 impl std::error::Error for UnsupportedInBrowserError {}
 
-/// Whether this error was built by [`unsupported_in_browser!`].
+/// Whether this error was built by [`unsupported_in_browser!`], itself or
+/// somewhere in its `source` chain.
 pub fn is_unsupported_in_browser(error: &Error) -> bool {
-    error.downcast_ref::<UnsupportedInBrowserError>().is_some()
+    is_in_chain::<UnsupportedInBrowserError>(error)
 }
 
 /// Build an [`Error`] saying a feature isn't available in a browser build.

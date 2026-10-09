@@ -1650,6 +1650,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tasks",
  "tokio",
  "tokio-stream",
  "tower",
@@ -5808,6 +5809,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasks"
+version = "0.0.0"
+dependencies = [
+ "async-task",
+ "pollster 0.4.0",
+ "schemars",
+ "serde",
+ "tokio",
+ "utils",
+ "web-time",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6334,6 +6348,7 @@ dependencies = [
  "num-traits",
  "rapidfuzz",
  "serde",
+ "tempfile",
  "url",
  "walkdir",
 ]

@@ -8,6 +8,7 @@ compiler = {path = "../../packages/compiler"}
 compiler-frontend = {path = "../../packages/compiler-frontend"}
 editor-session = {path = "../../packages/editor-session"}
 runtime = {path = "../../packages/runtime"}
+tasks = {path = "../../packages/tasks"}
 # runtime_desc = {path = "../../packages/runtime_desc"}
 utils = {path = "../../packages/utils"}
 values = {path = "../../packages/values"}

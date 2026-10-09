@@ -16,6 +16,7 @@ mod path;
 mod rect;
 mod similarity;
 mod string;
+mod sync;
 
 pub use base36::*;
 pub use debug_option::*;
@@ -28,3 +29,4 @@ pub use path::*;
 pub use rect::*;
 pub use similarity::*;
 pub use string::*;
+pub use sync::*;

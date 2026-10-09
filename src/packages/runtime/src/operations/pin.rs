@@ -133,7 +133,7 @@ macro_rules! define_pin_data_types {
         }
 
         /// Maps a phantom data-type marker to its runtime `DataType`.
-        pub trait WithDataType {
+        pub trait WithDataType: Send + Sync {
             const DATA_TYPE: DataType;
         }
 

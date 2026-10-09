@@ -1,0 +1,17 @@
+[package]
+edition = "2024"
+name = "tasks"
+
+[dependencies]
+utils = {path = "../utils"}
+async-task = {workspace = true}
+serde = {workspace = true, features = ["derive"]}
+# `sync` only: the executor-agnostic channels and semaphores a task body
+# composes with, which the browser build needs too.
+tokio = {workspace = true, features = ["sync"]}
+web-time = {workspace = true}
+schemars = {workspace = true, features = ["derive"]}
+
+# Native only: a browser can't block on a future.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = {workspace = true}

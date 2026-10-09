@@ -16,6 +16,7 @@ pub mod palette;
 pub mod preview;
 pub mod process;
 pub mod switcher;
+pub mod tasks;
 pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
@@ -39,6 +40,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(image_export_dialog::Export),
         Box::new(image_export_dialog::Replace),
         Box::new(debug_options::ResetAll),
+        Box::new(tasks::StartDummy::default()),
     ];
     for option in crate::debug_options::all_options() {
         for value in [true, false] {

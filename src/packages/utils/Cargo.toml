@@ -11,5 +11,6 @@ rapidfuzz = {workspace = true}
 # Native only: `foldwatch`, `fs` and `file_uri` are.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 notify = {workspace = true}
+tempfile = {workspace = true}
 url = {workspace = true}
 walkdir = {workspace = true}

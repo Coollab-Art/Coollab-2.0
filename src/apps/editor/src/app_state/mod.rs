@@ -2,11 +2,14 @@
 //! frame: recompile the graph if it changed, render it, then draw the UI that
 //! displays the result.
 //!
-//! The `Runtime` shares the wgpu device egui draws with, and both compilation
-//! and graph rendering run synchronously on the UI thread, right before egui.
-//! That is the simplest shape, deliberately, not the settled one - how the
-//! editor should hold and share a `Runtime` is still open, and belongs with the
-//! Task system (see `obsidian-vault/Coollab/Editor.md`).
+//! The `Runtime` shares the wgpu device egui draws with, and graph rendering
+//! runs synchronously on the UI thread, right before egui; compiling runs as a
+//! task on the Cpu lane (see `graph`). That is the simplest shape, deliberately,
+//! not the settled one - how the editor should hold and share a `Runtime` is
+//! still open (see `obsidian-vault/Coollab/Editor.md` and `Runtime.md`).
+//!
+//! The UI thread owns the task system's Main and Gpu lanes, and polls them
+//! every frame: Main before the UI, Gpu right after the live render.
 //!
 //! Keeping the preview compiled and rendered lives in `graph`; putting the UI
 //! on the window's surface in `painting`; describing it to screen readers and
@@ -18,6 +21,7 @@ mod ui_automation;
 
 use egui::Button;
 use std::sync::Arc;
+use std::time::Duration;
 use winit::window::Window;
 
 use compiler_frontend::nodeslib::NodesLibrary;
@@ -40,8 +44,13 @@ use crate::nodes_menu::show_nodes_menu_modal;
 use crate::preview::Preview;
 use crate::tabs::{Tab, TabViewerImpl, create_dock_state};
 use crate::theme;
-use graph::{CompileKey, RuntimePreview};
+use graph::{CompileKey, Compiling, RuntimePreview};
+use tasks::{Budget, Lane, Tasks};
 use ui_automation::UiAutomation;
+
+/// How much of a frame the Main lane may take. Arbitrary: enough to apply a
+/// few results, too little to be felt.
+const MAIN_LANE_BUDGET: Duration = Duration::from_millis(2);
 
 /// Whether the window is on screen. A hidden one draws nothing to its
 /// surface, but runs every frame and answers every command the same.
@@ -73,6 +82,9 @@ pub struct AppState {
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
+    tasks: Tasks,
+    /// The preview's compile in flight, until the frame that applies it.
+    compiling: Option<Compiling>,
     runtime: Runtime,
     blackboard: Blackboard,
     preview: Option<Preview>,
@@ -161,6 +173,18 @@ impl AppState {
 
         let (nodes_lib, watcher) = load_nodes_library_watched();
 
+        let tasks = Tasks::new(tasks::Config::default()).expect("Failed to start the task system");
+        // The Main and Gpu lanes only run inside a frame, so work for them
+        // asks for one.
+        tasks.set_wake_hook({
+            let egui_ctx = egui_ctx.clone();
+            move |lane| {
+                if matches!(lane, Lane::Main | Lane::Gpu) {
+                    egui_ctx.request_repaint();
+                }
+            }
+        });
+
         let runtime = Runtime::new_from_existing(adapter, device.clone(), queue.clone());
         let server = match Server::start(
             port.unwrap_or(crate::command::server::DEFAULT_PORT),
@@ -202,6 +226,8 @@ impl AppState {
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
+            tasks,
+            compiling: None,
             runtime,
             blackboard,
             preview: None,
@@ -255,6 +281,8 @@ impl AppState {
     /// frame old (see `show_preview`).
     pub fn render(&mut self) {
         self.poll_node_files();
+        self.tasks
+            .poll(Lane::Main, &mut (), Budget::Time(MAIN_LANE_BUDGET));
 
         let compile_key = self.compile_key();
         if self.last_compiled != Some(compile_key) {
@@ -267,11 +295,18 @@ impl AppState {
             // Recorded before compiling, so a failing graph is not retried
             // every frame: the last good frame stays up with the error over it.
             self.last_compiled = Some(compile_key);
-            self.last_error = self.recompile().err();
+            if let Err(error) = self.start_compile() {
+                self.last_error = Some(error);
+            }
         }
+        self.apply_finished_compile();
         if let Err(error) = self.render_preview() {
             self.last_error = Some(error);
         }
+        // After the live frame, so background GPU work queues behind it, one
+        // slice per frame.
+        self.tasks
+            .poll(Lane::Gpu, &mut self.runtime, Budget::Count(1));
 
         self.send_pending_clicks();
         let raw_input = self.egui_winit_state.take_egui_input(&self.window);
@@ -301,6 +336,8 @@ impl AppState {
         let preview_size = &mut self.preview_size;
         let last_error = &mut self.last_error;
         let frames_per_second = self.frames_per_second;
+        let compiling_for = self.compiling.as_ref().map(Compiling::age);
+        let tasks = &self.tasks;
         let window_captures = &mut self.window_captures;
         let mut ui_tree_requests = Vec::new();
         let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
@@ -328,7 +365,7 @@ impl AppState {
                     debug_menu.show(ui, commands);
                 });
             });
-            debug_options::show_debug_views(ui.ctx(), commands);
+            debug_options::show_debug_views(ui.ctx(), commands, tasks);
 
             let style = egui_dock::Style::from_egui(ui.style());
             let mut viewer = TabViewerImpl {
@@ -340,6 +377,7 @@ impl AppState {
                 preview_size,
                 last_error: last_error.as_ref(),
                 frames_per_second,
+                compiling_for,
             };
             egui_dock::DockArea::new(dock_state)
                 .style(style)
@@ -366,6 +404,7 @@ impl AppState {
                     node_ids,
                     &mut preview_source,
                     server.map(Server::info),
+                    tasks,
                     last_error.as_ref().map(ReportedError::of),
                     &mut judging_ui,
                     history,
@@ -395,6 +434,7 @@ impl AppState {
                 node_ids,
                 &mut preview_source,
                 server.map(Server::info),
+                tasks,
                 last_error.as_ref().map(ReportedError::of),
                 ui,
                 history,

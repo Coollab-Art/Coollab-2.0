@@ -23,7 +23,8 @@ pub use ir_derive::DataNode;
 /// concrete type. Named for the data-flow node family - the planned v1-style
 /// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
 /// and will not implement it.
-pub trait DataNode: std::fmt::Debug {
+/// `Send`: a graph is handed to a compile task on another thread.
+pub trait DataNode: std::fmt::Debug + Send {
     fn label(&self) -> Option<&str>;
     /// Names this particular instance. A node placed twice needs two labels:
     /// the label is the variable-ID scope the pluggers derive, so two nodes

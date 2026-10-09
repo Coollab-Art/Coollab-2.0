@@ -283,8 +283,9 @@ pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
 }
 
-/// An error in the form a client can read. Unlike `utils::Error`, it can
-/// cross threads.
+/// An error in the form a client reads it: the message and whether it is a
+/// bug on our side. `Clone`, which `utils::Error` is not, so it can be kept
+/// as a snapshot and sent to several clients.
 #[derive(Clone, Debug)]
 pub struct ReportedError {
     pub message: String,
@@ -317,6 +318,9 @@ pub struct CommandContext<'a> {
     pub preview: &'a mut dyn PreviewSource,
     /// How the HTTP server can be reached, for `process.status`.
     pub server: Option<ServerInfo>,
+    /// The task system, for the `tasks.*` commands and for a command that
+    /// starts background work.
+    pub tasks: &'a tasks::Tasks,
     /// What the preview is showing over the last frame, if anything went
     /// wrong - a snapshot rather than a borrow, since running a command may
     /// replace it. Reported by `preview.last_error`, so a client driving the
@@ -349,6 +353,7 @@ impl<'a> CommandContext<'a> {
         node_ids: &'a mut NodeIdMinter,
         preview: &'a mut dyn PreviewSource,
         server: Option<ServerInfo>,
+        tasks: &'a tasks::Tasks,
         last_error: Option<ReportedError>,
         ui: &'a mut egui::Ui,
         history: &'a mut History,
@@ -363,6 +368,7 @@ impl<'a> CommandContext<'a> {
             node_ids,
             preview,
             server,
+            tasks,
             last_error,
             recompile_requested: false,
             window_captures: Vec::new(),

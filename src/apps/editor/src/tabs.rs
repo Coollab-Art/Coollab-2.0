@@ -1,6 +1,7 @@
 //! Which tabs the editor has, how they are laid out, and what each one draws.
 
 use compiler_frontend::nodeslib::NodesLibrary;
+use std::time::Duration;
 use utils::{Error, ImageSize};
 
 use crate::command::CommandQueue;
@@ -25,6 +26,8 @@ pub struct TabViewerImpl<'a> {
     pub preview_size: &'a mut Option<ImageSize>,
     pub last_error: Option<&'a Error>,
     pub frames_per_second: f32,
+    /// How long the preview's compile has been running, while one is.
+    pub compiling_for: Option<Duration>,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -47,6 +50,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     self.preview_size,
                     self.last_error,
                     self.frames_per_second,
+                    self.compiling_for,
                 );
             }
             Tab::NodeGraph => {

@@ -284,7 +284,7 @@ pub struct GraphOutput {
 /// (like `tests/src/graph_dump.rs`) to trace which `IrNode`s came from which
 /// composite `TypedDataNode`s. This keeps test-only visualization state out of
 /// the compiler's production `IrGraph`.
-pub trait IrGraphDebugger: std::any::Any {
+pub trait IrGraphDebugger: std::any::Any + Send {
     fn push_group(&mut self, name: String, label: Option<String>, start_index: usize);
     fn pop_group(&mut self, end_index: usize);
 
@@ -317,8 +317,9 @@ pub struct IrGraph {
     pub label: Option<String>,
 
     /// Optional hook to track composite node expansion boundaries (used by `tests`
-    /// for graph visualization).
-    pub debugger: Option<std::rc::Rc<std::cell::RefCell<dyn IrGraphDebugger>>>,
+    /// for graph visualization). `Arc<Mutex>` rather than `Rc<RefCell>` only so
+    /// the graph stays `Send`, which handing it to a compile task needs.
+    pub debugger: Option<std::sync::Arc<std::sync::Mutex<dyn IrGraphDebugger>>>,
 }
 
 impl DataNode for IrGraph {
@@ -386,14 +387,13 @@ impl IrGraph {
 
         let label = node.label().map(String::from);
         if !is_atomic && let Some(ref dbg) = self.debugger {
-            dbg.borrow_mut()
-                .push_group(name.to_string(), label, self.nodes.len());
+            utils::lock(dbg).push_group(name.to_string(), label, self.nodes.len());
         }
 
         let res = node.expand_into(self);
 
         if !is_atomic && let Some(ref dbg) = self.debugger {
-            dbg.borrow_mut().pop_group(self.nodes.len());
+            utils::lock(dbg).pop_group(self.nodes.len());
         }
         res
     }

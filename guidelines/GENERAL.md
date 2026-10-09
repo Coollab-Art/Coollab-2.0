@@ -11,6 +11,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 - `guidelines/testing.md` - the `tests` app: the TDD workflow, how to shape a graph test, reference-image rules.
 - `guidelines/editor.md` - the `editor` app: where a node's pins come from, dock/tab widget ids, egui layer transforms and popups, drag deltas in layer units, the `egui-noodle` canvas, texture deltas.
 - `guidelines/build-ci.md` - build tooling / CI: cargo wrappers, build scripts, sccache, GitHub Actions.
+- `guidelines/tasks.md` - the `tasks` package and everything that completes later: the Task trait, families, lanes and slices, triggers, how to test the scheduler.
 
 ## Code Quality
 
@@ -57,7 +58,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 - **Strongly prefer `Result` over silent fallbacks** - don't use `unwrap_or(default)` when the fallback hides bugs
 - **`Err` is for real failures only - a routine non-success outcome is a return value.** "Nothing available this tick", "retry later", "skipped", "already up to date" are expected results, not errors; model them as an enum variant (per the "enums instead of bools for classification" rule) and reserve `Err` for what a caller must actually act on. The trap is that the two rules above pull the other way, so wrapping every non-happy path in `Err` feels like following the guidelines - but an `Err` the caller has to routinely ignore is noise, and it trains callers to ignore the real ones. Concretely: `Output::present` returns `Result<PresentOutcome>`, where `Timeout`/`Occluded` from the surface become `PresentOutcome::NoFrameAvailable` (a minimized window is not an error), and only a missing surface or a wgpu validation failure are `Err`. See `150-Encoder Submit Error Scope.md`
 - **All packages must report all errors via `Result`** - never use `tracing`, `eprintln!`, or `println!` for error reporting. This allows each app (editor, tests, etc.) to decide how to handle them.
-- Project has its own `Error` and `Result` types in `src/packages/utils/src/error.rs` - use those instead of `anyhow`
+- Project has its own `Error` and `Result` types in `src/packages/utils/src/error.rs` - use those instead of `anyhow`. `Error` is `Send + Sync`, so it crosses threads as it is (a task's output, a command answered from another thread); don't flatten one to a `String` to move it
 - **User-facing error messages should propose a fix, not just describe the problem.** E.g. "FFmpeg not found - install via `brew install ffmpeg` or set `FFMPEG_DIR`", not "FFmpeg not found".
 - **Don't name "Coollab" in error messages outside the `editor` and `player` apps.** The shared packages (`compiler`, `runtime`, `utils`, ...) may be reused in other applications, so their errors must be product-agnostic - say "we do not support X" / "X is not supported", not "Coollab does not support X". (Generated GLSL identifiers like `_coollab_*` are fine - they're internal names, not user-facing text.)
 

@@ -12,7 +12,7 @@ use values::prelude::*;
 /// A concrete value type whose pin data type is known at compile time. Lets
 /// `DtnConstant<V>` produce a typed output without the caller naming the
 /// data type.
-pub trait TypedValue {
+pub trait TypedValue: Send + Sync {
     type DataType: WithDataType;
     fn into_value(self) -> Value;
 }

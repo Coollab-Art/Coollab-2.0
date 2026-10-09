@@ -1,16 +1,28 @@
 //! Keeping the preview in step with the document: recompiling when what the
 //! compiled function depends on changes, and rendering one frame of it.
+//!
+//! The compile runs as a task on the Cpu lane, so an edit never stalls the UI
+//! thread: the frame that sees the change starts it, and the frame that sees
+//! it done swaps the function in. In between the last good frame stays up,
+//! with a spinner once the wait is long enough to notice.
 
 use super::{AppState, encode_png};
 use crate::command::PreviewSource;
 use crate::document::{NodeId, input_id, instance_label};
 use crate::nodes_library::nodes_lib_apply_events;
 use crate::preview::Preview;
+use compiler::data_graph::DataGraph;
 use compiler::variable_id_of_unwired_pin;
 use compiler_frontend::nodeslib::switcher_definition_id;
 use compiler_frontend::ui_graph::build_data_graph;
 use egui_noodle::InPin;
+use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, register_system_variables};
+use std::time::Duration;
+use tasks::{
+    Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey,
+    Visibility,
+};
 use utils::{ImageSize, Result};
 use values::prelude::{IntValue, ValueWithMetadata};
 use variables::prelude::{Blackboard, VariableStore};
@@ -18,18 +30,121 @@ use variables::prelude::{Blackboard, VariableStore};
 /// The switcher pin the scene cards drive.
 const ACTIVE_SCENE: &str = "active_scene";
 
+/// The preview's compile in flight.
+pub(super) struct Compiling {
+    handle: TaskHandle<RtFunctionDesc>,
+}
+
+impl Compiling {
+    /// For the spinner, which waits a moment before showing.
+    pub fn age(&self) -> Duration {
+        self.handle.age()
+    }
+}
+
+/// Compiles the preview's graph. One at a time: a newer edit supersedes a
+/// compile still running, since its result would be stale on arrival.
+struct PreviewCompile {
+    graph: DataGraph,
+}
+
+impl std::fmt::Debug for PreviewCompile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Not the graph itself: the monitor wants a line, not every shader.
+        formatter
+            .debug_struct("PreviewCompile")
+            .field("nodes", &self.graph.nodes().len())
+            .finish()
+    }
+}
+
+impl Task for PreviewCompile {
+    type Output = RtFunctionDesc;
+
+    fn name(&self) -> String {
+        "Compile the preview".to_owned()
+    }
+
+    /// The preview shows a stale frame until it lands.
+    fn family(&self) -> Family {
+        Family::Awaited
+    }
+
+    fn lane(&self) -> Lane {
+        Lane::Cpu
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Dropping the handle is how the app drops a compile it no longer wants.
+    fn on_handle_drop(&self) -> HandleDrop {
+        HandleDrop::Cancel
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        Some((TaskKey("preview_compile".to_owned()), KeyPolicy::Supersede))
+    }
+
+    /// One sync chunk: the body already runs on the Cpu lane.
+    async fn run(self, _task: TaskContext) -> Result<RtFunctionDesc> {
+        compiler::compile(Box::new(self.graph))
+    }
+}
+
 impl AppState {
-    /// Rebuild the executable graph from what the user authored, and hand it to
-    /// the runtime. On failure the runtime keeps the function it already has,
-    /// so the preview goes on showing the last good frame.
-    pub(super) fn recompile(&mut self) -> Result<()> {
+    /// Start compiling what the user authored, superseding a compile still
+    /// running. The runtime keeps the function it has until the new one
+    /// lands, so the preview goes on showing the last good frame meanwhile.
+    pub(super) fn start_compile(&mut self) -> Result<()> {
         let Some(root) = self.node_graph.preview_root(&self.document) else {
-            return Ok(()); // Nothing selected to preview.
+            // Nothing selected to preview; a compile in flight is dropped.
+            self.compiling = None;
+            return Ok(());
         };
         let ui_graph = self.document.to_ui_graph(root)?;
         let graph = build_data_graph(&ui_graph, &self.nodes_lib)?;
-        let desc = compiler::compile(Box::new(graph))?;
-        self.runtime.set_rt_function(&desc)?;
+        let handle = self.tasks.spawn(PreviewCompile { graph })?;
+        self.compiling = Some(Compiling { handle });
+        Ok(())
+    }
+
+    /// Hands a finished compile to the runtime, and records how it went as
+    /// the preview's error: a compile that lands clears what the previous one
+    /// left. Nothing happens while none has finished.
+    pub(super) fn apply_finished_compile(&mut self) {
+        let Some(compiling) = &self.compiling else {
+            return;
+        };
+        let Some(output) = compiling.handle.try_output() else {
+            return;
+        };
+        self.compiling = None;
+        match output {
+            Ok(desc) => self.last_error = self.apply_compiled(&desc).err(),
+            // Cancelled from the monitor: the preview stays as it is until
+            // the next edit. A superseded compile never gets here, since its
+            // handle was replaced unread.
+            Err(error) if tasks::is_cancelled(&error) => {}
+            Err(error) => self.last_error = Some(error),
+        }
+    }
+
+    fn apply_compiled(&mut self, desc: &RtFunctionDesc) -> Result<()> {
+        self.runtime.set_rt_function(desc)?;
 
         // Seed the blackboard from the freshly declared variables. The desc is
         // not kept: from here the runtime owns the function and the blackboard
@@ -130,8 +245,10 @@ impl AppState {
     }
 
     /// Pick up node files added, changed or removed on disk.
-    // TODO(Editor) polls every frame. It belongs on a low-priority background
-    // task once the Task system exists.
+    // TODO(Task) polls every frame, on the UI thread. It becomes a coalescing
+    // `tasks::Trigger` armed by the watcher's events (notify's native watcher
+    // for latency, this poll kept as a periodic Background task as the safety
+    // net), with the reload itself as the task.
     pub(super) fn poll_node_files(&mut self) {
         if let Err(error) = self.node_watcher.poll() {
             tracing::error!("Node watcher poll failed: {error}");

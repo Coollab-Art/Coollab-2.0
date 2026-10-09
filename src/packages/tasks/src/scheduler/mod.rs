@@ -1,0 +1,340 @@
+//! The scheduler and registry behind [`Tasks`]: the public API and the
+//! registry's bookkeeping live here, spawning a task or a slice in `spawn`,
+//! running the lanes and their workers in `run`.
+
+mod run;
+mod spawn;
+
+pub(crate) use run::current_record;
+pub(crate) use spawn::{SliceOutcome, SliceSpec, outcome_of};
+
+use crate::queue::Lanes;
+use crate::record::{Kind, Record};
+use crate::{
+    Family, InPerform, Lane, OnQuit, Task, TaskHandle, TaskId, TaskInfo, TaskKey, TaskState,
+};
+use std::any::{Any, TypeId};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use utils::{Result, lock};
+use web_time::Instant;
+
+/// How many threads each pool gets. Only native builds have pools: in a
+/// browser the app polls every lane from its main thread.
+#[derive(Clone, Copy, Debug)]
+pub struct Config {
+    pub cpu_workers: usize,
+    pub blocking_workers: usize,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        // One core is left to the UI thread and the live render.
+        let cores = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+        Self {
+            cpu_workers: cores.saturating_sub(1).max(1),
+            blocking_workers: 2,
+        }
+    }
+}
+
+/// How much of a lane one `Tasks::poll` runs.
+#[derive(Clone, Copy, Debug)]
+pub enum Budget {
+    /// Stops once this much time has passed. Always runs at least one entry,
+    /// so a tiny budget cannot starve the lane.
+    Time(Duration),
+    /// At most this many entries.
+    Count(usize),
+    /// Everything that is ready.
+    All,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PollOutcome {
+    pub ran: usize,
+    /// Entries still queued, ready or not.
+    pub remaining: usize,
+}
+
+/// What closing the app has to do, from every live task's `OnQuit`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuitPlan {
+    pub cancel: Vec<TaskId>,
+    /// With what closing now would lose, to put in the one question asked.
+    pub ask: Vec<(TaskId, String)>,
+    pub finish: Vec<TaskId>,
+}
+
+/// Where "now" comes from. Injected so tests and tools drive time by hand.
+pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
+type WakeHook = Box<dyn Fn(Lane) + Send + Sync>;
+
+/// Finished tasks kept for the monitor.
+const FINISHED_KEPT: usize = 100;
+
+struct KeyedEntry {
+    record: Arc<Record>,
+    /// An `Arc<Shared<T>>`, type-erased. The map is keyed by `T` too, so the
+    /// downcast back cannot fail.
+    shared: Arc<dyn Any + Send + Sync>,
+}
+
+pub(crate) struct Inner {
+    lanes: Arc<Lanes>,
+    live: Mutex<HashMap<TaskId, Arc<Record>>>,
+    /// Snapshots, since a finished task never changes again.
+    finished: Mutex<VecDeque<TaskInfo>>,
+    keyed: Mutex<HashMap<(TypeId, TaskKey), KeyedEntry>>,
+    next_id: AtomicU64,
+    /// Told whenever a lane gets work, so the app can request a frame for
+    /// the lanes it polls.
+    wake_hook: OnceLock<WakeHook>,
+    perform: AtomicBool,
+    shutdown: AtomicBool,
+    clock: Clock,
+    #[cfg(not(target_arch = "wasm32"))]
+    workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
+}
+
+/// The task system: spawns tasks, runs the lanes, keeps the registry. Cheap
+/// to clone; everything inside a task holds it weakly, so dropping the last
+/// `Tasks` ends the system.
+#[derive(Clone)]
+pub struct Tasks(pub(crate) Arc<Inner>);
+
+impl Tasks {
+    pub fn new(config: Config) -> Result<Self> {
+        Self::with_clock(config, Arc::new(Instant::now))
+    }
+
+    /// With a clock of your own, to drive time by hand (tests).
+    pub fn with_clock(config: Config, clock: Clock) -> Result<Self> {
+        let inner = Arc::new(Inner {
+            lanes: Arc::new(Lanes::default()),
+            live: Mutex::new(HashMap::new()),
+            finished: Mutex::new(VecDeque::new()),
+            keyed: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            wake_hook: OnceLock::new(),
+            perform: AtomicBool::new(false),
+            shutdown: AtomicBool::new(false),
+            clock,
+            #[cfg(not(target_arch = "wasm32"))]
+            workers: Mutex::new(Vec::new()),
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        inner.start_workers(config)?;
+        #[cfg(target_arch = "wasm32")]
+        let _ = config;
+        Ok(Self(inner))
+    }
+
+    pub fn spawn<T: Task>(&self, task: T) -> Result<TaskHandle<T::Output>> {
+        self.0.spawn_task(task, None, None)
+    }
+
+    /// Runs what is ready on `lane`, within `budget`, handing `resource` to
+    /// its slices. The owner of the Main and Gpu lanes calls this each frame;
+    /// in a browser, every lane's owner is the main thread.
+    pub fn poll(&self, lane: Lane, resource: &mut dyn Any, budget: Budget) -> PollOutcome {
+        self.0.poll(lane, resource, budget)
+    }
+
+    /// Called, from any thread, whenever a lane gets work. The editor requests
+    /// a repaint for the Main and Gpu lanes, which only its frame polls. Set
+    /// once; a second hook is ignored.
+    pub fn set_wake_hook(&self, hook: impl Fn(Lane) + Send + Sync + 'static) {
+        let _ = self.0.wake_hook.set(Box::new(hook));
+    }
+
+    /// Entering Perform cancels every running `InPerform::Hold` task and
+    /// holds the queued ones; leaving it releases them. Tasks that `Refuse`
+    /// are the caller's to deal with before entering, from the snapshot.
+    pub fn set_perform(&self, on: bool) {
+        self.0.set_perform(on);
+    }
+
+    pub fn is_perform(&self) -> bool {
+        self.0.is_perform()
+    }
+
+    pub fn cancel(&self, id: TaskId) {
+        self.0.cancel(id);
+    }
+
+    /// Keeps the task queued without running it, whatever its priority.
+    pub fn pause(&self, id: TaskId) {
+        self.0.with_live(id, |record| record.set_paused(true));
+    }
+
+    pub fn resume(&self, id: TaskId) {
+        self.0.with_live(id, |record| record.set_paused(false));
+    }
+
+    /// The debug monitor's override of a task's declared family; `None`
+    /// restores the declaration.
+    pub fn set_family_override(&self, id: TaskId, family: Option<Family>) {
+        self.0
+            .with_live(id, |record| record.set_family_override(family));
+    }
+
+    /// Every live task and the last finished ones, by id.
+    pub fn snapshot(&self) -> Vec<TaskInfo> {
+        let now = self.0.now();
+        // Snapshotting locks each record; not under the registry's lock, so
+        // a worker finishing a task doesn't wait on the UI thread.
+        let live: Vec<Arc<Record>> = lock(&self.0.live).values().cloned().collect();
+        let mut infos: Vec<TaskInfo> = live.iter().map(|record| record.snapshot(now)).collect();
+        infos.extend(lock(&self.0.finished).iter().cloned());
+        infos.sort_by_key(|info| info.id);
+        infos
+    }
+
+    pub fn info(&self, id: TaskId) -> Option<TaskInfo> {
+        let now = self.0.now();
+        if let Some(record) = lock(&self.0.live).get(&id) {
+            return Some(record.snapshot(now));
+        }
+        lock(&self.0.finished)
+            .iter()
+            .find(|info| info.id == id)
+            .cloned()
+    }
+
+    /// Entries queued on `lane`, ready or not.
+    pub fn queued(&self, lane: Lane) -> usize {
+        self.0.lanes.get(lane).len()
+    }
+
+    pub fn quit_plan(&self) -> QuitPlan {
+        let mut plan = QuitPlan::default();
+        let mut live: Vec<Arc<Record>> = lock(&self.0.live).values().cloned().collect();
+        live.sort_by_key(|record| record.id);
+        for record in live.iter().filter(|record| record.kind == Kind::Task) {
+            match &record.policy.on_quit {
+                OnQuit::Cancel => plan.cancel.push(record.id),
+                OnQuit::Ask { what_is_lost } => plan.ask.push((record.id, what_is_lost.clone())),
+                OnQuit::Finish => plan.finish.push(record.id),
+            }
+        }
+        plan
+    }
+
+    /// Stops the workers, then drops every queued task. A task still awaited
+    /// by someone never answers after this; call it once nothing waits.
+    pub fn shutdown(&self) {
+        self.0.shutdown();
+    }
+}
+
+impl Inner {
+    pub(crate) fn now(&self) -> Instant {
+        (self.clock)()
+    }
+
+    fn is_perform(&self) -> bool {
+        self.perform.load(Ordering::Relaxed)
+    }
+
+    /// Runs `callback` on a live task, then wakes its lane, since what the
+    /// callback changed may make it runnable.
+    fn with_live(&self, id: TaskId, callback: impl FnOnce(&Record)) {
+        let record = lock(&self.live).get(&id).cloned();
+        if let Some(record) = record {
+            callback(&record);
+            self.notify_lane(record.lane());
+        }
+    }
+
+    pub(crate) fn notify_lane(&self, lane: Lane) {
+        self.lanes.get(lane).notify();
+    }
+
+    fn next_id(&self) -> TaskId {
+        TaskId(self.next_id.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// The keyed task still worth joining or superseding: live, and not
+    /// already on its way out.
+    fn live_keyed(&self, key: &(TypeId, TaskKey)) -> Option<KeyedEntry> {
+        lock(&self.keyed)
+            .get(key)
+            .filter(|entry| !entry.record.is_finished() && !entry.record.is_cancelled())
+            .map(|entry| KeyedEntry {
+                record: entry.record.clone(),
+                shared: entry.shared.clone(),
+            })
+    }
+
+    fn finish(&self, record: &Arc<Record>, state: TaskState, error: Option<String>) {
+        let now = self.now();
+        record.finish(state, error, now);
+        lock(&self.live).remove(&record.id);
+        // Finished slices are not kept: a task with hundreds of them would
+        // push every real task out of the monitor's history.
+        if record.kind == Kind::Task {
+            let mut finished = lock(&self.finished);
+            finished.push_back(record.snapshot(now));
+            while finished.len() > FINISHED_KEPT {
+                finished.pop_front();
+            }
+        }
+        if let Some(key) = &record.policy.key {
+            // Keyed by output type too, which the record doesn't know; the
+            // one entry pointing at this record is the one to drop.
+            lock(&self.keyed)
+                .retain(|(_, entry_key), entry| entry_key != key || entry.record.id != record.id);
+        }
+        // A task that did not finish takes its slices and children with it.
+        if state != TaskState::Done {
+            for child in record.children() {
+                self.cancel(child);
+            }
+        }
+    }
+
+    pub(crate) fn cancel(&self, id: TaskId) {
+        let Some(record) = lock(&self.live).get(&id).cloned() else {
+            return;
+        };
+        if record.is_finished() {
+            return;
+        }
+        record.cancel();
+        for child in record.children() {
+            self.cancel(child);
+        }
+        // A worker asleep on the lane has to see the cancelled entry.
+        self.notify_lane(record.lane());
+    }
+
+    fn set_perform(&self, on: bool) {
+        self.perform.store(on, Ordering::Relaxed);
+        if on {
+            let started: Vec<TaskId> = lock(&self.live)
+                .values()
+                .filter(|record| {
+                    record.policy.in_perform == InPerform::Hold
+                        && matches!(record.state(), TaskState::Running | TaskState::Waiting)
+                })
+                .map(|record| record.id)
+                .collect();
+            for id in started {
+                self.cancel(id);
+            }
+        }
+        self.lanes.notify_all();
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        // Wakes the workers, which hold the lanes but only a `Weak` of this,
+        // so they see it gone and return.
+        self.lanes.notify_all();
+    }
+}

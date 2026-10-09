@@ -1,0 +1,134 @@
+use crate::{Family, TaskContext};
+use serde::{Deserialize, Serialize};
+use std::fmt::Debug;
+use std::future::Future;
+use std::time::Duration;
+use utils::Result;
+
+/// Where work runs. A task's `run` future is polled on its [`Task::lane`];
+/// its slices go to the lane named by the [`TaskContext`] method that made
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Lane {
+    /// Polled by the app's main thread each frame, which also hands it the
+    /// resource `TaskContext::main` slices receive. Where results are applied.
+    Main,
+    /// Polled by the thread that owns the GPU queue, after the live frame,
+    /// one slice at a time with a cap on how many are in flight. Its resource
+    /// is what `TaskContext::gpu` slices receive.
+    Gpu,
+    /// A pool of worker threads, for computation.
+    Cpu,
+    /// A small pool for work that waits on the OS: files, the network.
+    Blocking,
+}
+
+impl Lane {
+    pub const ALL: [Lane; 4] = [Lane::Main, Lane::Gpu, Lane::Cpu, Lane::Blocking];
+
+    pub(crate) fn index(self) -> usize {
+        match self {
+            Lane::Main => 0,
+            Lane::Gpu => 1,
+            Lane::Cpu => 2,
+            Lane::Blocking => 3,
+        }
+    }
+}
+
+/// What dropping a task's [`crate::TaskHandle`] does. Separate from
+/// [`OnQuit`]: "the awaiter left" and "the app is closing" are different
+/// questions with different answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HandleDrop {
+    /// Nobody wants the answer any more, so the work stops: a screenshot a
+    /// client stopped waiting for.
+    Cancel,
+    /// The work goes on without anyone awaiting it: an export the user can
+    /// see in the UI, whose client disconnected.
+    Detach,
+}
+
+/// Whether the user sees the task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Visibility {
+    /// A progress bar, a cancel button, a toast when done.
+    ProgressBar,
+    /// Only the debug monitor shows it.
+    Invisible,
+}
+
+/// What Perform mode does to the task. Perform is for the live show, so
+/// nothing competes with the live output there - not even for memory, which
+/// is why nothing is ever paused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InPerform {
+    /// Cannot start while in Perform, and entering Perform asks to cancel it
+    /// or to stay out: an export.
+    Refuse,
+    /// Stays queued while in Perform; a running one is cancelled on entering.
+    /// Derived, keyed work the consumer asks for again: thumbnails, warm-up.
+    Hold,
+    /// Runs regardless: the preview's compile, a command's answer, autosave.
+    Continue,
+}
+
+/// What closing the app does to the task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OnQuit {
+    /// Stopped silently.
+    Cancel,
+    /// The user is asked, with what closing now would lose.
+    Ask { what_is_lost: String },
+    /// Awaited before the app exits, within a time limit: the final save.
+    Finish,
+}
+
+/// What spawning a task whose key is already live does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyPolicy {
+    /// The newer input wins: the live task is cancelled and this one takes
+    /// its place. The preview's compile.
+    Supersede,
+    /// The same work is already in flight: the live task is returned, this
+    /// one is dropped. A thumbnail two widgets ask for.
+    Dedup,
+}
+
+/// Identifies "the same work" across spawns. Built by the task, unique within
+/// the app: `"preview_compile"`, `"thumbnail/<node>/<hash>"`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct TaskKey(pub String);
+
+/// One kind of background work: its policy in required methods, its work in
+/// [`Task::run`]. One type per kind, like a command: its arguments are its
+/// fields, and its `Debug` is what the monitor shows about an instance.
+///
+/// Every policy method is required and has no default, so a new task cannot
+/// forget a property, and the policy is attached to the type rather than
+/// repeated at each spawn. The policy is read once, when the task is spawned.
+pub trait Task: Debug + Send + 'static {
+    /// `Clone` because several handles may await the same task
+    /// ([`KeyPolicy::Dedup`]), each getting the value.
+    type Output: Clone + Send + Sync + 'static;
+
+    /// Shown to the user and in the monitor: "Export out.mp4".
+    fn name(&self) -> String;
+    fn family(&self) -> Family;
+    /// Where `run` is polled. Heavy work belongs in slices, not here: a
+    /// `Main`-lane body runs on the UI thread.
+    fn lane(&self) -> Lane;
+    /// Counted from when the task is ready to run. Once due, the task runs
+    /// ahead of every family. Soft: it waits for a free thread like any
+    /// other, and the registry counts how late it ran.
+    fn deadline(&self) -> Option<Duration>;
+    fn on_handle_drop(&self) -> HandleDrop;
+    fn visibility(&self) -> Visibility;
+    fn in_perform(&self) -> InPerform;
+    fn on_app_quit(&self) -> OnQuit;
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)>;
+
+    /// The work. `Send` so it can run on any lane; `impl Future` rather than
+    /// `async fn` so that bound can be stated.
+    fn run(self, task: TaskContext) -> impl Future<Output = Result<Self::Output>> + Send;
+}

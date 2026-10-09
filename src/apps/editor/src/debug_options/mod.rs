@@ -4,10 +4,13 @@
 
 mod menu;
 // Native only: a browser has no file to keep them in.
+mod dummy_task;
 #[cfg(not(target_arch = "wasm32"))]
 mod persistence;
+mod tasks_monitor;
 mod windows;
 
+pub use dummy_task::DummyTask;
 pub use menu::DebugMenu;
 #[cfg(not(target_arch = "wasm32"))]
 pub use persistence::{load_options, save_options};
@@ -24,6 +27,9 @@ utils::debug_options! {
     /// egui's own debug views: its settings, the widget under the mouse, its
     /// memory and its textures.
     pub EGUI_INSPECTION: Window = "egui.inspection";
+    /// Every background task, the invisible ones included: its family, lane,
+    /// state, progress and timing, with cancel and pause.
+    pub TASKS_MONITOR: Window = "tasks.monitor";
 }
 
 /// Every option the editor shows - its own, then those of the packages it

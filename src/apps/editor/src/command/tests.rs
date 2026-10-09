@@ -48,6 +48,9 @@ struct Editor {
     node_ids: NodeIdMinter,
     history: History,
     preview: FakePreview,
+    /// No workers: a test polls nothing, and no command run here starts
+    /// background work that would need to finish.
+    tasks: tasks::Tasks,
     egui: egui::Context,
 }
 
@@ -63,6 +66,11 @@ impl Editor {
             node_ids: NodeIdMinter::new().unwrap(),
             history: History::new(),
             preview: FakePreview::default(),
+            tasks: tasks::Tasks::new(tasks::Config {
+                cpu_workers: 0,
+                blocking_workers: 0,
+            })
+            .unwrap(),
             egui: egui::Context::default(),
         }
     }
@@ -90,6 +98,7 @@ impl Editor {
                 &mut self.node_ids,
                 &mut self.preview,
                 None,
+                &self.tasks,
                 None,
                 ui,
                 &mut self.history,

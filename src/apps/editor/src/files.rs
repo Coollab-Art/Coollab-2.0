@@ -6,17 +6,11 @@
 use std::path::Path;
 use utils::Result;
 
-/// Writes `bytes` to `path`, replacing whatever file is there.
+/// Writes `bytes` to `path`, replacing whatever file is there - atomically,
+/// so a failed write never leaves a truncated file behind.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
-    let mut file = native::open(
-        path,
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true),
-    )?;
-    native::write_all(&mut file, path, bytes)
+    utils::write_atomically(path, bytes)
 }
 
 /// Writes `bytes` to a new file at `path`, refusing if one exists. The open

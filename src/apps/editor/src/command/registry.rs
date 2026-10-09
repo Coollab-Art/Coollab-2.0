@@ -109,6 +109,13 @@ registry! {
     entry!(image_export_dialog::set::Set),
     entry!(image_export_dialog::export::Export),
     entry!(image_export_dialog::replace::Replace),
+    entry!(tasks::list::List),
+    entry!(tasks::get::Get),
+    entry!(tasks::cancel::Cancel),
+    entry!(tasks::pause::Pause),
+    entry!(tasks::resume::Resume),
+    entry!(tasks::set_family::SetFamily),
+    debug_entry!(tasks::start_dummy::StartDummy),
 }
 
 /// One command as a client writes it: its id and, unless it takes none, its

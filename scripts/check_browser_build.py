@@ -1,6 +1,6 @@
 """Verify the crates a browser build needs still build for one.
 
-`runtime`, `compiler` and `compiler-frontend` (and the packages under them)
+`runtime`, `compiler`, `compiler-frontend` and `tasks` (and the packages under them)
 must stay buildable for `wasm32-unknown-unknown`: the Player has to run in a
 browser, and so will a restricted editor one day. This runs clippy for that
 target with `src/wasm-clippy/clippy.toml`, which forbids the calls that
@@ -22,7 +22,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-CRATES = ["runtime", "compiler", "compiler-frontend"]
+CRATES = ["runtime", "compiler", "compiler-frontend", "tasks"]
 
 
 def main() -> int:

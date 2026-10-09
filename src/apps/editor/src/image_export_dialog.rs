@@ -27,8 +27,10 @@ pub struct ImageExportDialog {
 /// box, which Windows only shows once the thread's message queue is empty, and
 /// the editor's never is - it stayed invisible and froze the editor
 /// (`191-Command Buttons and Key Bindings.md`).
-// TODO(Task) a task on the Blocking lane once the Task system exists, its
-// result applied on the Main lane, rather than a future the dialog polls.
+// TODO(Task) a task whose body awaits this future, its result applied on the
+// Main lane, rather than a future the dialog polls. Not a Blocking-lane slice:
+// `AsyncFileDialog` already runs the dialog on its own thread, and rfd wants
+// the dialog *created* on the main thread (its macOS fallback panics elsewhere).
 #[cfg(not(target_arch = "wasm32"))]
 struct PickedFile {
     future: std::pin::Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>,

@@ -1,0 +1,418 @@
+//! What the registry keeps about a task while it lives and for a while
+//! after: identity, policy, scheduling state, progress and timing. Shared
+//! (`Arc`) by the registry, the lane queues, the handle and the context.
+
+use crate::{
+    Family, HandleDrop, InPerform, Lane, OnQuit, Progress, TaskInfo, TaskKey, TimingInfo,
+    Visibility,
+};
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
+use std::time::Duration;
+use utils::lock;
+use web_time::Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TaskId(pub u64);
+
+impl std::fmt::Display for TaskId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "#{}", self.0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TaskState {
+    /// In a lane's queue, ready or waiting for its ready time.
+    Queued,
+    /// Inside a poll right now.
+    Running,
+    /// Its last poll returned `Pending`: awaiting something, not queued.
+    Waiting,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl TaskState {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            TaskState::Done | TaskState::Failed | TaskState::Cancelled
+        )
+    }
+
+    // Stored in an `AtomicU8` because a poller and a waker on another thread
+    // race to set it (`Record::transition`). Only `as_u8` ever writes it, so
+    // `from_u8` sees nothing else.
+    fn as_u8(self) -> u8 {
+        match self {
+            TaskState::Queued => 0,
+            TaskState::Running => 1,
+            TaskState::Waiting => 2,
+            TaskState::Done => 3,
+            TaskState::Failed => 4,
+            TaskState::Cancelled => 5,
+        }
+    }
+
+    fn from_u8(value: u8) -> TaskState {
+        match value {
+            0 => TaskState::Queued,
+            1 => TaskState::Running,
+            2 => TaskState::Waiting,
+            3 => TaskState::Done,
+            4 => TaskState::Failed,
+            _ => TaskState::Cancelled,
+        }
+    }
+}
+
+/// A task of its own, or a slice one started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    Task,
+    Slice,
+}
+
+/// When the task may run and when it is due. Both absolute; a coalescing
+/// trigger moves them while the task is queued.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Schedule {
+    pub ready_at: Instant,
+    pub deadline_at: Option<Instant>,
+}
+
+/// What the lane queues order by, read in one lock per entry.
+#[derive(Clone, Copy, Debug)]
+struct Scheduling {
+    schedule: Schedule,
+    /// The debug monitor's override of the declared family.
+    family_override: Option<Family>,
+    /// From a task awaiting this one: the highest family among awaiters.
+    /// `Background` while nobody does, which raises nothing.
+    boost: Family,
+    paused: bool,
+}
+
+#[derive(Debug)]
+struct Timing {
+    created_at: Instant,
+    finished_at: Option<Instant>,
+    polls: u64,
+    busy: Duration,
+    longest_poll: Duration,
+    /// Set at the first run, from `ready_at` and `deadline_at`.
+    waited_for_lane: Option<Duration>,
+    missed_deadline_by: Option<Duration>,
+}
+
+/// The policy a task declared, read once at spawn.
+#[derive(Clone, Debug)]
+pub(crate) struct Policy {
+    pub family: Family,
+    pub lane: Lane,
+    pub handle_drop: HandleDrop,
+    pub visibility: Visibility,
+    pub in_perform: InPerform,
+    pub on_quit: OnQuit,
+    pub key: Option<TaskKey>,
+}
+
+/// Higher runs first: a cancelled entry (so it finishes promptly), then a due
+/// one (earliest deadline first), then the family, then the spawn order.
+pub(crate) type Priority = (
+    bool,
+    bool,
+    Reverse<Option<Instant>>,
+    Family,
+    Reverse<TaskId>,
+);
+
+#[derive(Debug)]
+pub(crate) struct Record {
+    pub id: TaskId,
+    pub name: String,
+    pub details: String,
+    pub kind: Kind,
+    /// A slice's parent, which it reads its family, deadline and Perform
+    /// policy through, so a parent boosted after its slices were queued
+    /// lifts them too.
+    pub parent: Option<Arc<Record>>,
+    pub policy: Policy,
+    pub progress: Progress,
+    state: AtomicU8,
+    cancelled: AtomicBool,
+    /// The task's latest waker, so cancelling it can wake it.
+    waker: Mutex<Option<Waker>>,
+    scheduling: Mutex<Scheduling>,
+    timing: Mutex<Timing>,
+    children: Mutex<Vec<TaskId>>,
+    error: Mutex<Option<String>>,
+}
+
+impl Record {
+    // Independent facts about the task, not a configuration to bundle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        id: TaskId,
+        name: String,
+        details: String,
+        kind: Kind,
+        parent: Option<Arc<Record>>,
+        policy: Policy,
+        schedule: Schedule,
+        now: Instant,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            details,
+            kind,
+            parent,
+            policy,
+            progress: Progress::default(),
+            state: AtomicU8::new(TaskState::Queued.as_u8()),
+            cancelled: AtomicBool::new(false),
+            waker: Mutex::new(None),
+            scheduling: Mutex::new(Scheduling {
+                schedule,
+                family_override: None,
+                boost: Family::Background,
+                paused: false,
+            }),
+            timing: Mutex::new(Timing {
+                created_at: now,
+                finished_at: None,
+                polls: 0,
+                busy: Duration::ZERO,
+                longest_poll: Duration::ZERO,
+                waited_for_lane: None,
+                missed_deadline_by: None,
+            }),
+            children: Mutex::new(Vec::new()),
+            error: Mutex::new(None),
+        }
+    }
+
+    pub fn lane(&self) -> Lane {
+        self.policy.lane
+    }
+
+    /// The declared family, or the monitor's override of it.
+    pub fn family(&self) -> Family {
+        lock(&self.scheduling)
+            .family_override
+            .unwrap_or(self.policy.family)
+    }
+
+    /// What the scheduler orders by: the family, raised to that of any task
+    /// awaiting this one, and for a slice to its parent's.
+    pub fn effective_family(&self) -> Family {
+        let own = {
+            let scheduling = lock(&self.scheduling);
+            scheduling
+                .boost
+                .max(scheduling.family_override.unwrap_or(self.policy.family))
+        };
+        match &self.parent {
+            Some(parent) => own.max(parent.effective_family()),
+            None => own,
+        }
+    }
+
+    /// Raises the effective family to at least `family`; never lowers it.
+    pub fn boost_to(&self, family: Family) {
+        let mut scheduling = lock(&self.scheduling);
+        scheduling.boost = scheduling.boost.max(family);
+    }
+
+    pub fn set_family_override(&self, family: Option<Family>) {
+        lock(&self.scheduling).family_override = family;
+    }
+
+    pub fn state(&self) -> TaskState {
+        TaskState::from_u8(self.state.load(Ordering::Acquire))
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.state().is_terminal()
+    }
+
+    /// Only while live: a finished task keeps its final state.
+    pub fn set_state_if_live(&self, state: TaskState) {
+        let _ = self
+            .state
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                (!TaskState::from_u8(current).is_terminal()).then_some(state.as_u8())
+            });
+    }
+
+    /// `from` to `to`, if the state is still `from`.
+    pub fn transition(&self, from: TaskState, to: TaskState) {
+        let _ = self.state.compare_exchange(
+            from.as_u8(),
+            to.as_u8(),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+
+    pub fn is_paused(&self) -> bool {
+        lock(&self.scheduling).paused
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        lock(&self.scheduling).paused = paused;
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    /// Flags the task cancelled and wakes it, so it stops at its next poll.
+    /// Its children are the scheduler's to cancel, since it has the registry.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        self.wake();
+    }
+
+    pub fn store_waker(&self, waker: &Waker) {
+        let mut slot = lock(&self.waker);
+        if !slot.as_ref().is_some_and(|stored| stored.will_wake(waker)) {
+            *slot = Some(waker.clone());
+        }
+    }
+
+    pub fn wake(&self) {
+        if let Some(waker) = lock(&self.waker).take() {
+            waker.wake();
+        }
+    }
+
+    pub fn schedule(&self) -> Schedule {
+        lock(&self.scheduling).schedule
+    }
+
+    pub fn set_schedule(&self, schedule: Schedule) {
+        lock(&self.scheduling).schedule = schedule;
+    }
+
+    /// Whether Perform mode holds this entry: its own policy, or its parent's
+    /// for a slice.
+    pub fn holds_in_perform(&self) -> bool {
+        self.policy.in_perform == InPerform::Hold
+            || self
+                .parent
+                .as_ref()
+                .is_some_and(|parent| parent.holds_in_perform())
+    }
+
+    /// Whether the entry may run now, and how it ranks if so, in one read of
+    /// its scheduling. A cancelled entry may always run, so it finishes.
+    pub fn runnable_priority(&self, now: Instant, perform: bool) -> Option<Priority> {
+        let cancelled = self.is_cancelled();
+        let (schedule, held) = {
+            let scheduling = lock(&self.scheduling);
+            (
+                scheduling.schedule,
+                scheduling.paused || (perform && self.holds_in_perform()),
+            )
+        };
+        if !cancelled && (held || schedule.ready_at > now) {
+            return None;
+        }
+        let due = schedule
+            .deadline_at
+            .is_some_and(|deadline_at| deadline_at <= now);
+        Some((
+            cancelled,
+            due,
+            Reverse(if due { schedule.deadline_at } else { None }),
+            self.effective_family(),
+            Reverse(self.id),
+        ))
+    }
+
+    pub fn add_child(&self, child: TaskId) {
+        lock(&self.children).push(child);
+    }
+
+    pub fn children(&self) -> Vec<TaskId> {
+        lock(&self.children).clone()
+    }
+
+    /// Called around each poll by the lane that runs it.
+    pub fn began_poll(&self, now: Instant) {
+        let mut timing = lock(&self.timing);
+        if timing.waited_for_lane.is_none() {
+            let schedule = self.schedule();
+            timing.waited_for_lane = Some(now.saturating_duration_since(schedule.ready_at));
+            timing.missed_deadline_by = schedule
+                .deadline_at
+                .filter(|deadline_at| *deadline_at < now)
+                .map(|deadline_at| now.saturating_duration_since(deadline_at));
+        }
+        timing.polls += 1;
+    }
+
+    pub fn ended_poll(&self, took: Duration) {
+        let mut timing = lock(&self.timing);
+        timing.busy += took;
+        timing.longest_poll = timing.longest_poll.max(took);
+    }
+
+    pub fn created_at(&self) -> Instant {
+        lock(&self.timing).created_at
+    }
+
+    pub fn finish(&self, state: TaskState, error: Option<String>, now: Instant) {
+        debug_assert!(state.is_terminal());
+        self.set_state_if_live(state);
+        lock(&self.timing).finished_at = Some(now);
+        *lock(&self.error) = error;
+    }
+
+    pub fn snapshot(&self, now: Instant) -> TaskInfo {
+        let as_ms = |duration: Duration| duration.as_millis() as u64;
+        let timing = {
+            let timing = lock(&self.timing);
+            TimingInfo {
+                age_ms: as_ms(
+                    timing
+                        .finished_at
+                        .unwrap_or(now)
+                        .saturating_duration_since(timing.created_at),
+                ),
+                waited_for_lane_ms: timing.waited_for_lane.map(as_ms),
+                polls: timing.polls,
+                busy_ms: as_ms(timing.busy),
+                longest_poll_ms: as_ms(timing.longest_poll),
+                missed_deadline_by_ms: timing.missed_deadline_by.map(as_ms),
+            }
+        };
+        TaskInfo {
+            id: self.id,
+            name: self.name.clone(),
+            details: self.details.clone(),
+            lane: self.policy.lane,
+            family: self.family(),
+            effective_family: self.effective_family(),
+            state: self.state(),
+            paused: self.is_paused(),
+            kind: self.kind,
+            parent: self.parent.as_ref().map(|parent| parent.id),
+            children: self.children(),
+            key: self.policy.key.clone(),
+            visibility: self.policy.visibility,
+            in_perform: self.policy.in_perform,
+            on_quit: self.policy.on_quit.clone(),
+            progress: self.progress.snapshot(),
+            timing,
+            error: lock(&self.error).clone(),
+        }
+    }
+}

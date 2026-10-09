@@ -6,6 +6,5 @@ Debug tools still to add on top of the Debug Options system (`185-Debug Options.
 - Undo history viewer, and a log of the commands run (the `GET /events` stream, shown in-app)
 - IrGraph export to DOT, previewed in-app. Needs the compiler to declare its own options: the two `TODO(ISF) debug option to print the graph` in `compiler/src/isf/compile.rs` and `compiler/src/shadertoy/mod.rs` wait for it
 - Options declared by `compiler` and `runtime`, chained into the editor's `all_options()`
-- Task monitor (including the invisible tasks), once the [[Task]] system exists
-- Fault injection: a fake compile error, a slow task, a lost GPU device - to exercise the error UI
+- Fault injection: a fake compile error, a lost GPU device - to exercise the error UI (a slow or failing dummy task exists: `tasks.start_dummy`)
 - "Copy system info" button for bug reports: build, OS, GPU adapter, the debug options that are on. Pairs with the "Report bug" button in [[Roadmap Dev]]
