@@ -61,7 +61,8 @@ impl DebugOption {
 }
 
 /// Declares debug options as statics, each described by its doc comment, plus
-/// `ALL`, every option of the block in declaration order:
+/// `ALL`, every option of the block in declaration order. A `#[cfg(...)]` after
+/// the doc comment leaves the option out of the builds where it can't work:
 ///
 /// ```
 /// utils::debug_options! {
@@ -74,10 +75,12 @@ impl DebugOption {
 macro_rules! debug_options {
     ($(
         $(#[doc = $doc:literal])+
+        $(#[cfg($cfg:meta)])?
         $visibility:vis $name:ident: $kind:ident = $id:literal;
     )*) => {
         $(
             $(#[doc = $doc])+
+            $(#[cfg($cfg)])?
             $visibility static $name: $crate::DebugOption = $crate::DebugOption::new(
                 $id,
                 $crate::DebugOptionKind::$kind,
@@ -85,8 +88,8 @@ macro_rules! debug_options {
             );
         )*
 
-        /// Every debug option this block declares.
-        pub static ALL: &[&$crate::DebugOption] = &[$(&$name),*];
+        /// Every debug option this block declares (in this build).
+        pub static ALL: &[&$crate::DebugOption] = &[$($(#[cfg($cfg)])? &$name),*];
     };
 }
 

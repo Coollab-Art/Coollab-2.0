@@ -23,6 +23,8 @@ utils::debug_options! {
     pub LOG_RECOMPILES: Toggle = "preview.log_recompiles";
     /// Outline the widget under the mouse, and show why it is laid out the
     /// way it is.
+    // egui only has it in debug builds.
+    #[cfg(debug_assertions)]
     pub EGUI_DEBUG_ON_HOVER: Toggle = "egui.debug_on_hover";
     /// egui's own debug views: its settings, the widget under the mouse, its
     /// memory and its textures.

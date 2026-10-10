@@ -1,11 +1,14 @@
 use super::tasks_monitor::show_tasks_monitor;
-use super::{EGUI_DEBUG_ON_HOVER, EGUI_INSPECTION, TASKS_MONITOR, label};
+#[cfg(debug_assertions)]
+use super::EGUI_DEBUG_ON_HOVER;
+use super::{EGUI_INSPECTION, TASKS_MONITOR, label};
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::Set;
 use utils::{DebugOption, DebugOptionKind};
 
 /// Applies the options egui reads, and draws the debug windows that are on.
 pub fn show_debug_views(ctx: &egui::Context, commands: &mut CommandQueue, tasks: &tasks::Tasks) {
+    #[cfg(debug_assertions)]
     if ctx.debug_on_hover() != EGUI_DEBUG_ON_HOVER.is_on() {
         ctx.set_debug_on_hover(EGUI_DEBUG_ON_HOVER.is_on());
     }

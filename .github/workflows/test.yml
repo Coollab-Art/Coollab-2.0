@@ -192,6 +192,13 @@ jobs:
         working-directory: src
         run: cargo clippy -p runtime --features video -- -D warnings
 
+      # Everything else builds in debug, and some APIs only exist there (egui's
+      # debug-on-hover is `#[cfg(debug_assertions)]`). Type-checks what the
+      # release workflow builds, without its slow optimized compile.
+      - name: Editor compiles in release
+        working-directory: src
+        run: cargo check -p editor --release
+
       # The crates the Player needs must keep building for a browser, and avoid
       # the calls that compile there but fail at runtime. See the script.
       - name: Browser build

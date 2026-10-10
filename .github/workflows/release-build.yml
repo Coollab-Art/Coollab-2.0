@@ -4,7 +4,8 @@ name: Release build
 # Patreon demo, campaign milestone. No schedule: the macOS 10x minute-multiplier
 # would burn quota on a private repo. Design: post-mortems/201-Cross-Platform Release Builds.md.
 #
-# Never ships a commit whose test suite hasn't passed on all three OSes: `gate`
+# Never calls a commit releasable unless its test suite passed on all three OSes
+# (`skip_tests` builds anyway, and labels the run as untested): `gate`
 # looks for a green `test.yml` run on this exact commit, and `tests` runs the
 # suite when there is none - alongside the builds, not before them, so a release
 # takes as long as the slower of the two. The final `release` job is what says
@@ -14,8 +15,15 @@ name: Release build
 # APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, APPLE_ID_USERNAME,
 # APPLE_ID_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID), the same ones Coollab v1 uses.
 
+run-name: Release build${{ inputs.skip_tests && ' (tests skipped)' || '' }}
+
 on:
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: Build without running the test suite first (when this commit has no green run yet) - to try the packaging, or when you are sure. The run's name then says so, and its packages are untested.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,7 +64,7 @@ jobs:
 
   tests:
     needs: gate
-    if: needs.gate.outputs.tested != 'true'
+    if: ${{ !inputs.skip_tests && needs.gate.outputs.tested != 'true' }}
     uses: ./.github/workflows/test.yml
 
   # The license notices every package ships: our own license, the crates'
@@ -277,8 +285,9 @@ jobs:
           manifest-path: ${{ env.RESOURCES }}/${{ env.APP_ID }}.yml
           upload-artifact: true
 
-  # The verdict: green only when the commit is tested (an earlier green run the gate
-  # found, or `tests` above) and every package built.
+  # The verdict: green only when every package built, and the commit is tested (an
+  # earlier green run the gate found, or `tests` above) - unless `skip_tests` was
+  # ticked, in which case it says the packages are untested instead of failing.
   release:
     needs: [gate, tests, windows, macos, linux, flatpak]
     if: always()
@@ -287,13 +296,23 @@ jobs:
       - name: Tested and built
         env:
           GATE: ${{ needs.gate.result }}
+          EARLIER_GREEN_RUN: ${{ needs.gate.outputs.tested }}
           TESTS: ${{ needs.tests.result }}
+          SKIP_TESTS: ${{ inputs.skip_tests }}
           BUILDS: ${{ needs.windows.result }} ${{ needs.macos.result }} ${{ needs.linux.result }} ${{ needs.flatpak.result }}
         run: |
           echo "gate: $GATE, tests: $TESTS, builds (windows macos linux flatpak): $BUILDS"
-          if [ "$GATE" != success ] || { [ "$TESTS" != success ] && [ "$TESTS" != skipped ]; }; then
-            echo "::error::This commit is not tested - these packages must not be released."
+          if [ "$GATE" != success ]; then
+            echo "::error::The gate failed, so whether this commit is tested is unknown."
             exit 1
+          fi
+          if [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
+            if [ "$SKIP_TESTS" = true ]; then
+              echo "::warning::Tests skipped on request: these packages are untested."
+            else
+              echo "::error::This commit is not tested - these packages must not be released."
+              exit 1
+            fi
           fi
           for result in $BUILDS; do
             if [ "$result" != success ]; then
