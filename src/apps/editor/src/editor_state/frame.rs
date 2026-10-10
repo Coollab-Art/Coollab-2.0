@@ -11,6 +11,7 @@ use crate::command::{
 use crate::command_button::command_button;
 use crate::debug_options::{self, LOG_RECOMPILES};
 use crate::nodes_menu::show_nodes_menu_modal;
+use crate::progress_bars::show_progress_bars;
 use crate::tabs::TabViewerImpl;
 use egui::Button;
 use std::time::Duration;
@@ -27,9 +28,11 @@ impl EditorState {
     /// texture is ready to be drawn this frame - which is also why the
     /// preview's size is a frame old (see `show_preview`).
     pub fn before_frame(&mut self) {
-        self.poll_node_files();
-        self.tasks
-            .poll(Lane::Main, &mut (), Budget::Time(MAIN_LANE_BUDGET));
+        // Handed the editor itself: a Main slice applies a task's result
+        // (`192-Task System.md`).
+        let tasks = self.tasks.clone();
+        tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
+        self.surface_failed_ui_answers();
 
         let compile_key = self.compile_key();
         if self.last_compiled != Some(compile_key) {
@@ -54,6 +57,11 @@ impl EditorState {
         // slice per frame.
         self.tasks
             .poll(Lane::Gpu, &mut self.runtime, Budget::Count(1));
+        // What the GPU finished, to whoever awaits it: a readback's callback
+        // fires from here when the frame submitted nothing.
+        if let Err(error) = self.runtime.poll_device() {
+            self.last_error = Some(error);
+        }
     }
 
     /// Builds the whole UI for one frame, then runs every command the frame
@@ -88,6 +96,7 @@ impl EditorState {
         let compiling_for = self.compiling.as_ref().map(Compiling::age);
         let tasks = &self.tasks;
         let window_captures = &mut self.window_captures;
+        let ui_answers = &mut self.ui_answers;
         let ui_automation = &mut self.ui_automation;
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -106,6 +115,7 @@ impl EditorState {
             });
         });
         debug_options::show_debug_views(ui.ctx(), commands, tasks);
+        show_progress_bars(ui, tasks, commands);
 
         let style = egui_dock::Style::from_egui(ui.style());
         let mut viewer = TabViewerImpl {
@@ -126,7 +136,7 @@ impl EditorState {
         // Outside the dock, so it is centred on the screen and lives on the
         // top layer rather than inside the canvas's transformed sublayer.
         show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
-        image_export_dialog.show(ui.ctx(), dialog_parent, commands);
+        image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks);
         keymap::issue_shortcut_commands(ui, commands);
         node_graph.issue_nudge_commands(ui, commands);
 
@@ -181,9 +191,9 @@ impl EditorState {
         );
         for command in commands.drain() {
             match execute_and_publish(command, &mut ctx, server) {
-                // Nobody waits for a UI command's answer, so a pending one
-                // is dropped, which abandons its work.
-                Ok(CommandCompletion::Done(_) | CommandCompletion::Pending(_)) => {}
+                Ok(CommandCompletion::Done(_)) => {}
+                // Kept for its error, which nobody else would read.
+                Ok(CommandCompletion::Pending(handle)) => ui_answers.push(handle),
                 Ok(CommandCompletion::Unavailable { reason }) => {
                     tracing::info!("command not run: {reason}");
                 }
@@ -207,6 +217,25 @@ impl EditorState {
     pub fn after_frame(&mut self) {
         self.save_debug_options_if_changed();
         self.answer_ui_tree_requests();
+    }
+
+    /// A command the UI issued answers later through a task; a failure is
+    /// shown where every other command's is.
+    fn surface_failed_ui_answers(&mut self) {
+        let mut failed = None;
+        self.ui_answers.retain(|handle| match handle.try_output() {
+            None => true,
+            Some(Ok(_)) => false,
+            Some(Err(error)) => {
+                if !tasks::is_cancelled(&error) {
+                    failed = Some(error);
+                }
+                false
+            }
+        });
+        if let Some(error) = failed {
+            self.last_error = Some(error);
+        }
     }
 
     fn save_debug_options_if_changed(&mut self) {
@@ -254,6 +283,11 @@ fn execute_and_publish(
                 Ok(CommandCompletion::Pending(_)) => "pending",
                 Ok(CommandCompletion::Unavailable { .. }) => "unavailable",
                 Err(_) => "error",
+            },
+            // The task that answers a pending call, to follow in the stream.
+            "task": match &outcome {
+                Ok(CommandCompletion::Pending(handle)) => Some(handle.id().0),
+                _ => None,
             },
         }));
     }

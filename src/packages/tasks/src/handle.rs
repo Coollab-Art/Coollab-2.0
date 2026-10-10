@@ -1,9 +1,8 @@
-use crate::record::Record;
+use crate::record::{Interest, Record};
 use crate::scheduler::{Inner, current_record};
-use crate::{HandleDrop, TaskId, TaskState};
+use crate::{ProgressInfo, TaskId, TaskState};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::task::{Context, Poll, Waker};
 use utils::lock;
@@ -55,14 +54,6 @@ impl std::error::Error for SharedError {
 pub(crate) struct Shared<T> {
     slot: OnceLock<std::result::Result<T, SharedError>>,
     wakers: Mutex<Vec<Waker>>,
-    /// Handles that may cancel the task when dropped. "Nobody wants the
-    /// answer any more" is true only when the last of them goes, so a
-    /// `Dedup` joiner keeps the task alive after the first spawner left
-    /// (`192-Task System.md`). Starts at one for the spawner's handle: counted here rather than when
-    /// that handle is built, since a joiner can arrive (and leave, and find
-    /// the count at zero) between the task's registration and the end of
-    /// the spawn.
-    owners: AtomicUsize,
 }
 
 impl<T> Default for Shared<T> {
@@ -70,15 +61,14 @@ impl<T> Default for Shared<T> {
         Self {
             slot: OnceLock::new(),
             wakers: Mutex::new(Vec::new()),
-            owners: AtomicUsize::new(1),
         }
     }
 }
 
-/// How a handle came to be, which says whether its ownership is already
-/// counted.
+/// How a handle came to be, which says whether its interest in the task is
+/// already counted.
 pub(crate) enum Origin {
-    /// The spawner's handle: counted by `Shared::default`.
+    /// The spawner's handle: counted by `Record::new`.
     Spawn,
     /// A `Dedup` joiner's handle: counted now, under the keyed map's lock.
     Join,
@@ -115,17 +105,21 @@ impl<T: Clone> Shared<T> {
 }
 
 /// A spawned task, as its spawner holds it: a future for its output, plus
-/// cancel and inspection. What dropping it does is the task's
-/// [`HandleDrop`], applied when the *last* handle goes: a `Dedup` spawn
-/// hands out another handle to the same task, and the task outlives
-/// whichever of them is dropped first.
+/// cancel and inspection. The handle is one of the task's interests:
+/// dropping it withdraws that interest, and the task is cancelled once
+/// nobody is left wanting it - a `Dedup` spawn hands out another handle to
+/// the same task, a child's parent wants it until it ends, and a
+/// [`HandleDrop::Detach`] task wants itself (`192-Task System.md`).
 pub struct TaskHandle<T> {
     shared: Arc<Shared<T>>,
     record: Arc<Record>,
     tasks: Weak<Inner>,
-    /// Whether this handle is counted in `Shared::owners`; `false` once
-    /// detached.
+    /// Whether this handle still counts among the task's interests;
+    /// `false` once detached.
     owns: bool,
+    /// The task that last polled this handle, registered on the awaited
+    /// record for its family, until this handle goes.
+    awaiter: Option<TaskId>,
 }
 
 impl<T> std::fmt::Debug for TaskHandle<T> {
@@ -147,13 +141,14 @@ impl<T: Clone> TaskHandle<T> {
         origin: Origin,
     ) -> Self {
         if let Origin::Join = origin {
-            shared.owners.fetch_add(1, Ordering::AcqRel);
+            record.add_handle_interest();
         }
         Self {
             shared,
             record,
             tasks,
             owns: true,
+            awaiter: None,
         }
     }
 
@@ -185,38 +180,43 @@ impl<T: Clone> TaskHandle<T> {
         self.shared.get()
     }
 
+    /// How far the task is, for whoever shows it on the task's behalf: an
+    /// MCP progress notification.
+    pub fn progress(&self) -> ProgressInfo {
+        self.record.progress.snapshot()
+    }
+
+    /// Stops the task whatever else wants it: a force cancel.
     pub fn cancel(&self) {
         if let Some(tasks) = self.tasks.upgrade() {
             tasks.cancel(self.record.id);
         }
     }
 
-    /// Lets the task outlive this handle whatever its [`HandleDrop`] says.
+    /// Makes the task its own interest, so it outlives this handle - and
+    /// every other - whatever its [`HandleDrop`] says. Only a force cancel
+    /// ends it from here on.
     pub fn detach(mut self) {
-        self.release_ownership();
-    }
-}
-
-impl<T> TaskHandle<T> {
-    /// Stops counting this handle among the task's owners; `true` if it was
-    /// the last one.
-    fn release_ownership(&mut self) -> bool {
-        if !self.owns {
-            return false;
-        }
+        self.record.add_own_interest();
         self.owns = false;
-        self.shared.owners.fetch_sub(1, Ordering::AcqRel) == 1
+        self.record.withdraw_interest(Interest::Handle);
     }
 }
 
 impl<T: Clone> Future for TaskHandle<T> {
     type Output = Result<T>;
 
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // The awaiter's importance becomes ours: an export awaiting a compile
-        // lifts the compile.
-        if let Some(awaiter) = current_record() {
-            self.record.boost_to(awaiter.effective_family());
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // The awaiter's importance becomes ours for as long as it awaits: an
+        // export awaiting a compile lifts the compile.
+        if let Some(awaiter) = current_record()
+            && self.awaiter != Some(awaiter.id)
+        {
+            if let Some(previous) = self.awaiter {
+                self.record.remove_awaiter(previous);
+            }
+            self.record.add_awaiter(&awaiter);
+            self.awaiter = Some(awaiter.id);
         }
         // Register before reading, so a set between the two still wakes us.
         self.shared.register(cx.waker());
@@ -229,22 +229,19 @@ impl<T: Clone> Future for TaskHandle<T> {
 
 impl<T> Drop for TaskHandle<T> {
     fn drop(&mut self) {
-        if !self.release_ownership()
-            || self.record.policy.handle_drop != HandleDrop::Cancel
-            || self.record.is_finished()
-        {
+        if let Some(awaiter) = self.awaiter {
+            self.record.remove_awaiter(awaiter);
+        }
+        if !self.owns {
             return;
         }
-        let Some(tasks) = self.tasks.upgrade() else {
-            return;
-        };
-        // A `Dedup` joiner may be arriving right now: it looks the task up
-        // and becomes an owner under the keyed map's lock, so the count is
-        // read again under that lock, and the key is withdrawn there before
-        // the cancel, so nobody joins a task on its way out.
-        let still_unowned = || self.shared.owners.load(Ordering::Acquire) == 0;
-        if tasks.withdraw_key_if(&self.record, still_unowned) {
-            tasks.cancel(self.record.id);
+        self.owns = false;
+        match self.tasks.upgrade() {
+            Some(tasks) => tasks.withdraw(&self.record, Interest::Handle),
+            // The registry is gone: nothing left to cancel.
+            None => {
+                self.record.withdraw_interest(Interest::Handle);
+            }
         }
     }
 }

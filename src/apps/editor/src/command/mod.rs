@@ -35,8 +35,13 @@ use compiler_frontend::nodeslib::NodesLibrary;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::time::Duration;
+use tasks::{
+    Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey,
+    Visibility,
+};
 use tokio::sync::oneshot;
 use utils::Result;
+use variables::prelude::Blackboard;
 
 /// One thing the user can do. Implemented once per action, one file each, in
 /// `commands`, together with its [`StaticRisk`].
@@ -110,8 +115,10 @@ pub trait CommandId {
 
 /// The value a command hands back to whoever issued it. `Nothing` for the
 /// many commands that only act. How the call itself ended is a
-/// [`CommandCompletion`], which carries this once it is done.
-#[derive(Debug, PartialEq)]
+/// [`CommandCompletion`], which carries this once it is done. `Clone`
+/// because a pending answer is a task's output, which every handle to the
+/// task gets a copy of.
+#[derive(Clone, Debug, PartialEq)]
 pub enum CommandOutput {
     Nothing,
     Node(NodeId),
@@ -172,6 +179,9 @@ pub trait PreviewSource {
     fn last_frame_png(&mut self) -> Result<Vec<u8>>;
     /// One more frame, rendered at `size` and PNG-encoded.
     fn render_png(&mut self, size: utils::ImageSize) -> Result<Vec<u8>>;
+    /// A copy of the variables the preview renders with, for a frame rendered
+    /// later, off the UI thread.
+    fn blackboard(&self) -> Blackboard;
 }
 
 /// How the running server can be reached, for `process.status`. `None` until
@@ -205,9 +215,12 @@ pub enum Availability {
 #[derive(Debug)]
 pub enum CommandCompletion {
     Done(CommandOutput),
-    /// Answered later, once the work is done - `window.screenshot` after the
-    /// next paint. Whoever waits for it may give up by dropping it.
-    Pending(PendingOutput),
+    /// Answered later, by the task the command started: `window.screenshot`
+    /// after the next paint, an export once its file is written. The handle
+    /// is the caller's interest in it: dropping it withdraws that interest,
+    /// which ends an answer nobody waits for (a `HandleDrop::Cancel` task)
+    /// and leaves a job running (`Detach`). See `192-Task System.md`.
+    Pending(TaskHandle<CommandOutput>),
     /// Refused, with a reason the user or an agent can act on.
     Unavailable {
         reason: String,
@@ -220,28 +233,82 @@ impl From<CommandOutput> for CommandCompletion {
     }
 }
 
-/// A [`CommandOutput`] that does not exist yet. Errors cross as a
-/// [`ReportedError`], since it may be awaited on another thread.
+/// A command's answer that a later frame produces: the window as the next
+/// paint draws it, the UI tree of the next frame. The task is the answer's
+/// registry citizen; the frame loop holds the [`FrameAnswerSender`] and
+/// answers it when the frame has run.
 #[derive(Debug)]
-pub struct PendingOutput(oneshot::Receiver<std::result::Result<CommandOutput, ReportedError>>);
-
-/// What answers a [`PendingOutput`], held by whoever does the work.
-#[derive(Debug)]
-pub struct PendingOutputSender(oneshot::Sender<std::result::Result<CommandOutput, ReportedError>>);
-
-pub fn pending_output() -> (PendingOutputSender, PendingOutput) {
-    let (sender, receiver) = oneshot::channel();
-    (PendingOutputSender(sender), PendingOutput(receiver))
+pub struct FrameAnswer {
+    /// What `display_name` said: shown in the monitor.
+    what: String,
+    output: oneshot::Receiver<Result<CommandOutput>>,
 }
 
-impl PendingOutput {
-    /// The output, once it exists. An error too if the work was dropped
-    /// without an answer, which is a bug on our side.
-    pub async fn output(self) -> std::result::Result<CommandOutput, ReportedError> {
-        self.0.await.unwrap_or_else(|_| {
-            Err(ReportedError::of(&utils::internal!(
-                "a pending command output was dropped without an answer"
-            )))
+/// What answers a [`FrameAnswer`], held by whoever does the work.
+#[derive(Debug)]
+pub struct FrameAnswerSender(oneshot::Sender<Result<CommandOutput>>);
+
+impl FrameAnswerSender {
+    /// Nobody waits for the answer any more: the task was cancelled - its
+    /// client cancelled or hung up, or it was issued from the UI, which
+    /// never waits. Check it before doing the work.
+    pub fn is_abandoned(&self) -> bool {
+        self.0.is_closed()
+    }
+
+    pub fn send(self, output: Result<CommandOutput>) {
+        // An abandoned answer has nobody to reach, which is fine.
+        let _ = self.0.send(output);
+    }
+}
+
+impl Task for FrameAnswer {
+    type Output = CommandOutput;
+
+    fn name(&self) -> String {
+        self.what.clone()
+    }
+
+    /// A client is waiting on it.
+    fn family(&self) -> Family {
+        Family::Awaited
+    }
+
+    /// Polled by the UI thread, which is also where the answer comes from.
+    fn lane(&self) -> Lane {
+        Lane::Main
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    /// An answer nobody waits for is not worth the frame's work.
+    fn on_handle_drop(&self) -> HandleDrop {
+        HandleDrop::Cancel
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        None
+    }
+
+    async fn run(self, _task: TaskContext) -> Result<CommandOutput> {
+        self.output.await.unwrap_or_else(|_| {
+            Err(utils::internal!(
+                "a command's frame answer was dropped without an answer"
+            ))
         })
     }
 }
@@ -264,29 +331,6 @@ impl Reply {
         let _ = self
             .0
             .send(completion.map_err(|error| ReportedError::of(&error)));
-    }
-}
-
-#[cfg(test)]
-impl PendingOutput {
-    /// The output, if it has arrived.
-    pub fn try_output(&mut self) -> Option<std::result::Result<CommandOutput, ReportedError>> {
-        self.0.try_recv().ok()
-    }
-}
-
-impl PendingOutputSender {
-    /// Nobody waits for the answer any more - the call was cancelled, or
-    /// issued from the UI, which never waits. Check it before doing the work.
-    pub fn is_abandoned(&self) -> bool {
-        self.0.is_closed()
-    }
-
-    pub fn send(self, output: Result<CommandOutput>) {
-        // An abandoned answer has nobody to reach, which is fine.
-        let _ = self
-            .0
-            .send(output.map_err(|error| ReportedError::of(&error)));
     }
 }
 
@@ -356,7 +400,7 @@ pub struct CommandContext<'a> {
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
     /// `window.screenshot`s waiting for this frame to be painted.
-    pub window_captures: Vec<PendingOutputSender>,
+    pub window_captures: Vec<FrameAnswerSender>,
     /// `window.ui_tree`s and `window.click`s waiting for the next frame's
     /// description of the UI.
     pub ui_tree_requests: Vec<UiTreeRequest>,
@@ -430,27 +474,42 @@ impl<'a> CommandContext<'a> {
     /// The window as this frame paints it, which does not exist yet: answered
     /// with an `Image` after that paint.
     /// See `182-Window and Preview Screenshots.md`.
-    pub fn defer_window_capture(&mut self) -> PendingOutput {
-        let (sender, pending) = pending_output();
+    pub fn defer_window_capture(&mut self, what: &str) -> Result<CommandCompletion> {
+        let (sender, pending) = self.frame_answer(what)?;
         self.window_captures.push(sender);
-        pending
+        Ok(pending)
     }
 
     /// The UI as the next frame draws it - the first one drawn after the
     /// commands before this one ran: answered with its described tree.
-    pub fn defer_ui_tree_describe(&mut self) -> PendingOutput {
-        let (reply, pending) = pending_output();
+    pub fn defer_ui_tree_describe(&mut self, what: &str) -> Result<CommandCompletion> {
+        let (reply, pending) = self.frame_answer(what)?;
         self.ui_tree_requests.push(UiTreeRequest::Describe(reply));
-        pending
+        Ok(pending)
     }
 
     /// Found in the next frame's tree, clicked in the frame after it, and
     /// answered once that one has run.
-    pub fn defer_click(&mut self, widget: WidgetQuery) -> PendingOutput {
-        let (reply, pending) = pending_output();
+    pub fn defer_click(&mut self, what: &str, widget: WidgetQuery) -> Result<CommandCompletion> {
+        let (reply, pending) = self.frame_answer(what)?;
         self.ui_tree_requests
             .push(UiTreeRequest::Click { widget, reply });
-        pending
+        Ok(pending)
+    }
+
+    /// Starts the task that carries an answer a later frame produces, named
+    /// `what` in the monitor, and hands back the sender the frame answers
+    /// through.
+    fn frame_answer(&self, what: &str) -> Result<(FrameAnswerSender, CommandCompletion)> {
+        let (sender, output) = oneshot::channel();
+        let handle = self.tasks.spawn(FrameAnswer {
+            what: what.to_owned(),
+            output,
+        })?;
+        Ok((
+            FrameAnswerSender(sender),
+            CommandCompletion::Pending(handle),
+        ))
     }
 
     pub fn can_undo(&self) -> bool {

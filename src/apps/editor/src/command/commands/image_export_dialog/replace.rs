@@ -7,7 +7,8 @@ use serde::Deserialize;
 use utils::Result;
 
 /// `image_export_dialog.export`, replacing the file at the settings' path if
-/// there is one, as `preview.replace_image` does.
+/// there is one, as `preview.replace_image` does. Closes the dialog once the
+/// export has started.
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct Replace;
 

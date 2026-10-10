@@ -82,6 +82,35 @@ fn a_dedup_task_outlives_the_first_handle_while_another_awaits_it() {
     assert_eq!(logged(&log), ["first"]);
 }
 
+/// Detaching makes the task its own interest, so no later handle drop
+/// cancels it - not even the last joiner's.
+#[test]
+fn a_detached_dedup_task_outlives_every_other_handle() {
+    let (tasks, _, log) = tasks();
+    let spawn = |name| {
+        let mut task = probe(name, Family::Visible, &log);
+        task.handle_drop = HandleDrop::Cancel;
+        task.key = Some((TaskKey("thumbnail/7".to_owned()), KeyPolicy::Dedup));
+        task.body = body(|task| async move {
+            task.yield_now().await;
+            Ok(1)
+        });
+        tasks.spawn(task).unwrap()
+    };
+    let first = spawn("first");
+    let second = spawn("second");
+    first.detach();
+    drop(second);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["first"]);
+    assert!(
+        tasks
+            .snapshot()
+            .iter()
+            .all(|info| info.state == TaskState::Done)
+    );
+}
+
 #[test]
 fn an_error_is_shared_by_every_dedup_handle_and_keeps_its_classification() {
     let (tasks, _, log) = tasks();
@@ -198,30 +227,38 @@ fn parent_of(log: &Log, child_policy: HandleDrop) -> Probe {
     parent
 }
 
+/// A parent's interest in its child goes with the parent: a child nothing
+/// else wants is cancelled with it, one that is its own interest (`Detach`)
+/// goes on.
 #[test]
-fn a_child_task_is_cancelled_with_its_parent_and_listed_under_it() {
-    let (tasks, _, log) = tasks();
-    let parent = tasks.spawn(parent_of(&log, HandleDrop::Detach)).unwrap();
-    poll_all(&tasks, Lane::Cpu);
-    assert_eq!(logged(&log), ["parent", "child"]);
-    let children = tasks.info(parent.id()).unwrap().children;
-    assert_eq!(children.len(), 1);
-    assert_eq!(tasks.info(children[0]).unwrap().parent, Some(parent.id()));
-    tasks.cancel(parent.id());
-    poll_all(&tasks, Lane::Cpu);
-    assert_eq!(tasks.info(children[0]).unwrap().state, TaskState::Cancelled);
+fn cancelling_a_parent_withdraws_its_interest_from_its_children() {
+    for (policy, expected) in [
+        (HandleDrop::Cancel, TaskState::Cancelled),
+        (HandleDrop::Detach, TaskState::Waiting),
+    ] {
+        let (tasks, _, log) = tasks();
+        let parent = tasks.spawn(parent_of(&log, policy)).unwrap();
+        poll_all(&tasks, Lane::Cpu);
+        assert_eq!(logged(&log), ["parent", "child"]);
+        let children = tasks.info(parent.id()).unwrap().children;
+        assert_eq!(children.len(), 1);
+        assert_eq!(tasks.info(children[0]).unwrap().parent, Some(parent.id()));
+        tasks.cancel(parent.id());
+        poll_all(&tasks, Lane::Cpu);
+        assert_eq!(tasks.info(children[0]).unwrap().state, expected);
+    }
 }
 
 #[test]
-fn a_child_task_is_cancelled_when_its_parent_fails() {
+fn a_child_nothing_else_wants_is_cancelled_when_its_parent_fails() {
     let (tasks, _, log) = tasks();
     let mut parent = probe("parent", Family::Visible, &log);
     let child_log = log.clone();
     parent.body = body(move |task| async move {
         let mut child = probe("child", Family::Visible, &child_log);
-        child.handle_drop = HandleDrop::Detach;
+        child.handle_drop = HandleDrop::Cancel;
         child.body = body(|_| std::future::pending());
-        task.spawn(child)?.detach();
+        drop(task.spawn(child)?);
         Err("the parent failed".into())
     });
     let parent = tasks.spawn(parent).unwrap();
@@ -229,6 +266,108 @@ fn a_child_task_is_cancelled_when_its_parent_fails() {
     assert_eq!(tasks.info(parent.id()).unwrap().state, TaskState::Failed);
     let child = tasks.info(parent.id()).unwrap().children[0];
     assert_eq!(tasks.info(child).unwrap().state, TaskState::Cancelled);
+}
+
+/// The thumbnail key a batch and a menu both ask for.
+fn thumbnail_key() -> Option<(TaskKey, KeyPolicy)> {
+    Some((TaskKey("thumbnail/7".to_owned()), KeyPolicy::Dedup))
+}
+
+/// A batch spawns the shared thumbnail as its child, then does with the
+/// handle what `then` says.
+fn batch_of(log: &Log, then: fn(TaskHandle<u32>) -> Body) -> Probe {
+    let mut batch = probe("batch", Family::Background, log);
+    let child_log = log.clone();
+    batch.body = body(move |task| async move {
+        let mut thumbnail = probe("thumbnail", Family::Visible, &child_log);
+        thumbnail.handle_drop = HandleDrop::Cancel;
+        thumbnail.key = thumbnail_key();
+        thumbnail.body = body(|_| std::future::pending());
+        let thumbnail = task.spawn(thumbnail)?;
+        then(thumbnail)(task).await
+    });
+    batch
+}
+
+/// The menu joining the thumbnail in flight.
+fn menu_joins(tasks: &Tasks, log: &Log) -> TaskHandle<u32> {
+    let mut wanted = probe("menu", Family::Visible, log);
+    wanted.handle_drop = HandleDrop::Cancel;
+    wanted.key = thumbnail_key();
+    tasks.spawn(wanted).unwrap()
+}
+
+#[test]
+fn cancelling_a_batch_leaves_the_thumbnail_a_menu_still_awaits() {
+    let (tasks, _, log) = tasks();
+    let batch = tasks
+        .spawn(batch_of(&log, |thumbnail| {
+            Box::new(move |_| Box::pin(thumbnail))
+        }))
+        .unwrap();
+    // The batch runs, spawns the thumbnail and awaits it.
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    let menu = menu_joins(&tasks, &log);
+    let thumbnail = menu.id();
+    assert_ne!(thumbnail, batch.id());
+    tasks.cancel(batch.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(batch.id()).unwrap().state, TaskState::Cancelled);
+    assert_eq!(tasks.info(thumbnail).unwrap().state, TaskState::Waiting);
+    // The menu was the last to want it.
+    drop(menu);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(thumbnail).unwrap().state, TaskState::Cancelled);
+}
+
+#[test]
+fn a_batch_dropping_its_handle_leaves_the_thumbnail_a_menu_still_awaits() {
+    let (tasks, _, log) = tasks();
+    let batch = tasks
+        .spawn(batch_of(&log, |thumbnail| {
+            Box::new(move |task| {
+                Box::pin(async move {
+                    task.yield_now().await;
+                    drop(thumbnail);
+                    Ok(1)
+                })
+            })
+        }))
+        .unwrap();
+    // The batch runs, spawns the thumbnail and yields.
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    let menu = menu_joins(&tasks, &log);
+    let thumbnail = menu.id();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(batch.id()).unwrap().state, TaskState::Done);
+    assert_eq!(tasks.info(thumbnail).unwrap().state, TaskState::Waiting);
+    drop(menu);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(thumbnail).unwrap().state, TaskState::Cancelled);
+}
+
+#[test]
+fn a_boost_falls_once_its_awaiter_is_gone() {
+    let (tasks, _, log) = tasks();
+    let mut awaited = probe("awaited", Family::Background, &log);
+    awaited.body = body(|_| std::future::pending());
+    let awaited = tasks.spawn(awaited).unwrap();
+    let awaited_id = awaited.id();
+    let mut awaiter = probe("awaiter", Family::Awaited, &log);
+    awaiter.body = body(move |_| awaited);
+    let awaiter = tasks.spawn(awaiter).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(
+        tasks.info(awaited_id).unwrap().effective_family,
+        Family::Awaited
+    );
+    tasks.cancel(awaiter.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(awaited_id).unwrap().state, TaskState::Waiting);
+    assert_eq!(
+        tasks.info(awaited_id).unwrap().effective_family,
+        Family::Background
+    );
 }
 
 #[test]

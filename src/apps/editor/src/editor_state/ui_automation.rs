@@ -3,7 +3,7 @@
 //! also knows whether a screen reader is reading it.
 
 use super::EditorState;
-use crate::command::{CommandOutput, PendingOutputSender};
+use crate::command::{CommandOutput, FrameAnswerSender};
 use crate::ui_tree::{UiTree, UiTreeRequest};
 use egui::accesskit::{ActionRequest, TreeUpdate};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,9 +19,9 @@ pub(super) struct UiAutomation {
     /// Asked earlier, answered from the tree this frame draws.
     due: Vec<UiTreeRequest>,
     /// Clicks to hand egui with the next frame's input.
-    to_click: Vec<(ActionRequest, PendingOutputSender)>,
+    to_click: Vec<(ActionRequest, FrameAnswerSender)>,
     /// Clicks egui got with this frame's input, done once it has run.
-    clicked: Vec<PendingOutputSender>,
+    clicked: Vec<FrameAnswerSender>,
 }
 
 impl UiAutomation {

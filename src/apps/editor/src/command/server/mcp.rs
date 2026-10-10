@@ -4,25 +4,33 @@
 //! and this says what the tools are and what calling one answers.
 //!
 //! A call whose answer comes later is waited for briefly, then - for a client
-//! that supports the Tasks extension - handed back as a task to poll, and
-//! otherwise held open until it is done. See `186-Editor Server on rmcp.md`.
+//! that supports the Tasks extension - handed back as a task to poll, whose
+//! status message is the editor task's progress and whose `tasks/cancel`
+//! cancels that task; and otherwise held open until it is done, with a
+//! `notifications/progress` per step when the client gave a progress token.
+//! See `186-Editor Server on rmcp.md`.
 
 use super::CommandRunner;
 use crate::command::{CommandCompletion, CommandOutput, ReportedError, Risk, registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
     CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+    PaginatedRequestParams, ProgressNotificationParam, ProgressToken, ServerCapabilities,
+    ServerConfig, Tool, ToolAnnotations,
 };
-use rmcp::service::{RequestContext, RoleServer};
+use rmcp::service::{Peer, RequestContext, RoleServer};
 use rmcp::task_manager::{TaskExit, TaskManager, TaskOptions};
 use rmcp::{ErrorData, ServerHandler};
 use serde_json::{Map, Value, json};
 use std::time::Duration;
+use tasks::{ProgressInfo, TaskHandle};
 
 /// How long a pending answer is waited for before the call becomes a task.
 /// Arbitrary: long enough for a frame, short enough not to feel stuck.
 const INLINE_WAIT: Duration = Duration::from_secs(1);
+
+/// How often a task's progress is looked at while a call waits on it.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub struct McpServer {
@@ -78,15 +86,15 @@ impl ServerHandler for McpServer {
             id: request.name.into_owned(),
             args: request.arguments.map(Value::Object),
         };
-        let pending = match self.runner.run(call).await {
-            Ok(CommandCompletion::Pending(pending)) => pending,
+        let mut handle = match self.runner.run(call).await {
+            Ok(CommandCompletion::Pending(handle)) => handle,
             completion => return Ok(completion_result(completion).into()),
         };
-        let mut output = Box::pin(pending.output());
         tokio::select! {
-            output = &mut output => return Ok(output_result(output).into()),
+            output = &mut handle => return Ok(handle_result(output).into()),
             () = tokio::time::sleep(self.inline_wait) => {}
-            // Dropping the wait is the cancellation; nobody reads this answer.
+            // Dropping the handle is the cancellation of an answer; a job
+            // goes on, and nobody reads it.
             () = context.ct.cancelled() => return Ok(cancelled_result().into()),
         }
         if context
@@ -99,20 +107,36 @@ impl ServerHandler for McpServer {
             let options = TaskOptions::new().with_ttl_ms(None);
             let task = self.tasks.spawn(options, move |task| {
                 Box::pin(async move {
-                    tokio::select! {
-                        output = output => Ok(output_result(output)),
-                        () = task.cancelled() => Err(TaskExit::Cancelled),
+                    loop {
+                        tokio::select! {
+                            output = &mut handle => return Ok(handle_result(output)),
+                            () = task.cancelled() => {
+                                handle.cancel();
+                                return Err(TaskExit::Cancelled);
+                            }
+                            () = tokio::time::sleep(PROGRESS_INTERVAL) => {
+                                task.set_status_message(progress_message(&handle.progress()));
+                            }
+                        }
                     }
                 })
             });
             return Ok(CallToolResponse::Task(CreateTaskResult::new(task)));
         }
-        // TODO(Commands) A client without Tasks drops a call that stays silent
-        // past its idle timeout (Claude Code: 5 min over HTTP, 30 over stdio).
-        // Progress notifications from the pending work would keep it alive.
-        tokio::select! {
-            output = output => Ok(output_result(output).into()),
-            () = context.ct.cancelled() => Ok(cancelled_result().into()),
+        // Held open. A client that gave a progress token hears from the work
+        // meanwhile, which is also what keeps the call alive past the
+        // client's idle timeout (Claude Code: 5 min over HTTP, 30 over stdio).
+        let progress_token = context.meta.get_progress_token();
+        loop {
+            tokio::select! {
+                output = &mut handle => return Ok(handle_result(output).into()),
+                () = context.ct.cancelled() => return Ok(cancelled_result().into()),
+                () = tokio::time::sleep(PROGRESS_INTERVAL) => {
+                    if let Some(progress_token) = &progress_token {
+                        notify_progress(&context.peer, progress_token, &handle).await;
+                    }
+                }
+            }
         }
     }
 
@@ -130,6 +154,31 @@ impl ServerHandler for McpServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<(), ErrorData> {
         self.tasks.cancel_task(&request.task_id)
+    }
+}
+
+/// `notifications/progress` from the task's own progress. A send failure
+/// means the client is gone, which the request's cancellation also says.
+async fn notify_progress(
+    peer: &Peer<RoleServer>,
+    progress_token: &ProgressToken,
+    handle: &TaskHandle<CommandOutput>,
+) {
+    let progress = handle.progress();
+    let mut notification =
+        ProgressNotificationParam::new(progress_token.clone(), progress.done as f64)
+            .with_message(progress_message(&progress));
+    if let Some(total) = progress.total {
+        notification = notification.with_total(total as f64);
+    }
+    let _ = peer.notify_progress(notification).await;
+}
+
+/// "2/4 encoding", or just the status while the total is unknown.
+fn progress_message(progress: &ProgressInfo) -> String {
+    match progress.total {
+        Some(total) => format!("{}/{total} {}", progress.done, progress.status),
+        None => progress.status.clone(),
     }
 }
 
@@ -183,6 +232,11 @@ fn completion_result(
     }
 }
 
+/// What a command's task answered.
+fn handle_result(output: utils::Result<CommandOutput>) -> CallToolResult {
+    output_result(output.map_err(|error| ReportedError::of(&error)))
+}
+
 /// What a command returned, in MCP's content vocabulary: an image goes inline
 /// as an image block, everything else as text. A batch's outputs nest, which
 /// content blocks cannot, so they come as `structuredContent` - with the same
@@ -226,11 +280,18 @@ fn cancelled_result() -> CallToolResult {
 mod tests {
     use super::*;
     use crate::command::server::{ServerRequest, command_runner};
-    use crate::command::{PendingOutputSender, pending_output};
     use rmcp::model::{ClientCapabilities, ClientConfig, ResultType, TaskPayload, TaskStatus};
     use rmcp::service::RunningService;
     use rmcp::{RoleClient, ServiceExt};
     use std::sync::mpsc::Receiver;
+    use tasks::{
+        Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks,
+        Visibility,
+    };
+    use tokio::sync::oneshot;
+
+    /// What answers a watched call: dropped once the task is cancelled.
+    type Watched = oneshot::Sender<CommandOutput>;
 
     /// How the fake UI answers a call.
     enum Answer {
@@ -238,30 +299,94 @@ mod tests {
         /// `Pending`, answered with this output after the delay.
         Later(Duration, CommandOutput),
         /// `Pending`, and the sender handed to the test to watch.
-        Watched(std::sync::mpsc::Sender<PendingOutputSender>),
+        Watched(std::sync::mpsc::Sender<Watched>),
+    }
+
+    /// A pending answer as the fake UI makes one: waits for `delay`, then
+    /// for the test's sender if it holds one.
+    #[derive(Debug)]
+    struct LateAnswer {
+        delay: Duration,
+        output: Option<CommandOutput>,
+        watched: Option<oneshot::Receiver<CommandOutput>>,
+    }
+
+    impl Task for LateAnswer {
+        type Output = CommandOutput;
+        fn name(&self) -> String {
+            "late answer".to_owned()
+        }
+        fn family(&self) -> Family {
+            Family::Awaited
+        }
+        fn lane(&self) -> Lane {
+            Lane::Cpu
+        }
+        fn deadline(&self) -> Option<Duration> {
+            None
+        }
+        fn on_handle_drop(&self) -> HandleDrop {
+            HandleDrop::Cancel
+        }
+        fn visibility(&self) -> Visibility {
+            Visibility::Invisible
+        }
+        fn in_perform(&self) -> InPerform {
+            InPerform::Continue
+        }
+        fn on_app_quit(&self) -> OnQuit {
+            OnQuit::Cancel
+        }
+        fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+            None
+        }
+        async fn run(self, task: TaskContext) -> utils::Result<CommandOutput> {
+            let delay = self.delay;
+            task.blocking(move || std::thread::sleep(delay)).await?;
+            match (self.output, self.watched) {
+                (Some(output), _) => Ok(output),
+                (None, Some(watched)) => Ok(watched.await?),
+                (None, None) => Err("nothing to answer".into()),
+            }
+        }
     }
 
     /// Answers every request the way `answer` says, on a thread of its own,
-    /// as the UI does between frames.
+    /// as the UI does between frames; a pending answer is a task on its
+    /// own `Tasks`.
     fn fake_ui(
         requests: Receiver<ServerRequest>,
         answer: impl Fn(&str) -> Answer + Send + 'static,
     ) {
         std::thread::spawn(move || {
+            let tasks = Tasks::new(tasks::Config {
+                cpu_workers: 1,
+                blocking_workers: 1,
+            })
+            .unwrap();
             for ServerRequest { call, reply } in requests {
                 match answer(&call.id) {
                     Answer::Now(completion) => reply.send(completion.map_err(Into::into)),
                     Answer::Later(delay, output) => {
-                        let (sender, pending) = pending_output();
-                        reply.send(Ok(CommandCompletion::Pending(pending)));
-                        std::thread::spawn(move || {
-                            std::thread::sleep(delay);
-                            sender.send(Ok(output));
-                        });
+                        let handle = tasks
+                            .spawn(LateAnswer {
+                                delay,
+                                output: Some(output),
+                                watched: None,
+                            })
+                            .unwrap();
+                        reply.send(Ok(CommandCompletion::Pending(handle)));
                     }
                     Answer::Watched(watch) => {
-                        let (sender, pending) = pending_output();
-                        reply.send(Ok(CommandCompletion::Pending(pending)));
+                        let (sender, receiver) = oneshot::channel();
+                        let handle = tasks
+                            .spawn(LateAnswer {
+                                delay: Duration::ZERO,
+                                output: None,
+                                watched: Some(receiver),
+                            })
+                            .unwrap();
+                        reply.send(Ok(CommandCompletion::Pending(handle)));
                         let _ = watch.send(sender);
                     }
                 }
@@ -426,14 +551,15 @@ mod tests {
             panic!("expected a task");
         };
         let sender = senders.recv().unwrap();
-        assert!(!sender.is_abandoned());
+        assert!(!sender.is_closed());
         client
             .peer()
             .cancel_task(CancelTaskParams::new(created.task.task_id.clone()))
             .await
             .unwrap();
+        // The editor's task is cancelled, which drops what it was awaiting.
         tokio::time::timeout(Duration::from_secs(5), async {
-            while !sender.is_abandoned() {
+            while !sender.is_closed() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })

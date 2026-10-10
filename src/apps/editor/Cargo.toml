@@ -35,8 +35,8 @@ base64 = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
-# `sync` only: how a command answers later (`PendingOutput`), which the
-# browser build needs too.
+# `sync` only: the channel a frame answers a command's task through
+# (`FrameAnswer`), which the browser build needs too.
 tokio = {workspace = true, features = ["sync"]}
 egui-noodle = { path = "../../packages/egui-noodle", features = ["serde"] }
 okhsl = {workspace = true}

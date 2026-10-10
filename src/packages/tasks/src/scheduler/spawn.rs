@@ -5,7 +5,7 @@ use super::{Inner, KeyedEntry};
 use crate::context::panic_message;
 use crate::handle::{Origin, Shared, cancelled_error, is_cancelled};
 use crate::queue::{Entry, Work};
-use crate::record::{FinishHook, Kind, Policy, Record, Schedule};
+use crate::record::{FinishHook, Interest, Kind, Policy, Record, Schedule};
 use crate::{
     Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle,
     TaskState, Visibility,
@@ -136,9 +136,12 @@ impl Inner {
         lock(&self.live).insert(record.id, record.clone());
         if let Some(parent) = parent {
             parent.add_child(record.id);
-            // Born into a cancelled task: the cascade already ran.
+            // A cancel landing between the record's creation (which read
+            // the flag) and the child's listing missed it: withdraw here
+            // what that cascade would have. Idempotent, so seeing it twice
+            // is fine.
             if parent.is_cancelled() {
-                record.cancel();
+                record.withdraw_interest(Interest::Parent);
             }
         }
         if let Some((map_key, _, keyed)) = &mut keyed {
@@ -215,6 +218,7 @@ impl Inner {
         // record's flag, which also reaches a task nobody holds a handle to.
         async_task.detach();
         runnable.schedule();
+        self.report_spawned(&record);
         Ok(TaskHandle::new(
             shared,
             record,

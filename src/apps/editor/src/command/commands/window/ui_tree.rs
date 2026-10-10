@@ -18,7 +18,7 @@ pub struct UiTree;
 
 impl Command for UiTree {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        Ok(CommandCompletion::Pending(ctx.defer_ui_tree_describe()))
+        ctx.defer_ui_tree_describe(&self.display_name())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

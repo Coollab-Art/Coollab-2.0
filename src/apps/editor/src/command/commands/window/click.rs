@@ -20,7 +20,8 @@ pub struct Click {
 
 impl Command for Click {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        Ok(CommandCompletion::Pending(ctx.defer_click(self.widget)))
+        let what = self.display_name();
+        ctx.defer_click(&what, self.widget)
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

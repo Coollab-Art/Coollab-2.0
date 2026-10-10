@@ -36,16 +36,19 @@ impl Lane {
     }
 }
 
-/// What dropping a task's [`crate::TaskHandle`] does. Separate from
-/// [`OnQuit`]: "the awaiter left" and "the app is closing" are different
-/// questions with different answers.
+/// Whether the task runs only for as long as someone wants it. A task's
+/// interests are its handles (the spawner's and every `Dedup` joiner's) and
+/// its parent; it is cancelled when the last is withdrawn - unless it is an
+/// interest of its own (`192-Task System.md`). Separate from [`OnQuit`]:
+/// "the awaiter left" and "the app is closing" are different questions with
+/// different answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HandleDrop {
     /// Nobody wants the answer any more, so the work stops: a screenshot a
     /// client stopped waiting for.
     Cancel,
     /// The work goes on without anyone awaiting it: an export the user can
-    /// see in the UI, whose client disconnected.
+    /// see in the UI, whose client disconnected. Only a force cancel ends it.
     Detach,
 }
 

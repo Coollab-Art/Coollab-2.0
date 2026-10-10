@@ -32,11 +32,11 @@ fn availability(ctx: &CommandContext, replace_command_id: Option<&str>) -> Avail
     preview_availability(ctx)
 }
 
-/// Runs `export`, built from the settings, and closes the dialog once it has
-/// written the file.
+/// Runs `export`, built from the settings, and closes the dialog once the
+/// export has started: it runs as a job the user can follow from there.
 fn run(ctx: &mut CommandContext, export: Box<dyn Command>) -> Result<CommandCompletion> {
     let completion = ctx.execute_in_current_history_entry(export)?;
-    if let CommandCompletion::Done(_) = completion {
+    if let CommandCompletion::Done(_) | CommandCompletion::Pending(_) = completion {
         ctx.image_export_dialog.close();
     }
     Ok(completion)

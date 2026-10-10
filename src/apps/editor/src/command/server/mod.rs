@@ -7,9 +7,10 @@
 //! Streamable HTTP service. A command call is handed to the UI thread over a
 //! channel and run there, inside the frame like every other command; the
 //! request waits for the answer - a frame or two for a local caller. A command
-//! that answers later (`CommandCompletion::Pending`) is then awaited without
-//! holding the UI up, and a client that goes away drops it, which is how the
-//! work learns it was abandoned.
+//! that answers later (`CommandCompletion::Pending`) hands back the handle of
+//! the task that answers it, awaited here without holding the UI up; a client
+//! that goes away drops the handle, which ends an answer nobody waits for and
+//! leaves a job running, and `tasks/cancel` over MCP cancels the task itself.
 //!
 //! Guards, per the MCP specification's advice for local servers: bound to
 //! `127.0.0.1`; any request carrying an `Origin` header is refused, since a
@@ -174,9 +175,24 @@ impl Server {
 
     /// Sends one event to every `GET /events` subscriber.
     pub fn publish(&self, event: &impl Serialize) {
+        self.publisher().publish(event);
+    }
+
+    /// What publishes from another thread: the task system's event hook.
+    pub fn publisher(&self) -> EventPublisher {
+        EventPublisher(self.events.clone())
+    }
+}
+
+/// Sends events to every `GET /events` subscriber, from any thread.
+#[derive(Clone)]
+pub struct EventPublisher(broadcast::Sender<String>);
+
+impl EventPublisher {
+    pub fn publish(&self, event: &impl Serialize) {
         if let Ok(json) = serde_json::to_string(event) {
             // An error only means nobody is subscribed.
-            let _ = self.events.send(json);
+            let _ = self.0.send(json);
         }
     }
 }

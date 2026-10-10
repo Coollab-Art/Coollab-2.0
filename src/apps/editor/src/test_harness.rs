@@ -153,7 +153,11 @@ impl TestEditor {
             if done(self) {
                 return;
             }
-            assert!(started.elapsed() < PATIENCE, "{what}: not in {PATIENCE:?}");
+            assert!(
+                started.elapsed() < PATIENCE,
+                "{what}: not in {PATIENCE:?} - live tasks: {:#?}",
+                self.tasks().live_snapshot()
+            );
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -193,20 +197,19 @@ impl TestEditor {
             .try_recv()
             .expect("the command ran in that frame")
             .map_err(|error| Error::from(error.message))?;
-        let CommandCompletion::Pending(mut pending) = completion else {
+        let CommandCompletion::Pending(handle) = completion else {
             self.settle();
             return Ok(completion);
         };
         let mut output = None;
         self.step_until("the command answered", |_| {
-            output = pending.try_output();
+            output = handle.try_output();
             output.is_some()
         });
         self.settle();
         output
             .unwrap() // unwrap() is safe: `step_until` returned once it was `Some`
             .map(CommandCompletion::Done)
-            .map_err(|error| Error::from(error.message))
     }
 
     /// Runs a command that must succeed and hand back a node.

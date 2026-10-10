@@ -1,8 +1,9 @@
 //! Drawing the UI egui built onto the host's surface, and into a PNG for
 //! `window.screenshot`.
 
-use super::{EditorState, encode_png};
+use super::EditorState;
 use crate::command::CommandOutput;
+use crate::preview::encode_png;
 use crate::theme;
 use runtime::gpu::texture_pool::{PooledTexture, TextureSpec};
 use runtime::{ColorSpace, ImageData};

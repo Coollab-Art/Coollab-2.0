@@ -6,11 +6,11 @@
 //! it done swaps the function in. In between the last good frame stays up,
 //! with a spinner once the wait is long enough to notice.
 
-use super::{EditorState, encode_png};
+use super::EditorState;
 use crate::command::PreviewSource;
 use crate::document::{NodeId, input_id, instance_label};
 use crate::nodes_library::nodes_lib_apply_events;
-use crate::preview::Preview;
+use crate::preview::{Preview, encode_png};
 use compiler::data_graph::DataGraph;
 use compiler::variable_id_of_unwired_pin;
 use compiler_frontend::nodeslib::switcher_definition_id;
@@ -244,19 +244,12 @@ impl EditorState {
         Ok(())
     }
 
-    /// Pick up node files added, changed or removed on disk.
-    // TODO(Task) polls every frame, on the UI thread. It becomes a coalescing
-    // `tasks::Trigger` armed by the watcher's events (notify's native watcher
-    // for latency, this poll kept as a periodic Background task as the safety
-    // net), with the reload itself as the task.
-    pub(super) fn poll_node_files(&mut self) {
-        let Some(node_watcher) = &mut self.node_watcher else {
+    /// Pick up the node files added, changed or removed on disk since the
+    /// last time. What `ReloadNodeFiles` does, on the Main lane.
+    pub fn reload_node_files(&mut self) {
+        let Some(node_watcher) = &self.node_watcher else {
             return;
         };
-        if let Err(error) = node_watcher.poll() {
-            tracing::error!("Node watcher poll failed: {error}");
-            return;
-        }
         let changed = nodes_lib_apply_events(node_watcher, &mut self.nodes_lib);
         // An edited shader may have dropped an input some wire was plugged
         // into. It reaches the preview through the library revision in the
@@ -303,6 +296,10 @@ impl PreviewSource for RuntimePreview<'_> {
     fn render_png(&mut self, size: ImageSize) -> Result<Vec<u8>> {
         let image = self.runtime.render(self.blackboard, size)?;
         encode_png(&self.runtime.to_cpu_image_rgba8(&image)?)
+    }
+
+    fn blackboard(&self) -> Blackboard {
+        self.blackboard.clone()
     }
 }
 

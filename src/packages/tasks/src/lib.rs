@@ -21,7 +21,7 @@ mod sync;
 mod task;
 mod trigger;
 
-pub use context::{SliceHandle, TaskContext};
+pub use context::{Sleep, SliceHandle, TaskContext, YieldNow};
 pub use family::Family;
 pub use handle::{Cancelled, SharedError, TaskHandle, is_cancelled};
 pub use info::{ProgressInfo, TaskInfo, TimingInfo};

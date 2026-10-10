@@ -8,7 +8,7 @@ use utils::Result;
 
 /// Export the preview with the image export settings - what the dialog shows,
 /// whether or not it is open - as `preview.export_image` does, so never over
-/// an existing file. Closes the dialog once the file is written.
+/// an existing file. Closes the dialog once the export has started.
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct Export;
 

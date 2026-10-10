@@ -29,6 +29,10 @@ impl EditorState {
         &self.node_graph
     }
 
+    pub fn tasks(&self) -> &tasks::Tasks {
+        &self.tasks
+    }
+
     pub fn palette(&self) -> &Palette {
         &self.palette
     }
@@ -47,9 +51,12 @@ impl EditorState {
         self.last_error.as_ref()
     }
 
-    /// Whether a compile is in flight, or a command's work is still waiting
-    /// on a frame.
+    /// Whether a compile is in flight, a command's work is still waiting on
+    /// a frame, or a job the UI started (an export) is still running.
     pub fn is_busy(&self) -> bool {
-        self.compiling.is_some() || self.wants_accesskit() || !self.window_captures.is_empty()
+        self.compiling.is_some()
+            || self.wants_accesskit()
+            || !self.window_captures.is_empty()
+            || !self.ui_answers.is_empty()
     }
 }

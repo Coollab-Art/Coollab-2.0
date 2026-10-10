@@ -42,7 +42,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🟦 Switcher: several scenes in one node, switching between them with a Crossfade transition
 - ✨ Undo / redo of every edit to the graph; a drag or a nudge with the arrow keys is a single step
 - ✨ Command palette (`Ctrl+Shift+P`): every action of the editor, searchable, recently used first, with its shortcut; an action that can't run right now says why
-- ✨ Image export (`Ctrl+E`): choose the file and the size, and export again with the same settings in one action; it warns before replacing a file
+- ✨ Image export (`Ctrl+E`): choose the file and the size, and export again with the same settings in one action; it warns before replacing a file; the export runs in the background, with a progress bar and a cancel button, so even a large image doesn't freeze the interface
 - ✨ Debug menu: the background tasks (with cancel and pause), egui's inspection windows, and more
 - ✨ Screen readers: menus and panels describe themselves through AccessKit (the node canvas doesn't yet)
 - ✨ Scripting: tools and AI agents can drive the editor over HTTP and MCP - run any command, take screenshots, read what's on screen and click it

@@ -86,7 +86,8 @@ enum CommandAnswer {
 }
 
 /// Runs one command call and answers once its output exists, however long
-/// that takes. A client that hangs up drops the wait, abandoning the work.
+/// that takes. A client that hangs up drops its handle to the work, which
+/// abandons an answer and leaves a job running.
 async fn command(State(state): State<AppState>, body: Bytes) -> Response {
     let call = match serde_json::from_slice::<CommandCall>(&body) {
         Ok(call) => call,
@@ -103,9 +104,9 @@ async fn command(State(state): State<AppState>, body: Bytes) -> Response {
     };
     let answer = match state.runner.run(call).await {
         Ok(CommandCompletion::Done(result)) => CommandAnswer::Done { result },
-        Ok(CommandCompletion::Pending(pending)) => match pending.output().await {
+        Ok(CommandCompletion::Pending(handle)) => match handle.await {
             Ok(result) => CommandAnswer::Done { result },
-            Err(error) => failed(error),
+            Err(error) => failed(ReportedError::of(&error)),
         },
         Ok(CommandCompletion::Unavailable { reason }) => CommandAnswer::Unavailable { reason },
         Err(error) => failed(error),

@@ -9,7 +9,7 @@ pub(crate) use run::current_record;
 pub(crate) use spawn::{SliceOutcome, SliceSpec, outcome_of};
 
 use crate::queue::{Lanes, Reschedule};
-use crate::record::{Kind, Record, Schedule};
+use crate::record::{Interest, Kind, Record, Schedule};
 use crate::{
     Family, InPerform, Lane, OnQuit, Task, TaskHandle, TaskId, TaskInfo, TaskKey, TaskState,
 };
@@ -75,6 +75,7 @@ pub struct QuitPlan {
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 type WakeHook = Box<dyn Fn(Lane) + Send + Sync>;
+type EventHook = Box<dyn Fn(TaskInfo) + Send + Sync>;
 
 /// Finished tasks kept for the monitor.
 pub(crate) const FINISHED_KEPT: usize = 100;
@@ -98,6 +99,9 @@ pub(crate) struct Inner {
     /// Told whenever a lane gets work, so the app can request a frame for
     /// the lanes it polls.
     wake_hook: OnceLock<WakeHook>,
+    /// Told when a task is spawned and when it ends, for clients following
+    /// the registry from outside (`GET /events`).
+    event_hook: OnceLock<EventHook>,
     perform: AtomicBool,
     shutdown: AtomicBool,
     clock: Clock,
@@ -125,6 +129,7 @@ impl Tasks {
             keyed: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             wake_hook: OnceLock::new(),
+            event_hook: OnceLock::new(),
             perform: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
             clock,
@@ -154,6 +159,14 @@ impl Tasks {
     /// once; a second hook is ignored.
     pub fn set_wake_hook(&self, hook: impl Fn(Lane) + Send + Sync + 'static) {
         let _ = self.0.wake_hook.set(Box::new(hook));
+    }
+
+    /// Called, from whichever thread it happens on, with a snapshot of a
+    /// task as it is spawned (`Queued`) and as it ends (`Done`, `Failed` or
+    /// `Cancelled`); slices are not reported. What a client's event stream
+    /// is fed from. Set once; a second hook is ignored.
+    pub fn set_event_hook(&self, hook: impl Fn(TaskInfo) + Send + Sync + 'static) {
+        let _ = self.0.event_hook.set(Box::new(hook));
     }
 
     /// Entering Perform cancels every running `InPerform::Hold` task and
@@ -198,6 +211,16 @@ impl Tasks {
         infos.sort_by_key(|info| info.id);
         // A task finishing between the two reads above is in both.
         infos.dedup_by_key(|info| info.id);
+        infos
+    }
+
+    /// Every live task, by id: what a progress strip reads each frame, without
+    /// the finished history.
+    pub fn live_snapshot(&self) -> Vec<TaskInfo> {
+        let now = self.0.now();
+        let records: Vec<Arc<Record>> = lock(&self.0.live).values().cloned().collect();
+        let mut infos: Vec<TaskInfo> = records.iter().map(|record| record.snapshot(now)).collect();
+        infos.sort_by_key(|info| info.id);
         infos
     }
 
@@ -315,17 +338,49 @@ impl Inner {
             lock(&self.keyed)
                 .retain(|(_, entry_key), entry| entry_key != key || entry.record.id != record.id);
         }
-        // A task that did not finish takes its slices and children with it.
-        if state != TaskState::Done {
-            for child in record.children() {
-                self.cancel(child);
-            }
+        // Over, the task wants nothing any more: its slices, and every child
+        // nothing else wants, go with it.
+        self.withdraw_from_children(record);
+        if record.kind == Kind::Task
+            && let Some(hook) = self.event_hook.get()
+        {
+            hook(record.snapshot(self.now()));
         }
         // Last, so the hook sees the registry without the task: a trigger
         // re-arming from it spawns afresh instead of joining a keyed task on
         // its way out.
         if let Some(hook) = record.take_on_finish() {
             hook(record);
+        }
+    }
+
+    /// Takes `interest` back from `record`, and cancels it if that was the
+    /// last one. A `Dedup` joiner may be arriving right now: it looks the
+    /// task up and becomes an interest under the keyed map's lock, so the
+    /// interests are read again under that lock, and the key is withdrawn
+    /// there before the cancel, so nobody joins a task on its way out.
+    pub(crate) fn withdraw(&self, record: &Arc<Record>, interest: Interest) {
+        if !record.withdraw_interest(interest) || record.is_finished() {
+            return;
+        }
+        if self.withdraw_key_if(record, || !record.has_interest()) {
+            self.cancel(record.id);
+        }
+    }
+
+    /// The parent's interest, taken back from every child still live.
+    fn withdraw_from_children(&self, parent: &Record) {
+        for child in parent.children() {
+            let child = lock(&self.live).get(&child).cloned();
+            if let Some(child) = child {
+                self.withdraw(&child, Interest::Parent);
+            }
+        }
+    }
+
+    pub(super) fn report_spawned(&self, record: &Record) {
+        if let Some(hook) = self.event_hook.get() {
+            hook(record.snapshot(self.now()));
         }
     }
 
@@ -355,6 +410,8 @@ impl Inner {
         true
     }
 
+    /// A force cancel: the task stops whatever wants it. Its children lose
+    /// its interest, which cancels the ones nothing else wants.
     pub(crate) fn cancel(&self, id: TaskId) {
         let Some(record) = lock(&self.live).get(&id).cloned() else {
             return;
@@ -363,9 +420,7 @@ impl Inner {
             return;
         }
         record.cancel();
-        for child in record.children() {
-            self.cancel(child);
-        }
+        self.withdraw_from_children(&record);
         // A worker asleep on the lane has to see the cancelled entry.
         self.notify_lane(record.lane());
     }

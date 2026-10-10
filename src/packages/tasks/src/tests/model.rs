@@ -52,8 +52,10 @@ struct Known {
     deadline_at: Option<Instant>,
     handle_drop: HandleDrop,
     key: Option<TaskKey>,
-    /// Handles the model still holds that count as owners.
-    owners: usize,
+    /// Handles the model still holds, each an interest in the task.
+    handles: usize,
+    /// Made its own interest by a `detach`: no handle drop cancels it.
+    detached: bool,
     /// Cancelled by the model, or superseded.
     cancelled: bool,
 }
@@ -191,7 +193,7 @@ impl Model {
                         "seed {}: Dedup did not join the live task",
                         self.seed
                     );
-                    self.known.get_mut(&live).unwrap().owners += 1;
+                    self.known.get_mut(&live).unwrap().handles += 1;
                     self.handles.push(handle);
                     return;
                 }
@@ -209,7 +211,8 @@ impl Model {
                 deadline_at: deadline.map(|deadline| now + deadline),
                 handle_drop,
                 key: key.map(|(key, _)| key),
-                owners: 1,
+                handles: 1,
+                detached: false,
                 cancelled: false,
             },
         );
@@ -456,12 +459,14 @@ ops:
         let detach = self.rng.chance(30);
         self.ops.push(format!("drop {id} detach={detach}"));
         let known = self.known.get_mut(&id).unwrap();
-        known.owners -= 1;
+        known.handles -= 1;
         if detach {
             handle.detach();
+            known.detached = true;
         } else {
             drop(handle);
-            if known.owners == 0 && known.handle_drop == HandleDrop::Cancel {
+            // A top-level task's interests are its handles and itself.
+            if known.handles == 0 && !known.detached && known.handle_drop == HandleDrop::Cancel {
                 known.cancelled = true;
             }
         }

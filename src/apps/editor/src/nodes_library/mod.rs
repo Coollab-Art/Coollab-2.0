@@ -1,6 +1,10 @@
 //! Loading the node definitions we ship, and keeping the library in step with
 //! the files on disk.
 
+mod watch;
+
+pub use watch::watch_node_files;
+
 use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
 use std::path::{Path, PathBuf};
 use utils::{Result, foldwatch};
@@ -52,15 +56,14 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 pub fn load_nodes_library_watched(
     nodes_path: PathBuf,
 ) -> Result<(NodesLibrary, foldwatch::Watcher)> {
-    let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"]).map_err(|error| {
+    let watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"]).map_err(|error| {
         format!(
             "could not watch the node files in {}: {error}",
             nodes_path.display()
         )
     })?;
-    watcher.poll()?;
     let mut nodes_lib = NodesLibrary::new(nodes_path);
-    nodes_lib_apply_events(&mut watcher, &mut nodes_lib);
+    nodes_lib_apply_events(&watcher, &mut nodes_lib);
     Ok((nodes_lib, watcher))
 }
 
@@ -72,35 +75,31 @@ fn load_nodes_library() -> NodesLibrary {
 }
 
 /// Drain the watcher's pending events into the library. Shared by startup and
-/// the per-frame poll so the two cannot treat a file differently.
-pub fn nodes_lib_apply_events(
-    watcher: &mut foldwatch::Watcher,
-    nodes_lib: &mut NodesLibrary,
-) -> bool {
-    // Copied out so the closure below can borrow the library mutably.
+/// the reload so the two cannot treat a file differently. `true` if the
+/// library changed: an event for a file whose content it already has (a
+/// save that changed nothing) changes nothing.
+pub fn nodes_lib_apply_events(watcher: &foldwatch::Watcher, nodes_lib: &mut NodesLibrary) -> bool {
+    let revision_before = nodes_lib.revision();
     let nodes_path = nodes_lib.nodes_root().to_owned();
-    let nodes_path = nodes_path.as_path();
-    let mut has_changed = false;
-    watcher.for_each_event(|path: &Path, event: foldwatch::Event| {
-        has_changed = true;
+    for (path, event) in watcher.take_events() {
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
                 if let (Ok(id), Ok(content)) = (
-                    NodeDefinitionId::from_path(path, nodes_path),
-                    read_node_content(path),
+                    NodeDefinitionId::from_path(&path, &nodes_path),
+                    read_node_content(&path),
                 ) && let Err(error) = nodes_lib.add_or_replace_node(&id, content)
                 {
                     tracing::warn!("Invalid node '{}': {error}", id.name);
                 }
             }
             foldwatch::Event::Removed => {
-                if let Ok(id) = NodeDefinitionId::from_path(path, nodes_path) {
+                if let Ok(id) = NodeDefinitionId::from_path(&path, &nodes_path) {
                     nodes_lib.remove_node(&id);
                 }
             }
         }
-    });
-    has_changed
+    }
+    nodes_lib.revision() != revision_before
 }
 
 #[cfg(test)]

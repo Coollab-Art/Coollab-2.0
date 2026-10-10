@@ -9,7 +9,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::task::Waker;
 use std::time::Duration;
 use web_time::Instant;
@@ -91,11 +91,43 @@ struct Scheduling {
     schedule: Schedule,
     /// The debug monitor's override of the declared family.
     family_override: Option<Family>,
-    /// From a task awaiting this one: the highest family among awaiters.
-    /// `Background` while nobody does, which raises nothing.
-    boost: Family,
     paused: bool,
 }
+
+/// Who wants the task: it runs for as long as one of these is left, and is
+/// cancelled when the last is withdrawn. Its effective family is the highest
+/// among them (`192-Task System.md`).
+#[derive(Debug)]
+struct Interests {
+    /// Handles to the task, the spawner's and every `Dedup` joiner's.
+    handles: usize,
+    /// Its parent, until the parent ends or is cancelled.
+    parent: bool,
+    /// The task itself: a `HandleDrop::Detach` task, or one a handle
+    /// detached from. Never withdrawn, so only a force cancel ends it.
+    own: bool,
+    /// Tasks awaiting this one through a handle. For the family only: each
+    /// already holds a handle, which is the interest.
+    awaiters: Vec<(TaskId, Weak<Record>)>,
+}
+
+impl Interests {
+    fn is_empty(&self) -> bool {
+        self.handles == 0 && !self.parent && !self.own
+    }
+}
+
+/// One interest in a task, as [`Record::withdraw_interest`] takes it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Interest {
+    Handle,
+    Parent,
+}
+
+/// How far `effective_family` follows awaiters and parents. A cycle of
+/// awaiters is a deadlock already; this keeps it from also being a stack
+/// overflow in the scheduler.
+const FAMILY_CHAIN_LIMIT: usize = 32;
 
 #[derive(Debug)]
 struct Timing {
@@ -169,6 +201,7 @@ pub(crate) struct Record {
     /// terminal path that goes through the registry (not on shutdown).
     on_finish: FinishHookSlot,
     scheduling: Mutex<Scheduling>,
+    interests: Mutex<Interests>,
     timing: Mutex<Timing>,
     children: Mutex<Vec<TaskId>>,
     error: Mutex<Option<String>>,
@@ -187,6 +220,19 @@ impl Record {
         schedule: Schedule,
         now: Instant,
     ) -> Self {
+        // The spawner's handle is counted here rather than when it is
+        // built: a `Dedup` joiner can arrive, and leave, in between.
+        let interests = Interests {
+            handles: match kind {
+                Kind::Task => 1,
+                Kind::Slice => 0,
+            },
+            // Born into a cancelled parent, the task gets no interest from
+            // it: the cascade already ran.
+            parent: parent.as_ref().is_some_and(|parent| !parent.is_cancelled()),
+            own: policy.handle_drop == HandleDrop::Detach,
+            awaiters: Vec::new(),
+        };
         Self {
             id,
             name,
@@ -203,9 +249,9 @@ impl Record {
             scheduling: Mutex::new(Scheduling {
                 schedule,
                 family_override: None,
-                boost: Family::Background,
                 paused: false,
             }),
+            interests: Mutex::new(interests),
             timing: Mutex::new(Timing {
                 created_at: now,
                 finished_at: None,
@@ -231,19 +277,90 @@ impl Record {
             .unwrap_or(self.policy.family)
     }
 
-    /// What the scheduler orders by: the family, raised to that of any task
-    /// awaiting this one, and for a slice to its parent's.
+    /// What the scheduler orders by: the highest family among the task's own
+    /// and its interests' - its parent's while the parent still wants it,
+    /// and every awaiter's for as long as it awaits. Falls again when an
+    /// awaiter leaves.
     pub fn effective_family(&self) -> Family {
-        let own = {
-            let scheduling = lock(&self.scheduling);
-            scheduling
-                .boost
-                .max(scheduling.family_override.unwrap_or(self.policy.family))
-        };
-        match &self.parent {
-            Some(parent) => own.max(parent.effective_family()),
-            None => own,
+        self.effective_family_within(FAMILY_CHAIN_LIMIT)
+    }
+
+    fn effective_family_within(&self, depth: usize) -> Family {
+        let own = self.family();
+        if depth == 0 {
+            return own;
         }
+        // Read in one lock, followed outside it: an awaiter's family is its
+        // own chain of locks.
+        let (parent_wants, awaiters) = {
+            let interests = lock(&self.interests);
+            let awaiters: Vec<Arc<Record>> = interests
+                .awaiters
+                .iter()
+                .filter_map(|(_, awaiter)| awaiter.upgrade())
+                .collect();
+            (interests.parent, awaiters)
+        };
+        let mut family = own;
+        if parent_wants && let Some(parent) = &self.parent {
+            family = family.max(parent.effective_family_within(depth - 1));
+        }
+        for awaiter in awaiters {
+            family = family.max(awaiter.effective_family_within(depth - 1));
+        }
+        family
+    }
+
+    /// `awaiter` polls a handle to this task: its importance becomes ours
+    /// until [`Self::remove_awaiter`].
+    pub fn add_awaiter(&self, awaiter: &Arc<Record>) {
+        let mut interests = lock(&self.interests);
+        if !interests.awaiters.iter().any(|(id, _)| *id == awaiter.id) {
+            interests
+                .awaiters
+                .push((awaiter.id, Arc::downgrade(awaiter)));
+        }
+    }
+
+    pub fn remove_awaiter(&self, awaiter: TaskId) {
+        lock(&self.interests)
+            .awaiters
+            .retain(|(id, _)| *id != awaiter);
+    }
+
+    /// One more handle to the task: a `Dedup` joiner's.
+    pub fn add_handle_interest(&self) {
+        lock(&self.interests).handles += 1;
+    }
+
+    /// The task becomes its own interest, so no withdrawal cancels it any
+    /// more: what `TaskHandle::detach` grants.
+    pub fn add_own_interest(&self) {
+        lock(&self.interests).own = true;
+    }
+
+    /// Takes `interest` back; `true` when it was the last one, in which case
+    /// nobody wants the task and the registry cancels it. `false` too when
+    /// that interest was already withdrawn, so the parent's can be withdrawn
+    /// at its cancel and again at its finish.
+    pub fn withdraw_interest(&self, interest: Interest) -> bool {
+        let mut interests = lock(&self.interests);
+        let was_held = match interest {
+            Interest::Handle => {
+                let held = interests.handles > 0;
+                interests.handles = interests.handles.saturating_sub(1);
+                held
+            }
+            Interest::Parent => std::mem::take(&mut interests.parent),
+        };
+        was_held && interests.is_empty()
+    }
+
+    /// Whether anyone wants the task. Read again under the keyed map's lock
+    /// before cancelling, since a `Dedup` joiner becomes an interest under
+    /// that lock.
+    pub fn has_interest(&self) -> bool {
+        !lock(&self.interests).is_empty()
     }
 
     /// When the task is due, as the scheduler sees it: its own deadline or
@@ -260,12 +377,6 @@ impl Record {
             Some(parents) => Some(own.map_or(parents, |own| own.min(parents))),
             None => own,
         }
-    }
-
-    /// Raises the effective family to at least `family`; never lowers it.
-    pub fn boost_to(&self, family: Family) {
-        let mut scheduling = lock(&self.scheduling);
-        scheduling.boost = scheduling.boost.max(family);
     }
 
     pub fn set_family_override(&self, family: Option<Family>) {

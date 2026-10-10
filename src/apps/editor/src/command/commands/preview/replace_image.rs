@@ -1,7 +1,6 @@
-use super::{RequestedSize, export_preview_png, preview_availability};
+use super::{RequestedSize, preview_availability, start_export};
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
-    StaticRisk,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
 use crate::files;
 use schemars::JsonSchema;
@@ -11,7 +10,8 @@ use utils::Result;
 
 /// Render the preview at `size` and save it as a PNG at `path`, replacing the
 /// file there if there is one. `preview.export_image` is the same without
-/// ever replacing anything.
+/// ever replacing anything. A job: answered once the file is written, and
+/// listed by `tasks.list` meanwhile.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReplaceImage {
@@ -23,8 +23,7 @@ pub struct ReplaceImage {
 
 impl Command for ReplaceImage {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        export_preview_png(ctx, &self.path, self.size, files::write_file)?;
-        Ok(CommandOutput::Nothing.into())
+        start_export(ctx, &self.path, self.size, files::write_file)
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {

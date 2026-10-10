@@ -173,7 +173,21 @@ impl Runtime {
         image_data.resized(target_size, behaviour, &mut self.texture_context())
     }
 
-    /// Non-blocking: the returned `PendingReadback` is waited on later.
+    /// Delivers what the GPU has finished since the last call: the map
+    /// callback a `PendingReadback` waits on. Once per frame, by the thread
+    /// that owns the queue. A `queue.submit` delivers too, but a frame whose
+    /// output is cached submits nothing, and a readback submitted the frame
+    /// before would wait forever (`192-Task System.md`).
+    pub fn poll_device(&self) -> Result<()> {
+        self.wgpu
+            .device
+            .poll(wgpu::PollType::Poll)
+            .map(|_| ())
+            .map_err(|error| format!("GPU poll failed: {error}").into())
+    }
+
+    /// Non-blocking: the returned `PendingReadback` is awaited later, or
+    /// waited for with `wait_and_read`.
     pub fn submit_image_readback(
         &mut self,
         image_data: &ImageData,

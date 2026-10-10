@@ -10,8 +10,9 @@ pub use recompile::Recompile;
 pub use replace_image::ReplaceImage;
 pub use screenshot::Screenshot;
 
-use crate::command::{Availability, CommandContext};
+use crate::command::{Availability, CommandCompletion, CommandContext};
 use crate::files;
+use crate::image_export::ExportPng;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -71,19 +72,21 @@ pub(in crate::command) fn preview_availability(ctx: &CommandContext) -> Availabi
     }
 }
 
-/// Renders one frame at `size` and hands the PNG to `write`, which decides
-/// whether an existing file may be replaced - two commands rather than a
-/// flag, since the risk belongs to the type (`190-Command Risk.md`).
-// TODO(Task) on the UI thread, so a large size freezes the editor for a
-// moment. As a job: render and read back on the GPU lane, encode on the CPU
-// lane, write on the Blocking lane - and a cancel mid-write must delete the
-// partial file.
-fn export_preview_png(
+/// Starts the job that renders one frame at `size` and hands the PNG to
+/// `write`, which decides whether an existing file may be replaced - two
+/// commands rather than a flag, since the risk belongs to the type
+/// (`190-Command Risk.md`). Answered once the file is written.
+fn start_export(
     ctx: &mut CommandContext,
     path: &Path,
     size: RequestedSize,
     write: fn(&Path, &[u8]) -> Result<()>,
-) -> Result<()> {
-    let png = ctx.preview.render_png(size.image_size()?)?;
-    write(path, &png)
+) -> Result<CommandCompletion> {
+    let handle = ctx.tasks.spawn(ExportPng::new(
+        path.to_owned(),
+        size.image_size()?,
+        ctx.preview.blackboard(),
+        write,
+    ))?;
+    Ok(CommandCompletion::Pending(handle))
 }

@@ -47,8 +47,18 @@ impl Coalesce {
 }
 
 /// Arms a task of type `T`, built by the factory each time one is needed.
+/// Cheap to clone, so whatever changes - a file watcher's callback on its
+/// own thread - holds one and arms it from there.
 pub struct Trigger<T: Task> {
     inner: Arc<TriggerInner<T>>,
+}
+
+impl<T: Task> Clone for Trigger<T> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
 }
 
 struct TriggerInner<T: Task> {

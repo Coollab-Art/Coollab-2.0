@@ -1,6 +1,6 @@
-use super::tasks_monitor::show_tasks_monitor;
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
+use super::tasks_monitor::show_tasks_monitor;
 use super::{EGUI_INSPECTION, TASKS_MONITOR, label};
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::Set;

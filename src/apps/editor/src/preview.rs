@@ -2,11 +2,17 @@
 
 use runtime::ImageData;
 use std::time::Duration;
-use utils::{Error, ImageSize};
+use utils::{Error, ImageSize, Result};
 
 /// A compile shorter than this shows no spinner, so a quick edit doesn't
 /// flicker one.
 const SPINNER_DELAY: Duration = Duration::from_millis(200);
+
+pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png)?;
+    Ok(png.into_inner())
+}
 
 /// The last frame the graph produced, and its binding into egui.
 pub struct Preview {

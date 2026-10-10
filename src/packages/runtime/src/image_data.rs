@@ -2,7 +2,10 @@ use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
+use std::task::{Context, Poll, Waker};
 use utils::internal;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -389,11 +392,21 @@ impl ImageData {
             return Ok(cpu.0.to_rgba8());
         }
 
-        // Slow path: download from GPU (submit + wait immediately)
-        let pending = self.submit_readback(ctx)?;
-        let data = pending.wait_and_read(&ctx.wgpu.device)?;
-        image::RgbaImage::from_raw(data.size.width(), data.size.height(), data.pixels)
-            .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
+        // Slow path: download from GPU (submit + wait immediately). A browser
+        // cannot wait on the GPU: it awaits `submit_readback` from a task.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.submit_readback(ctx)?
+                .wait_and_read()?
+                .into_rgba_image()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = ctx;
+            Err(utils::unsupported_in_browser!(
+                "Reading an image back from the GPU without waiting for it asynchronously"
+            ))
+        }
     }
 
     /// Submit GPU readback commands without blocking, enabling pipelined readback:
@@ -404,13 +417,24 @@ impl ImageData {
     }
 }
 
-/// Call `wait_and_read()` to block until the submitted GPU readback completes.
-/// See `63-NDI Output.md`.
+/// A readback submitted to the GPU, not yet on the CPU. A future, so a task
+/// awaits it without holding a thread; `wait_and_read` blocks for a caller
+/// outside any lane. See `63-NDI Output.md`.
 pub struct PendingReadback {
     buffer: wgpu::Buffer,
+    device: wgpu::Device,
     size: ImageSize,
     unpadded_bytes_per_row: u32,
     padded_bytes_per_row: u32,
+    /// `None` until the first poll asks for the mapping.
+    mapping: Option<Arc<Mutex<Mapping>>>,
+}
+
+/// What the map callback hands the future.
+#[derive(Default)]
+struct Mapping {
+    result: Option<std::result::Result<(), wgpu::BufferAsyncError>>,
+    waker: Option<Waker>,
 }
 
 /// Raw RGBA8 pixel data downloaded from the GPU.
@@ -419,26 +443,38 @@ pub struct ReadbackData {
     pub size: ImageSize,
 }
 
+impl ReadbackData {
+    pub fn into_rgba_image(self) -> Result<image::RgbaImage> {
+        image::RgbaImage::from_raw(self.size.width(), self.size.height(), self.pixels)
+            .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
+    }
+}
+
 impl PendingReadback {
-    pub fn wait_and_read(self, device: &wgpu::Device) -> Result<ReadbackData> {
+    /// Blocks until the GPU is done and the pixels are here. Native only: a
+    /// browser cannot wait on the GPU, it awaits the future instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait_and_read(self) -> Result<ReadbackData> {
         let buffer_slice = self.buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
-
-        // TODO(Image) Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
-        // to rely on the callback to know when the buffer is mapped. (Or maybe we just disable exporting images in the Web version?
-        device
+        self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|e| format!("GPU poll failed during readback: {e}"))?;
-
         receiver
             .recv()
             .map_err(|e| format!("Failed to receive map_async result: {e}"))?
             .map_err(|e| format!("Buffer mapping failed: {e}"))?;
+        self.read_mapped()
+    }
 
-        let data = buffer_slice
+    /// The pixels, once the buffer is mapped.
+    fn read_mapped(&self) -> Result<ReadbackData> {
+        let data = self
+            .buffer
+            .slice(..)
             .get_mapped_range()
             .map_err(|e| format!("Failed to map the readback buffer: {e}"))?;
         // Strip row padding
@@ -446,14 +482,68 @@ impl PendingReadback {
         for chunk in data.chunks(self.padded_bytes_per_row as usize) {
             pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
         }
-
-        drop(data); // TODO(Image) is this necessary?
+        // The range must be gone before the buffer is unmapped.
+        drop(data);
         self.buffer.unmap();
-
         Ok(ReadbackData {
             pixels,
             size: self.size,
         })
+    }
+}
+
+impl Future for PendingReadback {
+    type Output = Result<ReadbackData>;
+
+    /// The map callback fires when some thread processes the GPU's completed
+    /// work - a `queue.submit`, or the `Runtime::poll_device` the frame loop
+    /// calls every frame since a frame may submit nothing; this poll adds a
+    /// non-blocking one so a readback already done answers at once.
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mapping = match &self.mapping {
+            Some(mapping) => mapping.clone(),
+            None => {
+                let mapping = Arc::new(Mutex::new(Mapping::default()));
+                let shared = mapping.clone();
+                self.buffer
+                    .slice(..)
+                    .map_async(wgpu::MapMode::Read, move |result| {
+                        let waker = {
+                            let mut mapping = utils::lock(&shared);
+                            mapping.result = Some(result);
+                            mapping.waker.take()
+                        };
+                        // Outside the lock: the wake may poll this future.
+                        if let Some(waker) = waker {
+                            waker.wake();
+                        }
+                    });
+                self.mapping = Some(mapping.clone());
+                mapping
+            }
+        };
+        // Before the lock: the callback may fire from inside this call, on
+        // this very thread, and it takes the lock.
+        if let Err(error) = self.device.poll(wgpu::PollType::Poll) {
+            return Poll::Ready(Err(
+                format!("GPU poll failed during readback: {error}").into()
+            ));
+        }
+        let mapped = {
+            let mut mapping = utils::lock(&mapping);
+            match mapping.result.take() {
+                Some(mapped) => mapped,
+                None => {
+                    mapping.waker = Some(cx.waker().clone());
+                    return Poll::Pending;
+                }
+            }
+        };
+        Poll::Ready(
+            mapped
+                .map_err(|e| format!("Buffer mapping failed: {e}").into())
+                .and_then(|()| self.read_mapped()),
+        )
     }
 }
 
@@ -537,9 +627,11 @@ fn submit_gpu_readback(
 
     Ok(PendingReadback {
         buffer,
+        device: ctx.wgpu.device.clone(),
         size: ImageSize::new_clamped(width, height),
         unpadded_bytes_per_row,
         padded_bytes_per_row,
+        mapping: None,
     })
 }
 

@@ -4,13 +4,7 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 ### Tasks system
 
-- in the Monitor debug window:
-  - can we make it so when we clikck on one of the columns of the table it sorts by that, and reclicking changes order? Eg i would like to sort by ID, but newest id first. And maybe sometimes i want to sort by Age, etc. Does egui have a built-in thing for that? If not maybe we should do our own very good Table widget, it will be useful in several situations.
-  - on the "Main: 0 queued Gpu: 0 queued Cpu: 0 queued Blocking: 0 queued" line it's hard to read, maybe make each lane on a new line?
-  - cancelling a slice did nothing, i guess it should have cancelled itself and the parent?
-
-- Guideline: never do slow things on the UI thread. The [[Task]] system exists for that; what still runs on the UI thread, and the hot-reload and [[Autosave]] triggers still to build on it, are listed in [[Task]].
-- Need the toaster notif system from Coollab v1 for progress bars
+- What would be the next steps of the Task system?
 
 ### Merge Editor branch into main
 
@@ -53,10 +47,14 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 - setup backward compatibility now?
 - need its own solid battery of tests?
+- each scene should be a separate file
+- autosave
 
 ### User Settings
 
 ### Split editor / window
+
+- share one runtime betweenall the ouput windows ? How does it work if each has its own render loop schedule?
 
 - What is the proper way to handle vsync ? Respecting the vsync the screen wants, not an arbitrary 60 number
 - `CommandContext` grows by one field, one positional `new()` parameter and two threading lines at its construction sites in `editor_state` for every menu or dialog a command can open (`palette`, `nodes_menu_request`, `image_export_dialog`). Group the editor's view state into one struct passed as a single `&mut`?

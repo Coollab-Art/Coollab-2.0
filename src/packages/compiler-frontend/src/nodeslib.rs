@@ -68,6 +68,10 @@ pub struct NodeDefinition {
     /// Also what tells the editor which kind of node this is: a node whose pins
     /// are all there is to it gets `Plain`.
     pub default_config: NodeConfig,
+    /// Of the file it was parsed from, so a reload of the same content changes
+    /// nothing: an editor saving a file it did not change. `None` for a
+    /// builtin.
+    content_hash: Option<u64>,
 }
 
 /// The structural state a node needs the user to author, beyond wiring its
@@ -112,6 +116,7 @@ fn builtin_definitions() -> Vec<NodeDefinition> {
             scenes: vec![],
             transition: None,
         },
+        content_hash: None,
     }]
 }
 
@@ -257,18 +262,27 @@ impl NodesLibrary {
     /// Parse `content` as ISF and insert/update the node at `id`, building its
     /// prototype. Used by hot-reload on every file change: a definition whose
     /// file no longer parses is rejected here rather than reaching the editor
-    /// half-built.
+    /// half-built. The same content again changes nothing, not even the
+    /// revision.
     pub fn add_or_replace_node(
         &mut self,
         id: &NodeDefinitionId,
         content: String,
     ) -> utils::Result<()> {
+        let content_hash = utils::stable_hash(&content);
+        if self
+            .find(id)
+            .is_some_and(|definition| definition.content_hash == Some(content_hash))
+        {
+            return Ok(());
+        }
         let folder = self.nodes_root.join(&id.tab).join(&id.category);
         let prototype = DtnIsf::new(&folder, &content, &id.name)?;
         let definition = NodeDefinition {
             id: id.clone(),
             prototype: Box::new(prototype),
             default_config: NodeConfig::Plain,
+            content_hash: Some(content_hash),
         };
         get_or_create_tab_mut(&mut self.tabs, &id.tab)
             .get_or_create_category_mut(&id.category)

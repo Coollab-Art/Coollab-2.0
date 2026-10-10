@@ -370,3 +370,25 @@ fn a_held_task_that_slipped_into_perform_runs_to_the_end_with_its_slices() {
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(held.try_output().unwrap().unwrap(), 1);
 }
+
+#[test]
+fn a_sleeping_task_holds_no_lane_and_wakes_on_time() {
+    let (tasks, clock, log) = tasks();
+    let mut sleeper = probe("sleeper", Family::Awaited, &log);
+    sleeper.body = body(|task| async move {
+        task.sleep(Duration::from_millis(100)).await;
+        Ok(1)
+    });
+    let sleeper = tasks.spawn(sleeper).unwrap();
+    tasks
+        .spawn(probe("other", Family::Background, &log))
+        .unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["sleeper", "other"]);
+    assert_eq!(sleeper.state(), TaskState::Queued);
+    clock.advance(Duration::from_millis(99));
+    assert_eq!(poll_all(&tasks, Lane::Cpu).ran, 0);
+    clock.advance(Duration::from_millis(1));
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(sleeper.try_output().unwrap().unwrap(), 1);
+}

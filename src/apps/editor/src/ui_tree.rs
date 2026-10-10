@@ -3,7 +3,7 @@
 //! in it. Why clicks rather than a command per widget:
 //! `187-Window Click and UI Tree.md`.
 
-use crate::command::PendingOutputSender;
+use crate::command::FrameAnswerSender;
 use egui::accesskit::{Action, ActionRequest, Node, NodeId, Role, Toggled, TreeId, TreeUpdate};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -13,10 +13,10 @@ use utils::Result;
 
 /// A `window.*` command waiting for a frame's tree.
 pub enum UiTreeRequest {
-    Describe(PendingOutputSender),
+    Describe(FrameAnswerSender),
     Click {
         widget: WidgetQuery,
-        reply: PendingOutputSender,
+        reply: FrameAnswerSender,
     },
 }
 
@@ -25,13 +25,13 @@ impl UiTreeRequest {
         self.reply().is_abandoned()
     }
 
-    pub fn into_reply(self) -> PendingOutputSender {
+    pub fn into_reply(self) -> FrameAnswerSender {
         match self {
             UiTreeRequest::Describe(reply) | UiTreeRequest::Click { reply, .. } => reply,
         }
     }
 
-    fn reply(&self) -> &PendingOutputSender {
+    fn reply(&self) -> &FrameAnswerSender {
         match self {
             UiTreeRequest::Describe(reply) | UiTreeRequest::Click { reply, .. } => reply,
         }

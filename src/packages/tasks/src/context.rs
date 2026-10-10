@@ -1,5 +1,5 @@
 use crate::handle::cancelled_error;
-use crate::record::Record;
+use crate::record::{Record, Schedule};
 use crate::scheduler::{Inner, SliceOutcome, SliceSpec, outcome_of};
 use crate::{Lane, Progress, Task, TaskHandle, TaskId};
 use std::any::Any;
@@ -7,8 +7,10 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
+use std::time::Duration;
 use tokio::sync::oneshot;
 use utils::{Result, internal};
+use web_time::Instant;
 
 /// What a running task has: its identity, its progress, cancellation, and
 /// the means to start slices and nested tasks.
@@ -49,6 +51,18 @@ impl TaskContext {
         YieldNow { yielded: false }
     }
 
+    /// Continues once `duration` has passed, holding no lane meanwhile: the
+    /// task is queued again with its ready time moved, so a periodic task is
+    /// a loop around one of these.
+    pub fn sleep(&self, duration: Duration) -> Sleep {
+        Sleep {
+            record: self.record.clone(),
+            tasks: self.tasks.clone(),
+            duration,
+            until: None,
+        }
+    }
+
     /// Computation on the Cpu lane. Starts now and runs in parallel with
     /// this task; the handle is awaited whenever its result is needed, so a
     /// pipeline keeps several in flight.
@@ -87,10 +101,11 @@ impl TaskContext {
         self.slice(Lane::Main, work)
     }
 
-    /// A task of its own, a child of this one: cancelled with it, at least
-    /// as important as it, due when it is, shown under it. Its own
-    /// [`crate::HandleDrop`] says what happens when this task returns without
-    /// awaiting it.
+    /// A task of its own, a child of this one: at least as important as it,
+    /// due when it is, shown under it. This task is one of its interests,
+    /// withdrawn when this task ends or is cancelled: the child is cancelled
+    /// with it unless something else wants it - a handle still held, a
+    /// `Dedup` joiner, or itself when it is [`crate::HandleDrop::Detach`].
     pub fn spawn<T: Task>(&self, task: T) -> Result<TaskHandle<T::Output>> {
         self.tasks()?
             .spawn_task(task, Some(&self.record), None, None)
@@ -215,5 +230,40 @@ impl Future for YieldNow {
             cx.waker().wake_by_ref();
             Poll::Pending
         }
+    }
+}
+
+/// See [`TaskContext::sleep`].
+pub struct Sleep {
+    record: Arc<Record>,
+    tasks: Weak<Inner>,
+    duration: Duration,
+    until: Option<Instant>,
+}
+
+impl Future for Sleep {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let Some(tasks) = self.tasks.upgrade() else {
+            // Shutting down: nothing will poll this again, so it may as well
+            // be over.
+            return Poll::Ready(());
+        };
+        let now = tasks.now();
+        let duration = self.duration;
+        let until = *self.until.get_or_insert(now + duration);
+        if now >= until {
+            return Poll::Ready(());
+        }
+        // Queued again with the ready time moved: `pop_ready` skips the
+        // entry until then, and a worker sleeps until then too. A poll
+        // before the time (a spurious wake) just queues it once more.
+        self.record.set_schedule(Schedule {
+            ready_at: until,
+            deadline_at: self.record.schedule().deadline_at,
+        });
+        cx.waker().wake_by_ref();
+        Poll::Pending
     }
 }

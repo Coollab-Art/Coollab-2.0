@@ -14,7 +14,10 @@
 //! still open (see `obsidian-vault/Coollab/Editor.md` and `Runtime.md`).
 //!
 //! The UI thread owns the task system's Main and Gpu lanes, and polls them
-//! every frame: Main before the UI, Gpu right after the live render.
+//! every frame: Main before the UI, handing its slices the `EditorState`
+//! itself (a task applies its result by issuing a command, or by reaching
+//! what no command can); Gpu right after the live render, handing its slices
+//! the `Runtime`.
 //!
 //! What the editor owns lives here; the frame's steps in `frame`; keeping the
 //! preview compiled and rendered in `graph`; drawing the UI into a texture in
@@ -40,16 +43,20 @@ use utils::{Error, ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
 use crate::command::server::Server;
-use crate::command::{Command, CommandQueue, History, Palette, PendingOutputSender, Reply};
+use crate::command::{
+    Command, CommandOutput, CommandQueue, FrameAnswerSender, History, Palette, Reply,
+};
 use crate::debug_options::{self, DebugMenu};
 use crate::document::{Document, NodeIdMinter};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::nodes_library::watch_node_files;
 use crate::preview::Preview;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
 use graph::{CompileKey, Compiling};
-use tasks::{Lane, Tasks};
+use tasks::{Lane, TaskHandle, Tasks};
+
 use ui_automation::UiAutomation;
 
 /// Everything the editor takes from outside itself: where it keeps what it
@@ -73,8 +80,9 @@ pub struct EditorEnvironment {
 
 pub struct EditorState {
     nodes_lib: NodesLibrary,
-    /// `None` for a library that never changes.
-    node_watcher: Option<foldwatch::Watcher>,
+    /// `None` for a library that never changes. Shared with the task that
+    /// polls it, and holding the trigger that reloads what changed.
+    node_watcher: Option<Arc<foldwatch::Watcher>>,
     user_data_directory: PathBuf,
     document: Document,
     history: History,
@@ -113,7 +121,11 @@ pub struct EditorState {
     frames_per_second: f32,
     /// Clients waiting for `window.screenshot`, answered once this frame
     /// is painted.
-    window_captures: Vec<PendingOutputSender>,
+    window_captures: Vec<FrameAnswerSender>,
+    /// The answers of commands the UI issued that are still being worked
+    /// on - an export - kept so that a failure reaches the user as the
+    /// preview's error, since nobody else reads them.
+    ui_answers: Vec<TaskHandle<CommandOutput>>,
     ui_automation: UiAutomation,
     /// What the OS file picker is modal to. `None` without a window.
     dialog_parent: Option<Arc<Window>>,
@@ -179,6 +191,23 @@ impl EditorState {
                 None
             }
         });
+        if let Some(server) = &server {
+            // Every task's start and end, for `GET /events`.
+            let publisher = server.publisher();
+            tasks.set_event_hook(move |info| {
+                publisher.publish(&serde_json::json!({
+                    "task": info.id.0,
+                    "name": info.name,
+                    "state": info.state,
+                    "error": info.error,
+                }));
+            });
+        }
+
+        let node_watcher = node_watcher.map(Arc::new);
+        if let Some(watcher) = &node_watcher {
+            watch_node_files(&tasks, watcher)?;
+        }
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
         load_debug_options(&user_data_directory);
@@ -208,6 +237,7 @@ impl EditorState {
             nodes_menu_request: None,
             frames_per_second: 0.0,
             window_captures: Vec::new(),
+            ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),
             dialog_parent,
             device,
@@ -217,6 +247,14 @@ impl EditorState {
             dock_state: create_dock_state(),
             requests: Vec::new(),
         })
+    }
+}
+
+impl EditorState {
+    /// Issues `command` with the next frame's: how a task applies its result
+    /// from a Main-lane slice, so the change is seen like any other.
+    pub fn push_command(&mut self, command: impl Command + 'static) {
+        self.commands.push(command);
     }
 }
 
@@ -236,10 +274,4 @@ fn load_debug_options(user_data_directory: &Path) {
     }
     #[cfg(target_arch = "wasm32")]
     let _ = user_data_directory; // A browser saves none.
-}
-
-fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
-    let mut png = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut png, image::ImageFormat::Png)?;
-    Ok(png.into_inner())
 }

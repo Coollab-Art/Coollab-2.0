@@ -22,11 +22,13 @@ mod files;
 // widget for a gradient parameter, which the Inspector does not show yet.
 #[allow(dead_code)]
 mod gradient_editor;
+mod image_export;
 mod image_export_dialog;
 mod node_graph;
 mod nodes_library;
 mod nodes_menu;
 mod preview;
+mod progress_bars;
 mod tabs;
 #[cfg(test)]
 mod test_harness;
