@@ -1,0 +1,51 @@
+# Changelog
+
+Each version starts with its **Highlights**, a few lines for users on what changed for them, then **All changes**. A version's section is the description of its GitHub release.
+
+- ✨ new feature
+- 🟦 new node, or a change to a node
+- 🤏 small improvement
+- ⚡ performance
+- 💥 breaking change (a project or a habit that needs adapting)
+- 🐛 bug fix
+
+## Unreleased
+
+### Highlights
+
+The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratch to go beyond what Coollab 1 could do. It's early, so expect few nodes and rough edges - here is what you can already do:
+
+- **A node editor**: place nodes from a menu, wire them together, and see the result live in the preview.
+- **28 effects to play with**: generators, feedback trails, glitches, blurs... All of them are ISF shaders, the open format of VDMX and other VJ tools.
+- **Scenes and transitions**: switch between several setups, with a crossfade between them.
+- **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze.
+- **Shortcuts and gestures** (Ctrl is Cmd on macOS):
+  - **Keyboard**: `A` add a node at the mouse, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+Shift+P` command palette, `Ctrl+E` export an image, `Delete`/`Backspace` delete the selection, arrow keys nudge the selected nodes.
+  - **Navigate**: drag with the middle or right button to pan, the wheel (or `Ctrl` + wheel, or a pinch) to zoom around the mouse, `Shift` + wheel and `Alt` + wheel to pan sideways and up and down; dragging anything to the edge of the canvas scrolls it.
+  - **Select**: click a node or a wire, `Ctrl` + click to add it to or remove it from the selection, drag on empty space for a box selection (`Shift` to add to the current one), click empty space to deselect.
+  - **Move**: drag a node to move it with the rest of the selection; nodes snap into line with their neighbours and make wires straight (hold `Shift` not to snap).
+  - **Wire**: drag from one pin to another; drop a wire on empty space to pick the node it should lead to; drag from a wired input to rewire it; right-click a wire to remove it.
+  - **Cut**: `Ctrl` + drag a stroke across wires and nodes to remove them all; like `Delete`, removing a node keeps the chain connected around it.
+  - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to splice it in (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
+  - **Add**: right-click empty space, or press `A`, to place a node there.
+- **Export images** of your creations.
+- **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
+- **Scriptable**: tools and AI agents can drive Coollab (over HTTP and MCP).
+- **Ready to install** on Windows, macOS and Linux.
+
+### All changes
+
+- ✨ Node editor: place nodes from the node menu (`A`, a right-click on empty space, or by dropping a wire on empty space), wire them, move, select, cut and delete them, with every gesture listed in the Highlights
+- ✨ Live preview of the selected node, recompiled in the background whenever the graph changes, without freezing the interface; when a shader doesn't compile, the preview says why
+- 🟦 Generators: Black Hole Sun, Cloud Eleven, Cloud Vortex, Cloudy Shapes, Color Diffusion Flow, Data Blocks, Date, Game of Life, Particle Zoom, Plasma Emitter, Space Is the Place, The Weave, Truchet, Turbulent Shapes, Weird Worms
+- 🟦 Effects, to apply to a generator: 3D Rotate, Bloom, Edges, Feedback Mosh, Lidar, Long Exposure, Multi-Pass Gaussian Blur, RGB Display, Slit Scan, Soft Blur, Vertex Manipulator, Video Snake, Zooming Feedback
+- 🟦 Switcher: several scenes in one node, switching between them with a Crossfade transition
+- ✨ Undo / redo of every edit to the graph; a drag or a nudge with the arrow keys is a single step
+- ✨ Command palette (`Ctrl+Shift+P`): every action of the editor, searchable, recently used first, with its shortcut; an action that can't run right now says why
+- ✨ Image export (`Ctrl+E`): choose the file and the size, and export again with the same settings in one action; it warns before replacing a file
+- ✨ Debug menu: the background tasks (with cancel and pause), egui's inspection windows, and more
+- ✨ Screen readers: menus and panels describe themselves through AccessKit (the node canvas doesn't yet)
+- ✨ Scripting: tools and AI agents can drive the editor over HTTP and MCP - run any command, take screenshots, read what's on screen and click it
+- ✨ Packages for every platform: a zip for Windows, a signed and notarized app for macOS (Apple Silicon and Intel in one download), and a Flatpak or a tarball for Linux
+- ✨ App icon on every platform, in the taskbar, the Dock and the Linux app menus
+- 🤏 If Coollab can't start, it says why in a message box instead of closing silently

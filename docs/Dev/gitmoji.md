@@ -36,3 +36,4 @@ We use a subset of [gitmoji](https://gitmoji.dev/), plus a few that we added for
 | ⏪️ | Revert changes. | :backward arrows: |
 | 🎉 | Begin a project. | :tada: :party popper: |
 | 🌐 | Website | :globe_with_meridians: |
+| 🔖 | Release a version (`/release`). | :bookmark: |

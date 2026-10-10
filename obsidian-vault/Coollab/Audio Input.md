@@ -1,1 +1,2 @@
 [Discussion of Asio Driver on TiXL](https://discord.com/channels/823853172619083816/1450443397515972792)
+- The four audio ISF nodes (`audio`, `audio_bars`, `audio_fft`, `audio_volume` in `res/Nodes/2D/Test ISF`) ship in `2.0.0-alpha.1` although no audio input can be chosen in the editor yet, so they do nothing useful. Hide them until audio input is in the UI, or leave them as a preview? Not announced in the release notes either way.

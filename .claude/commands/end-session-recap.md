@@ -88,7 +88,11 @@ Do NOT run `/split` here. A split is a structural move that should land on a cle
 
 If nothing grew enough to qualify, say nothing.
 
-## 7. Order
+## 7. Changelog
+
+Add what the session changed *for users* to `## Unreleased` in `CHANGELOG.md`, under `### All changes`, one line each with the emoji its legend gives (a new node, a fix, ...). Write for users, not developers: what they can now do or no longer suffer, not how. Skip whatever they can't notice - refactors, tests, CI, docs, internal tools. If the session changed something big enough to be a highlight of the next release, add a line under `### Highlights` too.
+
+## 8. Order
 
 Run things in this order:
 
@@ -96,10 +100,10 @@ Run things in this order:
 2. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
 3. Test sweep (above) - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
 4. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
-5. Direct edits: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+5. Direct edits: the changelog (above), anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
 6. Code review (above).
 7. Split-candidate flag (above) last - it only surfaces a suggestion to run `/split` after committing; it dispatches/runs nothing.
 
-## 8. Tone
+## 9. Tone
 
 Be terse. The orchestrator's job is to *route*, not to write. When dispatching, pass the relevant context to the specialized command - don't restate its rules here.

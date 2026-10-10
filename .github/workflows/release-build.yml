@@ -1,11 +1,17 @@
 name: Release build
 
-# Manual-only. We trigger this when we have a feature worth releasing - blog post,
-# Patreon demo, campaign milestone. No schedule: the macOS 10x minute-multiplier
-# would burn quota on a private repo. Design: post-mortems/201-Cross-Platform Release Builds.md.
+# Releasing is pushing a tag (`/release` does it): `v<version>`, with <version> exactly
+# `src/apps/editor/Cargo.toml`'s and a `## <version> <name>` section in CHANGELOG.md,
+# whose heading and text become the release's title and description. When everything is green, the run
+# creates a *draft* GitHub release with the packages attached, which you review and
+# publish by hand. A failure publishes nothing: fix it, then move the tag to the fixed
+# commit and push it again. A manual run (workflow_dispatch) builds the packages
+# without releasing them, to try the packaging. No schedule: the macOS 10x
+# minute-multiplier would burn quota on a private repo.
+# Design: post-mortems/201-Cross-Platform Release Builds.md.
 #
 # Never calls a commit releasable unless its test suite passed on all three OSes
-# (`skip_tests` builds anyway, and labels the run as untested): `gate`
+# (`skip_tests`, on manual runs only, builds anyway and labels the run as untested): `gate`
 # looks for a green `test.yml` run on this exact commit, and `tests` runs the
 # suite when there is none - alongside the builds, not before them, so a release
 # takes as long as the slower of the two. The final `release` job is what says
@@ -18,10 +24,12 @@ name: Release build
 run-name: Release build${{ inputs.skip_tests && ' (tests skipped)' || '' }}
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       skip_tests:
-        description: Build without running the test suite first (when this commit has no green run yet) - to try the packaging, or when you are sure. The run's name then says so, and its packages are untested.
+        description: Build without running the test suite first (when this commit has no green run yet) - to try the packaging. The run's name then says so, and its packages are untested. A tag push always runs the tests.
         type: boolean
         default: false
 
@@ -88,6 +96,21 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A release's tag names its version, so it must be the one the code carries.
+      - name: The tag matches the version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::The tag is $TAG, but src/apps/editor/Cargo.toml says version $VERSION: tag v$VERSION, or change the version first."
+            exit 1
+          fi
+          if ! grep -qE "^## $VERSION( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $VERSION <name>' section, which becomes the release's description. /release writes it."
+            exit 1
+          fi
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
@@ -135,8 +158,10 @@ jobs:
           (cd package && 7z a -tzip "../Coollab-$VERSION-windows-x86_64.zip" Coollab)
       - uses: actions/upload-artifact@v7
         with:
-          name: coollab-windows-x86_64
           path: Coollab-*-windows-x86_64.zip
+          # As is: an artifact is otherwise zipped for download, a zip inside a zip.
+          # It takes the file's name.
+          archive: false
           if-no-files-found: error
 
   # One universal app: both architectures are built on Apple Silicon (the
@@ -206,8 +231,10 @@ jobs:
         run: ditto -c -k --keepParent package/Coollab.app "Coollab-$VERSION-macos-universal.zip"
       - uses: actions/upload-artifact@v7
         with:
-          name: coollab-macos-universal
           path: Coollab-*-macos-universal.zip
+          # As is: an artifact is otherwise zipped for download, a zip inside a zip.
+          # It takes the file's name.
+          archive: false
           if-no-files-found: error
 
   # Built on the oldest supported Ubuntu, so the binary only needs glibc 2.35.
@@ -254,8 +281,10 @@ jobs:
           tar -czf "Coollab-$VERSION-linux-x86_64.tar.gz" "Coollab-$VERSION"
       - uses: actions/upload-artifact@v7
         with:
-          name: coollab-linux-x86_64-tarball
           path: Coollab-*-linux-x86_64.tar.gz
+          # As is: an artifact is otherwise zipped for download, a zip inside a zip.
+          # It takes the file's name.
+          archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
@@ -283,19 +312,40 @@ jobs:
         with:
           bundle: Coollab-${{ needs.licenses.outputs.version }}-linux-x86_64.flatpak
           manifest-path: ${{ env.RESOURCES }}/${{ env.APP_ID }}.yml
-          upload-artifact: true
+          # Uploaded below instead: the action's own upload zips the bundle, and
+          # renames it with the architecture appended a second time.
+          upload-artifact: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Coollab-*-linux-x86_64.flatpak
+          archive: false
+          if-no-files-found: error
 
   # The verdict: green only when every package built, and the commit is tested (an
   # earlier green run the gate found, or `tests` above) - unless `skip_tests` was
   # ticked, in which case it says the packages are untested instead of failing.
   release:
-    needs: [gate, tests, windows, macos, linux, flatpak]
+    needs: [gate, tests, licenses, windows, macos, linux, flatpak]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      actions: write  # to delete the internal artifacts
+      contents: write  # to create the draft release
     steps:
+      # `licenses` and `linux-staging` only pass files between jobs; the run should
+      # offer the four packages and nothing else. Deleted even when a job failed.
+      - name: Delete the internal artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[] | select(.name == "licenses" or .name == "linux-staging") | .id'); do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+          done
       - name: Tested and built
         env:
           GATE: ${{ needs.gate.result }}
+          LICENSES: ${{ needs.licenses.result }}
           EARLIER_GREEN_RUN: ${{ needs.gate.outputs.tested }}
           TESTS: ${{ needs.tests.result }}
           SKIP_TESTS: ${{ inputs.skip_tests }}
@@ -304,6 +354,10 @@ jobs:
           echo "gate: $GATE, tests: $TESTS, builds (windows macos linux flatpak): $BUILDS"
           if [ "$GATE" != success ]; then
             echo "::error::The gate failed, so whether this commit is tested is unknown."
+            exit 1
+          fi
+          if [ "$LICENSES" != success ]; then
+            echo "::error::The licenses job failed (for a tag, check that it matches the version in Cargo.toml), so nothing was built."
             exit 1
           fi
           if [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
@@ -320,3 +374,37 @@ jobs:
               exit 1
             fi
           done
+      # Only for a tag, and only once everything above is green.
+      - uses: actions/checkout@v7
+        if: github.ref_type == 'tag'
+        with:
+          submodules: false
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v8
+        if: github.ref_type == 'tag'
+        with:
+          pattern: Coollab-*
+          path: packages
+          merge-multiple: true
+      - name: Draft the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.licenses.outputs.version }}
+        run: |
+          # A draft left by an earlier attempt at this tag is replaced (the tag stays).
+          if [ "$(gh release view "$TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --repo "${{ github.repository }}" --yes
+          fi
+          # The version's CHANGELOG.md section: its heading ("2.0.0-alpha.2 Node Editor")
+          # is the title, what follows down to the next version is the description.
+          title=$(grep -E "^## $VERSION( |$)" CHANGELOG.md | head -1 | sed 's/^## //')
+          awk -v heading="## $title" '$0 == heading { inside = 1; next } inside && /^## / { exit } inside' CHANGELOG.md > notes.md
+          # A version with a pre-release part (`2.0.0-alpha.1`) is marked as a pre-release.
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" packages/* --repo "${{ github.repository }}" \
+            --draft $prerelease --verify-tag --title "$title" --notes-file notes.md
+          echo "Draft release created: review it and publish it on GitHub." >> "$GITHUB_STEP_SUMMARY"

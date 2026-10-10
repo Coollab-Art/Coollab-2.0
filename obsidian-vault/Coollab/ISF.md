@@ -82,3 +82,4 @@
 - But the ISF spec declares `PASSINDEX` as a `uniform int` (https://docs.isf.video/ref_variables.html), not a define. So we could instead declare it as a real per-pass uniform and compile each shader **once** (one module, all branches kept, runtime branch on the uniform).
 - Pro: less compile work (1 module instead of N), fully spec-aligned, simpler [[Compiler]] code. Con: loses per-pass dead-branch elimination -> dynamic branching at runtime (likely negligible for these shaders).
 - Low priority - the current per-pass-define approach works and renders correctly. Only worth it if multi-pass compile time becomes a concern.
+- When users can add their own ISF shaders, announce it in the release notes (`CHANGELOG.md`): any shader from https://editor.isf.video/shaders can be imported, and editing a shader file updates its node live. Kept out of `2.0.0-alpha.1`'s notes since only the shipped nodes are loaded.

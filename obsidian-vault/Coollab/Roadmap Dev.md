@@ -18,6 +18,8 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 - need a way to see which Coollab version people are running. (Put it in the log file, and maybe also in the window title bar? Or at least a visible info in an About box?)
 
+- how to nicely display errors to the user in a way to ensure they will read it when it is important?
+
 - do the log file
 - will that logfile (which needs to be redirected to stdout etc for easy testing) / improved error reporting system help with tests ? And/or require tests of their own?
   - Helps through one in-process error sink, not through the log text: `TestEditor` fails a test on any error the editor surfaced that the test did not expect (`194-Editor UI Tests.md`). Today it reads the preview's error; once the sink exists, it reads that instead. Tests never parse log lines; a failing test prints the captured log for whoever reads it
@@ -66,15 +68,13 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - are our Gotchas sections really relevant?
 - Isn't info too much duplicated between markdown files, doc comments etc? What is the best organization?
 
-### Changelog
-
-- listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are
-
 ### User Documentation
 
 - very important to keep it updated when we change things. And ideally have it nicely integrated inside the software, eg having it contextually when hovering some UI elements or a given node. And also have interactive examples/tutorials directly in the software?
 
 - need its own kinds of tests? Eg asserting that everything has a documentation?
+
+- A shortcuts cheatsheet inside the editor (a Help menu entry, or a command in the palette), listing every keyboard shortcut and canvas gesture. Generated from the keymap and from `egui-noodle`'s `docs/shortcuts.md`, so it can't drift the way a hand-written list in the release notes does (see `2.0.0-alpha.1`'s Highlights in `CHANGELOG.md`)
 
 ### Launcher / Auto-updates
 
@@ -124,6 +124,10 @@ eg when exporting video you can turn the screen off but keep computer running
 during Play you must keep the screen on
 
 ## What does it take to finally make some cool creations? (i.e. what does the PTUT want, but that is not a priority in terms of saving time in the long run)
+
+### Display params of effects in the inspector
+
+- Need to cleanup the Variables system, maybe do the big data model change, pin semantics etc!
 
 ### Properly select what is the current output node
 
