@@ -3,6 +3,7 @@ use crate::command::commands::debug_options::{ResetAll, Set};
 use crate::command::registry::{self, CommandCall, CommandInfo};
 use crate::command::{Command, CommandQueue};
 use crate::command_button::{command_button, with_chords};
+use crate::widgets;
 use egui::{Align, Button, Key, Layout, PopupCloseBehavior, RichText};
 use utils::DebugOption;
 
@@ -45,7 +46,11 @@ impl DebugMenu {
 }
 
 fn show_entries(ui: &mut egui::Ui, query: &mut String, commands: &mut CommandQueue) {
-    let search = ui.add(egui::TextEdit::singleline(query).hint_text("Search debug options..."));
+    let search = widgets::text_field(
+        ui,
+        egui::TextEdit::singleline(query),
+        "Search debug options...",
+    );
     search.request_focus();
     // Enter picks the best match, so "type this in the Debug menu" is all a
     // user has to be told. Not with nothing typed: the first row is then just

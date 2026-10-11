@@ -6,6 +6,7 @@ use std::sync::Arc;
 use utils::{ImageSize, Result};
 use winit::window::Window;
 
+use crate::command::commands;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use runtime::{Runtime, configure_default_surface, request_gpu};
 
@@ -104,11 +105,13 @@ impl EditorWindow {
             &self.window,
             std::mem::take(&mut full_output.platform_output),
         );
-        // A minimized window has no surface to draw on, and a hidden one has
-        // nobody to show it to. A window capture needs neither.
-        let surface_texture = match self.window_mode {
-            WindowMode::Hidden => None,
-            WindowMode::Visible => match self.surface.get_current_texture() {
+        // A minimized window has no surface to draw on, and a hidden one -
+        // or one quitting, already gone from the screen - has nobody to show
+        // it to. A window capture needs neither.
+        let shown = self.window_mode == WindowMode::Visible && !self.editor.is_quitting();
+        let surface_texture = match shown {
+            false => None,
+            true => match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(texture)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => Some(texture),
                 _ => None,
@@ -124,6 +127,25 @@ impl EditorWindow {
                 size_in_pixels: [self.surface_config.width, self.surface_config.height],
             },
         );
+    }
+
+    /// What closing the window does: `process.quit`, run with the next frame.
+    pub fn request_quit(&mut self) {
+        self.editor.push_command(commands::process::Quit);
+    }
+
+    /// The window should disappear: only work that must finish is left.
+    pub fn is_quitting(&self) -> bool {
+        self.editor.is_quitting()
+    }
+
+    /// Quitting, and nothing that must finish is left.
+    pub fn may_exit(&self) -> bool {
+        self.editor.may_exit()
+    }
+
+    pub fn shut_down(&self) {
+        self.editor.shut_down();
     }
 
     /// From the operating system's accessibility layer, through the event

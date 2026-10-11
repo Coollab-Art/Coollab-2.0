@@ -13,6 +13,7 @@ mod keymap;
 mod nodes_menu;
 mod palette;
 mod preview;
+mod quit;
 
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::document::NodeId;

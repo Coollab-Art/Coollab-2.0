@@ -15,6 +15,7 @@ pub mod nodes_menu;
 pub mod palette;
 pub mod preview;
 pub mod process;
+pub mod render;
 pub mod switcher;
 pub mod tasks;
 pub mod window;
@@ -35,10 +36,11 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(history::Redo),
         Box::new(nodes_menu::Open::default()),
         Box::new(process::Status),
+        Box::new(process::Quit),
         Box::new(preview::Recompile),
         Box::new(image_export_dialog::Open),
         Box::new(image_export_dialog::Export),
-        Box::new(image_export_dialog::Replace),
+        Box::new(image_export_dialog::ExportAndOverwrite),
         Box::new(debug_options::ResetAll),
         Box::new(tasks::StartDummy::default()),
     ];

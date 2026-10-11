@@ -22,6 +22,7 @@ impl Operation for OpDecodeImageDesc {
     #[instrument(skip(ctx))]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bytes = ctx.resolve_bytes(self.data.from)?;
+        // TODO(Runtime) Decodes on the UI thread, inside the render: a Cpu-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
         let image = image::load_from_memory(&bytes).map_err(|e| {
             format!("Failed to decode image: {e} - the data may be corrupt, or in a format we do not support")
         })?;

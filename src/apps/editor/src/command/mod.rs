@@ -30,14 +30,16 @@ pub use palette::{Palette, PaletteRow};
 use crate::document::{Document, Edit, NodeId, NodeIdMinter};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
+use crate::quit::Quit;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use compiler_frontend::nodeslib::NodesLibrary;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::time::Duration;
 use tasks::{
-    Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey,
-    Visibility,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, UserCancel,
+    Visibility, WhenUnwanted,
 };
 use tokio::sync::oneshot;
 use utils::Result;
@@ -89,7 +91,7 @@ impl<T: StaticRisk> DynRisk for T {
 ///
 /// It belongs to the command's type, read without building one, so a command
 /// whose risk would depend on its arguments is two commands instead:
-/// `preview.export_image` and `preview.replace_image`. See
+/// `render.export_image` and `render.export_image_and_overwrite`. See
 /// `190-Command Risk.md`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -171,14 +173,12 @@ impl Serialize for CommandOutput {
 }
 
 /// Where `preview.screenshot` gets its pixels. A trait so the command
-/// layer depends on "a preview can be read back", not on the runtime and the
-/// GPU - which tests have none of.
+/// layer depends on "a preview can be read back", not on the runtime.
 pub trait PreviewSource {
     fn has_preview(&self) -> bool;
-    /// The last rendered frame, PNG-encoded.
-    fn last_frame_png(&mut self) -> Result<Vec<u8>>;
-    /// One more frame, rendered at `size` and PNG-encoded.
-    fn render_png(&mut self, size: utils::ImageSize) -> Result<Vec<u8>>;
+    /// The task that hands back a PNG of the last rendered frame, whose
+    /// readback is submitted now.
+    fn last_frame(&mut self) -> Result<GraphPng>;
     /// A copy of the variables the preview renders with, for a frame rendered
     /// later, off the UI thread.
     fn blackboard(&self) -> Blackboard;
@@ -218,8 +218,8 @@ pub enum CommandCompletion {
     /// Answered later, by the task the command started: `window.screenshot`
     /// after the next paint, an export once its file is written. The handle
     /// is the caller's interest in it: dropping it withdraws that interest,
-    /// which ends an answer nobody waits for (a `HandleDrop::Cancel` task)
-    /// and leaves a job running (`Detach`). See `192-Task System.md`.
+    /// which ends an answer nobody waits for (a `WhenUnwanted::Cancel` task)
+    /// and leaves a job running (`Continue`). See `192-Task System.md`.
     Pending(TaskHandle<CommandOutput>),
     /// Refused, with a reason the user or an agent can act on.
     Unavailable {
@@ -233,8 +233,8 @@ impl From<CommandOutput> for CommandCompletion {
     }
 }
 
-/// A command's answer that a later frame produces: the window as the next
-/// paint draws it, the UI tree of the next frame. The task is the answer's
+/// A command's answer that a later frame produces: the UI tree of the next
+/// frame, a click in the one after. The task is the answer's
 /// registry citizen; the frame loop holds the [`FrameAnswerSender`] and
 /// answers it when the frame has run.
 #[derive(Debug)]
@@ -284,8 +284,8 @@ impl Task for FrameAnswer {
     }
 
     /// An answer nobody waits for is not worth the frame's work.
-    fn on_handle_drop(&self) -> HandleDrop {
-        HandleDrop::Cancel
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Cancel
     }
 
     fn visibility(&self) -> Visibility {
@@ -298,6 +298,10 @@ impl Task for FrameAnswer {
 
     fn on_app_quit(&self) -> OnQuit {
         OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
@@ -387,6 +391,8 @@ pub struct CommandContext<'a> {
     pub node_ids: &'a mut NodeIdMinter,
     /// What `preview.screenshot` reads.
     pub preview: &'a mut dyn PreviewSource,
+    /// Where closing the editor stands, which `process.quit` moves on.
+    pub quit: &'a mut Quit,
     /// How the HTTP server can be reached, for `process.status`.
     pub server: Option<ServerInfo>,
     /// The task system, for the `tasks.*` commands and for a command that
@@ -400,7 +406,7 @@ pub struct CommandContext<'a> {
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
     /// `window.screenshot`s waiting for this frame to be painted.
-    pub window_captures: Vec<FrameAnswerSender>,
+    pub window_captures: Vec<WindowCaptureSender>,
     /// `window.ui_tree`s and `window.click`s waiting for the next frame's
     /// description of the UI.
     pub ui_tree_requests: Vec<UiTreeRequest>,
@@ -423,6 +429,7 @@ impl<'a> CommandContext<'a> {
         image_export_dialog: &'a mut ImageExportDialog,
         node_ids: &'a mut NodeIdMinter,
         preview: &'a mut dyn PreviewSource,
+        quit: &'a mut Quit,
         server: Option<ServerInfo>,
         tasks: &'a tasks::Tasks,
         last_error: Option<ReportedError>,
@@ -438,6 +445,7 @@ impl<'a> CommandContext<'a> {
             image_export_dialog,
             node_ids,
             preview,
+            quit,
             server,
             tasks,
             last_error,
@@ -474,10 +482,11 @@ impl<'a> CommandContext<'a> {
     /// The window as this frame paints it, which does not exist yet: answered
     /// with an `Image` after that paint.
     /// See `182-Window and Preview Screenshots.md`.
-    pub fn defer_window_capture(&mut self, what: &str) -> Result<CommandCompletion> {
-        let (sender, pending) = self.frame_answer(what)?;
+    pub fn defer_window_capture(&mut self) -> Result<CommandCompletion> {
+        let (capture, sender) = WindowCapture::new();
+        let handle = self.tasks.spawn(capture)?;
         self.window_captures.push(sender);
-        Ok(pending)
+        Ok(CommandCompletion::Pending(handle))
     }
 
     /// The UI as the next frame draws it - the first one drawn after the

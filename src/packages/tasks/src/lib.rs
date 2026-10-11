@@ -33,8 +33,10 @@ pub use info::{ProgressInfo, TaskInfo, TimingInfo};
 pub use pollster::block_on;
 pub use progress::Progress;
 pub use record::{Kind, TaskId, TaskState};
-pub use scheduler::{Budget, Clock, Config, PollOutcome, QuitPlan, Tasks};
-pub use task::{HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskKey, Visibility};
+pub use scheduler::{Budget, Clock, Config, PollOutcome, Tasks, TasksToHandleBeforeQuitting};
+pub use task::{
+    InPerform, KeyPolicy, Lane, OnQuit, Task, TaskKey, UserCancel, Visibility, WhenUnwanted,
+};
 pub use trigger::{Coalesce, Trigger};
 
 #[cfg(all(test, loom))]

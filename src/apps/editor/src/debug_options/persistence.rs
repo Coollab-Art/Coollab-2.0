@@ -1,6 +1,11 @@
 use super::all_options;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tasks::{
+    Coalesce, Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks,
+    Trigger, UserCancel, Visibility, WhenUnwanted,
+};
 use utils::{DebugOption, Result};
 
 /// Switches on the options the file saved in `user_data_directory` names.
@@ -29,7 +34,85 @@ pub fn load_options(user_data_directory: &Path) -> Result<Vec<String>> {
     })
 }
 
-pub fn save_options(user_data_directory: &Path) -> Result<()> {
+/// What saves the debug options, on the Blocking lane, once armed: one write
+/// at a time, so an older state can never land after a newer one, and the
+/// options as they are when it runs, so the last change is what gets saved.
+pub fn options_saver(tasks: &Tasks, user_data_directory: PathBuf) -> Trigger<SaveDebugOptions> {
+    Trigger::new(
+        tasks,
+        Coalesce {
+            settle: Duration::ZERO,
+            min_interval: Duration::ZERO,
+            max_delay: Duration::from_millis(200),
+        },
+        move || SaveDebugOptions {
+            user_data_directory: user_data_directory.clone(),
+        },
+    )
+}
+
+#[derive(Debug)]
+pub struct SaveDebugOptions {
+    user_data_directory: PathBuf,
+}
+
+impl Task for SaveDebugOptions {
+    type Output = ();
+
+    fn name(&self) -> String {
+        "Save the debug options".to_owned()
+    }
+
+    fn family(&self) -> Family {
+        Family::Background
+    }
+
+    fn lane(&self) -> Lane {
+        Lane::Blocking
+    }
+
+    /// The trigger's `max_delay` is the deadline.
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Continue
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    /// Switching an option then quitting at once must not lose it.
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Finish
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Refused {
+            why: "It saves the debug options just switched: cancelled, they would be lost at the next start".to_owned(),
+        }
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        None
+    }
+
+    async fn run(self, _task: TaskContext) -> Result<()> {
+        // Logged rather than returned: nobody awaits the trigger's task.
+        if let Err(error) = save_options(&self.user_data_directory) {
+            tracing::error!("{error}");
+        }
+        Ok(())
+    }
+}
+
+fn save_options(user_data_directory: &Path) -> Result<()> {
     let path = options_file(user_data_directory);
     let options: Vec<&'static DebugOption> = all_options().collect();
     crate::files::write_file(&path, to_json(&options)?.as_bytes())

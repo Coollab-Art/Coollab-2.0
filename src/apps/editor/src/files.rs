@@ -101,7 +101,7 @@ mod native {
 mod tests {
     use super::*;
 
-    /// The promise `preview.export_image` makes: it never replaces a file.
+    /// The promise `render.export_image` makes: it never replaces a file.
     #[test]
     fn creating_a_new_file_refuses_an_existing_one_and_leaves_it_unchanged() {
         let folder = tempfile::tempdir().unwrap();

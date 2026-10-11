@@ -1,21 +1,23 @@
 pub(in crate::command) mod close;
 pub(in crate::command) mod export;
+pub(in crate::command) mod export_and_overwrite;
 pub(in crate::command) mod open;
-pub(in crate::command) mod replace;
 pub(in crate::command) mod set;
 
 pub use close::Close;
 pub use export::Export;
+pub use export_and_overwrite::ExportAndOverwrite;
 pub use open::Open;
-pub use replace::Replace;
 pub use set::Set;
 
-use crate::command::commands::preview::{preview_availability, refuse_existing_file};
+use crate::command::commands::preview::preview_availability;
 use crate::command::{Availability, Command, CommandCompletion, CommandContext};
 use utils::Result;
 
-/// Available once the settings name a path - one that does not exist yet
-/// unless `replace_command_id` is `None` - and the preview has been rendered.
+/// Available once the settings name a path - one the dialog does not know to
+/// exist, unless `replace_command_id` is `None` - and the preview has been
+/// rendered. What the dialog knows is checked off the UI thread; when it does
+/// not know, the export itself refuses an existing file.
 fn availability(ctx: &CommandContext, replace_command_id: Option<&str>) -> Availability {
     let path = &ctx.image_export_dialog.settings.path;
     if path.as_os_str().is_empty() {
@@ -24,10 +26,14 @@ fn availability(ctx: &CommandContext, replace_command_id: Option<&str>) -> Avail
         };
     }
     if let Some(replace_command_id) = replace_command_id
-        && let refused @ Availability::Unavailable { .. } =
-            refuse_existing_file(path, replace_command_id)
+        && ctx.image_export_dialog.path_exists() == Some(true)
     {
-        return refused;
+        return Availability::Unavailable {
+            reason: format!(
+                "'{}' already exists - use `{replace_command_id}` to replace it, or choose another path",
+                path.display()
+            ),
+        };
     }
     preview_availability(ctx)
 }

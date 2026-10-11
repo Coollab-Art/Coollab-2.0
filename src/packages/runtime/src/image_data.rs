@@ -430,6 +430,15 @@ pub struct PendingReadback {
     mapping: Option<Arc<Mutex<Mapping>>>,
 }
 
+impl std::fmt::Debug for PendingReadback {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PendingReadback")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What the map callback hands the future.
 #[derive(Default)]
 struct Mapping {

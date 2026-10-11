@@ -26,7 +26,8 @@ pub enum Lane {
 impl Lane {
     pub const ALL: [Lane; 4] = [Lane::Main, Lane::Gpu, Lane::Cpu, Lane::Blocking];
 
-    pub(crate) fn index(self) -> usize {
+    /// Its position in [`Lane::ALL`].
+    pub fn index(self) -> usize {
         match self {
             Lane::Main => 0,
             Lane::Gpu => 1,
@@ -36,20 +37,37 @@ impl Lane {
     }
 }
 
-/// Whether the task runs only for as long as someone wants it. A task's
+/// What happens to the task once nothing wants it any more. A task's
 /// interests are its handles (the spawner's and every `Dedup` joiner's) and
-/// its parent; it is cancelled when the last is withdrawn - unless it is an
-/// interest of its own (`192-Task System.md`). Separate from [`OnQuit`]:
+/// its parent; a `Cancel` task is cancelled when the last is withdrawn, a
+/// `Continue` one is an interest of its own (`192-Task System.md`). Separate from [`OnQuit`]:
 /// "the awaiter left" and "the app is closing" are different questions with
 /// different answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum HandleDrop {
+pub enum WhenUnwanted {
     /// Nobody wants the answer any more, so the work stops: a screenshot a
     /// client stopped waiting for.
     Cancel,
     /// The work goes on without anyone awaiting it: an export the user can
     /// see in the UI, whose client disconnected. Only a force cancel ends it.
-    Detach,
+    Continue,
+}
+
+/// Whether the user, or a client, may cancel the task: the monitor's Cancel
+/// button, the progress strip's, `tasks.cancel`. The app itself always may -
+/// quitting, a shutdown - so this is about what the task is for, not
+/// about whether it can stop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UserCancel {
+    Allowed,
+    /// Part of the app working at all: cancelling it would only break
+    /// something silently, like hot-reload.
+    Refused {
+        /// What the task does and what cancelling it would break, shown to
+        /// whoever finds Cancel unavailable: "It loads the node files:
+        /// cancelled, the node menu would offer only the builtin nodes".
+        why: String,
+    },
 }
 
 /// Whether the user sees the task.
@@ -126,10 +144,11 @@ pub trait Task: Debug + Send + 'static {
     /// are due when it is. Soft: it waits for a free thread like any other,
     /// and the registry counts how late it ran.
     fn deadline(&self) -> Option<Duration>;
-    fn on_handle_drop(&self) -> HandleDrop;
+    fn when_unwanted(&self) -> WhenUnwanted;
     fn visibility(&self) -> Visibility;
     fn in_perform(&self) -> InPerform;
     fn on_app_quit(&self) -> OnQuit;
+    fn user_cancel(&self) -> UserCancel;
     fn key(&self) -> Option<(TaskKey, KeyPolicy)>;
 
     /// The work. `Send` so it can run on any lane; `impl Future` rather than

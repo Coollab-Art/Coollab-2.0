@@ -130,6 +130,7 @@ impl OpRenderPipeline {
             let targets: Vec<Option<wgpu::ColorTargetState>> =
                 self.color_targets.iter().map(|t| Some(t.clone())).collect();
 
+            // TODO(Runtime) Built on the UI thread at the first render after each recompile; build it while instantiating, inside the compile task, like the shader modules.
             ctx.device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: None, // TODO(GPU) add Label param, and reuse it as the frag and vert label (with suffix)

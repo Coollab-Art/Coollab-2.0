@@ -29,7 +29,7 @@ fn a_task_that_panics_fails_with_an_internal_error() {
 }
 
 #[test]
-fn the_quit_plan_sorts_live_tasks_by_their_policy() {
+fn the_tasks_to_handle_before_quitting_sorts_live_tasks_by_their_policy() {
     let (tasks, _, log) = tasks();
     struct Export;
     impl std::fmt::Debug for Export {
@@ -51,8 +51,8 @@ fn the_quit_plan_sorts_live_tasks_by_their_policy() {
         fn deadline(&self) -> Option<Duration> {
             None
         }
-        fn on_handle_drop(&self) -> HandleDrop {
-            HandleDrop::Detach
+        fn when_unwanted(&self) -> WhenUnwanted {
+            WhenUnwanted::Continue
         }
         fn visibility(&self) -> Visibility {
             Visibility::ProgressBar
@@ -65,6 +65,10 @@ fn the_quit_plan_sorts_live_tasks_by_their_policy() {
                 what_is_lost: "the export".to_owned(),
             }
         }
+
+        fn user_cancel(&self) -> UserCancel {
+            UserCancel::Allowed
+        }
         fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
             None
         }
@@ -76,7 +80,7 @@ fn the_quit_plan_sorts_live_tasks_by_their_policy() {
     let cancelled = tasks
         .spawn(probe("thumbnail", Family::Background, &log))
         .unwrap();
-    let plan = tasks.quit_plan();
+    let plan = tasks.tasks_to_handle_before_quitting();
     assert_eq!(plan.ask, [(export.id(), "the export".to_owned())]);
     assert_eq!(plan.cancel, [cancelled.id()]);
     assert!(plan.finish.is_empty());
@@ -268,7 +272,7 @@ fn shutdown_cancels_what_was_queued_and_empties_the_lanes() {
 }
 
 #[test]
-fn the_quit_plan_ignores_slices_and_finished_tasks() {
+fn the_tasks_to_handle_before_quitting_ignores_slices_and_finished_tasks() {
     let (tasks, _, log) = tasks();
     let done = tasks.spawn(probe("done", Family::Visible, &log)).unwrap();
     let mut slicing = probe("slicing", Family::Visible, &log);
@@ -277,7 +281,10 @@ fn the_quit_plan_ignores_slices_and_finished_tasks() {
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(done.state(), TaskState::Done);
     assert_eq!(tasks.queued(Lane::Gpu), 1);
-    assert_eq!(tasks.quit_plan().cancel, [slicing.id()]);
+    assert_eq!(
+        tasks.tasks_to_handle_before_quitting().cancel,
+        [slicing.id()]
+    );
 }
 
 #[test]
@@ -320,4 +327,24 @@ fn a_task_woken_after_the_registry_is_gone_is_freed() {
     // other alive.
     let _ = sender.send(());
     assert!(record.upgrade().is_none());
+}
+
+/// A periodic task sleeps queued: the registry says until when, so a
+/// monitor can tell it from one waiting for a free lane.
+#[test]
+fn a_sleeping_task_reports_when_it_may_run_again() {
+    let (tasks, clock, log) = tasks();
+    let mut sleeper = probe("sleeper", Family::Background, &log);
+    sleeper.body = body(|task| async move {
+        task.sleep(Duration::from_secs(5)).await;
+        Ok(1)
+    });
+    let sleeper = tasks.spawn(sleeper).unwrap();
+    assert_eq!(tasks.info(sleeper.id()).unwrap().ready_in_ms, None);
+
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    assert_eq!(tasks.info(sleeper.id()).unwrap().ready_in_ms, Some(5000));
+
+    clock.advance(Duration::from_secs(2));
+    assert_eq!(tasks.info(sleeper.id()).unwrap().ready_in_ms, Some(3000));
 }

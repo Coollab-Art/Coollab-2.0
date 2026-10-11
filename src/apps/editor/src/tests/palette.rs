@@ -23,27 +23,16 @@ fn enter_runs_the_best_match() {
     assert!(!editor.palette().is_open());
 }
 
-/// Export never replaces a file, so with one at the path it cannot run: the
-/// row says why, and Enter leaves it be.
+/// With no path to export to, export cannot run: the row says why, and
+/// Enter leaves it be.
 #[test]
 fn enter_does_not_run_a_command_that_cannot_run_now() {
     let mut editor = TestEditor::new();
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("image.png");
-    std::fs::write(&path, "not an image").unwrap();
-    editor
-        .run_command(commands::image_export_dialog::Set {
-            width: None,
-            height: None,
-            path: Some(path.clone()),
-        })
-        .unwrap();
 
     open_and_type(&mut editor, "Export an image with the last settings");
     editor.ui().key_press(Key::Enter);
     editor.settle();
 
-    assert_eq!(std::fs::read(&path).unwrap(), b"not an image");
     assert!(editor.palette().is_open());
 }
 

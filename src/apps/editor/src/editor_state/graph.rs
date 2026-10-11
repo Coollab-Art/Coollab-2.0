@@ -9,8 +9,9 @@
 use super::EditorState;
 use crate::command::PreviewSource;
 use crate::document::{NodeId, input_id, instance_label};
-use crate::nodes_library::nodes_lib_apply_events;
-use crate::preview::{Preview, encode_png};
+use crate::nodes_library::{NodeFileChange, apply_node_file_changes};
+use crate::preview::Preview;
+use crate::preview_png::GraphPng;
 use compiler::data_graph::DataGraph;
 use compiler::variable_id_of_unwired_pin;
 use compiler_frontend::nodeslib::switcher_definition_id;
@@ -20,10 +21,10 @@ use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, register_system_variables};
 use std::time::Duration;
 use tasks::{
-    Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey,
-    Visibility,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, UserCancel,
+    Visibility, WhenUnwanted,
 };
-use utils::{ImageSize, Result};
+use utils::Result;
 use values::prelude::{IntValue, ValueWithMetadata};
 use variables::prelude::{Blackboard, VariableStore};
 
@@ -79,8 +80,8 @@ impl Task for PreviewCompile {
     }
 
     /// Dropping the handle is how the app drops a compile it no longer wants.
-    fn on_handle_drop(&self) -> HandleDrop {
-        HandleDrop::Cancel
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Cancel
     }
 
     fn visibility(&self) -> Visibility {
@@ -93,6 +94,10 @@ impl Task for PreviewCompile {
 
     fn on_app_quit(&self) -> OnQuit {
         OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
@@ -244,17 +249,14 @@ impl EditorState {
         Ok(())
     }
 
-    /// Pick up the node files added, changed or removed on disk since the
-    /// last time. What `ReloadNodeFiles` does, on the Main lane.
-    pub fn reload_node_files(&mut self) {
-        let Some(node_watcher) = &self.node_watcher else {
-            return;
-        };
-        let changed = nodes_lib_apply_events(node_watcher, &mut self.nodes_lib);
+    /// Applies the node files read and parsed since the last time, added,
+    /// changed or removed on disk. What `ReloadNodeFiles` does on the Main
+    /// lane, once the slow part is done.
+    pub fn apply_node_file_changes(&mut self, changes: Vec<NodeFileChange>) {
         // An edited shader may have dropped an input some wire was plugged
         // into. It reaches the preview through the library revision in the
         // compile key.
-        if changed {
+        if apply_node_file_changes(&mut self.nodes_lib, changes) {
             self.document.reconcile_with_library(&self.nodes_lib);
         }
     }
@@ -272,7 +274,7 @@ impl EditorState {
 }
 
 /// The preview as `preview.screenshot` reads it: frames read back from
-/// the GPU and PNG-encoded.
+/// the GPU and PNG-encoded by a task.
 pub(super) struct RuntimePreview<'a> {
     pub runtime: &'a mut Runtime,
     pub blackboard: &'a Blackboard,
@@ -284,18 +286,13 @@ impl PreviewSource for RuntimePreview<'_> {
         self.preview.is_some()
     }
 
-    fn last_frame_png(&mut self) -> Result<Vec<u8>> {
+    fn last_frame(&mut self) -> Result<GraphPng> {
         let Some(preview) = self.preview else {
             return Err("nothing has been rendered yet".into());
         };
-        encode_png(&self.runtime.to_cpu_image_rgba8(&preview.image)?)
-    }
-
-    /// Time is not stepped: the frame shows the same instant as the one the
-    /// preview just rendered.
-    fn render_png(&mut self, size: ImageSize) -> Result<Vec<u8>> {
-        let image = self.runtime.render(self.blackboard, size)?;
-        encode_png(&self.runtime.to_cpu_image_rgba8(&image)?)
+        Ok(GraphPng::LastFrame(
+            self.runtime.submit_image_readback(&preview.image)?,
+        ))
     }
 
     fn blackboard(&self) -> Blackboard {

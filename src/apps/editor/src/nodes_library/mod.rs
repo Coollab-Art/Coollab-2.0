@@ -3,9 +3,11 @@
 
 mod watch;
 
-pub use watch::watch_node_files;
+pub use watch::{StartWatchingNodeFiles, watch_node_files};
 
-use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
+use compiler_frontend::nodeslib::{
+    NodeDefinition, NodeDefinitionId, NodesLibrary, read_node_content,
+};
 use std::path::{Path, PathBuf};
 use utils::{Result, foldwatch};
 
@@ -51,52 +53,76 @@ fn packaged_resources_folder() -> Result<PathBuf> {
     })
 }
 
-/// The node files under `nodes_path`, and the watcher that keeps the library
-/// in step with them.
-pub fn load_nodes_library_watched(
-    nodes_path: PathBuf,
-) -> Result<(NodesLibrary, foldwatch::Watcher)> {
-    let watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"]).map_err(|error| {
+/// Watches `nodes_root` for node files. Its first batch of events is every
+/// file there, so taking it loads the whole library. Walks the whole folder:
+/// off the UI thread.
+pub fn watch_node_folder(nodes_root: &Path) -> Result<foldwatch::Watcher> {
+    foldwatch::Watcher::new([nodes_root], ["fs"]).map_err(|error| {
         format!(
-            "could not watch the node files in {}: {error}",
-            nodes_path.display()
+            "could not watch the node files in {}: {error} - check the folder exists and is readable",
+            nodes_root.display()
         )
-    })?;
-    let mut nodes_lib = NodesLibrary::new(nodes_path);
-    nodes_lib_apply_events(&watcher, &mut nodes_lib);
-    Ok((nodes_lib, watcher))
+        .into()
+    })
 }
 
+/// The shipped library, loaded at once: what the editor loads in a task.
 #[cfg(test)]
 fn load_nodes_library() -> NodesLibrary {
-    load_nodes_library_watched(shipped_nodes_folder().unwrap())
-        .unwrap()
-        .0
+    let nodes_root = shipped_nodes_folder().unwrap();
+    let watcher = watch_node_folder(&nodes_root).unwrap();
+    let mut nodes_lib = NodesLibrary::new(&nodes_root);
+    apply_node_file_changes(
+        &mut nodes_lib,
+        read_node_file_changes(&watcher, &nodes_root),
+    );
+    nodes_lib
 }
 
-/// Drain the watcher's pending events into the library. Shared by startup and
-/// the reload so the two cannot treat a file differently. `true` if the
-/// library changed: an event for a file whose content it already has (a
-/// save that changed nothing) changes nothing.
-pub fn nodes_lib_apply_events(watcher: &foldwatch::Watcher, nodes_lib: &mut NodesLibrary) -> bool {
-    let revision_before = nodes_lib.revision();
-    let nodes_path = nodes_lib.nodes_root().to_owned();
+/// A node file that changed on disk, read and parsed: what the library takes
+/// in [`apply_node_file_changes`].
+pub enum NodeFileChange {
+    Upsert(NodeDefinition),
+    Remove(NodeDefinitionId),
+}
+
+/// Drains the watcher's pending events, reading and parsing each file - the
+/// slow half of a reload, which needs no library and so runs off the UI
+/// thread. A file that does not parse is logged and left out: the library
+/// keeps its last good version.
+pub fn read_node_file_changes(
+    watcher: &foldwatch::Watcher,
+    nodes_root: &Path,
+) -> Vec<NodeFileChange> {
+    let mut changes = Vec::new();
     for (path, event) in watcher.take_events() {
+        let Ok(id) = NodeDefinitionId::from_path(&path, nodes_root) else {
+            continue;
+        };
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
-                if let (Ok(id), Ok(content)) = (
-                    NodeDefinitionId::from_path(&path, &nodes_path),
-                    read_node_content(&path),
-                ) && let Err(error) = nodes_lib.add_or_replace_node(&id, content)
-                {
-                    tracing::warn!("Invalid node '{}': {error}", id.name);
+                let Ok(content) = read_node_content(&path) else {
+                    continue;
+                };
+                match NodeDefinition::parse(nodes_root, &id, &content) {
+                    Ok(definition) => changes.push(NodeFileChange::Upsert(definition)),
+                    Err(error) => tracing::warn!("Invalid node '{}': {error}", id.name),
                 }
             }
-            foldwatch::Event::Removed => {
-                if let Ok(id) = NodeDefinitionId::from_path(&path, &nodes_path) {
-                    nodes_lib.remove_node(&id);
-                }
-            }
+            foldwatch::Event::Removed => changes.push(NodeFileChange::Remove(id)),
+        }
+    }
+    changes
+}
+
+/// `true` if the library changed: a file whose content it already has (a
+/// save that changed nothing) changes nothing.
+pub fn apply_node_file_changes(nodes_lib: &mut NodesLibrary, changes: Vec<NodeFileChange>) -> bool {
+    let revision_before = nodes_lib.revision();
+    for change in changes {
+        match change {
+            NodeFileChange::Upsert(definition) => nodes_lib.add_or_replace_definition(definition),
+            NodeFileChange::Remove(id) => nodes_lib.remove_node(&id),
         }
     }
     nodes_lib.revision() != revision_before

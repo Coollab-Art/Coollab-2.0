@@ -42,10 +42,10 @@ fn dedup_returns_the_task_already_in_flight() {
 fn dropping_the_handle_cancels_or_detaches_as_the_task_declared() {
     let (tasks, _, log) = tasks();
     let mut cancelled = probe("cancelled", Family::Visible, &log);
-    cancelled.handle_drop = HandleDrop::Cancel;
+    cancelled.when_unwanted = WhenUnwanted::Cancel;
     drop(tasks.spawn(cancelled).unwrap());
     let mut detached = probe("detached", Family::Visible, &log);
-    detached.handle_drop = HandleDrop::Detach;
+    detached.when_unwanted = WhenUnwanted::Continue;
     drop(tasks.spawn(detached).unwrap());
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(logged(&log), ["detached"]);
@@ -64,7 +64,7 @@ fn a_dedup_task_outlives_the_first_handle_while_another_awaits_it() {
     let key = || Some((TaskKey("thumbnail/7".to_owned()), KeyPolicy::Dedup));
     let spawn = |name| {
         let mut task = probe(name, Family::Visible, &log);
-        task.handle_drop = HandleDrop::Cancel;
+        task.when_unwanted = WhenUnwanted::Cancel;
         task.key = key();
         tasks.spawn(task).unwrap()
     };
@@ -89,7 +89,7 @@ fn a_detached_dedup_task_outlives_every_other_handle() {
     let (tasks, _, log) = tasks();
     let spawn = |name| {
         let mut task = probe(name, Family::Visible, &log);
-        task.handle_drop = HandleDrop::Cancel;
+        task.when_unwanted = WhenUnwanted::Cancel;
         task.key = Some((TaskKey("thumbnail/7".to_owned()), KeyPolicy::Dedup));
         task.body = body(|task| async move {
             task.yield_now().await;
@@ -154,8 +154,8 @@ fn a_key_is_per_output_type() {
         fn deadline(&self) -> Option<Duration> {
             None
         }
-        fn on_handle_drop(&self) -> HandleDrop {
-            HandleDrop::Detach
+        fn when_unwanted(&self) -> WhenUnwanted {
+            WhenUnwanted::Continue
         }
         fn visibility(&self) -> Visibility {
             Visibility::Invisible
@@ -165,6 +165,10 @@ fn a_key_is_per_output_type() {
         }
         fn on_app_quit(&self) -> OnQuit {
             OnQuit::Cancel
+        }
+
+        fn user_cancel(&self) -> UserCancel {
+            UserCancel::Allowed
         }
         fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
             Some((TaskKey("same".to_owned()), KeyPolicy::Dedup))
@@ -205,7 +209,7 @@ fn a_key_is_free_again_once_its_task_is_cancelled() {
 fn detach_keeps_a_cancel_policy_task_running() {
     let (tasks, _, log) = tasks();
     let mut task = probe("task", Family::Visible, &log);
-    task.handle_drop = HandleDrop::Cancel;
+    task.when_unwanted = WhenUnwanted::Cancel;
     tasks.spawn(task).unwrap().detach();
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(logged(&log), ["task"]);
@@ -213,12 +217,12 @@ fn detach_keeps_a_cancel_policy_task_running() {
 
 /// A parent that spawns a child task with `child_policy`, keeps its handle,
 /// and then awaits forever.
-fn parent_of(log: &Log, child_policy: HandleDrop) -> Probe {
+fn parent_of(log: &Log, child_policy: WhenUnwanted) -> Probe {
     let mut parent = probe("parent", Family::Visible, log);
     let child_log = log.clone();
     parent.body = body(move |task| async move {
         let mut child = probe("child", Family::Visible, &child_log);
-        child.handle_drop = child_policy;
+        child.when_unwanted = child_policy;
         child.body = body(|_| std::future::pending());
         let _child = task.spawn(child)?;
         std::future::pending::<()>().await;
@@ -228,13 +232,13 @@ fn parent_of(log: &Log, child_policy: HandleDrop) -> Probe {
 }
 
 /// A parent's interest in its child goes with the parent: a child nothing
-/// else wants is cancelled with it, one that is its own interest (`Detach`)
+/// else wants is cancelled with it, one that is its own interest (`Continue`)
 /// goes on.
 #[test]
 fn cancelling_a_parent_withdraws_its_interest_from_its_children() {
     for (policy, expected) in [
-        (HandleDrop::Cancel, TaskState::Cancelled),
-        (HandleDrop::Detach, TaskState::Waiting),
+        (WhenUnwanted::Cancel, TaskState::Cancelled),
+        (WhenUnwanted::Continue, TaskState::Waiting),
     ] {
         let (tasks, _, log) = tasks();
         let parent = tasks.spawn(parent_of(&log, policy)).unwrap();
@@ -256,7 +260,7 @@ fn a_child_nothing_else_wants_is_cancelled_when_its_parent_fails() {
     let child_log = log.clone();
     parent.body = body(move |task| async move {
         let mut child = probe("child", Family::Visible, &child_log);
-        child.handle_drop = HandleDrop::Cancel;
+        child.when_unwanted = WhenUnwanted::Cancel;
         child.body = body(|_| std::future::pending());
         drop(task.spawn(child)?);
         Err("the parent failed".into())
@@ -280,7 +284,7 @@ fn batch_of(log: &Log, then: fn(TaskHandle<u32>) -> Body) -> Probe {
     let child_log = log.clone();
     batch.body = body(move |task| async move {
         let mut thumbnail = probe("thumbnail", Family::Visible, &child_log);
-        thumbnail.handle_drop = HandleDrop::Cancel;
+        thumbnail.when_unwanted = WhenUnwanted::Cancel;
         thumbnail.key = thumbnail_key();
         thumbnail.body = body(|_| std::future::pending());
         let thumbnail = task.spawn(thumbnail)?;
@@ -292,7 +296,7 @@ fn batch_of(log: &Log, then: fn(TaskHandle<u32>) -> Body) -> Probe {
 /// The menu joining the thumbnail in flight.
 fn menu_joins(tasks: &Tasks, log: &Log) -> TaskHandle<u32> {
     let mut wanted = probe("menu", Family::Visible, log);
-    wanted.handle_drop = HandleDrop::Cancel;
+    wanted.when_unwanted = WhenUnwanted::Cancel;
     wanted.key = thumbnail_key();
     tasks.spawn(wanted).unwrap()
 }
@@ -377,11 +381,11 @@ fn an_unawaited_child_outlives_a_done_parent_as_its_own_handle_policy_says() {
     let child_log = log.clone();
     parent.body = body(move |task| async move {
         for (name, policy) in [
-            ("kept", HandleDrop::Detach),
-            ("dropped", HandleDrop::Cancel),
+            ("kept", WhenUnwanted::Continue),
+            ("dropped", WhenUnwanted::Cancel),
         ] {
             let mut child = probe(name, Family::Visible, &child_log);
-            child.handle_drop = policy;
+            child.when_unwanted = policy;
             // Both handles drop with the parent's run.
             let _handle = task.spawn(child)?;
         }
@@ -433,12 +437,12 @@ fn a_boost_follows_a_chain_of_awaiters() {
 #[test]
 fn cancelling_an_awaiter_drops_its_handle_so_the_awaited_task_follows_its_own_policy() {
     for (policy, expected) in [
-        (HandleDrop::Cancel, TaskState::Cancelled),
-        (HandleDrop::Detach, TaskState::Done),
+        (WhenUnwanted::Cancel, TaskState::Cancelled),
+        (WhenUnwanted::Continue, TaskState::Done),
     ] {
         let (tasks, _, log) = tasks();
         let mut awaited = probe("awaited", Family::Background, &log);
-        awaited.handle_drop = policy;
+        awaited.when_unwanted = policy;
         awaited.body = body(|task| async move {
             task.yield_now().await;
             Ok(1)
@@ -499,11 +503,11 @@ impl std::task::Wake for DropsHandleOnWake {
 fn a_handle_dropped_by_the_wake_of_its_output_does_not_cancel_what_the_task_left_running() {
     let (tasks, _, log) = tasks();
     let mut parent = probe("parent", Family::Visible, &log);
-    parent.handle_drop = HandleDrop::Cancel;
+    parent.when_unwanted = WhenUnwanted::Cancel;
     let child_log = log.clone();
     parent.body = body(move |task| async move {
         let mut child = probe("child", Family::Visible, &child_log);
-        child.handle_drop = HandleDrop::Detach;
+        child.when_unwanted = WhenUnwanted::Continue;
         child.body = body(|_| std::future::pending());
         task.spawn(child)?.detach();
         Ok(1)
@@ -564,4 +568,30 @@ fn an_awaiter_may_poll_its_handle_again_from_inside_its_wake() {
         finished.recv_timeout(Duration::from_secs(5)).is_ok(),
         "waking the awaiter deadlocked"
     );
+}
+
+/// Nobody cancelled the parent: it failed, for want of a child someone
+/// cancelled. Its own cancel still reads as one.
+#[test]
+fn a_parent_whose_awaited_child_was_cancelled_fails() {
+    let (tasks, _, log) = tasks();
+    let child_log = log.clone();
+    let mut parent = probe("parent", Family::Visible, &log);
+    parent.body = body(move |task| async move {
+        let mut child = probe("child", Family::Visible, &child_log);
+        child.body = body(|_| std::future::pending());
+        task.spawn(child)?.await
+    });
+    let parent = tasks.spawn(parent).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    let child = tasks
+        .snapshot()
+        .into_iter()
+        .find(|info| info.name == "child")
+        .unwrap();
+
+    tasks.cancel(child.id);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(tasks.info(child.id).unwrap().state, TaskState::Cancelled);
+    assert_eq!(parent.state(), TaskState::Failed);
 }

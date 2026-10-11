@@ -14,7 +14,7 @@ pub struct Screenshot;
 
 impl Command for Screenshot {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.defer_window_capture(&self.display_name())
+        ctx.defer_window_capture()
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

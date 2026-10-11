@@ -32,7 +32,7 @@ pub(super) struct Probe {
     pub family: Family,
     pub lane: Lane,
     pub deadline: Option<Duration>,
-    pub handle_drop: HandleDrop,
+    pub when_unwanted: WhenUnwanted,
     pub in_perform: InPerform,
     pub key: Option<(TaskKey, KeyPolicy)>,
     pub log: Log,
@@ -64,8 +64,8 @@ impl Task for Probe {
         self.deadline
     }
 
-    fn on_handle_drop(&self) -> HandleDrop {
-        self.handle_drop
+    fn when_unwanted(&self) -> WhenUnwanted {
+        self.when_unwanted
     }
 
     fn visibility(&self) -> Visibility {
@@ -78,6 +78,10 @@ impl Task for Probe {
 
     fn on_app_quit(&self) -> OnQuit {
         OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
@@ -99,7 +103,7 @@ pub(super) fn probe(name: &'static str, family: Family, log: &Log) -> Probe {
         family,
         lane: Lane::Cpu,
         deadline: None,
-        handle_drop: HandleDrop::Detach,
+        when_unwanted: WhenUnwanted::Continue,
         in_perform: InPerform::Continue,
         key: None,
         log: log.clone(),

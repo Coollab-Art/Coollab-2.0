@@ -43,18 +43,20 @@ use utils::{Error, ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
 use crate::command::server::Server;
-use crate::command::{
-    Command, CommandOutput, CommandQueue, FrameAnswerSender, History, Palette, Reply,
-};
+use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::document::{Document, NodeIdMinter};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
-use crate::nodes_library::watch_node_files;
+use crate::nodes_library::{StartWatchingNodeFiles, watch_node_files};
 use crate::preview::Preview;
+use crate::preview_png::WindowCaptureSender;
+use crate::quit::Quit;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
 use graph::{CompileKey, Compiling};
+#[cfg(not(target_arch = "wasm32"))]
+use tasks::Trigger;
 use tasks::{Lane, TaskHandle, Tasks};
 
 use ui_automation::UiAutomation;
@@ -68,9 +70,10 @@ pub struct EditorEnvironment {
     /// Where every setting the editor persists is read and written.
     pub user_data_directory: PathBuf,
     pub nodes_lib: NodesLibrary,
-    /// What keeps `nodes_lib` in step with its files. `None` for a library
-    /// that never changes.
-    pub node_watcher: Option<foldwatch::Watcher>,
+    /// Whether the node files under `nodes_lib.nodes_root()` are loaded, off
+    /// the UI thread once the editor runs, and the library kept in step with
+    /// them. `false` for a library that never changes.
+    pub load_node_files: bool,
     /// The first port the HTTP server tries. `None` serves nothing, and
     /// writes no session file.
     pub server_port: Option<u16>,
@@ -80,10 +83,11 @@ pub struct EditorEnvironment {
 
 pub struct EditorState {
     nodes_lib: NodesLibrary,
-    /// `None` for a library that never changes. Shared with the task that
-    /// polls it, and holding the trigger that reloads what changed.
+    /// `None` for a library that never changes, and until it is watched.
+    /// Only held, so the watcher lives as long as the editor: the task that
+    /// polls it shares it, and its callback holds the trigger that reloads
+    /// what changed.
     node_watcher: Option<Arc<foldwatch::Watcher>>,
-    user_data_directory: PathBuf,
     document: Document,
     history: History,
     /// What the UI asked for this frame, run once the frame is built.
@@ -95,6 +99,9 @@ pub struct EditorState {
     /// The debug options that were on when last saved, to save again when
     /// they differ - whichever command switched one.
     saved_debug_options: Vec<&'static str>,
+    /// Writes them, off the UI thread.
+    #[cfg(not(target_arch = "wasm32"))]
+    debug_options_saver: Trigger<debug_options::SaveDebugOptions>,
     /// `None` when it could not start - the editor works without it, and
     /// says so once in the log.
     server: Option<Server>,
@@ -119,14 +126,16 @@ pub struct EditorState {
     /// Smoothed over several frames, because the raw per-frame rate flickers
     /// too fast to read.
     frames_per_second: f32,
-    /// Clients waiting for `window.screenshot`, answered once this frame
-    /// is painted.
-    window_captures: Vec<FrameAnswerSender>,
+    /// `window.screenshot`s waiting for this frame to be painted, which
+    /// submits their readbacks.
+    window_captures: Vec<WindowCaptureSender>,
     /// The answers of commands the UI issued that are still being worked
     /// on - an export - kept so that a failure reaches the user as the
     /// preview's error, since nobody else reads them.
     ui_answers: Vec<TaskHandle<CommandOutput>>,
     ui_automation: UiAutomation,
+    /// Where closing the editor stands.
+    quit: Quit,
     /// What the OS file picker is modal to. `None` without a window.
     dialog_parent: Option<Arc<Window>>,
     device: wgpu::Device,
@@ -154,7 +163,7 @@ impl EditorState {
         let EditorEnvironment {
             user_data_directory,
             nodes_lib,
-            node_watcher,
+            load_node_files,
             server_port,
             dialog_parent,
         } = environment;
@@ -204,9 +213,11 @@ impl EditorState {
             });
         }
 
-        let node_watcher = node_watcher.map(Arc::new);
-        if let Some(watcher) = &node_watcher {
-            watch_node_files(&tasks, watcher)?;
+        if load_node_files {
+            // `WhenUnwanted::Continue`: dropping the handle leaves it running.
+            tasks.spawn(StartWatchingNodeFiles {
+                nodes_root: nodes_lib.nodes_root().to_owned(),
+            })?;
         }
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
@@ -214,8 +225,7 @@ impl EditorState {
 
         Ok(Self {
             nodes_lib,
-            node_watcher,
-            user_data_directory,
+            node_watcher: None,
             document: Document::new(),
             history: History::new(),
             commands: CommandQueue::default(),
@@ -224,6 +234,8 @@ impl EditorState {
             image_export_dialog: ImageExportDialog::default(),
             debug_menu: DebugMenu::default(),
             saved_debug_options: debug_options::options_on(),
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_options_saver: debug_options::options_saver(&tasks, user_data_directory),
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
@@ -239,6 +251,7 @@ impl EditorState {
             window_captures: Vec::new(),
             ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),
+            quit: Quit::Running,
             dialog_parent,
             device,
             queue,
@@ -255,6 +268,48 @@ impl EditorState {
     /// from a Main-lane slice, so the change is seen like any other.
     pub fn push_command(&mut self, command: impl Command + 'static) {
         self.commands.push(command);
+    }
+
+    /// The window should disappear: the user quit, and only work that must
+    /// finish is left.
+    pub fn is_quitting(&self) -> bool {
+        self.quit.is_finishing()
+    }
+
+    /// Quitting, and nothing that must finish is left: the app may exit.
+    pub fn may_exit(&self) -> bool {
+        self.quit.is_finishing()
+            && self
+                .tasks
+                .tasks_to_handle_before_quitting()
+                .finish
+                .is_empty()
+    }
+
+    /// Starts keeping the library in step with the files `watcher` watches,
+    /// whose first batch - every file there - it then loads. What
+    /// `StartWatchingNodeFiles` ends with.
+    pub fn watch_node_files(&mut self, watcher: foldwatch::Watcher) -> Result<()> {
+        let watcher = Arc::new(watcher);
+        watch_node_files(
+            &self.tasks,
+            &watcher,
+            self.nodes_lib.nodes_root().to_owned(),
+        )?;
+        self.node_watcher = Some(watcher);
+        Ok(())
+    }
+
+    /// Shown over the preview, where the user looks: for a failure nothing
+    /// else would surface.
+    pub fn report_error(&mut self, error: Error) {
+        self.last_error = Some(error);
+    }
+
+    /// Stops every task, whatever it was doing: the last thing before the
+    /// app exits.
+    pub fn shut_down(&self) {
+        self.tasks.shutdown();
     }
 }
 

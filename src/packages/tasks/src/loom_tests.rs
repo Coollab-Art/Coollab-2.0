@@ -6,7 +6,7 @@
 
 use crate::queue::{Entry, LaneQueue, Work};
 use crate::record::{Kind, Policy, Record, Schedule};
-use crate::{Family, HandleDrop, InPerform, Lane, OnQuit, TaskId, Visibility};
+use crate::{Family, InPerform, Lane, OnQuit, TaskId, Visibility, WhenUnwanted};
 use loom::thread;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,10 +23,11 @@ fn record(now: Instant) -> Arc<Record> {
         Policy {
             family: Family::Visible,
             lane: Lane::Cpu,
-            handle_drop: HandleDrop::Detach,
+            when_unwanted: WhenUnwanted::Continue,
             visibility: Visibility::Invisible,
             in_perform: InPerform::Continue,
             on_quit: OnQuit::Cancel,
+            user_cancel: UserCancel::Allowed,
             key: None,
         },
         Schedule {

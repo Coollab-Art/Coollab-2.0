@@ -82,6 +82,7 @@ impl OpComputePipeline {
                         immediate_size: 0,
                     });
 
+            // TODO(Runtime) Built on the UI thread at the first render after each recompile; build it while instantiating, inside the compile task, like the shader modules.
             ctx.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: None,

@@ -1,13 +1,11 @@
-//! Drawing the UI egui built onto the host's surface, and into a PNG for
-//! `window.screenshot`.
+//! Drawing the UI egui built onto the host's surface, and into a texture
+//! read back for `window.screenshot`.
 
 use super::EditorState;
-use crate::command::CommandOutput;
-use crate::preview::encode_png;
 use crate::theme;
 use runtime::gpu::texture_pool::{PooledTexture, TextureSpec};
 use runtime::{ColorSpace, ImageData};
-use utils::{ImageSize, Result};
+use utils::ImageSize;
 
 /// What a host paints a frame onto.
 pub struct PaintTarget {
@@ -18,8 +16,9 @@ pub struct PaintTarget {
 }
 
 impl EditorState {
-    /// Rasterize the UI egui just built onto `target`, and answer the window
-    /// captures that were waiting for this frame. The target's format is the
+    /// Rasterize the UI egui just built onto `target`, and submit the
+    /// readbacks of the window captures that were waiting for this frame -
+    /// their tasks await and encode them. The target's format is the
     /// one `EditorState::new` was given.
     pub fn paint(
         &mut self,
@@ -85,13 +84,12 @@ impl EditorState {
         }
 
         if let Some(capture_target) = capture {
-            let png = self.read_back_png(capture_target);
+            // egui writes gamma-encoded values to the surface's non-sRGB format.
+            let image = ImageData::from_gpu(capture_target, ColorSpace::Srgb);
+            // One readback each: a `PendingReadback` is awaited once, and
+            // two captures in one frame are rare.
             for waiting in due {
-                // An error is not `Clone`; a client only ever reads its message.
-                waiting.send(match &png {
-                    Ok(png) => Ok(CommandOutput::Image(png.clone())),
-                    Err(error) => Err(error.to_string().into()),
-                });
+                waiting.send(self.runtime.submit_image_readback(&image));
             }
         }
 
@@ -150,11 +148,5 @@ impl EditorState {
                 mip_level_count: 1,
             },
         )
-    }
-
-    fn read_back_png(&mut self, target: PooledTexture) -> Result<Vec<u8>> {
-        // egui writes gamma-encoded values to the surface's non-sRGB format.
-        let image = ImageData::from_gpu(target, ColorSpace::Srgb);
-        encode_png(&self.runtime.to_cpu_image_rgba8(&image)?)
     }
 }

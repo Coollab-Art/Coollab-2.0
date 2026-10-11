@@ -121,6 +121,25 @@ fn builtin_definitions() -> Vec<NodeDefinition> {
 }
 
 impl NodeDefinition {
+    /// Parses a node file's `content` as ISF, building its prototype - the
+    /// slow half of a hot-reload, which needs no library and so runs off the
+    /// thread that owns it. A file that no longer parses is rejected here
+    /// rather than reaching the editor half-built. `nodes_root` is the
+    /// library's, which the ISF's relative paths resolve against.
+    pub fn parse(
+        nodes_root: &Path,
+        id: &NodeDefinitionId,
+        content: &str,
+    ) -> utils::Result<NodeDefinition> {
+        let folder = nodes_root.join(&id.tab).join(&id.category);
+        let prototype = DtnIsf::new(&folder, content, &id.name)?;
+        Ok(NodeDefinition {
+            id: id.clone(),
+            prototype: Box::new(prototype),
+            default_config: NodeConfig::Plain,
+            content_hash: Some(utils::stable_hash(content)),
+        })
+    }
     /// An instance with nothing authored on it - **the only thing here that
     /// has pins**, and so the answer to every question asked *before* a node
     /// exists: what the menus filter by, where a wire dropped on a menu entry
@@ -259,36 +278,34 @@ impl NodesLibrary {
         &self.tabs
     }
 
-    /// Parse `content` as ISF and insert/update the node at `id`, building its
-    /// prototype. Used by hot-reload on every file change: a definition whose
-    /// file no longer parses is rejected here rather than reaching the editor
-    /// half-built. The same content again changes nothing, not even the
-    /// revision.
+    /// Parse `content` as ISF and insert/update the node at `id`: what
+    /// [`NodeDefinition::parse`] then [`Self::add_or_replace_definition`] do,
+    /// for a caller with nothing to keep off the thread that owns the library.
     pub fn add_or_replace_node(
         &mut self,
         id: &NodeDefinitionId,
         content: String,
     ) -> utils::Result<()> {
-        let content_hash = utils::stable_hash(&content);
-        if self
-            .find(id)
-            .is_some_and(|definition| definition.content_hash == Some(content_hash))
+        let definition = NodeDefinition::parse(&self.nodes_root, id, &content)?;
+        self.add_or_replace_definition(definition);
+        Ok(())
+    }
+
+    /// Inserts or replaces the node at `definition.id`. A definition of the
+    /// content the library already has changes nothing, not even the
+    /// revision.
+    pub fn add_or_replace_definition(&mut self, definition: NodeDefinition) {
+        if definition.content_hash.is_some()
+            && self
+                .find(&definition.id)
+                .is_some_and(|known| known.content_hash == definition.content_hash)
         {
-            return Ok(());
+            return;
         }
-        let folder = self.nodes_root.join(&id.tab).join(&id.category);
-        let prototype = DtnIsf::new(&folder, &content, &id.name)?;
-        let definition = NodeDefinition {
-            id: id.clone(),
-            prototype: Box::new(prototype),
-            default_config: NodeConfig::Plain,
-            content_hash: Some(content_hash),
-        };
-        get_or_create_tab_mut(&mut self.tabs, &id.tab)
-            .get_or_create_category_mut(&id.category)
+        get_or_create_tab_mut(&mut self.tabs, &definition.id.tab)
+            .get_or_create_category_mut(&definition.id.category)
             .add_or_replace_node(definition);
         self.revision += 1;
-        Ok(())
     }
 
     pub fn remove_node(&mut self, id: &NodeDefinitionId) {
@@ -521,6 +538,29 @@ void main() { gl_FragColor = vec4(0.0); }
         let id = def_id("2D", "Test", "broken");
         assert!(lib.add_or_replace_node(&id, "not an ISF".into()).is_err());
         assert!(lib.find(&id).is_none());
+    }
+
+    /// A reload parses off the UI thread and inserts on it: inserting what
+    /// the library already has - a save that changed nothing - must not
+    /// change the revision, which would recompile the preview.
+    #[test]
+    fn inserting_a_definition_of_the_same_content_changes_nothing() {
+        let mut lib = library();
+        let id = def_id("2D", "Test", "node");
+        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        let revision = lib.revision();
+
+        let same = NodeDefinition::parse(lib.nodes_root(), &id, GENERATOR_ISF).unwrap();
+        lib.add_or_replace_definition(same);
+        assert_eq!(lib.revision(), revision);
+
+        let changed = NodeDefinition::parse(lib.nodes_root(), &id, POST_PROCESS_ISF).unwrap();
+        lib.add_or_replace_definition(changed);
+        assert_ne!(lib.revision(), revision);
+        assert_eq!(
+            lib.find(&id).unwrap().default_instance().input_pins().len(),
+            1
+        );
     }
 
     #[test]

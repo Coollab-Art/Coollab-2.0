@@ -1,6 +1,7 @@
 use std::time::Duration;
 use tasks::{
-    Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Visibility,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
+    WhenUnwanted,
 };
 use utils::Result;
 
@@ -32,8 +33,8 @@ impl Task for DummyTask {
         None
     }
 
-    fn on_handle_drop(&self) -> HandleDrop {
-        HandleDrop::Detach
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Continue
     }
 
     fn visibility(&self) -> Visibility {
@@ -46,6 +47,10 @@ impl Task for DummyTask {
 
     fn on_app_quit(&self) -> OnQuit {
         OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {

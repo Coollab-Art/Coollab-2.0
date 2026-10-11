@@ -50,7 +50,7 @@ impl Rng {
 struct Known {
     holds: bool,
     deadline_at: Option<Instant>,
-    handle_drop: HandleDrop,
+    when_unwanted: WhenUnwanted,
     key: Option<TaskKey>,
     /// Handles the model still holds, each an interest in the task.
     handles: usize,
@@ -135,7 +135,9 @@ impl Model {
         let in_perform = self
             .rng
             .pick(&[InPerform::Continue, InPerform::Hold, InPerform::Refuse]);
-        let handle_drop = self.rng.pick(&[HandleDrop::Cancel, HandleDrop::Detach]);
+        let when_unwanted = self
+            .rng
+            .pick(&[WhenUnwanted::Cancel, WhenUnwanted::Continue]);
         let deadline = self.rng.pick(&[
             None,
             None,
@@ -156,7 +158,7 @@ impl Model {
         let mut task = probe("task", family, &self.log);
         task.lane = lane;
         task.in_perform = in_perform;
-        task.handle_drop = handle_drop;
+        task.when_unwanted = when_unwanted;
         task.deadline = deadline;
         task.key = key.clone();
         task.body = random_body(&mut self.rng, &self.log, 0);
@@ -184,7 +186,7 @@ impl Model {
             return;
         };
         let id = handle.id();
-        self.ops.push(format!("spawn {id} {lane:?} {family:?} {in_perform:?} {handle_drop:?} {deadline:?} {key:?} live_keyed={live_keyed:?}"));
+        self.ops.push(format!("spawn {id} {lane:?} {family:?} {in_perform:?} {when_unwanted:?} {deadline:?} {key:?} live_keyed={live_keyed:?}"));
         if let (Some(live), Some((_, policy))) = (live_keyed, &key) {
             match policy {
                 KeyPolicy::Dedup => {
@@ -209,7 +211,7 @@ impl Model {
             Known {
                 holds: in_perform == InPerform::Hold,
                 deadline_at: deadline.map(|deadline| now + deadline),
-                handle_drop,
+                when_unwanted,
                 key: key.map(|(key, _)| key),
                 handles: 1,
                 detached: false,
@@ -466,7 +468,8 @@ ops:
         } else {
             drop(handle);
             // A top-level task's interests are its handles and itself.
-            if known.handles == 0 && !known.detached && known.handle_drop == HandleDrop::Cancel {
+            if known.handles == 0 && !known.detached && known.when_unwanted == WhenUnwanted::Cancel
+            {
                 known.cancelled = true;
             }
         }
@@ -657,11 +660,11 @@ fn random_body(rng: &mut Rng, log: &Log, depth: usize) -> Option<Body> {
         _ => {
             let child_body = random_body(rng, log, depth + 1);
             let drop_handle = rng.chance(50);
-            let child_policy = rng.pick(&[HandleDrop::Cancel, HandleDrop::Detach]);
+            let child_policy = rng.pick(&[WhenUnwanted::Cancel, WhenUnwanted::Continue]);
             let log = log.clone();
             body(move |task| async move {
                 let mut child = probe("child", Family::Visible, &log);
-                child.handle_drop = child_policy;
+                child.when_unwanted = child_policy;
                 child.body = child_body;
                 let child = task.spawn(child)?;
                 if drop_handle {

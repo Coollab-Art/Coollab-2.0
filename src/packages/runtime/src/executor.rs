@@ -214,6 +214,7 @@ impl Runtime {
         if let Some(duration) = max_audio_input_duration(desc) {
             self.audio_duration = Some(duration);
             if self.audio_capture.is_none() {
+                // TODO(Audio) Opens the device on the UI thread (50-500 ms): an audio service on its own thread should open it, and own reconnecting too.
                 match AudioCapture::new_default_device(duration) {
                     Ok(capture) => self.audio_capture = Some(capture),
                     Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO(Audio) should return an error to be logged to the user

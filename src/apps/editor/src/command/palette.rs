@@ -4,6 +4,7 @@
 //! what a command needs.
 
 use super::{Availability, Command, CommandQueue};
+use crate::widgets::{self, Enabled};
 use egui::{Color32, Key, RichText};
 
 /// How many recently run commands are shown before the rest.
@@ -60,10 +61,10 @@ impl Palette {
 
         let response = egui::Modal::new(egui::Id::new("command_palette")).show(ctx, |ui| {
             ui.set_width(ctx.content_rect().width() * 0.5);
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut self.query)
-                    .hint_text("Type a command...")
-                    .desired_width(f32::INFINITY),
+            let search = widgets::text_field(
+                ui,
+                egui::TextEdit::singleline(&mut self.query).desired_width(f32::INFINITY),
+                "Type a command...",
             );
             search.request_focus();
             let enter = ui.input(|input| input.key_pressed(Key::Enter));
@@ -88,8 +89,11 @@ impl Palette {
                                 }
                             }
                             Availability::Unavailable { reason } => {
-                                ui.add_enabled(
-                                    false,
+                                widgets::add_enabled(
+                                    ui,
+                                    Enabled::No {
+                                        why: reason.clone(),
+                                    },
                                     egui::Label::new(RichText::new(&name).color(Color32::GRAY)),
                                 );
                                 ui.small(RichText::new(reason).color(Color32::GRAY).italics());

@@ -105,7 +105,7 @@ impl TaskContext {
     /// due when it is, shown under it. This task is one of its interests,
     /// withdrawn when this task ends or is cancelled: the child is cancelled
     /// with it unless something else wants it - a handle still held, a
-    /// `Dedup` joiner, or itself when it is [`crate::HandleDrop::Detach`].
+    /// `Dedup` joiner, or itself when it is [`crate::WhenUnwanted::Continue`].
     pub fn spawn<T: Task>(&self, task: T) -> Result<TaskHandle<T::Output>> {
         self.tasks()?
             .spawn_task(task, Some(&self.record), None, None)
@@ -146,7 +146,7 @@ impl TaskContext {
                     )),
                 }
             };
-            let (state, error) = outcome_of(&output);
+            let (state, error) = outcome_of(&output, slice.is_cancelled());
             let _ = sender.send(output);
             SliceOutcome { state, error }
         });

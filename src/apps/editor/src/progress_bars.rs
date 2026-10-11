@@ -5,8 +5,9 @@
 
 use crate::command::CommandQueue;
 use crate::command::commands::tasks::Cancel;
+use crate::widgets::{self, Enabled};
 use std::time::Duration;
-use tasks::{TaskInfo, Tasks, Visibility};
+use tasks::{TaskInfo, Tasks, UserCancel, Visibility};
 
 pub fn show_progress_bars(ui: &mut egui::Ui, tasks: &Tasks, commands: &mut CommandQueue) {
     let jobs: Vec<TaskInfo> = tasks
@@ -31,10 +32,25 @@ pub fn show_progress_bars(ui: &mut egui::Ui, tasks: &Tasks, commands: &mut Comma
                     None => egui::ProgressBar::new(0.0).animate(true),
                 };
                 ui.add(bar.text(&job.progress.status).desired_width(200.0));
-                if ui.small_button("Cancel").clicked() {
-                    commands.push(Cancel { id: job.id.0 });
-                }
+                cancel_button(ui, job, commands);
             });
         }
     });
+}
+
+/// Disabled, saying why, for a task that refuses a user's cancel.
+pub fn cancel_button(ui: &mut egui::Ui, task: &TaskInfo, commands: &mut CommandQueue) {
+    let response = match &task.user_cancel {
+        UserCancel::Allowed => ui.small_button("Cancel"),
+        UserCancel::Refused { why } => widgets::add_enabled(
+            ui,
+            Enabled::No {
+                why: format!("{why}."),
+            },
+            egui::Button::new("Cancel").small(),
+        ),
+    };
+    if response.clicked() {
+        commands.push(Cancel { id: task.id.0 });
+    }
 }

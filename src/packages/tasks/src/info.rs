@@ -1,4 +1,6 @@
-use crate::{Family, InPerform, Kind, Lane, OnQuit, TaskId, TaskKey, TaskState, Visibility};
+use crate::{
+    Family, InPerform, Kind, Lane, OnQuit, TaskId, TaskKey, TaskState, UserCancel, Visibility,
+};
 use serde::Serialize;
 
 /// Everything the registry knows about one task, for the monitor and for
@@ -16,6 +18,9 @@ pub struct TaskInfo {
     /// orders by.
     pub effective_family: Family,
     pub state: TaskState,
+    /// While queued with a ready time still ahead - a periodic task between
+    /// two runs: how long until it may run.
+    pub ready_in_ms: Option<u64>,
     pub paused: bool,
     pub kind: Kind,
     pub parent: Option<TaskId>,
@@ -24,6 +29,7 @@ pub struct TaskInfo {
     pub visibility: Visibility,
     pub in_perform: InPerform,
     pub on_quit: OnQuit,
+    pub user_cancel: UserCancel,
     pub progress: ProgressInfo,
     pub timing: TimingInfo,
     /// Why it failed, once it has.

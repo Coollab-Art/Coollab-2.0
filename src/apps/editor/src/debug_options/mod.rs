@@ -13,7 +13,7 @@ mod windows;
 pub use dummy_task::DummyTask;
 pub use menu::DebugMenu;
 #[cfg(not(target_arch = "wasm32"))]
-pub use persistence::{load_options, save_options};
+pub use persistence::{SaveDebugOptions, load_options, options_saver};
 pub use windows::show_debug_views;
 
 use utils::{DebugOption, Result};

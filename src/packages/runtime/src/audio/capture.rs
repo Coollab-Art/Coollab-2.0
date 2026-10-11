@@ -274,6 +274,7 @@ impl AudioCapture {
 
     /// If the device was lost (disconnected), try to reconnect to the same device.
     /// Called once per frame; only does work when the device_lost flag is set.
+    // TODO(Audio) Enumerates the devices on the UI thread while one is lost; belongs to an audio service on its own thread.
     pub fn maybe_reconnect(&mut self) {
         if !self.device_lost.load(Ordering::Relaxed) {
             return;

@@ -285,8 +285,8 @@ mod tests {
     use rmcp::{RoleClient, ServiceExt};
     use std::sync::mpsc::Receiver;
     use tasks::{
-        Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks,
-        Visibility,
+        Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks, UserCancel,
+        Visibility, WhenUnwanted,
     };
     use tokio::sync::oneshot;
 
@@ -325,8 +325,8 @@ mod tests {
         fn deadline(&self) -> Option<Duration> {
             None
         }
-        fn on_handle_drop(&self) -> HandleDrop {
-            HandleDrop::Cancel
+        fn when_unwanted(&self) -> WhenUnwanted {
+            WhenUnwanted::Cancel
         }
         fn visibility(&self) -> Visibility {
             Visibility::Invisible
@@ -336,6 +336,10 @@ mod tests {
         }
         fn on_app_quit(&self) -> OnQuit {
             OnQuit::Cancel
+        }
+
+        fn user_cancel(&self) -> UserCancel {
+            UserCancel::Allowed
         }
         fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
             None

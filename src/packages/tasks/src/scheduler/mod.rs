@@ -64,7 +64,7 @@ pub struct PollOutcome {
 
 /// What closing the app has to do, from every live task's `OnQuit`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct QuitPlan {
+pub struct TasksToHandleBeforeQuitting {
     pub cancel: Vec<TaskId>,
     /// With what closing now would lose, to put in the one question asked.
     pub ask: Vec<(TaskId, String)>,
@@ -180,6 +180,9 @@ impl Tasks {
         self.0.is_perform()
     }
 
+    /// A force cancel. On a slice, it only skips one that has not started:
+    /// a running slice is a sync closure nothing interrupts, so it finishes
+    /// and its task goes on. Cancelling the task is what ends the work.
     pub fn cancel(&self, id: TaskId) {
         self.0.cancel(id);
     }
@@ -239,8 +242,8 @@ impl Tasks {
         self.0.lanes.get(lane).len()
     }
 
-    pub fn quit_plan(&self) -> QuitPlan {
-        let mut plan = QuitPlan::default();
+    pub fn tasks_to_handle_before_quitting(&self) -> TasksToHandleBeforeQuitting {
+        let mut plan = TasksToHandleBeforeQuitting::default();
         let mut live: Vec<Arc<Record>> = lock(&self.0.live).values().cloned().collect();
         live.sort_by_key(|record| record.id);
         for record in live.iter().filter(|record| record.kind == Kind::Task) {
@@ -294,7 +297,7 @@ impl Inner {
 
     /// Ends a task, in this order: the registry forgets it, `deliver` lands
     /// its output, the record turns terminal. So the cancel an awaiter may
-    /// issue the moment the output wakes it (dropping a `HandleDrop::Cancel`
+    /// issue the moment the output wakes it (dropping a `WhenUnwanted::Cancel`
     /// handle) finds no live task, and cannot cascade to children the task
     /// meant to leave running; and `is_finished` never says yes before
     /// `try_output` can answer. Once per record: a second call (a panic

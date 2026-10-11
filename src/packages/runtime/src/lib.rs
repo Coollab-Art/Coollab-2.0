@@ -40,7 +40,7 @@ mod vertex_buffer_data;
 
 pub use audio::AudioDeviceInfo;
 pub use executor::Runtime;
-pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private, owned by the Runtime? The editor's image export (`export_preview_png`) goes through the Runtime today, so nothing else needs it
+pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private, owned by the Runtime? The editor's image export (`preview_png.rs`) goes through the Runtime today, so nothing else needs it
 pub use gpu::wgpu_context::{
     configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
 };

@@ -60,16 +60,16 @@ fn an_existing_file_is_replaced_only_through_replace() {
     assert!(image::open(&path).is_ok());
 }
 
-fn size(width: u32, height: u32) -> commands::preview::RequestedSize {
-    commands::preview::RequestedSize { width, height }
+fn size(width: u32, height: u32) -> commands::render::RequestedSize {
+    commands::render::RequestedSize { width, height }
 }
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })
 }
 
-/// `export_image` never replaces a file - `replace_image` is the destructive
-/// one, and only it may.
+/// `export_image` never replaces a file, it fails -
+/// `export_image_and_overwrite` is the destructive one, and only it may.
 #[test]
 fn exporting_refuses_an_existing_file_and_replacing_overwrites_it() {
     let mut editor = TestEditor::new();
@@ -78,24 +78,23 @@ fn exporting_refuses_an_existing_file_and_replacing_overwrites_it() {
     let path = folder.path().join("image.png");
 
     editor
-        .run_command(commands::preview::ExportImage {
+        .run_command(commands::render::ExportImage {
             path: path.clone(),
             size: size(4, 3),
         })
         .unwrap();
     assert_eq!(image::image_dimensions(&path).unwrap(), (4, 3));
 
-    let again = editor
-        .run_command(commands::preview::ExportImage {
-            path: path.clone(),
-            size: size(8, 6),
-        })
-        .unwrap();
-    assert!(is_unavailable(again));
+    // Whether the file exists is the export's to find out, off the UI thread.
+    let again = editor.run_command(commands::render::ExportImage {
+        path: path.clone(),
+        size: size(8, 6),
+    });
+    assert!(again.is_err());
     assert_eq!(image::image_dimensions(&path).unwrap(), (4, 3));
 
     editor
-        .run_command(commands::preview::ReplaceImage {
+        .run_command(commands::render::ExportImageAndOverwrite {
             path: path.clone(),
             size: size(8, 6),
         })

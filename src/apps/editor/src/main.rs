@@ -22,13 +22,15 @@ mod files;
 // widget for a gradient parameter, which the Inspector does not show yet.
 #[allow(dead_code)]
 mod gradient_editor;
-mod image_export;
 mod image_export_dialog;
 mod node_graph;
 mod nodes_library;
 mod nodes_menu;
 mod preview;
+mod preview_png;
 mod progress_bars;
+mod quit;
+mod sortable_table;
 mod tabs;
 #[cfg(test)]
 mod test_harness;
@@ -36,6 +38,7 @@ mod test_harness;
 mod tests;
 mod theme;
 mod ui_tree;
+mod widgets;
 
 use egui_winit::accesskit_winit;
 use std::path::PathBuf;
@@ -51,7 +54,8 @@ use winit::window::{Icon, WindowAttributes, WindowId};
 use crate::command::server::DEFAULT_PORT;
 use crate::editor_state::EditorEnvironment;
 use crate::editor_window::{EditorWindow, WindowMode};
-use crate::nodes_library::{load_nodes_library_watched, shipped_nodes_folder};
+use crate::nodes_library::shipped_nodes_folder;
+use compiler_frontend::nodeslib::NodesLibrary;
 
 /// Must match the names of the `.desktop` file and the icons in `app-resources/`
 /// (and `APP_ID` in `scripts/generate_icons.py`): Linux desktops find our icon
@@ -72,6 +76,7 @@ fn main() {
         port: port_argument(),
         window_mode: window_mode_argument(),
         last_hidden_frame: None,
+        quitting_since: None,
         accesskit_proxy: event_loop.create_proxy(),
     };
 
@@ -86,6 +91,9 @@ struct App {
     /// When a hidden window last ran a frame. A hidden window gets no
     /// `RedrawRequested`, so the app paces its frames itself.
     last_hidden_frame: Option<Instant>,
+    /// When the window disappeared for quitting, while the work that must
+    /// finish does.
+    quitting_since: Option<Instant>,
     accesskit_proxy: EventLoopProxy<accesskit_winit::Event>,
 }
 
@@ -100,11 +108,11 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 .expect("Failed to create window"),
         );
         let started = (|| -> Result<EditorWindow> {
-            let (nodes_lib, node_watcher) = load_nodes_library_watched(shipped_nodes_folder()?)?;
+            let nodes_lib = NodesLibrary::new(shipped_nodes_folder()?);
             let environment = EditorEnvironment {
                 user_data_directory: user_data_directory()?,
                 nodes_lib,
-                node_watcher: Some(node_watcher),
+                load_node_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
                 dialog_parent: Some(window.clone()),
             };
@@ -147,11 +155,34 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+        // Long enough for any save; short enough that a task that never ends
+        // cannot leave an invisible Coollab running for good.
+        const QUIT_PATIENCE: Duration = Duration::from_secs(60);
 
-        let (WindowMode::Hidden, Some(state)) = (self.window_mode, &mut self.state) else {
+        let Some(state) = &mut self.state else {
             return;
         };
         let now = Instant::now();
+        if state.is_quitting() {
+            // Gone from the screen at once; the rest happens unseen.
+            let since = *self.quitting_since.get_or_insert_with(|| {
+                state.window.set_visible(false);
+                now
+            });
+            let gave_up = now.duration_since(since) >= QUIT_PATIENCE;
+            if state.may_exit() || gave_up {
+                if gave_up {
+                    tracing::error!(
+                        "quitting without waiting any longer for the work that should have finished first"
+                    );
+                }
+                state.shut_down();
+                event_loop.exit();
+                return;
+            }
+        } else if self.window_mode == WindowMode::Visible {
+            return;
+        }
         if self
             .last_hidden_frame
             .is_none_or(|last| now.duration_since(last) >= FRAME_INTERVAL)
@@ -162,7 +193,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
         event_loop.set_control_flow(ControlFlow::WaitUntil(now + FRAME_INTERVAL));
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else {
             return;
         };
@@ -179,7 +210,8 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
 
         match event {
             WindowEvent::CloseRequested => {
-                event_loop.exit();
+                state.request_quit();
+                state.window.request_redraw();
             }
             WindowEvent::Resized(size) => {
                 state.resize(size);

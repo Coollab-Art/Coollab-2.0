@@ -4,8 +4,8 @@
 
 use crate::sync::{AtomicBool, AtomicU8, Mutex, Ordering, lock, try_update};
 use crate::{
-    Family, HandleDrop, InPerform, Lane, OnQuit, Progress, TaskInfo, TaskKey, TimingInfo,
-    Visibility,
+    Family, InPerform, Lane, OnQuit, Progress, TaskInfo, TaskKey, TimingInfo, UserCancel,
+    Visibility, WhenUnwanted,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -103,7 +103,7 @@ struct Interests {
     handles: usize,
     /// Its parent, until the parent ends or is cancelled.
     parent: bool,
-    /// The task itself: a `HandleDrop::Detach` task, or one a handle
+    /// The task itself: a `WhenUnwanted::Continue` task, or one a handle
     /// detached from. Never withdrawn, so only a force cancel ends it.
     own: bool,
     /// Tasks awaiting this one through a handle. For the family only: each
@@ -146,10 +146,11 @@ struct Timing {
 pub(crate) struct Policy {
     pub family: Family,
     pub lane: Lane,
-    pub handle_drop: HandleDrop,
+    pub when_unwanted: WhenUnwanted,
     pub visibility: Visibility,
     pub in_perform: InPerform,
     pub on_quit: OnQuit,
+    pub user_cancel: UserCancel,
     pub key: Option<TaskKey>,
 }
 
@@ -230,7 +231,7 @@ impl Record {
             // Born into a cancelled parent, the task gets no interest from
             // it: the cascade already ran.
             parent: parent.as_ref().is_some_and(|parent| !parent.is_cancelled()),
-            own: policy.handle_drop == HandleDrop::Detach,
+            own: policy.when_unwanted == WhenUnwanted::Continue,
             awaiters: Vec::new(),
         };
         Self {
@@ -598,6 +599,10 @@ impl Record {
             family: self.family(),
             effective_family: self.effective_family(),
             state: self.state(),
+            ready_in_ms: (self.state() == TaskState::Queued)
+                .then(|| self.schedule().ready_at)
+                .filter(|ready_at| *ready_at > now)
+                .map(|ready_at| as_ms(ready_at.saturating_duration_since(now))),
             paused: self.is_paused(),
             kind: self.kind,
             parent: self.parent.as_ref().map(|parent| parent.id),
@@ -606,6 +611,7 @@ impl Record {
             visibility: self.policy.visibility,
             in_perform: self.policy.in_perform,
             on_quit: self.policy.on_quit.clone(),
+            user_cancel: self.policy.user_cancel.clone(),
             progress: self.progress.snapshot(),
             timing,
             error: lock(&self.error).clone(),

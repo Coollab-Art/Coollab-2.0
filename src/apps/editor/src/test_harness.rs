@@ -11,11 +11,11 @@ use crate::command::registry::{self, CommandCall};
 use crate::command::{Command, CommandCompletion, CommandOutput, ReportedError};
 use crate::document::NodeId;
 use crate::document::test_support::library;
-use crate::editor_state::{EditorEnvironment, EditorState};
+use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use egui_kittest::Harness;
 use runtime::{Runtime, request_gpu};
 use std::ops::{Deref, DerefMut};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use utils::{Error, Result};
@@ -35,6 +35,9 @@ const PATIENCE: Duration = Duration::from_secs(20);
 
 pub struct TestEditor {
     harness: Harness<'static, Option<EditorState>>,
+    /// The texture changes of the frames since the last paint, which the
+    /// editor's renderer needs to paint the next.
+    textures_delta: Arc<Mutex<egui::TexturesDelta>>,
     /// `None` only while `restart` hands it on.
     user_data: Option<TempDir>,
     /// What the preview showed last step, to spot a new error.
@@ -54,7 +57,9 @@ impl TestEditor {
         let one_at_a_time = ONE_EDITOR_AT_A_TIME
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let textures_delta = Arc::new(Mutex::new(egui::TexturesDelta::default()));
         let mut harness = Harness::builder()
+            .renderer(DeltaCollector(textures_delta.clone()))
             .with_size(egui::vec2(1280.0, 720.0))
             // Real frames are this far apart, and double clicks and the
             // history's idle timeout are measured in frames' time.
@@ -72,7 +77,7 @@ impl TestEditor {
         let environment = EditorEnvironment {
             user_data_directory: user_data.path().to_owned(),
             nodes_lib: library(),
-            node_watcher: None,
+            load_node_files: false,
             server_port: None,
             dialog_parent: None,
         };
@@ -96,6 +101,7 @@ impl TestEditor {
 
         let mut test_editor = Self {
             harness,
+            textures_delta,
             user_data: Some(user_data),
             last_seen_error: None,
             surfaced_errors: Vec::new(),
@@ -133,7 +139,35 @@ impl TestEditor {
             self.harness.event(click);
         }
         self.harness.step();
+        self.paint();
         self.note_surfaced_error();
+    }
+
+    /// Paints the frame as a host does, without a surface: what answers a
+    /// `window.screenshot`.
+    fn paint(&mut self) {
+        let textures_delta = std::mem::take(
+            &mut *self
+                .textures_delta
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        let output = self.harness.output();
+        let shapes = output.shapes.clone();
+        let pixels_per_point = output.pixels_per_point;
+        let size = self.harness.ctx.content_rect().size() * pixels_per_point;
+        let ctx = self.harness.ctx.clone();
+        let editor = self.harness.state_mut().as_mut().unwrap();
+        editor.paint(
+            &ctx,
+            shapes,
+            textures_delta,
+            pixels_per_point,
+            PaintTarget {
+                surface_texture: None,
+                size_in_pixels: [size.x as u32, size.y as u32],
+            },
+        );
     }
 
     /// Frames until the editor has nothing left in flight - the preview
@@ -264,5 +298,18 @@ impl Drop for TestEditor {
                 self.surfaced_errors
             );
         }
+    }
+}
+
+/// Hands kittest's texture changes to the editor's own renderer, which
+/// paints in `TestEditor::paint`.
+struct DeltaCollector(Arc<Mutex<egui::TexturesDelta>>);
+
+impl egui_kittest::TestRenderer for DeltaCollector {
+    fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .append(std::mem::take(delta));
     }
 }

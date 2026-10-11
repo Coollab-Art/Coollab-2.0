@@ -36,10 +36,9 @@ impl Command for StartDummy {
             seconds: self.seconds,
             fail: self.fail,
         })?;
-        let id = handle.id();
-        // Watched in the monitor rather than tied to this command's answer.
-        handle.detach();
-        Ok(CommandOutput::Json(json!({ "task": id.0 })).into())
+        // Watched in the monitor rather than tied to this command's answer:
+        // it is `WhenUnwanted::Continue`, so dropping the handle leaves it running.
+        Ok(CommandOutput::Json(json!({ "task": handle.id().0 })).into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

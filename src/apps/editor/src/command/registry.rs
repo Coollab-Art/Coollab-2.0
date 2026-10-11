@@ -92,14 +92,18 @@ registry! {
     entry!(palette::close::Close),
     entry!(preview::screenshot::Screenshot),
     entry!(preview::last_error::LastError),
-    entry!(preview::export_image::ExportImage),
-    entry!(preview::replace_image::ReplaceImage),
     debug_entry!(preview::recompile::Recompile),
+    entry!(render::image::Image),
+    entry!(render::export_image::ExportImage),
+    entry!(render::export_image_and_overwrite::ExportImageAndOverwrite),
     entry!(window::screenshot::Screenshot),
     entry!(window::ui_tree::UiTree),
     entry!(window::click::Click),
     entry!(document::dump::Dump),
     entry!(commands_registry::list::List),
+    entry!(process::quit::Quit),
+    entry!(process::quit_anyway::QuitAnyway),
+    entry!(process::quit_when_done::QuitWhenDone),
     entry!(process::status::Status),
     entry!(debug_options::list::List),
     entry!(debug_options::set::Set),
@@ -108,7 +112,7 @@ registry! {
     entry!(image_export_dialog::close::Close),
     entry!(image_export_dialog::set::Set),
     entry!(image_export_dialog::export::Export),
-    entry!(image_export_dialog::replace::Replace),
+    entry!(image_export_dialog::export_and_overwrite::ExportAndOverwrite),
     entry!(tasks::list::List),
     entry!(tasks::get::Get),
     entry!(tasks::cancel::Cancel),
@@ -203,19 +207,13 @@ mod tests {
     fn a_command_with_only_optional_arguments_takes_none() {
         assert!(
             parse(CommandCall {
-                id: "preview.screenshot".to_owned(),
+                id: "tasks.start_dummy".to_owned(),
                 args: None,
             })
             .is_ok()
         );
-        assert!(parse(call("preview.screenshot", json!({}))).is_ok());
-        assert!(
-            parse(call(
-                "preview.screenshot",
-                json!({ "size": { "width": 64, "height": 32 } })
-            ))
-            .is_ok()
-        );
+        assert!(parse(call("tasks.start_dummy", json!({}))).is_ok());
+        assert!(parse(call("tasks.start_dummy", json!({ "seconds": 2.0 }))).is_ok());
     }
 
     /// Every registered command has a schema that says what it is, so

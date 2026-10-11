@@ -83,10 +83,11 @@ fn a_lane_wait_returns_at_once_if_the_queue_changed_since_it_looked() {
         Policy {
             family: Family::Visible,
             lane: Lane::Cpu,
-            handle_drop: HandleDrop::Detach,
+            when_unwanted: WhenUnwanted::Continue,
             visibility: Visibility::Invisible,
             in_perform: InPerform::Continue,
             on_quit: OnQuit::Cancel,
+            user_cancel: UserCancel::Allowed,
             key: None,
         },
         Schedule {
@@ -232,7 +233,7 @@ fn stress_dedup_storm_shares_one_task_per_key_at_a_time() {
                     while started.elapsed() < Duration::from_secs(2) {
                         let key = TaskKey(format!("thumbnail/{}", seed % 3));
                         let mut task = probe("thumbnail", Family::Visible, log);
-                        task.handle_drop = HandleDrop::Cancel;
+                        task.when_unwanted = WhenUnwanted::Cancel;
                         task.key = Some((key, KeyPolicy::Dedup));
                         task.body = body(|task| async move {
                             task.cpu(|| 1).await?;
@@ -276,7 +277,7 @@ fn stress_handle_drop_storm_leaves_nothing_waiting() {
                     let started = Instant::now();
                     while started.elapsed() < Duration::from_secs(2) {
                         let mut task = probe("answer", Family::Awaited, log);
-                        task.handle_drop = HandleDrop::Cancel;
+                        task.when_unwanted = WhenUnwanted::Cancel;
                         task.body = body(|task| async move {
                             task.blocking(std::thread::yield_now).await?;
                             std::future::pending::<()>().await;

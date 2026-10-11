@@ -98,6 +98,7 @@ impl EditorState {
         let window_captures = &mut self.window_captures;
         let ui_answers = &mut self.ui_answers;
         let ui_automation = &mut self.ui_automation;
+        let quit = &mut self.quit;
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
@@ -137,6 +138,8 @@ impl EditorState {
         // top layer rather than inside the canvas's transformed sublayer.
         show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks);
+        quit.update(tasks);
+        quit.show_dialog(ui.ctx(), tasks, commands);
         keymap::issue_shortcut_commands(ui, commands);
         node_graph.issue_nudge_commands(ui, commands);
 
@@ -153,6 +156,7 @@ impl EditorState {
                 image_export_dialog,
                 node_ids,
                 &mut preview_source,
+                quit,
                 server.map(Server::info),
                 tasks,
                 last_error.as_ref().map(ReportedError::of),
@@ -183,6 +187,7 @@ impl EditorState {
             image_export_dialog,
             node_ids,
             &mut preview_source,
+            quit,
             server.map(Server::info),
             tasks,
             last_error.as_ref().map(ReportedError::of),
@@ -247,8 +252,8 @@ impl EditorState {
         // rather than every frame.
         self.saved_debug_options = options_on;
         #[cfg(not(target_arch = "wasm32"))]
-        if let Err(error) = debug_options::save_options(&self.user_data_directory) {
-            tracing::error!("{error}");
+        if let Err(error) = self.debug_options_saver.arm() {
+            tracing::error!("the debug options cannot be saved: {error}");
         }
     }
 

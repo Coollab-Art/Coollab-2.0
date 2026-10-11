@@ -17,15 +17,11 @@ impl OpParseFontDesc {
 #[derive(Debug)]
 pub struct OpParseFont {
     desc: OpParseFontDesc,
-    font_system: Option<Arc<Mutex<FontSystem>>>,
 }
 
 impl OpParseFont {
     pub fn new(desc: &OpParseFontDesc) -> Self {
-        Self {
-            desc: desc.clone(),
-            font_system: None,
-        }
+        Self { desc: desc.clone() }
     }
 }
 
@@ -37,26 +33,21 @@ impl Operation for OpParseFont {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bytes = ctx.resolve_bytes(self.desc.data.from)?;
 
-        if self.font_system.is_none() {
-            let mut db = cosmic_text::fontdb::Database::new();
-            if bytes.is_empty() {
-                db.load_font_data(
-                    include_bytes!("../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf")
-                        .to_vec(),
-                );
-            } else {
-                db.load_font_data(bytes.to_vec());
-            }
-            let locale = sys_locale::get_locale().unwrap_or_else(|| String::from("en-US"));
-            self.font_system = Some(Arc::new(Mutex::new(FontSystem::new_with_locale_and_db(
-                locale, db,
-            ))));
+        // Only runs when the bytes changed (`version`), so this is a new font.
+        // TODO(Runtime) Parses on the UI thread, inside the render: a Cpu-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
+        let mut db = cosmic_text::fontdb::Database::new();
+        if bytes.is_empty() {
+            db.load_font_data(
+                include_bytes!("../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf")
+                    .to_vec(),
+            );
+        } else {
+            db.load_font_data(bytes.to_vec());
         }
-        let font_system = self
-            .font_system
-            .clone()
-            .ok_or("Parse-Font: font system was not created")?;
-        Ok(vec![Data::FontSystem(font_system)])
+        let locale = sys_locale::get_locale().unwrap_or_else(|| String::from("en-US"));
+        Ok(vec![Data::FontSystem(Arc::new(Mutex::new(
+            FontSystem::new_with_locale_and_db(locale, db),
+        )))])
     }
 
     fn kind(&self) -> OpKind {

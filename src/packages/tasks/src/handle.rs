@@ -109,7 +109,7 @@ impl<T: Clone> Shared<T> {
 /// dropping it withdraws that interest, and the task is cancelled once
 /// nobody is left wanting it - a `Dedup` spawn hands out another handle to
 /// the same task, a child's parent wants it until it ends, and a
-/// [`HandleDrop::Detach`] task wants itself (`192-Task System.md`).
+/// [`WhenUnwanted::Continue`] task wants itself (`192-Task System.md`).
 pub struct TaskHandle<T> {
     shared: Arc<Shared<T>>,
     record: Arc<Record>,
@@ -194,7 +194,7 @@ impl<T: Clone> TaskHandle<T> {
     }
 
     /// Makes the task its own interest, so it outlives this handle - and
-    /// every other - whatever its [`HandleDrop`] says. Only a force cancel
+    /// every other - whatever its [`WhenUnwanted`] says. Only a force cancel
     /// ends it from here on.
     pub fn detach(mut self) {
         self.record.add_own_interest();

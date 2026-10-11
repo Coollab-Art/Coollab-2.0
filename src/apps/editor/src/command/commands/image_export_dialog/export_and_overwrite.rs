@@ -1,4 +1,4 @@
-use crate::command::commands::preview;
+use crate::command::commands::render;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
@@ -6,26 +6,26 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// `image_export_dialog.export`, replacing the file at the settings' path if
-/// there is one, as `preview.replace_image` does. Closes the dialog once the
+/// `image_export_dialog.export`, overwriting the file at the settings' path
+/// if there is one, as `render.export_image_and_overwrite` does. Closes the dialog once the
 /// export has started.
 #[derive(Default, Deserialize, JsonSchema)]
-pub struct Replace;
+pub struct ExportAndOverwrite;
 
-impl Replace {
-    fn replace(ctx: &CommandContext) -> preview::ReplaceImage {
+impl ExportAndOverwrite {
+    fn export(ctx: &CommandContext) -> render::ExportImageAndOverwrite {
         let settings = &ctx.image_export_dialog.settings;
-        preview::ReplaceImage {
+        render::ExportImageAndOverwrite {
             path: settings.path.clone(),
             size: settings.size.into(),
         }
     }
 }
 
-impl Command for Replace {
+impl Command for ExportAndOverwrite {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let replace = Box::new(Self::replace(ctx));
-        super::run(ctx, replace)
+        let export = Box::new(Self::export(ctx));
+        super::run(ctx, export)
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
@@ -41,6 +41,6 @@ impl Command for Replace {
     }
 }
 
-impl StaticRisk for Replace {
+impl StaticRisk for ExportAndOverwrite {
     const RISK: Risk = Risk::Destructive;
 }

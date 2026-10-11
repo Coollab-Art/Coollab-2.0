@@ -42,8 +42,12 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🟦 Switcher: several scenes in one node, switching between them with a Crossfade transition
 - ✨ Undo / redo of every edit to the graph; a drag or a nudge with the arrow keys is a single step
 - ✨ Command palette (`Ctrl+Shift+P`): every action of the editor, searchable, recently used first, with its shortcut; an action that can't run right now says why
-- ✨ Image export (`Ctrl+E`): choose the file and the size, and export again with the same settings in one action; it warns before replacing a file; the export runs in the background, with a progress bar and a cancel button, so even a large image doesn't freeze the interface
-- ✨ Debug menu: the background tasks (with cancel and pause), egui's inspection windows, and more
+- ✨ Image export (`Ctrl+E`): choose the file and the size, and export again with the same settings in one action; it warns before replacing a file (checked in the background, so a slow or network drive doesn't freeze the interface); the export runs in the background, with a progress bar and a cancel button, so even a large image doesn't freeze the interface
+- ✨ Debug menu: the background tasks (sortable by any column, with cancel and pause), egui's inspection windows, and more
+- ⚡ Coollab's window opens before the nodes are loaded: they load in the background, instead of delaying startup
+- 🤏 A greyed-out button explains on hover why it can't be used
+- 🤏 Placeholder text in text fields (like the export dialog's file name) is dimmed and in italics, so it no longer looks like text already typed in
+- 🤏 Closing Coollab while an image is still being exported asks first instead of losing it - keep working, quit anyway, or quit once the export is done - and the window disappears at once even when settings are still being saved
 - ✨ Screen readers: menus and panels describe themselves through AccessKit (the node canvas doesn't yet)
 - ✨ Scripting: tools and AI agents can drive the editor over HTTP and MCP - run any command, take screenshots, read what's on screen and click it
 - ✨ Packages for every platform: a zip for Windows, a signed and notarized app for macOS (Apple Silicon and Intel in one download), and a Flatpak or a tarball for Linux

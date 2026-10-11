@@ -49,6 +49,7 @@ impl Operation for OpLoadFileDesc {
     }
 }
 
+// TODO(Runtime) Runs on the UI thread, inside the render: a Blocking-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_file(path: &PathValue) -> Result<Vec<u8>> {
     let canonical_path = path.canonical()?;

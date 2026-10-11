@@ -6,42 +6,12 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 - What would be the next steps of the Task system?
 
+### Compilation caches / Thumbnail caches
+
+share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?) Also keep assets loaded like images (the Image Library already does that ? Can we improve that system ? and generalize to 3D model loading etc)
+Also thumbnail caches is the same mechanism ?
+
 ### Merge Editor branch into main
-
-### Error logging / debug options / log file / auto-reports
-
-- need a way to see which Coollab version people are running. (Put it in the log file, and maybe also in the window title bar? Or at least a visible info in an About box?)
-
-- how to nicely display errors to the user in a way to ensure they will read it when it is important?
-
-- do the log file
-- will that logfile (which needs to be redirected to stdout etc for easy testing) / improved error reporting system help with tests ? And/or require tests of their own?
-  - Helps through one in-process error sink, not through the log text: `TestEditor` fails a test on any error the editor surfaced that the test did not expect (`194-Editor UI Tests.md`). Today it reads the preview's error; once the sink exists, it reads that instead. Tests never parse log lines; a failing test prints the captured log for whoever reads it
-  - Its own tests: internal vs user errors reach different surfaces, the log file and the console get the same entries, the bug report attaches the project without assets and only with consent. Not the format of a line
-  - Error kinds as dedicated error structs recovered with `downcast_ref` (as `InternalError` is), added one at a time when code branches on one - first candidate: the export dialog offering Replace on a file that exists. A test then asserts that kind
-  - automatically attached when using the "Report a bug" button (which also attaches current project file, without the assets like images, only if the user allows it)
-- Button "Report bug": sends us the logs and a message from the user, and their project file
-
-- read the TODO(Error)
-- review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
-- setup proper error handling system
-- maybe the distinction between user-facing errors and dev errors can be at the level of the Error enum : we know that some variants are for users, other for devs, and the low level function that returns the error doesn't have to know about that choice (one caveat : maybe sometimes the same error type can be shown to user or not. But maybe in that case we add a bool to that variant of the enum ?)
-	- the editor has no error-surfacing UI at all: everything goes to `tracing`. An internal error (`utils::is_internal`) should be visibly distinguishable from a user error
-- `dir_has_entries` should return an internal error when dir is not found / no right to read
-- always return Errors; avoid `debug!`, logging, etc.; never silently ignore errors / empty-options returned by a call to a function / library
-  - those logs like `debug!("Loading image from disk: {}", canonical_path.display());` should be enable by a debug option ? Or always present is fine ?
-  - debug option to output the IrGraph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
-  - Revisit this section of AGENTS.md, probably make a dedicated ddebug option section
-> **Invest in debug tools.** They pay off later, and many of them (history viewers, registry inspectors, etc.) are also useful to power users - keep them in the final build rather than gating them behind a debug feature flag.
-- also revisit the error handling section of agents.md
-- guideline: error messagess should be explicit and give as much context as possible, and propose potential solutions to try (or say that it's likely a bug and should be reported to the devs)
-- cleaner logging: log file inside dev dir, allways same errors in log file and console, and toast in ui in debug mode. Use that crate that allows to progressively add context to error messages (cf that video about error handling)
-- make debug print also show in console
-- Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
-- go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
-- [[Audio]] capture errors: wire the `TODO(Audio) report error` sites (`runtime/src/audio/capture.rs`, `executor.rs`) through cpal 0.18's single `cpal::Error` (`kind()` + `message()`). Surface `ErrorKind::PermissionDenied` (mic access denied by the OS) and `DeviceBusy` to the user with a fix to try. Don't rely on `ErrorKind::DeviceChanged` on WASAPI yet: cpal added, removed and re-added it across 0.18.x
-
-- Telemetry? But people don't like it. What is maybe reasonable to measure? Or have them auto-send a report on a crash, or even internal warning/error?
 
 ### Serialization
 
@@ -52,7 +22,7 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 ### User Settings
 
-### Split editor / window
+### Split editor / window / Async runtime
 
 - share one runtime betweenall the ouput windows ? How does it work if each has its own render loop schedule?
 
@@ -178,6 +148,8 @@ Problem : it might be too complex of a system for people who just want to patch 
 ## Engine / Renderer
 
 ### Cleanups
+
+- debug option to output the IrGraph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
 
 - step in end-session-recap : ask if it's worth writing an article about what we just did. Let me judge most of the time, unless you know it's a small cleanup thing.
 

@@ -7,8 +7,8 @@ use crate::handle::{Origin, Shared, cancelled_error, is_cancelled};
 use crate::queue::{Entry, Work};
 use crate::record::{FinishHook, Interest, Kind, Policy, Record, Schedule};
 use crate::{
-    Family, HandleDrop, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle,
-    TaskState, Visibility,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskState,
+    UserCancel, Visibility, WhenUnwanted,
 };
 use async_task::Runnable;
 use std::any::{Any, TypeId};
@@ -36,11 +36,20 @@ pub(crate) struct SliceSpec {
     pub run: SliceRun,
 }
 
-/// The state a task's output puts it in, and the error to show for it.
-pub(crate) fn outcome_of<T>(output: &Result<T>) -> (TaskState, Option<String>) {
+/// The state a task's output puts it in, and the error to show for it. A
+/// cancellation that is not the task's own - `cancelled` is its record's
+/// flag - came from something it awaited, a child or a slice, passed on with
+/// `?`: nobody cancelled the task, it failed for want of that work.
+pub(crate) fn outcome_of<T>(output: &Result<T>, cancelled: bool) -> (TaskState, Option<String>) {
     match output {
         Ok(_) => (TaskState::Done, None),
-        Err(error) if is_cancelled(error) => (TaskState::Cancelled, Some(error.to_string())),
+        Err(error) if is_cancelled(error) && cancelled => {
+            (TaskState::Cancelled, Some(error.to_string()))
+        }
+        Err(error) if is_cancelled(error) => (
+            TaskState::Failed,
+            Some(format!("work it awaited was cancelled ({error})")),
+        ),
         Err(error) => (TaskState::Failed, Some(error.to_string())),
     }
 }
@@ -67,10 +76,11 @@ impl Inner {
         let policy = Policy {
             family: task.family(),
             lane: task.lane(),
-            handle_drop: task.on_handle_drop(),
+            when_unwanted: task.when_unwanted(),
             visibility: task.visibility(),
             in_perform: task.in_perform(),
             on_quit: task.on_app_quit(),
+            user_cancel: task.user_cancel(),
             key: key.as_ref().map(|(key, _)| key.clone()),
         };
         if self.is_perform() && policy.in_perform == InPerform::Refuse {
@@ -186,7 +196,7 @@ impl Inner {
                     }
                 })
                 .await;
-                let (state, error) = outcome_of(&output);
+                let (state, error) = outcome_of(&output, record.is_cancelled());
                 match inner.upgrade() {
                     Some(inner) => {
                         inner.finish_delivering(&record, state, error, || shared.set(output));
@@ -243,10 +253,14 @@ impl Inner {
             Policy {
                 family: Family::Background,
                 lane: spec.lane,
-                handle_drop: HandleDrop::Cancel,
+                when_unwanted: WhenUnwanted::Cancel,
                 visibility: Visibility::Invisible,
                 in_perform: InPerform::Continue,
                 on_quit: OnQuit::Cancel,
+                user_cancel: UserCancel::Refused {
+                    why: "A slice is part of its task's work: cancel the task, which cancels its slices"
+                        .to_owned(),
+                },
                 key: None,
             },
             Schedule {
