@@ -13,6 +13,10 @@ Also thumbnail caches is the same mechanism ?
 
 ### Serialization
 
+how do we merge history in a shared project?
+(btw, one hisotyr per scene? would make sense)
+when creating a new project it asks you if it is solo or shared (and on hover tells you what changes: auto-packing mode etc)
+
 - setup backward compatibility now?
 - need its own solid battery of tests?
 - each scene should be a separate file

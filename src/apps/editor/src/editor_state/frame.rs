@@ -5,10 +5,13 @@ use super::EditorState;
 use super::dispatch::{answer_server_requests, execute_and_publish};
 use super::graph::{Compiling, RuntimePreview};
 use crate::command::server::Server;
-use crate::command::{CommandCompletion, CommandContext, PaletteRow, commands, keymap};
+use crate::command::{
+    CommandCompletion, CommandContext, CommandQueue, PaletteRow, commands, keymap,
+};
 use crate::command_button::command_button;
 use crate::debug_options::{self, LOG_RECOMPILES};
 use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
+use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::progress_bars::show_progress_bars;
 use crate::tabs::TabViewerImpl;
@@ -58,6 +61,8 @@ impl EditorState {
         // fires from here when the frame submitted nothing.
         let polled = self.runtime.poll_device();
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
+        let audio = self.runtime.audio_failure().map_or(Ok(()), Err);
+        self.errors.set_status_from(StatusKey::AudioDevice, audio);
     }
 
     /// Builds the whole UI for one frame, then runs every command the frame
@@ -96,6 +101,7 @@ impl EditorState {
         let ui_answers = &mut self.ui_answers;
         let ui_automation = &mut self.ui_automation;
         let quit = &mut self.quit;
+        let feedback = &mut self.feedback;
         let log = self.log.as_ref();
         let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
@@ -111,9 +117,14 @@ impl EditorState {
                     command_button::<commands::history::Undo>(ui, commands, Button::new("Undo"));
                     command_button::<commands::history::Redo>(ui, commands, Button::new("Redo"));
                 });
+                ui.menu_button("Help", |ui| show_help_menu(ui, commands));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     debug_menu.show(ui, commands);
                     show_errors_menu(ui, errors);
+                    // Always in sight, for whatever the user wants to tell us.
+                    if ui.button("💬 Feedback").clicked() {
+                        commands.push(open_feedback(FeedbackKind::Feedback));
+                    }
                 });
             });
         });
@@ -148,12 +159,14 @@ impl EditorState {
         for report in errors.take_new_reports() {
             toasts.error(report);
         }
-        show_toasts(ui, toasts, commands);
+        show_toasts(ui, toasts, commands, tasks);
 
         // Outside the dock, so it is centred on the screen and lives on the
         // top layer rather than inside the canvas's transformed sublayer.
         show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
+        show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
+        show_about_window(ui.ctx(), &mut feedback.about);
         quit.update(tasks);
         quit.show_dialog(ui.ctx(), tasks, commands);
         keymap::issue_shortcut_commands(ui, commands);
@@ -174,6 +187,7 @@ impl EditorState {
                 node_ids,
                 &mut preview_source,
                 quit,
+                feedback,
                 server.map(Server::info),
                 tasks,
                 errors,
@@ -206,6 +220,7 @@ impl EditorState {
             node_ids,
             &mut preview_source,
             quit,
+            feedback,
             server.map(Server::info),
             tasks,
             errors,
@@ -236,6 +251,10 @@ impl EditorState {
         }
         if let Some(server) = server {
             answer_server_requests(server, &mut ctx, command_log);
+        }
+        // Against the editor as the frame's commands left it.
+        if commands.judge_shown(&ctx) {
+            ctx.ui.ctx().request_repaint();
         }
         window_captures.append(&mut ctx.window_captures);
         ui_automation.asked(std::mem::take(&mut ctx.ui_tree_requests));
@@ -311,5 +330,28 @@ impl EditorState {
         }
         let measured = 1.0 / delta_time_in_seconds;
         self.frames_per_second += (measured - self.frames_per_second) * SMOOTHING;
+    }
+}
+
+/// About, the two ways to write to us, and the log they send.
+fn show_help_menu(ui: &mut egui::Ui, commands: &mut CommandQueue) {
+    command_button::<commands::help::About>(ui, commands, Button::new("About Coollab"));
+    ui.separator();
+    if ui.button("Report a bug...").clicked() {
+        commands.push(open_feedback(FeedbackKind::Bug));
+    }
+    if ui.button("Send feedback...").clicked() {
+        commands.push(open_feedback(FeedbackKind::Feedback));
+    }
+    command_button::<commands::log::Reveal>(ui, commands, Button::new("Show the log file"));
+}
+
+/// The feedback dialog, blank, on the `kind` tab.
+fn open_feedback(kind: FeedbackKind) -> commands::feedback::Open {
+    commands::feedback::Open {
+        draft: Draft {
+            kind,
+            ..Draft::default()
+        },
     }
 }

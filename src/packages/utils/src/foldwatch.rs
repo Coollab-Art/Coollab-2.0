@@ -8,8 +8,11 @@
 //! size last reported for it is dropped. An event only says *something*
 //! happened to a path; what is reported is what the file system says now - a
 //! file that is gone is `Removed`, whatever the event (a rename reports its
-//! old name as modified). See `192-Task System.md`.
+//! old name as modified). What goes wrong - a folder that can't be read, a
+//! watch the OS dropped - is reported next to the events, never skipped.
+//! See `192-Task System.md`.
 
+use crate::Error;
 use notify::{Config, PollWatcher, RecommendedWatcher, RecursiveMode};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -69,6 +72,8 @@ impl Watcher {
         let handler = |sender: Sender<notify::Result<notify::Event>>| {
             let on_change = on_change.clone();
             move |event: notify::Result<notify::Event>| {
+                // Fails only once the `Watcher` is dropped: nobody is left
+                // to tell.
                 let _ = sender.send(event);
                 if let Some(on_change) = on_change.get() {
                     on_change();
@@ -93,13 +98,17 @@ impl Watcher {
                 notify::Watcher::watch(native, path.as_ref(), RecursiveMode::Recursive)?;
             }
             notify::Watcher::watch(&mut polling, path.as_ref(), RecursiveMode::Recursive)?;
-            // Force triggering an initial "Added" event for all files
+            // Force triggering an initial "Added" event for all files. The
+            // receiver is still here, so the sends cannot fail.
             for entry in WalkDir::new(path.as_ref()) {
-                let Ok(entry) = entry else { continue }; // TODO(Utils) report the error
-                let _/* TODO(Utils) report the error */ = sender.send(Ok(notify::Event::new(notify::EventKind::Create(
-                    notify::event::CreateKind::File,
-                ))
-                .add_path(entry.path().into())));
+                let event = match entry {
+                    Ok(entry) => Ok(notify::Event::new(notify::EventKind::Create(
+                        notify::event::CreateKind::File,
+                    ))
+                    .add_path(entry.path().into())),
+                    Err(error) => Err(walk_error(error)),
+                };
+                let _ = sender.send(event);
             }
         }
 
@@ -132,12 +141,21 @@ impl Watcher {
 
     /// Drains the events reported so far, one per path, for the files whose
     /// extension matches the configured filter: each path's state as the file
-    /// system has it now, leaving out what was already reported.
-    pub fn take_events(&self) -> Vec<(PathBuf, Event)> {
+    /// system has it now, leaving out what was already reported. Also what
+    /// went wrong since the last drain: a file the walk couldn't read, an
+    /// error the OS watcher reported.
+    pub fn take_events(&self) -> (Vec<(PathBuf, Event)>, Vec<Error>) {
         let mut queue = crate::lock(&self.queue);
         let mut events: Vec<(PathBuf, Event)> = Vec::new();
+        let mut errors = Vec::new();
         for event_result in queue.receiver.try_iter() {
-            let Ok(event) = event_result else { continue };
+            let event = match event_result {
+                Ok(event) => event,
+                Err(error) => {
+                    errors.push(Error::from(error));
+                    continue;
+                }
+            };
             let kind = match event.kind {
                 notify::EventKind::Create(_) => Event::Added,
                 notify::EventKind::Modify(_) => Event::Changed,
@@ -161,7 +179,7 @@ impl Watcher {
             }
         }
         let reported = &mut queue.reported;
-        events
+        let events = events
             .into_iter()
             .filter_map(|(path, kind)| {
                 let observed = Observed::of(&path);
@@ -169,7 +187,22 @@ impl Watcher {
                     .report(&path, kind, observed)
                     .map(|kind| (path, kind))
             })
-            .collect()
+            .collect();
+        (events, errors)
+    }
+}
+
+/// A folder entry the walk couldn't read, as the watcher's own errors are.
+fn walk_error(error: walkdir::Error) -> notify::Error {
+    let path = error.path().map(Path::to_owned);
+    let notify_error = match error.into_io_error() {
+        Some(io_error) => notify::Error::io(io_error),
+        // A symbolic link loop: the only walk error that is not the OS's.
+        None => notify::Error::generic("a symbolic link loops back on itself"),
+    };
+    match path {
+        Some(path) => notify_error.add_path(path),
+        None => notify_error,
     }
 }
 
@@ -335,7 +368,9 @@ mod tests {
         fn watch(&self, native: bool) -> Watcher {
             let watcher =
                 Watcher::with_native_watcher([self.directory.path()], ["fs"], native).unwrap();
-            assert_eq!(watcher.take_events(), [(self.path("a.fs"), Event::Added)]);
+            let (events, errors) = watcher.take_events();
+            assert!(errors.is_empty(), "{errors:?}");
+            assert_eq!(events, [(self.path("a.fs"), Event::Added)]);
             watcher
         }
     }
@@ -356,7 +391,9 @@ mod tests {
                 started.elapsed() < PATIENCE,
                 "nothing was reported for one of {paths:?}; got {drained:?}"
             );
-            drained.extend(watcher.take_events());
+            let (events, errors) = watcher.take_events();
+            assert!(errors.is_empty(), "{errors:?}");
+            drained.extend(events);
             std::thread::sleep(Duration::from_millis(10));
         }
         drained
@@ -376,7 +413,9 @@ mod tests {
     fn reported_after_a_poll(watcher: &Watcher) -> Vec<(PathBuf, Event)> {
         watcher.poll().unwrap();
         std::thread::sleep(QUIET);
-        watcher.take_events()
+        let (events, errors) = watcher.take_events();
+        assert!(errors.is_empty(), "{errors:?}");
+        events
     }
 
     /// The poll compares modification times in whole seconds, and only

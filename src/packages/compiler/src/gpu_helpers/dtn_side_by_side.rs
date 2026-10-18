@@ -4,7 +4,7 @@ use crate::isf::DtnIsf;
 use crate::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage};
 use std::path::Path;
-use utils::Result;
+use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
@@ -78,7 +78,14 @@ void main() {{
 "#
         );
 
-        let mut isf_node = DtnIsf::new(Path::new("."), &shader, "side_by_side.fs")?;
+        let (mut isf_node, warnings) = DtnIsf::new(Path::new("."), &shader, "side_by_side.fs")?;
+        if !warnings.is_empty() {
+            return Err(Error::with_children(
+                "the side-by-side shader we generate loads with warnings",
+                warnings,
+            )
+            .internal_context("generating the side-by-side shader"));
+        }
         for (i, image) in self.images.into_iter().enumerate() {
             isf_node
                 .input_pin(&format!("image_{i}"))?

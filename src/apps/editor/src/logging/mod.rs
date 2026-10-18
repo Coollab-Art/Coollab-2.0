@@ -15,6 +15,8 @@ mod line_format;
 #[cfg(not(target_arch = "wasm32"))]
 mod redact;
 #[cfg(not(target_arch = "wasm32"))]
+mod stdio;
+#[cfg(not(target_arch = "wasm32"))]
 mod system_info;
 mod tasks;
 #[cfg(test)]
@@ -22,7 +24,7 @@ mod test_support;
 
 pub use command_log::CommandLog;
 #[cfg(not(target_arch = "wasm32"))]
-pub use crash::install_panic_hook;
+pub use crash::{answer_crash, install_panic_hook};
 #[cfg(not(target_arch = "wasm32"))]
 pub use files::parts_of;
 #[cfg(not(target_arch = "wasm32"))]
@@ -58,11 +60,10 @@ pub struct LogSession {
     pub unanswered_crash: Option<PathBuf>,
 }
 
-/// Keeps the writers' workers alive: dropping it flushes and ends them, so
-/// it lives until the app exits ([`Logging::exit_cleanly`]).
+/// The session, until the app exits ([`Logging::exit_cleanly`]). Dropping it
+/// flushes and ends the writers.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct Logging {
-    _guards: Guards,
     pub session: Option<LogSession>,
     /// Held while the session runs: what tells the next launch whether it
     /// crashed.
@@ -76,7 +77,8 @@ pub struct Logging {
 static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 
 /// Installs the global subscriber. `log_directory` is where this session's
-/// file goes; `None` logs to the console only (a test, a browser).
+/// file goes, along with what native libraries print (`stdio`); `None` logs
+/// to the console only (a test, a browser).
 ///
 /// Every layer shares one filter, so the console and the file get the same
 /// entries. The console writer is lossy - a slow terminal drops lines rather
@@ -85,8 +87,24 @@ static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
     let (filter, handle) = reload::Layer::new(filter(false));
     let mut guards = Vec::new();
-    let stdout = console_layer(&mut guards);
-    let (file, session, marker, warnings) = match log_directory {
+    let mut capture_failure = None;
+    let console = match log_directory.map(|_| stdio::capture()) {
+        None => Console::Stdout,
+        Some(Ok(captured)) => match captured.console {
+            Some(file) => Console::Captured(file),
+            None => Console::None,
+        },
+        Some(Err(error)) => {
+            capture_failure = Some(
+                error
+                    .context("what native libraries print is not in this session's log")
+                    .fix("nothing to do: the log still has everything else"),
+            );
+            Console::Stdout
+        }
+    };
+    let stdout = console_layer(console, &mut guards);
+    let (file, session, marker, mut warnings) = match log_directory {
         Some(directory) => {
             let (layer, session, marker, warnings) = file_layer(directory, &mut guards)?;
             (Some(layer), Some(session), marker, warnings)
@@ -99,11 +117,12 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
         .with(file)
         .try_init()
         .internal_context("a global tracing subscriber was already installed")?;
+    warnings.extend(capture_failure);
     // Only the installed filter's handle: one kept from an init that failed
     // would switch a filter nothing reads.
     let _ = FILTER.set(handle);
+    *utils::lock(&WRITERS) = Some(guards);
     Ok(Logging {
-        _guards: guards,
         session,
         marker,
         warnings,
@@ -114,11 +133,31 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
 impl Logging {
     /// The session ended without crashing: the next launch offers nothing
     /// to report. Dropping the log flushes the file.
-    pub fn exit_cleanly(self) {
-        if let Some(marker) = self.marker {
+    pub fn exit_cleanly(mut self) {
+        if let Some(marker) = self.marker.take() {
             marker.release();
         }
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Logging {
+    fn drop(&mut self) {
+        flush_writers();
+    }
+}
+
+/// The writers' workers, kept where a panic can reach them too: dropping
+/// them writes out every line queued.
+#[cfg(not(target_arch = "wasm32"))]
+static WRITERS: std::sync::Mutex<Option<Guards>> = std::sync::Mutex::new(None);
+
+/// Writes out every line queued, and stops the writers.
+#[cfg(not(target_arch = "wasm32"))]
+fn flush_writers() {
+    // Taken out first: a worker's drop must not run under the lock.
+    let writers = utils::lock(&WRITERS).take();
+    drop(writers);
 }
 
 /// What the `log.verbose` debug option switches: our own crates at `debug`,
@@ -162,20 +201,38 @@ fn filter(verbose: bool) -> EnvFilter {
 type Guards = Vec<tracing_appender::non_blocking::WorkerGuard>;
 
 #[cfg(not(target_arch = "wasm32"))]
-fn console_layer<S>(guards: &mut Guards) -> Option<impl Layer<S>>
+/// Where the log's console output goes.
+#[cfg(not(target_arch = "wasm32"))]
+enum Console {
+    /// The process's stdout, as it is.
+    Stdout,
+    /// The console stdout was before it was captured into the log.
+    Captured(std::fs::File),
+    /// There was none: a released Windows build.
+    None,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn console_layer<S>(console: Console, guards: &mut Guards) -> Option<impl Layer<S>>
 where
     S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
 {
-    // A released Windows build has no console to write to.
-    if cfg!(all(windows, not(debug_assertions))) {
-        return None;
-    }
-    let (writer, guard) = tracing_appender::non_blocking(std::io::stdout());
+    let (writer, guard) = match console {
+        // A released Windows build has no console to write to.
+        Console::Stdout if cfg!(all(windows, not(debug_assertions))) => return None,
+        Console::Stdout => tracing_appender::non_blocking(std::io::stdout()),
+        Console::Captured(file) => tracing_appender::non_blocking(file),
+        Console::None => return None,
+    };
     guards.push(guard);
     Some(
         fmt::layer()
             .event_format(line_format::LineFormat)
-            .with_writer(writer),
+            .with_writer(writer)
+            // Already printed on the console as they were, by `stdio`.
+            .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
+                !matches!(metadata.target(), "coollab::stdout" | "coollab::stderr")
+            })),
     )
 }
 

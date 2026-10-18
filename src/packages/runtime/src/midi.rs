@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use utils::{Error, Result};
-use utils::{ResultExt, user_error};
+use utils::{ResultExt, lock, user_error};
 use values::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
@@ -123,33 +123,35 @@ pub struct MidiManager {
 }
 
 impl MidiManager {
-    pub fn new() -> utils::Result<Self> {
+    /// Also the ports that could not be opened: MIDI works with the others.
+    pub fn new() -> Result<(Self, Vec<Error>)> {
         let mut manager = Self {
             connections: Vec::new(),
             event_queue: Arc::new(Mutex::new(VecDeque::new())),
             mappings: HashMap::new(),
             last_port_check: Instant::now(),
         };
-        if let Err(error) = manager.refresh_ports() {
-            tracing::warn!("Failed to open some MIDI ports: {error}");
-        }
-        Ok(manager)
+        let unopened = manager.refresh_ports()?;
+        Ok((manager, unopened))
     }
 
-    /// Close all connections and reopen all available ports.
-    pub fn refresh_ports(&mut self) -> utils::Result<()> {
+    /// Close all connections and reopen all available ports. Returns the
+    /// ports that could not be opened: the others still are.
+    pub fn refresh_ports(&mut self) -> Result<Vec<Error>> {
         self.connections.clear();
 
         // Collect port count first, then connect each with its own MidiInput.
         // connect() consumes the MidiInput, so we need one per port.
         // We enumerate ports on each fresh MidiInput to get a valid port reference.
         let port_count = {
-            let midi_input = midir::MidiInput::new("coollab").context("MIDI init")?;
+            let midi_input =
+                midir::MidiInput::new("coollab").context("could not start MIDI input")?;
             midi_input.ports().len()
         };
+        let mut unopened = Vec::new();
 
         for port_index in 0..port_count {
-            let input = midir::MidiInput::new("coollab").context("MIDI init")?;
+            let input = midir::MidiInput::new("coollab").context("could not start MIDI input")?;
             let ports = input.ports();
             let Some(port) = ports.get(port_index) else {
                 continue; // Port disappeared between enumeration and connect
@@ -164,48 +166,46 @@ impl MidiManager {
                 port,
                 &port_name,
                 move |_timestamp, bytes, _| {
-                    if let Some(event) = parse_midi_event(bytes, &device_name)
-                        && let Ok(mut queue) = queue.lock()
-                    {
-                        queue.push_back(event);
+                    if let Some(event) = parse_midi_event(bytes, &device_name) {
+                        lock(&queue).push_back(event);
                     }
                 },
                 (),
             ) {
                 Ok(connection) => {
-                    tracing::info!("Opened MIDI port: {port_name}"); // TODO(MIDI) log error properly
+                    tracing::debug!("opened the MIDI port '{port_name}'");
                     self.connections.push(connection);
                 }
-                Err(error) => {
-                    tracing::warn!("Failed to open MIDI port '{port_name}': {error}"); // TODO(MIDI) log error properly
-                }
+                Err(error) => unopened.push(
+                    user_error!("could not open the MIDI port '{port_name}': {error}")
+                        .fix("close the other app using it, then reconnect the device"),
+                ),
             }
         }
 
-        Ok(())
+        Ok(unopened)
     }
 
     /// Internally throttled to once per second, safe to call every frame.
-    pub fn refresh_ports_if_changed(&mut self) -> utils::Result<()> {
+    /// Returns the ports that could not be opened, when it reopened them.
+    pub fn refresh_ports_if_changed(&mut self) -> Result<Vec<Error>> {
         if self.last_port_check.elapsed() < std::time::Duration::from_secs(1) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         self.last_port_check = Instant::now();
 
         let available = midir::MidiInput::new("coollab")
-            .map(|input| input.ports().len())
-            .unwrap_or(0);
+            .context("could not start MIDI input")?
+            .ports()
+            .len();
         if available != self.connections.len() {
-            self.refresh_ports()?;
+            return self.refresh_ports();
         }
-        Ok(())
+        Ok(Vec::new())
     }
 
     pub fn drain_events(&self) -> Vec<MidiEvent> {
-        let Ok(mut queue) = self.event_queue.lock() else {
-            return Vec::new();
-        };
-        queue.drain(..).collect()
+        lock(&self.event_queue).drain(..).collect()
     }
 
     /// Drain events and apply matching mappings to the blackboard. Returns any

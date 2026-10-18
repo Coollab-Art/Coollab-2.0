@@ -8,6 +8,7 @@ use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
+use std::path::Path;
 use utils::ErrorKind;
 
 /// A bug of ours asks to be reported; a user's mistake does not.
@@ -182,4 +183,37 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
     editor.settle();
     let center = editor.node_graph().canvas.view.center;
     assert!(center.x > 4900.0 && center.y > 4900.0, "view at {center:?}");
+}
+
+/// A node file that loads, but differently from what it asked for, says so
+/// as its status - a feature we lack, so the user can ask for it - and the
+/// status goes once the file loads cleanly.
+#[test]
+fn a_node_file_that_loads_with_a_warning_keeps_it_as_its_status() {
+    use crate::nodes_library::NodeFileChange;
+    use compiler_frontend::nodeslib::NodeDefinition;
+
+    let mut editor = TestEditor::new();
+    let id = def_id("future.fs");
+    let load = |content: &str| {
+        let (definition, warnings) =
+            NodeDefinition::parse(Path::new("nodes"), &id, content).unwrap();
+        vec![NodeFileChange::Upsert {
+            definition,
+            warnings,
+        }]
+    };
+    let future = r#"/*{ "ISFVSN": "3", "INPUTS": [] }*/
+void main() { gl_FragColor = vec4(1.0); }"#;
+    editor.apply_node_file_changes(load(future), None);
+    let status = editor.errors.status(&StatusKey::NodeFile(id.clone()));
+    assert_eq!(
+        status.map(|report| report.error.kind()),
+        Some(ErrorKind::Unsupported)
+    );
+    editor.settle();
+    assert!(editor.take_error().is_some());
+
+    editor.apply_node_file_changes(load(&future.replace("\"3\"", "\"2\"")), None);
+    assert!(editor.errors.status(&StatusKey::NodeFile(id)).is_none());
 }

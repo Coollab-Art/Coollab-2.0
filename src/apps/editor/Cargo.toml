@@ -54,6 +54,7 @@ winit = {workspace = true}
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 axum = {workspace = true, features = ["http1", "json", "tokio"]}
 chrono = {workspace = true}
+libc = {workspace = true}
 opener = {workspace = true, features = ["reveal"]}
 sys-locale = {workspace = true}
 sysinfo = {workspace = true}
@@ -63,6 +64,10 @@ rfd = {workspace = true}
 rmcp = {workspace = true, features = ["server", "transport-streamable-http-server"]}
 tokio = {workspace = true, features = ["macros", "net", "rt", "time"]}
 tokio-stream = {workspace = true, features = ["sync"]}
+ureq = {workspace = true, features = ["rustls-no-provider", "platform-verifier", "json"]}
+rustls = {workspace = true, features = ["ring", "std"]}
+flate2 = {workspace = true}
+zip = {workspace = true, features = ["deflate-flate2"]}
 
 # Embeds the icon, the manifest and the version info into the executable.
 [target.'cfg(windows)'.build-dependencies]

@@ -64,12 +64,13 @@ pub struct DtnIsf {
 
 impl DtnIsf {
     /// Parses the ISF JSON header to declare the pins; the shader itself
-    /// compiles in `expand_into`.
+    /// compiles in `expand_into`. Also what loaded differently from what the
+    /// file asked for (`Isf::warnings`), for the app to show.
     pub fn new(
         path_to_folder_containing_node: &Path,
         node_content: &str,
         isf_name: &str,
-    ) -> Result<Self> {
+    ) -> Result<(Self, Vec<Error>)> {
         let isf = isf::parse_isf(node_content)?;
         let base_name = base_name_of(isf_name);
         let inputs = isf
@@ -78,13 +79,14 @@ impl DtnIsf {
             .iter()
             .filter_map(|input| input_pin_of_isf_input(input).transpose())
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self {
+        let node = Self {
             folder: path_to_folder_containing_node.to_owned(),
             content: node_content.to_owned(),
             isf_name: isf_name.to_owned(),
             label: base_name.to_owned(),
             inputs,
-        })
+        };
+        Ok((node, isf.warnings))
     }
 }
 
@@ -725,6 +727,7 @@ impl TypedDataNode for DtnIsf {
     #[instrument(level = "debug", skip_all)]
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let isf_name = &self.isf_name;
+        // Its warnings were handed over by `new`, from the same content.
         let isf = isf::parse_isf(&self.content)?;
         // The file's own name, not `label`: `label` is the caller-chosen
         // instance identity and may differ from the file it came from.

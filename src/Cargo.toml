@@ -103,6 +103,13 @@ winit = "0.30"
 winresource = "0.1.31"
 wmidi = "4"
 sys-locale = "0.3"
+# Sending a bug report or feedback: a small blocking HTTP client, TLS through
+# rustls with the OS's own certificate store.
+ureq = {version = "3.4", default-features = false}
+rustls = {version = "0.23", default-features = false}
+# A bug report's log, compressed; the report saved as a .zip when it can't be sent.
+flate2 = "1.1"
+zip = {version = "9.0", default-features = false}
 
 # Enable more optimization in the release profile at the cost of compile time.
 # No debug info for dependencies: we never step into them, and assimp's (built

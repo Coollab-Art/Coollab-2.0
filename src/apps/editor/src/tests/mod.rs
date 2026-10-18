@@ -9,6 +9,7 @@ mod commands;
 mod debug_options;
 mod errors;
 mod export_dialog;
+mod feedback;
 mod history;
 mod keymap;
 mod nodes_menu;

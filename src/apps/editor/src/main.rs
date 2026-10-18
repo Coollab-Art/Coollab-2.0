@@ -18,6 +18,7 @@ mod document;
 mod editor_state;
 mod editor_window;
 mod errors;
+mod feedback;
 mod files;
 // No tab hosts it any more: a gradient editor belongs in the Inspector, as the
 // widget for a gradient parameter, which the Inspector does not show yet.
@@ -154,6 +155,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                     .as_ref()
                     .and_then(|logging| logging.session.clone()),
                 errors,
+                feedback_endpoint: Some(feedback::links::FEEDBACK_ENDPOINT.to_owned()),
                 nodes_lib,
                 load_node_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
@@ -287,7 +289,13 @@ fn window_attributes(errors: &mut Errors) -> WindowAttributes {
         .inspect_err(|error| errors.report(error.clone(), None))
         .ok();
     let attributes = WindowAttributes::default()
-        .with_title("Coollab")
+        // A checkout's build beside an installed Coollab: told apart in the
+        // taskbar. The version is in Help > About, not in the title.
+        .with_title(if cfg!(debug_assertions) {
+            "Coollab (dev)"
+        } else {
+            "Coollab"
+        })
         .with_window_icon(icon)
         .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
         // AccessKit must be attached before the window is first shown. Not

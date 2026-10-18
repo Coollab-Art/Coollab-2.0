@@ -7,10 +7,12 @@
 //! (`errors/`) already recorded and logged, handed over each frame. Why
 //! apart from the sink: `204-Error Reporting.md`.
 
-use crate::command::CommandQueue;
+use crate::command::{CommandQueue, commands};
 use crate::errors::{Report, highlight_node, show_error_body, show_location_link};
+use crate::feedback::{Draft, FeedbackKind, UnsentReport, spawn_save_unsent};
 use crate::widgets;
 use egui::{Align2, RichText, Ui};
+use tasks::Tasks;
 use utils::ErrorKind;
 
 /// How long a notice stays, counted again from the pointer leaving it.
@@ -50,6 +52,13 @@ impl Toasts {
         self.push(Toast::error(report));
     }
 
+    /// The last session ended without a clean exit: asks to report it.
+    pub fn crash_prompt(&mut self) {
+        self.push(Toast::Crash {
+            bug_report: BugReportDraft::default(),
+        });
+    }
+
     fn push(&mut self, toast: Toast) {
         self.toasts.push(toast);
         if let Some(ctx) = &self.repaint {
@@ -71,6 +80,8 @@ enum Toast {
         details: String,
         bug_report: BugReportDraft,
     },
+    /// The last session crashed, which nothing reported yet.
+    Crash { bug_report: BugReportDraft },
 }
 
 /// What the user fills in before reporting a bug.
@@ -87,6 +98,20 @@ impl Default for BugReportDraft {
         Self {
             message: String::new(),
             attach_project: true,
+        }
+    }
+}
+
+impl BugReportDraft {
+    /// What `feedback.send` takes: a bug, with the session's log.
+    fn to_draft(&self, about: Option<String>, crashed_session: bool) -> Draft {
+        Draft {
+            kind: FeedbackKind::Bug,
+            message: self.message.clone(),
+            attach_project: self.attach_project && !crashed_session,
+            about,
+            crashed_session,
+            ..Draft::default()
         }
     }
 }
@@ -108,8 +133,9 @@ impl Toast {
     }
 }
 
-/// Draws every toast. Clicks become commands.
-pub fn show_toasts(ui: &mut Ui, toasts: &mut Toasts, commands: &mut CommandQueue) {
+/// Draws every toast. Clicks become commands; saving a report that could
+/// not be sent starts its file picker, through `tasks`.
+pub fn show_toasts(ui: &mut Ui, toasts: &mut Toasts, commands: &mut CommandQueue, tasks: &Tasks) {
     if toasts.toasts.is_empty() {
         toasts.drawn_size = None;
         return;
@@ -127,9 +153,10 @@ pub fn show_toasts(ui: &mut Ui, toasts: &mut Toasts, commands: &mut CommandQueue
                 let id = match toast {
                     Toast::Notice { .. } => egui::Id::new(("notice", index)),
                     Toast::Error { report, .. } => egui::Id::new(("error", report.id)),
+                    Toast::Crash { .. } => egui::Id::new("crash"),
                 };
                 let dismiss = ui
-                    .push_id(id, |ui| show_toast(ui, toast, now, commands))
+                    .push_id(id, |ui| show_toast(ui, toast, now, commands, tasks))
                     .inner;
                 if dismiss {
                     dismissed.push(index);
@@ -149,24 +176,32 @@ pub fn show_toasts(ui: &mut Ui, toasts: &mut Toasts, commands: &mut CommandQueue
     }
 }
 
-/// One toast. Returns whether it goes: closed, or a notice that has faded.
-fn show_toast(ui: &mut Ui, toast: &mut Toast, now: f64, commands: &mut CommandQueue) -> bool {
+/// One toast. Returns whether it goes: closed, sent, or a notice that has
+/// faded.
+fn show_toast(
+    ui: &mut Ui,
+    toast: &mut Toast,
+    now: f64,
+    commands: &mut CommandQueue,
+    tasks: &Tasks,
+) -> bool {
     let frame = egui::Frame::popup(ui.style()).fill(ui.visuals().extreme_bg_color);
-    let response = frame
-        .show(ui, |ui| {
-            ui.set_min_width(WIDTH);
-            match toast {
-                Toast::Notice { text, .. } => {
-                    ui.label(text.as_str());
-                }
-                Toast::Error {
-                    report,
-                    details,
-                    bug_report,
-                } => show_error(ui, report, details, bug_report, commands),
+    let shown = frame.show(ui, |ui| {
+        ui.set_min_width(WIDTH);
+        match toast {
+            Toast::Notice { text, .. } => {
+                ui.label(text.as_str());
+                false
             }
-        })
-        .response;
+            Toast::Error {
+                report,
+                details,
+                bug_report,
+            } => show_error(ui, report, details, bug_report, commands, tasks),
+            Toast::Crash { bug_report } => show_crash_prompt(ui, bug_report, commands),
+        }
+    });
+    let (sent, response) = (shown.inner, shown.response);
     let closed = close_button(ui, response.rect).clicked();
     match toast {
         Toast::Error { report, .. } => {
@@ -175,7 +210,14 @@ fn show_toast(ui: &mut Ui, toast: &mut Toast, now: f64, commands: &mut CommandQu
             {
                 highlight_node(ui.ctx(), node);
             }
-            closed
+            closed || sent
+        }
+        Toast::Crash { .. } => {
+            // Closed unsent: the user chose not to report it.
+            if closed && !sent {
+                commands.push(commands::feedback::DismissCrash);
+            }
+            closed || sent
         }
         Toast::Notice { shown_at, .. } => {
             if response.contains_pointer() || shown_at.is_none() {
@@ -203,34 +245,49 @@ fn close_button(ui: &mut Ui, toast: egui::Rect) -> egui::Response {
     response
 }
 
-/// One error's toast.
+/// One error's toast. Returns whether its report was sent.
 fn show_error(
     ui: &mut Ui,
     report: &Report,
     details: &str,
     bug_report: &mut BugReportDraft,
     commands: &mut CommandQueue,
-) {
+    tasks: &Tasks,
+) -> bool {
     let error = &report.error;
     show_error_body(ui, error);
     show_location_link(ui, report, commands);
-    if error.kind() == ErrorKind::Internal {
-        ui.separator();
-        ui.label(RichText::new("🙏🙏🙏 Please report this bug 🙏🙏🙏").strong());
-        ui.label("You just have to press the button. I actually do read these reports, and they help me fix the bugs and make Coollab better.");
-        widgets::text_field(
-            ui,
-            egui::TextEdit::multiline(&mut bug_report.message)
-                .desired_rows(2)
-                .desired_width(f32::INFINITY),
-            "What were you doing? (optional - skip it if you don't have time)",
-        );
-        ui.checkbox(
-            &mut bug_report.attach_project,
-            "Attach my project (the node graph only - no images or videos)",
-        );
-        // TODO(Editor) the Send button, once the feedback endpoint exists
-        // (see [[Bug Report]]). Until then the details can be copied.
+    let mut sent = false;
+    match error.kind() {
+        ErrorKind::Internal => {
+            ui.separator();
+            if show_report_block(ui, bug_report, true) {
+                commands.push(commands::feedback::Send {
+                    draft: bug_report.to_draft(Some(details.to_owned()), false),
+                });
+                sent = true;
+            }
+        }
+        // A feature we lack: asking for it is feedback, prefilled.
+        ErrorKind::Unsupported => {
+            if ui.link("Ask for it").clicked() {
+                commands.push(commands::feedback::Open {
+                    draft: Draft {
+                        kind: FeedbackKind::Feedback,
+                        about: Some(details.to_owned()),
+                        ..Draft::default()
+                    },
+                });
+            }
+        }
+        ErrorKind::User => {}
+    }
+    // A report that could not be sent: kept, for the user to send by hand.
+    if let Some(UnsentReport(unsent)) = error.find::<UnsentReport>()
+        && ui.button("Save the report as a .zip...").clicked()
+    {
+        // Refused only while quitting, when the window is already gone.
+        let _ = spawn_save_unsent(tasks, unsent.clone());
     }
     ui.collapsing("Details", |ui| {
         ui.add(
@@ -242,4 +299,45 @@ fn show_error(
             ui.ctx().copy_text(details.to_owned());
         }
     });
+    sent
+}
+
+/// The last session crashed: the same block as a bug's, sending that
+/// session's log. Returns whether it was sent.
+fn show_crash_prompt(
+    ui: &mut Ui,
+    bug_report: &mut BugReportDraft,
+    commands: &mut CommandQueue,
+) -> bool {
+    ui.label(RichText::new("Coollab closed unexpectedly last time").strong());
+    ui.separator();
+    // This session's project is not the one that crashed.
+    let sent = show_report_block(ui, bug_report, false);
+    if sent {
+        commands.push(commands::feedback::Send {
+            draft: bug_report.to_draft(None, true),
+        });
+    }
+    sent
+}
+
+/// "Please report this bug", what the user may add, and Send. Returns
+/// whether Send was clicked.
+fn show_report_block(ui: &mut Ui, bug_report: &mut BugReportDraft, offer_project: bool) -> bool {
+    ui.label(RichText::new("🙏🙏🙏 Please report this bug 🙏🙏🙏").strong());
+    ui.label("You just have to press the button. I actually do read these reports, and they help me fix the bugs and make Coollab better.");
+    widgets::text_field(
+        ui,
+        egui::TextEdit::multiline(&mut bug_report.message)
+            .desired_rows(2)
+            .desired_width(f32::INFINITY),
+        "What were you doing? (optional - skip it if you don't have time)",
+    );
+    if offer_project {
+        ui.checkbox(
+            &mut bug_report.attach_project,
+            "Attach my project (the node graph only - no images or videos)",
+        );
+    }
+    ui.button("Send the report").clicked()
 }

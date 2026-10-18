@@ -29,6 +29,7 @@ pub use palette::{Palette, PaletteRow};
 
 use crate::document::{Document, Edit, NodeId, NodeIdMinter};
 use crate::errors::Errors;
+use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
@@ -38,6 +39,7 @@ use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use compiler_frontend::nodeslib::NodesLibrary;
 use serde::Serialize;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, UserCancel,
@@ -201,7 +203,7 @@ pub struct ServerInfo {
 
 /// Whether a command can run now. Not a `Result`: being unavailable is a
 /// routine answer the palette greys a row with, not a failure.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Availability {
     Available,
     Unavailable {
@@ -373,6 +375,8 @@ pub struct CommandContext<'a> {
     pub preview: &'a mut dyn PreviewSource,
     /// Where closing the editor stands, which `process.quit` moves on.
     pub quit: &'a mut Quit,
+    /// The feedback dialog and the About window.
+    pub feedback: &'a mut Feedback,
     /// How the HTTP server can be reached, for `process.status`.
     pub server: Option<ServerInfo>,
     /// The task system, for the `tasks.*` commands and for a command that
@@ -412,6 +416,7 @@ impl<'a> CommandContext<'a> {
         node_ids: &'a mut NodeIdMinter,
         preview: &'a mut dyn PreviewSource,
         quit: &'a mut Quit,
+        feedback: &'a mut Feedback,
         server: Option<ServerInfo>,
         tasks: &'a tasks::Tasks,
         errors: &'a mut Errors,
@@ -429,6 +434,7 @@ impl<'a> CommandContext<'a> {
             node_ids,
             preview,
             quit,
+            feedback,
             server,
             tasks,
             errors,
@@ -561,22 +567,59 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     }
 }
 
+/// Builds an argument-less command, to judge it.
+type BuildCommand = fn() -> Box<dyn Command>;
+
 /// Where widgets and the canvas put the commands they issue, for the app to
 /// run once the frame's UI is built. Widgets never hold the history or the
 /// document - they hold this.
+///
+/// Also whether the commands a button shows can run, so the button can be
+/// greyed: a widget can't ask the editor, so the buttons drawn this frame
+/// are judged once the frame's commands have run, and read back on the next.
 #[derive(Default)]
-pub struct CommandQueue(Vec<Box<dyn Command>>);
+pub struct CommandQueue {
+    commands: Vec<Box<dyn Command>>,
+    /// The commands a button showed this frame, to judge.
+    shown: Vec<(&'static str, BuildCommand)>,
+    /// What the last judging found, by command id.
+    availability: HashMap<&'static str, Availability>,
+}
 
 impl CommandQueue {
     pub fn push(&mut self, command: impl Command + 'static) {
-        self.0.push(Box::new(command));
+        self.commands.push(Box::new(command));
     }
 
     pub fn push_boxed(&mut self, command: Box<dyn Command>) {
-        self.0.push(command);
+        self.commands.push(command);
     }
 
     pub fn drain(&mut self) -> Vec<Box<dyn Command>> {
-        std::mem::take(&mut self.0)
+        std::mem::take(&mut self.commands)
+    }
+
+    /// A button shows the argument-less command `C`: judge whether it can
+    /// run, for the next frame. `None` until it has been judged once.
+    pub fn shown<C: Command + CommandId + Default + 'static>(&mut self) -> Option<&Availability> {
+        fn build<C: Command + Default + 'static>() -> Box<dyn Command> {
+            Box::new(C::default())
+        }
+        self.shown.push((C::ID, build::<C>));
+        self.availability.get(C::ID)
+    }
+
+    /// Judges the commands shown this frame. Returns whether one changed,
+    /// for the buttons to be drawn again.
+    pub fn judge_shown(&mut self, ctx: &CommandContext) -> bool {
+        let mut changed = false;
+        for (id, build) in std::mem::take(&mut self.shown) {
+            let availability = build().availability(ctx);
+            if self.availability.get(id) != Some(&availability) {
+                self.availability.insert(id, availability);
+                changed = true;
+            }
+        }
+        changed
     }
 }

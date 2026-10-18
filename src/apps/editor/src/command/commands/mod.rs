@@ -9,7 +9,9 @@ pub mod commands_registry;
 pub mod debug_options;
 pub mod document;
 pub mod errors;
+pub mod feedback;
 pub mod graph;
+pub mod help;
 pub mod history;
 pub mod image_export_dialog;
 pub mod log;
@@ -46,6 +48,8 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(image_export_dialog::ExportAndOverwrite),
         Box::new(debug_options::ResetAll),
         Box::new(log::Reveal),
+        Box::new(help::About),
+        Box::new(feedback::Open::default()),
         Box::new(tasks::StartDummy::default()),
     ];
     for option in crate::debug_options::all_options() {

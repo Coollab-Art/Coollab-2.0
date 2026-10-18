@@ -48,6 +48,7 @@ use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Rep
 use crate::debug_options::{self, DebugMenu};
 use crate::document::{Document, NodeIdMinter};
 use crate::errors::{Errors, StatusKey};
+use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
@@ -78,6 +79,8 @@ pub struct EditorEnvironment {
     /// The error sink, holding what went wrong before the editor existed:
     /// shown first.
     pub errors: Errors,
+    /// Where a bug report or feedback is posted. `None` sends nothing.
+    pub feedback_endpoint: Option<String>,
     pub nodes_lib: NodesLibrary,
     /// Whether the node files under `nodes_lib.nodes_root()` are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with
@@ -132,6 +135,8 @@ pub struct EditorState {
     pub errors: Errors,
     /// What the user is told in passing: errors' toasts, and notices.
     pub toasts: Toasts,
+    /// The feedback dialog and the About window.
+    feedback: Feedback,
     /// What the nodes menu is open for. `None` while it is closed.
     nodes_menu_request: Option<NodesMenuRequest>,
     /// Smoothed over several frames, because the raw per-frame rate flickers
@@ -178,6 +183,7 @@ impl EditorState {
             user_data_directory,
             log,
             mut errors,
+            feedback_endpoint,
             nodes_lib,
             load_node_files,
             server_port,
@@ -208,6 +214,12 @@ impl EditorState {
 
         errors.set_repaint(egui_ctx);
         let mut toasts = Toasts::new(egui_ctx);
+        if log
+            .as_ref()
+            .is_some_and(|log| log.unanswered_crash.is_some())
+        {
+            toasts.crash_prompt();
+        }
         let server = server_port.and_then(|port| match Server::start(port, "untitled") {
             Ok(server) => {
                 tracing::info!("HTTP server listening on 127.0.0.1:{}", server.info().port);
@@ -272,6 +284,10 @@ impl EditorState {
             preview_size: None,
             errors,
             toasts,
+            feedback: Feedback {
+                endpoint: feedback_endpoint,
+                ..Feedback::default()
+            },
             nodes_menu_request: None,
             frames_per_second: 0.0,
             window_captures: Vec::new(),

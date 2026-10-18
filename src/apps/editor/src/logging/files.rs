@@ -47,9 +47,12 @@ fn parse_part(file_name: &str) -> Option<(String, u32)> {
         Some((stem, part)) => (stem, part.parse().ok()?),
         None => (rest, 1),
     };
-    let (time, process_id) = stem.rsplit_once("_p")?;
+    // Named before the process id was in the name, still ours to prune.
+    let time = match stem.rsplit_once("_p") {
+        Some((time, process_id)) if process_id.parse::<u32>().is_ok() => time,
+        _ => stem,
+    };
     chrono::NaiveDateTime::parse_from_str(time, TIME_FORMAT).ok()?;
-    process_id.parse::<u32>().ok()?;
     Some((format!("{PREFIX}{stem}"), part))
 }
 
@@ -246,7 +249,10 @@ mod tests {
         assert_eq!(parse_part("notes.log"), None);
         // Close to ours, but not ours: never pruned.
         assert_eq!(parse_part("coollab-notes.log"), None);
-        assert_eq!(parse_part("coollab-2026-10-11_14-03-22.log"), None);
+        assert_eq!(
+            parse_part("coollab-2026-10-11_14-03-22.log"),
+            Some(("coollab-2026-10-11_14-03-22".to_owned(), 1))
+        );
     }
 
     #[test]

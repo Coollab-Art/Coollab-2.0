@@ -126,20 +126,22 @@ impl NodeDefinition {
     /// slow half of a hot-reload, which needs no library and so runs off the
     /// thread that owns it. A file that no longer parses is rejected here
     /// rather than reaching the editor half-built. `nodes_root` is the
-    /// library's, which the ISF's relative paths resolve against.
+    /// library's, which the ISF's relative paths resolve against. Also what
+    /// loaded differently from what the file asked for, for the app to show.
     pub fn parse(
         nodes_root: &Path,
         id: &NodeDefinitionId,
         content: &str,
-    ) -> utils::Result<NodeDefinition> {
+    ) -> utils::Result<(NodeDefinition, Vec<utils::Error>)> {
         let folder = nodes_root.join(&id.tab).join(&id.category);
-        let prototype = DtnIsf::new(&folder, content, &id.name)?;
-        Ok(NodeDefinition {
+        let (prototype, warnings) = DtnIsf::new(&folder, content, &id.name)?;
+        let definition = NodeDefinition {
             id: id.clone(),
             prototype: Box::new(prototype),
             default_config: NodeConfig::Plain,
             content_hash: Some(utils::stable_hash(content)),
-        })
+        };
+        Ok((definition, warnings))
     }
     /// An instance with nothing authored on it - **the only thing here that
     /// has pins**, and so the answer to every question asked *before* a node
@@ -281,14 +283,15 @@ impl NodesLibrary {
     /// Parse `content` as ISF and insert/update the node at `id`: what
     /// [`NodeDefinition::parse`] then [`Self::add_or_replace_definition`] do,
     /// for a caller with nothing to keep off the thread that owns the library.
+    /// Returns the definition's warnings.
     pub fn add_or_replace_node(
         &mut self,
         id: &NodeDefinitionId,
         content: String,
-    ) -> utils::Result<()> {
-        let definition = NodeDefinition::parse(&self.nodes_root, id, &content)?;
+    ) -> utils::Result<Vec<utils::Error>> {
+        let (definition, warnings) = NodeDefinition::parse(&self.nodes_root, id, &content)?;
         self.add_or_replace_definition(definition);
-        Ok(())
+        Ok(warnings)
     }
 
     /// Inserts or replaces the node at `definition.id`. A definition of the
@@ -550,11 +553,11 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
         let revision = lib.revision();
 
-        let same = NodeDefinition::parse(lib.nodes_root(), &id, GENERATOR_ISF).unwrap();
+        let (same, _) = NodeDefinition::parse(lib.nodes_root(), &id, GENERATOR_ISF).unwrap();
         lib.add_or_replace_definition(same);
         assert_eq!(lib.revision(), revision);
 
-        let changed = NodeDefinition::parse(lib.nodes_root(), &id, POST_PROCESS_ISF).unwrap();
+        let (changed, _) = NodeDefinition::parse(lib.nodes_root(), &id, POST_PROCESS_ISF).unwrap();
         lib.add_or_replace_definition(changed);
         assert_ne!(lib.revision(), revision);
         assert_eq!(

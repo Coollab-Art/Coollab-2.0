@@ -210,13 +210,10 @@ impl Task for ReloadNodeFiles {
         let Some(watcher) = watcher.upgrade() else {
             return Ok(());
         };
-        let changes: Vec<NodeFileChange> = task
+        let (changes, watch_failure): (Vec<NodeFileChange>, _) = task
             .blocking(move || read_node_file_changes(&watcher, &nodes_root))
             .await?;
-        if changes.is_empty() {
-            return Ok(());
-        }
-        task.main(|editor: &mut EditorState| editor.apply_node_file_changes(changes))
+        task.main(|editor: &mut EditorState| editor.apply_node_file_changes(changes, watch_failure))
             .await
     }
 }

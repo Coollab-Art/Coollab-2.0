@@ -37,9 +37,7 @@ impl Operation for OpShaderModule {
             // `glsl` module would move into the runtime). `stage` feeds that path.
             // See `101-MakeShader and MakeRenderPipeline Nodes.md`.
             ShaderLanguage::VulkanGlsl => {
-                return Err(user_error!(
-                    "Vulkan-GLSL shader compilation is not supported yet; provide WGSL"
-                ));
+                return Err(unsupported_error!("Vulkan-GLSL shaders").fix("write it in WGSL"));
             }
         };
 

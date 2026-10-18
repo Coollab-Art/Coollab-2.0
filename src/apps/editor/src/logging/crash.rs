@@ -67,16 +67,16 @@ pub fn mark_session_started(log: &Path) -> Result<RunningLock> {
 }
 
 /// The crash was reported, or dismissed: its log is no longer exempt from
-/// pruning.
-// TODO(Editor) called by the crash prompt, once there is one.
-#[allow(dead_code)]
+/// pruning, and the crash prompt is not shown again.
 pub fn answer_crash(directory: &Path) {
     let _ = std::fs::remove_file(directory.join(UNANSWERED));
 }
 
 /// Logs a panic - its message, where, which thread, and a backtrace - before
-/// the default hook prints it. The file writer's guard, held by `main`,
-/// flushes it while the main thread unwinds.
+/// the default hook prints it. A panic on the main thread then ends the
+/// process, the log flushed and the crash marker left: unwinding out of
+/// winit's event loop left the process hanging, its window gone, instead of
+/// exiting. A panic elsewhere unwinds as usual: a task's becomes its error.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
@@ -93,6 +93,10 @@ pub fn install_panic_hook() {
             std::backtrace::Backtrace::force_capture()
         );
         previous(panic);
+        if thread.name() == Some("main") {
+            super::flush_writers();
+            std::process::exit(101);
+        }
     }));
 }
 

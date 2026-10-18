@@ -3,7 +3,7 @@ use crate::command::commands;
 use crate::test_harness::TestEditor;
 use egui::accesskit::Role;
 use egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 
 /// The nodes menu lists the library's nodes by name.
 const A_NODE_IN_THE_MENU: &str = "generator.fs";
@@ -57,4 +57,27 @@ fn a_menu_button_shows_its_shortcut() {
             .is_some_and(|label| label.contains("Undo") && label.contains('Z'))
     });
     assert!(shows_its_chord.is_some());
+}
+
+/// A menu item whose command can't run is greyed, as its palette row is,
+/// and comes back once it can.
+#[test]
+fn a_menu_item_that_cannot_run_is_greyed() {
+    let mut editor = TestEditor::new();
+    let undo_is_disabled = |editor: &TestEditor| {
+        editor
+            .ui()
+            .query_by(|node| node.label().is_some_and(|label| label.starts_with("Undo")))
+            .expect("the Undo item")
+            .accesskit_node()
+            .is_disabled()
+    };
+    click_label(&mut editor, "Edit");
+    assert!(undo_is_disabled(&editor), "nothing to undo yet");
+
+    editor.ui().key_press(Key::Escape);
+    editor.settle();
+    super::place(&mut editor, "generator.fs", egui::Pos2::ZERO);
+    click_label(&mut editor, "Edit");
+    assert!(!undo_is_disabled(&editor));
 }

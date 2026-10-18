@@ -4,17 +4,25 @@
 //! tied to its item, carries it as an argument and has no chord, so it pushes
 //! its command directly instead. See `191-Command Buttons and Key Bindings.md`.
 
-use crate::command::{Command, CommandId, CommandQueue, keymap};
+use crate::command::{Availability, Command, CommandId, CommandQueue, keymap};
+use crate::widgets::{self, Enabled};
 use egui::{Button, Response, Ui};
 
 /// `button` with the command's chords as its shortcut text, issuing the
-/// command when clicked.
+/// command when clicked. Greyed, with why on hover, while the command can't
+/// run - as the palette greys its row.
 pub fn command_button<C: Command + CommandId + Default + 'static>(
     ui: &mut Ui,
     commands: &mut CommandQueue,
     button: Button,
 ) -> Response {
-    let response = ui.add(with_chords(ui, button, C::ID));
+    let enabled = match commands.shown::<C>() {
+        Some(Availability::Unavailable { reason }) => Enabled::No {
+            why: reason.clone(),
+        },
+        Some(Availability::Available) | None => Enabled::Yes,
+    };
+    let response = widgets::add_enabled(ui, enabled, with_chords(ui, button, C::ID));
     if response.clicked() {
         commands.push(C::default());
     }

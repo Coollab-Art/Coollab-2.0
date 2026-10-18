@@ -1,12 +1,4 @@
 - See also [[Error Logging]], [[Error Message]].
-- Package sites still dropping or logging errors, each to become a `Result`, an outcome or a warning (`204-Error Reporting.md`, `guidelines/GENERAL.md` "Logging and debug tools"):
-	- `runtime/src/render_loop.rs`: the detached thread logs and `continue`s; send the errors back over a channel its owner drains, and stop ignoring a dead receiver (`:72`).
-	- `utils/src/foldwatch.rs:98-99,140`: walk and notify errors dropped; make them an `Error` event on the channel.
-	- `runtime/src/midi.rs:177,181`: the connection result is logged; return it.
-	- `runtime/src/operations/op_video_player/ffmpeg.rs:228`: the fps fallback becomes a warning. `op_fft.rs:92`: return the error.
-	- `runtime/src/gpu/wgpu_context.rs:190,194`: a poisoned lock reads as "no error"; make it an internal error.
-	- Audio capture: see [[Audio Input]].
-- Warnings travelling next to `Ok` - `(T, Vec<Error>)` or a `warnings` field, shown as a warning toast - has no instance yet. First one: `compiler/src/isf/parse.rs:42`, the unsupported ISFVSN treated as V2 (an `Unsupported` kind, so the toast offers "Ask for it").
 - User errors that still propose no fix get one wherever the cause is known (the sink turns a fixless, unlocated one into an internal error in debug builds). Sweep the `user_error!` sites in `compiler` and `runtime` as they come up.
-- `command_button` never checks availability, so a menu item that cannot run only yields a "Not run" notice; grey it like the palette does. Needs a `CommandContext` at menu draw time, which is built only after the menus.
 - Hovering a located error only outlines the node; `Location::Panel` (flash the tab) was dropped for now.
+- A warning from a runtime op has no way out yet: an op can only fail or succeed, so the video player's "no frame rate, played at 30 fps" waits (`TODO(VideoPlayer)` in `ffmpeg.rs`). Warnings travel next to `Ok` in the compiler already (`Isf::warnings`, shown as the node file's status); an op would need the same next to its output.

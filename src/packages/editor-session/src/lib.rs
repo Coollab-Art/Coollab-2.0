@@ -17,6 +17,10 @@ use utils::{Error, OptionExt, Result, ResultExt, RunningLock, is_lock_held};
 /// directories. Not `Coollab`, which is Coollab v1's.
 pub const APP_FOLDER_NAME: &str = "Coollab2";
 
+/// What an MCP client is told on connecting, beyond the tools themselves:
+/// by the editor's server and by the `coollab-mcp` shim alike.
+pub const MCP_INSTRUCTIONS: &str = "Drives a running Coollab editor. An error answered as a bug in Coollab, or as a feature it lacks, is worth reporting: prepare the report with `feedback.preview`, which sends nothing, show your user exactly what it holds, and send it with `feedback.send` only once they agree. You can write a better report than most users - the steps you took, the commands you ran - so say them in its message.";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub port: u16,

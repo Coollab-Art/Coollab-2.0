@@ -1,0 +1,158 @@
+//! What a user or an agent sends us: a bug report, or feedback (an idea,
+//! something they don't like). One draft for every way in - the dialog, an
+//! internal error's toast, the crash prompt, an agent's `feedback.send` -
+//! assembled into one report and posted to the website's endpoint, or saved
+//! as a .zip to send by hand when that fails. What a report holds and why:
+//! `204-Error Reporting.md`.
+
+mod about;
+mod dialog;
+pub mod links;
+mod send;
+
+pub use about::{About, show_about_window};
+pub use dialog::{FeedbackDialog, show_feedback_dialog};
+pub use send::{SendReport, UnsentReport, spawn_save_unsent};
+
+/// The windows the Help menu and the feedback button open, and where a
+/// report goes.
+#[derive(Default)]
+pub struct Feedback {
+    pub dialog: FeedbackDialog,
+    pub about: About,
+    /// `None` sends nothing: a test editor, which must never reach the
+    /// internet. A report then fails as unsent, and can be saved.
+    pub endpoint: Option<String>,
+}
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedbackKind {
+    /// Something that does not work: sent with the session's log, which
+    /// holds the system info, and the project unless left out.
+    #[default]
+    Bug,
+    /// An idea, or something the user doesn't like: the message and the
+    /// version only.
+    Feedback,
+}
+
+/// What the user writes, and what they choose to send with it.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+pub struct Draft {
+    #[serde(default)]
+    pub kind: FeedbackKind,
+    #[serde(default)]
+    pub message: String,
+    /// Where to write about this report - a question, or that it is fixed -
+    /// if the user wants that. Only used for it.
+    #[serde(default)]
+    pub email: String,
+    /// Sends the node graph - no image or video, only their paths - with a
+    /// bug report: a report without it is often impossible to reproduce.
+    #[serde(default = "attach_project_by_default")]
+    pub attach_project: bool,
+    /// The error the report is about, its details, when it comes from one.
+    #[serde(default)]
+    pub about: Option<String>,
+    /// Sends the log of the session that crashed instead of this one's.
+    #[serde(default)]
+    pub crashed_session: bool,
+}
+
+fn attach_project_by_default() -> bool {
+    true
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self {
+            kind: FeedbackKind::default(),
+            message: String::new(),
+            email: String::new(),
+            attach_project: attach_project_by_default(),
+            about: None,
+            crashed_session: false,
+        }
+    }
+}
+
+/// What is sent, assembled: what `feedback.preview` shows, and what the
+/// endpoint receives.
+#[derive(Clone, Debug, Serialize)]
+pub struct Report {
+    pub kind: FeedbackKind,
+    pub message: String,
+    pub email: Option<String>,
+    /// `2.0.0-alpha.1 (32d4f17c)`: when it is already fixed or added.
+    pub version: String,
+    /// The error the report is about, when it comes from one.
+    pub about: Option<String>,
+    /// A bug's session log, header (the system info) included.
+    pub log: Option<String>,
+    /// A bug's node graph, as `document.dump` gives it, if the user sent it.
+    pub project: Option<serde_json::Value>,
+}
+
+/// What a report is assembled from: what the UI thread knows, the log read
+/// off it.
+#[derive(Clone, Debug)]
+pub struct ReportParts {
+    pub draft: Draft,
+    pub project: Option<serde_json::Value>,
+    /// The first part of the log to send, `None` for feedback or without a
+    /// log file.
+    pub log: Option<PathBuf>,
+}
+
+impl ReportParts {
+    /// Reads the log: slow, off the UI thread.
+    pub fn assemble(self) -> utils::Result<Report> {
+        let Self {
+            draft,
+            project,
+            log,
+        } = self;
+        let log = match (draft.kind, log) {
+            (FeedbackKind::Bug, Some(first_part)) => Some(read_log(&first_part)?),
+            (FeedbackKind::Bug, None) | (FeedbackKind::Feedback, _) => None,
+        };
+        Ok(Report {
+            kind: draft.kind,
+            message: draft.message,
+            email: Some(draft.email.trim().to_owned()).filter(|email| !email.is_empty()),
+            version: version(),
+            about: draft.about,
+            log,
+            project: match draft.kind {
+                FeedbackKind::Bug if draft.attach_project => project,
+                FeedbackKind::Bug | FeedbackKind::Feedback => None,
+            },
+        })
+    }
+}
+
+/// The version and commit of this build.
+pub fn version() -> String {
+    format!(
+        "{} ({})",
+        env!("CARGO_PKG_VERSION"),
+        env!("COOLLAB_GIT_COMMIT")
+    )
+}
+
+/// Every part of the session's log, in order.
+fn read_log(first_part: &std::path::Path) -> utils::Result<String> {
+    use utils::ResultExt;
+    let mut text = String::new();
+    for part in crate::logging::parts_of(first_part) {
+        let bytes = std::fs::read(&part)
+            .with_context(|| format!("could not read the log '{}'", part.display()))?;
+        text.push_str(&String::from_utf8_lossy(&bytes));
+    }
+    Ok(text)
+}

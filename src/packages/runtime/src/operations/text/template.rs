@@ -1,5 +1,4 @@
 use crate::prelude::*;
-use utils::unsupported_error;
 
 /// One piece of a parsed template: literal text, or a reference to an input by
 /// name.

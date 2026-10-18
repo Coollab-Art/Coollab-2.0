@@ -14,7 +14,7 @@ use tasks::{
 use utils::Result;
 
 /// Shows the session's log file in the system's file manager.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 pub struct Reveal;
 
 impl Command for Reveal {

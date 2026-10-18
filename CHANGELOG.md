@@ -36,8 +36,14 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 ### All changes
 
 - ✨ Errors are shown where you can act on them: a toast for a failed action (stays until dismissed, with what to try), the compile error over the preview goes away with the edit that fixes it, and a broken node gets a badge - "Show me where" selects it and brings it into view. An "Errors" entry in the menu bar lists what is wrong now and everything reported this session
-- ✨ A bug of ours says so, with a "please report this bug" block (sending comes next)
-- ✨ Coollab writes a log file per session (Windows: `%LOCALAPPDATA%\Coollab2\logs`), with the build, the machine, the GPU and every action in it - what a bug report will need. `log.read` and `log.reveal` for agents and the palette
+- ✨ A bug of ours says so, with a "please report this bug" block: one click sends the report, with what you add, this session's log and, if you agree, your project. A report that can't be sent can be saved as a .zip to send by email or on Discord
+- ✨ Help menu - About Coollab, Report a bug, Send feedback, Show the log file - and a Feedback button always in the menu bar, to suggest a feature, say what you don't like or report a bug, with an optional email for a reply. What a report holds and how long it is kept: coollab-art.com/Privacy
+- ✨ After a crash, Coollab offers to send the crashed session's log at the next launch - nothing is sent unless you press Send
+- ✨ A feature Coollab doesn't have yet says so, with "Ask for it" to tell us you want it
+- ✨ An audio input that can't be opened, or stops (unplugged, taken by another app, refused by the system's privacy settings), says so over the preview, with what to do
+- ✨ A node file that loads with a warning (an ISF version Coollab doesn't know, read as ISF 2.0) says so in the Errors window, and a node folder that can't be watched too
+- 🤏 Menu items that can't run right now are greyed out, saying why on hover, as in the command palette
+- ✨ Coollab writes a log file per session (Windows: `%LOCALAPPDATA%\Coollab2\logs`), with the build, the machine, the GPU, every action and what the libraries it uses print - what a bug report needs. `log.read` and `log.reveal` for agents and the palette
 - ✨ F shows the selected nodes, or the whole graph when nothing is selected, and Home always the whole graph, moving the canvas there smoothly
 - 🐛 A failed export, or a failed background job, no longer sits silently in the preview or disappears: it is reported where you are looking, and an export that found its file created meanwhile reopens the dialog to let you replace it
 - ✨ Node editor: place nodes from the node menu (`A`, a right-click on empty space, or by dropping a wire on empty space), wire them, move, select, cut and delete them, with every gesture listed in the Highlights

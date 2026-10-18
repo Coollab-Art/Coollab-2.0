@@ -1,0 +1,150 @@
+// Cloudflare Pages Function: receives a bug report or feedback from the
+// Coollab editor (`src/apps/editor/src/feedback/send.rs`), stores it in R2
+// and tells the team on Discord.
+//
+// Bindings, set in the Cloudflare dashboard (Pages project > Settings):
+//   FEEDBACK                  R2 bucket the reports are stored in
+//   DISCORD_FEEDBACK_WEBHOOK  secret: the private channel's webhook URL
+// What we receive and for how long: the privacy page (content/Privacy.md).
+// Discord only ever gets the id, the kind and the start of the message -
+// never the email, the log or the project.
+
+/** The editor sends at most 5 MB. */
+const MAX_BODY_BYTES = 5 * 1024 * 1024
+const MAX_MESSAGE_CHARS = 20_000
+const MAX_ABOUT_CHARS = 100_000
+const MAX_EMAIL_CHARS = 320
+const MAX_VERSION_CHARS = 100
+/** How much of the message the Discord notification shows. */
+const EXCERPT_CHARS = 300
+const KINDS = ["bug", "feedback"]
+/** Reports accepted per day, all senders together: what a flood can cost. */
+const REPORTS_PER_DAY = 300
+/** The most a log may weigh once uncompressed, as its gzip trailer says. */
+const MAX_LOG_BYTES = 64 * 1024 * 1024
+
+export async function onRequestPost(context) {
+  return handle(context.request, context.env)
+}
+
+/** The whole endpoint, without the Pages wrapper, for the tests. */
+export async function handle(request, env) {
+  const declared = Number(request.headers.get("Content-Length") ?? 0)
+  if (declared > MAX_BODY_BYTES) return problem(413, "the report is over 5 MB")
+  const text = await request.text()
+  if (text.length > MAX_BODY_BYTES) return problem(413, "the report is over 5 MB")
+
+  let body
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return problem(400, "the report is not JSON")
+  }
+  const invalid = validate(body)
+  if (invalid) return problem(400, invalid)
+
+  const now = new Date()
+  if (await reportsOn(env.FEEDBACK, now) >= REPORTS_PER_DAY) {
+    return problem(429, "too many reports today - try again tomorrow")
+  }
+  const id = reportId(now)
+  const { log_gzip_base64, ...report } = body
+  await env.FEEDBACK.put(`${id}/report.json`, JSON.stringify(report, null, 2), {
+    httpMetadata: { contentType: "application/json" },
+  })
+  if (log_gzip_base64) {
+    await env.FEEDBACK.put(`${id}/log.txt.gz`, decodeBase64(log_gzip_base64), {
+      httpMetadata: { contentType: "application/gzip" },
+    })
+  }
+  if (env.DISCORD_FEEDBACK_WEBHOOK) {
+    // A notification that fails loses nothing: the report is stored.
+    await fetch(env.DISCORD_FEEDBACK_WEBHOOK, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        content: discordMessage(id, report),
+        // Whatever the message says, it pings nobody.
+        allowed_mentions: { parse: [] },
+      }),
+    }).catch(() => {})
+  }
+  return new Response(JSON.stringify({ id }), {
+    headers: { "Content-Type": "application/json" },
+  })
+}
+
+/** Why the report is refused, or `null` when it is fine. */
+export function validate(body) {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return "the report is not an object"
+  if (!KINDS.includes(body.kind)) return `"kind" must be one of ${KINDS.join(", ")}`
+  if (typeof body.message !== "string") return `"message" must be a string`
+  if (body.message.length > MAX_MESSAGE_CHARS) return `"message" is over ${MAX_MESSAGE_CHARS} characters`
+  if (body.message.trim() === "" && !body.about) return "the report says nothing"
+  if (typeof body.version !== "string" || body.version.length > MAX_VERSION_CHARS) return `"version" is missing`
+  if (body.email != null) {
+    if (typeof body.email !== "string" || body.email.length > MAX_EMAIL_CHARS || !/^[^\s@]+@[^\s@]+$/.test(body.email)) {
+      return `"email" is not an email address`
+    }
+  }
+  if (body.about != null && (typeof body.about !== "string" || body.about.length > MAX_ABOUT_CHARS)) {
+    return `"about" must be a string of at most ${MAX_ABOUT_CHARS} characters`
+  }
+  if (body.log_gzip_base64 != null) {
+    if (body.kind !== "bug") return "only a bug report carries a log"
+    if (typeof body.log_gzip_base64 !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.log_gzip_base64)) {
+      return `"log_gzip_base64" is not base64`
+    }
+    const invalidLog = validateGzip(decodeBase64(body.log_gzip_base64))
+    if (invalidLog) return invalidLog
+  }
+  if (body.project != null) {
+    if (body.kind !== "bug") return "only a bug report carries a project"
+    if (typeof body.project !== "object") return `"project" must be an object`
+  }
+  return null
+}
+
+/**
+ * Why a log is refused, or `null`: it must be gzip, and say it unpacks to at
+ * most MAX_LOG_BYTES. The size is the gzip trailer's claim, which a crafted
+ * file can fake - checking it for real means unpacking, more CPU than a
+ * request gets - so a log is still unpacked with a cap when read.
+ */
+export function validateGzip(bytes) {
+  if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return "the log is not gzip"
+  const end = bytes.length
+  const unpacked = (bytes[end - 4] | (bytes[end - 3] << 8) | (bytes[end - 2] << 16) | (bytes[end - 1] << 24)) >>> 0
+  if (unpacked > MAX_LOG_BYTES) return `the log unpacks to over ${MAX_LOG_BYTES / 1024 / 1024} MB`
+  return null
+}
+
+/** How many reports `now`'s day already holds, counted from the bucket itself: no counter to keep, no IP address stored. */
+export async function reportsOn(bucket, now) {
+  const listed = await bucket.list({ prefix: `${now.toISOString().slice(0, 10)}-`, limit: 1000 })
+  // A full page is more reports than any day's cap allows.
+  if (listed.truncated) return Infinity
+  return listed.objects.filter((object) => object.key.endsWith("/report.json")).length
+}
+
+/** `2026-10-18-3f2a9c1e`: sorts by day, and is what a user quotes to have it deleted. */
+export function reportId(now) {
+  return `${now.toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`
+}
+
+function discordMessage(id, report) {
+  const excerpt = report.message.length > EXCERPT_CHARS ? `${report.message.slice(0, EXCERPT_CHARS)}...` : report.message
+  const kind = report.kind === "bug" ? "Bug report" : "Feedback"
+  return `**${kind}** \`${id}\` (${report.version})\n${excerpt || "_no message_"}`
+}
+
+function decodeBase64(base64) {
+  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0))
+}
+
+function problem(status, message) {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  })
+}

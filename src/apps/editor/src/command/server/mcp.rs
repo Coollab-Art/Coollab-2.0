@@ -63,6 +63,7 @@ impl ServerHandler for McpServer {
                 .build(),
         )
         .with_server_info(Implementation::new("coollab", env!("CARGO_PKG_VERSION")))
+        .with_instructions(editor_session::MCP_INSTRUCTIONS)
     }
 
     async fn list_tools(
@@ -209,7 +210,9 @@ fn tools() -> impl Iterator<Item = Tool> {
         Tool::new(info.id, description, input_schema).with_annotations(
             ToolAnnotations::new()
                 .read_only(info.risk == Risk::ReadOnly)
-                .destructive(info.risk == Risk::Destructive),
+                .destructive(info.risk == Risk::Destructive)
+                // MCP takes a tool that doesn't say as open-world.
+                .open_world(info.open_world),
         )
     })
 }
@@ -272,10 +275,12 @@ fn describe_error(error: &utils::Error) -> String {
     let mut text = error.details();
     match error.kind() {
         utils::ErrorKind::User => {}
-        utils::ErrorKind::Internal => {
-            text.push_str("This is a bug in Coollab, not in your request.");
-        }
-        utils::ErrorKind::Unsupported => text.push_str("Coollab does not support this yet."),
+        utils::ErrorKind::Internal => text.push_str(
+            "This is a bug in Coollab, not in your request. Prepare a bug report with `feedback.preview` (`about` set to this error), show it to your user, and send it with `feedback.send` if they agree.",
+        ),
+        utils::ErrorKind::Unsupported => text.push_str(
+            "Coollab does not support this yet. If your user wants it, prepare feedback asking for it with `feedback.preview` (`kind: feedback`), show it to them, and send it with `feedback.send` if they agree.",
+        ),
     }
     text
 }

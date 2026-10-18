@@ -3,6 +3,7 @@ use crate::prelude::*;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::sync::Arc;
 use std::sync::Mutex;
+use utils::lock;
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
 /// Owns the wgpu adapter, device, queue, and (optionally) a surface. Created
@@ -21,9 +22,9 @@ pub struct WgpuContext {
     pub surface: Option<wgpu::Surface<'static>>, // TODO(GPU) do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
     pub surface_config: Option<wgpu::SurfaceConfiguration>,
     /// Checked and cleared by `take_device_lost_error()`.
-    device_lost_message: Arc<Mutex<Option<String>>>,
+    device_lost_message: Arc<Mutex<Option<Error>>>,
     /// Checked and cleared by `take_uncaptured_error()`.
-    uncaptured_error: Arc<Mutex<Option<String>>>,
+    uncaptured_error: Arc<Mutex<Option<Error>>>,
     // pub render_targets_library: RenderTargetsLibrary,
 }
 
@@ -71,24 +72,26 @@ pub async fn request_gpu(
 /// See `27-Wgpu Error Handling.md`.
 fn setup_device_error_handlers(
     device: &wgpu::Device,
-    device_lost_message: &Arc<Mutex<Option<String>>>,
-    uncaptured_error: &Arc<Mutex<Option<String>>>,
+    device_lost_message: &Arc<Mutex<Option<Error>>>,
+    uncaptured_error: &Arc<Mutex<Option<Error>>>,
 ) {
     // Replace wgpu's default uncaptured error handler (which panics) with one
     // that stores the error so it can be surfaced as a Result by the runtime.
     let uncaptured_error_clone = uncaptured_error.clone();
+    // An error outside an error scope is a call of ours the GPU refused.
     device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-        if let Ok(mut slot) = uncaptured_error_clone.lock() {
-            *slot = Some(format!("wgpu uncaptured error: {error}"));
-        }
+        *lock(&uncaptured_error_clone) = Some(
+            Error::from(error).internal_context("the GPU refused a call outside any error scope"),
+        );
     }));
 
     // Store device loss error so the runtime can surface it as a Result and attempt recovery
     let device_lost_message_clone = device_lost_message.clone();
     device.set_device_lost_callback(move |reason, message| {
-        if let Ok(mut slot) = device_lost_message_clone.lock() {
-            *slot = Some(format!("GPU device lost ({reason:?}): {message}"));
-        }
+        *lock(&device_lost_message_clone) = Some(
+            user_error!("the GPU was lost ({reason:?}): {message}")
+                .fix("update your graphics drivers if this keeps happening"),
+        );
     });
 }
 
@@ -173,9 +176,7 @@ impl WgpuContext {
         .context("Failed to recreate GPU device")?;
 
         setup_device_error_handlers(&device, &self.device_lost_message, &self.uncaptured_error);
-        if let Ok(mut slot) = self.device_lost_message.lock() {
-            *slot = None;
-        }
+        *lock(&self.device_lost_message) = None;
         if let (Some(surface), Some(surface_config)) = (&self.surface, &self.surface_config) {
             surface.configure(&device, surface_config);
         }
@@ -184,12 +185,12 @@ impl WgpuContext {
         Ok(())
     }
 
-    pub fn take_device_lost_error(&self) -> Option<String> {
-        self.device_lost_message.lock().ok()?.take()
+    pub fn take_device_lost_error(&self) -> Option<Error> {
+        lock(&self.device_lost_message).take()
     }
 
-    pub fn take_uncaptured_error(&self) -> Option<String> {
-        self.uncaptured_error.lock().ok()?.take()
+    pub fn take_uncaptured_error(&self) -> Option<Error> {
+        lock(&self.uncaptured_error).take()
     }
 
     /// Turns the async wgpu errors `callback` provokes into an `Err`, phrased as

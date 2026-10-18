@@ -36,8 +36,12 @@ pub enum StatusKey {
     /// The graph compiles but does not render.
     Render,
     GpuDevice,
+    /// The audio input the graph needs could not be opened, or stopped.
+    AudioDevice,
     /// A node file on disk does not parse.
     NodeFile(NodeDefinitionId),
+    /// Some of the node folder cannot be watched.
+    NodeFolder,
     HttpServer,
 }
 

@@ -79,6 +79,7 @@ impl TestEditor {
             user_data_directory: user_data.path().to_owned(),
             log: None,
             errors: Errors::default(),
+            feedback_endpoint: None,
             nodes_lib: library(),
             load_node_files: false,
             server_port: None,

@@ -2,7 +2,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::AuthoredNode;
+use crate::document::{AuthoredNode, Document};
+use crate::node_graph::NodeGraphState;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -16,8 +17,26 @@ pub struct Dump;
 
 impl Command for Dump {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let nodes: Vec<serde_json::Value> = ctx
-            .document
+        Ok(CommandOutput::Json(document_json(ctx.document, ctx.node_graph)).into())
+    }
+
+    fn availability(&self, _ctx: &CommandContext) -> Availability {
+        Availability::Available
+    }
+
+    fn display_name(&self) -> String {
+        "Dump the document".to_owned()
+    }
+
+    fn coalesce(&self) -> Option<Coalesce> {
+        None
+    }
+}
+
+/// The whole document as JSON: what `document.dump` answers, and the
+/// project a bug report sends.
+pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
+    let nodes: Vec<serde_json::Value> = document
             .graph()
             .nodes()
             .map(|(id, node)| {
@@ -36,26 +55,12 @@ impl Command for Dump {
                 json!({ "id": id, "pos": node.pos, "payload": payload })
             })
             .collect();
-        Ok(CommandOutput::Json(json!({
-            "nodes": nodes,
-            "wires": ctx.document.graph().wires(),
-            "preview_root": ctx.node_graph.preview_root(ctx.document),
-            "selection": ctx.node_graph.canvas.selection().nodes,
-        }))
-        .into())
-    }
-
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
-        Availability::Available
-    }
-
-    fn display_name(&self) -> String {
-        "Dump the document".to_owned()
-    }
-
-    fn coalesce(&self) -> Option<Coalesce> {
-        None
-    }
+    json!({
+        "nodes": nodes,
+        "wires": document.graph().wires(),
+        "preview_root": node_graph.preview_root(document),
+        "selection": node_graph.canvas.selection().nodes,
+    })
 }
 
 impl StaticRisk for Dump {

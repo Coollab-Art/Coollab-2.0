@@ -74,10 +74,15 @@ pub fn show_preview(
 
     // Over the image rather than instead of it: the last good frame stays
     // visible while a broken edit is being fixed.
-    let shown: Vec<_> = [StatusKey::Compile, StatusKey::Render, StatusKey::GpuDevice]
-        .iter()
-        .filter_map(|key| errors.status(key))
-        .collect();
+    let shown: Vec<_> = [
+        StatusKey::Compile,
+        StatusKey::Render,
+        StatusKey::GpuDevice,
+        StatusKey::AudioDevice,
+    ]
+    .iter()
+    .filter_map(|key| errors.status(key))
+    .collect();
     if shown.is_empty() {
         return;
     }

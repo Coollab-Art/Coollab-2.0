@@ -50,7 +50,9 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
 
     let isf_content = std::fs::read_to_string(path).context("Failed to read ISF file")?;
 
-    let mut node = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
+    // A version the reference may run differently is the test's to show,
+    // not a reason not to render it.
+    let (mut node, _warnings) = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
         .context("Compilation failed")?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {

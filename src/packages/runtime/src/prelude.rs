@@ -14,4 +14,4 @@ pub use tracing::instrument;
 pub use utils::ImageSize;
 pub use utils::Rect;
 pub use utils::{Error, OptionExt, Result, ResultExt};
-pub use utils::{internal_error, user_error};
+pub use utils::{internal_error, unsupported_error, user_error};

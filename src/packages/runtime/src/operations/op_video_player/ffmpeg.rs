@@ -219,7 +219,10 @@ impl VideoDecoder {
                 if rate.numerator() != 0 {
                     rate.numerator() as f64 / rate.denominator() as f64
                 } else {
-                    30.0 // fallback // TODO(VideoPlayer) log an error
+                    // TODO(VideoPlayer) a warning the user sees ("this video
+                    // has no frame rate: played at 30 fps"), once an op can
+                    // return one next to its frame (see [[Error]]).
+                    30.0
                 }
             }
         };

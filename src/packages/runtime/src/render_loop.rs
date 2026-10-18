@@ -7,7 +7,7 @@ use crate::operations::prelude::ResizePlacement;
 use crate::output_configuration::SizeConstraint;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use utils::{ImageSize, Rect};
+use utils::{Error, ImageSize, Rect, Result, internal_error, lock};
 use variables::prelude::Blackboard;
 
 /// Control messages the main thread sends to a `RenderLoop`'s thread.
@@ -39,6 +39,10 @@ pub struct RenderLoopConfig {
 pub struct RenderLoop {
     sender: mpsc::Sender<RenderMessage>,
     last_frame: Option<Arc<Mutex<Option<ImageData>>>>,
+    /// Why the thread's last frame failed, `None` once one succeeds. The
+    /// thread has no caller to return its errors to, so its owner reads
+    /// them here, as an ongoing condition rather than one error per frame.
+    failure: Arc<Mutex<Option<Error>>>,
 }
 
 impl RenderLoop {
@@ -51,25 +55,42 @@ impl RenderLoop {
         config: RenderLoopConfig,
     ) -> Self {
         let last_frame = config.last_frame.clone();
+        let failure = Arc::new(Mutex::new(None));
         let (sender, receiver) = mpsc::channel();
 
-        std::thread::spawn(move || {
-            run(
-                surface,
-                surface_config,
-                blitter,
-                runtime,
-                blackboard,
-                receiver,
-                config,
-            );
+        std::thread::spawn({
+            let failure = failure.clone();
+            move || {
+                run(
+                    surface,
+                    surface_config,
+                    blitter,
+                    runtime,
+                    blackboard,
+                    receiver,
+                    config,
+                    &failure,
+                );
+            }
         });
 
-        Self { sender, last_frame }
+        Self {
+            sender,
+            last_frame,
+            failure,
+        }
     }
 
-    pub fn send(&self, message: RenderMessage) {
-        let _ = self.sender.send(message); // TODO(Runtime) don't ignore error
+    /// Fails when the thread is gone: it closed, or panicked.
+    pub fn send(&self, message: RenderMessage) -> Result<()> {
+        self.sender
+            .send(message)
+            .map_err(|_| internal_error!("the render thread is gone"))
+    }
+
+    /// Why the last frame failed, while frames keep failing.
+    pub fn failure(&self) -> Option<Error> {
+        lock(&self.failure).clone()
     }
 
     pub fn last_frame(&self) -> Option<&Arc<Mutex<Option<ImageData>>>> {
@@ -85,6 +106,7 @@ enum Source {
     Attached(Arc<Mutex<Option<ImageData>>>),
 }
 
+#[allow(clippy::too_many_arguments)] // Everything the thread owns, handed over once.
 fn run(
     surface: wgpu::Surface<'static>,
     mut surface_config: wgpu::SurfaceConfiguration,
@@ -93,6 +115,7 @@ fn run(
     blackboard: Arc<Mutex<Blackboard>>,
     receiver: mpsc::Receiver<RenderMessage>,
     config: RenderLoopConfig,
+    failure: &Mutex<Option<Error>>,
 ) {
     let mut source = Source::Direct;
     let mut size_constraint = SizeConstraint::None;
@@ -118,6 +141,44 @@ fn run(
                 RenderMessage::Close => return,
             }
         }
+        let frame = Frame {
+            surface: &surface,
+            surface_config: &surface_config,
+            blitter: &blitter,
+            runtime: &runtime,
+            blackboard: &blackboard,
+            config: &config,
+        };
+        *lock(failure) = frame.draw(&source, &size_constraint).err();
+    }
+}
+
+/// What drawing one frame needs, borrowed from the thread.
+struct Frame<'a> {
+    surface: &'a wgpu::Surface<'static>,
+    surface_config: &'a wgpu::SurfaceConfiguration,
+    blitter: &'a TextureBlitter,
+    runtime: &'a Arc<Mutex<Runtime>>,
+    blackboard: &'a Arc<Mutex<Blackboard>>,
+    config: &'a RenderLoopConfig,
+}
+
+impl Frame<'_> {
+    /// Renders (or takes the attached output's frame) and blits it to the
+    /// surface. A frame with nothing to show yet - no attached frame, no
+    /// surface texture this time - is not a failure. A failed time update
+    /// still renders, with stale time: a frame beats a frozen window, and
+    /// the failure is returned after it.
+    fn draw(&self, source: &Source, size_constraint: &SizeConstraint) -> Result<()> {
+        let Self {
+            surface,
+            surface_config,
+            blitter,
+            runtime,
+            blackboard,
+            config,
+        } = self;
+        let mut stale_time = None;
 
         // Compute viewport and render size
         let (viewport, render_size) = match &config.viewport_size_fn {
@@ -136,12 +197,12 @@ fn run(
             None => {
                 let surface_size =
                     ImageSize::new_clamped(surface_config.width, surface_config.height);
-                apply_size_constraint(&size_constraint, surface_size)
+                apply_size_constraint(size_constraint, surface_size)
             }
         };
 
         // Get the image (and blit rect, which may differ from viewport when letterboxing)
-        let (image_data, blit_rect) = match &source {
+        let (image_data, blit_rect) = match source {
             Source::Direct => {
                 // Lock ordering: Runtime first, then Blackboard. See `Editor architecture` in CLAUDE.md.
                 let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
@@ -150,42 +211,28 @@ fn run(
                 // See `60-Lock Contention and Image Preloading.md`.
                 let bb_snapshot = if config.is_time_driver {
                     let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Err(error) = rt.update_variables(&mut *bb) {
-                        // Keep rendering: a frame with stale time beats a frozen window.
-                        tracing::error!("Variable update error: {error}");
-                    }
+                    stale_time = rt.update_variables(&mut *bb).err();
                     bb.clone()
                 } else {
                     let bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());
                     bb.clone()
                 };
-                match rt.render(&bb_snapshot, render_size) {
-                    Ok(data) => {
-                        // Store rendered frame for other consumers (e.g. preview)
-                        if let Some(last_frame) = &config.last_frame
-                            && let Ok(mut frame) = last_frame.lock()
-                        {
-                            *frame = Some(data.clone());
-                        }
-                        let rect = viewport.as_ref().map(|vp| letterbox_rect(&data, vp));
-                        (data, rect)
-                    }
-                    Err(error) => {
-                        tracing::error!("Render error: {error}");
-                        continue;
-                    }
+                let data = rt.render(&bb_snapshot, render_size)?;
+                // Store rendered frame for other consumers (e.g. preview)
+                if let Some(last_frame) = &config.last_frame {
+                    *lock(last_frame) = Some(data.clone());
                 }
+                let rect = viewport.as_ref().map(|vp| letterbox_rect(&data, vp));
+                (data, rect)
             }
             Source::Attached(frame_slot) => {
                 let frame: std::sync::MutexGuard<'_, Option<ImageData>> =
                     frame_slot.lock().unwrap_or_else(|e| e.into_inner());
-                match frame.clone() {
-                    Some(data) => {
-                        let rect = viewport.as_ref().map(|vp| letterbox_rect(&data, vp));
-                        (data, rect)
-                    }
-                    None => continue,
-                }
+                let Some(data) = frame.clone() else {
+                    return Ok(());
+                };
+                let rect = viewport.as_ref().map(|vp| letterbox_rect(&data, vp));
+                (data, rect)
             }
         };
 
@@ -193,13 +240,7 @@ fn run(
         // CPU-only nodes like VideoPlayer need the upload path. See `66-Video Playback Node.md`.
         let src_texture = {
             let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
-            match rt.as_gpu_texture(&image_data) {
-                Ok(texture) => texture,
-                Err(error) => {
-                    tracing::error!("Failed to get GPU texture: {error}");
-                    continue;
-                }
-            }
+            rt.as_gpu_texture(&image_data)?
         };
         let src_view = src_texture.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -207,7 +248,7 @@ fn run(
         let surface_texture = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(tex)
             | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
-            _ => continue,
+            _ => return Ok(()),
         };
         let dst_view = surface_texture
             .texture
@@ -254,12 +295,9 @@ fn run(
                 src_is_srgb: true,
             },
         );
-        // A detached thread has no caller to return this to. Skipping `present()` leaves
-        // the previous frame on screen; dropping `surface_texture` unpresented discards it.
-        if let Err(error) = rt.wgpu().submit(encoder) {
-            tracing::error!("Failed to submit the output blit: {error}");
-            continue;
-        }
+        // Skipping `present()` leaves the previous frame on screen; dropping
+        // `surface_texture` unpresented discards it.
+        rt.wgpu().submit(encoder)?;
         // `present` moved onto the queue in wgpu 30, but it still blocks for
         // vsync under `Fifo` - so take a clone of the queue handle and release
         // the runtime lock *before* presenting, as this loop always has.
@@ -268,6 +306,10 @@ fn run(
         drop(rt);
 
         queue.present(surface_texture);
+        match stale_time {
+            Some(error) => Err(error.context("the time could not be updated for this frame")),
+            None => Ok(()),
+        }
     }
 }
 

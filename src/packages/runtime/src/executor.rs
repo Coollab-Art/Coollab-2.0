@@ -10,7 +10,6 @@ use crate::prelude::*;
 use derivative::Derivative;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::time::Duration;
-use tracing::debug;
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
@@ -27,6 +26,8 @@ pub struct Runtime {
     mipmap_generator: MipmapGenerator,
     blitter_cache: BlitterCache,
     audio_capture: Option<AudioCapture>,
+    /// Why the audio input could not be opened, until it is.
+    audio_open_failure: Option<Error>,
     /// Max input_duration across all audio nodes in the current graph.
     audio_duration: Option<Duration>,
     // TODO(Runtime) osc_manager
@@ -77,6 +78,7 @@ impl Runtime {
             mipmap_generator: MipmapGenerator::default(),
             blitter_cache: BlitterCache::default(),
             audio_capture: None,
+            audio_open_failure: None,
             audio_duration: None,
             last_update_instant: None,
         }
@@ -111,23 +113,35 @@ impl Runtime {
         self.blitter_cache = BlitterCache::default();
     }
 
-    pub fn list_audio_devices() -> Vec<AudioDeviceInfo> {
+    pub fn list_audio_devices() -> Result<Vec<AudioDeviceInfo>> {
         AudioCapture::list_input_devices()
     }
 
-    pub fn audio_device_name(&self) -> Option<String> {
-        self.audio_capture.as_ref()?.current_device_name()
+    /// `None` with no audio input open, or while it is disconnected.
+    pub fn audio_device_name(&self) -> Result<Option<String>> {
+        match &self.audio_capture {
+            Some(capture) => capture.current_device_name(),
+            None => Ok(None),
+        }
     }
 
     /// Only has effect if the current graph needs audio (a capture is active).
-    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) {
+    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) -> Result<()> {
         let Some(duration) = self.audio_duration else {
-            return;
+            return Ok(());
         };
-        match AudioCapture::new_from_device_info(device, duration) {
-            Ok(capture) => self.audio_capture = Some(capture),
-            Err(err) => debug!("Failed to open audio device '{}': {err}", device.name), // TODO(Audio) should return an error to be logged to the user
-        }
+        self.audio_capture = Some(AudioCapture::new_from_device_info(device, duration)?);
+        self.audio_open_failure = None;
+        Ok(())
+    }
+
+    /// Why the audio input the graph needs is not working, while it isn't:
+    /// it could not be opened, or it stopped. An ongoing condition, for the
+    /// app to show until it clears.
+    pub fn audio_failure(&self) -> Option<Error> {
+        self.audio_open_failure
+            .clone()
+            .or_else(|| self.audio_capture.as_ref()?.failure())
     }
 
     pub fn resize(&mut self, new_window_size: ImageSize) {
@@ -215,15 +229,21 @@ impl Runtime {
             self.audio_duration = Some(duration);
             if self.audio_capture.is_none() {
                 // TODO(Audio) Opens the device on the UI thread (50-500 ms): an audio service on its own thread should open it, and own reconnecting too.
+                // The graph still runs without it, on silence: not a failure
+                // of the function, a status of its own (`audio_failure`).
                 match AudioCapture::new_default_device(duration) {
-                    Ok(capture) => self.audio_capture = Some(capture),
-                    Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO(Audio) should return an error to be logged to the user
+                    Ok(capture) => {
+                        self.audio_capture = Some(capture);
+                        self.audio_open_failure = None;
+                    }
+                    Err(error) => self.audio_open_failure = Some(error),
                 }
             } else if let Some(capture) = &self.audio_capture {
                 capture.ensure_buffer_duration(duration);
             }
         } else {
             self.audio_capture = None;
+            self.audio_open_failure = None;
             self.audio_duration = None;
         }
 
@@ -298,19 +318,19 @@ impl Runtime {
     ) -> Result<Option<Data>> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
-            return Err(user_error!("{error}"));
+            return Err(error);
         }
         // Catch errors left over from a previous frame (e.g. async validation errors
         // produced after the previous render() returned).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(internal_error!("{error}"));
+            return Err(error);
         }
 
         let output = self.execute_graph(variables, render_size)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(internal_error!("{error}"));
+            return Err(error);
         }
         Ok(output)
     }
@@ -321,9 +341,9 @@ impl Runtime {
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
     ) -> Result<Option<Data>> {
-        // Check for audio device changes before executing
+        // What the audio input went through, logged; reconnected if lost.
         if let Some(capture) = &mut self.audio_capture {
-            capture.maybe_reconnect();
+            capture.poll();
         }
 
         let mut encoder: Option<wgpu::CommandEncoder> = None;

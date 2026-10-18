@@ -203,6 +203,7 @@ impl ServerHandler for Shim {
                 .build(),
         )
         .with_server_info(Implementation::new("coollab", env!("CARGO_PKG_VERSION")))
+        .with_instructions(editor_session::MCP_INSTRUCTIONS)
     }
 
     async fn list_tools(

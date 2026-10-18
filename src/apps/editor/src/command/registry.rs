@@ -18,6 +18,10 @@ pub struct CommandInfo {
     /// once and cannot drift from the code.
     pub schema: fn() -> schemars::Schema,
     pub risk: Risk,
+    /// Sends something out of the machine - `feedback.send` - registered
+    /// with `outward_entry!`. A fact apart from `risk`, which is about what
+    /// the user can lose (`190-Command Risk.md`); MCP's `openWorldHint`.
+    pub open_world: bool,
     /// Also a button in the Debug menu, registered with `debug_entry!`.
     pub is_debug_button: bool,
     parse: fn(Value) -> Result<Box<dyn Command>>,
@@ -30,13 +34,14 @@ pub struct CommandInfo {
 /// the path call sites use.
 macro_rules! entry {
     ($group:ident :: $file:ident :: $command:ident) => {
-        entry!(@debug_button false, $group::$file::$command)
+        entry!(@flags false, false, $group::$file::$command)
     };
-    (@debug_button $is_debug_button:literal, $group:ident :: $file:ident :: $command:ident) => {
+    (@flags $is_debug_button:literal, $open_world:literal, $group:ident :: $file:ident :: $command:ident) => {
         CommandInfo {
             id: <commands::$group::$command as CommandId>::ID,
             schema: || schemars::schema_for!(commands::$group::$command),
             risk: <commands::$group::$file::$command as StaticRisk>::RISK,
+            open_world: $open_world,
             is_debug_button: $is_debug_button,
             parse: |args| {
                 Ok(Box::new(serde_json::from_value::<
@@ -52,7 +57,14 @@ macro_rules! entry {
 /// than a kind of debug option: `185-Debug Options.md`.
 macro_rules! debug_entry {
     ($group:ident :: $file:ident :: $command:ident) => {
-        entry!(@debug_button true, $group::$file::$command)
+        entry!(@flags true, false, $group::$file::$command)
+    };
+}
+
+/// An `entry!` whose command sends something out of the machine.
+macro_rules! outward_entry {
+    ($group:ident :: $file:ident :: $command:ident) => {
+        entry!(@flags false, true, $group::$file::$command)
     };
 }
 
@@ -116,6 +128,11 @@ registry! {
     entry!(image_export_dialog::export_and_overwrite::ExportAndOverwrite),
     entry!(log::read::Read),
     entry!(log::reveal::Reveal),
+    entry!(help::about::About),
+    entry!(feedback::open::Open),
+    entry!(feedback::preview::Preview),
+    outward_entry!(feedback::send::Send),
+    entry!(feedback::dismiss_crash::DismissCrash),
     entry!(tasks::list::List),
     entry!(tasks::get::Get),
     entry!(tasks::cancel::Cancel),
@@ -123,6 +140,8 @@ registry! {
     entry!(tasks::resume::Resume),
     entry!(tasks::set_family::SetFamily),
     debug_entry!(tasks::start_dummy::StartDummy),
+    debug_entry!(errors::raise_internal::RaiseInternal),
+    debug_entry!(process::crash::Crash),
 }
 
 /// One command as a client writes it: its id and, unless it takes none, its

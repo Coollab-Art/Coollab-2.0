@@ -45,6 +45,10 @@ impl EditorState {
         &self.quit
     }
 
+    pub fn feedback_dialog(&self) -> &crate::feedback::FeedbackDialog {
+        &self.feedback.dialog
+    }
+
     /// For a test that edits a node's file, as the watcher would.
     pub fn nodes_lib_mut(&mut self) -> &mut NodesLibrary {
         &mut self.nodes_lib

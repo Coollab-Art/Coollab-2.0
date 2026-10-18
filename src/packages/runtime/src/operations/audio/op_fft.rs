@@ -41,7 +41,9 @@ impl Operation for OpFFT {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Data::Buffer(samples) = ctx.resolve_data(self.desc.audio.from)? else {
-            return Err(user_error!("FFT node expects Buffer input"));
+            return Err(internal_error!(
+                "the FFT node was wired to something other than a buffer"
+            ));
         };
 
         if samples.is_empty() {
@@ -53,7 +55,7 @@ impl Operation for OpFFT {
         }
 
         let fft = self.planner.plan_fft_forward(samples.len());
-        let magnitudes = compute_fft_magnitude(samples.as_slice(), &fft);
+        let magnitudes = compute_fft_magnitude(samples.as_slice(), &fft)?;
         let result = max_downsample(&magnitudes, self.desc.output_sample_count as usize);
 
         Ok(vec![Data::Buffer(Arc::new(result))])
@@ -72,7 +74,7 @@ impl Operation for OpFFT {
 fn compute_fft_magnitude(
     samples: &[f32],
     fft: &std::sync::Arc<dyn realfft::RealToComplex<f32>>,
-) -> Vec<f32> {
+) -> Result<Vec<f32>> {
     let n = samples.len();
 
     // Apply Hann window
@@ -88,15 +90,14 @@ fn compute_fft_magnitude(
 
     // Compute forward FFT
     let mut spectrum = fft.make_output_vec();
-    if fft.process(&mut windowed, &mut spectrum).is_err() {
-        // TODO(Audio) return the error
-        return vec![0.0; n];
-    }
+    // Fails only on buffers of the wrong length: ours to size.
+    fft.process(&mut windowed, &mut spectrum)
+        .internal_context("the FFT was given buffers of the wrong length")?;
 
     // A real FFT of N samples produces N/2+1 frequency bins (DC to Nyquist).
     // No 1/N normalization: ISF hosts pass raw magnitudes and let the shader's gain control
     // handle scaling.
-    spectrum.iter().map(|c| c.norm()).collect()
+    Ok(spectrum.iter().map(|c| c.norm()).collect())
 }
 
 /// Taking the max of each group preserves frequency peaks, matching the VVISFKit reference implementation for audioFFT.

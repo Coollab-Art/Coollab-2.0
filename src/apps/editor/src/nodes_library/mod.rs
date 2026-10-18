@@ -67,17 +67,20 @@ fn load_nodes_library() -> NodesLibrary {
     let nodes_root = shipped_nodes_folder().unwrap();
     let watcher = watch_node_folder(&nodes_root).unwrap();
     let mut nodes_lib = NodesLibrary::new(&nodes_root);
-    apply_node_file_changes(
-        &mut nodes_lib,
-        read_node_file_changes(&watcher, &nodes_root),
-    );
+    let (changes, watch_failure) = read_node_file_changes(&watcher, &nodes_root);
+    assert!(watch_failure.is_none(), "{watch_failure:?}");
+    apply_node_file_changes(&mut nodes_lib, changes);
     nodes_lib
 }
 
 /// A node file that changed on disk, read and parsed: what the library takes
 /// in [`apply_node_file_changes`].
 pub enum NodeFileChange {
-    Upsert(NodeDefinition),
+    /// With what loaded differently from what the file asked for.
+    Upsert {
+        definition: NodeDefinition,
+        warnings: Vec<Error>,
+    },
     Remove(NodeDefinitionId),
     /// The file could not be read or parsed: the library keeps its last
     /// good version, and the editor shows the error on the node.
@@ -90,13 +93,25 @@ pub enum NodeFileChange {
 /// Drains the watcher's pending events, reading and parsing each file - the
 /// slow half of a reload, which needs no library and so runs off the UI
 /// thread. A file that does not parse is an `Invalid` change: the library
-/// keeps its last good version, and the editor reports it.
+/// keeps its last good version, and the editor reports it. Also what kept
+/// the folder from being watched since the last drain, if anything did.
 pub fn read_node_file_changes(
     watcher: &foldwatch::Watcher,
     nodes_root: &Path,
-) -> Vec<NodeFileChange> {
+) -> (Vec<NodeFileChange>, Option<Error>) {
+    let (events, watch_errors) = watcher.take_events();
+    let watch_failure = (!watch_errors.is_empty()).then(|| {
+        Error::with_children(
+            format!(
+                "some node files in {} could not be watched",
+                nodes_root.display()
+            ),
+            watch_errors,
+        )
+        .fix("check the node folder is readable: changes to those files are not picked up")
+    });
     let mut changes = Vec::new();
-    for (path, event) in watcher.take_events() {
+    for (path, event) in events {
         let Ok(id) = NodeDefinitionId::from_path(&path, nodes_root) else {
             continue;
         };
@@ -105,7 +120,12 @@ pub fn read_node_file_changes(
                 let parsed = read_node_content(&path)
                     .and_then(|content| NodeDefinition::parse(nodes_root, &id, &content));
                 match parsed {
-                    Ok(definition) => changes.push(NodeFileChange::Upsert(definition)),
+                    Ok((definition, warnings)) => {
+                        changes.push(NodeFileChange::Upsert {
+                            definition,
+                            warnings,
+                        });
+                    }
                     Err(error) => changes.push(NodeFileChange::Invalid {
                         id: id.clone(),
                         error: error
@@ -117,7 +137,7 @@ pub fn read_node_file_changes(
             foldwatch::Event::Removed => changes.push(NodeFileChange::Remove(id)),
         }
     }
-    changes
+    (changes, watch_failure)
 }
 
 /// `true` if the library changed: a file whose content it already has (a
@@ -126,7 +146,9 @@ pub fn apply_node_file_changes(nodes_lib: &mut NodesLibrary, changes: Vec<NodeFi
     let revision_before = nodes_lib.revision();
     for change in changes {
         match change {
-            NodeFileChange::Upsert(definition) => nodes_lib.add_or_replace_definition(definition),
+            NodeFileChange::Upsert { definition, .. } => {
+                nodes_lib.add_or_replace_definition(definition);
+            }
             NodeFileChange::Remove(id) => nodes_lib.remove_node(&id),
             NodeFileChange::Invalid { .. } => {}
         }

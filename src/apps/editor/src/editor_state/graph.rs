@@ -15,7 +15,7 @@ use crate::preview::Preview;
 use crate::preview_png::GraphPng;
 use compiler::data_graph::DataGraph;
 use compiler::variable_id_of_unwired_pin;
-use compiler_frontend::nodeslib::switcher_definition_id;
+use compiler_frontend::nodeslib::{NodeDefinitionId, switcher_definition_id};
 use compiler_frontend::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
 use runtime::operations::prelude::RtFunctionDesc;
@@ -31,6 +31,18 @@ use variables::prelude::{Blackboard, VariableStore};
 
 /// The switcher pin the scene cards drive.
 const ACTIVE_SCENE: &str = "active_scene";
+
+/// The warnings a node file loaded with, as one: `None` without any.
+fn node_file_warning(id: &NodeDefinitionId, warnings: &[Error]) -> Option<Error> {
+    match warnings {
+        [] => None,
+        [warning] => Some(warning.clone().context(format!("the node '{}'", id.name))),
+        several => Some(Error::with_children(
+            format!("the node '{}' loaded with warnings", id.name),
+            several.to_vec(),
+        )),
+    }
+}
 
 /// The node a build error points at, if it points at one: `AtNode` is only
 /// attached by `build_data_graph`, so any other error answers `None`.
@@ -290,18 +302,33 @@ impl EditorState {
     }
 
     /// Applies the node files read and parsed since the last time, added,
-    /// changed or removed on disk. What `ReloadNodeFiles` does on the Main
-    /// lane, once the slow part is done.
-    pub fn apply_node_file_changes(&mut self, changes: Vec<NodeFileChange>) {
+    /// changed or removed on disk, and records whether the folder could be
+    /// watched as the `NodeFolder` status. What `ReloadNodeFiles` does on the
+    /// Main lane, once the slow part is done.
+    pub fn apply_node_file_changes(
+        &mut self,
+        changes: Vec<NodeFileChange>,
+        watch_failure: Option<Error>,
+    ) {
+        self.errors
+            .set_status_from(StatusKey::NodeFolder, watch_failure.map_or(Ok(()), Err));
+        if changes.is_empty() {
+            return;
+        }
+        // A file that loads with warnings keeps them as its status, as one
+        // that does not load keeps its error.
         for change in &changes {
-            let (id, error) = match change {
-                NodeFileChange::Upsert(definition) => (&definition.id, None),
+            let (id, problem) = match change {
+                NodeFileChange::Upsert {
+                    definition,
+                    warnings,
+                } => (&definition.id, node_file_warning(&definition.id, warnings)),
                 NodeFileChange::Remove(id) => (id, None),
-                NodeFileChange::Invalid { id, error } => (id, Some(error)),
+                NodeFileChange::Invalid { id, error } => (id, Some(error.clone())),
             };
             let key = StatusKey::NodeFile(id.clone());
-            match error {
-                Some(error) => self.errors.set_status(key, error.clone(), None),
+            match problem {
+                Some(problem) => self.errors.set_status(key, problem, None),
                 None => self.errors.clear_status(&key),
             }
         }
