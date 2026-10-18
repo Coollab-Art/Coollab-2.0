@@ -18,16 +18,15 @@ impl GpuContext<'_> {
                 | Source::Variable(_)
                 | Source::RenderSize
                 | Source::Date) => {
-                    return Err(format!(
+                    return Err(internal_error!(
                         "image pin fed by non-image source {source:?} (compiler bug)"
-                    )
-                    .into());
+                    ));
                 }
             },
         };
         match data {
             Data::Image(image) => image.as_gpu_texture(&mut self.texture_context()),
-            other => Err(format!("image pin fed by non-image data {other:?}").into()),
+            other => Err(user_error!("image pin fed by non-image data {other:?}")),
         }
     }
 
@@ -55,19 +54,17 @@ impl GpuContext<'_> {
                     (&versioned.data, versioned.version)
                 }
                 other => {
-                    return Err(format!(
+                    return Err(internal_error!(
                         "frame-history image pin fed by source {other:?} (compiler bug)"
-                    )
-                    .into());
+                    ));
                 }
             },
         };
         match data {
             Data::Image(image) => Ok((image.clone(), version)),
-            other => Err(format!(
+            other => Err(internal_error!(
                 "frame-history image pin fed by non-image data {other:?} (compiler bug)"
-            )
-            .into()),
+            )),
         }
     }
 
@@ -173,12 +170,13 @@ impl GpuContext<'_> {
         extract: impl FnOnce(&Data) -> Option<T>,
     ) -> Result<T> {
         let OutputPinRef::Operation { op, output } = from else {
-            return Err(
-                format!("{pin_kind} pin must be fed by an operation (compiler bug)").into(),
-            );
+            return Err(internal_error!(
+                "{pin_kind} pin must be fed by an operation (compiler bug)"
+            ));
         };
         let data = self.inputs.operation_output(op, output)?;
-        extract(data).ok_or_else(|| format!("{pin_kind} pin fed by {data:?} (compiler bug)").into())
+        extract(data)
+            .with_internal_context(|| format!("{pin_kind} pin fed by {data:?} (compiler bug)"))
     }
 
     /// Resolve a value pin to its current `Value`.
@@ -189,9 +187,10 @@ impl GpuContext<'_> {
         if let OutputPinRef::Source(index) = from
             && let Source::RenderSize = self.inputs.source(index)?
         {
-            let render_size = self.render_size.ok_or(
-                "This graph reads the render size, but it produces a value rather than an image, so it has no render size. Output an image, or drop the render-size node.",
-            )?;
+            let render_size = self
+                .render_size
+                .context("this graph reads the render size, but it produces a value rather than an image, so it has no render size")
+                .fix("output an image, or drop the render-size node")?;
             return Ok(Value::ImageSize(ImageSizeValue(render_size)));
         }
         self.inputs.resolve_value(from, self.variables)
@@ -203,15 +202,16 @@ impl GpuContext<'_> {
     /// is otherwise indistinguishable from its siblings in the message.
     pub fn resolve_count(&self, pin: &InputPin<DtyInt>, pin_name: &str) -> Result<u32> {
         let Value::Int(value) = self.resolve_value(pin.from)? else {
-            return Err(format!("{pin_name} pin fed by a non-int value (compiler bug)").into());
+            return Err(internal_error!(
+                "{pin_name} pin fed by a non-int value (compiler bug)"
+            ));
         };
         u32::try_from(value.0).map_err(|_| {
-            format!(
+            user_error!(
                 "{pin_name} is {}, but a count must be between 0 and {}",
                 value.0,
                 u32::MAX
             )
-            .into()
         })
     }
 
@@ -233,14 +233,16 @@ impl GpuContext<'_> {
     ) -> Result<ImageSize> {
         match self.resolve_value(pin.from)? {
             Value::ImageSize(size) => Ok(size.0),
-            other => Err(format!("{pin_name} pin fed by {other:?} (compiler bug)").into()),
+            other => Err(internal_error!(
+                "{pin_name} pin fed by {other:?} (compiler bug)"
+            )),
         }
     }
 
     /// Resolve an `Enum` value pin to its Rust enum via `EnumValueBridge`.
     pub fn resolve_enum<T: EnumValueBridge>(&self, from: OutputPinRef) -> Result<T> {
         let value = self.resolve_value(from)?;
-        T::from_value(&value).map_err(|error| format!("{}: {error}", T::NAME).into())
+        T::from_value(&value).context(T::NAME)
     }
 
     /// Resolve a pin fed by an operation output or a `GraphInput` to its `Data`
@@ -255,9 +257,9 @@ impl GpuContext<'_> {
                 source @ (Source::Constant(_)
                 | Source::Variable(_)
                 | Source::RenderSize
-                | Source::Date) => {
-                    Err(format!("data pin fed by source {source:?} (compiler bug)").into())
-                }
+                | Source::Date) => Err(internal_error!(
+                    "data pin fed by source {source:?} (compiler bug)"
+                )),
             },
         }
     }

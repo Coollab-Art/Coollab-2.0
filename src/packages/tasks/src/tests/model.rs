@@ -7,6 +7,7 @@
 use super::*;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use utils::user_error;
 
 const SEEDS: u64 = 300;
 const STEPS: usize = 150;
@@ -621,7 +622,7 @@ fn random_body(rng: &mut Rng, log: &Log, depth: usize) -> Option<Body> {
     let choice = rng.below(if depth == 0 { 11 } else { 8 });
     match choice {
         0 => None,
-        1 => body(|_| async { Err("failed".into()) }),
+        1 => body(|_| async { Err(user_error!("failed")) }),
         2 => body(|_| std::future::pending()),
         3 => {
             let yields = rng.below(3) + 1;

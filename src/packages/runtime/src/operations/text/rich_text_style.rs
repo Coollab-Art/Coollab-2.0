@@ -26,10 +26,10 @@ impl RichTextStyle {
 
     pub fn resolve(&self, ctx: &GpuContext) -> Result<ResolvedRichTextStyle> {
         let Value::Float(font_size) = ctx.resolve_value(self.font_size.from)? else {
-            return Err("rich-text style expects a Float for font_size".into());
+            return Err(user_error!("rich-text style expects a Float for font_size"));
         };
         let Value::Color(color) = ctx.resolve_value(self.color.from)? else {
-            return Err("rich-text style expects a Color input".into());
+            return Err(user_error!("rich-text style expects a Color input"));
         };
         Ok(ResolvedRichTextStyle {
             font_size: font_size.0 as f32,

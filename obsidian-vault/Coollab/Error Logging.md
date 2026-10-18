@@ -1,3 +1,6 @@
-- [ ] Follow [# Rust Error Handling - Best Practices](https://youtu.be/j-VQCYP7wyw) to have a simple strategy with strings in the first place?
-- [ ] Validate the shader with naga first, so that we can report error without panicking, and then create the shader (without validation, is [create_shader_module_trusted](https://docs.rs/wgpu/latest/wgpu/struct.Device.html#method.create_shader_module_trusted) what we want?)
-- [ ] Report error if [[ISF]] parsing fails
+- Validate the shader with naga first, so that we can report error without panicking, and then create the shader (without validation, is [create_shader_module_trusted](https://docs.rs/wgpu/latest/wgpu/struct.Device.html#method.create_shader_module_trusted) what we want?)
+
+- Raw stdout and stderr of the process are not in the log: native libraries (ffmpeg, assimp, the NDI SDK, ALSA) print straight to fds 1 and 2, lost entirely on a Windows release build. Redirect them into pipes at startup (`dup2` on Unix; `SetStdHandle` plus the C runtime's `_dup2` on Windows), a reader thread copying each line into the log as `[stdout]`/`[stderr]` and on to the original console. Our own console layer must write to the saved original fd. The one piece of `204-Error Reporting.md`'s logging left to do.
+- A codegen error names the shader, not the node, so the `Compile` status gets a generic fix instead of a location: mapping it back needs provenance through expand (a `TODO(Compiler)` in `editor_state/graph.rs`). See [[Compiler]].
+- The debug-build log path reads `apps/editor/../../../user-data/logs/...`; normalize it once a path helper exists in `utils`.
+- A hard crash (a segfault in a C library, an abort) loses the lines still queued in the file writer's worker - usually milliseconds' worth, but the last ones are the ones that matter. Writing on the calling thread would cost every line a disk write; flushing on a fatal signal / unhandled-exception handler would keep the queue. Worth it?

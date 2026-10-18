@@ -1,4 +1,4 @@
-﻿// See `33-Resize Node in RuntimeGraph.md`, `81-Render Size at the Output Boundary.md`,
+// See `33-Resize Node in RuntimeGraph.md`, `81-Render Size at the Output Boundary.md`,
 // and `83-Node Parameters as Variables.md`
 
 use crate::prelude::*;
@@ -46,10 +46,9 @@ impl Operation for OpResizeImageDesc {
         let target_size = {
             let value = ctx.resolve_value(self.target_size.from)?;
             let Value::ImageSize(size) = value else {
-                return Err(format!(
+                return Err(internal_error!(
                     "ResizeImage target_size pin fed by non-ImageSize value {value:?} (compiler bug)"
-                )
-                .into());
+                ));
             };
             size.0
         };
@@ -57,7 +56,7 @@ impl Operation for OpResizeImageDesc {
         // resolve_image gives us the GPU texture; pull the source ImageData so
         // `resized()` can take the fast GPU blit path.
         let Data::Image(input_image) = ctx.resolve_data(self.image.from)? else {
-            return Err("ResizeImage node: input is not an image".into());
+            return Err(user_error!("ResizeImage node: input is not an image"));
         };
 
         // TODO(GPU) benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize.

@@ -5,7 +5,7 @@ use crate::command::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::path::PathBuf;
-use utils::{ImageSize, Result};
+use utils::{ImageSize, Result, ResultExt};
 
 /// Change the image export settings - what the export dialog shows, and what
 /// `image_export_dialog.export` uses. Only the fields given change. Works
@@ -31,9 +31,7 @@ impl Command for Set {
             self.width.unwrap_or(settings.size.width()),
             self.height.unwrap_or(settings.size.height()),
         )
-        .map_err(|error| {
-            format!("{error} - an exported image needs at least one pixel each way")
-        })?;
+        .fix("give the exported image at least one pixel each way")?;
         if let Some(path) = self.path {
             settings.path = path;
         }

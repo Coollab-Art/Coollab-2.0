@@ -21,9 +21,10 @@ use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, in
 use egui_noodle::{Graph, InputId, OutputId, Wire};
 use runtime::operations::prelude::DataType;
 use std::hash::{Hash, Hasher};
-use utils::{Error, Result};
 
 use crate::node_graph::SwitcherNode;
+use utils::OptionExt;
+use utils::{Result, ResultExt, user_error};
 
 /// Identifies a node for as long as the document exists, across saves and
 /// across peers: `site` is drawn at random once per session, `counter` counts
@@ -66,9 +67,8 @@ pub struct NodeIdMinter {
 impl NodeIdMinter {
     pub fn new() -> Result<Self> {
         let mut bytes = [0u8; 8];
-        getrandom::fill(&mut bytes).map_err(|error| {
-            format!("could not draw a random session id for node identities: {error}")
-        })?;
+        getrandom::fill(&mut bytes)
+            .context("could not draw a random session id for node identities")?;
         Ok(Self {
             site: u64::from_le_bytes(bytes),
             next_counter: 0,
@@ -138,19 +138,22 @@ impl Document {
 
     /// The graph upstream of `root`, in the UI-agnostic form `compiler-frontend`
     /// compiles.
-    pub fn to_ui_graph(&self, root: NodeId) -> Result<UiGraph> {
-        // Node ids are sparse; `UiGraph` wants dense indices.
-        let indices: std::collections::BTreeMap<NodeId, UiNodeIndex> = self
-            .graph
-            .nodes()
+    /// Also the node each `UiNodeIndex` stands for, so an error the build
+    /// attaches to an index (`AtNode`) finds its node again.
+    pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph, Vec<NodeId>)> {
+        // Node ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
+        // the node at `UiNodeIndex(index)`, whatever order `nodes()` yields.
+        let ids: Vec<NodeId> = self.graph.nodes().map(|(id, _)| id).collect();
+        let indices: std::collections::BTreeMap<NodeId, UiNodeIndex> = ids
+            .iter()
             .enumerate()
-            .map(|(index, (id, _))| (id, UiNodeIndex(index)))
+            .map(|(index, id)| (*id, UiNodeIndex(index)))
             .collect();
         let index_of = |id: NodeId| {
             indices
                 .get(&id)
                 .copied()
-                .ok_or_else(|| Error::from("a wire refers to a node that is not in the graph"))
+                .internal_context("a wire refers to a node that is not in the graph")
         };
 
         let ui_nodes = self
@@ -187,11 +190,14 @@ impl Document {
             });
         }
 
-        Ok(UiGraph {
-            nodes: ui_nodes,
-            connections,
-            root: index_of(root)?,
-        })
+        Ok((
+            UiGraph {
+                nodes: ui_nodes,
+                connections,
+                root: index_of(root)?,
+            },
+            ids,
+        ))
     }
 
     /// Rebuilds every node's instance against the library, then removes the
@@ -383,7 +389,7 @@ pub fn new_payload(
 ) -> Result<GraphNode> {
     let config = library
         .find(definition)
-        .ok_or_else(|| Error::from(format!("no node named {} in the library", definition.name)))?
+        .ok_or_else(|| user_error!("no node named {} in the library", definition.name))?
         .default_config
         .clone();
     let authored = match config {
@@ -694,7 +700,7 @@ mod tests {
         let post = place(&mut document, &mut minter, "post.fs");
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
-        let ui_graph = document.to_ui_graph(post).unwrap();
+        let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input, "inputImage");
         assert_eq!(ui_graph.root, ui_graph.connections[0].to);
@@ -718,7 +724,7 @@ mod tests {
             .unwrap();
         document.reconcile_with_library(&library);
 
-        let ui_graph = document.to_ui_graph(post).unwrap();
+        let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input, "inputImage");
     }
@@ -741,7 +747,7 @@ mod tests {
         document.reconcile_with_library(&library);
 
         assert!(document.graph().wires().is_empty());
-        let ui_graph = document.to_ui_graph(post).unwrap();
+        let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert!(ui_graph.connections.is_empty());
     }
 
@@ -766,7 +772,7 @@ mod tests {
         place(&mut document, &mut minter, "generator.fs");
         let second = place(&mut document, &mut minter, "generator.fs");
 
-        let ui_graph = document.to_ui_graph(second).unwrap();
+        let (ui_graph, _) = document.to_ui_graph(second).unwrap();
         assert_ne!(
             ui_graph.nodes[0].instance_label,
             ui_graph.nodes[1].instance_label
@@ -792,7 +798,7 @@ mod tests {
         .apply(&mut document)
         .unwrap();
 
-        let ui_graph = document.to_ui_graph(id).unwrap();
+        let (ui_graph, _) = document.to_ui_graph(id).unwrap();
         assert_eq!(
             ui_graph.nodes[0].config,
             NodeConfig::Switcher {

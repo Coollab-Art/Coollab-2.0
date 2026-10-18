@@ -56,7 +56,7 @@ mod native {
     use std::fs::{File, OpenOptions};
     use std::io::{ErrorKind, Write};
     use std::path::Path;
-    use utils::Result;
+    use utils::{AlreadyExists, Error, Result, ResultExt, user_error};
 
     /// Creates the missing folders first.
     pub fn open(path: &Path, options: &OpenOptions) -> Result<File> {
@@ -64,36 +64,26 @@ mod native {
             .parent()
             .filter(|folder| !folder.as_os_str().is_empty())
         {
-            std::fs::create_dir_all(folder).map_err(|error| {
-                format!(
-                    "Failed to create the folder '{}': {error} - choose another folder",
-                    folder.display()
-                )
-            })?;
+            std::fs::create_dir_all(folder)
+                .with_context(|| format!("Failed to create the folder '{}'", folder.display()))
+                .fix("choose another folder")?;
         }
-        options.open(path).map_err(|error| {
-            match error.kind() {
-                ErrorKind::AlreadyExists => format!(
-                    "'{}' already exists - choose another path, or replace it",
-                    path.display()
-                ),
-                _ => format!(
-                    "Failed to open '{}' for writing: {error} - check the folder is writable, or choose another one",
-                    path.display()
-                ),
-            }
-            .into()
+        options.open(path).map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => user_error!("'{}' already exists", path.display())
+                .fix("choose another path, or replace it")
+                .attach(AlreadyExists {
+                    path: path.to_owned(),
+                }),
+            _ => Error::from(error)
+                .context(format!("Failed to open '{}' for writing", path.display()))
+                .fix("check the folder is writable, or choose another one"),
         })
     }
 
     pub fn write_all(file: &mut File, path: &Path, bytes: &[u8]) -> Result<()> {
-        file.write_all(bytes).map_err(|error| {
-            format!(
-                "Failed to write '{}': {error} - check there is space left on the disk",
-                path.display()
-            )
-            .into()
-        })
+        file.write_all(bytes)
+            .with_context(|| format!("Failed to write '{}'", path.display()))
+            .fix("check there is space left on the disk")
     }
 }
 

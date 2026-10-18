@@ -66,9 +66,10 @@ fn a_slice_asking_for_the_wrong_resource_fails_internally() {
     poll_all(&tasks, Lane::Cpu);
     tasks.poll(Lane::Gpu, &mut 0u32, Budget::All);
     poll_all(&tasks, Lane::Cpu);
-    assert!(utils::is_internal(
-        &handle.try_output().unwrap().unwrap_err()
-    ));
+    assert_eq!(
+        handle.try_output().unwrap().unwrap_err().kind(),
+        utils::ErrorKind::Internal
+    );
 }
 
 #[test]
@@ -160,7 +161,7 @@ fn a_slice_that_panics_fails_its_task_with_an_internal_error() {
     let handle = tasks.spawn(task).unwrap();
     poll_all(&tasks, Lane::Cpu);
     let error = handle.try_output().unwrap().unwrap_err();
-    assert!(utils::is_internal(&error));
+    assert_eq!(error.kind(), utils::ErrorKind::Internal);
     assert_eq!(tasks.info(handle.id()).unwrap().state, TaskState::Failed);
     // The lane survived it.
     tasks.spawn(probe("next", Family::Visible, &log)).unwrap();

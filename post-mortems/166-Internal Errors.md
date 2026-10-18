@@ -2,7 +2,9 @@
 
 *2026 August 22*
 
-*Status: implemented.*
+*Superseded by [204-Error Reporting.md](204-Error Reporting.md) - describes the marker-type `InternalError` recovered by downcast, replaced by a concrete `utils::Error` with a `kind`.*
+
+*Status: implemented, then superseded.*
 
 The guideline "never panic, even on programming errors - use `debug_assert!` + `Result`" produced this idiom at seven sites: `debug_assert!(false, "{message}"); return Err(message.into())`. The intent was right - Coollab is live generative-art software, so a panic mid-performance is catastrophic while a black frame is survivable - but the implementation inverted it. Tests and CI run in debug, where the assert fires first, so the `Err` was dead code in every run we ever make: **the graceful-degradation path, the entire reason the pattern exists, was the one path nothing ever executed.** It also could not be unit-tested, because the assert panicked before the test could observe the `Err`. A wrong-sized buffer or a half-built encoder behind one of those `Err`s would have surfaced first in a live show.
 

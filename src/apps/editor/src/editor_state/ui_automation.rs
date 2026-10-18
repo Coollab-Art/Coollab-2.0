@@ -91,10 +91,9 @@ impl EditorState {
             None => automation.due = due,
             Some(_) if due.is_empty() => {}
             Some(update) => match UiTree::new(update) {
-                // An error is not `Clone`; a client only ever reads its message.
                 Err(error) => {
                     for request in due {
-                        request.into_reply().send(Err(error.to_string().into()));
+                        request.into_reply().send(Err(error.clone()));
                     }
                 }
                 Ok(tree) => {

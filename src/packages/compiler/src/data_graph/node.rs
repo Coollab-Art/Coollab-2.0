@@ -8,7 +8,7 @@ use crate::pin::{
     PinConnector, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, PinKind};
-use utils::{Result, list_by_similarity};
+use utils::{Result, list_by_similarity, user_error};
 
 /// Derives everything a node needs beyond its own `expand_into`: this trait's
 /// whole impl, plus the pin constructors. Re-exported here so `use data_graph::DataNode`
@@ -50,11 +50,10 @@ pub trait DataNode: std::fmt::Debug + Send {
             .find(|pin| pin.name() == name);
         match pin {
             Some(pin) => Ok(PinConnector { pin }),
-            None => Err(format!(
+            None => Err(user_error!(
                 "no input pin named '{name}'. This node has: {}",
                 list_by_similarity(name, names.iter().map(String::as_str))
-            )
-            .into()),
+            )),
         }
     }
 }

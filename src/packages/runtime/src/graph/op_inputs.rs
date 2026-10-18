@@ -27,7 +27,7 @@ impl<'a> OpInputs<'a> {
         output: usize,
     ) -> Result<(&Data, u64)> {
         let outputs = self.operation_outputs(op)?;
-        let data = outputs.outputs.get(output).ok_or_else(|| {
+        let data = outputs.outputs.get(output).with_internal_context(|| {
             format!(
                 "operation {op:?} has {} outputs but output {output} was requested (compiler bug)",
                 outputs.outputs.len()
@@ -46,21 +46,21 @@ impl<'a> OpInputs<'a> {
         self.operation_outputs
             .get(&op)
             .map(Arc::as_ref)
-            .ok_or_else(|| format!("operation outputs {op:?} were not gathered").into())
+            .with_internal_context(|| format!("operation outputs {op:?} were not gathered"))
     }
 
     pub fn source(&self, index: SourceIndex) -> Result<Source> {
         self.sources
             .get(index.0)
             .cloned()
-            .ok_or_else(|| format!("source {index:?} out of range").into())
+            .with_internal_context(|| format!("source {index:?} out of range"))
     }
 
     pub fn graph_input(&self, slot: usize) -> Result<&VersionedData> {
         self.graph_inputs
             .get(slot)
             .copied()
-            .ok_or_else(|| format!("graph input slot {slot} not supplied").into())
+            .with_internal_context(|| format!("graph input slot {slot} not supplied"))
     }
 
     /// Resolve a value pin to its current `Value` (a producing op's output, a
@@ -74,26 +74,25 @@ impl<'a> OpInputs<'a> {
         match from {
             OutputPinRef::Operation { op, output } => match self.operation_output(op, output)? {
                 Data::Value(value) => Ok(value.clone()),
-                other => Err(format!("value pin fed by non-value data {other:?}").into()),
+                other => Err(user_error!("value pin fed by non-value data {other:?}")),
             },
             OutputPinRef::Source(index) => match self.source(index)? {
                 Source::Constant(value) => Ok(value),
                 Source::Variable(id) => variables
                     .get(&id)
                     .map(|named| named.value.to_value())
-                    .ok_or_else(|| format!("value pin's variable '{id}' not found").into()),
+                    .with_context(|| format!("value pin's variable '{id}' not found")),
                 // A value this unit was called with - a transition's progress,
                 // say. The caller supplies it per invocation.
                 Source::GraphInput { slot } => match &self.graph_input(slot)?.data {
                     Data::Value(value) => Ok(value.clone()),
-                    other => Err(format!(
+                    other => Err(user_error!(
                         "value pin fed by graph input {slot}, which was supplied {other:?}"
-                    )
-                    .into()),
+                    )),
                 },
-                source @ (Source::RenderSize | Source::Date) => {
-                    Err(format!("value pin fed by source {source:?} (compiler bug)").into())
-                }
+                source @ (Source::RenderSize | Source::Date) => Err(internal_error!(
+                    "value pin fed by source {source:?} (compiler bug)"
+                )),
             },
         }
     }

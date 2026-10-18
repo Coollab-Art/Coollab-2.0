@@ -10,6 +10,8 @@ V1 had a single node-based UI where each node corresponded to a small bit of sha
 
 This codebase is still being designed, it's the time were we allow ourselves to change everything all the time, in order to converge to the best design possible. DON'T TAKE ANYTHING FOR GRANTED, question everything, don't accept something just because it is how the codebase currently does it. Always try to find the BEST design, NOT the one that takes the least effort and changes the less things. Don't be afraid of big refactors.
 
+**Churn is never a reason.** Never reject, argue against, or even list as a cost, a design because of how much it changes - files touched, signatures, call sites, tests to update. Not in a plan, not in a tradeoff table, not in a post-mortem. Weigh designs only on how good the result is: we are in alpha, much of the code is a prototype, and rewriting it is expected. A past decision whose stated reason was churn is not binding either - when a post-mortem or a comment rejected something "because it would touch every X", re-decide it on merit instead of citing it. What remains a legitimate cost is what stays in the result: an external dependency's API instability, runtime cost, complexity.
+
 ## Getting Started
 
 The instructions for first-time setup of the dev environment are in `GETTING_STARTED.md`.
@@ -37,7 +39,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 - `.github/workflows/` - GitHub Actions. `deploy-website.yml` ships the website. `test.yml` runs clippy + tests + the snapshot suite on Linux, Windows and macOS, plus the `scripts/` checks and the dependency-license check once (weekly + manual). `release-build.yml` builds the release packages - a Windows zip, a signed and notarized universal macOS app, a Linux tarball and Flatpak bundle. Pushing a `v<version>` tag (matching the editor's `Cargo.toml`, done by `/release`) tests and builds, then drafts a GitHub release with them, to review and publish by hand; a manual run only builds them. It never calls a commit releasable when its 3-OS suite hasn't passed. Their packaging files live in `src/apps/editor/app-resources/`. See `77-CI Tests and Release Builds.md` for the design.
 - `CHANGELOG.md` - what each version changed for users: Highlights, then All changes. `/end-session-recap` adds to its `Unreleased` section, `/release` turns that into a version, and a version's section is the description of its GitHub release.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.).
-- `user-data/` - gitignored. What a debug build of the editor remembers between runs (the debug options that are on), kept in the checkout so it never reaches an installed Coollab.
+- `user-data/` - gitignored. What a debug build of the editor remembers between runs (the debug options that are on) and its log files (`logs/`, one per session), kept in the checkout so it never reaches an installed Coollab.
 
 ## Apps and packages
 

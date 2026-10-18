@@ -42,7 +42,8 @@ egui-noodle = { path = "../../packages/egui-noodle", features = ["serde"] }
 okhsl = {workspace = true}
 pollster = {workspace = true}
 tracing = {workspace = true}
-tracing-subscriber = {workspace = true}
+# `env-filter`: `RUST_LOG` and the `log.verbose` option.
+tracing-subscriber = {workspace = true, features = ["env-filter"]}
 web-time = {workspace = true}# `std::time::Instant` panics in a browser
 wgpu = {workspace = true}
 winit = {workspace = true}
@@ -52,6 +53,11 @@ winit = {workspace = true}
 # buildable for a browser.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 axum = {workspace = true, features = ["http1", "json", "tokio"]}
+chrono = {workspace = true}
+opener = {workspace = true, features = ["reveal"]}
+sys-locale = {workspace = true}
+sysinfo = {workspace = true}
+tracing-appender = {workspace = true}
 dirs = {workspace = true}
 rfd = {workspace = true}
 rmcp = {workspace = true, features = ["server", "transport-streamable-http-server"]}

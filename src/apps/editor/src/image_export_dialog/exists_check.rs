@@ -2,12 +2,13 @@
 //! thread: the dialog shows Export or Replace once it knows.
 
 use super::ImageExportDialog;
+use crate::errors::{Errors, Location};
 use crate::files;
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
-    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, Tasks,
-    UserCancel, Visibility, WhenUnwanted,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
+    Tasks, UserCancel, Visibility, WhenUnwanted,
 };
 
 /// How often an open dialog asks again whether its file exists, in seconds of
@@ -103,7 +104,12 @@ impl ImageExportDialog {
 
     /// Collects a finished check, and starts one for a new path or once the
     /// last answer is old.
-    pub(super) fn update_exists_check(&mut self, ctx: &egui::Context, tasks: &Tasks) {
+    pub(super) fn update_exists_check(
+        &mut self,
+        ctx: &egui::Context,
+        tasks: &Tasks,
+        errors: &mut Errors,
+    ) {
         let now = ctx.input(|input| input.time);
         let path = &self.settings.path;
         if path.as_os_str().is_empty() {
@@ -111,12 +117,18 @@ impl ImageExportDialog {
             return;
         }
         if let Some(check) = &mut self.exists
-            && let Some(output) = check.running.as_ref().and_then(TaskHandle::try_output)
+            && let Some(end) = check.running.as_ref().and_then(TaskHandle::try_end)
         {
             check.running = None;
-            match output {
-                Ok(exists) => check.answer = Some(exists),
-                Err(error) => tracing::error!("could not check whether the file exists: {error}"),
+            match end {
+                TaskEnd::Done(exists) => check.answer = Some(exists),
+                TaskEnd::Cancelled => {}
+                TaskEnd::Failed(error) => errors.report(
+                    error
+                        .context("could not check whether the export file exists")
+                        .fix("choose the path again"),
+                    Some(Location::ExportDialog),
+                ),
             }
         }
         let due = match &self.exists {
@@ -144,7 +156,10 @@ impl ImageExportDialog {
                     });
                 }
                 // Refused only while shutting down.
-                Err(error) => tracing::error!("could not check whether the file exists: {error}"),
+                Err(error) => errors.report(
+                    error.context("could not check whether the export file exists"),
+                    Some(Location::ExportDialog),
+                ),
             }
         }
         // A worker finishing the check does not wake the UI.

@@ -44,23 +44,21 @@ pub fn link_chain(
     let mut layers = layers.into_iter();
     let first = layers
         .next()
-        .ok_or("link_chain: cannot chain an empty layer list")?;
+        .context("link_chain: cannot chain an empty layer list")?;
 
     match classify(&first)? {
         LayerRole::Generator => {}
         LayerRole::Modifier => {
-            return Err(format!(
+            return Err(user_error!(
                 "link_chain: first layer '{}' is a Modifier; a chain must start with a Generator (use `link_modifier_chain_onto` if you have an upstream source)",
                 label(&first),
-            )
-            .into());
+            ));
         }
         LayerRole::Transition => {
-            return Err(format!(
+            return Err(user_error!(
                 "link_chain: first layer '{}' is a Transition; transitions cannot be chained (a chain produces a single image; use `link_transition_onto` when it exists)",
                 label(&first),
-            )
-            .into());
+            ));
         }
     }
 
@@ -102,16 +100,14 @@ fn append_modifier(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     match classify(&layer)? {
         LayerRole::Modifier => nest_layer(parent, layer, Some(previous_output), ctx),
-        LayerRole::Generator => Err(format!(
+        LayerRole::Generator => Err(user_error!(
             "link: layer '{}' is a Generator in the middle of a chain; chaining would discard the previous output, which is almost certainly a configuration mistake",
             label(&layer),
-        )
-        .into()),
-        LayerRole::Transition => Err(format!(
+        )),
+        LayerRole::Transition => Err(user_error!(
             "link: layer '{}' is a Transition; a chain provides only one upstream (transitions need two images plus progress, use `link_transition_onto` when it exists)",
             label(&layer),
-        )
-        .into()),
+        )),
     }
 }
 
@@ -142,21 +138,18 @@ fn classify(layer: &IrNode) -> Result<LayerRole> {
         (false, false, false) => Ok(LayerRole::Generator),
         (true, false, false) => Ok(LayerRole::Modifier),
         (false, true, true) => Ok(LayerRole::Transition),
-        (false, true, false) => Err(format!(
+        (false, true, false) => Err(user_error!(
             "layer '{}' declares `startImage` without a matching `endImage` (the Transition convention requires both)",
             label(layer),
-        )
-        .into()),
-        (false, false, true) => Err(format!(
+        )),
+        (false, false, true) => Err(user_error!(
             "layer '{}' declares `endImage` without a matching `startImage` (the Transition convention requires both)",
             label(layer),
-        )
-        .into()),
-        _ => Err(format!(
+        )),
+        _ => Err(user_error!(
             "layer '{}' declares both `inputImage` and `startImage`/`endImage`; these conventions are mutually exclusive (Modifier vs Transition)",
             label(layer),
-        )
-        .into()),
+        )),
     }
 }
 

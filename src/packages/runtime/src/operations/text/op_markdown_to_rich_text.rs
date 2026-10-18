@@ -26,7 +26,7 @@ impl Operation for OpMarkdownToRichTextDesc {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Value::String(text) = ctx.resolve_value(self.text.from)? else {
-            return Err("Markdown-to-Rich-Text expects a String input".into());
+            return Err(user_error!("Markdown-to-Rich-Text expects a String input"));
         };
         let style = self.style.resolve(ctx)?;
 

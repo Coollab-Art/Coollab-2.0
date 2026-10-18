@@ -2,6 +2,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use utils::{OptionExt, unsupported_error};
 use utils::{Result, unsupported_in_browser};
 use web_time::Instant;
 
@@ -151,7 +152,7 @@ impl AudioCapture {
         let host = cpal::default_host();
         let device = host
             .default_input_device()
-            .ok_or("No default audio input device found")?;
+            .context("No default audio input device found")?;
         Self::new_from_device(&device, buffer_duration)
     }
 
@@ -161,7 +162,7 @@ impl AudioCapture {
             return Err(unsupported_in_browser!("Audio input"));
         }
         let device = find_device_by_id(&info.id)
-            .ok_or_else(|| format!("Audio device '{}' not found", info.name))?;
+            .with_context(|| format!("Audio device '{}' not found", info.name))?;
         Self::new_from_device(&device, buffer_duration)
     }
 
@@ -220,11 +221,10 @@ impl AudioCapture {
                 None,
             )?,
             format => {
-                return Err(format!(
-                    "Unsupported audio sample format: {:?}. Expected F32.",
-                    format
+                return Err(unsupported_error!(
+                    "the audio input's sample format {format:?} (only 32-bit float is supported)"
                 )
-                .into());
+                .fix("pick another audio input device"));
             }
         };
 

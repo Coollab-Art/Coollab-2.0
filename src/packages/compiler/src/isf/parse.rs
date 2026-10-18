@@ -5,7 +5,7 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
-use utils::Result;
+use utils::{OptionExt, Result, user_error};
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum IsfVersion {
@@ -93,8 +93,8 @@ struct IsfStrings<'a> {
 }
 
 fn split_isf(s: &str) -> Result<IsfStrings<'_>> {
-    let start = s.find("/*").ok_or("ISF comment not found")?;
-    let end = s.find("*/").ok_or("ISF comment is not terminated")?;
+    let start = s.find("/*").context("ISF comment not found")?;
+    let end = s.find("*/").context("ISF comment is not terminated")?;
     Ok(IsfStrings {
         meta: &s[start + 2..end],
         code: &s[end + 2..s.len()],
@@ -256,29 +256,29 @@ where
     }
 }
 
-fn value_to_f64(value: &serde_json::Value) -> std::result::Result<f64, String> {
+fn value_to_f64(value: &serde_json::Value) -> Result<f64> {
     match value {
-        serde_json::Value::Number(n) => n.as_f64().ok_or_else(|| format!("invalid number: {n}")),
+        serde_json::Value::Number(n) => n.as_f64().with_context(|| format!("invalid number: {n}")),
         serde_json::Value::String(s) => s
             .parse::<f64>()
-            .map_err(|_| format!("expected a number, got \"{s}\"")),
-        other => Err(format!("expected a number, got {other}")),
+            .map_err(|_| user_error!("expected a number, got \"{s}\"")),
+        other => Err(user_error!("expected a number, got {other}")),
     }
 }
 
 /// A JSON number written with a decimal point (`3.0`) still counts as an
 /// integer here - ISF files in the wild do that.
-fn value_to_i64(value: &serde_json::Value) -> std::result::Result<i64, String> {
+fn value_to_i64(value: &serde_json::Value) -> Result<i64> {
     match value {
         serde_json::Value::Number(n) => n
             .as_i64()
             .or_else(|| n.as_f64().map(|v| v as i64))
-            .ok_or_else(|| format!("invalid number: {n}")),
+            .with_context(|| format!("invalid number: {n}")),
         serde_json::Value::String(s) => s
             .parse::<f64>()
             .map(|v| v as i64)
-            .map_err(|_| format!("expected a number, got \"{s}\"")),
-        other => Err(format!("expected a number, got {other}")),
+            .map_err(|_| user_error!("expected a number, got \"{s}\"")),
+        other => Err(user_error!("expected a number, got {other}")),
     }
 }
 

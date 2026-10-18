@@ -16,7 +16,8 @@ use crate::ir;
 use runtime::operations::input_pin::InputPin;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
-use utils::{Result, internal};
+use utils::{OptionExt, user_error};
+use utils::{Result, internal_error};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
@@ -79,7 +80,7 @@ impl Codegen {
         input_refs: &[OutputPinRef],
     ) -> Result<Vec<OutputPinRef>> {
         if graph.outputs.is_empty() {
-            return Err("graph has no output".into());
+            return Err(user_error!("graph has no output"));
         }
         let view = GraphView {
             nodes: &graph.nodes,
@@ -108,7 +109,7 @@ impl Codegen {
             }),
             GeneratedNode::Single(reference) => {
                 if pin.output != 0 {
-                    return Err(internal!(
+                    return Err(internal_error!(
                         "single-output producer addressed at output {}",
                         pin.output
                     ));
@@ -222,11 +223,10 @@ impl Codegen {
                         .iter()
                         .any(|(group_index, _)| *group_index == slot.output.group_index)
                     {
-                        return Err(format!(
+                        return Err(user_error!(
                             "the compute pass writes a storage texture at group {}, but declares no storage group layout there",
                             slot.output.group_index
-                        )
-                        .into());
+                        ));
                     }
                     storage_outputs.push(StorageOutputDesc {
                         group_index: slot.output.group_index,
@@ -449,12 +449,11 @@ impl Codegen {
             IrNode::UniformBuffer(op) => {
                 // Each value pin fills the shader-block field of the same name.
                 if op.uniforms.len() != op.layout.fields.len() {
-                    return Err(format!(
+                    return Err(user_error!(
                         "uniform buffer supplies {} values but its shader block has {} fields",
                         op.uniforms.len(),
                         op.layout.fields.len()
-                    )
-                    .into());
+                    ));
                 }
                 let mut uniforms = Vec::with_capacity(op.uniforms.len());
                 for pin in &op.uniforms {
@@ -463,7 +462,7 @@ impl Codegen {
                         .fields
                         .iter()
                         .find(|field| field.name == pin.name)
-                        .ok_or_else(|| {
+                        .with_context(|| {
                             format!(
                                 "uniform buffer value '{}' matches no field of the shader block",
                                 pin.name
@@ -714,11 +713,10 @@ impl Codegen {
             }
             IrNode::ImageSize(op) => {
                 if !matches!(op.image.data_type(), DataType::Image | DataType::Depth) {
-                    return Err(format!(
+                    return Err(user_error!(
                         "ImageSize expects an image or depth texture, got {:?}",
                         op.image.data_type()
-                    )
-                    .into());
+                    ));
                 }
                 let image = self.resolve_pin(view, memo, &op.image)?;
                 op_ref(
@@ -768,7 +766,7 @@ impl Codegen {
             IrNode::Convert(op) => {
                 let from = op.input.data_type();
                 if !is_convertible(from, op.to) {
-                    return Err(format!("no conversion from {from:?} to {:?}", op.to).into());
+                    return Err(user_error!("no conversion from {from:?} to {:?}", op.to));
                 }
                 let input = self.resolve_pin(view, memo, &op.input)?; // ConvertNode keeps a bare erased pin
                 op_ref(
@@ -919,11 +917,10 @@ impl Codegen {
                     // is never needed. (Across units it is legitimate - each has
                     // its own desc - so this only checks within one.)
                     if self.out.variables.iter().any(|(id, _)| *id == source.id) {
-                        return Err(format!(
+                        return Err(user_error!(
                             "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
                             source.id
-                        )
-                        .into());
+                        ));
                     }
                     self.out
                         .variables
@@ -969,7 +966,7 @@ impl Codegen {
     ) -> Result<OutputPinRef> {
         let from = pin
             .from()
-            .ok_or_else(|| format!("input pin '{}' is unplugged", pin.name()))?;
+            .with_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
         self.resolve_pin_ref(view, memo, from)
     }
 
@@ -1031,10 +1028,14 @@ impl Codegen {
         }
         let layout = InputPin::new(self.resolve_pin(view, memo, &bind_group.layout)?);
         let OutputPinRef::Operation { op, .. } = layout.from else {
-            return Err("a bind group's 'layout' pin must be fed by a BindGroupLayout".into());
+            return Err(user_error!(
+                "a bind group's 'layout' pin must be fed by a BindGroupLayout"
+            ));
         };
         let OperationDesc::BindGroupLayout(layout_desc) = &self.out.operations[op.0] else {
-            return Err("a bind group's 'layout' pin must be fed by a BindGroupLayout".into());
+            return Err(user_error!(
+                "a bind group's 'layout' pin must be fed by a BindGroupLayout"
+            ));
         };
         let layout_entries = layout_desc.layout.entries.clone();
         // The entry list follows the layout's declared interface, so wiring
@@ -1045,11 +1046,10 @@ impl Codegen {
                 .iter()
                 .find(|(binding, ..)| *binding == layout_entry.binding)
             else {
-                return Err(format!(
+                return Err(user_error!(
                     "the layout declares binding {} but the bind group has no entry for it",
                     layout_entry.binding
-                )
-                .into());
+                ));
             };
             // The entry pin carries its producer's data type (see
             // `117-Typed Producers.md`), so the resource kind is derived from
@@ -1078,11 +1078,10 @@ impl Codegen {
                     BindingResourceDesc::Sampler(InputPin::new(*from))
                 }
                 (ty, data_type) => {
-                    return Err(format!(
+                    return Err(user_error!(
                         "kind mismatch at binding {}: the layout wants {ty:?}, got a {data_type:?} producer",
                         layout_entry.binding
-                    )
-                    .into());
+                    ));
                 }
             };
             entries.push(BindGroupEntryDesc {
@@ -1108,15 +1107,14 @@ impl Codegen {
                 .map(|(_, binding)| *binding)
                 .collect();
             offenders.dedup();
-            return Err(format!(
+            return Err(user_error!(
                 "the bind group has entries at bindings the layout does not declare (or two entries at one binding): {}",
                 offenders
                     .iter()
                     .map(u32::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
-            )
-            .into());
+            ));
         }
         Ok(OpBindGroupDesc {
             label: bind_group.label.clone(),
@@ -1142,11 +1140,10 @@ impl Codegen {
                 layouts.resize(index + 1, None);
             }
             if layouts[index].is_some() {
-                return Err(format!(
+                return Err(user_error!(
                     "the pipeline links two bind group layouts at group {}",
                     slot.group_index
-                )
-                .into());
+                ));
             }
             layouts[index] = Some(InputPin::new(self.resolve_pin(view, memo, &slot.layout)?));
         }
@@ -1164,38 +1161,46 @@ impl Codegen {
         storage_group_layouts: &[(u32, InputPin<DtyBindGroupLayout>)],
     ) -> Result<()> {
         let OutputPinRef::Operation { op, .. } = pipeline.from else {
-            return Err("a compute pass's 'pipeline' pin must be fed by a ComputePipeline".into());
+            return Err(user_error!(
+                "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
+            ));
         };
         let OperationDesc::ComputePipeline(pipeline_desc) = &self.out.operations[op.0] else {
-            return Err("a compute pass's 'pipeline' pin must be fed by a ComputePipeline".into());
+            return Err(user_error!(
+                "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
+            ));
         };
         let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
         let mut cover = |group_index: u32, layout_from: OutputPinRef| -> Result<()> {
             let slot = group_index as usize;
             let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
-                return Err(format!(
+                return Err(user_error!(
                     "the compute pass binds group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
-                )
-                .into());
+                ));
             };
             if covered[slot] {
-                return Err(format!("the compute pass binds group {group_index} twice").into());
+                return Err(user_error!(
+                    "the compute pass binds group {group_index} twice"
+                ));
             }
             covered[slot] = true;
             if layout_from != layout.from {
-                return Err(format!(
+                return Err(user_error!(
                     "the compute pass's group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the two don't share their layout node"
-                )
-                .into());
+                ));
             }
             Ok(())
         };
         for (group_index, bind_group_pin) in bind_groups {
             let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
-                return Err("a compute pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a compute pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
-                return Err("a compute pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a compute pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             cover(*group_index, bind_group_desc.layout.from)?;
         }
@@ -1204,10 +1209,9 @@ impl Codegen {
         }
         for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
             if layout.is_some() && !covered[slot] {
-                return Err(format!(
+                return Err(user_error!(
                     "the pipeline links a bind group layout at group {slot} but the compute pass binds nothing there"
-                )
-                .into());
+                ));
             }
         }
         Ok(())
@@ -1230,45 +1234,50 @@ impl Codegen {
         bind_groups: &[(u32, InputPin<DtyBindGroup>)],
     ) -> Result<()> {
         let OutputPinRef::Operation { op, .. } = pipeline.from else {
-            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+            return Err(user_error!(
+                "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
+            ));
         };
         let OperationDesc::RenderPipeline(pipeline_desc) = &self.out.operations[op.0] else {
-            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+            return Err(user_error!(
+                "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
+            ));
         };
         let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
         for (group_index, bind_group_pin) in bind_groups {
             let slot = *group_index as usize;
             let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
-                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a render pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
-                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a render pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
-                return Err(format!(
+                return Err(user_error!(
                     "the render pass sets a bind group at group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
-                )
-                .into());
+                ));
             };
             if covered[slot] {
-                return Err(
-                    format!("the render pass sets two bind groups at group {group_index}").into(),
-                );
+                return Err(user_error!(
+                    "the render pass sets two bind groups at group {group_index}"
+                ));
             }
             covered[slot] = true;
             if bind_group_desc.layout.from != layout.from {
-                return Err(format!(
+                return Err(user_error!(
                     "the render pass's bind group at group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the bind group and pipeline don't share their layout node"
-                )
-                .into());
+                ));
             }
         }
         for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
             if layout.is_some() && !covered[slot] {
-                return Err(format!(
+                return Err(user_error!(
                     "the pipeline links a bind group layout at group {slot} but the render pass sets no bind group there"
-                )
-                .into());
+                ));
             }
         }
         Ok(())

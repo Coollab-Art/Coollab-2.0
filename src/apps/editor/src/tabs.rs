@@ -2,10 +2,11 @@
 
 use compiler_frontend::nodeslib::NodesLibrary;
 use std::time::Duration;
-use utils::{Error, ImageSize};
+use utils::ImageSize;
 
 use crate::command::CommandQueue;
 use crate::document::Document;
+use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
 use crate::preview::{Preview, show_preview};
 
@@ -24,7 +25,7 @@ pub struct TabViewerImpl<'a> {
     pub commands: &'a mut CommandQueue,
     pub preview: Option<&'a Preview>,
     pub preview_size: &'a mut Option<ImageSize>,
-    pub last_error: Option<&'a Error>,
+    pub errors: &'a Errors,
     pub frames_per_second: f32,
     /// How long the preview's compile has been running, while one is.
     pub compiling_for: Option<Duration>,
@@ -48,14 +49,20 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     ui,
                     self.preview,
                     self.preview_size,
-                    self.last_error,
+                    self.errors,
+                    self.commands,
                     self.frames_per_second,
                     self.compiling_for,
                 );
             }
             Tab::NodeGraph => {
-                self.node_graph
-                    .show(ui, self.document, self.nodes_lib, self.commands);
+                self.node_graph.show(
+                    ui,
+                    self.document,
+                    self.nodes_lib,
+                    self.commands,
+                    self.errors,
+                );
             }
             Tab::Inspector => {
                 ui.label("Select a node to see its properties.");

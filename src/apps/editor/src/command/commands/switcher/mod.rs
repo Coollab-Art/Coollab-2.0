@@ -21,7 +21,7 @@ fn switcher_at<'a>(
         .graph()
         .node(node)
         .and_then(|placed| placed.payload.switcher())
-        .ok_or_else(|| utils::internal!("node {node} is not a switcher"))
+        .ok_or_else(|| utils::internal_error!("node {node} is not a switcher"))
 }
 
 /// Available only while `node` is a switcher still in the document.

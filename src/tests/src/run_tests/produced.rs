@@ -1,8 +1,9 @@
 use super::outcome::TestOutcome;
-use crate::Result;
+use super::outcome::describe;
 use crate::compare_images::compare_images;
 use crate::reference_files::remove_reference_of_other_kind;
 use crate::test_definition::TestOutput;
+use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::Runtime;
 use runtime::operations::prelude::DataType;
@@ -10,7 +11,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use utils::ImageSize;
+use utils::{ImageSize, OptionExt, ResultExt, user_error};
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -52,7 +53,7 @@ pub(super) fn produce_up_to_target_frame(
 
     while *current_frame < target_frame {
         advance(runtime, blackboard)
-            .map_err(|e| format!("Failed on intermediate frame {current_frame}: {e}"))?;
+            .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
         *current_frame += 1;
     }
 
@@ -62,10 +63,10 @@ pub(super) fn produce_up_to_target_frame(
         Some(render_size) => {
             let image_data = runtime
                 .render(blackboard, render_size)
-                .map_err(|e| format!("Failed to render: {e}"))?;
+                .context("Failed to render")?;
             let cpu_image = runtime
                 .to_cpu_image_rgba8(&image_data)
-                .map_err(|e| format!("Failed to get cpu data: {e}"))?;
+                .context("Failed to get cpu data")?;
             Produced::Image {
                 cpu_image,
                 rendered_size: render_size,
@@ -74,14 +75,13 @@ pub(super) fn produce_up_to_target_frame(
         None => {
             let value = runtime
                 .execute_value(blackboard)
-                .map_err(|e| format!("Failed to execute: {e}"))?
-                .ok_or("the graph has no output node, so it produced nothing to snapshot")?;
+                .context("Failed to execute")?
+                .context("the graph has no output node, so it produced nothing to snapshot")?;
             let Value::String(text) = value else {
-                return Err(format!(
+                return Err(user_error!(
                     "expected the graph to output a String, got {:?} (its output pin said String)",
                     DataType::of_value(&value)
-                )
-                .into());
+                ));
             };
             Produced::Text(text.0)
         }
@@ -96,23 +96,20 @@ pub(super) fn save_reference(
     verbose: bool,
 ) -> Result<()> {
     if let Some(reference_folder) = reference_path.parent() {
-        std::fs::create_dir_all(reference_folder).map_err(|e| {
-            format!(
-                "Failed to create folders '{}': {e}",
-                reference_folder.display()
-            )
+        std::fs::create_dir_all(reference_folder).with_context(|| {
+            format!("Failed to create folders '{}'", reference_folder.display())
         })?;
     }
     match produced {
-        Produced::Image { cpu_image, .. } => cpu_image.save(reference_path).map_err(|e| {
+        Produced::Image { cpu_image, .. } => cpu_image.save(reference_path).with_context(|| {
             format!(
-                "Failed to save reference image '{}': {e}",
+                "Failed to save reference image '{}'",
                 reference_path.display()
             )
         })?,
-        Produced::Text(text) => std::fs::write(reference_path, text).map_err(|e| {
+        Produced::Text(text) => std::fs::write(reference_path, text).with_context(|| {
             format!(
-                "Failed to save reference text '{}': {e}",
+                "Failed to save reference text '{}'",
                 reference_path.display()
             )
         })?,
@@ -158,9 +155,9 @@ impl Produced {
         match self {
             Produced::Image { cpu_image, .. } => cpu_image
                 .save(path)
-                .map_err(|e| format!("Failed to save image '{}': {e}", path.display()))?,
+                .with_context(|| format!("Failed to save image '{}'", path.display()))?,
             Produced::Text(text) => std::fs::write(path, text)
-                .map_err(|e| format!("Failed to save text '{}': {e}", path.display()))?,
+                .with_context(|| format!("Failed to save text '{}'", path.display()))?,
         }
         Ok(())
     }
@@ -242,7 +239,7 @@ pub(super) fn compare_with_reference(
             let comparison = match compare_images(cpu_image, &reference_image.to_rgba8(), min_ssim)
             {
                 Ok(comparison) => comparison,
-                Err(message) => return TestOutcome::Failed(message.to_string()),
+                Err(message) => return TestOutcome::Failed(describe(&message)),
             };
             if comparison.passed {
                 return TestOutcome::Passed {
@@ -267,7 +264,7 @@ pub(super) fn compare_with_reference(
     // Copy the reference beside what we produced, so the two can be diffed - and so
     // a failure is findable by browsing `tmp/`.
     if let Err(e) = dump_produced(tmp_files_created) {
-        return TestOutcome::Failed(e.to_string());
+        return TestOutcome::Failed(describe(&e));
     }
     let reference_copy_name = format!("{tmp_file_stem}-reference.{}", produced.extension());
     let reference_copy_path = tmp_dir.join(&reference_copy_name);
@@ -287,7 +284,7 @@ pub(super) fn compare_with_reference(
 fn missing_reference(dump: Result<()>) -> TestOutcome {
     match dump {
         Ok(()) => TestOutcome::MissingReference,
-        Err(e) => TestOutcome::Failed(e.to_string()),
+        Err(e) => TestOutcome::Failed(describe_error(&e)),
     }
 }
 

@@ -17,12 +17,14 @@ mod debug_options;
 mod document;
 mod editor_state;
 mod editor_window;
+mod errors;
 mod files;
 // No tab hosts it any more: a gradient editor belongs in the Inspector, as the
 // widget for a gradient parameter, which the Inspector does not show yet.
 #[allow(dead_code)]
 mod gradient_editor;
 mod image_export_dialog;
+mod logging;
 mod node_graph;
 mod nodes_library;
 mod nodes_menu;
@@ -37,14 +39,15 @@ mod test_harness;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod toasts;
 mod ui_tree;
 mod widgets;
 
 use egui_winit::accesskit_winit;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use utils::Result;
+use utils::{OptionExt, Result, ResultExt, user_error};
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -54,6 +57,7 @@ use winit::window::{Icon, WindowAttributes, WindowId};
 use crate::command::server::DEFAULT_PORT;
 use crate::editor_state::EditorEnvironment;
 use crate::editor_window::{EditorWindow, WindowMode};
+use crate::errors::Errors;
 use crate::nodes_library::shipped_nodes_folder;
 use compiler_frontend::nodeslib::NodesLibrary;
 
@@ -64,7 +68,32 @@ use compiler_frontend::nodeslib::NodesLibrary;
 const APP_ID: &str = "com.coollab_art.Coollab";
 
 fn main() {
-    tracing_subscriber::fmt::init();
+    // The log before anything else, so even a failure to start is in it.
+    // The error sink right after: what goes wrong before the editor exists
+    // is logged as it happens, and shown once the editor is up.
+    let mut errors = Errors::default();
+    let mut logging = match log_directory().and_then(|directory| logging::init(Some(&directory))) {
+        Ok(logging) => logging,
+        Err(error) => {
+            // No file: the console is all there is.
+            let logging = logging::init(None).expect("the console log cannot fail to start");
+            errors.report(
+                error
+                    .context("this session has no log file")
+                    .fix("a bug report sent from it will have no log: say what happened in it"),
+                None,
+            );
+            logging
+        }
+    };
+    for warning in std::mem::take(&mut logging.warnings) {
+        errors.report(warning, None);
+    }
+    logging::install_panic_hook();
+    tracing::info!(target: "coollab::system", "{}", logging::system_info());
+    if let Some(session) = &logging.session {
+        tracing::info!(target: "coollab::system", "log: {}", session.file.display());
+    }
 
     // AccessKit's events - a screen reader attaching, or asking for a click -
     // arrive through the event loop.
@@ -73,6 +102,8 @@ fn main() {
         .expect("Failed to create event loop");
     let mut app = App {
         state: None,
+        logging: Some(logging),
+        errors: Some(errors),
         port: port_argument(),
         window_mode: window_mode_argument(),
         last_hidden_frame: None,
@@ -85,6 +116,12 @@ fn main() {
 
 struct App {
     state: Option<EditorWindow>,
+    /// The log, until the app exits: dropping it flushes the file. Its
+    /// session is handed to the editor for `log.read`.
+    logging: Option<logging::Logging>,
+    /// The error sink until the editor takes it, holding what went wrong
+    /// before it existed.
+    errors: Option<Errors>,
     /// Where the HTTP server starts looking for a free port; `--port N`.
     port: Option<u16>,
     window_mode: WindowMode,
@@ -102,15 +139,21 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
         if self.state.is_some() {
             return;
         }
+        let mut errors = self.errors.take().unwrap_or_default();
         let window = Arc::new(
             event_loop
-                .create_window(window_attributes())
+                .create_window(window_attributes(&mut errors))
                 .expect("Failed to create window"),
         );
         let started = (|| -> Result<EditorWindow> {
             let nodes_lib = NodesLibrary::new(shipped_nodes_folder()?);
             let environment = EditorEnvironment {
                 user_data_directory: user_data_directory()?,
+                log: self
+                    .logging
+                    .as_ref()
+                    .and_then(|logging| logging.session.clone()),
+                errors,
                 nodes_lib,
                 load_node_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
@@ -193,6 +236,18 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
         event_loop.set_control_flow(ControlFlow::WaitUntil(now + FRAME_INTERVAL));
     }
 
+    /// Every way out that is not a crash comes here - the editor quitting,
+    /// and macOS's Cmd+Q, after which `run_app` never returns - so the
+    /// marker goes and the file is flushed here, not after `run_app`.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // The editor first, so what it writes as it goes (the gesture under
+        // way) still reaches the file.
+        self.state = None;
+        if let Some(logging) = self.logging.take() {
+            logging.exit_cleanly();
+        }
+    }
+
     fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else {
             return;
@@ -226,10 +281,14 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
     }
 }
 
-fn window_attributes() -> WindowAttributes {
+fn window_attributes(errors: &mut Errors) -> WindowAttributes {
+    let icon = window_icon()
+        .internal_context("the window icon could not be decoded")
+        .inspect_err(|error| errors.report(error.clone(), None))
+        .ok();
     let attributes = WindowAttributes::default()
         .with_title("Coollab")
-        .with_window_icon(window_icon())
+        .with_window_icon(icon)
         .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
         // AccessKit must be attached before the window is first shown. Not
         // maximized yet either: on Windows, winit maximizes a hidden window by
@@ -249,16 +308,11 @@ fn window_attributes() -> WindowAttributes {
 /// The icon in the title bar, the taskbar and alt-tab on Windows and X11.
 /// macOS takes it from the `.app` bundle and Wayland from the `.desktop` file,
 /// and both ignore this.
-fn window_icon() -> Option<Icon> {
-    image::load_from_memory(include_bytes!("../app-resources/icons/window.png"))
-        .map_err(|error| error.to_string())
-        .and_then(|image| {
-            let image = image.into_rgba8();
-            let (width, height) = image.dimensions();
-            Icon::from_rgba(image.into_raw(), width, height).map_err(|error| error.to_string())
-        })
-        .inspect_err(|error| tracing::error!("the window icon could not be decoded: {error}"))
-        .ok()
+fn window_icon() -> Result<Icon> {
+    let image =
+        image::load_from_memory(include_bytes!("../app-resources/icons/window.png"))?.into_rgba8();
+    let (width, height) = image.dimensions();
+    Ok(Icon::from_rgba(image.into_raw(), width, height)?)
 }
 
 /// Where the editor keeps what it remembers between runs. A debug build
@@ -267,13 +321,30 @@ fn window_icon() -> Option<Icon> {
 /// two checkouts do not share it.
 fn user_data_directory() -> Result<PathBuf> {
     if cfg!(debug_assertions) {
-        return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../user-data"));
+        // `src/apps/editor` -> the repository root.
+        return Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .map(|root| root.join("user-data"))
+            .internal_context("the editor crate is not three folders deep in the repository");
     }
     dirs::config_dir()
         .map(|directory| directory.join(editor_session::APP_FOLDER_NAME))
         .ok_or_else(|| {
-            "no user configuration directory to keep the settings in (is HOME set?)".into()
+            user_error!("no user configuration directory to keep the settings in")
+                .fix("set the HOME environment variable")
         })
+}
+
+/// Where the log files go: beside the other user data in a debug build, in
+/// the local (never roaming) application data of an installed Coollab.
+fn log_directory() -> Result<PathBuf> {
+    if cfg!(debug_assertions) {
+        return Ok(user_data_directory()?.join("logs"));
+    }
+    dirs::data_local_dir()
+        .map(|directory| directory.join(editor_session::APP_FOLDER_NAME).join("logs"))
+        .ok_or_else(|| user_error!("no local application data directory to keep the logs in"))
 }
 
 /// `--hidden`: run without showing the window, for a client driving the
@@ -281,7 +352,7 @@ fn user_data_directory() -> Result<PathBuf> {
 /// captures the UI - at 1280x720 points, since a hidden window is never
 /// maximized.
 fn window_mode_argument() -> WindowMode {
-    if std::env::args()
+    if std::env::args_os()
         .skip(1)
         .any(|argument| argument == "--hidden")
     {
@@ -294,7 +365,11 @@ fn window_mode_argument() -> WindowMode {
 /// `--port N`: the first port the HTTP server tries, instead of the default.
 /// For when the default range is taken by something unrelated.
 fn port_argument() -> Option<u16> {
-    let mut arguments = std::env::args().skip(1);
+    // `args_os`: `args` panics on an argument that is not Unicode, which
+    // the OS may well pass (a file path, on Windows).
+    let mut arguments = std::env::args_os()
+        .skip(1)
+        .map(|argument| argument.to_string_lossy().into_owned());
     while let Some(argument) = arguments.next() {
         if argument == "--port" {
             return arguments.next().and_then(|port| port.parse().ok());

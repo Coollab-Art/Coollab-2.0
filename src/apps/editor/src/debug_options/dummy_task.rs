@@ -67,7 +67,7 @@ impl Task for DummyTask {
             task.progress().set_status(format!("step {step}/{steps}"));
         }
         if self.fail {
-            return Err("the dummy task was asked to fail".into());
+            return Err(utils::internal_error!("the dummy task was asked to fail"));
         }
         Ok(())
     }

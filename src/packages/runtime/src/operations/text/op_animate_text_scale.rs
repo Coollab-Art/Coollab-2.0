@@ -38,7 +38,7 @@ impl Operation for OpAnimateTextScaleDesc {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Value::RichText(rich_text) = ctx.resolve_value(self.text.from)? else {
-            return Err("Animate-Text-Scale expects a RichText input".into());
+            return Err(user_error!("Animate-Text-Scale expects a RichText input"));
         };
         let time = resolve_float(ctx, &self.time, "time")?;
         let duration = resolve_float(ctx, &self.duration, "duration")?;

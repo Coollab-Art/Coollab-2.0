@@ -1,3 +1,4 @@
+use crate::user_error;
 use crate::{Error, Result};
 
 /// Pass this around instead of separate `width: u32, height: u32` arguments.
@@ -49,7 +50,7 @@ impl ImageSize {
     pub fn new(width: u32, height: u32) -> Result<Self> {
         let verify = |name: &str, value: u32| -> Result<()> {
             if value < Self::MIN_DIMENSION {
-                return Err(Error::from(format!("image {name} must not be zero")));
+                return Err(user_error!("image {name} must not be zero"));
             }
             Ok(())
         };

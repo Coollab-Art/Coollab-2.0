@@ -274,11 +274,9 @@ fn redo_does_not_resurrect_a_wire_into_an_input_the_shader_lost() {
     connect(&mut editor, a, x, "amount");
     // An image into a float input: the user's mistake, which the preview
     // reports.
-    assert!(
-        !editor
-            .take_error()
-            .expect("the preview reports it")
-            .is_internal
+    assert_ne!(
+        editor.take_error().expect("the preview reports it").kind(),
+        utils::ErrorKind::Internal
     );
     undo(&mut editor);
     // `amount` is gone from the shader.

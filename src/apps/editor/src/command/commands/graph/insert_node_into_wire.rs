@@ -33,7 +33,7 @@ impl Command for InsertNodeIntoWire {
             image_output_of(ctx.library, &self.definition),
         ) else {
             // `availability` refuses this; reaching it means it was skipped.
-            return Err(utils::internal!(
+            return Err(utils::internal_error!(
                 "splicing {} into a wire, but it has no image input or no image output",
                 self.definition.name
             ));
@@ -45,7 +45,8 @@ impl Command for InsertNodeIntoWire {
         // right if the size is the one the node is then drawn at.
         let size = {
             let mut scratch = CommandQueue::default();
-            let mut content = GraphContent::new(ctx.library, &mut scratch);
+            let mut content =
+                GraphContent::new(ctx.library, &mut scratch, Default::default(), None);
             ctx.node_graph.canvas.measure_node(
                 ctx.ui,
                 &mut content,

@@ -18,6 +18,7 @@ use crate::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
+use utils::OptionExt;
 use utils::Result;
 use values::prelude::*;
 
@@ -142,11 +143,7 @@ fn create_render_size_expressions(
                 .map(|pin| pin.name().to_owned())
                 .collect();
             for name in names {
-                let producer = value_input_producers.get(&name).copied().ok_or_else(|| {
-                    format!(
-                        "The WIDTH/HEIGHT expression of a pass references '${name}', but no INPUT with that name is declared - declare it in the INPUTS list"
-                    )
-                })?;
+                let producer = value_input_producers.get(&name).copied().with_context(|| format!("The WIDTH/HEIGHT expression of a pass references '${name}', but no INPUT with that name is declared - declare it in the INPUTS list"))?;
                 let producer = convert_to_if_needed(graph, producer, DataType::Float)?;
                 render_size.input_pin(&name)?.connect(producer)?;
             }
@@ -456,7 +453,7 @@ impl IsfExpansion<'_> {
         }
         layouts.verify_all_bind_groups_created()?;
 
-        let output = output.ok_or("ISF must have at least one pass")?;
+        let output = output.context("ISF must have at least one pass")?;
 
         // An output pass with a custom WIDTH/HEIGHT renders at its own size; the runtime
         // fits the graph output to the requested render_size at the output boundary

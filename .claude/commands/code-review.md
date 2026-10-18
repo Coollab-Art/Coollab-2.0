@@ -16,7 +16,7 @@ Some lints are judgment calls - if the "fix" obscures intent, keep the original 
 
 ## 2. General code quality
 
-Run `/simplify` to surface reuse opportunities, dead code, and over-engineering.
+Run `/simplify` to surface reuse opportunities, dead code, and over-engineering. Apply every finding it returns, including the ones whose fix reaches outside the diff under review (another crate, a new API, code nobody touched this session): `/simplify`'s own default of skipping those does not apply here (`guidelines/GENERAL.md`, Code Quality). Only a finding that is a design decision - changing behaviour someone may have chosen - is raised with the user instead of made.
 
 ## 3. Function size
 

@@ -8,9 +8,11 @@ pub mod canvas;
 pub mod commands_registry;
 pub mod debug_options;
 pub mod document;
+pub mod errors;
 pub mod graph;
 pub mod history;
 pub mod image_export_dialog;
+pub mod log;
 pub mod nodes_menu;
 pub mod palette;
 pub mod preview;
@@ -34,6 +36,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
     let mut palette_commands: Vec<Box<dyn Command>> = vec![
         Box::new(history::Undo),
         Box::new(history::Redo),
+        Box::new(canvas::Focus::default()),
         Box::new(nodes_menu::Open::default()),
         Box::new(process::Status),
         Box::new(process::Quit),
@@ -42,6 +45,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(image_export_dialog::Export),
         Box::new(image_export_dialog::ExportAndOverwrite),
         Box::new(debug_options::ResetAll),
+        Box::new(log::Reveal),
         Box::new(tasks::StartDummy::default()),
     ];
     for option in crate::debug_options::all_options() {

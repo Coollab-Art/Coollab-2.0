@@ -23,7 +23,7 @@ mod trigger;
 
 pub use context::{Sleep, SliceHandle, TaskContext, YieldNow};
 pub use family::Family;
-pub use handle::{Cancelled, SharedError, TaskHandle, is_cancelled};
+pub use handle::{Cancelled, TaskEnd, TaskHandle, is_cancelled};
 pub use info::{ProgressInfo, TaskInfo, TimingInfo};
 /// Runs a future to completion on this thread, for a caller outside any
 /// lane: the test runner, a tool. What it awaits must make progress on

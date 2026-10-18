@@ -3,6 +3,7 @@ use runtime::operations::prelude::{IndexData, MipmapMode, SamplerAddressMode, Sa
 use std::path::Path;
 use std::sync::Arc;
 use utils::Result;
+use utils::ResultExt;
 
 trait GltfMaterialExt {
     fn is_masked(&self) -> bool;
@@ -123,7 +124,7 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
             | asset_importer::postprocess::PostProcessSteps::FLIP_UVS
             | asset_importer::postprocess::PostProcessSteps::TRANSFORM_UV_COORDS,
     )
-    .map_err(|e| format!("Failed to import model: {e}"))?;
+    .context("Failed to import model")?;
 
     let mut parsed_meshes = Vec::new();
 

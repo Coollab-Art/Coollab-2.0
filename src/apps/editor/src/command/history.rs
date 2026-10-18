@@ -10,7 +10,7 @@
 
 use super::{Coalesce, CoalesceKey};
 use crate::document::{Document, Edit};
-use utils::{Result, internal};
+use utils::{Result, ResultExt};
 
 #[derive(Default)]
 pub struct History {
@@ -22,11 +22,19 @@ pub struct History {
     /// The inverses recorded so far for the command being executed, in the
     /// order they were applied.
     open: Option<Vec<Edit>>,
-    /// The key of the last committed entry that may still absorb a
-    /// coalescing command, and when it was committed. Cleared by anything
-    /// that makes `done.last()` a different entry than it refers to - undo,
-    /// redo, a command with another key - and by `EndEntry`.
-    last_coalesce: Option<(CoalesceKey, f64)>,
+    /// The last committed entry that may still absorb a coalescing command:
+    /// its key, when it was committed, and its gesture number. Cleared by
+    /// anything that makes `done.last()` a different entry than it refers
+    /// to - undo, redo, a command with another key - and by `EndEntry`.
+    last_coalesce: Option<OpenGesture>,
+    /// Numbers each gesture entry, for [`History::gesture`].
+    gestures_started: u64,
+}
+
+struct OpenGesture {
+    key: CoalesceKey,
+    committed_at: f64,
+    number: u64,
 }
 
 impl History {
@@ -40,6 +48,14 @@ impl History {
 
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
+    }
+
+    /// The gesture the last command joined, while one is open: the same
+    /// number for every command merged into one undo entry, a new one for
+    /// the next entry. What the log groups a gesture's commands by, so its
+    /// lines and the undo steps always agree.
+    pub fn gesture(&self) -> Option<u64> {
+        self.last_coalesce.as_ref().map(|gesture| gesture.number)
     }
 
     pub(super) fn begin_entry(&mut self) {
@@ -73,18 +89,33 @@ impl History {
         // New work invalidates whatever was undone.
         self.undone.clear();
 
-        let merges = match (&coalesce, &self.last_coalesce) {
-            (Some(coalesce), Some((last_key, last_time))) if coalesce.key == *last_key => coalesce
-                .idle_timeout
-                .is_none_or(|timeout| now_in_seconds - last_time < timeout.as_secs_f64()),
-            _ => false,
+        let merges_into = match (&coalesce, &self.last_coalesce) {
+            (Some(coalesce), Some(last))
+                if coalesce.key == last.key
+                    && coalesce.idle_timeout.is_none_or(|timeout| {
+                        now_in_seconds - last.committed_at < timeout.as_secs_f64()
+                    }) =>
+            {
+                Some(last.number)
+            }
+            _ => None,
         };
-        if merges && let Some(last) = self.done.last_mut() {
-            merge_into(last, inverses);
-        } else {
-            self.done.push(inverses);
-        }
-        self.last_coalesce = coalesce.map(|coalesce| (coalesce.key, now_in_seconds));
+        let number = match (merges_into, self.done.last_mut()) {
+            (Some(number), Some(last)) => {
+                merge_into(last, inverses);
+                number
+            }
+            _ => {
+                self.done.push(inverses);
+                self.gestures_started += 1;
+                self.gestures_started
+            }
+        };
+        self.last_coalesce = coalesce.map(|coalesce| OpenGesture {
+            key: coalesce.key,
+            committed_at: now_in_seconds,
+            number,
+        });
     }
 
     /// Undoes what the entry being built has done so far and discards it -
@@ -127,7 +158,7 @@ impl History {
         if self
             .last_coalesce
             .as_ref()
-            .is_some_and(|(last, _)| last == key)
+            .is_some_and(|last| last.key == *key)
         {
             self.last_coalesce = None;
         }
@@ -141,9 +172,8 @@ fn apply_entry(entry: Vec<Edit>, document: &mut Document) -> Result<Vec<Edit>> {
     let mut reversed = Vec::with_capacity(entry.len());
     for edit in entry {
         reversed.push(
-            edit.apply(document).map_err(|error| {
-                internal!("an undo history entry could not be applied: {error}")
-            })?,
+            edit.apply(document)
+                .internal_context("an undo history entry could not be applied")?,
         );
     }
     reversed.reverse();
@@ -374,7 +404,9 @@ mod tests {
             "a break for another key changes nothing"
         );
 
+        let first_gesture = history.gesture();
         history.break_coalescing(&key.key);
+        assert_eq!(history.gesture(), None, "the gesture is over");
         command(
             &mut history,
             &mut document,
@@ -383,6 +415,9 @@ mod tests {
             2.0,
         );
         assert_eq!(history.done.len(), 2);
+        // What the log groups by: one number per undo entry.
+        assert!(first_gesture.is_some());
+        assert_ne!(history.gesture(), first_gesture);
     }
 
     /// The timeout is checked when the next command arrives - there is no

@@ -12,6 +12,7 @@ use compiler::ir::DtnConstant;
 use compiler::isf::DtnIsf;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
+use utils::{OptionExt, ResultExt};
 use values::prelude::PathValue;
 
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -44,14 +45,13 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let isf_stem = path
         .file_stem()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| "ISF file should have a valid UTF-8 stem".to_owned())?;
+        .context("ISF file should have a valid UTF-8 stem")?;
     let isf_folder = path.parent().unwrap_or(Path::new("."));
 
-    let isf_content =
-        std::fs::read_to_string(path).map_err(|e| format!("Failed to read ISF file: {e}"))?;
+    let isf_content = std::fs::read_to_string(path).context("Failed to read ISF file")?;
 
     let mut node = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
-        .map_err(|e| format!("Compilation failed: {e}"))?;
+        .context("Compilation failed")?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
         let mut load = DtnLoadImage::new();

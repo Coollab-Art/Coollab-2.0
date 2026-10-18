@@ -2,21 +2,20 @@
 //! `after_frame`.
 
 use super::EditorState;
+use super::dispatch::{answer_server_requests, execute_and_publish};
 use super::graph::{Compiling, RuntimePreview};
-use crate::command::server::{Server, ServerRequest};
-use crate::command::{
-    self, Command, CommandCompletion, CommandContext, PaletteRow, ReportedError, commands, keymap,
-    registry,
-};
+use crate::command::server::Server;
+use crate::command::{CommandCompletion, CommandContext, PaletteRow, commands, keymap};
 use crate::command_button::command_button;
 use crate::debug_options::{self, LOG_RECOMPILES};
+use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::progress_bars::show_progress_bars;
 use crate::tabs::TabViewerImpl;
+use crate::toasts::show_toasts;
 use egui::Button;
 use std::time::Duration;
-use tasks::{Budget, Lane};
-use utils::Result;
+use tasks::{Budget, Lane, TaskEnd};
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
 /// few results, too little to be felt.
@@ -33,6 +32,7 @@ impl EditorState {
         let tasks = self.tasks.clone();
         tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
         self.surface_failed_ui_answers();
+        self.surface_unread_task_failures();
 
         let compile_key = self.compile_key();
         if self.last_compiled != Some(compile_key) {
@@ -45,23 +45,19 @@ impl EditorState {
             // Recorded before compiling, so a failing graph is not retried
             // every frame: the last good frame stays up with the error over it.
             self.last_compiled = Some(compile_key);
-            if let Err(error) = self.start_compile() {
-                self.last_error = Some(error);
-            }
+            self.start_compile();
         }
         self.apply_finished_compile();
-        if let Err(error) = self.render_preview() {
-            self.last_error = Some(error);
-        }
+        let rendered = self.render_preview();
+        self.errors.set_status_from(StatusKey::Render, rendered);
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
         self.tasks
             .poll(Lane::Gpu, &mut self.runtime, Budget::Count(1));
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
-        if let Err(error) = self.runtime.poll_device() {
-            self.last_error = Some(error);
-        }
+        let polled = self.runtime.poll_device();
+        self.errors.set_status_from(StatusKey::GpuDevice, polled);
     }
 
     /// Builds the whole UI for one frame, then runs every command the frame
@@ -91,7 +87,8 @@ impl EditorState {
             preview,
         };
         let preview_size = &mut self.preview_size;
-        let last_error = &mut self.last_error;
+        let errors = &mut self.errors;
+        let toasts = &mut self.toasts;
         let frames_per_second = self.frames_per_second;
         let compiling_for = self.compiling.as_ref().map(Compiling::age);
         let tasks = &self.tasks;
@@ -99,6 +96,8 @@ impl EditorState {
         let ui_answers = &mut self.ui_answers;
         let ui_automation = &mut self.ui_automation;
         let quit = &mut self.quit;
+        let log = self.log.as_ref();
+        let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
@@ -112,11 +111,24 @@ impl EditorState {
                     command_button::<commands::history::Undo>(ui, commands, Button::new("Undo"));
                     command_button::<commands::history::Redo>(ui, commands, Button::new("Redo"));
                 });
-                debug_menu.show(ui, commands);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    debug_menu.show(ui, commands);
+                    show_errors_menu(ui, errors);
+                });
             });
         });
         debug_options::show_debug_views(ui.ctx(), commands, tasks);
         show_progress_bars(ui, tasks, commands);
+        show_errors_window(ui.ctx(), errors, commands);
+        if let Some(server) = server
+            && let Some(error) = server.take_failure()
+        {
+            errors.set_status(
+                StatusKey::HttpServer,
+                error.fix("restart the editor to drive it over HTTP again"),
+                None,
+            );
+        }
 
         let style = egui_dock::Style::from_egui(ui.style());
         let mut viewer = TabViewerImpl {
@@ -126,22 +138,27 @@ impl EditorState {
             commands,
             preview,
             preview_size,
-            last_error: last_error.as_ref(),
+            errors,
             frames_per_second,
             compiling_for,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)
             .show_inside(ui, &mut viewer);
+        for report in errors.take_new_reports() {
+            toasts.error(report);
+        }
+        show_toasts(ui, toasts, commands);
 
         // Outside the dock, so it is centred on the screen and lives on the
         // top layer rather than inside the canvas's transformed sublayer.
         show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
-        image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks);
+        image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         quit.update(tasks);
         quit.show_dialog(ui.ctx(), tasks, commands);
         keymap::issue_shortcut_commands(ui, commands);
         node_graph.issue_nudge_commands(ui, commands);
+        node_graph.issue_view_commands(ui, commands);
 
         if palette.is_open() {
             // Each row is judged against the editor as it stands, with
@@ -159,7 +176,8 @@ impl EditorState {
                 quit,
                 server.map(Server::info),
                 tasks,
-                last_error.as_ref().map(ReportedError::of),
+                errors,
+                log,
                 &mut judging_ui,
                 history,
             );
@@ -190,26 +208,34 @@ impl EditorState {
             quit,
             server.map(Server::info),
             tasks,
-            last_error.as_ref().map(ReportedError::of),
+            errors,
+            log,
             ui,
             history,
         );
         for command in commands.drain() {
-            match execute_and_publish(command, &mut ctx, server) {
+            match execute_and_publish(command, None, "ui", &mut ctx, server, command_log) {
                 Ok(CommandCompletion::Done(_)) => {}
                 // Kept for its error, which nobody else would read.
                 Ok(CommandCompletion::Pending(handle)) => ui_answers.push(handle),
                 Ok(CommandCompletion::Unavailable { reason }) => {
-                    tracing::info!("command not run: {reason}");
+                    toasts.notice(format!("Not run: {reason}"));
                 }
-                Err(error) => *last_error = Some(error),
+                Err(error) => ctx.errors.report(error, None),
             }
         }
         for (command, reply) in requests.drain(..) {
-            reply.send(execute_and_publish(command, &mut ctx, server));
+            reply.send(execute_and_publish(
+                command,
+                None,
+                "test",
+                &mut ctx,
+                server,
+                command_log,
+            ));
         }
         if let Some(server) = server {
-            answer_server_requests(server, &mut ctx);
+            answer_server_requests(server, &mut ctx, command_log);
         }
         window_captures.append(&mut ctx.window_captures);
         ui_automation.asked(std::mem::take(&mut ctx.ui_tree_requests));
@@ -220,40 +246,57 @@ impl EditorState {
 
     /// Once the frame has run.
     pub fn after_frame(&mut self) {
-        self.save_debug_options_if_changed();
+        self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
+    }
+
+    /// A task that failed with nobody to read its output: the error would
+    /// reach no one otherwise.
+    fn surface_unread_task_failures(&mut self) {
+        for task in self.tasks.take_unread_failures() {
+            let error = task
+                .error
+                .unwrap_or_else(|| utils::internal_error!("the task failed without saying why"));
+            self.errors
+                .report(error.context(format!("'{}' failed", task.name)), None);
+        }
     }
 
     /// A command the UI issued answers later through a task; a failure is
     /// shown where every other command's is.
     fn surface_failed_ui_answers(&mut self) {
-        let mut failed = None;
-        self.ui_answers.retain(|handle| match handle.try_output() {
+        let mut failed = Vec::new();
+        self.ui_answers.retain(|handle| match handle.try_end() {
             None => true,
-            Some(Ok(_)) => false,
-            Some(Err(error)) => {
-                if !tasks::is_cancelled(&error) {
-                    failed = Some(error);
-                }
+            Some(TaskEnd::Done(_) | TaskEnd::Cancelled) => false,
+            Some(TaskEnd::Failed(error)) => {
+                failed.push(error);
                 false
             }
         });
-        if let Some(error) = failed {
-            self.last_error = Some(error);
+        for error in failed {
+            self.errors.report(error, None);
         }
     }
 
-    fn save_debug_options_if_changed(&mut self) {
+    /// Saves the debug options when one changed, and applies what one does
+    /// outside the code that reads it.
+    fn apply_debug_option_changes(&mut self) {
         let options_on = debug_options::options_on();
         if options_on == self.saved_debug_options {
             return;
         }
+        debug_options::apply_effects();
         // Recorded even when saving fails, so the error is logged once
         // rather than every frame.
         self.saved_debug_options = options_on;
         #[cfg(not(target_arch = "wasm32"))]
+        // Refused only while shutting down, when nothing is left to save for.
         if let Err(error) = self.debug_options_saver.arm() {
-            tracing::error!("the debug options cannot be saved: {error}");
+            self.errors.report(
+                error.internal_context("the debug options could not be scheduled for saving"),
+                None,
+            );
         }
     }
 
@@ -268,44 +311,5 @@ impl EditorState {
         }
         let measured = 1.0 / delta_time_in_seconds;
         self.frames_per_second += (measured - self.frames_per_second) * SMOOTHING;
-    }
-}
-
-/// Runs one top-level command and tells every `GET /events` subscriber about
-/// it - the UI's and a client's alike, so the stream is the whole session.
-fn execute_and_publish(
-    command: Box<dyn Command>,
-    ctx: &mut CommandContext,
-    server: Option<&Server>,
-) -> Result<CommandCompletion> {
-    let name = command.display_name();
-    let outcome = command::execute(command, ctx);
-    if let Some(server) = server {
-        server.publish(&serde_json::json!({
-            "command": name,
-            "status": match &outcome {
-                Ok(CommandCompletion::Done(_)) => "done",
-                Ok(CommandCompletion::Pending(_)) => "pending",
-                Ok(CommandCompletion::Unavailable { .. }) => "unavailable",
-                Err(_) => "error",
-            },
-            // The task that answers a pending call, to follow in the stream.
-            "task": match &outcome {
-                Ok(CommandCompletion::Pending(handle)) => Some(handle.id().0),
-                _ => None,
-            },
-        }));
-    }
-    outcome
-}
-
-/// Runs what clients asked over HTTP since last frame and answers each. A
-/// pending answer is awaited on the server's side, not here.
-fn answer_server_requests(server: &Server, ctx: &mut CommandContext) {
-    for ServerRequest { call, reply } in server.take_requests() {
-        reply.send(
-            registry::parse(call)
-                .and_then(|command| execute_and_publish(command, ctx, Some(server))),
-        );
     }
 }

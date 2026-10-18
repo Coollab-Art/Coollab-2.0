@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use utils::{Error, Result};
+use utils::{ResultExt, user_error};
 use values::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
@@ -143,14 +144,12 @@ impl MidiManager {
         // connect() consumes the MidiInput, so we need one per port.
         // We enumerate ports on each fresh MidiInput to get a valid port reference.
         let port_count = {
-            let midi_input =
-                midir::MidiInput::new("coollab").map_err(|error| format!("MIDI init: {error}"))?;
+            let midi_input = midir::MidiInput::new("coollab").context("MIDI init")?;
             midi_input.ports().len()
         };
 
         for port_index in 0..port_count {
-            let input =
-                midir::MidiInput::new("coollab").map_err(|error| format!("MIDI init: {error}"))?;
+            let input = midir::MidiInput::new("coollab").context("MIDI init")?;
             let ports = input.ports();
             let Some(port) = ports.get(port_index) else {
                 continue; // Port disappeared between enumeration and connect
@@ -341,7 +340,9 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::Path(_, _)
         | ValueWithMetadata::ImageSize(_, _)
         | ValueWithMetadata::RichText(_, _) => {
-            return Err("continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Bool, Enum and Event variables".into());
+            return Err(user_error!(
+                "continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Bool, Enum and Event variables"
+            ));
         }
     }
     Ok(())

@@ -5,7 +5,6 @@ use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::quit::Quit;
 use compiler_frontend::nodeslib::NodesLibrary;
-use utils::Error;
 
 /// What `test_harness` reads and does, which the editor itself never needs.
 #[cfg(test)]
@@ -51,11 +50,6 @@ impl EditorState {
         &mut self.nodes_lib
     }
 
-    /// What the preview shows over its last frame, if anything went wrong.
-    pub fn last_error(&self) -> Option<&Error> {
-        self.last_error.as_ref()
-    }
-
     /// Whether a compile is in flight, a command's work is still waiting on
     /// a frame, a job the UI started (an export) is still running, or a
     /// check or a save is still on its way to the disk.
@@ -65,6 +59,7 @@ impl EditorState {
             || !self.window_captures.is_empty()
             || !self.ui_answers.is_empty()
             || self.image_export_dialog.is_checking()
+            || self.image_export_dialog.is_exporting()
             || self.debug_options_saver.is_armed()
     }
 }

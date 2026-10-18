@@ -7,7 +7,8 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use std::sync::LazyLock;
-use utils::Result;
+use utils::{Error, Result};
+use utils::{ResultExt, user_error};
 use values::prelude::IntValue;
 
 /// The vertex stage every `DtnFullscreenPass` pairs its fragment with. Draws one
@@ -35,11 +36,10 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 
 /// [`FULLSCREEN_VERTEX_WGSL`] parsed once for the process rather than once per
 /// pass - the source is a constant, so every parse would produce the same module.
-static FULLSCREEN_VERTEX_MODULE: LazyLock<std::result::Result<naga::Module, String>> =
-    LazyLock::new(|| {
-        naga::front::wgsl::parse_str(FULLSCREEN_VERTEX_WGSL)
-            .map_err(|error| format!("the fullscreen vertex shader does not compile: {error}"))
-    });
+static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(|| {
+    naga::front::wgsl::parse_str(FULLSCREEN_VERTEX_WGSL)
+        .context("the fullscreen vertex shader does not compile")
+});
 
 /// A whole fullscreen pass from just a fragment shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
@@ -96,9 +96,9 @@ impl DtnFullscreenPass {
     /// that doesn't write exactly one color output.
     pub fn new(fragment_wgsl: &str, color_format: wgpu::TextureFormat) -> Result<Self> {
         let fragment_module = naga::front::wgsl::parse_str(fragment_wgsl)
-            .map_err(|error| format!("the fragment shader does not compile: {error}"))?;
+            .context("the fragment shader does not compile")?;
         verify_writes_a_single_color_output(&fragment_module)?;
-        let vertex_module = FULLSCREEN_VERTEX_MODULE.as_ref().map_err(String::clone)?;
+        let vertex_module = FULLSCREEN_VERTEX_MODULE.as_ref().map_err(Error::clone)?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[
                 (vertex_module, wgpu::ShaderStages::VERTEX),
@@ -198,19 +198,17 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
     let outputs = reflect_fragment_outputs(fragment_module)?;
     match outputs.as_slice() {
         [output] if output.location == 0 => Ok(()),
-        [output] => Err(format!(
+        [output] => Err(user_error!(
             "the fragment shader writes its color output at @location({}), but a fullscreen pass renders into a single attachment at @location(0)",
             output.location
-        )
-        .into()),
-        [] => Err(
-            "the fragment shader writes no color output, but a fullscreen pass renders into one - use DtnMeshPass for a depth-only pass".into(),
-        ),
-        outputs => Err(format!(
+        )),
+        [] => Err(user_error!(
+            "the fragment shader writes no color output, but a fullscreen pass renders into one - use DtnMeshPass for a depth-only pass"
+        )),
+        outputs => Err(user_error!(
             "the fragment shader writes {} color outputs, but a fullscreen pass renders into a single attachment - use DtnMeshPass for multiple targets",
             outputs.len()
-        )
-        .into()),
+        )),
     }
 }
 

@@ -13,4 +13,5 @@ pub use std::sync::Arc;
 pub use tracing::instrument;
 pub use utils::ImageSize;
 pub use utils::Rect;
-pub use utils::Result;
+pub use utils::{Error, OptionExt, Result, ResultExt};
+pub use utils::{internal_error, user_error};

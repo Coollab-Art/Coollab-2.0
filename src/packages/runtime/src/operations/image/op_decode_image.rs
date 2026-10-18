@@ -19,13 +19,13 @@ impl Operation for OpDecodeImageDesc {
         self.label.as_deref().unwrap_or("DecodeImage")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bytes = ctx.resolve_bytes(self.data.from)?;
         // TODO(Runtime) Decodes on the UI thread, inside the render: a Cpu-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
-        let image = image::load_from_memory(&bytes).map_err(|e| {
-            format!("Failed to decode image: {e} - the data may be corrupt, or in a format we do not support")
-        })?;
+        let image = image::load_from_memory(&bytes)
+            .context("Failed to decode image")
+            .fix("the data may be corrupt, or in a format we do not support")?;
         let is_hdr = matches!(
             image,
             image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)

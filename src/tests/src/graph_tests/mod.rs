@@ -21,6 +21,7 @@ use crate::load_variants::load_variants;
 use crate::test_definition::{Source, TestDef};
 use crate::test_kind::Kind;
 use std::path::{Path, PathBuf};
+use utils::user_error;
 
 /// The graph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
@@ -49,11 +50,10 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
         .filter(|stem| !registered.contains(stem.as_str()))
         .collect();
     if !unregistered.is_empty() {
-        return Err(format!(
+        return Err(user_error!(
             "graph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `graph_tests!(...)` list in its folder's mod.rs.",
             unregistered.join(", ")
-        )
-        .into());
+        ));
     }
     Ok(())
 }

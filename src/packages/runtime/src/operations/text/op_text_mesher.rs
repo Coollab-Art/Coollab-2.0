@@ -44,7 +44,7 @@ impl Operation for OpTextMesher {
         self.label.as_deref().unwrap_or("TextMesher")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let layout = ctx.resolve_text_layout(self.layout.from)?;
         let glyph_info = ctx.resolve_glyph_info_map(self.glyph_info.from)?;

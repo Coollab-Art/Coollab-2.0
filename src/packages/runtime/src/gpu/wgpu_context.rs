@@ -58,15 +58,13 @@ pub async fn request_gpu(
             apply_limit_buckets: false,
         })
         .await
-        .map_err(|error| {
-            format!("no usable GPU was found ({error}) - try updating your graphics drivers")
-        })?;
+        .context("no usable GPU was found")
+        .fix("update your graphics drivers")?;
     let (device, queue) = adapter
         .request_device(&device_descriptor(&adapter))
         .await
-        .map_err(|error| {
-            format!("could not open the GPU ({error}) - try updating your graphics drivers")
-        })?;
+        .context("could not open the GPU")
+        .fix("update your graphics drivers")?;
     Ok((adapter, device, queue))
 }
 
@@ -172,7 +170,7 @@ impl WgpuContext {
             self.adapter
                 .request_device(&device_descriptor(&self.adapter)),
         )
-        .map_err(|e| format!("Failed to recreate GPU device: {e}"))?;
+        .context("Failed to recreate GPU device")?;
 
         setup_device_error_handlers(&device, &self.device_lost_message, &self.uncaptured_error);
         if let Ok(mut slot) = self.device_lost_message.lock() {
@@ -226,7 +224,19 @@ impl WgpuContext {
             }
         }
         match first_error {
-            Some(error) => Err(format!("GPU failed to {what_failed}: {error}").into()),
+            // Running out of memory is the user's scene being too big for
+            // the GPU; anything else is a call of ours the GPU refused.
+            Some(error) => {
+                let out_of_memory = matches!(error, wgpu::Error::OutOfMemory { .. });
+                let context = format!("the GPU failed to {what_failed}");
+                Err(if out_of_memory {
+                    Error::from(error)
+                        .context(context)
+                        .fix("lower the render size, or close other apps that use the GPU")
+                } else {
+                    Error::from(error).internal_context(context)
+                })
+            }
             None => Ok(value),
         }
     }

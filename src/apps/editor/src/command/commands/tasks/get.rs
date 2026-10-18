@@ -6,7 +6,8 @@ use crate::command::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use tasks::TaskId;
-use utils::Result;
+use utils::OptionExt;
+use utils::{Result, ResultExt};
 
 /// One background task by id, as `tasks.list` describes it: state, progress,
 /// timing, and why it failed if it did. Poll it to follow a task's progress.
@@ -21,8 +22,10 @@ impl Command for Get {
         let info = ctx
             .tasks
             .info(TaskId(self.id))
-            .ok_or_else(|| no_such_task(self.id))?;
-        Ok(CommandOutput::Json(serde_json::to_value(info)?).into())
+            .with_context(|| no_such_task(self.id))?;
+        let json =
+            serde_json::to_value(info).internal_context("a task's info does not serialize")?;
+        Ok(CommandOutput::Json(json).into())
     }
 
     /// A finished task can still be read, unlike acted on.

@@ -9,7 +9,7 @@ use serde_json::json;
 use utils::Result;
 
 /// Which process this is: the executable, its git commit and build time, when
-/// it was launched and the port it serves. The first thing a driver should
+/// it was launched, the port it serves and where it logs. The first thing a driver should
 /// check, so it never spends an hour talking to a stale build.
 #[derive(Deserialize, JsonSchema)]
 pub struct Status;
@@ -22,6 +22,8 @@ impl Command for Status {
                 "port": server.port,
                 "launched_at_unix_seconds": server.launched_at_unix_seconds,
             })),
+            "log_file": ctx.log.map(|log| log.file.display().to_string()),
+            "unanswered_crash": ctx.log.and_then(|log| log.unanswered_crash.as_ref()).map(|log| log.display().to_string()),
         })).into())
     }
 

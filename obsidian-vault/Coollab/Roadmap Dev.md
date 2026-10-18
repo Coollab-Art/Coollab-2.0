@@ -1,7 +1,5 @@
 ## Laying a solid foundation for the Editor, doing all the big systems that get more and more costly the later you do them, and that help development as soon as they are in
 
-Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?). Big cool systems that we had in v1 that we should port?
-
 ### Tasks system
 
 - What would be the next steps of the Task system?
@@ -19,12 +17,13 @@ Also thumbnail caches is the same mechanism ?
 - need its own solid battery of tests?
 - each scene should be a separate file
 - autosave
+- copy/paste of nodes should go into the clipboard, as serialized data
 
 ### User Settings
 
 ### Split editor / window / Async runtime
 
-- share one runtime betweenall the ouput windows ? How does it work if each has its own render loop schedule?
+- share one runtime between all the output windows ? How does it work if each has its own render loop schedule?
 
 - What is the proper way to handle vsync ? Respecting the vsync the screen wants, not an arbitrary 60 number
 - `CommandContext` grows by one field, one positional `new()` parameter and two threading lines at its construction sites in `editor_state` for every menu or dialog a command can open (`palette`, `nodes_menu_request`, `image_export_dialog`). Group the editor's view state into one struct passed as a single `&mut`?
@@ -32,9 +31,31 @@ Also thumbnail caches is the same mechanism ?
 
 ### Claude setup
 
+- keep the auto-loaded context bounded (AGENTS.md plus GENERAL.md is long; measuring its token count once a release would tell you when to split).
 - reorganize structure of the docs folder ?
 - are our Gotchas sections really relevant?
 - Isn't info too much duplicated between markdown files, doc comments etc? What is the best organization?
+
+### Profiling / Benchmark
+
+- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
+- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
+- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
+  - The true thing is we should see the generated RtFunction, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
+- Tests like at Smode that assert the perfs of something haven't gotten worse? Both for UI and Runtime?
+
+### GPU debug tools
+
+- a command that triggers a RenderDoc frame capture, and a window listing live GPU resources and memory use. Leaks in long VJ sessions only show up after an hour.
+
+### New runtime data model, pin semantic etc
+
+### Perform mode / Play mode
+
+- to distinguish "editing a slider in the editor" vs "editing the value during a show, like via midi or osc or timeline or script or trigger etc" maybe we have a Play mode like unity ? This would also prevent people from forgetting to switch to perfmor mode / on-air before a show. This clarifies : you can edit varaibles during a show, and when you stop it everything is back to initial state, ready to be played again from the beginning. The thing to avoid : it's confusing in Unity when you edit something during Play, and then at the end of play you lose your edits. Maybe we have two separate panels: everything changed in the editor, even during play, is persisted, and you have a separate Perform panel whose edits are only for one Play session ?
+This also maybe clarifies the question of the VariableRegistry which is both a runtime concept, and also manipulated by the editor. Maybe instead we keep the two worlds separate ? Maybe this even means Editor could be done with web tech, since VaraibleRegistry is purely a Player concern, which can have its ugly debuggin ui in egui. Maybe all the nice editor stuff is done in web, and all the debug tooling and Player UI is done in egui ? BUt probably complicates things, and ideally we wouldstill reuse the same Variable widget (eg slider for float variable), and variable types to edit both in the editor and at runtime. Maybe we even keep a single VariableRegistry, and startng Play just makes a copy of the variable registry so edits done during play don't affect the original in the inspector ?
+The Play could start a new window(s) of the Player, so that the editor stays separate, and starts a Player process when it wants to play. This way it is the exact same mode as if the player was started directly from the project, without going through the Editor
+Problem : it might be too complex of a system for people who just want to patch and hack around. The unity model is better for big projects, profesionnal users. We would lose the immediacy of "i midi learn this slider, and now i can move it with my controller". Or maybe we keep the "immediate mode", and also have a dedicated Play mode that oopens the proper fullscreen window, so people are still forced to use it, it still properly enables perf optimizations, and doesn'tt persist anything that happens during Play (unless it was edited manually via the editor)
 
 ### User Documentation
 
@@ -62,17 +83,13 @@ Also auto-updates? At least for the launcher, maybe we can do it for the Editor 
 
 - need to run all the tests (eg UI tests) in Browser too, on top of windows+mac+linux (do we need to test each browser separately ? Chrome+Firefox+Safari at least? Since every other browser reuses the core of one of those three right?)
 
-### Profiling / Benchmark
-
-- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
-- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
-- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
-  - The true thing is we should see the generated RtFunction, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
-- Tests like at Smode that assert the perfs of something haven't gotten worse? Both for UI and Runtime?
-
 ### Tests
 
 - every node that ships with the actual Coollab editor should be snapshot tested to ensure it always renders the same (same code as thumbnails, a modifier gets a standard test image it applies to (might be a different image than from thumbnails: thumbnails want to be aesthetic and showcase the feature properly, tests with simply want to use test pattern? Or maybe its better to use the same rendering as thumbnails exactly, ensuring thumbnails always render the same))
+
+- Fuzz and property tests. They are what actually enforces your "never panic" rule:
+  - random graphs, asserting codegen returns Ok or Err and never panics;
+  - cargo-fuzz on the ISF and GLSL parsers and on the project loader.
 
 - src/tests is actually just the tests for the runtime / renderer, so maybe it should move inside that crate? The UI tests live inside the editor, etc
 
@@ -90,6 +107,10 @@ Also auto-updates? At least for the launcher, maybe we can do it for the Editor 
 
 eg when exporting video you can turn the screen off but keep computer running
 during Play you must keep the screen on
+
+### Localization
+
+- Do I want to do it?
 
 ## What does it take to finally make some cool creations? (i.e. what does the PTUT want, but that is not a priority in terms of saving time in the long run)
 
@@ -121,7 +142,7 @@ during Play you must keep the screen on
 
 Maybe a module can also indicate if a param is slow to change at runtime, eg if it can't/doesn't want to keep things loaded all the time. This would say "hey this is a configuration, but please don't play with it at runtime, or at least warn your users they shouldn't do that"
 
-In Coollab, an input port of a scene should be told if what it receives is animated or not, so it can optimize even across function call boundaries.
+In Coollab, an input port of a scene should be told if what it receives is animated or not, so it can optimize even across function call boundaries. (cd mod's "Baked vs Live")
 
 - save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
   - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
@@ -137,13 +158,6 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 - [[TiXL]] and [[Blender]] have a very good graph UX, take some inspiratoin
 - is there still a point in `to_ui_graph` ? now that we own the model, the model could be the ui graph directly, passed to noodle for displaying, and the the compiler for compiling
 - nodes minimap, like the nodes lib i used to use in Coollab
-
-## Perform mode / Play mode
-
-- to distinguish "editing a slider in the editor" vs "editing the value during a show, like via midi or osc or timeline or script or trigger etc" maybe we have a Play mode like unity ? This would also prevent people from forgetting to switch to perfmor mode / on-air before a show. This clarifies : you can edit varaibles during a show, and when you stop it everything is back to initial state, ready to be played again from the beginning. The thing to avoid : it's confusing in Unity when you edit something during Play, and then at the end of play you lose your edits. Maybe we have two separate panels: everything changed in the editor, even during play, is persisted, and you have a separate Perform panel whose edits are only for one Play session ?
-This also maybe clarifies the question of the VariableRegistry which is both a runtime concept, and also manipulated by the editor. Maybe instead we keep the two worlds separate ? Maybe this even means Editor could be done with web tech, since VaraibleRegistry is purely a Player concern, which can have its ugly debuggin ui in egui. Maybe all the nice editor stuff is done in web, and all the debug tooling and Player UI is done in egui ? BUt probably complicates things, and ideally we wouldstill reuse the same Variable widget (eg slider for float variable), and variable types to edit both in the editor and at runtime. Maybe we even keep a single VariableRegistry, and startng Play just makes a copy of the variable registry so edits done during play don't affect the original in the inspector ?
-The Play could start a new window(s) of the Player, so that the editor stays separate, and starts a Player process when it wants to play. This way it is the exact same mode as if the player was started directly from the project, without going through the Editor
-Problem : it might be too complex of a system for people who just want to patch and hack around. The unity model is better for big projects, profesionnal users. We would lose the immediacy of "i midi learn this slider, and now i can move it with my controller". Or maybe we keep the "immediate mode", and also have a dedicated Play mode that oopens the proper fullscreen window, so people are still forced to use it, it still properly enables perf optimizations, and doesn'tt persist anything that happens during Play (unless it was edited manually via the editor)
 
 ## Engine / Renderer
 
@@ -392,3 +406,4 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - I like the name: Flow graph for control flow, logic, events over time, and Data graph for "stateless", "pure", functional, declarative, given some inputs produce an output *immediately*
 - Outputting to a screen at a given FPS can be a Flow graph?
   - Flow graphs should kinda mix with data graphs, namely they should accept normal Data pins on top of their dedicated Control Flow pins, and so you could have Data nodes in a Flow graph.
+- Re-decide on merit the past decisions that cited churn (`AGENTS.md`: churn is never a reason): `42-Naga GLSL Fixes Upstreamed.md` line 47 kept naga's split Image/Sampler types because a combined one "would ripple through every backend"; `166-Internal Errors.md` is already superseded by `204-Error Reporting.md`. Grep `post-mortems/` for "ripple", "touch every", "call sites" when one of those areas is next worked on.

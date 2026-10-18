@@ -12,7 +12,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::prelude::{DtyFloat, DtyImage};
 use std::collections::HashMap;
-use utils::Result;
+use utils::{OptionExt, Result, ResultExt, user_error};
 use values::prelude::ColorValue;
 
 /// Addresses a node within one [`UiGraph`].
@@ -63,45 +63,60 @@ pub fn build_data_graph(ui_graph: &UiGraph, library: &NodesLibrary) -> Result<Da
     // Dependency-first, so a node's producers already have an address by the
     // time it is added: a `DataGraph` child may only reference earlier children.
     for index in upstream_of_root(ui_graph)? {
-        let ui_node = node_at(ui_graph, index)?;
-        let mut node = instantiate(
-            library,
-            &ui_node.definition,
-            &ui_node.config,
-            &ui_node.instance_label,
-        )?;
-
-        for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
-            let producer = producers.get(&connection.from).ok_or_else(|| {
-                format!(
-                    "node '{}' is fed by a node that has not been built yet",
-                    ui_node.instance_label
-                )
-            })?;
-            node.input_pin(&connection.to_input)
-                .map_err(|error| {
-                    format!(
-                        "node '{}' has no input named '{}': {error}",
-                        ui_node.instance_label, connection.to_input
-                    )
-                })?
-                .connect(*producer)?;
-        }
-
-        plug_unwired_image_inputs_with(&mut graph, &mut node, black_image)?;
-        plug_unwired_value_inputs_with_variables(&mut graph, &mut node)?;
-
-        // A node the user can wire to the rest of the graph has one output; a
-        // multi-output node needs the UI to say which, and nothing says it yet.
-        let outputs = graph.add_erased_node(node);
-        producers.insert(index, outputs.output_pin()?);
+        add_node(ui_graph, library, &mut graph, &mut producers, index).map_err(|error| {
+            let label = node_at(ui_graph, index).map_or("?", |node| node.instance_label.as_str());
+            error
+                .context(format!("building the node '{label}'"))
+                .attach(AtNode(index))
+        })?;
     }
 
     let root = producers
         .get(&ui_graph.root)
-        .ok_or("the graph has no output node")?;
+        .internal_context("the graph has no output node")?;
     graph.set_output(*root);
     Ok(graph)
+}
+
+/// Attached to an error raised while building one node, so a UI can point at
+/// it. Found with `error.find::<AtNode>()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtNode(pub UiNodeIndex);
+
+/// One node into the graph, its inputs wired or filled in.
+fn add_node(
+    ui_graph: &UiGraph,
+    library: &NodesLibrary,
+    graph: &mut DataGraph,
+    producers: &mut HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>>,
+    index: UiNodeIndex,
+) -> Result<()> {
+    let ui_node = node_at(ui_graph, index)?;
+    let mut node = instantiate(
+        library,
+        &ui_node.definition,
+        &ui_node.config,
+        &ui_node.instance_label,
+    )?;
+
+    for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
+        // The caller names the node.
+        let producer = producers
+            .get(&connection.from)
+            .internal_context("it is fed by a node that has not been built yet")?;
+        node.input_pin(&connection.to_input)
+            .with_context(|| format!("it has no input named '{}'", connection.to_input))?
+            .connect(*producer)?;
+    }
+
+    plug_unwired_image_inputs_with(graph, &mut node, black_image)?;
+    plug_unwired_value_inputs_with_variables(graph, &mut node)?;
+
+    // A node the user can wire to the rest of the graph has one output; a
+    // multi-output node needs the UI to say which, and nothing says it yet.
+    let outputs = graph.add_erased_node(node);
+    producers.insert(index, outputs.output_pin()?);
+    Ok(())
 }
 
 /// What an image pin the user left alone is fed.
@@ -119,7 +134,7 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
     ui_graph
         .nodes
         .get(index.0)
-        .ok_or_else(|| format!("no node at index {}", index.0).into())
+        .with_internal_context(|| format!("no node at index {}", index.0))
 }
 
 /// Resolve the definition and turn it into the node the compiler runs. The
@@ -148,11 +163,14 @@ pub fn instantiate(
 
 fn find<'a>(library: &'a NodesLibrary, id: &NodeDefinitionId) -> Result<&'a NodeDefinition> {
     library.find(id).ok_or_else(|| {
-        format!(
-            "no node named '{}' in category '{}' of tab '{}'. It may have been renamed or deleted on disk.",
-            id.name, id.category, id.tab
+        user_error!(
+            "no node named '{}' in category '{}' of tab '{}'",
+            id.name,
+            id.category,
+            id.tab
         )
-        .into()
+        .fix("restore its file if it was renamed or deleted on disk")
+        .fix("or delete this node")
     })
 }
 
@@ -232,10 +250,10 @@ fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
             Some(Mark::Done) => return Ok(()),
             Some(Mark::InProgress) => {
                 let name = node_at(ui_graph, index).map_or("?", |node| &node.instance_label);
-                return Err(format!(
-                    "the nodes form a cycle, passing through '{name}'. Remove one of the wires in the loop."
-                )
-                .into());
+                return Err(
+                    user_error!("the nodes form a cycle, passing through '{name}'")
+                        .fix("remove one of the wires in the loop"),
+                );
             }
             None => {}
         }

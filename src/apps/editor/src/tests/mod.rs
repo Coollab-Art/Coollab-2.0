@@ -7,6 +7,7 @@ mod automation;
 mod canvas;
 mod commands;
 mod debug_options;
+mod errors;
 mod export_dialog;
 mod history;
 mod keymap;

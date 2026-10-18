@@ -2,6 +2,7 @@ use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::
 use clap::{ArgGroup, Parser};
 use std::path::{Path, PathBuf};
 use utils::ImageSize;
+use utils::user_error;
 
 pub struct Args {
     pub filters: Filters,
@@ -102,12 +103,11 @@ pub fn parse_cli_args() -> Result<Args> {
     if let Some(dir) = &refs_override
         && !dir.is_dir()
     {
-        return Err(format!(
+        return Err(user_error!(
             "--refs-override '{}' is not a directory. Pass a reference folder next to `refs/`, \
-             e.g. `--refs-override refs-gltf`.",
+         e.g. `--refs-override refs-gltf`.",
             dir.display()
-        )
-        .into());
+        ));
     }
 
     let args = Args {

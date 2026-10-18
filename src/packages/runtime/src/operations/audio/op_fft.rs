@@ -41,7 +41,7 @@ impl Operation for OpFFT {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Data::Buffer(samples) = ctx.resolve_data(self.desc.audio.from)? else {
-            return Err("FFT node expects Buffer input".into());
+            return Err(user_error!("FFT node expects Buffer input"));
         };
 
         if samples.is_empty() {

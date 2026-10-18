@@ -12,9 +12,10 @@ use super::switcher::draw_switcher_body;
 use crate::command::CommandQueue;
 use crate::document::{AuthoredNode, GraphNode, NodeId, input_id, output_id};
 use compiler_frontend::nodeslib::NodesLibrary;
-use egui::{Color32, Ui};
+use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
+use std::collections::BTreeMap;
 
 /// The payload is read-only here, as `NodeContent` insists; a body that wants
 /// to change something pushes a command, like the canvas does with its
@@ -23,11 +24,25 @@ use runtime::operations::prelude::DataType;
 pub struct GraphContent<'a> {
     library: &'a NodesLibrary,
     commands: &'a mut CommandQueue,
+    /// What is wrong on each node that has an error, for its badge.
+    node_errors: BTreeMap<NodeId, String>,
+    /// The node an error toast points at while the pointer is on it.
+    highlighted: Option<NodeId>,
 }
 
 impl<'a> GraphContent<'a> {
-    pub fn new(library: &'a NodesLibrary, commands: &'a mut CommandQueue) -> Self {
-        Self { library, commands }
+    pub fn new(
+        library: &'a NodesLibrary,
+        commands: &'a mut CommandQueue,
+        node_errors: BTreeMap<NodeId, String>,
+        highlighted: Option<NodeId>,
+    ) -> Self {
+        Self {
+            library,
+            commands,
+            node_errors,
+            highlighted,
+        }
     }
 }
 
@@ -68,6 +83,30 @@ impl NodeContent for GraphContent<'_> {
                 }
             }
             AuthoredNode::Switcher(_) => "Switcher".to_owned(),
+        }
+    }
+
+    /// The title, a badge when something is wrong on the node, and an
+    /// outline while an error toast points at it.
+    fn header(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
+        let title = self.title(node);
+        ui.horizontal(|ui| {
+            ui.add(egui::Label::new(title).selectable(false));
+            if let Some(what) = self.node_errors.get(&id) {
+                ui.add(
+                    egui::Label::new(RichText::new("⚠").color(ui.visuals().error_fg_color))
+                        .selectable(false),
+                )
+                .on_hover_text(what.as_str());
+            }
+        });
+        if self.highlighted == Some(id) {
+            ui.painter().rect_stroke(
+                ui.max_rect().expand(6.0),
+                4.0,
+                Stroke::new(3.0, ui.visuals().warn_fg_color),
+                StrokeKind::Outside,
+            );
         }
     }
 

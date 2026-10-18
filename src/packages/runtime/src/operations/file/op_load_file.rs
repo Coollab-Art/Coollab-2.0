@@ -1,6 +1,6 @@
 use crate::prelude::*;
 #[cfg(target_arch = "wasm32")]
-use utils::unsupported_in_browser;
+use utils::desktop_only;
 use values::prelude::{PathValue, Value};
 
 #[derive(Debug, Clone)]
@@ -28,11 +28,13 @@ impl Operation for OpLoadFileDesc {
         self.label.as_deref().unwrap_or("LoadFile")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let value = ctx.resolve_value(self.path.from)?;
         let Value::Path(path) = value else {
-            return Err(format!("LoadFile path pin fed by non-Path value {value:?}").into());
+            return Err(user_error!(
+                "LoadFile path pin fed by non-Path value {value:?}"
+            ));
         };
         if path.raw().as_os_str().is_empty() {
             return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
@@ -53,17 +55,14 @@ impl Operation for OpLoadFileDesc {
 #[cfg(not(target_arch = "wasm32"))]
 fn read_file(path: &PathValue) -> Result<Vec<u8>> {
     let canonical_path = path.canonical()?;
-    std::fs::read(canonical_path).map_err(|e| {
-        format!(
-            "Failed to read '{}': {e} - check the path exists and is readable",
-            canonical_path.display()
-        )
-        .into()
-    })
+    std::fs::read(canonical_path)
+        .with_context(|| format!("Failed to read '{}'", canonical_path.display()))
+        .fix("check the path exists and is readable")
 }
 
-// TODO(Web) a file the user picked, or one fetched from the page's server.
+// TODO(Web) a file the user picked, or one fetched from the page's server: a
+// different feature with its own node, since a browser has no path to read.
 #[cfg(target_arch = "wasm32")]
 fn read_file(_path: &PathValue) -> Result<Vec<u8>> {
-    Err(unsupported_in_browser!("Loading files from disk"))
+    Err(desktop_only!("Loading a file by its path"))
 }

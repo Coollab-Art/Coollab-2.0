@@ -1,4 +1,5 @@
 use super::TestRunConfig;
+use super::outcome::describe;
 use super::outcome::{PreviewOutcome, TestOutcome, TestResult};
 use super::produced::{
     ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
@@ -6,12 +7,12 @@ use super::produced::{
 };
 use super::source::{ReferenceRole, SourceRun};
 use super::timing::VariantTiming;
-use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::DEFAULT_SSIM;
 use crate::reference_files::reference_is_usable;
 use crate::test_definition::{TestOutput, Variant};
 use crate::{PreviewSize, RunMode};
+use crate::{Result, describe_error};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, register_system_variables};
@@ -20,6 +21,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use utils::ImageSize;
+use utils::ResultExt;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -80,13 +82,16 @@ pub(super) fn run_single_variant(
     let mut blackboard = match build_test_blackboard(desc, variant) {
         Ok(b) => b,
         Err(e) => {
-            results.push(failed(None, e.to_string()));
+            results.push(failed(None, describe_error(&e)));
             return (results, timing);
         }
     };
 
     if let Err(e) = runtime.set_rt_function(desc) {
-        results.push(failed(None, format!("Failed to set op sequence: {e}")));
+        results.push(failed(
+            None,
+            format!("Failed to set op sequence: {}", describe_error(&e)),
+        ));
         return (results, timing);
     }
 
@@ -141,7 +146,7 @@ pub(super) fn run_single_variant(
             TestOutput::Image => match render_size(config, variant, &read_path) {
                 Ok(render_size) => Some(render_size),
                 Err(message) => {
-                    results.push(failed(Some(target_frame), message.to_string()));
+                    results.push(failed(Some(target_frame), describe(&message)));
                     continue;
                 }
             },
@@ -158,7 +163,7 @@ pub(super) fn run_single_variant(
         ) {
             Ok(out) => out,
             Err(message) => {
-                results.push(failed(Some(target_frame), message.to_string()));
+                results.push(failed(Some(target_frame), describe(&message)));
                 return (results, timing);
             }
         };
@@ -177,7 +182,7 @@ pub(super) fn run_single_variant(
             RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
                 match save_reference(&produced, &write_path, output, config.verbose) {
                     Ok(()) => TestOutcome::ReferenceCreated,
-                    Err(message) => TestOutcome::Failed(message.to_string()),
+                    Err(message) => TestOutcome::Failed(describe(&message)),
                 }
             }
             RunMode::Preview(_) => {
@@ -216,13 +221,13 @@ fn render_size(
     if config.refs_override.is_some() {
         // The caller has already established that the file exists, so a failure here
         // is a damaged PNG, not a reference we simply don't have.
-        let (width, height) = image::image_dimensions(reference_path).map_err(|e| {
+        let (width, height) = image::image_dimensions(reference_path).with_context(|| {
             format!(
-                "Failed to read the size of the override reference '{}': {e}",
+                "Failed to read the size of the override reference '{}'",
                 reference_path.display()
             )
         })?;
-        return Ok(ImageSize::new(width, height)?);
+        return ImageSize::new(width, height);
     }
     let declared = variant.render_size();
     Ok(match config.run_mode {
@@ -265,7 +270,7 @@ fn build_test_blackboard(desc: &RtFunctionDesc, variant: &Variant) -> Result<Bla
 
     if !variant.variables.is_empty() {
         apply_variable_overrides(&mut blackboard, &variant.variables)
-            .map_err(|e| format!("Failed to apply variable overrides: {e}"))?;
+            .context("Failed to apply variable overrides")?;
     }
 
     Ok(blackboard)

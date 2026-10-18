@@ -145,3 +145,50 @@ fn setting_a_zero_size_is_an_error_and_keeps_the_last_one() {
     );
     assert_eq!(editor.image_export_dialog().settings, before);
 }
+
+/// The dialog checked the path before the file appeared: its export refuses
+/// to replace it, and the dialog reopens, now offering to.
+#[test]
+fn an_export_that_finds_its_file_created_meanwhile_reopens_the_dialog() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("image.png");
+    let mut editor = dialog_on(path.clone());
+    std::fs::write(&path, b"made by someone else").unwrap();
+
+    editor
+        .run_command(commands::image_export_dialog::Export)
+        .unwrap();
+    editor.settle();
+
+    let error = editor.take_error().expect("the export refused");
+    assert!(error.find::<utils::AlreadyExists>().is_some());
+    assert_eq!(std::fs::read(&path).unwrap(), b"made by someone else");
+    assert!(is_shown(&editor, "Replace"));
+}
+
+/// A second export started while the first is still writing: each one says
+/// how it went.
+#[test]
+fn two_exports_in_flight_both_report() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = folder.path().join("first.png");
+    let second = folder.path().join("second.png");
+    let mut editor = dialog_on(first.clone());
+
+    editor.ui().key_press(Key::Enter);
+    editor.step();
+    let _answer = editor.request(Box::new(commands::image_export_dialog::Set {
+        width: None,
+        height: None,
+        path: Some(second.clone()),
+    }));
+    editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::E);
+    editor.step();
+    editor.ui().key_press(Key::Enter);
+    editor.step();
+    editor.settle();
+
+    assert!(image::open(&first).is_ok() && image::open(&second).is_ok());
+    assert!(is_shown(&editor, "Exported first.png"));
+    assert!(is_shown(&editor, "Exported second.png"));
+}

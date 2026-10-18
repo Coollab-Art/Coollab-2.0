@@ -12,7 +12,6 @@ use ffi::{
 use std::ffi::{CString, c_int};
 use std::path::Path;
 use std::ptr;
-use utils::internal;
 
 /// Loaded NDI runtime library. Created once, used to spawn senders.
 /// Cheap to clone (wraps an Arc).
@@ -60,7 +59,10 @@ impl NdiLibrary {
                     return Self::load_from_dll_path(&entry.into_path());
                 }
             }
-            return Err(format!("{NDI_DLL_NAME} not found in {}", path.display()).into());
+            return Err(user_error!(
+                "{NDI_DLL_NAME} not found in {}",
+                path.display()
+            ));
         }
         Self::load_from_dll_path(path)
     }
@@ -68,12 +70,12 @@ impl NdiLibrary {
     fn load_from_dll_path(path: &Path) -> Result<Self> {
         // SAFETY: Loading a dynamic library. The NDI runtime DLL is trusted software.
         let lib = unsafe { libloading::Library::new(path) }
-            .map_err(|e| format!("Failed to load NDI runtime from {}: {e}", path.display()))?;
+            .with_context(|| format!("Failed to load NDI runtime from {}", path.display()))?;
         // SAFETY: We just loaded the NDI runtime library and are loading its symbols.
         let functions = unsafe { NdiFunctions::load(&lib)? };
         let initialized = unsafe { (functions.initialize)() };
         if !initialized {
-            return Err("NDI initialization failed".into());
+            return Err(user_error!("NDI initialization failed"));
         }
         tracing::info!("NDI runtime loaded from {}", path.display());
         Ok(Self {
@@ -96,7 +98,7 @@ impl NdiLibrary {
         // SAFETY: NDI is initialized and the create settings are valid.
         let instance = unsafe { (self.inner.functions.send_create)(&create_settings) };
         if instance.is_null() {
-            return Err("Failed to create NDI sender".into());
+            return Err(user_error!("Failed to create NDI sender"));
         }
         Ok(NdiSender {
             instance,
@@ -128,7 +130,7 @@ impl NdiSender {
     ) -> Result<()> {
         let expected_size = size.pixels_count() * 4;
         if data.len() as u64 != expected_size {
-            return Err(internal!(
+            return Err(internal_error!(
                 "NDI frame data size mismatch: expected {expected_size} bytes for {}x{} RGBA, got {}",
                 size.width(),
                 size.height(),
@@ -192,7 +194,7 @@ fn find_ndi_runtime() -> Result<PathBuf> {
         return Ok(path);
     }
 
-    Err(format!("NDI Runtime not found ({NDI_DLL_NAME})").into())
+    Err(user_error!("NDI Runtime not found ({NDI_DLL_NAME})"))
 }
 
 #[cfg(target_os = "windows")]

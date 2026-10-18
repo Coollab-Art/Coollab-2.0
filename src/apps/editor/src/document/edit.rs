@@ -6,7 +6,7 @@
 use super::{Document, GraphNode, NodeId};
 use egui::Pos2;
 use egui_noodle::{Connected, Wire};
-use utils::{Result, internal};
+use utils::{Result, internal_error};
 
 /// An atomic, invertible change to the document. Six primitives, kept to six:
 /// every extra variant is one more inverse to get wrong. Anything a command
@@ -51,9 +51,9 @@ impl Edit {
         let graph = &mut document.graph;
         match self {
             Edit::AddNode { id, payload, pos } => {
-                graph
-                    .add_node(id, payload, pos)
-                    .map_err(|_| internal!("adding node {id}, which the graph already holds"))?;
+                graph.add_node(id, payload, pos).map_err(|_| {
+                    internal_error!("adding node {id}, which the graph already holds")
+                })?;
                 Ok(Edit::RemoveNode(id))
             }
             Edit::RemoveNode(id) => {
@@ -62,13 +62,13 @@ impl Edit {
                     .iter()
                     .any(|wire| wire.from.node == id || wire.to.node == id)
                 {
-                    return Err(internal!(
+                    return Err(internal_error!(
                         "removing node {id} while wires still touch it - the command must remove them first"
                     ));
                 }
-                let removed = graph
-                    .remove_node(id)
-                    .ok_or_else(|| internal!("removing node {id}, which is not in the graph"))?;
+                let removed = graph.remove_node(id).ok_or_else(|| {
+                    internal_error!("removing node {id}, which is not in the graph")
+                })?;
                 Ok(Edit::AddNode {
                     id,
                     payload: removed.node.payload,
@@ -77,17 +77,17 @@ impl Edit {
             }
             Edit::AddWire(wire) => {
                 if graph.sources_of(wire.to).next().is_some() {
-                    return Err(internal!(
+                    return Err(internal_error!(
                         "wiring into an input of node {} that already holds a wire - the command must remove it first",
                         wire.to.node
                     ));
                 }
                 match graph.connect(wire) {
                     Ok(Connected::New) => Ok(Edit::RemoveWire(wire)),
-                    Ok(Connected::AlreadyExisted) => Err(internal!(
+                    Ok(Connected::AlreadyExisted) => Err(internal_error!(
                         "adding a wire that is already there - the command should have checked"
                     )),
-                    Err(unknown) => Err(internal!(
+                    Err(unknown) => Err(internal_error!(
                         "wiring to node {}, which is not in the graph",
                         unknown.0
                     )),
@@ -95,7 +95,7 @@ impl Edit {
             }
             Edit::RemoveWire(wire) => {
                 if !graph.disconnect(wire) {
-                    return Err(internal!(
+                    return Err(internal_error!(
                         "removing a wire from node {} to node {} that is not there",
                         wire.from.node,
                         wire.to.node
@@ -104,15 +104,15 @@ impl Edit {
                 Ok(Edit::AddWire(wire))
             }
             Edit::MoveNode { id, to } => {
-                let previous = graph
-                    .set_pos(id, to)
-                    .ok_or_else(|| internal!("moving node {id}, which is not in the graph"))?;
+                let previous = graph.set_pos(id, to).ok_or_else(|| {
+                    internal_error!("moving node {id}, which is not in the graph")
+                })?;
                 Ok(Edit::MoveNode { id, to: previous })
             }
             Edit::SetPayload { id, payload } => {
-                let node = graph
-                    .node_mut(id)
-                    .ok_or_else(|| internal!("editing node {id}, which is not in the graph"))?;
+                let node = graph.node_mut(id).ok_or_else(|| {
+                    internal_error!("editing node {id}, which is not in the graph")
+                })?;
                 let previous = std::mem::replace(&mut node.payload, payload);
                 Ok(Edit::SetPayload {
                     id,
@@ -238,11 +238,11 @@ mod tests {
         add_wire(&mut document, wire(a, c, "inputImage"));
 
         let occupied = Edit::AddWire(wire(b, c, "inputImage")).apply(&mut document);
-        assert!(utils::is_internal(&occupied.unwrap_err()));
+        assert_eq!(occupied.unwrap_err().kind(), utils::ErrorKind::Internal);
         assert_eq!(document.graph().wires().len(), 1, "nothing was fixed up");
 
         let wired = Edit::RemoveNode(c).apply(&mut document);
-        assert!(utils::is_internal(&wired.unwrap_err()));
+        assert_eq!(wired.unwrap_err().kind(), utils::ErrorKind::Internal);
         assert!(document.graph().contains(c));
 
         let missing = Edit::MoveNode {
@@ -250,6 +250,6 @@ mod tests {
             to: Pos2::ZERO,
         }
         .apply(&mut document);
-        assert!(utils::is_internal(&missing.unwrap_err()));
+        assert_eq!(missing.unwrap_err().kind(), utils::ErrorKind::Internal);
     }
 }

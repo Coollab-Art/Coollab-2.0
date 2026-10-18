@@ -73,7 +73,7 @@ impl Operation for OpIndexBufferDesc {
         self.label.as_deref().unwrap_or("IndexBuffer")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer = ctx
             .wgpu

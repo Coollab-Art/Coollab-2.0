@@ -3,8 +3,9 @@
 
 use super::{
     click_at, click_label, connect, double_click_at, drag, generator_into_post, header_on_screen,
-    node_pos, nodes, on_screen, place, preview_root, undo, wire_on_screen, wires,
+    is_shown, node_pos, nodes, on_screen, place, preview_root, undo, wire_on_screen, wires,
 };
+use crate::command::commands::canvas::Select;
 use crate::document::test_support::wire;
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
@@ -167,4 +168,42 @@ fn a_right_click_on_a_wire_deletes_it() {
     let on_wire = wire_on_screen(&editor, wire);
     click_at(&mut editor, on_wire, PointerButton::Secondary);
     assert!(wires(&editor).is_empty());
+}
+
+/// Keys acting on the editor are left to a dialog while it is open: an
+/// arrow key moves nothing behind it, Home frames nothing, A opens no menu.
+#[test]
+fn editor_keys_do_nothing_behind_a_dialog() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::new(5000.0, 5000.0));
+    let start = node_pos(&editor, node);
+    let center = editor.node_graph().canvas.view.center;
+    editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::E);
+    editor.settle();
+
+    editor.ui().key_press(Key::ArrowRight);
+    editor.ui().key_press(Key::Home);
+    editor.ui().key_press(Key::A);
+    editor.settle();
+    assert_eq!(node_pos(&editor, node), start);
+    assert_eq!(editor.node_graph().canvas.view.center, center);
+    assert!(!is_shown(&editor, "generator.fs"), "the nodes menu opened");
+}
+
+/// F with nothing selected shows the whole graph rather than doing nothing.
+#[test]
+fn f_with_nothing_selected_focuses_the_whole_graph() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::new(5000.0, 5000.0));
+    editor
+        .run_command(Select {
+            nodes: Default::default(),
+        })
+        .unwrap();
+    assert!(editor.node_graph().canvas.view.center.x < 1000.0);
+
+    editor.ui().key_press(Key::F);
+    editor.settle();
+    let center = editor.node_graph().canvas.view.center;
+    assert!(center.x > 4900.0 && center.y > 4900.0, "view at {center:?}");
 }

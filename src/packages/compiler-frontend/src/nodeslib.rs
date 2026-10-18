@@ -21,6 +21,7 @@ use compiler::ir::DtnSwitcher;
 use compiler::isf::DtnIsf;
 use runtime::operations::prelude::DataType;
 use std::path::{Path, PathBuf};
+use utils::{internal_error, user_error};
 
 /// Hierarchical catalog of the node definitions discovered on disk
 /// (Tab -> Category -> Node). Hot-reloaded by the editor as files change. Look
@@ -221,7 +222,7 @@ impl NodeDefinitionId {
         nodes_root_path: &std::path::Path,
     ) -> utils::Result<Self> {
         let relative = path.strip_prefix(nodes_root_path).map_err(|_| {
-            format!(
+            internal_error!(
                 "Node path '{}' is not inside nodes root '{}'",
                 path.display(),
                 nodes_root_path.display()
@@ -232,11 +233,10 @@ impl NodeDefinitionId {
             .map(|c| c.as_os_str().to_str().unwrap_or(""))
             .collect();
         if components.len() != 3 {
-            return Err(format!(
+            return Err(user_error!(
                 "Expected node path '<tab>/<category>/<name>', got '{}'",
                 relative.display()
-            )
-            .into());
+            ));
         }
         Ok(NodeDefinitionId {
             tab: components[0].into(),

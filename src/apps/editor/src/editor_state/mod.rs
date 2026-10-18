@@ -24,6 +24,7 @@
 //! `painting`; answering `window.ui_tree` / `window.click` in
 //! `ui_automation`; what tests read in `test_access`.
 
+mod dispatch;
 mod frame;
 mod graph;
 mod painting;
@@ -39,14 +40,16 @@ use winit::window::Window;
 
 use compiler_frontend::nodeslib::NodesLibrary;
 use runtime::{Runtime, register_system_variables};
-use utils::{Error, ImageSize, Result, foldwatch};
+use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
 use crate::command::server::Server;
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::document::{Document, NodeIdMinter};
+use crate::errors::{Errors, StatusKey};
 use crate::image_export_dialog::ImageExportDialog;
+use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_library::{StartWatchingNodeFiles, watch_node_files};
 use crate::preview::Preview;
@@ -54,6 +57,7 @@ use crate::preview_png::WindowCaptureSender;
 use crate::quit::Quit;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
+use crate::toasts::Toasts;
 use graph::{CompileKey, Compiling};
 #[cfg(not(target_arch = "wasm32"))]
 use tasks::Trigger;
@@ -69,6 +73,11 @@ use ui_automation::UiAutomation;
 pub struct EditorEnvironment {
     /// Where every setting the editor persists is read and written.
     pub user_data_directory: PathBuf,
+    /// Where this session logs; `None` when it only logs to the console.
+    pub log: Option<LogSession>,
+    /// The error sink, holding what went wrong before the editor existed:
+    /// shown first.
+    pub errors: Errors,
     pub nodes_lib: NodesLibrary,
     /// Whether the node files under `nodes_lib.nodes_root()` are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with
@@ -119,8 +128,10 @@ pub struct EditorState {
     /// The size the Preview tab had last frame - an input to rendering, known
     /// before anything has been rendered and kept when a compile fails.
     preview_size: Option<ImageSize>,
-    /// What went wrong the last time we tried to compile or render.
-    last_error: Option<Error>,
+    /// Every error the editor surfaces, recorded and logged from here.
+    pub errors: Errors,
+    /// What the user is told in passing: errors' toasts, and notices.
+    pub toasts: Toasts,
     /// What the nodes menu is open for. `None` while it is closed.
     nodes_menu_request: Option<NodesMenuRequest>,
     /// Smoothed over several frames, because the raw per-frame rate flickers
@@ -138,6 +149,9 @@ pub struct EditorState {
     quit: Quit,
     /// What the OS file picker is modal to. `None` without a window.
     dialog_parent: Option<Arc<Window>>,
+    log: Option<LogSession>,
+    /// Writes every command run to the log, one line per gesture.
+    command_log: CommandLog,
     device: wgpu::Device,
     queue: wgpu::Queue,
     /// Draws egui with the device the runtime renders with, so the preview's
@@ -162,6 +176,8 @@ impl EditorState {
     ) -> Result<Self> {
         let EditorEnvironment {
             user_data_directory,
+            log,
+            mut errors,
             nodes_lib,
             load_node_files,
             server_port,
@@ -190,28 +206,37 @@ impl EditorState {
             }
         });
 
+        errors.set_repaint(egui_ctx);
+        let mut toasts = Toasts::new(egui_ctx);
         let server = server_port.and_then(|port| match Server::start(port, "untitled") {
             Ok(server) => {
                 tracing::info!("HTTP server listening on 127.0.0.1:{}", server.info().port);
                 Some(server)
             }
             Err(error) => {
-                tracing::error!("the editor cannot be driven over HTTP this session: {error}");
+                errors.set_status(
+                    StatusKey::HttpServer,
+                    error
+                        .context("the editor cannot be driven over HTTP this session")
+                        .fix("restart it, with another `--port` if that one is taken"),
+                    None,
+                );
                 None
             }
         });
-        if let Some(server) = &server {
-            // Every task's start and end, for `GET /events`.
-            let publisher = server.publisher();
-            tasks.set_event_hook(move |info| {
+        // Every task's start and end: in the log, and in `GET /events`.
+        let publisher = server.as_ref().map(Server::publisher);
+        tasks.set_event_hook(move |info| {
+            log_task_event(&info);
+            if let Some(publisher) = &publisher {
                 publisher.publish(&serde_json::json!({
                     "task": info.id.0,
                     "name": info.name,
                     "state": info.state,
                     "error": info.error,
                 }));
-            });
-        }
+            }
+        });
 
         if load_node_files {
             // `WhenUnwanted::Continue`: dropping the handle leaves it running.
@@ -221,7 +246,7 @@ impl EditorState {
         }
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
-        load_debug_options(&user_data_directory);
+        load_debug_options(&user_data_directory, &mut errors, &mut toasts);
 
         Ok(Self {
             nodes_lib,
@@ -245,7 +270,8 @@ impl EditorState {
             blackboard,
             preview: None,
             preview_size: None,
-            last_error: None,
+            errors,
+            toasts,
             nodes_menu_request: None,
             frames_per_second: 0.0,
             window_captures: Vec::new(),
@@ -253,6 +279,8 @@ impl EditorState {
             ui_automation: UiAutomation::installed_on(egui_ctx),
             quit: Quit::Running,
             dialog_parent,
+            log,
+            command_log: CommandLog::default(),
             device,
             queue,
             egui_renderer,
@@ -300,12 +328,6 @@ impl EditorState {
         Ok(())
     }
 
-    /// Shown over the preview, where the user looks: for a failure nothing
-    /// else would surface.
-    pub fn report_error(&mut self, error: Error) {
-        self.last_error = Some(error);
-    }
-
     /// Stops every task, whatever it was doing: the last thing before the
     /// app exits.
     pub fn shut_down(&self) {
@@ -316,17 +338,24 @@ impl EditorState {
 /// Switches on the debug options saved in `user_data_directory`, and only
 /// those: every other one is switched off, whatever an earlier editor in
 /// this process left on.
-fn load_debug_options(user_data_directory: &Path) {
+fn load_debug_options(user_data_directory: &Path, errors: &mut Errors, toasts: &mut Toasts) {
     debug_options::switch_all_off();
     #[cfg(not(target_arch = "wasm32"))]
     match debug_options::load_options(user_data_directory) {
         Ok(unknown) if unknown.is_empty() => {}
-        Ok(unknown) => tracing::warn!(
+        Ok(unknown) => toasts.notice(format!(
             "saved debug options no longer exist, and are ignored: {}",
             unknown.join(", ")
-        ),
-        Err(error) => tracing::error!("{error}"),
+        )),
+        Err(error) => errors.report(error, None),
+    }
+    debug_options::apply_effects();
+    // In the log rather than its header: the header is written before the
+    // options are loaded.
+    let on = debug_options::options_on();
+    if !on.is_empty() {
+        tracing::info!(target: "coollab::system", "debug options on: {}", on.join(", "));
     }
     #[cfg(target_arch = "wasm32")]
-    let _ = user_data_directory; // A browser saves none.
+    let _ = (user_data_directory, errors, toasts); // A browser saves none.
 }

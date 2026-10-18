@@ -4,7 +4,7 @@ use crate::command::registry::{self, CommandCall, CommandInfo};
 use crate::command::{Command, CommandQueue};
 use crate::command_button::{command_button, with_chords};
 use crate::widgets;
-use egui::{Align, Button, Key, Layout, PopupCloseBehavior, RichText};
+use egui::{Button, Key, PopupCloseBehavior, RichText};
 use utils::DebugOption;
 
 /// View state of the Debug menu: opened and closed by its button, or closed
@@ -17,7 +17,7 @@ pub struct DebugMenu {
 }
 
 impl DebugMenu {
-    /// Draws the Debug menu at the right end of the menu bar `ui` is. Says
+    /// Draws the Debug menu into `ui`, the right end of the menu bar. Says
     /// how many options are on even while closed, so none stays on unnoticed.
     pub fn show(&mut self, ui: &mut egui::Ui, commands: &mut CommandQueue) {
         let options_on = all_options().filter(|option| option.is_on()).count();
@@ -27,21 +27,19 @@ impl DebugMenu {
             RichText::new(format!("Debug ({options_on} on)")).color(ui.visuals().warn_fg_color)
         };
         let Self { open, query } = self;
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let button = ui.button(title);
-            if button.clicked() {
-                // It opens with an empty search.
-                if !*open {
-                    query.clear();
-                }
-                *open = !*open;
+        let button = ui.button(title);
+        if button.clicked() {
+            // It opens with an empty search.
+            if !*open {
+                query.clear();
             }
-            egui::Popup::menu(&button)
-                .open_bool(open)
-                // Stays open while several options are switched in a row.
-                .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| show_entries(ui, query, commands));
-        });
+            *open = !*open;
+        }
+        egui::Popup::menu(&button)
+            .open_bool(open)
+            // Stays open while several options are switched in a row.
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| show_entries(ui, query, commands));
     }
 }
 

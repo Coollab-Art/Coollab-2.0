@@ -1,4 +1,5 @@
 use crate::Result;
+use crate::ResultExt;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -56,7 +57,7 @@ impl CanonicalizedPath {
     pub fn new(path: &Path) -> Result<Self> {
         std::fs::canonicalize(path)
             .map(Self)
-            .map_err(|e| format!("Failed to canonicalize path '{}': {e}", path.display()).into())
+            .with_context(|| format!("Failed to canonicalize path '{}'", path.display()))
     }
 
     pub fn as_path(&self) -> &Path {

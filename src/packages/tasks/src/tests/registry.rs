@@ -1,4 +1,5 @@
 use super::*;
+use utils::user_error;
 
 #[test]
 fn the_registry_follows_a_task_from_queued_to_done() {
@@ -20,7 +21,7 @@ fn a_task_that_panics_fails_with_an_internal_error() {
     let handle = tasks.spawn(panicking).unwrap();
     poll_all(&tasks, Lane::Cpu);
     let error = handle.try_output().unwrap().unwrap_err();
-    assert!(utils::is_internal(&error));
+    assert_eq!(error.kind(), utils::ErrorKind::Internal);
     assert_eq!(tasks.info(handle.id()).unwrap().state, TaskState::Failed);
     // The scheduler survived it.
     let _next = tasks.spawn(probe("next", Family::Visible, &log));
@@ -193,14 +194,14 @@ fn the_snapshot_is_sorted_by_id_across_live_and_finished_tasks() {
 fn a_failed_task_records_its_error() {
     let (tasks, _, log) = tasks();
     let mut task = probe("task", Family::Visible, &log);
-    task.body = body(|_| async { Err("the disk is full".into()) });
+    task.body = body(|_| async { Err(user_error!("the disk is full")) });
     let handle = tasks.spawn(task).unwrap();
     poll_all(&tasks, Lane::Cpu);
     let info = tasks.info(handle.id()).unwrap();
     assert_eq!(info.state, TaskState::Failed);
-    assert!(info.error.unwrap().contains("disk"));
+    assert!(info.error.unwrap().to_string().contains("disk"));
     let error = handle.try_output().unwrap().unwrap_err();
-    assert!(!utils::is_internal(&error));
+    assert_ne!(error.kind(), utils::ErrorKind::Internal);
     assert!(!is_cancelled(&error));
 }
 
@@ -347,4 +348,61 @@ fn a_sleeping_task_reports_when_it_may_run_again() {
 
     clock.advance(Duration::from_secs(2));
     assert_eq!(tasks.info(sleeper.id()).unwrap().ready_in_ms, Some(3000));
+}
+
+#[test]
+fn a_failure_nobody_reads_is_kept_for_the_app_and_one_read_is_not() {
+    let (tasks, _, log) = tasks();
+    let failing = |name| {
+        let mut task = probe(name, Family::Visible, &log);
+        task.body = body(|_| async { Err(utils::user_error!("it broke")) });
+        task
+    };
+    // `WhenUnwanted::Continue`: dropping the handle leaves it running, and
+    // nobody is left to read how it ends.
+    drop(tasks.spawn(failing("unread")).unwrap());
+    let read = tasks.spawn(failing("read")).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+
+    let unread: Vec<String> = tasks
+        .take_unread_failures()
+        .into_iter()
+        .map(|info| info.name)
+        .collect();
+    assert_eq!(unread, ["unread"]);
+    assert!(tasks.take_unread_failures().is_empty());
+    assert!(matches!(read.try_end(), Some(TaskEnd::Failed(_))));
+}
+
+/// An awaiter woken by the failure may read it and drop its handle before
+/// the scheduler is done finishing the task: it still read it.
+#[test]
+fn a_failure_whose_awaiter_drops_its_handle_on_wake_is_read() {
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Wake, Waker};
+
+    struct DropOnWake(Mutex<Option<TaskHandle<u32>>>);
+    impl Wake for DropOnWake {
+        fn wake(self: Arc<Self>) {
+            self.0.lock().unwrap().take();
+        }
+    }
+
+    let (tasks, _, log) = tasks();
+    let mut failing = probe("failing", Family::Visible, &log);
+    failing.body = body(|_| async { Err(user_error!("it broke")) });
+    let awaiter = Arc::new(DropOnWake(Mutex::new(Some(tasks.spawn(failing).unwrap()))));
+    let waker = Waker::from(awaiter.clone());
+    {
+        let mut handle = awaiter.0.lock().unwrap();
+        let handle = handle.as_mut().unwrap();
+        assert!(
+            std::pin::Pin::new(handle)
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+    }
+    poll_all(&tasks, Lane::Cpu);
+    assert!(awaiter.0.lock().unwrap().is_none(), "woken");
+    assert!(tasks.take_unread_failures().is_empty());
 }

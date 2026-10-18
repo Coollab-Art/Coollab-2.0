@@ -1,4 +1,4 @@
-﻿// See `66-Video Playback Node.md`
+// See `66-Video Playback Node.md`
 
 use crate::prelude::*;
 use std::path::Path;
@@ -59,15 +59,14 @@ impl Operation for OpVideoPlayer {
         let time_seconds = match ctx.resolve_value(self.desc.time.from)? {
             Value::Float(seconds) => seconds.0,
             other => {
-                return Err(format!("Video player: expected a Float time, got {other:?}").into());
+                return Err(user_error!(
+                    "Video player: expected a Float time, got {other:?}"
+                ));
             }
         };
 
         // Lazy-init decoder on first execute
-        let mut decoder_guard = self
-            .decoder
-            .lock()
-            .map_err(|error| format!("Video decoder mutex poisoned: {error}"))?;
+        let mut decoder_guard = utils::lock(&self.decoder);
         if decoder_guard.is_none() {
             tracing::info!("Video player: opening '{}'", self.desc.path.display());
             *decoder_guard = Some(VideoDecoder::open(&self.desc.path)?);
@@ -75,7 +74,7 @@ impl Operation for OpVideoPlayer {
         }
         let decoder = decoder_guard
             .as_mut()
-            .ok_or("Video decoder should be initialized")?;
+            .internal_context("the video decoder was opened just above")?;
 
         // Compute target frame from time
         let video_time = if decoder.duration_seconds > 0.0 {
@@ -87,10 +86,7 @@ impl Operation for OpVideoPlayer {
 
         // Check cache
         {
-            let cache = self
-                .cached_frame
-                .lock()
-                .map_err(|error| format!("Cache mutex poisoned: {error}"))?;
+            let cache = utils::lock(&self.cached_frame);
             if let Some(cached) = cache.as_ref()
                 && cached.frame_index == target_frame
             {
@@ -112,7 +108,9 @@ impl Operation for OpVideoPlayer {
                 Err(DecodeError::Eof) => {
                     loop_attempts += 1;
                     if loop_attempts > 1 {
-                        return Err("Video: failed to decode any frames after looping".into());
+                        return Err(user_error!(
+                            "Video: failed to decode any frames after looping"
+                        ));
                     }
                     tracing::debug!("Video EOF, looping to start");
                     decoder.seek_to_start()?;
@@ -124,7 +122,7 @@ impl Operation for OpVideoPlayer {
         let image = match rgba_image {
             Some(img) => img,
             None => {
-                return Err("No video frame decoded".into());
+                return Err(user_error!("No video frame decoded"));
             }
         };
         let image_data = ImageData::from_cpu(
@@ -134,10 +132,7 @@ impl Operation for OpVideoPlayer {
 
         // Update cache
         {
-            let mut cache = self
-                .cached_frame
-                .lock()
-                .map_err(|error| format!("Cache mutex poisoned: {error}"))?;
+            let mut cache = utils::lock(&self.cached_frame);
             *cache = Some(CachedFrame {
                 frame_index: target_frame,
                 image_data: image_data.clone(),
@@ -182,23 +177,22 @@ struct VideoDecoder {
 unsafe impl Send for VideoDecoder {}
 
 static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();
-static FFMPEG_INIT_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static FFMPEG_INIT_ERROR: Mutex<Option<Error>> = Mutex::new(None);
 
 fn ensure_ffmpeg_initialized() -> Result<()> {
     FFMPEG_INIT.call_once(|| {
-        if let Err(error) = ffmpeg::init()
-            && let Ok(mut guard) = FFMPEG_INIT_ERROR.lock()
-        {
-            *guard = Some(format!("Failed to initialize FFmpeg: {error}"));
+        if let Err(error) = ffmpeg::init() {
+            *utils::lock(&FFMPEG_INIT_ERROR) = Some(
+                Error::from(error)
+                    .context("Failed to initialize FFmpeg")
+                    .fix("reinstall the application: its FFmpeg libraries may be damaged"),
+            );
         }
     });
-    let guard = FFMPEG_INIT_ERROR
-        .lock()
-        .map_err(|error| format!("FFmpeg init error mutex poisoned: {error}"))?;
-    if let Some(error) = guard.as_ref() {
-        return Err(error.clone().into());
+    match utils::lock(&FFMPEG_INIT_ERROR).as_ref() {
+        Some(error) => Err(error.clone()),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 impl VideoDecoder {
@@ -206,12 +200,12 @@ impl VideoDecoder {
         ensure_ffmpeg_initialized()?;
 
         let input_context = ffmpeg::format::input(path)
-            .map_err(|error| format!("Failed to open video '{}': {error}", path.display()))?;
+            .with_context(|| format!("Failed to open video '{}'", path.display()))?;
 
         let video_stream = input_context
             .streams()
             .best(ffmpeg::media::Type::Video)
-            .ok_or_else(|| format!("No video stream found in '{}'", path.display()))?;
+            .with_context(|| format!("No video stream found in '{}'", path.display()))?;
 
         let video_stream_index = video_stream.index();
 
@@ -243,11 +237,11 @@ impl VideoDecoder {
 
         let codec_parameters = video_stream.parameters();
         let decoder_context = ffmpeg::codec::Context::from_parameters(codec_parameters)
-            .map_err(|error| format!("Failed to create codec context: {error}"))?;
+            .context("Failed to create codec context")?;
         let decoder = decoder_context
             .decoder()
             .video()
-            .map_err(|error| format!("Failed to open video decoder: {error}"))?;
+            .context("Failed to open video decoder")?;
 
         let width = decoder.width();
         let height = decoder.height();
@@ -261,7 +255,7 @@ impl VideoDecoder {
             height,
             ffmpeg::software::scaling::Flags::BILINEAR,
         )
-        .map_err(|error| format!("Failed to create pixel format scaler: {error}"))?;
+        .context("Failed to create pixel format scaler")?;
 
         Ok(Self {
             input_context,
@@ -293,7 +287,7 @@ impl VideoDecoder {
                 Err(ffmpeg::Error::Eof) => return Err(DecodeError::Eof),
                 Err(error) => {
                     return Err(DecodeError::Other(
-                        format!("Failed to receive decoded frame: {error}").into(),
+                        Error::from(error).context("could not receive a decoded frame"),
                     ));
                 }
             }
@@ -321,7 +315,7 @@ impl VideoDecoder {
         let mut rgba_frame = ffmpeg::frame::Video::empty();
         self.scaler
             .run(decoded_frame, &mut rgba_frame)
-            .map_err(|error| format!("Pixel format conversion failed: {error}"))?;
+            .context("Pixel format conversion failed")?;
         let image = copy_frame_to_rgba_image(&rgba_frame, self.size)?;
         self.current_frame_index += 1;
         Ok(image)
@@ -330,12 +324,11 @@ impl VideoDecoder {
     /// Returns false on EOF (no more packets).
     fn send_next_video_packet(&mut self) -> Result<bool> {
         for packet_result in self.input_context.packets() {
-            let (stream, packet) =
-                packet_result.map_err(|error| format!("Failed to read packet: {error}"))?;
+            let (stream, packet) = packet_result.context("Failed to read packet")?;
             if stream.index() == self.video_stream_index {
                 self.decoder
                     .send_packet(&packet)
-                    .map_err(|error| format!("Failed to send packet to decoder: {error}"))?;
+                    .context("Failed to send packet to decoder")?;
                 return Ok(true);
             }
         }
@@ -345,7 +338,7 @@ impl VideoDecoder {
     fn seek_to_start(&mut self) -> Result<()> {
         self.input_context
             .seek(0, 0..i64::MAX)
-            .map_err(|error| format!("Failed to seek to start: {error}"))?;
+            .context("Failed to seek to start")?;
         self.decoder.flush();
         self.current_frame_index = 0;
         Ok(())
@@ -379,5 +372,5 @@ fn copy_frame_to_rgba_image(
     };
 
     image::RgbaImage::from_raw(size.width(), size.height(), pixels)
-        .ok_or_else(|| "Failed to create RgbaImage from decoded video frame".into())
+        .context("Failed to create RgbaImage from decoded video frame")
 }

@@ -2,7 +2,6 @@
 
 use crate::graph::RtFunction;
 use crate::prelude::*;
-use utils::internal;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -55,14 +54,14 @@ impl Transition {
     /// The clock reading progress is measured against.
     fn now_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
         let Value::Time(now) = ctx.resolve_value(self.time.from)? else {
-            return Err(internal!("the Switcher's time pin is not a Time"));
+            return Err(internal_error!("the Switcher's time pin is not a Time"));
         };
         Ok(now.time_in_seconds_f64())
     }
 
     fn duration_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
         let Value::Float(FloatValue(duration)) = ctx.resolve_value(self.duration.from)? else {
-            return Err(internal!(
+            return Err(internal_error!(
                 "the Switcher's transition_duration pin is not a Float"
             ));
         };
@@ -192,7 +191,7 @@ impl OpSwitcher {
         let Value::Bool(BoolValue(reset_time)) =
             ctx.resolve_value(self.reset_time_on_scene_change.from)?
         else {
-            return Err(internal!(
+            return Err(internal_error!(
                 "the Switcher's reset_time_on_scene_change pin is not a Bool"
             ));
         };
@@ -232,12 +231,12 @@ impl OpSwitcher {
     ) -> Result<Data> {
         let subgraph = subgraphs
             .get_mut(index)
-            .ok_or_else(|| internal!("Switcher has no scene {index}"))?;
+            .ok_or_else(|| internal_error!("Switcher has no scene {index}"))?;
         // Scenes are generators (no parent inputs).
         subgraph.execute(&[], &mut ctx.shared_context())?;
         subgraph
             .output_data()
-            .ok_or_else(|| internal!("Switcher scene {index} has no output"))
+            .ok_or_else(|| internal_error!("Switcher scene {index} has no output"))
     }
 }
 
@@ -288,7 +287,8 @@ impl Operation for OpSwitcher {
             // graph producing a value has none.
             let render_size = ctx
                 .render_size
-                .ok_or("An empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either. Give the switcher a scene.")?;
+                .context("an empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either")
+                .fix("give the switcher a scene")?;
             return Ok(vec![Data::Image(ctx.flat_colors.get(
                 0.,
                 0.,
@@ -300,7 +300,9 @@ impl Operation for OpSwitcher {
         self.execution_count += 1;
 
         let Value::Int(IntValue(selected)) = ctx.resolve_value(self.active_scene.from)? else {
-            return Err(internal!("the Switcher's active_scene pin is not an Int"));
+            return Err(internal_error!(
+                "the Switcher's active_scene pin is not an Int"
+            ));
         };
         let index = self.wrap(selected);
 
@@ -331,14 +333,16 @@ impl Operation for OpSwitcher {
         // `crossfade_progress` answered `Some`, which it only does with a
         // transition in hand.
         let Some(transition) = self.transition.as_mut() else {
-            return Err(internal!("the Switcher's transition vanished mid-frame"));
+            return Err(internal_error!(
+                "the Switcher's transition vanished mid-frame"
+            ));
         };
         transition.function.execute(
             &[&arguments[0], &arguments[1], &arguments[2]],
             &mut ctx.shared_context(),
         )?;
         Ok(vec![transition.function.output_data().ok_or_else(
-            || internal!("the Switcher's transition has no output"),
+            || internal_error!("the Switcher's transition has no output"),
         )?])
     }
 }

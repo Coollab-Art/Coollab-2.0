@@ -1,4 +1,5 @@
 use super::*;
+use utils::user_error;
 
 #[test]
 fn supersede_cancels_the_task_with_the_same_key() {
@@ -120,12 +121,15 @@ fn an_error_is_shared_by_every_dedup_handle_and_keeps_its_classification() {
         task.body = body;
         tasks.spawn(task).unwrap()
     };
-    let first = spawn("first", body(|_| async { Err(utils::internal!("bug")) }));
+    let first = spawn(
+        "first",
+        body(|_| async { Err(utils::internal_error!("bug")) }),
+    );
     let second = spawn("second", None);
     poll_all(&tasks, Lane::Cpu);
     for handle in [&first, &second] {
         let error = handle.try_output().unwrap().unwrap_err();
-        assert!(utils::is_internal(&error));
+        assert_eq!(error.kind(), utils::ErrorKind::Internal);
         assert!(!is_cancelled(&error));
     }
     let third = spawn("third", body(|_| std::future::pending()));
@@ -263,7 +267,7 @@ fn a_child_nothing_else_wants_is_cancelled_when_its_parent_fails() {
         child.when_unwanted = WhenUnwanted::Cancel;
         child.body = body(|_| std::future::pending());
         drop(task.spawn(child)?);
-        Err("the parent failed".into())
+        Err(user_error!("the parent failed"))
     });
     let parent = tasks.spawn(parent).unwrap();
     poll_all(&tasks, Lane::Cpu);
@@ -404,7 +408,7 @@ fn a_failing_child_does_not_fail_the_parent_that_awaits_it() {
     let child_log = log.clone();
     parent.body = body(move |task| async move {
         let mut child = probe("child", Family::Visible, &child_log);
-        child.body = body(|_| async { Err("the child failed".into()) });
+        child.body = body(|_| async { Err(user_error!("the child failed")) });
         match task.spawn(child)?.await {
             Ok(value) => Ok(value),
             Err(_) => Ok(99),
@@ -593,5 +597,57 @@ fn a_parent_whose_awaited_child_was_cancelled_fails() {
     tasks.cancel(child.id);
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(tasks.info(child.id).unwrap().state, TaskState::Cancelled);
-    assert_eq!(parent.state(), TaskState::Failed);
+    let Some(TaskEnd::Failed(error)) = parent.try_end() else {
+        panic!("the parent failed for want of its child");
+    };
+    assert!(is_cancelled(&error));
+}
+
+#[test]
+fn try_end_answers_only_once_the_task_is_terminal() {
+    let (tasks, _, log) = tasks();
+    let handle = Arc::new(Mutex::new(
+        tasks.spawn(probe("task", Family::Visible, &log)).unwrap(),
+    ));
+    /// Woken by the output landing, which happens before the record turns
+    /// terminal: the one moment `try_output` and `try_end` disagree.
+    struct Observer {
+        handle: Arc<Mutex<TaskHandle<u32>>>,
+        seen: Mutex<Option<(bool, bool)>>,
+    }
+    impl std::task::Wake for Observer {
+        fn wake(self: Arc<Self>) {
+            let handle = self.handle.lock().unwrap();
+            *self.seen.lock().unwrap() =
+                Some((handle.try_output().is_some(), handle.try_end().is_some()));
+        }
+    }
+    let observer = Arc::new(Observer {
+        handle: handle.clone(),
+        seen: Mutex::new(None),
+    });
+    let waker = std::task::Waker::from(observer.clone());
+    assert!(
+        Pin::new(&mut *handle.lock().unwrap())
+            .poll(&mut std::task::Context::from_waker(&waker))
+            .is_pending()
+    );
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(*observer.seen.lock().unwrap(), Some((true, false)));
+    assert!(matches!(
+        handle.lock().unwrap().try_end(),
+        Some(TaskEnd::Done(1))
+    ));
+}
+
+#[test]
+fn a_task_cancelled_itself_ends_cancelled() {
+    let (tasks, _, log) = tasks();
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|_| std::future::pending());
+    let handle = tasks.spawn(task).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    handle.cancel();
+    poll_all(&tasks, Lane::Cpu);
+    assert!(matches!(handle.try_end(), Some(TaskEnd::Cancelled)));
 }

@@ -28,7 +28,9 @@ pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
 use crate::document::{Document, Edit, NodeId, NodeIdMinter};
+use crate::errors::Errors;
 use crate::image_export_dialog::ImageExportDialog;
+use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
 use crate::quit::Quit;
@@ -310,7 +312,7 @@ impl Task for FrameAnswer {
 
     async fn run(self, _task: TaskContext) -> Result<CommandOutput> {
         self.output.await.unwrap_or_else(|_| {
-            Err(utils::internal!(
+            Err(utils::internal_error!(
                 "a command's frame answer was dropped without an answer"
             ))
         })
@@ -319,10 +321,10 @@ impl Task for FrameAnswer {
 
 /// Where the answer to a command issued from outside the UI goes - a client's
 /// over HTTP, a test's - once the frame that runs it has.
-pub struct Reply(oneshot::Sender<std::result::Result<CommandCompletion, ReportedError>>);
+pub struct Reply(oneshot::Sender<Result<CommandCompletion>>);
 
 /// The other end of a [`Reply`].
-pub type Answer = oneshot::Receiver<std::result::Result<CommandCompletion, ReportedError>>;
+pub type Answer = oneshot::Receiver<Result<CommandCompletion>>;
 
 impl Reply {
     pub fn new() -> (Self, Answer) {
@@ -332,9 +334,7 @@ impl Reply {
 
     pub fn send(self, completion: Result<CommandCompletion>) {
         // The caller gave up waiting: nobody to answer any more.
-        let _ = self
-            .0
-            .send(completion.map_err(|error| ReportedError::of(&error)));
+        let _ = self.0.send(completion);
     }
 }
 
@@ -358,26 +358,6 @@ pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
 }
 
-/// An error in the form a client reads it: the message and whether it is a
-/// bug on our side. `Clone`, which `utils::Error` is not, so it can be kept
-/// as a snapshot and sent to several clients.
-#[derive(Clone, Debug)]
-pub struct ReportedError {
-    pub message: String,
-    /// A bug on our side rather than something the user can fix - see
-    /// `166-Internal Errors.md`.
-    pub is_internal: bool,
-}
-
-impl ReportedError {
-    pub fn of(error: &utils::Error) -> Self {
-        Self {
-            message: error.to_string(),
-            is_internal: utils::is_internal(error),
-        }
-    }
-}
-
 /// Everything a command may touch. Built once per command by the app; the
 /// history is reachable only through the methods below, so a command cannot
 /// bypass the entry being recorded for it.
@@ -398,11 +378,13 @@ pub struct CommandContext<'a> {
     /// The task system, for the `tasks.*` commands and for a command that
     /// starts background work.
     pub tasks: &'a tasks::Tasks,
-    /// What the preview is showing over the last frame, if anything went
-    /// wrong - a snapshot rather than a borrow, since running a command may
-    /// replace it. Reported by `preview.last_error`, so a client driving the
-    /// editor sees the same failure the user does.
-    pub last_error: Option<ReportedError>,
+    /// Where a command reports what went wrong, and what `errors.list`
+    /// reads, so a client driving the editor sees the same failures the
+    /// user does.
+    pub errors: &'a mut Errors,
+    /// Where this session logs, for the `log.*` commands. `None` when it
+    /// only logs to the console.
+    pub log: Option<&'a LogSession>,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
     /// `window.screenshot`s waiting for this frame to be painted.
@@ -432,7 +414,8 @@ impl<'a> CommandContext<'a> {
         quit: &'a mut Quit,
         server: Option<ServerInfo>,
         tasks: &'a tasks::Tasks,
-        last_error: Option<ReportedError>,
+        errors: &'a mut Errors,
+        log: Option<&'a LogSession>,
         ui: &'a mut egui::Ui,
         history: &'a mut History,
     ) -> Self {
@@ -448,7 +431,8 @@ impl<'a> CommandContext<'a> {
             quit,
             server,
             tasks,
-            last_error,
+            errors,
+            log,
             recompile_requested: false,
             window_captures: Vec::new(),
             ui_tree_requests: Vec::new(),
@@ -544,6 +528,11 @@ impl<'a> CommandContext<'a> {
     /// entry instead of merging.
     pub fn break_coalescing(&mut self, key: &CoalesceKey) {
         self.history.break_coalescing(key);
+    }
+
+    /// The gesture the last command joined: see [`History::gesture`].
+    pub fn gesture(&self) -> Option<u64> {
+        self.history.gesture()
     }
 
     /// egui's clock, in seconds. Not `Instant`, which has no monotonic clock

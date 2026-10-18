@@ -2,6 +2,7 @@
 //! only view state - pan, zoom, selection, the gesture in progress, and what
 //! it drew last frame - never the graph.
 
+mod animate;
 mod content;
 mod draw;
 mod events;
@@ -50,6 +51,8 @@ pub struct Canvas<I> {
     gesture: Gesture<I>,
     hovered: Hovered<I>,
     room: Option<Room<I>>,
+    /// The view moving somewhere on its own, while it does.
+    animation: Option<animate::ViewAnimation>,
     /// Where the nodes reported in this frame's `NodesMoved` are drawn, since
     /// the graph only learns of the move after `show` returns. Without it a
     /// dropped node would flash back to where it started for one frame. See
@@ -85,6 +88,7 @@ impl<I> Default for Canvas<I> {
             gesture: Gesture::default(),
             hovered: Hovered::default(),
             room: None,
+            animation: None,
             settled: BTreeMap::new(),
         }
     }
@@ -208,7 +212,10 @@ impl<I: NodeIdentifier> Canvas<I> {
         // a window) over it. Not the background's `contains_pointer`: nodes and
         // pins sit on their own sublayer, which would hide the pointer from it.
         let over_canvas = ui.ctx().rect_contains_pointer(parent_layer, panel_rect);
+        let view_before = self.view;
         self.navigate(&canvas_ui, &background, panel_rect, over_canvas, style);
+        self.stop_animation_if_moved(view_before);
+        self.advance_view_animation(ui.ctx());
 
         let to_global = self.view.to_global(panel_rect);
         let content_scale = self.view.zoom.max(1.0);

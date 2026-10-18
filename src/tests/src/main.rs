@@ -24,42 +24,19 @@ mod test_definition;
 mod test_discovery;
 mod test_kind;
 
-/// Test-infra error: a plain message string, deliberately NOT `utils::Error`.
-/// Keeping the tests decoupled from the engine's error type (which will grow
-/// structured variants) means a test only ever carries a human-readable
-/// message. The `From` impls let `?` absorb a `utils::Error` (stringified) or an
-/// ad-hoc `String`/`&str` with no `.map_err(|e| e.to_string())` at the call site.
-#[derive(Debug)]
-pub struct TestError(pub String);
+/// The engine's error, for the test infrastructure too: a test failure is
+/// whatever `Display` says, and an internal error (`ErrorKind::Internal`)
+/// is a bug the suite must never let through quietly.
+pub use utils::{Error, Result};
 
-impl std::fmt::Display for TestError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+/// What a failure prints: the one line, or everything (the backtrace too)
+/// for a bug in our own code, since a dev is the one reading.
+pub fn describe_error(error: &Error) -> String {
+    match error.kind() {
+        utils::ErrorKind::User | utils::ErrorKind::Unsupported => error.to_string(),
+        utils::ErrorKind::Internal => error.details(),
     }
 }
-
-impl From<utils::Error> for TestError {
-    fn from(error: utils::Error) -> Self {
-        Self(error.to_string())
-    }
-}
-
-impl From<String> for TestError {
-    fn from(message: String) -> Self {
-        Self(message)
-    }
-}
-
-impl From<&str> for TestError {
-    fn from(message: &str) -> Self {
-        Self(message.to_owned())
-    }
-}
-
-/// Test-infra `Result` carrying a `TestError`. Shadowing the prelude `Result` at
-/// crate root makes the one-type-param form work crate-wide; for the few
-/// two-param uses, write `std::result::Result<T, E>` explicitly.
-pub type Result<T> = std::result::Result<T, TestError>;
 
 use all_tests_to_run::{all_tests, tests_to_run};
 use colored::Colorize;
@@ -69,7 +46,7 @@ use run_tests::{TestRunConfig, run_tests};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
-use utils::{ImageSize, plural_suffix};
+use utils::{ImageSize, ResultExt, plural_suffix};
 
 use crate::parse_cli_args::parse_cli_args;
 
@@ -98,7 +75,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("{}", format!("ERROR: {e}").red());
+            eprintln!("{}", format!("ERROR: {}", describe_error(&e)).red());
             ExitCode::FAILURE
         }
     }
@@ -114,7 +91,7 @@ fn run() -> Result<ExitCode> {
     // already crate-root-relative (see `reference_dir`/`tmp_dir` below), so this
     // only fixes up CWD-relative paths that flow in through test data.
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"))
-        .map_err(|e| format!("Failed to set the working directory to the crate root: {e}"))?;
+        .context("Failed to set the working directory to the crate root")?;
 
     let args = parse_cli_args()?;
 
@@ -123,8 +100,7 @@ fn run() -> Result<ExitCode> {
     let reference_dir = crate_dir.join("refs");
     let tmp_dir = crate_dir.join("tmp");
 
-    std::fs::create_dir_all(&tmp_dir)
-        .map_err(|e| format!("Failed to create tmp directory: {e}"))?;
+    std::fs::create_dir_all(&tmp_dir).context("Failed to create tmp directory")?;
 
     // Orphan detection needs every test, so it runs before filtering. Only in
     // Compare mode: the write modes are how you *repair* a reference set, so
@@ -259,12 +235,14 @@ fn run() -> Result<ExitCode> {
         // sources lands in `tmp/` during an `--update-refs` run just as it would
         // during a comparison.
         RunMode::Compare | RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
-            utils::dir_has_entries(&tmp_dir).then(|| {
-                format!("Check differences in {tmp_dir_link}")
-                    .yellow()
-                    .bold()
-                    .to_string()
-            })
+            utils::dir_has_entries(&tmp_dir)
+                .expect("tmp/ was created at startup")
+                .then(|| {
+                    format!("Check differences in {tmp_dir_link}")
+                        .yellow()
+                        .bold()
+                        .to_string()
+                })
         }
         RunMode::Preview(_) => Some({
             format!("Previews saved in {tmp_dir_link}")

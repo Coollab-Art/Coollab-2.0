@@ -35,6 +35,11 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- ✨ Errors are shown where you can act on them: a toast for a failed action (stays until dismissed, with what to try), the compile error over the preview goes away with the edit that fixes it, and a broken node gets a badge - "Show me where" selects it and brings it into view. An "Errors" entry in the menu bar lists what is wrong now and everything reported this session
+- ✨ A bug of ours says so, with a "please report this bug" block (sending comes next)
+- ✨ Coollab writes a log file per session (Windows: `%LOCALAPPDATA%\Coollab2\logs`), with the build, the machine, the GPU and every action in it - what a bug report will need. `log.read` and `log.reveal` for agents and the palette
+- ✨ F shows the selected nodes, or the whole graph when nothing is selected, and Home always the whole graph, moving the canvas there smoothly
+- 🐛 A failed export, or a failed background job, no longer sits silently in the preview or disappears: it is reported where you are looking, and an export that found its file created meanwhile reopens the dialog to let you replace it
 - ✨ Node editor: place nodes from the node menu (`A`, a right-click on empty space, or by dropping a wire on empty space), wire them, move, select, cut and delete them, with every gesture listed in the Highlights
 - ✨ Live preview of the selected node, recompiled in the background whenever the graph changes, without freezing the interface; when a shader doesn't compile, the preview says why
 - 🟦 Generators: Black Hole Sun, Cloud Eleven, Cloud Vortex, Cloudy Shapes, Color Diffusion Flow, Data Blocks, Date, Game of Life, Particle Zoom, Plasma Emitter, Space Is the Place, The Weave, Truchet, Turbulent Shapes, Weird Worms

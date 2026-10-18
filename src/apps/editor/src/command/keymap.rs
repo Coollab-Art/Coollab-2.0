@@ -118,10 +118,12 @@ struct Binding {
     while_typing: WhileTyping,
 }
 
-/// What a binding does while a text field has the keyboard.
+/// What a binding does while a text field or a modal dialog has the
+/// keyboard ([`keyboard_is_free`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WhileTyping {
-    /// Leaves the key to the field: Ctrl+Z there is the field's.
+    /// Leaves the key to the field or the dialog: Ctrl+Z in a field is the
+    /// field's, and A must not open the nodes menu behind the export dialog.
     Yields,
     Fires,
 }
@@ -146,15 +148,21 @@ fn build<C: Command + Default + 'static>() -> Box<dyn Command> {
 
 /// Reads this frame's keys and issues the commands they are bound to.
 pub fn issue_shortcut_commands(ui: &egui::Ui, commands: &mut CommandQueue) {
-    let typing = ui.ctx().egui_wants_keyboard_input();
+    let keyboard_is_free = keyboard_is_free(ui.ctx());
     for binding in BINDINGS {
-        if typing && binding.while_typing == WhileTyping::Yields {
+        if !keyboard_is_free && binding.while_typing == WhileTyping::Yields {
             continue;
         }
         if binding.chords.iter().any(|chord| chord.consume(ui)) {
             commands.push_boxed((binding.build)());
         }
     }
+}
+
+/// Neither a text field nor a modal dialog has the keyboard: what every
+/// key acting on the editor behind them checks first.
+pub fn keyboard_is_free(ctx: &egui::Context) -> bool {
+    !ctx.egui_wants_keyboard_input() && ctx.memory(|memory| memory.top_modal_layer()).is_none()
 }
 
 /// Every chord bound to the command, as a button shows them - "Ctrl+Y /

@@ -64,7 +64,7 @@ impl Operation for OpFrameHistoryRead {
         let data = self
             .fallback
             .output_data()
-            .ok_or("FrameHistoryRead fallback produced no output")?;
+            .internal_context("FrameHistoryRead fallback produced no output")?;
         Ok(vec![data])
     }
 
@@ -110,8 +110,8 @@ impl Operation for OpFrameHistoryRead {
 fn frames_ago_value(value: Value) -> Result<i64> {
     match value {
         Value::Int(int) => Ok(int.0),
-        other => {
-            Err(format!("frames_ago pin fed by non-int value {other:?} (compiler bug)").into())
-        }
+        other => Err(internal_error!(
+            "frames_ago pin fed by non-int value {other:?} (compiler bug)"
+        )),
     }
 }

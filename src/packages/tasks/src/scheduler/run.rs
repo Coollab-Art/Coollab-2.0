@@ -3,7 +3,6 @@
 //! Blocking lanes.
 
 use super::{Budget, Inner, PollOutcome};
-use crate::context::panic_message;
 use crate::queue::{Entry, Work};
 use crate::record::Record;
 use crate::{Lane, TaskState};
@@ -20,8 +19,8 @@ use crate::queue::Lanes;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Weak;
 #[cfg(not(target_arch = "wasm32"))]
-use utils::Result;
-use utils::lock;
+use utils::{Result, ResultExt};
+use utils::{internal_error, lock, panic_message};
 
 thread_local! {
     /// The task being polled on this thread, so a handle awaited from inside
@@ -110,7 +109,7 @@ impl Inner {
             Err(panic) => self.finish(
                 &record,
                 TaskState::Failed,
-                Some(format!("panicked: {}", panic_message(&*panic))),
+                Some(internal_error!("panicked: {}", panic_message(&*panic))),
             ),
         }
     }
@@ -145,7 +144,7 @@ impl Inner {
                 let worker = std::thread::Builder::new()
                     .name(format!("tasks-{lane:?}-{index}").to_lowercase())
                     .spawn(move || worker_loop(inner, lanes, lane))
-                    .map_err(|error| format!("could not start a task worker thread: {error}"))?;
+                    .context("could not start a task worker thread")?;
                 lock(&self.workers).push(worker);
             }
         }

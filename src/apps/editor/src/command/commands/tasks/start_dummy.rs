@@ -16,7 +16,8 @@ use utils::Result;
 pub struct StartDummy {
     /// How long it takes, roughly.
     pub seconds: f32,
-    /// Whether it fails at the end instead of succeeding.
+    /// Whether it fails at the end, with an internal error: what exercises
+    /// the bug-report toast.
     pub fail: bool,
 }
 

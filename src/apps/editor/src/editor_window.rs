@@ -3,7 +3,7 @@
 
 use egui_winit::accesskit_winit;
 use std::sync::Arc;
-use utils::{ImageSize, Result};
+use utils::{ImageSize, Result, ResultExt};
 use winit::window::Window;
 
 use crate::command::commands;
@@ -41,9 +41,32 @@ impl EditorWindow {
         let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
-            .map_err(|error| format!("could not create the window's surface: {error}"))?;
+            .context("could not create the window's surface")?;
 
         let (adapter, device, queue) = pollster::block_on(request_gpu(&instance, Some(&surface)))?;
+        {
+            let info = adapter.get_info();
+            tracing::info!(
+                target: "coollab::system",
+                "gpu: {} ({:?}, {}, driver {} {})",
+                info.name, info.device_type, info.backend, info.driver, info.driver_info
+            );
+            for monitor in window.available_monitors() {
+                let size = monitor.size();
+                tracing::info!(
+                    target: "coollab::system",
+                    "display: {} {}x{} at {:.2}x, {} Hz",
+                    monitor.name().unwrap_or_default(),
+                    size.width,
+                    size.height,
+                    monitor.scale_factor(),
+                    monitor
+                        .refresh_rate_millihertz()
+                        .map(|millihertz| (millihertz / 1000).to_string())
+                        .unwrap_or_else(|| "?".to_owned())
+                );
+            }
+        }
 
         let surface_caps = surface.get_capabilities(&adapter);
         let size = window.inner_size();

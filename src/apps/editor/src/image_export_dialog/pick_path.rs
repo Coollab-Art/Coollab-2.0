@@ -3,6 +3,7 @@
 
 use super::set_path;
 use crate::editor_state::EditorState;
+use crate::errors::{Errors, Location};
 use crate::widgets::{self, Enabled};
 use egui::{Button, Ui};
 use std::time::Duration;
@@ -92,6 +93,7 @@ pub(super) fn show_browse_button(
     window: Option<&Window>,
     picking_file: &mut Option<TaskHandle<()>>,
     tasks: &Tasks,
+    errors: &mut Errors,
 ) {
     let enabled = Enabled::when(picking_file.is_none(), "The file picker is already open.");
     let clicked = widgets::add_enabled(ui, enabled, Button::new("Browse...")).clicked();
@@ -107,7 +109,12 @@ pub(super) fn show_browse_button(
         }) {
             Ok(handle) => *picking_file = Some(handle),
             // Refused only while shutting down.
-            Err(error) => tracing::error!("the file picker could not open: {error}"),
+            Err(error) => errors.report(
+                error
+                    .context("the file picker could not open")
+                    .fix("type the path instead"),
+                Some(Location::ExportDialog),
+            ),
         }
     }
 }

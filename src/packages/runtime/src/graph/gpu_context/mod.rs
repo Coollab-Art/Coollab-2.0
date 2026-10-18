@@ -109,7 +109,7 @@ impl<'a> GpuContext<'a> {
         let encoder = self
             .encoder
             .as_mut()
-            .ok_or("texture_context_and_encoder called without an encoder")?;
+            .internal_context("texture_context_and_encoder called without an encoder")?;
         Ok((
             TextureContext {
                 wgpu: self.wgpu,
@@ -126,7 +126,7 @@ impl<'a> GpuContext<'a> {
         let encoder = self
             .encoder
             .as_mut()
-            .ok_or("generate_mipmaps called without an encoder")?;
+            .internal_context("generate_mipmaps called without an encoder")?;
         self.mipmap_generator.generate(device, encoder, texture);
         Ok(())
     }

@@ -13,9 +13,7 @@ use runtime::operations::prelude::*;
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
-use utils::Result;
-use utils::contains_keyword;
-use utils::internal;
+use utils::{Result, ResultExt, contains_keyword, internal_error, user_error};
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -185,7 +183,7 @@ fn producer_of_input(
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     input_producers.get(name).copied().ok_or_else(|| {
-        format!("the '{name}' input pin is unplugged - connect it before expand_into").into()
+        user_error!("the '{name}' input pin is unplugged - connect it before expand_into")
     })
 }
 
@@ -242,9 +240,9 @@ pub(super) fn add_imported_images(
         let abs_path = path_to_folder_containing_node
             .join(Path::new(&kv.1.PATH))
             .canonicalize()
-            .map_err(|e| {
+            .with_context(|| {
                 format!(
-                    "IMPORTED image '{}': file '{}' not found relative to '{}': {e}",
+                    "IMPORTED image '{}': file '{}' not found relative to '{}'",
                     kv.0,
                     kv.1.PATH,
                     path_to_folder_containing_node.display()
@@ -413,13 +411,12 @@ fn add_value_input(
     graph: &mut IrGraph,
 ) -> Result<String> {
     let metadata = value_metadata_from_isf_metadata(&input.metadata)
-        .map_err(|error| format!("input '{}': {error}", input.NAME))?;
+        .with_context(|| format!("input '{}'", input.NAME))?;
     let default_value = metadata.default_value();
     let value_ref = ValueRef::from(&default_value);
 
     // See `40-Bool Input Global Variable.md`
-    let encoding =
-        ubo_encoding(&value_ref).map_err(|error| format!("input '{}': {error}", input.NAME))?;
+    let encoding = ubo_encoding(&value_ref).with_context(|| format!("input '{}'", input.NAME))?;
     let ubo_field_name = match encoding.logical_override {
         Some((logical_glsl_type, conversion_code)) => {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
@@ -456,7 +453,7 @@ pub(super) fn input_pin_of_isf_input(
         _ => {
             let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
             let metadata = value_metadata_from_isf_metadata(&input.metadata)
-                .map_err(|error| format!("input '{}': {error}", input.NAME))?;
+                .with_context(|| format!("input '{}'", input.NAME))?;
             let data_type = DataType::of_value(&metadata.default_value());
             Some(
                 InputPin::new_typed(&input.NAME, data_type)
@@ -496,15 +493,14 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
             LABELS,
         } => {
             if VALUES.len() != LABELS.len() {
-                return Err(format!(
+                return Err(user_error!(
                     "a 'long' input has {} VALUES but {} LABELS - they must correspond one-to-one",
                     VALUES.len(),
                     LABELS.len()
-                )
-                .into());
+                ));
             }
             if VALUES.is_empty() {
-                return Err("a 'long' input must list at least one VALUE".into());
+                return Err(user_error!("a 'long' input must list at least one VALUE"));
             }
             let options: Vec<EnumOption> = VALUES
                 .iter()
@@ -552,7 +548,7 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
         isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
             // Handled as texture nodes, not value input ports - the caller filters
             // these out before calling here.
-            return Err(internal!(
+            return Err(internal_error!(
                 "value_metadata_from_isf_metadata called with an image/audio input"
             ));
         }

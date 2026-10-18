@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::sync::oneshot;
-use utils::{Result, internal};
+use utils::{Result, internal_error, panic_message};
 use web_time::Instant;
 
 /// What a running task has: its identity, its progress, cancellation, and
@@ -137,10 +137,10 @@ impl TaskContext {
                     Some(resource) => {
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(resource)))
                             .map_err(|panic| {
-                                internal!("a slice panicked: {}", panic_message(&*panic))
+                                internal_error!("a slice panicked: {}", panic_message(&*panic))
                             })
                     }
-                    None => Err(internal!(
+                    None => Err(internal_error!(
                         "a slice on the {lane:?} lane asked for a resource of type `{}`, which is not what that lane is polled with",
                         std::any::type_name::<G>()
                     )),
@@ -161,20 +161,8 @@ impl TaskContext {
     fn tasks(&self) -> Result<Arc<Inner>> {
         self.tasks
             .upgrade()
-            .ok_or_else(|| internal!("the task system is gone, but a task is still running"))
+            .ok_or_else(|| internal_error!("the task system is gone, but a task is still running"))
     }
-}
-
-pub(crate) fn panic_message(panic: &(dyn Any + Send)) -> String {
-    panic
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| {
-            panic
-                .downcast_ref::<&str>()
-                .map(|message| (*message).to_owned())
-        })
-        .unwrap_or_else(|| "(no message)".to_owned())
 }
 
 /// The result of a slice. Dropping it before the slice answered skips the

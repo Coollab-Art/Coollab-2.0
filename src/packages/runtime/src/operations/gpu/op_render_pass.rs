@@ -68,7 +68,9 @@ impl OpRenderPassDesc {
     /// `126-In-Place Attachment Mutation and Copy Insertion.md`).
     fn render(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
         if self.color_attachments.is_empty() && self.depth_stencil_attachment.is_none() {
-            return Err("RenderPass requires at least one attachment (color or depth)".into());
+            return Err(user_error!(
+                "RenderPass requires at least one attachment (color or depth)"
+            ));
         }
 
         // The pipeline carries the output format we allocate the target with.
@@ -81,7 +83,9 @@ impl OpRenderPassDesc {
             match ctx.resolve_data(vb.from)? {
                 Data::VertexBuffer(data) => vertex_buffers_data.push(data),
                 other => {
-                    return Err(format!("vertex_buffer pin fed by {other:?} (compiler bug)").into());
+                    return Err(internal_error!(
+                        "vertex_buffer pin fed by {other:?} (compiler bug)"
+                    ));
                 }
             }
         }
@@ -90,7 +94,9 @@ impl OpRenderPassDesc {
             Some(ib) => match ctx.resolve_data(ib.from)? {
                 Data::IndexBuffer(data) => Some(data),
                 other => {
-                    return Err(format!("index_buffer pin fed by {other:?} (compiler bug)").into());
+                    return Err(internal_error!(
+                        "index_buffer pin fed by {other:?} (compiler bug)"
+                    ));
                 }
             },
             None => None,
@@ -104,10 +110,9 @@ impl OpRenderPassDesc {
 
         let value = ctx.resolve_value(self.render_size.from)?;
         if !matches!(value, Value::ImageSize(_)) {
-            return Err(format!(
+            return Err(internal_error!(
                 "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
-            )
-            .into());
+            ));
         };
         let mut color_attachment_images = Vec::new();
         let mut color_attachment_views = Vec::new();
@@ -121,9 +126,9 @@ impl OpRenderPassDesc {
                     color_attachment_images.push(image);
                 }
                 other => {
-                    return Err(
-                        format!("color_attachment pin fed by {other:?} (compiler bug)").into(),
-                    );
+                    return Err(internal_error!(
+                        "color_attachment pin fed by {other:?} (compiler bug)"
+                    ));
                 }
             }
         }
@@ -136,10 +141,9 @@ impl OpRenderPassDesc {
                         (Some(image), Some(view), Some(attachment.depth_ops))
                     }
                     other => {
-                        return Err(format!(
+                        return Err(internal_error!(
                             "depth_stencil_attachment pin fed by {other:?} (compiler bug)"
-                        )
-                        .into());
+                        ));
                     }
                 }
             } else {
@@ -305,19 +309,17 @@ impl OpRenderPassDesc {
                 None => agreed = Some(buffer.element_count),
                 Some(count) if count == buffer.element_count => {}
                 Some(count) => {
-                    return Err(format!(
+                    return Err(user_error!(
                         "the {wanted:?}-step vertex buffers disagree on how many elements they hold ({count} and {}), so '{pin_name}' cannot be derived - connect it to say how much to draw",
                         buffer.element_count
-                    )
-                    .into());
+                    ));
                 }
             }
         }
-        agreed.ok_or_else(|| {
+        agreed.with_context(|| {
             format!(
                 "'{pin_name}' is not connected and there is no {wanted:?}-step vertex buffer to derive it from - connect it to say how much to draw"
             )
-            .into()
         })
     }
 }
@@ -329,7 +331,7 @@ impl Operation for OpRenderPass {
         self.label.as_deref().unwrap_or("RenderPass")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         Ok(self.render(ctx)?.into_iter().map(Data::Image).collect())
     }

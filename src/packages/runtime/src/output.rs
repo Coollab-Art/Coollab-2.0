@@ -71,7 +71,7 @@ impl Output for WindowOutput {
         preview_rect: &PreviewRect,
         output_texture_view: wgpu::TextureView,
     ) -> Result<PresentOutcome> {
-        let surface = ctx.surface.as_ref().ok_or(
+        let surface = ctx.surface.as_ref().context(
             "WindowOutput needs a WgpuContext with a surface - it cannot present in headless mode",
         )?;
         // Exit as early as possible if no texture is available for rendering
@@ -86,7 +86,7 @@ impl Output for WindowOutput {
                 return Ok(PresentOutcome::SurfaceOutOfDate);
             }
             wgpu::CurrentSurfaceTexture::Validation => {
-                return Err("A validation error was raised while acquiring the next surface frame - see the error scope / uncaptured error for the cause".into());
+                return Err(user_error!("A validation error was raised while acquiring the next surface frame - see the error scope / uncaptured error for the cause"));
             }
         };
         let mut encoder = ctx

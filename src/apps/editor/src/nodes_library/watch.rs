@@ -123,9 +123,14 @@ impl Task for StartWatchingNodeFiles {
             Ok(watcher) => editor.watch_node_files(watcher),
             // Where the user looks: with no node files, the node menu
             // offers only the builtins.
+            // Reported here, where the fix is known; the task then ends `Ok`,
+            // so it is not reported a second time as a failure nobody read.
             Err(error) => {
-                editor.report_error(error.to_string().into());
-                Err(error)
+                editor.errors.report(
+                    error.fix("check the node folder exists and is readable, then restart"),
+                    None,
+                );
+                Ok(())
             }
         })
         .await?
@@ -282,7 +287,15 @@ impl Task for PollNodeFiles {
         loop {
             let watcher = self.watcher.clone();
             if let Err(error) = task.blocking(move || watcher.poll()).await? {
-                tracing::error!("Node watcher poll failed: {error}");
+                task.main(|editor: &mut EditorState| {
+                    editor.errors.report(
+                        utils::Error::from(error)
+                            .context("the node files could not be checked for changes")
+                            .fix("edits to node files may not show until a restart"),
+                        None,
+                    )
+                })
+                .await?;
             }
             task.sleep(INTERVAL).await;
         }

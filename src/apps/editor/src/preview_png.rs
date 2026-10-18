@@ -15,6 +15,7 @@ use tasks::{
     WhenUnwanted,
 };
 use tokio::sync::oneshot;
+use utils::{AlreadyExists, user_error};
 use utils::{ImageSize, Result};
 use variables::prelude::Blackboard;
 
@@ -157,11 +158,11 @@ impl Task for ExportPng {
         if let WriteMode::CreateNew { replace_command_id } = mode {
             let checked = path.clone();
             if task.blocking(move || files::exists(&checked)).await? {
-                return Err(format!(
-                    "'{}' already exists - use `{replace_command_id}` to replace it, or choose another path",
-                    path.display()
-                )
-                .into());
+                return Err(user_error!("'{}' already exists", path.display())
+                    .fix(format!(
+                        "use `{replace_command_id}` to replace it, or choose another path"
+                    ))
+                    .attach(AlreadyExists { path }));
             }
         }
         let png = render_preview_png(&task, blackboard, size).await?;
@@ -348,7 +349,7 @@ impl Task for WindowCapture {
         task.progress().set_total(2);
         task.progress().set_status("waiting for the paint");
         let readback = self.readback.await.unwrap_or_else(|_| {
-            Err(utils::internal!(
+            Err(utils::internal_error!(
                 "a window capture was dropped without a readback"
             ))
         })?;

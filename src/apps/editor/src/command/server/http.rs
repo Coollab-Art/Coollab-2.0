@@ -1,5 +1,5 @@
+use super::CommandRunner;
 use super::mcp::McpServer;
-use super::{CommandRunner, ReportedError};
 use crate::command::{CommandCompletion, CommandOutput, registry::CommandCall};
 use axum::Router;
 use axum::body::Bytes;
@@ -80,9 +80,19 @@ async fn guard(State(token): State<Arc<str>>, request: Request, next: Next) -> R
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum CommandAnswer {
-    Done { result: CommandOutput },
-    Unavailable { reason: String },
-    Error { error: String },
+    Done {
+        result: CommandOutput,
+    },
+    Unavailable {
+        reason: String,
+    },
+    Error {
+        error: String,
+        /// `user`, `internal` (a bug on our side) or `unsupported`.
+        kind: utils::ErrorKind,
+        /// What to try, when the error knows.
+        fixes: Vec<String>,
+    },
 }
 
 /// Runs one command call and answers once its output exists, however long
@@ -99,14 +109,16 @@ async fn command(State(state): State<AppState>, body: Bytes) -> Response {
                 .into_response();
         }
     };
-    let failed = |error: ReportedError| CommandAnswer::Error {
-        error: error.message,
+    let failed = |error: utils::Error| CommandAnswer::Error {
+        error: error.to_string(),
+        kind: error.kind(),
+        fixes: error.fixes().to_vec(),
     };
     let answer = match state.runner.run(call).await {
         Ok(CommandCompletion::Done(result)) => CommandAnswer::Done { result },
         Ok(CommandCompletion::Pending(handle)) => match handle.await {
             Ok(result) => CommandAnswer::Done { result },
-            Err(error) => failed(ReportedError::of(&error)),
+            Err(error) => failed(error),
         },
         Ok(CommandCompletion::Unavailable { reason }) => CommandAnswer::Unavailable { reason },
         Err(error) => failed(error),

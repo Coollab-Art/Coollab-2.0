@@ -5,6 +5,7 @@ use crate::data_graph::{DataNode, ErasedDataNode};
 use crate::ir::{IrGraph, codegen};
 use runtime::operations::prelude::{DataType, RtFunctionDesc};
 use utils::Result;
+use utils::user_error;
 
 /// **The whole compiler for one compilation unit**: expand `node` into a fresh
 /// `IrGraph`, then codegen that into the executable desc. Run once for the root
@@ -44,10 +45,9 @@ pub fn verify_signature(
         .map(|pin| pin.data_type())
         .collect();
     if actual_parameters != parameters {
-        return Err(format!(
+        return Err(user_error!(
             "this container needs a body taking {parameters:?}, but the node it holds takes {actual_parameters:?}"
-        )
-        .into());
+        ));
     }
     let actual_outputs: Vec<DataType> = node
         .output_pin_specs()
@@ -55,10 +55,9 @@ pub fn verify_signature(
         .map(|spec| spec.data_type)
         .collect();
     if actual_outputs != outputs {
-        return Err(format!(
+        return Err(user_error!(
             "this container needs a body returning {outputs:?}, but the node it holds returns {actual_outputs:?}"
-        )
-        .into());
+        ));
     }
     Ok(())
 }

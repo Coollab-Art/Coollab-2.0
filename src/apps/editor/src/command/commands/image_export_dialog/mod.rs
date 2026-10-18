@@ -11,7 +11,8 @@ pub use open::Open;
 pub use set::Set;
 
 use crate::command::commands::preview::preview_availability;
-use crate::command::{Availability, Command, CommandCompletion, CommandContext};
+use crate::command::{Availability, Command, CommandCompletion, CommandContext, CommandOutput};
+use serde_json::json;
 use utils::Result;
 
 /// Available once the settings name a path - one the dialog does not know to
@@ -39,11 +40,23 @@ fn availability(ctx: &CommandContext, replace_command_id: Option<&str>) -> Avail
 }
 
 /// Runs `export`, built from the settings, and closes the dialog once the
-/// export has started: it runs as a job the user can follow from there.
+/// export has started: it runs as a job the user can follow from there, and
+/// the dialog reports how it ends. Answers the export's task id at once;
+/// `render.export_image` is the call that waits for the file.
 fn run(ctx: &mut CommandContext, export: Box<dyn Command>) -> Result<CommandCompletion> {
+    let path = ctx.image_export_dialog.settings.path.clone();
     let completion = ctx.execute_in_current_history_entry(export)?;
-    if let CommandCompletion::Done(_) | CommandCompletion::Pending(_) = completion {
-        ctx.image_export_dialog.close();
-    }
-    Ok(completion)
+    Ok(match completion {
+        CommandCompletion::Pending(handle) => {
+            let task = handle.id().0;
+            ctx.image_export_dialog.close();
+            ctx.image_export_dialog.follow_export(handle, path);
+            CommandOutput::Json(json!({ "task": task })).into()
+        }
+        CommandCompletion::Done(output) => {
+            ctx.image_export_dialog.close();
+            CommandCompletion::Done(output)
+        }
+        unavailable @ CommandCompletion::Unavailable { .. } => unavailable,
+    })
 }

@@ -11,7 +11,7 @@
 //! See `186-Editor Server on rmcp.md`.
 
 use super::CommandRunner;
-use crate::command::{CommandCompletion, CommandOutput, ReportedError, Risk, registry};
+use crate::command::{CommandCompletion, CommandOutput, Risk, registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
     CreateTaskResult, GetTaskParams, GetTaskResult, Implementation, ListToolsResult,
@@ -217,31 +217,29 @@ fn tools() -> impl Iterator<Item = Tool> {
 /// A failure to run is reported *as the tool's result* with `isError`, as MCP
 /// asks, so the model sees the message; a protocol error is only for a
 /// malformed request.
-fn completion_result(
-    completion: std::result::Result<CommandCompletion, ReportedError>,
-) -> CallToolResult {
+fn completion_result(completion: utils::Result<CommandCompletion>) -> CallToolResult {
     match completion {
         Ok(CommandCompletion::Done(output)) => output_result(Ok(output)),
         Ok(CommandCompletion::Unavailable { reason }) => {
             error_result(format!("Cannot run right now: {reason}"))
         }
-        Ok(CommandCompletion::Pending(_)) => error_result(
-            utils::internal!("a pending answer was answered as if it were done").to_string(),
-        ),
+        Ok(CommandCompletion::Pending(_)) => error_result(describe_error(&utils::internal_error!(
+            "a pending answer was answered as if it were done"
+        ))),
         Err(error) => output_result(Err(error)),
     }
 }
 
 /// What a command's task answered.
 fn handle_result(output: utils::Result<CommandOutput>) -> CallToolResult {
-    output_result(output.map_err(|error| ReportedError::of(&error)))
+    output_result(output)
 }
 
 /// What a command returned, in MCP's content vocabulary: an image goes inline
 /// as an image block, everything else as text. A batch's outputs nest, which
 /// content blocks cannot, so they come as `structuredContent` - with the same
 /// JSON as text too, as MCP asks, for a client that reads only the blocks.
-fn output_result(output: std::result::Result<CommandOutput, ReportedError>) -> CallToolResult {
+fn output_result(output: utils::Result<CommandOutput>) -> CallToolResult {
     let text = |value: &Value| {
         serde_json::to_string_pretty(value).unwrap_or_else(|error| error.to_string())
     };
@@ -264,8 +262,22 @@ fn output_result(output: std::result::Result<CommandOutput, ReportedError>) -> C
             Ok(outputs) => CallToolResult::structured(json!({ "outputs": outputs })),
             Err(error) => error_result(error.to_string()),
         },
-        Err(error) => error_result(error.message),
+        Err(error) => error_result(describe_error(&error)),
     }
+}
+
+/// The error as an agent reads it: everything `details` says, and whose
+/// fault it is.
+fn describe_error(error: &utils::Error) -> String {
+    let mut text = error.details();
+    match error.kind() {
+        utils::ErrorKind::User => {}
+        utils::ErrorKind::Internal => {
+            text.push_str("This is a bug in Coollab, not in your request.");
+        }
+        utils::ErrorKind::Unsupported => text.push_str("Coollab does not support this yet."),
+    }
+    text
 }
 
 fn error_result(text: String) -> CallToolResult {
@@ -289,13 +301,14 @@ mod tests {
         Visibility, WhenUnwanted,
     };
     use tokio::sync::oneshot;
+    use utils::user_error;
 
     /// What answers a watched call: dropped once the task is cancelled.
     type Watched = oneshot::Sender<CommandOutput>;
 
     /// How the fake UI answers a call.
     enum Answer {
-        Now(Result<CommandCompletion, String>),
+        Now(utils::Result<CommandCompletion>),
         /// `Pending`, answered with this output after the delay.
         Later(Duration, CommandOutput),
         /// `Pending`, and the sender handed to the test to watch.
@@ -350,7 +363,7 @@ mod tests {
             match (self.output, self.watched) {
                 (Some(output), _) => Ok(output),
                 (None, Some(watched)) => Ok(watched.await?),
-                (None, None) => Err("nothing to answer".into()),
+                (None, None) => Err(user_error!("nothing to answer")),
             }
         }
     }
@@ -370,7 +383,7 @@ mod tests {
             .unwrap();
             for ServerRequest { call, reply } in requests {
                 match answer(&call.id) {
-                    Answer::Now(completion) => reply.send(completion.map_err(Into::into)),
+                    Answer::Now(completion) => reply.send(completion),
                     Answer::Later(delay, output) => {
                         let handle = tasks
                             .spawn(LateAnswer {

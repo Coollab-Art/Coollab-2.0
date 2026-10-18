@@ -9,6 +9,8 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use utils::Result;
+use utils::ResultExt;
+use utils::internal_error;
 
 /// A whole compute dispatch from just a compute shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
@@ -65,7 +67,7 @@ impl DtnAllInOneComputePass {
     /// bindings.
     pub fn new(compute_wgsl: &str) -> Result<Self> {
         let module = naga::front::wgsl::parse_str(compute_wgsl)
-            .map_err(|error| format!("the compute shader does not compile: {error}"))?;
+            .context("the compute shader does not compile")?;
         let workgroup_size = reflect_compute_workgroup_size(&module)?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[(&module, wgpu::ShaderStages::COMPUTE)],
@@ -177,8 +179,9 @@ fn add_storage_outputs(
         layouts
             .delegate_group_to_caller(group_index)
             .ok_or_else(|| {
-                format!("the shader declares no bindings in group {group_index} (compiler bug)")
-                    .into()
+                internal_error!(
+                    "the shader declares no bindings in group {group_index} (compiler bug)"
+                )
             })
     })
 }

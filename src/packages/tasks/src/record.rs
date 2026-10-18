@@ -12,6 +12,7 @@ use std::cmp::Reverse;
 use std::sync::{Arc, Weak};
 use std::task::Waker;
 use std::time::Duration;
+use utils::Error;
 use web_time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -205,7 +206,7 @@ pub(crate) struct Record {
     interests: Mutex<Interests>,
     timing: Mutex<Timing>,
     children: Mutex<Vec<TaskId>>,
-    error: Mutex<Option<String>>,
+    error: Mutex<Option<Error>>,
 }
 
 impl Record {
@@ -565,12 +566,26 @@ impl Record {
         lock(&self.timing).created_at
     }
 
-    pub fn finish(&self, state: TaskState, error: Option<String>, now: Instant) {
+    pub fn finish(&self, state: TaskState, error: Option<Error>, now: Instant) {
         debug_assert!(state.is_terminal());
+        // The state is what `is_finished` reads, so it turns terminal last:
+        // whoever sees it finds the error and the timing already there.
+        *lock(&self.error) = error;
+        lock(&self.timing).finished_at = Some(now);
         self.set_state_if_live(state);
         self.forget_waker();
-        lock(&self.timing).finished_at = Some(now);
-        *lock(&self.error) = error;
+    }
+
+    /// The error a failed task ended with.
+    pub fn error(&self) -> Option<Error> {
+        lock(&self.error).clone()
+    }
+
+    /// Whether anyone will read the task's output: a handle is still held,
+    /// or a task awaits it. A failure nobody reads is the app's to show.
+    pub fn is_awaited(&self) -> bool {
+        let interests = lock(&self.interests);
+        interests.handles > 0 || !interests.awaiters.is_empty()
     }
 
     pub fn snapshot(&self, now: Instant) -> TaskInfo {
@@ -615,6 +630,7 @@ impl Record {
             progress: self.progress.snapshot(),
             timing,
             error: lock(&self.error).clone(),
+            awaited: self.is_awaited(),
         }
     }
 }

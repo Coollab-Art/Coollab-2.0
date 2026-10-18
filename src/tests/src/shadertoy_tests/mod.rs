@@ -5,6 +5,7 @@ use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::shadertoy::DtnShadertoy;
 use std::path::Path;
+use utils::ResultExt;
 
 /// A single-file Shadertoy test is `<group>/<name>.frag`; one that also needs a
 /// config becomes `<group>/<name>/shader.frag` + `config.json5`. See
@@ -32,8 +33,7 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 }
 
 fn build_shadertoy_node(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
-    let shader_code =
-        std::fs::read_to_string(path).map_err(|e| format!("Failed to read Shadertoy file: {e}"))?;
+    let shader_code = std::fs::read_to_string(path).context("Failed to read Shadertoy file")?;
 
     let mut graph = DataGraph::new();
     let image = graph.add_node(DtnShadertoy::new(shader_code));

@@ -28,19 +28,17 @@ impl Operation for OpMultiChannelBufferToImageDesc {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Data::MultiChannelBuffer(buffer) = ctx.resolve_data(self.buffer.from)? else {
-            return Err(
+            return Err(internal_error!(
                 "MultiChannelBufferToImage: input is not a multi-channel buffer (compiler bug)"
-                    .into(),
-            );
+            ));
         };
 
         // TODO(Audio) the samples-as-width / channels-as-height layout is fixed for
         // now (matches ISF). Make it a config field on the desc when a use case
         // wants a different layout (one row, interleaved, transposed, ...).
         let (width, height) = (buffer.num_samples(), buffer.num_channels());
-        let size = ImageSize::new(width, height).map_err(|error| {
-            format!("MultiChannelBufferToImage: the buffer has no data ({error})")
-        })?;
+        let size = ImageSize::new(width, height)
+            .context("the multi-channel audio buffer has no data to make an image of")?;
 
         let texture = ctx.texture_pool.acquire(
             &ctx.wgpu.device,

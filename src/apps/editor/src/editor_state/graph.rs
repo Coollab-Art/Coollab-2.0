@@ -9,27 +9,35 @@
 use super::EditorState;
 use crate::command::PreviewSource;
 use crate::document::{NodeId, input_id, instance_label};
+use crate::errors::{Location, StatusKey};
 use crate::nodes_library::{NodeFileChange, apply_node_file_changes};
 use crate::preview::Preview;
 use crate::preview_png::GraphPng;
 use compiler::data_graph::DataGraph;
 use compiler::variable_id_of_unwired_pin;
 use compiler_frontend::nodeslib::switcher_definition_id;
-use compiler_frontend::ui_graph::build_data_graph;
+use compiler_frontend::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
 use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, register_system_variables};
 use std::time::Duration;
 use tasks::{
-    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, UserCancel,
-    Visibility, WhenUnwanted,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
+    UserCancel, Visibility, WhenUnwanted,
 };
-use utils::Result;
+use utils::{Error, Result, user_error};
 use values::prelude::{IntValue, ValueWithMetadata};
 use variables::prelude::{Blackboard, VariableStore};
 
 /// The switcher pin the scene cards drive.
 const ACTIVE_SCENE: &str = "active_scene";
+
+/// The node a build error points at, if it points at one: `AtNode` is only
+/// attached by `build_data_graph`, so any other error answers `None`.
+fn node_location(error: &Error, node_ids: &[NodeId]) -> Option<Location> {
+    let at = error.find::<AtNode>()?;
+    node_ids.get(at.0.0).map(|id| Location::Node(*id))
+}
 
 /// The preview's compile in flight.
 pub(super) struct Compiling {
@@ -114,37 +122,69 @@ impl EditorState {
     /// Start compiling what the user authored, superseding a compile still
     /// running. The runtime keeps the function it has until the new one
     /// lands, so the preview goes on showing the last good frame meanwhile.
-    pub(super) fn start_compile(&mut self) -> Result<()> {
+    /// A graph that cannot even be built is the `Compile` status, pointed at
+    /// its node when the error knows one.
+    pub(super) fn start_compile(&mut self) {
         let Some(root) = self.node_graph.preview_root(&self.document) else {
-            // Nothing selected to preview; a compile in flight is dropped.
+            // Nothing selected to preview; a compile in flight is dropped,
+            // and nothing is wrong with a graph that is not compiled.
             self.compiling = None;
-            return Ok(());
+            self.errors.clear_status(&StatusKey::Compile);
+            return;
         };
-        let ui_graph = self.document.to_ui_graph(root)?;
-        let graph = build_data_graph(&ui_graph, &self.nodes_lib)?;
-        let handle = self.tasks.spawn(PreviewCompile { graph })?;
-        self.compiling = Some(Compiling { handle });
-        Ok(())
+        let (ui_graph, node_ids) = match self.document.to_ui_graph(root) {
+            Ok(built) => built,
+            Err(error) => return self.fail_to_start_compile(error, None),
+        };
+        let started = build_data_graph(&ui_graph, &self.nodes_lib)
+            .and_then(|graph| self.tasks.spawn(PreviewCompile { graph }));
+        match started {
+            Ok(handle) => self.compiling = Some(Compiling { handle }),
+            Err(error) => {
+                let location = node_location(&error, &node_ids);
+                self.fail_to_start_compile(error, location);
+            }
+        }
+    }
+
+    fn fail_to_start_compile(&mut self, error: Error, location: Option<Location>) {
+        // A compile of an earlier edit, still in flight, would land after
+        // this and clear the error of the graph as it is now.
+        self.compiling = None;
+        self.errors.set_status(StatusKey::Compile, error, location);
     }
 
     /// Hands a finished compile to the runtime, and records how it went as
-    /// the preview's error: a compile that lands clears what the previous one
-    /// left. Nothing happens while none has finished.
+    /// the `Compile` status: a compile that lands clears it. Nothing happens
+    /// while none has finished.
     pub(super) fn apply_finished_compile(&mut self) {
-        let Some(compiling) = &self.compiling else {
+        let Some(Compiling { handle }) = self
+            .compiling
+            .take_if(|compiling| compiling.handle.is_finished())
+        else {
             return;
         };
-        let Some(output) = compiling.handle.try_output() else {
+        let Some(end) = handle.try_end() else {
+            // Finished says the output is there (`try_end`).
+            self.errors.set_status(
+                StatusKey::Compile,
+                utils::internal_error!("a finished compile has no outcome"),
+                None,
+            );
             return;
         };
-        self.compiling = None;
-        match output {
-            Ok(desc) => self.last_error = self.apply_compiled(&desc).err(),
+        match end {
+            TaskEnd::Done(desc) => {
+                let applied = self.apply_compiled(&desc);
+                self.errors.set_status_from(StatusKey::Compile, applied);
+            }
             // Cancelled from the monitor: the preview stays as it is until
             // the next edit. A superseded compile never gets here, since its
             // handle was replaced unread.
-            Err(error) if tasks::is_cancelled(&error) => {}
-            Err(error) => self.last_error = Some(error),
+            TaskEnd::Cancelled => {}
+            // TODO(Compiler) a codegen error names the shader, not the node:
+            // pointing at the node needs provenance through expand.
+            TaskEnd::Failed(error) => self.errors.set_status(StatusKey::Compile, error, None),
         }
     }
 
@@ -253,6 +293,18 @@ impl EditorState {
     /// changed or removed on disk. What `ReloadNodeFiles` does on the Main
     /// lane, once the slow part is done.
     pub fn apply_node_file_changes(&mut self, changes: Vec<NodeFileChange>) {
+        for change in &changes {
+            let (id, error) = match change {
+                NodeFileChange::Upsert(definition) => (&definition.id, None),
+                NodeFileChange::Remove(id) => (id, None),
+                NodeFileChange::Invalid { id, error } => (id, Some(error)),
+            };
+            let key = StatusKey::NodeFile(id.clone());
+            match error {
+                Some(error) => self.errors.set_status(key, error.clone(), None),
+                None => self.errors.clear_status(&key),
+            }
+        }
         // An edited shader may have dropped an input some wire was plugged
         // into. It reaches the preview through the library revision in the
         // compile key.
@@ -288,7 +340,7 @@ impl PreviewSource for RuntimePreview<'_> {
 
     fn last_frame(&mut self) -> Result<GraphPng> {
         let Some(preview) = self.preview else {
-            return Err("nothing has been rendered yet".into());
+            return Err(user_error!("nothing has been rendered yet"));
         };
         Ok(GraphPng::LastFrame(
             self.runtime.submit_image_readback(&preview.image)?,

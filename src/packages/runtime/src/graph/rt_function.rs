@@ -66,7 +66,7 @@ impl RtFunction {
 
         // 3. Topological sort (also detects cycles).
         let execution_order = petgraph::algo::toposort(&graph, None)
-            .map_err(|cycle| format!("Cycle detected in RtFunction: {cycle:?}"))?;
+            .map_err(|cycle| internal_error!("Cycle detected in RtFunction: {cycle:?}"))?;
 
         Ok(Self {
             graph,
@@ -106,9 +106,14 @@ impl RtFunction {
             // release the borrow on op_caches before the &mut self phases below).
             let mut operation_outputs: HashMap<OpIndex, Arc<VersionedOutputs>> = HashMap::new();
             for dep in &self.op_inputs[op_index.0] {
-                let cached = self.op_caches[dep.0].as_ref().cloned().ok_or_else(|| {
-                    format!("operation {dep:?} has no cached output (toposort invariant violated)")
-                })?;
+                let cached = self.op_caches[dep.0]
+                    .as_ref()
+                    .cloned()
+                    .with_internal_context(|| {
+                        format!(
+                            "operation {dep:?} has no cached output (toposort invariant violated)"
+                        )
+                    })?;
                 operation_outputs.insert(*dep, cached);
             }
             let op_inputs = OpInputs {
@@ -172,7 +177,7 @@ impl RtFunction {
 
             let outputs = node
                 .execute(&mut ctx)
-                .map_err(|e| format!("Operation \"{label}\" failed: {e}"))?;
+                .with_context(|| format!("Operation \"{label}\" failed"))?;
             let version = match current_version {
                 OpVersion::NeverChanges => 0,
                 OpVersion::DependsOn(v) => v,
@@ -249,12 +254,13 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
         #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
         OperationDesc::VideoPlayer(_) => {
-            let message = "Video playback is disabled for now - we're working on it and it will come back in a future version.";
+            let error = utils::unsupported_error!(
+                "Video playback is disabled for now - we're working on it and it will come back in a future version."
+            );
             return Err(if cfg!(debug_assertions) {
-                format!("{message} (dev: rebuild with `--features video` to turn it back on)")
-                    .into()
+                error.fix("dev: rebuild with `--features video` to turn it back on")
             } else {
-                message.into()
+                error
             });
         }
         #[cfg(target_arch = "wasm32")]

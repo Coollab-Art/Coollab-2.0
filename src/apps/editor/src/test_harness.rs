@@ -8,17 +8,19 @@
 //! this way: `194-Editor UI Tests.md`.
 
 use crate::command::registry::{self, CommandCall};
-use crate::command::{Command, CommandCompletion, CommandOutput, ReportedError};
+use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::document::test_support::library;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
+use crate::errors::Errors;
 use egui_kittest::Harness;
 use runtime::{Runtime, request_gpu};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+use tasks::TaskEnd;
 use tempfile::TempDir;
-use utils::{Error, Result};
+use utils::{Error, Result, user_error};
 
 /// Debug options are process-wide (`185-Debug Options.md`), so two editors
 /// running at once would switch each other's. One test editor at a time.
@@ -40,9 +42,8 @@ pub struct TestEditor {
     textures_delta: Arc<Mutex<egui::TexturesDelta>>,
     /// `None` only while `restart` hands it on.
     user_data: Option<TempDir>,
-    /// What the preview showed last step, to spot a new error.
-    last_seen_error: Option<String>,
-    surfaced_errors: Vec<ReportedError>,
+    /// What the editor surfaced that no test claimed yet.
+    surfaced_errors: Vec<Error>,
     _one_at_a_time: MutexGuard<'static, ()>,
 }
 
@@ -76,6 +77,8 @@ impl TestEditor {
             );
         let environment = EditorEnvironment {
             user_data_directory: user_data.path().to_owned(),
+            log: None,
+            errors: Errors::default(),
             nodes_lib: library(),
             load_node_files: false,
             server_port: None,
@@ -103,7 +106,6 @@ impl TestEditor {
             harness,
             textures_delta,
             user_data: Some(user_data),
-            last_seen_error: None,
             surfaced_errors: Vec::new(),
             _one_at_a_time: one_at_a_time,
         };
@@ -180,7 +182,7 @@ impl TestEditor {
     }
 
     /// Steps until `done` holds, failing the test after `PATIENCE`.
-    fn step_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+    pub(crate) fn step_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
         let started = Instant::now();
         loop {
             self.step();
@@ -227,23 +229,23 @@ impl TestEditor {
     pub fn run_boxed_command(&mut self, command: Box<dyn Command>) -> Result<CommandCompletion> {
         let mut answer = self.harness.state_mut().as_mut().unwrap().request(command);
         self.step();
-        let completion = answer
-            .try_recv()
-            .expect("the command ran in that frame")
-            .map_err(|error| Error::from(error.message))?;
+        let completion = answer.try_recv().expect("the command ran in that frame")?;
         let CommandCompletion::Pending(handle) = completion else {
             self.settle();
             return Ok(completion);
         };
-        let mut output = None;
+        let mut end = None;
         self.step_until("the command answered", |_| {
-            output = handle.try_output();
-            output.is_some()
+            end = handle.try_end();
+            end.is_some()
         });
         self.settle();
-        output
-            .unwrap() // unwrap() is safe: `step_until` returned once it was `Some`
-            .map(CommandCompletion::Done)
+        match end.unwrap() // unwrap() is safe: `step_until` returned once it was `Some`
+        {
+            TaskEnd::Done(output) => Ok(CommandCompletion::Done(output)),
+            TaskEnd::Failed(error) => Err(error),
+            TaskEnd::Cancelled => Err(user_error!("the command's task was cancelled").attach(tasks::Cancelled)),
+        }
     }
 
     /// Runs a command that must succeed and hand back a node.
@@ -255,24 +257,23 @@ impl TestEditor {
     }
 
     /// The oldest error the editor surfaced that no test took yet. Taking
-    /// it is what tells the harness it was expected. A test asserts on
-    /// `is_internal`, never on the message.
-    pub fn take_error(&mut self) -> Option<ReportedError> {
+    /// it is what tells the harness it was expected. A test asserts on its
+    /// `kind()` or an attachment, never on the message.
+    pub fn take_error(&mut self) -> Option<Error> {
         (!self.surfaced_errors.is_empty()).then(|| self.surfaced_errors.remove(0))
     }
 
     fn note_surfaced_error(&mut self) {
-        let Some(editor) = self.harness.state().as_ref() else {
+        let Some(editor) = self.harness.state_mut().as_mut() else {
             return;
         };
-        let current = editor.last_error().map(ReportedError::of);
-        let message = current.as_ref().map(|error| error.message.clone());
-        if let Some(error) = current
-            && self.last_seen_error != message
-        {
-            self.surfaced_errors.push(error);
-        }
-        self.last_seen_error = message;
+        self.surfaced_errors.extend(
+            editor
+                .errors
+                .take_unclaimed()
+                .into_iter()
+                .map(|report| report.error),
+        );
     }
 }
 
@@ -292,6 +293,9 @@ impl DerefMut for TestEditor {
 
 impl Drop for TestEditor {
     fn drop(&mut self) {
+        // What the last frame surfaced too, not only what an earlier step
+        // had already collected.
+        self.note_surfaced_error();
         if !std::thread::panicking() && !self.surfaced_errors.is_empty() {
             panic!(
                 "the editor surfaced errors the test did not expect: {:#?}",

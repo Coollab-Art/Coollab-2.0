@@ -6,7 +6,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
-use utils::internal;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ColorSpace {
@@ -108,7 +107,9 @@ impl ImageData {
             let (width, height) = cpu.0.dimensions();
             return ImageSize::new(width, height);
         }
-        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+        Err(internal_error!(
+            "ImageData has no data at all (neither cpu nor gpu)"
+        ))
     }
 
     pub fn resized(
@@ -133,7 +134,9 @@ impl ImageData {
         if self.cpu.is_some() {
             return self.resized_cpu(target_size, dst_rect, settings.filter);
         }
-        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+        Err(internal_error!(
+            "ImageData has no data at all (neither cpu nor gpu)"
+        ))
     }
 
     /// GPU deep copy into a freshly pooled texture with the same spec, so a
@@ -211,7 +214,7 @@ impl ImageData {
             .unwrap()
             .first()
             .cloned()
-            .ok_or("resized_gpu called but no GPU texture available")?;
+            .internal_context("resized_gpu called but no GPU texture available")?;
 
         let destination = ctx.texture_pool.acquire(
             &ctx.wgpu.device,
@@ -294,7 +297,7 @@ impl ImageData {
         let cpu = self
             .cpu
             .as_ref()
-            .ok_or("resized_cpu called but no CPU image available")?;
+            .internal_context("resized_cpu called but no CPU image available")?;
 
         let filter_type = match filter {
             InterpolationFilter::Nearest => image::imageops::FilterType::Nearest,
@@ -315,7 +318,7 @@ impl ImageData {
         image::imageops::overlay(
             target
                 .as_mut_rgba8()
-                .ok_or("Failed to create RGBA8 target image")?,
+                .internal_context("Failed to create RGBA8 target image")?,
             &resized_source.to_rgba8(),
             dst_x,
             dst_y,
@@ -348,7 +351,7 @@ impl ImageData {
             cache.push(texture.clone());
             return Ok(texture);
         }
-        Err(internal!(
+        Err(internal_error!(
             "ImageData has no data at all (neither cpu nor gpu)"
         ))
     }
@@ -380,7 +383,7 @@ impl ImageData {
             // TODO(Image) proper GPU->GPU format conversion via a blit render pass
             todo!()
         }
-        Err(internal!(
+        Err(internal_error!(
             "ImageData has no data at all (neither cpu nor gpu)"
         ))
     }
@@ -403,8 +406,10 @@ impl ImageData {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = ctx;
-            Err(utils::unsupported_in_browser!(
-                "Reading an image back from the GPU without waiting for it asynchronously"
+            // A browser build takes the asynchronous path; reaching this is
+            // our bug, not a platform limit.
+            Err(internal_error!(
+                "a synchronous GPU readback was requested in a browser"
             ))
         }
     }
@@ -455,7 +460,7 @@ pub struct ReadbackData {
 impl ReadbackData {
     pub fn into_rgba_image(self) -> Result<image::RgbaImage> {
         image::RgbaImage::from_raw(self.size.width(), self.size.height(), self.pixels)
-            .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
+            .internal_context("Failed to create RgbaImage from downloaded GPU pixels")
     }
 }
 
@@ -471,11 +476,11 @@ impl PendingReadback {
         });
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("GPU poll failed during readback: {e}"))?;
+            .context("GPU poll failed during readback")?;
         receiver
             .recv()
-            .map_err(|e| format!("Failed to receive map_async result: {e}"))?
-            .map_err(|e| format!("Buffer mapping failed: {e}"))?;
+            .context("Failed to receive map_async result")?
+            .context("Buffer mapping failed")?;
         self.read_mapped()
     }
 
@@ -485,7 +490,7 @@ impl PendingReadback {
             .buffer
             .slice(..)
             .get_mapped_range()
-            .map_err(|e| format!("Failed to map the readback buffer: {e}"))?;
+            .context("Failed to map the readback buffer")?;
         // Strip row padding
         let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
         for chunk in data.chunks(self.padded_bytes_per_row as usize) {
@@ -535,7 +540,7 @@ impl Future for PendingReadback {
         // this very thread, and it takes the lock.
         if let Err(error) = self.device.poll(wgpu::PollType::Poll) {
             return Poll::Ready(Err(
-                format!("GPU poll failed during readback: {error}").into()
+                Error::from(error).context("the GPU failed while reading an image back")
             ));
         }
         let mapped = {
@@ -550,7 +555,7 @@ impl Future for PendingReadback {
         };
         Poll::Ready(
             mapped
-                .map_err(|e| format!("Buffer mapping failed: {e}").into())
+                .context("Buffer mapping failed")
                 .and_then(|()| self.read_mapped()),
         )
     }
@@ -717,6 +722,8 @@ fn convert_image_to_format(
             let bytes: Vec<u8> = rgba.as_raw().iter().flat_map(|f| f.to_le_bytes()).collect();
             Ok((bytes, 16))
         }
-        _ => Err(format!("Unsupported texture format for CPU->GPU conversion: {format:?}").into()),
+        _ => Err(user_error!(
+            "Unsupported texture format for CPU->GPU conversion: {format:?}"
+        )),
     }
 }

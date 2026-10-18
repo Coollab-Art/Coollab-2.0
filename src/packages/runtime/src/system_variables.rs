@@ -6,6 +6,7 @@
 //! than restated at each use site.
 
 use utils::Result;
+use utils::user_error;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -65,6 +66,8 @@ pub fn current_frame_index(variables: &dyn VariableStore) -> Result<i64> {
             value: ValueWithMetadata::FrameIndex(value, _),
             ..
         }) => Ok(value.frame_index()),
-        _ => Err("frame_index system variable missing or wrong type - the blackboard owner must register it via register_system_variables".into()),
+        _ => Err(user_error!(
+            "frame_index system variable missing or wrong type - the blackboard owner must register it via register_system_variables"
+        )),
     }
 }

@@ -5,6 +5,7 @@ use crate::pin::{
     StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::WithDataType;
+use utils::OptionExt;
 use utils::Result;
 
 /// A graph of **unexpanded** nodes - atomic and composite mixed - that expands
@@ -150,13 +151,8 @@ fn translate(
     reader: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     expanded
-        .get(address.node.0)
-        .ok_or_else(|| {
-            format!(
-                "{reader} reads node {}, which is not (yet) in this graph - a node may only read one added before it",
-                address.node.0
-            )
-        })?
+        .get(address.node.0).with_internal_context(|| format!("{reader} reads node {}, which is not (yet) in this graph - a node may only read one added before it",
+    address.node.0))?
         .at(address.output)
 }
 

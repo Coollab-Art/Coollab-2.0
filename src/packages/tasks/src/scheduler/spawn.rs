@@ -2,7 +2,6 @@
 //! cancellation and panic handling, and a slice's closure.
 
 use super::{Inner, KeyedEntry};
-use crate::context::panic_message;
 use crate::handle::{Origin, Shared, cancelled_error, is_cancelled};
 use crate::queue::{Entry, Work};
 use crate::record::{FinishHook, Interest, Kind, Policy, Record, Schedule};
@@ -16,13 +15,13 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::Poll;
-use utils::{Result, internal, lock};
+use utils::{Error, Result, internal_error, lock, panic_message, user_error};
 use web_time::Instant;
 
 /// How a slice's closure ended, for its record.
 pub(crate) struct SliceOutcome {
     pub state: TaskState,
-    pub error: Option<String>,
+    pub error: Option<Error>,
 }
 
 /// A slice's closure as the context builds it, handed its own record so it
@@ -40,17 +39,17 @@ pub(crate) struct SliceSpec {
 /// cancellation that is not the task's own - `cancelled` is its record's
 /// flag - came from something it awaited, a child or a slice, passed on with
 /// `?`: nobody cancelled the task, it failed for want of that work.
-pub(crate) fn outcome_of<T>(output: &Result<T>, cancelled: bool) -> (TaskState, Option<String>) {
+pub(crate) fn outcome_of<T>(output: &Result<T>, cancelled: bool) -> (TaskState, Option<Error>) {
     match output {
         Ok(_) => (TaskState::Done, None),
         Err(error) if is_cancelled(error) && cancelled => {
-            (TaskState::Cancelled, Some(error.to_string()))
+            (TaskState::Cancelled, Some(error.clone()))
         }
         Err(error) if is_cancelled(error) => (
             TaskState::Failed,
-            Some(format!("work it awaited was cancelled ({error})")),
+            Some(error.clone().context("work it awaited was cancelled")),
         ),
-        Err(error) => (TaskState::Failed, Some(error.to_string())),
+        Err(error) => (TaskState::Failed, Some(error.clone())),
     }
 }
 
@@ -65,11 +64,10 @@ impl Inner {
         on_finish: Option<FinishHook>,
     ) -> Result<TaskHandle<T::Output>> {
         if self.shutdown.load(Ordering::Relaxed) {
-            return Err(format!(
+            return Err(user_error!(
                 "{} cannot start: the task system is shutting down",
                 task.name()
-            )
-            .into());
+            ));
         }
         let now = self.now();
         let key = task.key();
@@ -84,11 +82,10 @@ impl Inner {
             key: key.as_ref().map(|(key, _)| key.clone()),
         };
         if self.is_perform() && policy.in_perform == InPerform::Refuse {
-            return Err(format!(
+            return Err(user_error!(
                 "{} cannot start while in Perform mode - leave Perform mode first",
                 task.name()
-            )
-            .into());
+            ));
         }
         // The keyed map stays locked from the lookup to the insertion, so two
         // spawns of one key from two threads cannot both miss and both run.
@@ -109,7 +106,7 @@ impl Inner {
                         .clone()
                         .downcast::<Shared<T::Output>>()
                         .map_err(|_| {
-                            internal!(
+                            internal_error!(
                                 "a keyed task's output is not the type its key was registered with"
                             )
                         })?;
@@ -189,7 +186,7 @@ impl Inner {
                     }));
                     match polled {
                         Ok(poll) => poll,
-                        Err(panic) => Poll::Ready(Err(internal!(
+                        Err(panic) => Poll::Ready(Err(internal_error!(
                             "the task panicked: {}",
                             panic_message(&*panic)
                         ))),

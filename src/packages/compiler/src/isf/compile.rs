@@ -21,8 +21,7 @@ use runtime::operations::wgpu;
 use std::collections::HashMap;
 use std::path::Path;
 use tracing::instrument;
-use utils::contains_keyword;
-use utils::{Error, Result};
+use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -113,11 +112,10 @@ fn load_custom_vertex_shader(
     match std::fs::read_to_string(&vertex_shader_path) {
         Ok(content) => Ok(Some(content)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!(
-            "Failed to read vertex shader '{}': {e}",
+        Err(error) => Err(Error::from(error).context(format!(
+            "could not read the vertex shader '{}'",
             vertex_shader_path.display()
-        )
-        .into()),
+        ))),
     }
 }
 
@@ -132,8 +130,8 @@ fn parse_and_adapt_isf_glsl(
     // so reject it early on the raw source, before parsing strips directives.
     check_no_pass_index_in_directives(raw_code)?;
 
-    let mut translation_unit = ast::parse(raw_code)
-        .map_err(|error| -> Error { format!("In the {stage:?} shader: {error}").into() })?;
+    let mut translation_unit =
+        ast::parse(raw_code).with_context(|| format!("In the {stage:?} shader"))?;
 
     apply_foreign_glsl_fixes(
         &mut translation_unit,
@@ -166,7 +164,10 @@ fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
             || trimmed.starts_with("#ifdef")
             || trimmed.starts_with("#ifndef");
         if is_conditional_directive && contains_keyword(trimmed, "PASSINDEX") {
-            return Err("This ISF shader branches on PASSINDEX inside a preprocessor directive, which we do not support. Use a runtime `if (PASSINDEX == ...)` instead.".into());
+            return Err(unsupported_error!(
+                "this ISF shader branches on PASSINDEX inside a preprocessor directive"
+            )
+            .fix("branch at runtime instead: `if (PASSINDEX == ...)`"));
         }
     }
     Ok(())
@@ -721,7 +722,7 @@ impl TypedDataNode for DtnIsf {
     /// Appends the whole compiled ISF (UBOs, pipelines, one render pass per
     /// PASS) into `graph`, returning the final pass's image. All pins must be
     /// connected first.
-    #[instrument(skip(graph))]
+    #[instrument(level = "debug", skip_all)]
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let isf_name = &self.isf_name;
         let isf = isf::parse_isf(&self.content)?;
@@ -749,7 +750,10 @@ impl TypedDataNode for DtnIsf {
 
         // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
         if custom_vertex_tu.is_none() && has_varying_declarations(&fragment_tu) {
-            return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
+            return Err(user_error!(
+                "this ISF shader uses varying variables, but no vertex shader '{base_name}.vs' is next to it"
+            )
+            .fix(format!("add the vertex shader '{base_name}.vs' that writes its varyings")));
         }
 
         // Preprocessed, comment-free source used only for keyword detection (TIME,

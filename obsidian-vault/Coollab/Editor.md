@@ -73,3 +73,7 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 - This layout is what settled the docking-library choice - see `172-Editor UI Libraries.md`.
 - Tab names are Nodes / Inspector / Preview, provisionally. "Canvas" was preferred for the graph tab - it says *this is where you make your creation* - but in art software (Photoshop, Krita, Procreate) "canvas" means the picture itself, which here is the adjacent Preview tab, so the label would point at the wrong panel of the two. Revisiting it means renaming Preview to something that doesn't compete ("Render"? "Output"?), and renaming our own internal use of "canvas" - `egui-noodle`'s `Canvas` type.
 - The node canvas is [[egui-noodle]], our own crate; its open items live in that note.
+
+## Canvas keys
+
+- The canvas's keys are gated two ways: Delete only while the pointer is over the canvas (`egui-noodle`), the arrows, F and Home whenever no text field or modal dialog has the keyboard. Pick one? Pointer-gating is what Blender does and would stop F acting on the canvas while the user works in another panel, but a keyboard-only user can't hover.

@@ -89,6 +89,12 @@ tokio-stream = "0.1"
 tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = "0.3"
+# Non-blocking log writers: the file writer never stalls a frame.
+tracing-appender = "0.2"
+# The machine a bug report comes from: OS, CPU, RAM.
+sysinfo = "0.39"
+# Shows a file in the system's file manager.
+opener = "0.9"
 url = "2.5"
 walkdir = "2.5"
 web-time = "1.1"

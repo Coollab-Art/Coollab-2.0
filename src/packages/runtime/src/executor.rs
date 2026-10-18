@@ -183,7 +183,7 @@ impl Runtime {
             .device
             .poll(wgpu::PollType::Poll)
             .map(|_| ())
-            .map_err(|error| format!("GPU poll failed: {error}").into())
+            .context("GPU poll failed")
     }
 
     /// Non-blocking: the returned `PendingReadback` is awaited later, or
@@ -201,7 +201,7 @@ impl Runtime {
         self.blitter_cache.get_or_create(&self.wgpu.device, format)
     }
 
-    #[instrument]
+    #[instrument(level = "debug", skip_all)]
     pub fn set_rt_function(&mut self, desc: &RtFunctionDesc) -> Result<()> {
         // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
         // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
@@ -264,7 +264,7 @@ impl Runtime {
             Some(Data::Image(image_data)) => {
                 image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
             }
-            Some(_) => Err("Output node should produce an Image".into()),
+            Some(_) => Err(user_error!("Output node should produce an Image")),
             // HACK: a graph with no output node has no image to return, so we return a
             // transparent image at render_size just to satisfy the requested dimensions.
             // The no-output-image case needs a proper design at some point.
@@ -278,7 +278,7 @@ impl Runtime {
     pub fn execute_value(&mut self, variables: &dyn VariableStore) -> Result<Option<Value>> {
         match self.execute(variables, None)? {
             Some(Data::Value(value)) => Ok(Some(value)),
-            Some(_) => Err("Output node should produce a Value".into()),
+            Some(_) => Err(user_error!("Output node should produce a Value")),
             None => Ok(None),
         }
     }
@@ -298,19 +298,19 @@ impl Runtime {
     ) -> Result<Option<Data>> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
-            return Err(error.into());
+            return Err(user_error!("{error}"));
         }
         // Catch errors left over from a previous frame (e.g. async validation errors
         // produced after the previous render() returned).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error.into());
+            return Err(internal_error!("{error}"));
         }
 
         let output = self.execute_graph(variables, render_size)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error.into());
+            return Err(internal_error!("{error}"));
         }
         Ok(output)
     }
@@ -374,7 +374,7 @@ impl Runtime {
         delta_nanos
     }
 
-    #[instrument(skip(variables))]
+    #[instrument(level = "trace", skip_all)]
     fn update_time(
         variables: &mut dyn VariableStore,
         real_delta_time_in_nanoseconds: i64,
@@ -389,10 +389,9 @@ impl Runtime {
             // A setup error, not a bug on our side: whoever owns the blackboard
             // must seed it before driving time.
             _ => {
-                return Err(
+                return Err(user_error!(
                     "the global_time_speed system variable is missing or not a Float - register it via register_system_variables before updating variables"
-                        .into(),
-                );
+                ));
             }
         };
 

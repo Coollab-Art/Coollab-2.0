@@ -7,7 +7,7 @@
 use super::{Command, CommandId, Risk, StaticRisk, commands};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use utils::Result;
+use utils::{Result, ResultExt, user_error};
 
 pub struct CommandInfo {
     /// Dotted, `group.verb` - `graph.add_node`, grouped by what the command
@@ -83,6 +83,7 @@ registry! {
     entry!(switcher::add_card::AddCard),
     entry!(switcher::set_transition::SetTransition),
     entry!(canvas::select::Select),
+    entry!(canvas::focus::Focus),
     entry!(history::undo::Undo),
     entry!(history::redo::Redo),
     entry!(history::end_entry::EndEntry),
@@ -91,7 +92,6 @@ registry! {
     entry!(palette::open::Open),
     entry!(palette::close::Close),
     entry!(preview::screenshot::Screenshot),
-    entry!(preview::last_error::LastError),
     debug_entry!(preview::recompile::Recompile),
     entry!(render::image::Image),
     entry!(render::export_image::ExportImage),
@@ -100,6 +100,7 @@ registry! {
     entry!(window::ui_tree::UiTree),
     entry!(window::click::Click),
     entry!(document::dump::Dump),
+    entry!(errors::list::List),
     entry!(commands_registry::list::List),
     entry!(process::quit::Quit),
     entry!(process::quit_anyway::QuitAnyway),
@@ -113,6 +114,8 @@ registry! {
     entry!(image_export_dialog::set::Set),
     entry!(image_export_dialog::export::Export),
     entry!(image_export_dialog::export_and_overwrite::ExportAndOverwrite),
+    entry!(log::read::Read),
+    entry!(log::reveal::Reveal),
     entry!(tasks::list::List),
     entry!(tasks::get::Get),
     entry!(tasks::cancel::Cancel),
@@ -136,11 +139,10 @@ pub struct CommandCall {
 pub fn parse(call: CommandCall) -> Result<Box<dyn Command>> {
     let Some(info) = REGISTRY.iter().find(|info| info.id == call.id) else {
         let candidates = utils::list_by_similarity(&call.id, REGISTRY.iter().map(|info| info.id));
-        return Err(format!(
+        return Err(user_error!(
             "no command named `{}` - did you mean one of: {candidates}",
             call.id
-        )
-        .into());
+        ));
     };
     // Sending nothing and sending `{}` mean the same thing. A command with no
     // arguments deserializes from `null` and one whose arguments are all
@@ -156,7 +158,7 @@ pub fn parse(call: CommandCall) -> Result<Box<dyn Command>> {
     } else {
         (info.parse)(args)
     };
-    parsed.map_err(|error| format!("`{}` did not accept these arguments: {error}", call.id).into())
+    parsed.with_context(|| format!("`{}` did not accept these arguments", call.id))
 }
 
 #[cfg(test)]

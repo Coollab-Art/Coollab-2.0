@@ -36,7 +36,7 @@ impl Operation for OpAnimateTextFallDesc {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Value::RichText(rich_text) = ctx.resolve_value(self.text.from)? else {
-            return Err("Animate-Text-Fall expects a RichText input".into());
+            return Err(user_error!("Animate-Text-Fall expects a RichText input"));
         };
         let time = resolve_float(ctx, &self.time, "time")?;
         let duration = resolve_float(ctx, &self.duration, "duration")?;
@@ -81,7 +81,9 @@ pub(crate) fn resolve_float(
     pin_name: &str,
 ) -> Result<f32> {
     let Value::Float(value) = ctx.resolve_value(pin.from)? else {
-        return Err(format!("{pin_name} pin fed by a non-float value (compiler bug)").into());
+        return Err(internal_error!(
+            "{pin_name} pin fed by a non-float value (compiler bug)"
+        ));
     };
     Ok(value.0 as f32)
 }

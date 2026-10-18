@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use utils::unsupported_error;
 
 /// One piece of a parsed template: literal text, or a reference to an input by
 /// name.
@@ -29,10 +30,8 @@ pub fn parse_template(template: &str) -> Result<Vec<TemplateSegment>> {
                 literal.push('}');
             }
             '}' => {
-                return Err(format!(
-                    "Unmatched '}}' in \"{template}\". Write '}}}}' for a literal closing brace."
-                )
-                .into());
+                return Err(user_error!("unmatched '}}' in \"{template}\"")
+                    .fix("write '}}' for a literal closing brace"));
             }
             '{' => {
                 let mut name = String::new();
@@ -45,12 +44,11 @@ pub fn parse_template(template: &str) -> Result<Vec<TemplateSegment>> {
                     name.push(next);
                 }
                 if !is_closed {
-                    return Err(format!(
-                        "Unclosed '{{' in \"{template}\". Write '{{name}}' to reference an input, or '{{{{' for a literal opening brace."
-                    )
-                    .into());
+                    return Err(user_error!("unclosed '{{' in \"{template}\"").fix(
+                        "write '{name}' to reference an input, or '{{' for a literal opening brace",
+                    ));
                 }
-                verify_placeholder_name(&name).map_err(|e| format!("{e} (in \"{template}\")"))?;
+                verify_placeholder_name(&name).with_context(|| format!("in \"{template}\""))?;
                 push_literal(&mut literal, &mut segments);
                 segments.push(TemplateSegment::Placeholder(name));
             }
@@ -96,22 +94,23 @@ pub fn names_used_in_template(template: &str) -> Vec<String> {
 /// digits (reserved, in case positional placeholders ever arrive), and one
 /// holding a `{`, which is an unclosed placeholder far more often than a name.
 /// See `160-Placeholder Syntax.md`.
+/// What to do with a placeholder that has no name of its own.
+const NAME_IT: &str = "name it - '{width}' - so it becomes an input pin that keeps its connection when you edit the rest of the template";
+
 fn verify_placeholder_name(name: &str) -> Result<()> {
     if name.is_empty() {
-        return Err("'{}' is a positional placeholder, which we do not support. Name it - '{width}' - so it becomes an input pin that keeps its connection when you edit the rest of the template.".into());
+        return Err(unsupported_error!("'{{}}' is a positional placeholder").fix(NAME_IT));
     }
     // Only an *entirely* numeric name is reserved, so `{3d model}` stays a name.
     if name.chars().all(|character| character.is_ascii_digit()) {
-        return Err(format!(
-            "Placeholder '{{{name}}}' is nothing but digits, which we keep reserved for positional placeholders. Name it - '{{width}}' - so it becomes an input pin that keeps its connection when you edit the rest of the template."
+        return Err(user_error!(
+            "the placeholder '{{{name}}}' is nothing but digits, which we keep reserved for positional placeholders"
         )
-        .into());
+        .fix(NAME_IT));
     }
     if name.contains('{') {
-        return Err(format!(
-            "Placeholder '{{{name}}}' contains a '{{'. Close the placeholder before opening another, or write '{{{{' for a literal opening brace."
-        )
-        .into());
+        return Err(user_error!("the placeholder '{{{name}}}' contains a '{{'")
+            .fix("close the placeholder before opening another, or write '{{' for a literal opening brace"));
     }
     Ok(())
 }

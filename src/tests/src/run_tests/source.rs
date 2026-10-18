@@ -1,4 +1,5 @@
 use super::TestRunConfig;
+use super::outcome::describe;
 use super::outcome::{TestOutcome, TestResult};
 use super::timing::TestTiming;
 use super::variant::run_single_variant;
@@ -16,6 +17,7 @@ use runtime::operations::prelude::{DataType, RtFunctionDesc};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::time::{Duration, Instant};
+use utils::user_error;
 
 pub(super) fn run_test(
     runtime: &mut Runtime,
@@ -124,7 +126,7 @@ fn run_single_source(
     let compile_start = config.benchmark.then(Instant::now);
     let data_node = match (source.build_node)() {
         Ok(data_node) => data_node,
-        Err(message) => return fail_early(message.to_string()),
+        Err(message) => return fail_early(describe(&message)),
     };
 
     if let Some(depth) = config.graph_dump {
@@ -147,15 +149,15 @@ fn run_single_source(
 
     let output = match test_output(data_node.as_ref()) {
         Ok(output) => output,
-        Err(message) => return fail_early(message.to_string()),
+        Err(message) => return fail_early(describe(&message)),
     };
     if let Err(message) = verify_variants_suit_the_output(test, output) {
-        return fail_early(message.to_string());
+        return fail_early(describe(&message));
     }
 
     let graph = match expand(data_node) {
         Ok(graph) => graph,
-        Err(message) => return fail_early(message.to_string()),
+        Err(message) => return fail_early(describe(&message)),
     };
 
     // Paused around the graph dump above: that's a debug side-effect, not part of
@@ -165,7 +167,7 @@ fn run_single_source(
     let codegen_start = config.benchmark.then(Instant::now);
     let desc = match codegen(&graph) {
         Ok(desc) => desc,
-        Err(message) => return fail_early(message.to_string()),
+        Err(message) => return fail_early(describe(&message)),
     };
     let compile_duration = build_and_expand_duration.map(|build_and_expand| {
         build_and_expand + codegen_start.map_or(Duration::ZERO, |start| start.elapsed())
@@ -226,12 +228,11 @@ fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
     match data_types.as_slice() {
         [DataType::Image] => Ok(TestOutput::Image),
         [DataType::String] => Ok(TestOutput::Text),
-        _ => Err(format!(
+        _ => Err(user_error!(
             "a test's graph must output exactly one Image (snapshotted as a .png) or one String \
-             (snapshotted as a .txt); this one outputs {data_types:?}. To snapshot a value that \
-             is neither, format it into text with a conversion node such as DtnFloatToText."
-        )
-        .into()),
+         (snapshotted as a .txt); this one outputs {data_types:?}. To snapshot a value that \
+         is neither, format it into text with a conversion node such as DtnFloatToText."
+        )),
     }
 }
 
@@ -246,13 +247,12 @@ fn verify_variants_suit_the_output(test: &TestDef, output: TestOutput) -> Result
         if declared.is_empty() {
             continue;
         }
-        return Err(format!(
+        return Err(user_error!(
             "variant '{}' declares {} - which only mean something for a test that renders an \
-             image, and this one outputs text. Remove them from its config.json5.",
+         image, and this one outputs text. Remove them from its config.json5.",
             test.display_name(None, variant_index, None),
             declared.join(", "),
-        )
-        .into());
+        ));
     }
     Ok(())
 }

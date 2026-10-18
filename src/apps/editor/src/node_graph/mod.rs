@@ -17,9 +17,10 @@ mod switcher;
 pub use content::GraphContent;
 pub use switcher::*;
 
-use crate::command::keymap::Chord;
+use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, NodeId};
+use crate::errors::{Errors, take_highlighted_node};
 use crate::theme::Palette;
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
@@ -78,11 +79,17 @@ impl NodeGraphState {
         document: &Document,
         library: &NodesLibrary,
         commands: &mut CommandQueue,
+        errors: &Errors,
     ) {
         let response = self.canvas.show(
             ui,
             document.graph(),
-            &mut GraphContent::new(library, commands),
+            &mut GraphContent::new(
+                library,
+                commands,
+                errors.node_errors(),
+                take_highlighted_node(ui.ctx()),
+            ),
             &self.style,
         );
 
@@ -162,12 +169,12 @@ impl NodeGraphState {
 
     /// Arrow keys nudge the selection. Every repeat is a command; they
     /// coalesce into one undo entry, which the key's release closes. Nothing
-    /// happens while a text field has the keyboard.
+    /// happens unless the keyboard is free.
     pub fn issue_nudge_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
         /// How far one arrow-key press nudges the selected nodes, in graph units.
         const NUDGE: f32 = 10.0;
 
-        if ui.ctx().egui_wants_keyboard_input() {
+        if !keyboard_is_free(ui.ctx()) {
             return;
         }
         let selection = &self.canvas.selection().nodes;
@@ -190,6 +197,29 @@ impl NodeGraphState {
                     key: CoalesceKey::NodePositions(selection.clone()),
                 });
             }
+        }
+    }
+
+    /// F focuses the selection, or the whole graph when nothing is
+    /// selected; Home always the whole graph, as in Blender, so it is shown
+    /// whole without losing the selection. Only while the keyboard is free.
+    pub fn issue_view_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
+        if !keyboard_is_free(ui.ctx()) {
+            return;
+        }
+        let target = if Chord::logical(Modifiers::NONE, Key::Home).consume(ui) {
+            Some(commands::canvas::FocusTarget::All)
+        } else if Chord::logical(Modifiers::NONE, Key::F).consume(ui) {
+            Some(if self.canvas.selection().nodes.is_empty() {
+                commands::canvas::FocusTarget::All
+            } else {
+                commands::canvas::FocusTarget::Selection
+            })
+        } else {
+            None
+        };
+        if let Some(target) = target {
+            commands.push(commands::canvas::Focus { target });
         }
     }
 }

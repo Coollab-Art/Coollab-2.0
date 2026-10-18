@@ -6,6 +6,7 @@ use crate::glsl::ast::{
 };
 use crate::glsl::{InitializerScope, rewrite_unshadowed_variables};
 use utils::Result;
+use utils::user_error;
 
 /// Some v2 shaders in the wild still ship the v1 spellings. See `20-ISF Versions.md`.
 pub fn isf_v1_to_v2(translation_unit: &mut ast::TranslationUnit) {
@@ -202,12 +203,11 @@ fn verify_no_unexpanded_image_calls(
     let Some((func_name, first_arg)) = check.found else {
         return Ok(());
     };
-    let available_images = format!("Available images: {}", image_names.join(", "));
-    Err(format!(
-        r#"{func_name}({first_arg}, ...) references unknown image "{first_arg}".
-Use ISF image functions (IMG_NORM_PIXEL, IMG_PIXEL, etc.) to sample images with correct Y-coordinate handling. {available_images}"#
+    Err(user_error!(
+        r#"{func_name}({first_arg}, ...) references unknown image "{first_arg}" - the images are: {}"#,
+        image_names.join(", ")
     )
-    .into())
+    .fix("sample images with the ISF image functions (IMG_NORM_PIXEL, IMG_PIXEL, ...), which handle the Y coordinate"))
 }
 
 fn is_checked_image_function(name: &str) -> bool {

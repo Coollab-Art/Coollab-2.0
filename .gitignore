@@ -19,3 +19,6 @@ src/tests/tmp
 .claude/local
 **/node_modules/
 .antigravityignore
+
+# Python bytecode, written next to a script another one imports.
+__pycache__/

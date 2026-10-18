@@ -97,7 +97,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri             libasound2-dev
+          sudo apt-get install -y --no-install-recommends \
+            mesa-vulkan-drivers libvulkan1 vulkan-tools libgl1-mesa-dri \
+            libasound2-dev
 
       - uses: ./.github/actions/setup-rust
 
@@ -171,7 +173,10 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             libasound2-dev             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev             libblas3
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
+            libblas3
 
       - uses: ./.github/actions/setup-rust
         with:

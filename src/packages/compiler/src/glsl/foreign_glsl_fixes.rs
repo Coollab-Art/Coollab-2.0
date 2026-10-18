@@ -4,7 +4,7 @@
 
 use super::ast::{self, HostMut as _, Visit, VisitorMut, ast as glsl_ast};
 use super::ast_helpers::is_varying_storage;
-use utils::{Result, internal};
+use utils::{Result, internal_error};
 
 /// Which foreign-GLSL fixes to apply, passed to [`apply_foreign_glsl_fixes`]. No
 /// `Default` is deliberate: each field is an explicit choice (see `79-GLSL AST.md`).
@@ -85,7 +85,7 @@ pub fn rewrite_varyings(
         naga::ShaderStage::Fragment => glsl_ast::StorageQualifierData::In,
         naga::ShaderStage::Vertex => glsl_ast::StorageQualifierData::Out,
         stage => {
-            return Err(internal!(
+            return Err(internal_error!(
                 "varyings only apply to vertex/fragment shaders, not to {stage:?}"
             ));
         }

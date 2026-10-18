@@ -1,8 +1,10 @@
 //! The last frame the graph produced, and the widget that draws it.
 
+use crate::command::CommandQueue;
+use crate::errors::{Errors, StatusKey, show_error_body, show_location_link};
 use runtime::ImageData;
 use std::time::Duration;
-use utils::{Error, ImageSize, Result};
+use utils::{ImageSize, Result};
 
 /// A compile shorter than this shows no spinner, so a quick edit doesn't
 /// flicker one.
@@ -29,7 +31,8 @@ pub fn show_preview(
     ui: &mut egui::Ui,
     preview: Option<&Preview>,
     preview_size: &mut Option<ImageSize>,
-    last_error: Option<&Error>,
+    errors: &Errors,
+    commands: &mut CommandQueue,
     frames_per_second: f32,
     compiling_for: Option<Duration>,
 ) {
@@ -71,26 +74,19 @@ pub fn show_preview(
 
     // Over the image rather than instead of it: the last good frame stays
     // visible while a broken edit is being fixed.
-    if let Some(error) = last_error {
-        let (label, color) = if utils::is_internal(error) {
-            (
-                "Internal error (this is a bug)",
-                egui::Color32::from_rgb(0xff, 0x55, 0xff),
-            )
-        } else {
-            ("Error", egui::Color32::from_rgb(0xff, 0x80, 0x40))
-        };
-        egui::Frame::popup(ui.style())
-            .fill(egui::Color32::from_black_alpha(220))
-            .show(ui, |ui| {
-                ui.colored_label(color, label);
-                ui.label(error.to_string());
-                if utils::is_unsupported_in_browser(error) {
-                    ui.hyperlink_to(
-                        "Download the desktop version",
-                        "https://coollab-art.com/Download",
-                    );
-                }
-            });
+    let shown: Vec<_> = [StatusKey::Compile, StatusKey::Render, StatusKey::GpuDevice]
+        .iter()
+        .filter_map(|key| errors.status(key))
+        .collect();
+    if shown.is_empty() {
+        return;
     }
+    egui::Frame::popup(ui.style())
+        .fill(egui::Color32::from_black_alpha(220))
+        .show(ui, |ui| {
+            for report in shown {
+                show_error_body(ui, &report.error);
+                show_location_link(ui, report, commands);
+            }
+        });
 }

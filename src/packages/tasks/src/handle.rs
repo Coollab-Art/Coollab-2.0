@@ -5,54 +5,28 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::task::{Context, Poll, Waker};
-use utils::lock;
 use utils::{Error, Result};
+use utils::{internal_error, lock, user_error};
 
-/// The marker a cancelled task's awaiters get. Recognize it with
-/// [`is_cancelled`], never by message.
+/// The attachment a cancelled task's awaiters find on their error.
+/// Recognize it with [`is_cancelled`], never by message.
 #[derive(Debug)]
 pub struct Cancelled;
 
-impl std::fmt::Display for Cancelled {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "the task was cancelled")
-    }
-}
-
-impl std::error::Error for Cancelled {}
-
 pub(crate) fn cancelled_error() -> Error {
-    Box::new(Cancelled)
+    user_error!("the task was cancelled").attach(Cancelled)
 }
 
-/// Whether `error` is a task's cancellation, itself or in its `source` chain
-/// (a [`SharedError`] wraps one when several handles await the task).
+/// Whether `error` is, or comes from, a task's cancellation: the
+/// [`Cancelled`] attachment is on it or on a child. Says why a task failed,
+/// not whether to report it - that is [`TaskHandle::try_end`].
 pub fn is_cancelled(error: &Error) -> bool {
-    utils::is_in_chain::<Cancelled>(error)
-}
-
-/// A task's error as every handle awaiting it sees it. `utils::Error` is
-/// not `Clone`, so the one error is shared and handed out wrapped; its
-/// classification (`utils::is_internal`, [`is_cancelled`]) is still read
-/// through `source`.
-#[derive(Clone, Debug)]
-pub struct SharedError(Arc<Error>);
-
-impl std::fmt::Display for SharedError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.0, formatter)
-    }
-}
-
-impl std::error::Error for SharedError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&**self.0)
-    }
+    error.find::<Cancelled>().is_some()
 }
 
 /// A task's output, set once, awaited by any number of handles.
 pub(crate) struct Shared<T> {
-    slot: OnceLock<std::result::Result<T, SharedError>>,
+    slot: OnceLock<Result<T>>,
     wakers: Mutex<Vec<Waker>>,
 }
 
@@ -78,9 +52,7 @@ impl<T: Clone> Shared<T> {
     pub fn set(&self, output: Result<T>) {
         // A second set is a bug in this crate, not in the task: the one
         // place that sets it is the wrapper future, which runs once.
-        let _ = self
-            .slot
-            .set(output.map_err(|error| SharedError(Arc::new(error))));
+        let _ = self.slot.set(output);
         // Woken outside the lock: a wake runs a scheduler's `schedule`, or
         // whatever an awaiter outside the system does in its waker.
         let wakers: Vec<Waker> = lock(&self.wakers).drain(..).collect();
@@ -90,10 +62,7 @@ impl<T: Clone> Shared<T> {
     }
 
     pub fn get(&self) -> Option<Result<T>> {
-        self.slot.get().map(|output| match output {
-            Ok(value) => Ok(value.clone()),
-            Err(error) => Err(Box::new(error.clone()) as Error),
-        })
+        self.slot.get().cloned()
     }
 
     fn register(&self, waker: &Waker) {
@@ -102,6 +71,19 @@ impl<T: Clone> Shared<T> {
             wakers.push(waker.clone());
         }
     }
+}
+
+/// How a task ended, as [`TaskHandle::try_end`] reports it. Why a task whose
+/// awaited child was cancelled is `Failed`, not `Cancelled`: `204-Error
+/// Reporting.md`.
+#[derive(Debug)]
+pub enum TaskEnd<T> {
+    Done(T),
+    Failed(Error),
+    /// The task's own owner no longer wanted it (its handle was dropped, it
+    /// was superseded, the app quit, a force cancel). Nobody acts on it, so
+    /// it carries no error.
+    Cancelled,
 }
 
 /// A spawned task, as its spawner holds it: a future for its output, plus
@@ -174,9 +156,35 @@ impl<T: Clone> TaskHandle<T> {
         web_time::Instant::now().saturating_duration_since(self.record.created_at())
     }
 
-    /// The output if the task has finished, without awaiting. What a frame
-    /// loop calls each frame.
-    pub fn try_output(&self) -> Option<Result<T>> {
+    /// How the task ended, if it has, without awaiting. What a frame loop
+    /// calls each frame, and the way to decide whether to report a failure:
+    /// a [`TaskEnd::Cancelled`] task's owner no longer wanted it, while a
+    /// task that failed for want of work cancelled under it is
+    /// [`TaskEnd::Failed`], its error still [`is_cancelled`].
+    pub fn try_end(&self) -> Option<TaskEnd<T>> {
+        // The output lands before the record turns terminal
+        // (`Inner::finish_delivering`), so the state is the gate: once it is
+        // terminal, the output is there.
+        if !self.record.is_finished() {
+            return None;
+        }
+        Some(match (self.record.state(), self.shared.get()) {
+            (TaskState::Cancelled, _) => TaskEnd::Cancelled,
+            (_, Some(Ok(value))) => TaskEnd::Done(value),
+            (_, Some(Err(error))) => TaskEnd::Failed(error),
+            // A panic outside the task's own poll (a destructor's) ends the
+            // record without running the wrapper that delivers the output.
+            (_, None) => TaskEnd::Failed(self.record.error().unwrap_or_else(|| {
+                internal_error!("{} ended without an output", self.record.name)
+            })),
+        })
+    }
+
+    /// The output if it has landed, without awaiting. Test-only: it can say
+    /// `Some` while the record is not yet terminal, which the model test
+    /// checks and no consumer should have to think about.
+    #[cfg(test)]
+    pub(crate) fn try_output(&self) -> Option<Result<T>> {
         self.shared.get()
     }
 

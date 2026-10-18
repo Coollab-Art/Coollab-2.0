@@ -24,7 +24,7 @@ impl Operation for OpAudioVolumeDesc {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let Data::Buffer(samples) = ctx.resolve_data(self.audio.from)? else {
-            return Err("Audio Volume node expects Buffer input".into());
+            return Err(user_error!("Audio Volume node expects Buffer input"));
         };
 
         let rms = if samples.is_empty() {

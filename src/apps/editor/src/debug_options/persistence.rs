@@ -1,4 +1,5 @@
 use super::all_options;
+use crate::editor_state::EditorState;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -7,6 +8,7 @@ use tasks::{
     Trigger, UserCancel, Visibility, WhenUnwanted,
 };
 use utils::{DebugOption, Result};
+use utils::{Error, ResultExt};
 
 /// Switches on the options the file saved in `user_data_directory` names.
 /// Returns the ids it names that no option has any more, for the caller to
@@ -17,21 +19,18 @@ pub fn load_options(user_data_directory: &Path) -> Result<Vec<String>> {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
-            return Err(format!(
-                "could not read the debug options from {}: {error}",
-                path.display()
-            )
-            .into());
+            return Err(Error::from(error)
+                .context(format!(
+                    "could not read the debug options from {}",
+                    path.display()
+                ))
+                .fix("check the file is readable, or delete it"));
         }
     };
     let options: Vec<&'static DebugOption> = all_options().collect();
-    apply_json(&text, &options).map_err(|error| {
-        format!(
-            "{} is not a debug options file ({error}) - fix or delete it",
-            path.display()
-        )
-        .into()
-    })
+    apply_json(&text, &options)
+        .with_context(|| format!("{} is not a debug options file", path.display()))
+        .fix("fix it, or delete it to start from no debug option")
 }
 
 /// What saves the debug options, on the Blocking lane, once armed: one write
@@ -103,10 +102,12 @@ impl Task for SaveDebugOptions {
         None
     }
 
-    async fn run(self, _task: TaskContext) -> Result<()> {
-        // Logged rather than returned: nobody awaits the trigger's task.
+    async fn run(self, task: TaskContext) -> Result<()> {
+        // Reported from here rather than returned: nobody awaits the
+        // trigger's task.
         if let Err(error) = save_options(&self.user_data_directory) {
-            tracing::error!("{error}");
+            task.main(|editor: &mut EditorState| editor.errors.report(error, None))
+                .await?;
         }
         Ok(())
     }
@@ -116,7 +117,8 @@ fn save_options(user_data_directory: &Path) -> Result<()> {
     let path = options_file(user_data_directory);
     let options: Vec<&'static DebugOption> = all_options().collect();
     crate::files::write_file(&path, to_json(&options)?.as_bytes())
-        .map_err(|error| format!("could not save the debug options: {error}").into())
+        .context("could not save the debug options")
+        .fix("check the user data folder is writable")
 }
 
 /// Only the options that are on: every option starts off, so the file
@@ -127,7 +129,7 @@ fn to_json(options: &[&DebugOption]) -> Result<String> {
         .filter(|option| option.is_on())
         .map(|option| (option.id, true))
         .collect();
-    Ok(serde_json::to_string_pretty(&on)?)
+    serde_json::to_string_pretty(&on).internal_context("the debug options do not serialize")
 }
 
 fn apply_json(text: &str, options: &[&DebugOption]) -> Result<Vec<String>> {
@@ -176,5 +178,15 @@ mod tests {
     fn an_unknown_id_is_reported_not_an_error() {
         let unknown = apply_json(r#"{ "test.gone": true }"#, declared::ALL).unwrap();
         assert_eq!(unknown, ["test.gone"]);
+    }
+
+    /// A user error, shown to the user: it says what to do about it.
+    #[test]
+    fn a_broken_file_is_a_user_error_with_a_fix() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(options_file(directory.path()), "not json").unwrap();
+        let error = load_options(directory.path()).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+        assert!(!error.fixes().is_empty());
     }
 }

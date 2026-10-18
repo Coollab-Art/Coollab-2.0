@@ -9,7 +9,7 @@ use runtime::operations::{
     },
     wgpu,
 };
-use utils::{Error, Result, contains_keyword};
+use utils::{Result, contains_keyword};
 use values::prelude::{
     ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata,
     Vec4Value,
@@ -61,8 +61,7 @@ fn parse_and_adapt_shadertoy_glsl(
     raw_code: &str,
     stage: naga::ShaderStage,
 ) -> Result<ast::TranslationUnit> {
-    let mut translation_unit =
-        ast::parse(raw_code).map_err(|error| -> Error { format!("{error}").into() })?;
+    let mut translation_unit = ast::parse(raw_code)?;
 
     apply_foreign_glsl_fixes(
         &mut translation_unit,

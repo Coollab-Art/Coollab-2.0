@@ -12,7 +12,7 @@ fn a_shader_that_does_not_compile_is_the_users_error() {
     place(&mut editor, "broken.fs", Pos2::ZERO);
 
     let error = editor.take_error().expect("the preview shows the error");
-    assert!(!error.is_internal);
+    assert_ne!(error.kind(), utils::ErrorKind::Internal);
 }
 
 /// The PNGs come back from tasks that read the pixels back and encode them

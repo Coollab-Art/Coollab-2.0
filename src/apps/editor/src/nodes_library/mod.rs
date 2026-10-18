@@ -9,7 +9,8 @@ use compiler_frontend::nodeslib::{
     NodeDefinition, NodeDefinitionId, NodesLibrary, read_node_content,
 };
 use std::path::{Path, PathBuf};
-use utils::{Result, foldwatch};
+use utils::{Error, OptionExt, Result, foldwatch};
+use utils::{ResultExt, user_error};
 
 /// Where the node definitions we ship live. A debug build reads them from the
 /// sources, so editing one shows up live. A release build looks where the
@@ -28,22 +29,20 @@ pub fn shipped_nodes_folder() -> Result<PathBuf> {
         return Ok(in_sources);
     }
     // Only the packaged path: the sources one is the build machine's, meaningless to a user.
-    Err(format!(
-        "the node files are missing from {}. Reinstall Coollab.",
-        packaged.display()
+    Err(
+        user_error!("the node files are missing from {}", packaged.display())
+            .fix("reinstall Coollab"),
     )
-    .into())
 }
 
 /// Where each package puts `res/`, relative to the executable: inside the
 /// `.app` bundle on macOS, in `share/coollab` of the install prefix on Linux
 /// (the Flatpak's `/app` and the tarball alike), next to it on Windows.
 fn packaged_resources_folder() -> Result<PathBuf> {
-    let executable = std::env::current_exe()
-        .map_err(|error| format!("could not locate the Coollab executable: {error}"))?;
+    let executable = std::env::current_exe().context("could not locate the Coollab executable")?;
     let executable_folder = executable
         .parent()
-        .ok_or_else(|| format!("{} has no parent folder", executable.display()))?;
+        .with_context(|| format!("{} has no parent folder", executable.display()))?;
     Ok(if cfg!(target_os = "macos") {
         executable_folder.join("../Resources/res")
     } else if cfg!(target_os = "windows") {
@@ -57,13 +56,9 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 /// file there, so taking it loads the whole library. Walks the whole folder:
 /// off the UI thread.
 pub fn watch_node_folder(nodes_root: &Path) -> Result<foldwatch::Watcher> {
-    foldwatch::Watcher::new([nodes_root], ["fs"]).map_err(|error| {
-        format!(
-            "could not watch the node files in {}: {error} - check the folder exists and is readable",
-            nodes_root.display()
-        )
-        .into()
-    })
+    foldwatch::Watcher::new([nodes_root], ["fs"])
+        .with_context(|| format!("could not watch the node files in {}", nodes_root.display()))
+        .fix("check the folder exists and is readable")
 }
 
 /// The shipped library, loaded at once: what the editor loads in a task.
@@ -84,12 +79,18 @@ fn load_nodes_library() -> NodesLibrary {
 pub enum NodeFileChange {
     Upsert(NodeDefinition),
     Remove(NodeDefinitionId),
+    /// The file could not be read or parsed: the library keeps its last
+    /// good version, and the editor shows the error on the node.
+    Invalid {
+        id: NodeDefinitionId,
+        error: Error,
+    },
 }
 
 /// Drains the watcher's pending events, reading and parsing each file - the
 /// slow half of a reload, which needs no library and so runs off the UI
-/// thread. A file that does not parse is logged and left out: the library
-/// keeps its last good version.
+/// thread. A file that does not parse is an `Invalid` change: the library
+/// keeps its last good version, and the editor reports it.
 pub fn read_node_file_changes(
     watcher: &foldwatch::Watcher,
     nodes_root: &Path,
@@ -101,12 +102,16 @@ pub fn read_node_file_changes(
         };
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
-                let Ok(content) = read_node_content(&path) else {
-                    continue;
-                };
-                match NodeDefinition::parse(nodes_root, &id, &content) {
+                let parsed = read_node_content(&path)
+                    .and_then(|content| NodeDefinition::parse(nodes_root, &id, &content));
+                match parsed {
                     Ok(definition) => changes.push(NodeFileChange::Upsert(definition)),
-                    Err(error) => tracing::warn!("Invalid node '{}': {error}", id.name),
+                    Err(error) => changes.push(NodeFileChange::Invalid {
+                        id: id.clone(),
+                        error: error
+                            .context(format!("the node file '{}' is invalid", path.display()))
+                            .fix("fix the file - the node keeps its last good version until then"),
+                    }),
                 }
             }
             foldwatch::Event::Removed => changes.push(NodeFileChange::Remove(id)),
@@ -123,6 +128,7 @@ pub fn apply_node_file_changes(nodes_lib: &mut NodesLibrary, changes: Vec<NodeFi
         match change {
             NodeFileChange::Upsert(definition) => nodes_lib.add_or_replace_definition(definition),
             NodeFileChange::Remove(id) => nodes_lib.remove_node(&id),
+            NodeFileChange::Invalid { .. } => {}
         }
     }
     nodes_lib.revision() != revision_before

@@ -26,7 +26,7 @@ impl Operation for OpVertexBufferDesc {
         self.label.as_deref().unwrap_or("VertexBuffer")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer = ctx
             .wgpu

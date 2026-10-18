@@ -4,7 +4,7 @@ use crate::command::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::Result;
+use utils::{Result, ResultExt};
 
 /// Every background task, live or recently finished, the invisible ones
 /// included: what it is, its family and lane, its state, progress and where
@@ -15,7 +15,9 @@ pub struct List;
 
 impl Command for List {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        Ok(CommandOutput::Json(serde_json::to_value(ctx.tasks.snapshot())?).into())
+        let json = serde_json::to_value(ctx.tasks.snapshot())
+            .internal_context("the tasks' info does not serialize")?;
+        Ok(CommandOutput::Json(json).into())
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {

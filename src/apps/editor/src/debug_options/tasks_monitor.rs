@@ -195,7 +195,7 @@ fn show_task_row(row: &mut TableRow<'_, '_>, info: &TaskInfo, commands: &mut Com
             info.name.clone()
         };
         let response = ui.label(name).on_hover_text(&info.details);
-        if let Some(error) = &info.error {
+        if let Some(error) = info.error.as_ref().map(ToString::to_string) {
             response.on_hover_text(error);
         }
     });

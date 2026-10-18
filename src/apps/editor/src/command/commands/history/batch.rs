@@ -5,6 +5,7 @@ use crate::command::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
+use utils::user_error;
 
 /// Several commands as one: one undo entry, and all or nothing - if one
 /// fails part-way, everything before it is rolled back too. How an external
@@ -31,15 +32,14 @@ impl Command for Batch {
                 CommandCompletion::Done(output) => outputs.push(output),
                 // Only document edits are steps, and every one answers now.
                 CommandCompletion::Pending(_) => {
-                    return Err(utils::internal!(
+                    return Err(utils::internal_error!(
                         "a batch step answered later, which no step may"
                     ));
                 }
                 CommandCompletion::Unavailable { reason } => {
-                    return Err(format!(
+                    return Err(user_error!(
                         "the batch stopped because a step could not run: {reason}"
-                    )
-                    .into());
+                    ));
                 }
             }
         }
@@ -70,11 +70,11 @@ fn verify_can_be_a_step(command: &dyn Command) -> Result<()> {
     if command.risk() == Risk::Undoable {
         return Ok(());
     }
-    Err(format!(
-        "`{}` cannot be a step of a batch: a batch groups undoable edits into one undo entry - send it as its own request",
+    Err(user_error!(
+        "`{}` cannot be a step of a batch: a batch groups undoable edits into one undo entry",
         command.display_name()
     )
-    .into())
+    .fix("send it as its own request"))
 }
 
 /// The wire form of a batch: each step is a command call, looked up in the

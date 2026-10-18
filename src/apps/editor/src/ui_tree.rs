@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use utils::Result;
+use utils::user_error;
 
 /// A `window.*` command waiting for a frame's tree.
 pub enum UiTreeRequest {
@@ -64,7 +65,7 @@ pub struct UiTree {
 impl UiTree {
     pub fn new(update: &TreeUpdate) -> Result<Self> {
         let Some(tree) = &update.tree else {
-            return Err(utils::internal!(
+            return Err(utils::internal_error!(
                 "egui sent an AccessKit update without its tree"
             ));
         };
@@ -177,13 +178,15 @@ impl UiTree {
             .map(NodeId)
             .and_then(|node_id| Some((node_id, self.nodes.get(&node_id)?)))
         else {
-            return Err(format!(
+            return Err(user_error!(
                 "no widget with id {id} is shown - ids come from `window.ui_tree`"
-            )
-            .into());
+            ));
         };
         if !node.supports_action(Action::Click) {
-            return Err(format!("{} cannot be clicked", self.summary(node_id, node)).into());
+            return Err(user_error!(
+                "{} cannot be clicked",
+                self.summary(node_id, node)
+            ));
         }
         Ok(node_id)
     }
@@ -205,14 +208,12 @@ impl UiTree {
             .collect();
         match (clickable.as_slice(), matches.as_slice()) {
             ([(id, _)], _) => Ok(*id),
-            ([], []) => Err(format!(
-                "no widget labelled \"{label}\" is shown - `window.ui_tree` lists what is"
-            )
-            .into()),
+            ([], []) => Err(user_error!("no widget labelled \"{label}\" is shown")
+                .fix("`window.ui_tree` lists what is")),
             ([], [(id, node), ..]) => {
-                Err(format!("{} cannot be clicked", self.summary(*id, node)).into())
+                Err(user_error!("{} cannot be clicked", self.summary(*id, node)))
             }
-            (several, _) => Err(format!(
+            (several, _) => Err(user_error!(
                 "{} clickable widgets are labelled \"{label}\" - pass the `id` of the one you mean: {}",
                 several.len(),
                 several
@@ -220,8 +221,7 @@ impl UiTree {
                     .map(|(id, node)| self.summary(*id, node))
                     .collect::<Vec<_>>()
                     .join("; ")
-            )
-            .into()),
+            )),
         }
     }
 

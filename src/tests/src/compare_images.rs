@@ -1,5 +1,6 @@
 use crate::Result;
 use image::RgbaImage;
+use utils::user_error;
 
 /// Minimum SSIM a variant must reach to pass, unless it sets its own `ssim` in its
 /// config JSON5. High by default because renders are expected to be
@@ -20,13 +21,12 @@ pub fn compare_images(
     min_ssim: f64,
 ) -> Result<ComparisonResult> {
     if actual.dimensions() != reference.dimensions() {
-        return Err(format!(
+        return Err(user_error!(
             "Rendered {:?} but the reference is {:?}. Did the render size change? \
-             Regenerate references with --update-refs.",
+         Regenerate references with --update-refs.",
             actual.dimensions(),
             reference.dimensions()
-        )
-        .into());
+        ));
     }
 
     let ssim = mean_ssim_rgba(actual, reference);

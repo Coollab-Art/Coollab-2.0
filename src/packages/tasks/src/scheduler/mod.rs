@@ -18,7 +18,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use utils::{Result, lock};
+use utils::{Error, Result, lock};
 use web_time::Instant;
 
 /// How many threads each pool gets. Only native builds have pools: in a
@@ -94,6 +94,9 @@ pub(crate) struct Inner {
     /// its last poll, so a snapshot taken at the finish would miss that
     /// poll's timing - for a one-poll task like a compile, all of it.
     finished: Mutex<VecDeque<Arc<Record>>>,
+    /// Tasks that failed with nobody to read their output - no handle held,
+    /// no task awaiting them - until the app takes them to show.
+    unread_failures: Mutex<VecDeque<TaskInfo>>,
     keyed: Mutex<HashMap<(TypeId, TaskKey), KeyedEntry>>,
     next_id: AtomicU64,
     /// Told whenever a lane gets work, so the app can request a frame for
@@ -126,6 +129,7 @@ impl Tasks {
             lanes: Arc::new(Lanes::default()),
             live: Mutex::new(HashMap::new()),
             finished: Mutex::new(VecDeque::new()),
+            unread_failures: Mutex::new(VecDeque::new()),
             keyed: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             wake_hook: OnceLock::new(),
@@ -201,6 +205,12 @@ impl Tasks {
     pub fn set_family_override(&self, id: TaskId, family: Option<Family>) {
         self.0
             .with_live(id, |record| record.set_family_override(family));
+    }
+
+    /// The tasks that failed since the last call with nobody to read their
+    /// output: a failure the app has to show, since no one else will.
+    pub fn take_unread_failures(&self) -> Vec<TaskInfo> {
+        lock(&self.0.unread_failures).drain(..).collect()
     }
 
     /// Every live task and the last finished ones, by id.
@@ -291,7 +301,7 @@ impl Inner {
         TaskId(self.next_id.fetch_add(1, Ordering::Relaxed))
     }
 
-    fn finish(&self, record: &Arc<Record>, state: TaskState, error: Option<String>) {
+    fn finish(&self, record: &Arc<Record>, state: TaskState, error: Option<Error>) {
         self.finish_delivering(record, state, error, || {});
     }
 
@@ -300,14 +310,14 @@ impl Inner {
     /// issue the moment the output wakes it (dropping a `WhenUnwanted::Cancel`
     /// handle) finds no live task, and cannot cascade to children the task
     /// meant to leave running; and `is_finished` never says yes before
-    /// `try_output` can answer. Once per record: a second call (a panic
+    /// `try_end` can answer. Once per record: a second call (a panic
     /// reaching `run_entry` after the first) is a no-op. See
     /// `192-Task System.md`.
     pub(super) fn finish_delivering(
         &self,
         record: &Arc<Record>,
         state: TaskState,
-        error: Option<String>,
+        error: Option<Error>,
         deliver: impl FnOnce(),
     ) {
         {
@@ -326,8 +336,19 @@ impl Inner {
                 }
             }
         }
+        // Sampled before delivering: an awaiter the delivery wakes may read
+        // the failure and drop its handle at once, and a handle dropped after
+        // reading it must not make it unread.
+        let awaited = record.is_awaited();
         deliver();
         record.finish(state, error, self.now());
+        if state == TaskState::Failed && record.kind == Kind::Task && !awaited {
+            let mut unread = lock(&self.unread_failures);
+            unread.push_back(record.snapshot(self.now()));
+            while unread.len() > FINISHED_KEPT {
+                unread.pop_front();
+            }
+        }
         // Nor do finished slices stay listed under their task, where
         // thousands would pile up.
         if record.kind == Kind::Slice

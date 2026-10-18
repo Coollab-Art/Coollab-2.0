@@ -2,6 +2,7 @@ use crate::{
     Family, InPerform, Kind, Lane, OnQuit, TaskId, TaskKey, TaskState, UserCancel, Visibility,
 };
 use serde::Serialize;
+use utils::Error;
 
 /// Everything the registry knows about one task, for the monitor and for
 /// clients. A snapshot: taken under the registry's locks, read without them.
@@ -32,8 +33,12 @@ pub struct TaskInfo {
     pub user_cancel: UserCancel,
     pub progress: ProgressInfo,
     pub timing: TimingInfo,
-    /// Why it failed, once it has.
-    pub error: Option<String>,
+    /// Why it failed, as the error itself: the kind and the fixes survive
+    /// for whoever shows it. Serialized as its message.
+    pub error: Option<Error>,
+    /// Whether anyone will read its output - a handle held, a task awaiting
+    /// it. A failure nobody reads is the app's to show.
+    pub awaited: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -24,13 +24,14 @@
 mod http;
 pub mod mcp;
 
-use super::{CommandCompletion, Reply, ReportedError, ServerInfo, registry::CommandCall};
+use super::{CommandCompletion, Reply, ServerInfo, registry::CommandCall};
 use editor_session::{SessionFile, SessionRecord};
 use serde::Serialize;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::broadcast;
-use utils::Result;
+use utils::{Error, Result, ResultExt, internal_error, user_error};
 
 /// The first port tried. Not a popular one that other tools squat on, and
 /// not in the OS's ephemeral range (49152-65535), where a fixed listener can
@@ -48,6 +49,9 @@ pub struct Server {
     info: ServerInfo,
     requests: Receiver<ServerRequest>,
     events: broadcast::Sender<String>,
+    /// Why the server thread stopped, if it did, for the UI thread to
+    /// report.
+    failure: Arc<Mutex<Option<Error>>>,
     /// Removed from the session directory when the server is dropped, so a
     /// client does not find an editor that is gone.
     _session_file: SessionFile,
@@ -70,26 +74,18 @@ pub fn command_runner() -> (CommandRunner, Receiver<ServerRequest>) {
 
 impl CommandRunner {
     /// How the UI answered. A `Pending` completion is the caller's to await.
-    pub async fn run(
-        &self,
-        call: CommandCall,
-    ) -> std::result::Result<CommandCompletion, ReportedError> {
+    pub async fn run(&self, call: CommandCall) -> Result<CommandCompletion> {
         let (reply, answer) = Reply::new();
-        let refused = |message: &str| ReportedError {
-            message: message.to_owned(),
-            is_internal: false,
-        };
         if self.0.send(ServerRequest { call, reply }).is_err() {
-            return Err(refused("the editor is shutting down"));
+            return Err(user_error!("the editor is shutting down").fix("start it again"));
         }
         match tokio::time::timeout(UI_ANSWER_TIMEOUT, answer).await {
             Ok(Ok(completion)) => completion,
-            Ok(Err(_)) => Err(ReportedError::of(&utils::internal!(
+            Ok(Err(_)) => Err(internal_error!(
                 "the UI dropped a request without answering it"
-            ))),
-            Err(_) => Err(refused(
-                "the editor did not answer in time - it may be busy compiling or frozen; try again",
             )),
+            Err(_) => Err(user_error!("the editor did not answer in time")
+                .fix("it may be busy compiling or frozen; try again")),
         }
     }
 }
@@ -116,11 +112,11 @@ impl Server {
         let (listener, port) = bind(preferred_port)?;
         listener
             .set_nonblocking(true)
-            .map_err(|error| format!("could not configure the HTTP listener: {error}"))?;
+            .context("could not configure the HTTP listener")?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|error| format!("could not start the HTTP server's runtime: {error}"))?;
+            .context("could not start the HTTP server's runtime")?;
         let token = random_token()?;
         let launched_at_unix_seconds = unix_now();
         let executable_built_at_unix_seconds = executable_built_at_unix_seconds();
@@ -137,6 +133,8 @@ impl Server {
         // this misses the oldest events rather than holding the editor up.
         let (events, _) = broadcast::channel(256);
         let router = http::router(token, runner, events.clone());
+        let failure = Arc::new(Mutex::new(None));
+        let thread_failure = failure.clone();
         std::thread::Builder::new()
             .name("coollab-http".to_owned())
             .spawn(move || {
@@ -145,13 +143,14 @@ impl Server {
                         Ok(listener) => axum::serve(listener, router).await,
                         Err(error) => Err(error),
                     };
-                    if let Err(error) = served {
-                        tracing::error!("the HTTP server stopped: {error}");
+                    if let Err(error) = served.context("the HTTP server stopped") {
+                        *utils::lock(&thread_failure) = Some(error);
                     }
                 });
             })
-            .map_err(|error| format!("could not start the HTTP server thread: {error}"))?;
+            .context("could not start the HTTP server thread")?;
         Ok(Self {
+            failure,
             info: ServerInfo {
                 port,
                 launched_at_unix_seconds,
@@ -165,6 +164,11 @@ impl Server {
 
     pub fn info(&self) -> ServerInfo {
         self.info
+    }
+
+    /// Why the server stopped, once, if it did.
+    pub fn take_failure(&self) -> Option<Error> {
+        utils::lock(&self.failure).take()
     }
 
     /// Every command clients have sent since last frame. Answer each with its
@@ -205,19 +209,20 @@ fn bind(preferred_port: u16) -> Result<(std::net::TcpListener, u16)> {
             Err(error) => last_error = Some(error),
         }
     }
-    Err(format!(
-        "no free port between {preferred_port} and {} for the HTTP server - pass --port to pick another range: {}",
-        preferred_port.saturating_add(PORTS_TRIED),
-        last_error.map(|error| error.to_string()).unwrap_or_default()
-    )
-    .into())
+    let error = user_error!(
+        "no free port between {preferred_port} and {} for the HTTP server",
+        preferred_port.saturating_add(PORTS_TRIED)
+    );
+    Err(match last_error {
+        Some(last) => Error::from(last).context(error.message().to_owned()),
+        None => error,
+    })
 }
 
 /// 32 random bytes, hex.
 fn random_token() -> Result<String> {
     let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| format!("could not draw a session token: {error}"))?;
+    getrandom::fill(&mut bytes).context("could not draw a session token")?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

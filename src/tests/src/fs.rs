@@ -2,6 +2,7 @@ use crate::Result;
 use colored::Colorize;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use utils::ResultExt;
 
 /// Warns on any deletion that fails
 pub fn remove_files_if(dir: &Path, should_remove: impl Fn(&OsStr) -> bool) {
@@ -18,11 +19,11 @@ pub fn remove_files_if(dir: &Path, should_remove: impl Fn(&OsStr) -> bool) {
 /// doesn't depend on the filesystem's whim.
 pub fn sorted_dir_entries(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = std::fs::read_dir(dir)
-        .map_err(|e| format!("Failed to read '{}': {e}", display_relative_path(dir)))?;
+        .with_context(|| format!("Failed to read '{}'", display_relative_path(dir)))?;
     let mut paths = Vec::new();
     for entry in entries {
         let entry =
-            entry.map_err(|e| format!("Failed to read '{}': {e}", display_relative_path(dir)))?;
+            entry.with_context(|| format!("Failed to read '{}'", display_relative_path(dir)))?;
         // Skip .DS_Store and friends.
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
