@@ -29,11 +29,11 @@ We read reports to fix bugs and to decide what to work on next. If you gave your
 
 Reports are stored with Cloudflare R2, a storage service. A private channel of our Discord server is told when one arrives, with its number, its kind and the beginning of its message - never your email address, your log or your project.
 
-We keep a report for **12 months**, after which it is deleted automatically.
+We keep a report for **2 months**, after which it is deleted automatically.
 
 ## When a report can't be sent
 
-Coollab then offers to save it as a `.zip`, holding the same things, for you to send us by email or on Discord if you wish. We use what you send that way just as we use a report, and delete it when you ask. It stays in our email or Discord, though, not in the storage that deletes reports after 12 months.
+Coollab then offers to save it as a `.zip`, holding the same things, for you to send us by email or on Discord if you wish. We use what you send that way just as we use a report, and delete it when you ask. It stays in our email or Discord, though, not in the storage that deletes reports after 2 months.
 
 ## Having a report deleted
 
