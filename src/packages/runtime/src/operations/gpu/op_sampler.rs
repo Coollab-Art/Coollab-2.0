@@ -162,13 +162,12 @@ impl Operation for OpSampler {
                 && minification == SamplerFilter::Linear
                 && mipmap_mode == MipmapMode::Linear)
         {
-            return Err(format!(
+            return Err(user_error!(
                 "a sampler with anisotropy {} needs every filter to be linear, but got \
-                 magnification {magnification:?}, minification {minification:?}, mipmap \
-                 {mipmap_mode:?} - either set all three to linear, or set anisotropy to 1 (off)",
+             magnification {magnification:?}, minification {minification:?}, mipmap \
+             {mipmap_mode:?} - either set all three to linear, or set anisotropy to 1 (off)",
                 self.anisotropy
-            )
-            .into());
+            ));
         }
 
         let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {

@@ -33,11 +33,10 @@ impl Operation for OpImageSizeComponentDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let value = ctx.resolve_value(self.size.from)?;
         let Value::ImageSize(size) = &value else {
-            return Err(format!(
+            return Err(internal_error!(
                 "size pin fed by non-ImageSize value {:?} (compiler bug)",
                 DataType::of_value(&value)
-            )
-            .into());
+            ));
         };
         let component = match self.component {
             ImageSizeComponent::Width => size.0.width(),

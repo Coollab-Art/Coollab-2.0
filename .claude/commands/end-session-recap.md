@@ -17,6 +17,7 @@ Go through what actually happened - code changes, discussions, surprises, decisi
 | Hard decision that's **settled** and was **genuinely contested** (a rejected alternative a future agent would plausibly re-propose) - implemented, or firmly decided even if not yet built | `post-mortems/`                                                                                | Run `/post-mortem` (it skips uncontested decisions) |
 | TODO or HACK tied to a specific line or block of code                                                                                                                                      | The source file itself                                                                         | Add a `// TODO` or `// HACK` comment inline         |
 | Forward-looking idea, TODO, plan, research note, alternatives still being weighed, open question (not tied to one specific spot in the code)                                               | `obsidian-vault/Coollab/`                                                                      | Run `/obsidian-note`                                |
+| Design friction hit while implementing - a workaround invented, a missing API, a layering smell, a constraint routed around                                                               | `obsidian-vault/Coollab/`, filed under whatever *caused* it                                    | Should already be filed (AGENTS.md says file it the moment it's hit) - this row is the backstop for what slipped through |
 | Implemented work that's now done (referenced as a TODO in the vault, or as a `// TODO`/`// HACK` comment in code)                                                                          | Vault items + in-code comments                                                                 | Run `/todos-cleanup`                                |
 | Coding rule we want to follow, OR surprising library behavior / hidden invariant                                                                                                           | the `guidelines/` folder (main file or subsystem file, right subsection or `## Gotchas`)       | Run `/learnings`                                    |
 | Architecture / code-structure documentation                                                                                                                                                | Crate `lib.rs` `//!` block, co-located `README.md`, or doc comments on the relevant type/trait | Run `/dev-doc` (it routes to the right destination) |
@@ -46,7 +47,7 @@ AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `g
 4. **Architecture description** (Three Big Components, Desc Pattern). Does the description still match the workspace? Are component file paths and key types current? Are the active vs deprecated app statuses correct?
 5. **Coding Guidelines** (`guidelines/`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
 6. **Gotchas** (`guidelines/`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
-7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, FFmpeg install). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
+7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, system packages, the optional FFmpeg for `video`). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
 8. **`guidelines/testing.md`** explains the workflow of using the test framework to develop new features, plus the rules a test should follow. Are the steps still up to date? Is how the test framework works still described accurately?
 
 Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.
@@ -87,7 +88,11 @@ Do NOT run `/split` here. A split is a structural move that should land on a cle
 
 If nothing grew enough to qualify, say nothing.
 
-## 7. Order
+## 7. Changelog
+
+Add what the session changed *for users* to `## Unreleased` in `CHANGELOG.md`, under `### All changes`, one line each with the emoji its legend gives (a new node, a fix, ...). Write for users, not developers: what they can now do or no longer suffer, not how. Skip whatever they can't notice - refactors, tests, CI, docs, internal tools. If the session changed something big enough to be a highlight of the next release, add a line under `### Highlights` too.
+
+## 8. Order
 
 Run things in this order:
 
@@ -95,10 +100,10 @@ Run things in this order:
 2. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
 3. Test sweep (above) - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
 4. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
-5. Direct edits: anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+5. Direct edits: the changelog (above), anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
 6. Code review (above).
 7. Split-candidate flag (above) last - it only surfaces a suggestion to run `/split` after committing; it dispatches/runs nothing.
 
-## 8. Tone
+## 9. Tone
 
 Be terse. The orchestrator's job is to *route*, not to write. When dispatching, pass the relevant context to the specialized command - don't restate its rules here.

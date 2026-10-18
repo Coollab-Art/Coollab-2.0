@@ -1,0 +1,320 @@
+//! The whole editor, UI included, run headless in an `egui_kittest` harness:
+//! what an editor test drives with commands, clicks and keys, and asserts on
+//! through the document, the history and the AccessKit tree.
+//!
+//! Every test editor starts from scratch: its own empty user data folder, no
+//! HTTP server, a fixed nodes library. And every test fails on an error the
+//! editor surfaced that it did not take with `take_error`. Why it is shaped
+//! this way: `194-Editor UI Tests.md`.
+
+use crate::command::registry::{self, CommandCall};
+use crate::command::{Command, CommandCompletion, CommandOutput};
+use crate::document::NodeId;
+use crate::document::test_support::library;
+use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
+use crate::errors::Errors;
+use egui_kittest::Harness;
+use runtime::{Runtime, request_gpu};
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use tasks::TaskEnd;
+use tempfile::TempDir;
+use utils::{Error, Result, user_error};
+
+/// Debug options are process-wide (`185-Debug Options.md`), so two editors
+/// running at once would switch each other's. One test editor at a time.
+static ONE_EDITOR_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// One GPU device for every test editor: requesting one costs about a
+/// second. Each editor still gets its own `Runtime`, so no GPU state is
+/// shared but the device's.
+static GPU: OnceLock<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> = OnceLock::new();
+
+/// How long a test waits for the editor to settle - a compile on a worker,
+/// a command answered after a later frame - before it fails.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+pub struct TestEditor {
+    harness: Harness<'static, Option<EditorState>>,
+    /// The texture changes of the frames since the last paint, which the
+    /// editor's renderer needs to paint the next.
+    textures_delta: Arc<Mutex<egui::TexturesDelta>>,
+    /// `None` only while `restart` hands it on.
+    user_data: Option<TempDir>,
+    /// What the editor surfaced that no test claimed yet.
+    surfaced_errors: Vec<Error>,
+    _one_at_a_time: MutexGuard<'static, ()>,
+}
+
+impl TestEditor {
+    pub fn new() -> Self {
+        Self::with_user_data(tempfile::tempdir().unwrap())
+    }
+
+    fn with_user_data(user_data: TempDir) -> Self {
+        // A test that failed while holding it leaves nothing behind that the
+        // next one depends on: every editor resets the debug options.
+        let one_at_a_time = ONE_EDITOR_AT_A_TIME
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let textures_delta = Arc::new(Mutex::new(egui::TexturesDelta::default()));
+        let mut harness = Harness::builder()
+            .renderer(DeltaCollector(textures_delta.clone()))
+            .with_size(egui::vec2(1280.0, 720.0))
+            // Real frames are this far apart, and double clicks and the
+            // history's idle timeout are measured in frames' time.
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(
+                |ui, editor: &mut Option<EditorState>| {
+                    if let Some(editor) = editor {
+                        editor.before_frame();
+                        editor.ui(ui);
+                        editor.after_frame();
+                    }
+                },
+                None,
+            );
+        let environment = EditorEnvironment {
+            user_data_directory: user_data.path().to_owned(),
+            log: None,
+            errors: Errors::default(),
+            feedback_endpoint: None,
+            nodes_lib: library(),
+            load_node_files: false,
+            server_port: None,
+            dialog_parent: None,
+        };
+        let (adapter, device, queue) = GPU
+            .get_or_init(|| {
+                pollster::block_on(request_gpu(&wgpu::Instance::default(), None)).unwrap()
+            })
+            .clone();
+        let editor = EditorState::new(
+            &harness.ctx,
+            Runtime::new_from_existing(adapter, device, queue),
+            wgpu::TextureFormat::Rgba8Unorm,
+            environment,
+        )
+        .unwrap();
+        *harness.state_mut() = Some(editor);
+        // The editor's theme brought its animations back.
+        harness
+            .ctx
+            .all_styles_mut(|style| style.animation_time = 0.0);
+
+        let mut test_editor = Self {
+            harness,
+            textures_delta,
+            user_data: Some(user_data),
+            surfaced_errors: Vec::new(),
+            _one_at_a_time: one_at_a_time,
+        };
+        test_editor.settle();
+        test_editor
+    }
+
+    /// Closes the editor and opens a new one on the same user data folder,
+    /// as a user quitting and relaunching would.
+    pub fn restart(mut self) -> Self {
+        let user_data = self.user_data.take().unwrap();
+        drop(self);
+        Self::with_user_data(user_data)
+    }
+
+    /// For kittest's queries (`get_by_label`, `get_by_role`, ...) and input
+    /// (`key_press`, `drag_at`, ...). Input lands on the next `step`.
+    pub fn ui(&self) -> &Harness<'static, Option<EditorState>> {
+        &self.harness
+    }
+
+    /// One frame, or one per input event queued since the last.
+    pub fn step(&mut self) {
+        // A `window.click` the editor resolved, landing as a host's input
+        // does.
+        let clicks = self
+            .harness
+            .state_mut()
+            .as_mut()
+            .unwrap()
+            .take_input_events();
+        for click in clicks {
+            self.harness.event(click);
+        }
+        self.harness.step();
+        self.paint();
+        self.note_surfaced_error();
+    }
+
+    /// Paints the frame as a host does, without a surface: what answers a
+    /// `window.screenshot`.
+    fn paint(&mut self) {
+        let textures_delta = std::mem::take(
+            &mut *self
+                .textures_delta
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        let output = self.harness.output();
+        let shapes = output.shapes.clone();
+        let pixels_per_point = output.pixels_per_point;
+        let size = self.harness.ctx.content_rect().size() * pixels_per_point;
+        let ctx = self.harness.ctx.clone();
+        let editor = self.harness.state_mut().as_mut().unwrap();
+        editor.paint(
+            &ctx,
+            shapes,
+            textures_delta,
+            pixels_per_point,
+            PaintTarget {
+                surface_texture: None,
+                size_in_pixels: [size.x as u32, size.y as u32],
+            },
+        );
+    }
+
+    /// Frames until the editor has nothing left in flight - the preview
+    /// compiled, every command answered - and egui asks for no more: a
+    /// window that just opened takes a few frames to find its size.
+    pub fn settle(&mut self) {
+        self.step_until("the editor settled", |editor| {
+            !editor.is_busy() && !editor.wants_another_frame()
+        });
+    }
+
+    /// Steps until `done` holds, failing the test after `PATIENCE`.
+    pub(crate) fn step_until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        let started = Instant::now();
+        loop {
+            self.step();
+            if done(self) {
+                return;
+            }
+            assert!(
+                started.elapsed() < PATIENCE,
+                "{what}: not in {PATIENCE:?} - live tasks: {:#?}",
+                self.tasks().live_snapshot()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn wants_another_frame(&self) -> bool {
+        self.harness
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|viewport| viewport.repaint_delay.is_zero())
+    }
+
+    /// Runs one command as a client would, and waits for its answer, a
+    /// pending one included.
+    pub fn run_command(&mut self, command: impl Command + 'static) -> Result<CommandCompletion> {
+        self.run_boxed_command(Box::new(command))
+    }
+
+    /// The same, with the command spelled as JSON - exactly what an agent
+    /// sends over MCP.
+    pub fn run_command_from_json(
+        &mut self,
+        id: &str,
+        args: serde_json::Value,
+    ) -> Result<CommandCompletion> {
+        let command = registry::parse(CommandCall {
+            id: id.to_owned(),
+            args: Some(args),
+        })?;
+        self.run_boxed_command(command)
+    }
+
+    pub fn run_boxed_command(&mut self, command: Box<dyn Command>) -> Result<CommandCompletion> {
+        let mut answer = self.harness.state_mut().as_mut().unwrap().request(command);
+        self.step();
+        let completion = answer.try_recv().expect("the command ran in that frame")?;
+        let CommandCompletion::Pending(handle) = completion else {
+            self.settle();
+            return Ok(completion);
+        };
+        let mut end = None;
+        self.step_until("the command answered", |_| {
+            end = handle.try_end();
+            end.is_some()
+        });
+        self.settle();
+        match end.unwrap() // unwrap() is safe: `step_until` returned once it was `Some`
+        {
+            TaskEnd::Done(output) => Ok(CommandCompletion::Done(output)),
+            TaskEnd::Failed(error) => Err(error),
+            TaskEnd::Cancelled => Err(user_error!("the command's task was cancelled").attach(tasks::Cancelled)),
+        }
+    }
+
+    /// Runs a command that must succeed and hand back a node.
+    pub fn node(&mut self, command: impl Command + 'static) -> NodeId {
+        match self.run_command(command).unwrap() {
+            CommandCompletion::Done(CommandOutput::Node(id)) => id,
+            other => panic!("expected a node, got {other:?}"),
+        }
+    }
+
+    /// The oldest error the editor surfaced that no test took yet. Taking
+    /// it is what tells the harness it was expected. A test asserts on its
+    /// `kind()` or an attachment, never on the message.
+    pub fn take_error(&mut self) -> Option<Error> {
+        (!self.surfaced_errors.is_empty()).then(|| self.surfaced_errors.remove(0))
+    }
+
+    fn note_surfaced_error(&mut self) {
+        let Some(editor) = self.harness.state_mut().as_mut() else {
+            return;
+        };
+        self.surfaced_errors.extend(
+            editor
+                .errors
+                .take_unclaimed()
+                .into_iter()
+                .map(|report| report.error),
+        );
+    }
+}
+
+impl Deref for TestEditor {
+    type Target = EditorState;
+
+    fn deref(&self) -> &EditorState {
+        self.harness.state().as_ref().unwrap()
+    }
+}
+
+impl DerefMut for TestEditor {
+    fn deref_mut(&mut self) -> &mut EditorState {
+        self.harness.state_mut().as_mut().unwrap()
+    }
+}
+
+impl Drop for TestEditor {
+    fn drop(&mut self) {
+        // What the last frame surfaced too, not only what an earlier step
+        // had already collected.
+        self.note_surfaced_error();
+        if !std::thread::panicking() && !self.surfaced_errors.is_empty() {
+            panic!(
+                "the editor surfaced errors the test did not expect: {:#?}",
+                self.surfaced_errors
+            );
+        }
+    }
+}
+
+/// Hands kittest's texture changes to the editor's own renderer, which
+/// paints in `TestEditor::paint`.
+struct DeltaCollector(Arc<Mutex<egui::TexturesDelta>>);
+
+impl egui_kittest::TestRenderer for DeltaCollector {
+    fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .append(std::mem::take(delta));
+    }
+}

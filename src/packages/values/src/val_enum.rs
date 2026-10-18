@@ -1,6 +1,7 @@
 use crate::value::{Value, ValueRef, ValueWithMetadata};
 use serde::{Deserialize, Serialize};
 use std::hash::Hasher;
+use utils::{OptionExt, Result, user_error};
 
 /// The currently-selected enum value. Unlike a metadata [`EnumOption`] (a
 /// fully-defined dropdown entry, always both fields), a *selected value* may
@@ -20,10 +21,10 @@ impl EnumValue {
     /// always expected to be valid - out of range is a programming error, so this
     /// returns `Err` and constructs nothing. Message is relative so the caller can
     /// prefix the variable name.
-    pub fn from_index(index: usize, options: &[EnumOption]) -> Result<Self, String> {
+    pub fn from_index(index: usize, options: &[EnumOption]) -> Result<Self> {
         match options.get(index) {
             Some(option) => Ok(Self::from_option(option)),
-            None => Err(format!(
+            None => Err(user_error!(
                 "has no option at index {index} (only {} options)",
                 options.len()
             )),
@@ -51,11 +52,11 @@ impl EnumValue {
     /// *kept* with `as_int: None`. Returns `Err` only when more than one option shares the
     /// label: the int is then unresolvable, so the caller must select by value or
     /// index instead. Message is relative so the caller can prefix the variable name.
-    pub fn from_label(label: &str, options: &[EnumOption]) -> Result<Self, String> {
+    pub fn from_label(label: &str, options: &[EnumOption]) -> Result<Self> {
         let mut matches = options.iter().filter(|option| option.as_string == label);
         let first = matches.next();
         if first.is_some() && matches.next().is_some() {
-            return Err(format!(
+            return Err(user_error!(
                 "has more than one option labeled '{label}'; select by value or index instead"
             ));
         }
@@ -198,14 +199,14 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
     /// (the value carries its label). The error (relative, so the caller can
     /// prefix the variable name) covers a non-`Enum` value, an int-only value (no
     /// label), and a label that isn't a variant (listing the valid options).
-    fn from_value<'a>(value: impl Into<ValueRef<'a>>) -> Result<Self, String> {
+    fn from_value<'a>(value: impl Into<ValueRef<'a>>) -> Result<Self> {
         let ValueRef::Enum(enum_value) = value.into() else {
-            return Err("is not an Enum value".to_owned());
+            return Err(user_error!("is not an Enum value"));
         };
         Self::resolve(enum_value)
     }
 
-    fn resolve(enum_value: &EnumValue) -> Result<Self, String> {
+    fn resolve(enum_value: &EnumValue) -> Result<Self> {
         let options = || {
             Self::variants()
                 .iter()
@@ -214,13 +215,13 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
                 .join(", ")
         };
         match enum_value.as_str() {
-            Some(label) => Self::from_label(label).ok_or_else(|| {
+            Some(label) => Self::from_label(label).with_context(|| {
                 format!(
                     "value '{label}' is not a valid option (expected one of: {})",
                     options()
                 )
             }),
-            None => Err(format!(
+            None => Err(user_error!(
                 "is an int-only value with no label (expected one of: {})",
                 options()
             )),

@@ -1,7 +1,6 @@
 use crate::prelude::*;
 use std::hash::{DefaultHasher, Hasher};
-use tracing::debug;
-use utils::{Error, internal};
+use tracing::{debug, trace};
 use values::prelude::*;
 use wgpu::util::DeviceExt;
 
@@ -67,7 +66,7 @@ impl Operation for OpUniformBuffer {
         &self.label
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let resolve = ResolveContext::from(ctx);
         let current_versions: Vec<u64> = self
@@ -81,7 +80,7 @@ impl Operation for OpUniformBuffer {
             let mut scratch = Vec::<u8>::new();
             for (i, uniform) in self.uniforms.iter().enumerate() {
                 if self.uniforms_versions_during_last_update[i] != current_versions[i] {
-                    debug!("Updating uniform {:?}", uniform);
+                    trace!("Updating uniform {:?}", uniform);
                     uniform.write_bytes(ctx, &mut scratch)?;
                     // TODO(GPU) use a staging buffer? (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
                     // TODO(GPU) if 3 variables changed, we will call write_buffer 3 times, isn't it a perf problem? Can we batch that?
@@ -167,7 +166,7 @@ impl Uniform {
 /// `162-Value Widths and Shader Types.md` and `118-UBO Field Type Checking.md`.
 fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8>) -> Result<()> {
     let mismatch = || -> Error {
-        internal!(
+        internal_error!(
             "a {} value reached a uniform field declared '{shader_type}' - a conversion was skipped",
             value.variant_name()
         )
@@ -294,29 +293,26 @@ fn write_ints<const N: usize, T: bytemuck::Pod>(
 /// range is a user error (a variable can drive any value), not a bug.
 fn as_shader_int(value: i64) -> Result<i32> {
     i32::try_from(value).map_err(|_| {
-        format!(
+        user_error!(
             "{value} does not fit in a shader 'int' ({} to {})",
             i32::MIN,
             i32::MAX
         )
-        .into()
     })
 }
 
 fn as_shader_uint(value: i64) -> Result<u32> {
     u32::try_from(value).map_err(|_| {
-        format!(
+        user_error!(
             "{value} does not fit in a shader 'uint' (0 to {})",
             u32::MAX
         )
-        .into()
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use utils::is_internal;
 
     fn bytes_of(value: &Value, shader_type: ShaderType) -> Result<Vec<u8>> {
         let mut buffer = Vec::new();
@@ -380,6 +376,6 @@ mod tests {
     #[test]
     fn a_wrong_kind_value_is_an_internal_error() {
         let error = bytes_of(&Value::Bool(BoolValue(true)), ShaderType::Mat3).unwrap_err();
-        assert!(is_internal(&error));
+        assert_eq!(error.kind(), utils::ErrorKind::Internal);
     }
 }

@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use glam::dcamera::rh;
 use values::prelude::*;
 
 #[derive(Debug, Clone)]
@@ -28,13 +29,15 @@ impl Operation for OpOrbitCameraDesc {
         let render_size = ctx.resolve_value(self.render_size.from)?;
 
         let Value::Vec3(orbit) = orbit else {
-            return Err("OrbitCamera expects a Vec3 for orbit".into());
+            return Err(user_error!("OrbitCamera expects a Vec3 for orbit"));
         };
         let Value::Vec3(target) = target else {
-            return Err("OrbitCamera expects a Vec3 for target".into());
+            return Err(user_error!("OrbitCamera expects a Vec3 for target"));
         };
         let Value::ImageSize(render_size) = render_size else {
-            return Err("OrbitCamera expects an ImageSize for render_size".into());
+            return Err(user_error!(
+                "OrbitCamera expects an ImageSize for render_size"
+            ));
         };
 
         let orbit = orbit.0;
@@ -54,8 +57,9 @@ impl Operation for OpOrbitCameraDesc {
 
         let aspect = render_size.0.width() as f64 / render_size.0.height() as f64;
         let fov_y = 45.0_f64.to_radians();
-        let view = glam::DMat4::look_at_rh(eye, target, glam::DVec3::Y);
-        let proj = glam::DMat4::perspective_rh(fov_y, aspect, 0.001, 10000.0);
+        let view = rh::view::look_at_mat4(eye, target, glam::DVec3::Y);
+        // wgpu's NDC convention is DirectX's: Z in [0, 1], Y up.
+        let proj = rh::proj::directx::perspective(fov_y, aspect, 0.001, 10000.0);
         let view_proj = proj * view;
 
         let inv_view_proj = view_proj.inverse();

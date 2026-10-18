@@ -4,6 +4,7 @@
 
 use runtime::operations::prelude::ShaderType;
 use utils::Result;
+use utils::user_error;
 use values::prelude::*;
 
 pub struct UboEncoding {
@@ -38,11 +39,10 @@ pub fn ubo_encoding(value: &ValueRef) -> Result<UboEncoding> {
             logical_override: Some(("bool", "({name} != 0u)")),
         },
         ValueRef::String(_) | ValueRef::RichText(_) | ValueRef::Path(_) => {
-            return Err(format!(
+            return Err(user_error!(
                 "a {} value is CPU-only and cannot be a uniform buffer field",
                 value.variant_name()
-            )
-            .into());
+            ));
         }
     })
 }

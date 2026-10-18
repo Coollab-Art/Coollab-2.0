@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use utils::{OptionExt, ResultExt, user_error};
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -12,15 +13,14 @@ pub fn apply_variable_overrides(
 ) -> utils::Result<()> {
     for (key, json_value) in overrides {
         let Some(resolved_id) = find_variable_id(blackboard, key) else {
-            return Err(format!(
+            return Err(user_error!(
                 "Variable override '{key}' does not match any registered variable. Available: {}",
                 available_variables(blackboard)
-            )
-            .into());
+            ));
         };
         let named_var = blackboard.get_mut(&resolved_id).unwrap(); // Safe: find_variable_id just confirmed this ID exists
         apply_json_to_value(&mut named_var.value, json_value)
-            .map_err(|e| format!("Failed to apply override for variable '{key}': {e}"))?;
+            .with_context(|| format!("Failed to apply override for variable '{key}'"))?;
     }
     Ok(())
 }
@@ -58,14 +58,14 @@ fn apply_json_to_value(
 ) -> utils::Result<()> {
     match value {
         ValueWithMetadata::Float(value, _meta) => {
-            value.0 = json_value
-                .as_f64()
-                .ok_or_else(|| format!("Expected a number for Float variable, got {json_value}"))?;
+            value.0 = json_value.as_f64().with_context(|| {
+                format!("Expected a number for Float variable, got {json_value}")
+            })?;
         }
         ValueWithMetadata::Int(value, _meta) => {
-            value.0 = json_value
-                .as_i64()
-                .ok_or_else(|| format!("Expected an integer for Int variable, got {json_value}"))?;
+            value.0 = json_value.as_i64().with_context(|| {
+                format!("Expected an integer for Int variable, got {json_value}")
+            })?;
         }
         ValueWithMetadata::Enum(value, meta) => {
             // A number selects by value (`as_int` - what the shader reads); a
@@ -76,27 +76,26 @@ fn apply_json_to_value(
                 *value = EnumValue::from_int(as_int, &meta.options);
             } else if let Some(label) = json_value.as_str() {
                 let resolved = EnumValue::from_label(label, &meta.options)
-                    .map_err(|error| format!("Enum variable {error}"))?;
+                    .context("the enum variable's override")?;
                 if resolved.as_int().is_none() {
-                    return Err(format!("Enum variable has no option labeled '{label}'").into());
+                    return Err(user_error!("Enum variable has no option labeled '{label}'"));
                 }
                 *value = resolved;
             } else {
-                return Err(format!(
+                return Err(user_error!(
                     "Expected an integer value or a label string for Enum variable, got {json_value}"
-                )
-                .into());
+                ));
             }
         }
         ValueWithMetadata::Bool(value, _meta) => {
             value.0 = json_value
                 .as_bool()
-                .ok_or_else(|| format!("Expected a bool for Bool variable, got {json_value}"))?;
+                .with_context(|| format!("Expected a bool for Bool variable, got {json_value}"))?;
         }
         ValueWithMetadata::Event(value, _meta) => {
             let should_trigger = json_value
                 .as_bool()
-                .ok_or_else(|| format!("Expected a bool for Event variable, got {json_value}"))?;
+                .with_context(|| format!("Expected a bool for Event variable, got {json_value}"))?;
             if should_trigger {
                 value.trigger_on_next_frame();
             }
@@ -120,10 +119,12 @@ fn apply_json_to_value(
             value.0 = glam::I64Vec4::from_array(ints(json_value, "IVec4")?);
         }
         ValueWithMetadata::Mat3(value, _meta) => {
-            value.0 = glam::DMat3::from_cols_array_2d(&matrix_columns(json_value, "Mat3")?);
+            value.0 =
+                glam::DMat3::from_rows_slice(matrix_rows::<3>(json_value, "Mat3")?.as_flattened());
         }
         ValueWithMetadata::Mat4(value, _meta) => {
-            value.0 = glam::DMat4::from_cols_array_2d(&matrix_columns(json_value, "Mat4")?);
+            value.0 =
+                glam::DMat4::from_rows_slice(matrix_rows::<4>(json_value, "Mat4")?.as_flattened());
         }
         ValueWithMetadata::Color(value, _meta) => {
             let [r, g, b, a] = floats(json_value, "Color")?;
@@ -134,13 +135,13 @@ fn apply_json_to_value(
             value.0 = glam::DVec4::from_array(floats(json_value, "Date")?);
         }
         ValueWithMetadata::Time(value, _meta) => {
-            let seconds = json_value
-                .as_f64()
-                .ok_or_else(|| format!("Expected a number for Time variable, got {json_value}"))?;
+            let seconds = json_value.as_f64().with_context(|| {
+                format!("Expected a number for Time variable, got {json_value}")
+            })?;
             value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds as f32));
         }
         ValueWithMetadata::FrameIndex(value, _meta) => {
-            let frame_index = json_value.as_i64().ok_or_else(|| {
+            let frame_index = json_value.as_i64().with_context(|| {
                 format!("Expected an integer for FrameIndex variable, got {json_value}")
             })?;
             value.set_frame_index(frame_index);
@@ -148,25 +149,30 @@ fn apply_json_to_value(
         ValueWithMetadata::String(value, _meta) => {
             value.0 = json_value
                 .as_str()
-                .ok_or_else(|| format!("Expected a string for String variable, got {json_value}"))?
+                .with_context(|| {
+                    format!("Expected a string for String variable, got {json_value}")
+                })?
                 .to_owned();
         }
         ValueWithMetadata::Path(value, _meta) => {
-            let path = json_value
-                .as_str()
-                .ok_or_else(|| format!("Expected a string for Path variable, got {json_value}"))?;
+            let path = json_value.as_str().with_context(|| {
+                format!("Expected a string for Path variable, got {json_value}")
+            })?;
             *value = PathValue::new(path);
         }
         ValueWithMetadata::ImageSize(value, _meta) => {
             let [width, height] = ints(json_value, "ImageSize")?;
             let dimension = |value: i64| {
-                u32::try_from(value).map_err(|_| format!("{value} is not a valid image dimension"))
+                u32::try_from(value)
+                    .map_err(|_| user_error!("{value} is not a valid image dimension"))
             };
             value.0 = utils::ImageSize::new(dimension(width)?, dimension(height)?)?;
         }
         ValueWithMetadata::RichText(_, _) => {
             // Cannot be overridden by JSON yet
-            return Err("RichText variables cannot be overridden via JSON".into());
+            return Err(user_error!(
+                "RichText variables cannot be overridden via JSON"
+            ));
         }
     }
 
@@ -181,17 +187,17 @@ fn numeric_components<const N: usize, T>(
 ) -> utils::Result<[T; N]> {
     let elements = json_value
         .as_array()
-        .ok_or_else(|| format!("Expected an array for {type_name} variable, got {json_value}"))?
+        .with_context(|| format!("Expected an array for {type_name} variable, got {json_value}"))?
         .iter()
         .enumerate()
         .map(|(i, item)| {
-            parse(item).ok_or_else(|| format!("{type_name} component {i} is not a number").into())
+            parse(item).with_context(|| format!("{type_name} component {i} is not a number"))
         })
         .collect::<utils::Result<Vec<T>>>()?;
     let element_count = elements.len();
-    elements.try_into().map_err(|_| {
-        format!("{type_name} variable expects {N} elements, got {element_count}").into()
-    })
+    elements
+        .try_into()
+        .map_err(|_| user_error!("{type_name} variable expects {N} elements, got {element_count}"))
 }
 
 fn floats<const N: usize>(
@@ -209,26 +215,25 @@ fn ints<const N: usize>(
 }
 
 /// Parse an `N`x`N` matrix written **row-major** (`[[m00, m01, ..], [m10, ..], ..]`
-/// so it reads like the math), returning it as glam's column-major 2D storage
-/// (`columns[c][r]`) for `Mat*::from_cols_array_2d`.
-fn matrix_columns<const N: usize>(
+/// so it reads like the math).
+fn matrix_rows<const N: usize>(
     json_value: &serde_json::Value,
     type_name: &str,
 ) -> utils::Result<[[f64; N]; N]> {
-    let rows = json_value.as_array().ok_or_else(|| {
+    let rows = json_value.as_array().with_context(|| {
         format!("Expected an array of rows for {type_name} variable, got {json_value}")
     })?;
     if rows.len() != N {
-        return Err(format!("{type_name} variable expects {N} rows, got {}", rows.len()).into());
+        return Err(user_error!(
+            "{type_name} variable expects {N} rows, got {}",
+            rows.len()
+        ));
     }
-    let mut columns = [[0.0f64; N]; N];
-    for (r, row) in rows.iter().enumerate() {
-        let row = floats::<N>(row, type_name)?;
-        for (c, element) in row.into_iter().enumerate() {
-            columns[c][r] = element;
-        }
+    let mut matrix = [[0.0f64; N]; N];
+    for (row, json_row) in matrix.iter_mut().zip(rows) {
+        *row = floats::<N>(json_row, type_name)?;
     }
-    Ok(columns)
+    Ok(matrix)
 }
 
 #[cfg(test)]
@@ -328,7 +333,7 @@ mod tests {
         .unwrap();
         match value {
             ValueWithMetadata::Mat3(value, _) => assert_eq!(
-                value.0.transpose().to_cols_array(),
+                value.0.to_rows_array(),
                 [0., 1., 2., 3., 4., 5., 6., 7., 8.]
             ),
             _ => unreachable!(),

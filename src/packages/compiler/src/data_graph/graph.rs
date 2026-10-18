@@ -5,6 +5,7 @@ use crate::pin::{
     StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::WithDataType;
+use utils::OptionExt;
 use utils::Result;
 
 /// A graph of **unexpanded** nodes - atomic and composite mixed - that expands
@@ -63,6 +64,18 @@ impl DataGraph {
         let index = NodeIndex(self.nodes.len());
         let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(Box::new(node));
+        outputs
+    }
+
+    /// Add a node whose concrete type is not known statically - one a registry
+    /// or a node library handed over already boxed. The handle is the
+    /// runtime-typed producer set, since there is no `Outputs` type to rebuild:
+    /// the node's own `output_pin_specs()` is what says how many there are and
+    /// of what.
+    pub fn add_erased_node(&mut self, node: Box<dyn ErasedDataNode>) -> OutputPins {
+        let index = NodeIndex(self.nodes.len());
+        let outputs = OutputPins::of_node(index, &node);
+        self.nodes.push(node);
         outputs
     }
 
@@ -138,13 +151,8 @@ fn translate(
     reader: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     expanded
-        .get(address.node.0)
-        .ok_or_else(|| {
-            format!(
-                "{reader} reads node {}, which is not (yet) in this graph - a node may only read one added before it",
-                address.node.0
-            )
-        })?
+        .get(address.node.0).with_internal_context(|| format!("{reader} reads node {}, which is not (yet) in this graph - a node may only read one added before it",
+    address.node.0))?
         .at(address.output)
 }
 

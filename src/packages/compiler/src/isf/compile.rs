@@ -21,8 +21,7 @@ use runtime::operations::wgpu;
 use std::collections::HashMap;
 use std::path::Path;
 use tracing::instrument;
-use utils::contains_keyword;
-use utils::{Error, Result};
+use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -54,35 +53,40 @@ pub struct DtnIsf {
     folder: std::path::PathBuf,
     content: String,
     isf_name: String,
-    /// The ISF's base name (no `.fs`); also the variable-ID scope the pluggers
-    /// derive from `label()` - keep it stable, IDs depend on it.
-    label: String,
+    /// The variable-ID scope the pluggers derive from `label()`, so it must be
+    /// unique among the nodes of one compilation unit: a caller placing the same
+    /// ISF twice sets a distinct label on each, or their variables collide.
+    /// Defaults to the ISF's base name. Deliberately a workaround rather than a
+    /// fix - see `173-Editor Graph Preview.md` and [[Node Identity]].
+    pub label: String,
     inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnIsf {
     /// Parses the ISF JSON header to declare the pins; the shader itself
-    /// compiles in `expand_into`.
+    /// compiles in `expand_into`. Also what loaded differently from what the
+    /// file asked for (`Isf::warnings`), for the app to show.
     pub fn new(
         path_to_folder_containing_node: &Path,
         node_content: &str,
         isf_name: &str,
-    ) -> Result<Self> {
+    ) -> Result<(Self, Vec<Error>)> {
         let isf = isf::parse_isf(node_content)?;
-        let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
+        let base_name = base_name_of(isf_name);
         let inputs = isf
             .meta
             .INPUTS
             .iter()
             .filter_map(|input| input_pin_of_isf_input(input).transpose())
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self {
+        let node = Self {
             folder: path_to_folder_containing_node.to_owned(),
             content: node_content.to_owned(),
             isf_name: isf_name.to_owned(),
             label: base_name.to_owned(),
             inputs,
-        })
+        };
+        Ok((node, isf.warnings))
     }
 }
 
@@ -93,20 +97,27 @@ impl DtnIsf {
     }
 }
 
+/// The ISF file's name without its `.fs` extension - what its sibling files are
+/// named after, and the default `DtnIsf::label`.
+fn base_name_of(isf_name: &str) -> &str {
+    isf_name.strip_suffix(".fs").unwrap_or(isf_name)
+}
+
 /// The vertex shader is the `<base_name>.vs` file sitting next to the ISF file. `Ok(None)` if absent.
 fn load_custom_vertex_shader(
     path_to_folder_containing_node: &Path,
     base_name: &str,
 ) -> Result<Option<String>> {
     let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
+    // TODO(Web) see the same TODO in `inputs.rs`.
+    #[allow(clippy::disallowed_methods)]
     match std::fs::read_to_string(&vertex_shader_path) {
         Ok(content) => Ok(Some(content)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!(
-            "Failed to read vertex shader '{}': {e}",
+        Err(error) => Err(Error::from(error).context(format!(
+            "could not read the vertex shader '{}'",
             vertex_shader_path.display()
-        )
-        .into()),
+        ))),
     }
 }
 
@@ -121,8 +132,8 @@ fn parse_and_adapt_isf_glsl(
     // so reject it early on the raw source, before parsing strips directives.
     check_no_pass_index_in_directives(raw_code)?;
 
-    let mut translation_unit = ast::parse(raw_code)
-        .map_err(|error| -> Error { format!("In the {stage:?} shader: {error}").into() })?;
+    let mut translation_unit =
+        ast::parse(raw_code).with_context(|| format!("In the {stage:?} shader"))?;
 
     apply_foreign_glsl_fixes(
         &mut translation_unit,
@@ -155,7 +166,10 @@ fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
             || trimmed.starts_with("#ifdef")
             || trimmed.starts_with("#ifndef");
         if is_conditional_directive && contains_keyword(trimmed, "PASSINDEX") {
-            return Err("This ISF shader branches on PASSINDEX inside a preprocessor directive, which we do not support. Use a runtime `if (PASSINDEX == ...)` instead.".into());
+            return Err(unsupported_error!(
+                "this ISF shader branches on PASSINDEX inside a preprocessor directive"
+            )
+            .fix("branch at runtime instead: `if (PASSINDEX == ...)`"));
         }
     }
     Ok(())
@@ -710,11 +724,14 @@ impl TypedDataNode for DtnIsf {
     /// Appends the whole compiled ISF (UBOs, pipelines, one render pass per
     /// PASS) into `graph`, returning the final pass's image. All pins must be
     /// connected first.
-    #[instrument(skip(graph))]
+    #[instrument(level = "debug", skip_all)]
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let isf_name = &self.isf_name;
+        // Its warnings were handed over by `new`, from the same content.
         let isf = isf::parse_isf(&self.content)?;
-        let base_name = &self.label;
+        // The file's own name, not `label`: `label` is the caller-chosen
+        // instance identity and may differ from the file it came from.
+        let base_name = base_name_of(isf_name);
 
         // The producers the caller connected, keyed by ISF input name.
         let input_producers: HashMap<String, OutputPin<TypedAtConstruction>> = self
@@ -736,7 +753,10 @@ impl TypedDataNode for DtnIsf {
 
         // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
         if custom_vertex_tu.is_none() && has_varying_declarations(&fragment_tu) {
-            return Err(format!("This ISF shader uses varying variables but no vertex shader file ('{base_name}.vs') was found alongside it. ISF shaders that use varyings require a corresponding .vs file.").into());
+            return Err(user_error!(
+                "this ISF shader uses varying variables, but no vertex shader '{base_name}.vs' is next to it"
+            )
+            .fix(format!("add the vertex shader '{base_name}.vs' that writes its varyings")));
         }
 
         // Preprocessed, comment-free source used only for keyword detection (TIME,

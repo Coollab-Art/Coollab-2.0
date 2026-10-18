@@ -26,10 +26,9 @@ impl Operation for OpUninitializedImageDesc {
         let size = {
             let value = ctx.resolve_value(self.size.from)?;
             let Value::ImageSize(size) = value else {
-                return Err(format!(
+                return Err(internal_error!(
                     "UninitializedImage size pin fed by non-ImageSize value {value:?} (compiler bug)"
-                )
-                .into());
+                ));
             };
             size.0
         };

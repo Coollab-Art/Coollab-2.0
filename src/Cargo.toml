@@ -1,13 +1,21 @@
 [workspace]
-exclude = ["apps/editor-dioxus"] # Deprecated, kept as reference only — see CLAUDE.md
+exclude = [
+  "apps/editor-dioxus", # Deprecated, kept as reference only - see AGENTS.md
+  # Only built through `runtime`'s `video` feature. As a member, `--workspace`
+  # would build it, and its build.rs fails wherever FFmpeg isn't set up.
+  "packages/ffmpeg-prebuilt",
+]
 members = [
   "apps/editor",
+  "apps/editor-mcp",
   "packages/compiler",
   "packages/compiler-frontend",
-  "packages/ffmpeg-prebuilt",
+  "packages/editor-session",
+  "packages/egui-noodle",
   "packages/ir_derive",
   "packages/runtime",
   "packages/runtime_derive",
+  "packages/tasks",
   "packages/utils",
   "packages/values",
   "packages/values_derive",
@@ -20,17 +28,32 @@ resolver = "3"
 
 [workspace.dependencies]
 ab_glyph = "0.2.32"
+async-task = "4.7"
+loom = "0.7"
 asset-importer = { version = "0.8.0", default-features = false }
+# Only for the `DEP_ASSIMP_INCLUDE` it exports to `compiler`'s build.rs. Keep in step with asset-importer.
+asset-importer-sys = "0.8.0"
+axum = { version = "0.8", default-features = false }
+base64 = "0.23"
 bytemuck = "1.25"
 chrono = "0.4"
 clap = "4.6"
 colored = "3"
 cosmic-text = "0.19"
-cpal = "0.17"
+cpal = "0.18"
 derivative = "2"
+dirs = "7.0"
+eframe = "0.36"
+egui = "0.36"
+egui-wgpu = "0.36"
+egui-winit = "0.36"
+egui_dock = "0.21"
+egui_extras = "0.36"
+egui_kittest = "0.36"
 etagere = "0.3"
-ffmpeg = {package = "ffmpeg-the-third", version = "5"}
-glam = "0.31"
+ffmpeg = {package = "ffmpeg-the-third", version = "6"}
+getrandom = "0.4"
+glam = "0.34"
 glsl-lang = "0.8"
 image = "0.25"
 image-compare = "0.5"
@@ -44,27 +67,49 @@ naga = {path = "../src-external/wgpu/naga"}# TODO switch back to using the offic
 nokhwa = "0.10"
 notify = "8.2"
 num-traits = "0.2"
+okhsl = "1"
 pastey = "0.2"
 petgraph = "0.8"
-pollster = "0.4.0"
+pollster = "1.0.1"
 proc-macro2 = "1"
 quote = "1"
 rapidfuzz = "0.5"
 raw-window-handle = "0.6"
 realfft = "3"
 rfd = "0.17"
+rmcp = { version = "3.5", default-features = false }
+schemars = "1.2"
 serde = "1.0"
 serde_json = "1.0"
 strum = "0.28"
-syn = "2"
-tokio = "1.49"
+syn = "3"
+tempfile = "3.27"
+tokio = "1.53"
+tokio-stream = "0.1"
+tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = "0.3"
+# Non-blocking log writers: the file writer never stalls a frame.
+tracing-appender = "0.2"
+# The machine a bug report comes from: OS, CPU, RAM.
+sysinfo = "0.39"
+# Shows a file in the system's file manager.
+opener = "0.9"
 url = "2.5"
 walkdir = "2.5"
+web-time = "1.1"
 wgpu = "30.0"
+winit = "0.30"
+winresource = "0.1.31"
 wmidi = "4"
 sys-locale = "0.3"
+# Sending a bug report or feedback: a small blocking HTTP client, TLS through
+# rustls with the OS's own certificate store.
+ureq = {version = "3.4", default-features = false}
+rustls = {version = "0.23", default-features = false}
+# A bug report's log, compressed; the report saved as a .zip when it can't be sent.
+flate2 = "1.1"
+zip = {version = "9.0", default-features = false}
 
 # Enable more optimization in the release profile at the cost of compile time.
 # No debug info for dependencies: we never step into them, and assimp's (built

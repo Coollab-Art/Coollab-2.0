@@ -10,10 +10,10 @@ use crate::prelude::*;
 use derivative::Derivative;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::time::Duration;
-use tracing::debug;
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
+use web_time::Instant;
 
 #[derive(Derivative)]
 #[derivative(Debug)]
@@ -26,10 +26,12 @@ pub struct Runtime {
     mipmap_generator: MipmapGenerator,
     blitter_cache: BlitterCache,
     audio_capture: Option<AudioCapture>,
+    /// Why the audio input could not be opened, until it is.
+    audio_open_failure: Option<Error>,
     /// Max input_duration across all audio nodes in the current graph.
     audio_duration: Option<Duration>,
     // TODO(Runtime) osc_manager
-    last_update_instant: Option<std::time::Instant>,
+    last_update_instant: Option<Instant>,
 }
 
 impl Runtime {
@@ -38,6 +40,9 @@ impl Runtime {
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
         // TODO(Runtime) we shouldn't depend on the window like that
+        // TODO(Web) a browser can't block on the adapter and device requests:
+        // constructing a `Runtime` has to become async.
+        #[allow(clippy::disallowed_methods)]
         let wgpu = {
             pollster::block_on(WgpuContext::new(window, window_size)) // TODO(Runtime) instead of pollster, reuse the tokio runtime?
         };
@@ -47,6 +52,7 @@ impl Runtime {
 
     /// Create a headless Runtime without a window surface.
     pub fn new_headless() -> Self {
+        #[allow(clippy::disallowed_methods)] // TODO(Web) see `new`
         let wgpu = pollster::block_on(WgpuContext::new_headless());
         Self::create(wgpu, None)
     }
@@ -72,6 +78,7 @@ impl Runtime {
             mipmap_generator: MipmapGenerator::default(),
             blitter_cache: BlitterCache::default(),
             audio_capture: None,
+            audio_open_failure: None,
             audio_duration: None,
             last_update_instant: None,
         }
@@ -106,23 +113,35 @@ impl Runtime {
         self.blitter_cache = BlitterCache::default();
     }
 
-    pub fn list_audio_devices() -> Vec<AudioDeviceInfo> {
+    pub fn list_audio_devices() -> Result<Vec<AudioDeviceInfo>> {
         AudioCapture::list_input_devices()
     }
 
-    pub fn audio_device_name(&self) -> Option<String> {
-        self.audio_capture.as_ref()?.current_device_name()
+    /// `None` with no audio input open, or while it is disconnected.
+    pub fn audio_device_name(&self) -> Result<Option<String>> {
+        match &self.audio_capture {
+            Some(capture) => capture.current_device_name(),
+            None => Ok(None),
+        }
     }
 
     /// Only has effect if the current graph needs audio (a capture is active).
-    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) {
+    pub fn set_audio_device(&mut self, device: &AudioDeviceInfo) -> Result<()> {
         let Some(duration) = self.audio_duration else {
-            return;
+            return Ok(());
         };
-        match AudioCapture::new_from_device_info(device, duration) {
-            Ok(capture) => self.audio_capture = Some(capture),
-            Err(err) => debug!("Failed to open audio device '{}': {err}", device.name), // TODO(Audio) should return an error to be logged to the user
-        }
+        self.audio_capture = Some(AudioCapture::new_from_device_info(device, duration)?);
+        self.audio_open_failure = None;
+        Ok(())
+    }
+
+    /// Why the audio input the graph needs is not working, while it isn't:
+    /// it could not be opened, or it stopped. An ongoing condition, for the
+    /// app to show until it clears.
+    pub fn audio_failure(&self) -> Option<Error> {
+        self.audio_open_failure
+            .clone()
+            .or_else(|| self.audio_capture.as_ref()?.failure())
     }
 
     pub fn resize(&mut self, new_window_size: ImageSize) {
@@ -168,7 +187,21 @@ impl Runtime {
         image_data.resized(target_size, behaviour, &mut self.texture_context())
     }
 
-    /// Non-blocking: the returned `PendingReadback` is waited on later.
+    /// Delivers what the GPU has finished since the last call: the map
+    /// callback a `PendingReadback` waits on. Once per frame, by the thread
+    /// that owns the queue. A `queue.submit` delivers too, but a frame whose
+    /// output is cached submits nothing, and a readback submitted the frame
+    /// before would wait forever (`192-Task System.md`).
+    pub fn poll_device(&self) -> Result<()> {
+        self.wgpu
+            .device
+            .poll(wgpu::PollType::Poll)
+            .map(|_| ())
+            .context("GPU poll failed")
+    }
+
+    /// Non-blocking: the returned `PendingReadback` is awaited later, or
+    /// waited for with `wait_and_read`.
     pub fn submit_image_readback(
         &mut self,
         image_data: &ImageData,
@@ -182,7 +215,7 @@ impl Runtime {
         self.blitter_cache.get_or_create(&self.wgpu.device, format)
     }
 
-    #[instrument]
+    #[instrument(level = "debug", skip_all)]
     pub fn set_rt_function(&mut self, desc: &RtFunctionDesc) -> Result<()> {
         // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
         // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
@@ -195,15 +228,22 @@ impl Runtime {
         if let Some(duration) = max_audio_input_duration(desc) {
             self.audio_duration = Some(duration);
             if self.audio_capture.is_none() {
+                // TODO(Audio) Opens the device on the UI thread (50-500 ms): an audio service on its own thread should open it, and own reconnecting too.
+                // The graph still runs without it, on silence: not a failure
+                // of the function, a status of its own (`audio_failure`).
                 match AudioCapture::new_default_device(duration) {
-                    Ok(capture) => self.audio_capture = Some(capture),
-                    Err(err) => debug!("Failed to open audio capture device: {err}"), // TODO(Audio) should return an error to be logged to the user
+                    Ok(capture) => {
+                        self.audio_capture = Some(capture);
+                        self.audio_open_failure = None;
+                    }
+                    Err(error) => self.audio_open_failure = Some(error),
                 }
             } else if let Some(capture) = &self.audio_capture {
                 capture.ensure_buffer_duration(duration);
             }
         } else {
             self.audio_capture = None;
+            self.audio_open_failure = None;
             self.audio_duration = None;
         }
 
@@ -244,7 +284,7 @@ impl Runtime {
             Some(Data::Image(image_data)) => {
                 image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
             }
-            Some(_) => Err("Output node should produce an Image".into()),
+            Some(_) => Err(user_error!("Output node should produce an Image")),
             // HACK: a graph with no output node has no image to return, so we return a
             // transparent image at render_size just to satisfy the requested dimensions.
             // The no-output-image case needs a proper design at some point.
@@ -258,7 +298,7 @@ impl Runtime {
     pub fn execute_value(&mut self, variables: &dyn VariableStore) -> Result<Option<Value>> {
         match self.execute(variables, None)? {
             Some(Data::Value(value)) => Ok(Some(value)),
-            Some(_) => Err("Output node should produce a Value".into()),
+            Some(_) => Err(user_error!("Output node should produce a Value")),
             None => Ok(None),
         }
     }
@@ -278,19 +318,19 @@ impl Runtime {
     ) -> Result<Option<Data>> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
-            return Err(error.into());
+            return Err(error);
         }
         // Catch errors left over from a previous frame (e.g. async validation errors
         // produced after the previous render() returned).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error.into());
+            return Err(error);
         }
 
         let output = self.execute_graph(variables, render_size)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error.into());
+            return Err(error);
         }
         Ok(output)
     }
@@ -301,9 +341,9 @@ impl Runtime {
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
     ) -> Result<Option<Data>> {
-        // Check for audio device changes before executing
+        // What the audio input went through, logged; reconnected if lost.
         if let Some(capture) = &mut self.audio_capture {
-            capture.maybe_reconnect();
+            capture.poll();
         }
 
         let mut encoder: Option<wgpu::CommandEncoder> = None;
@@ -345,7 +385,7 @@ impl Runtime {
 
     /// Returns 0 on the first call. Result is in nanoseconds.
     fn compute_real_delta_time(&mut self) -> i64 {
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         let delta_nanos = match self.last_update_instant {
             Some(prev) => (now - prev).as_nanos() as i64,
             None => 0,
@@ -354,7 +394,7 @@ impl Runtime {
         delta_nanos
     }
 
-    #[instrument(skip(variables))]
+    #[instrument(level = "trace", skip_all)]
     fn update_time(
         variables: &mut dyn VariableStore,
         real_delta_time_in_nanoseconds: i64,
@@ -369,10 +409,9 @@ impl Runtime {
             // A setup error, not a bug on our side: whoever owns the blackboard
             // must seed it before driving time.
             _ => {
-                return Err(
+                return Err(user_error!(
                     "the global_time_speed system variable is missing or not a Float - register it via register_system_variables before updating variables"
-                        .into(),
-                );
+                ));
             }
         };
 

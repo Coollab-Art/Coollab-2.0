@@ -1,0 +1,81 @@
+use crate::{ConnectionPolicy, InputId, NodeIdentifier, OutputId};
+use egui::{Color32, Ui};
+
+/// How the application draws its nodes. Content only: it sees each node's
+/// payload **read-only** and never the graph, so nothing it does can change
+/// the model or invalidate the layout mid-frame. Anything a body wants to
+/// change - a value edited in a widget, a card clicked - it reports to the
+/// application through whatever channel the implementing type carries (a
+/// command queue, say), and the application applies it afterwards, exactly
+/// as it applies the canvas's own events. Why read-only: `6-Application Owns
+/// Identity.md`.
+///
+/// The `Ui` handed to each method is inside the node's frame, with its style
+/// pre-scaled so text stays crisp when zoomed in: sizes read from the `Ui`
+/// (`ui.spacing()`, text styles) are right as they are, and a hard-coded size
+/// must be multiplied by [`content_scale`](super::content_scale).
+pub trait NodeContent {
+    /// What the application stores per node - `Graph<Self::Node, Self::Id>`.
+    type Node;
+    /// How the application identifies a node.
+    type Id: NodeIdentifier;
+
+    fn inputs(&mut self, node: &Self::Node) -> Vec<InputSpec>;
+    fn outputs(&mut self, node: &Self::Node) -> Vec<OutputSpec>;
+
+    fn title(&mut self, node: &Self::Node) -> String;
+
+    /// The header's fill, per node - a category colour, say. `None` takes the
+    /// style's `header_fill`.
+    fn header_color(&mut self, node: &Self::Node) -> Option<Color32> {
+        let _ = node;
+        None
+    }
+
+    /// The header row. Defaults to the title as a non-selectable label - a
+    /// selectable one would swallow the drag that moves the node.
+    fn header(&mut self, ui: &mut Ui, id: Self::Id, node: &Self::Node) {
+        let _ = id;
+        let title = self.title(node);
+        ui.add(egui::Label::new(title).selectable(false));
+    }
+
+    /// Between the input and output pin columns. Defaults to nothing.
+    fn body(&mut self, ui: &mut Ui, id: Self::Id, node: &Self::Node) {
+        let _ = (ui, id, node);
+    }
+
+    /// The row next to one input pin. Defaults to the label.
+    fn input_row(&mut self, ui: &mut Ui, input: &InputSpec) {
+        ui.add(egui::Label::new(&input.label).selectable(false));
+    }
+
+    /// The row next to one output pin. Defaults to the label.
+    fn output_row(&mut self, ui: &mut Ui, output: &OutputSpec) {
+        ui.add(egui::Label::new(&output.label).selectable(false));
+    }
+
+    /// The pins a node offers when spliced into a wire: the input the wire's
+    /// source will feed, and the output that will feed the wire's target.
+    /// `None` for a node that cannot sit on a wire. Defaults to the first of
+    /// each.
+    fn splice_pins(&mut self, node: &Self::Node) -> Option<(InputId, OutputId)> {
+        let input = self.inputs(node).first()?.id;
+        let output = self.outputs(node).first()?.id;
+        Some((input, output))
+    }
+}
+
+pub struct InputSpec {
+    pub id: InputId,
+    pub label: String,
+    /// The pin's fill.
+    pub color: Color32,
+    pub policy: ConnectionPolicy,
+}
+
+pub struct OutputSpec {
+    pub id: OutputId,
+    pub label: String,
+    pub color: Color32,
+}

@@ -80,11 +80,10 @@ pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
         // TODO(Convert) graduates to a dedicated node carrying a component
         // config when one is needed. See `120-Convert Redesign.md`.
         (Value::Date(value), DataType::Vec4) => Ok(Value::Vec4(Vec4Value(value.0))),
-        (value, to) => Err(format!(
+        (value, to) => Err(user_error!(
             "no conversion from a {:?} value to {to:?}",
             DataType::of_value(value)
-        )
-        .into()),
+        )),
     }
 }
 

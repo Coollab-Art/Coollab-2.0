@@ -1,386 +1,256 @@
 //! Active Coollab editor app: egui + winit, single window. Owns a
-//! `NodesLibrary` and a `NodeGraphState`, and renders egui on each
-//! `RedrawRequested`. There is no `Runtime` here yet and nothing is compiled
-//! or rendered from the graph - how the editor holds and shares a `Runtime`
-//! is an open design question (see `obsidian-vault/Coollab/Editor.md`).
+//! `NodesLibrary`, a `Document`, a `NodeGraphState` and a `Runtime`, and renders egui on each
+//! `RedrawRequested`. What it owns and what one frame does live in
+//! `editor_state/`; the window that hosts it in `editor_window`.
+//!
 //! UI-only - anything that other apps (MapGyver, Chataigne) might also want
 //! belongs in `compiler-frontend`, `compiler`, `runtime`, or a shared
 //! package, not here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
-mod gradient_editor;
-mod node_graph;
-mod nodes_menu;
-mod theme;
+// No console window next to a released Coollab. Debug builds keep it, for the logs.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use egui_demo_lib::View as _;
+mod command;
+mod command_button;
+mod debug_options;
+mod document;
+mod editor_state;
+mod editor_window;
+mod errors;
+mod feedback;
+mod files;
+// No tab hosts it any more: a gradient editor belongs in the Inspector, as the
+// widget for a gradient parameter, which the Inspector does not show yet.
+#[allow(dead_code)]
+mod gradient_editor;
+mod image_export_dialog;
+mod logging;
+mod node_graph;
+mod nodes_library;
+mod nodes_menu;
+mod preview;
+mod preview_png;
+mod progress_bars;
+mod quit;
+mod sortable_table;
+mod tabs;
+#[cfg(test)]
+mod test_harness;
+#[cfg(test)]
+mod tests;
+mod theme;
+mod toasts;
+mod ui_tree;
+mod widgets;
+
+use egui_winit::accesskit_winit;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use values::prelude::ColorGradient;
+use std::time::Duration;
+use utils::{OptionExt, Result, ResultExt, user_error};
+use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, EventLoop};
-use winit::window::{Window, WindowAttributes, WindowId};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::window::{Icon, WindowAttributes, WindowId};
 
-use compiler_frontend::nodeslib::{NodeDefinitionId, NodesLibrary, read_node_content};
-use runtime::configure_default_surface;
-use std::path::Path;
-use utils::{ImageSize, foldwatch};
+use crate::command::server::DEFAULT_PORT;
+use crate::editor_state::EditorEnvironment;
+use crate::editor_window::{EditorWindow, WindowMode};
+use crate::errors::Errors;
+use crate::nodes_library::shipped_nodes_folder;
+use compiler_frontend::nodeslib::NodesLibrary;
 
-use crate::node_graph::NodeGraphState;
-use crate::nodes_menu::nodes_menu;
+/// Must match the names of the `.desktop` file and the icons in `app-resources/`
+/// (and `APP_ID` in `scripts/generate_icons.py`): Linux desktops find our icon
+/// through the `.desktop` file named after the window's app id.
+#[cfg(target_os = "linux")]
+const APP_ID: &str = "com.coollab_art.Coollab";
 
 fn main() {
-    tracing_subscriber::fmt::init();
+    // The log before anything else, so even a failure to start is in it.
+    // The error sink right after: what goes wrong before the editor exists
+    // is logged as it happens, and shown once the editor is up.
+    let mut errors = Errors::default();
+    let mut logging = match log_directory().and_then(|directory| logging::init(Some(&directory))) {
+        Ok(logging) => logging,
+        Err(error) => {
+            // No file: the console is all there is.
+            let logging = logging::init(None).expect("the console log cannot fail to start");
+            errors.report(
+                error
+                    .context("this session has no log file")
+                    .fix("a bug report sent from it will have no log: say what happened in it"),
+                None,
+            );
+            logging
+        }
+    };
+    for warning in std::mem::take(&mut logging.warnings) {
+        errors.report(warning, None);
+    }
+    logging::install_panic_hook();
+    tracing::info!(target: "coollab::system", "{}", logging::system_info());
+    if let Some(session) = &logging.session {
+        tracing::info!(target: "coollab::system", "log: {}", session.file.display());
+    }
 
-    let mut app = App::default();
-    let event_loop = EventLoop::new().expect("Failed to create event loop");
+    // AccessKit's events - a screen reader attaching, or asking for a click -
+    // arrive through the event loop.
+    let event_loop = EventLoop::<accesskit_winit::Event>::with_user_event()
+        .build()
+        .expect("Failed to create event loop");
+    let mut app = App {
+        state: None,
+        logging: Some(logging),
+        errors: Some(errors),
+        port: port_argument(),
+        window_mode: window_mode_argument(),
+        last_hidden_frame: None,
+        quitting_since: None,
+        accesskit_proxy: event_loop.create_proxy(),
+    };
 
     event_loop.run_app(&mut app).expect("Event loop failed");
 }
 
-#[derive(Default)]
 struct App {
-    state: Option<AppState>,
+    state: Option<EditorWindow>,
+    /// The log, until the app exits: dropping it flushes the file. Its
+    /// session is handed to the editor for `log.read`.
+    logging: Option<logging::Logging>,
+    /// The error sink until the editor takes it, holding what went wrong
+    /// before it existed.
+    errors: Option<Errors>,
+    /// Where the HTTP server starts looking for a free port; `--port N`.
+    port: Option<u16>,
+    window_mode: WindowMode,
+    /// When a hidden window last ran a frame. A hidden window gets no
+    /// `RedrawRequested`, so the app paces its frames itself.
+    last_hidden_frame: Option<Instant>,
+    /// When the window disappeared for quitting, while the work that must
+    /// finish does.
+    quitting_since: Option<Instant>,
+    accesskit_proxy: EventLoopProxy<accesskit_winit::Event>,
 }
 
-struct AppState {
-    nodes_lib: NodesLibrary,
-    node_graph: NodeGraphState,
-    window: Arc<Window>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    surface: wgpu::Surface<'static>,
-    surface_config: wgpu::SurfaceConfiguration,
-    egui_ctx: egui::Context,
-    egui_winit_state: egui_winit::State,
-    egui_renderer: egui_wgpu::Renderer,
-    dock_state: egui_dock::DockState<Tab>,
-}
-
-impl AppState {
-    fn new(window: Arc<Window>) -> Self {
-        let instance = wgpu::Instance::default();
-        let surface = instance
-            .create_surface(window.clone())
-            .expect("Failed to create surface");
-
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: Some(&surface),
-            apply_limit_buckets: false,
-        }))
-        .expect("Failed to find a suitable GPU adapter");
-
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("editor device"),
-            required_features: wgpu::Features::empty(),
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }))
-        .expect("Failed to create GPU device");
-
-        let surface_caps = surface.get_capabilities(&adapter);
-        let size = window.inner_size();
-        let surface_config = configure_default_surface(
-            &surface,
-            &device,
-            &surface_caps,
-            ImageSize::new_clamped(size.width, size.height),
-        );
-
-        let egui_ctx = egui::Context::default();
-        egui_extras::install_image_loaders(&egui_ctx);
-        theme::apply(&egui_ctx, &theme::Palette::dark());
-        let egui_winit_state = egui_winit::State::new(
-            egui_ctx.clone(),
-            egui_ctx.viewport_id(),
-            &window,
-            None,
-            None,
-            None,
-        );
-        let egui_renderer = egui_wgpu::Renderer::new(
-            &device,
-            surface_config.format,
-            egui_wgpu::RendererOptions::default(),
-        );
-
-        let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
-        // TODO(Editor) Surface this through Result instead of panicking - needs AppState::new
-        // to become Result<Self>. The surrounding .expect() calls follow the same pattern.
-        let mut watcher = foldwatch::Watcher::new([nodes_path.clone()], ["fs"])
-            .expect("Failed to start node watcher");
-
-        if let Err(error) = watcher.poll() {
-            tracing::error!("Node watcher poll failed: {error}");
-        }
-        let mut nodes_lib = NodesLibrary::default();
-        {
-            let mut has_changed = false;
-            watcher.for_each_event(|path: &Path, event: foldwatch::Event| {
-                has_changed = true;
-                match event {
-                    foldwatch::Event::Added | foldwatch::Event::Changed => {
-                        if let (Ok(id), Ok(content)) = (
-                            NodeDefinitionId::from_path(path, &nodes_path),
-                            read_node_content(path),
-                        ) && let Err(error) = nodes_lib.add_or_replace_node(&id, content)
-                        {
-                            tracing::warn!("Invalid node '{}': {error}", id.name);
-                        }
-                    }
-                    foldwatch::Event::Removed => {
-                        if let Ok(id) = NodeDefinitionId::from_path(path, &nodes_path) {
-                            nodes_lib.remove_node(&id);
-                        }
-                    }
-                }
-            });
-        }
-
-        let node_graph = NodeGraphState::new_with_demo(&nodes_lib);
-
-        Self {
-            window,
-            nodes_lib,
-            node_graph,
-            device,
-            queue,
-            surface,
-            surface_config,
-            egui_ctx,
-            egui_winit_state,
-            egui_renderer,
-            dock_state: create_dock_state(),
-        }
-    }
-
-    fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
-        if size.width > 0 && size.height > 0 {
-            self.surface_config.width = size.width;
-            self.surface_config.height = size.height;
-            self.surface.configure(&self.device, &self.surface_config);
-        }
-    }
-
-    fn render(&mut self) {
-        let raw_input = self.egui_winit_state.take_egui_input(&self.window);
-
-        let dock_state = &mut self.dock_state;
-        let nodes_lib = &self.nodes_lib;
-        let node_graph = &mut self.node_graph;
-        let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
-            let style = egui_dock::Style::from_egui(ui.style());
-            let mut viewer = TabViewerImpl {
-                nodes_lib,
-                node_graph,
-            };
-            egui_dock::DockArea::new(dock_state)
-                .style(style)
-                .show_inside(ui, &mut viewer);
-        });
-
-        self.egui_winit_state
-            .handle_platform_output(&self.window, full_output.platform_output);
-
-        let paint_jobs = self
-            .egui_ctx
-            .tessellate(full_output.shapes, full_output.pixels_per_point);
-
-        let screen_descriptor = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [self.surface_config.width, self.surface_config.height],
-            pixels_per_point: full_output.pixels_per_point,
-        };
-
-        // Upload egui textures
-        for (id, image_deltas) in full_output.textures_delta.set.drain() {
-            for image_delta in &image_deltas {
-                self.egui_renderer
-                    .update_texture(&self.device, &self.queue, id, image_delta);
-            }
-        }
-
-        // Update egui vertex/index buffers
-        let mut upload_encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let command_buffers = self.egui_renderer.update_buffers(
-            &self.device,
-            &self.queue,
-            &mut upload_encoder,
-            &paint_jobs,
-            &screen_descriptor,
-        );
-
-        // Acquire surface texture
-        let surface_texture = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(tex)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
-            _ => return,
-        };
-        let view = surface_texture
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-
-        // Render egui
-        let mut render_encoder =
-            self.device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("egui render"),
-                });
-        let render_pass = render_encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("egui render pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(theme::to_wgpu_color(
-                        theme::Palette::dark().background,
-                    )),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            ..Default::default()
-        });
-        // forget_lifetime() converts RenderPass<'encoder> to RenderPass<'static>,
-        // required by egui_wgpu::Renderer::render.
-        let mut render_pass = render_pass.forget_lifetime();
-        self.egui_renderer
-            .render(&mut render_pass, &paint_jobs, &screen_descriptor);
-        drop(render_pass);
-
-        // Submit
-        let mut all_commands = command_buffers;
-        all_commands.push(upload_encoder.finish());
-        all_commands.push(render_encoder.finish());
-        self.queue.submit(all_commands);
-        self.queue.present(surface_texture);
-
-        // Free released egui textures
-        for id in full_output.textures_delta.free.drain() {
-            self.egui_renderer.free_texture(&id);
-        }
-    }
-}
-
-enum Tab {
-    Preview,
-    NodeGraph,
-    NodesLibrary,
-    Properties,
-    WidgetGallery(egui_demo_lib::WidgetGallery),
-    GradientEditor(ColorGradient),
-}
-
-struct TabViewerImpl<'a> {
-    nodes_lib: &'a NodesLibrary,
-    node_graph: &'a mut NodeGraphState,
-}
-
-impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
-    type Tab = Tab;
-
-    fn title(&mut self, tab: &mut Tab) -> egui::WidgetText {
-        match tab {
-            Tab::Preview => "Preview".into(),
-            Tab::NodeGraph => "Node Graph".into(),
-            Tab::NodesLibrary => "Nodes Library".into(),
-            Tab::Properties => "Properties".into(),
-            Tab::WidgetGallery(_) => "Widget Gallery".into(),
-            Tab::GradientEditor(_) => "Gradient Editor".into(),
-        }
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Tab) {
-        match tab {
-            Tab::Preview => {
-                ui.centered_and_justified(|ui| {
-                    ui.label("Preview (wgpu render target will go here)");
-                });
-            }
-            Tab::NodeGraph => {
-                self.node_graph.show(ui, self.nodes_lib);
-            }
-            Tab::NodesLibrary => {
-                // Standalone library tab just shows the generator nodes for now;
-                // it doesn't act on selection.
-                let _ = nodes_menu(ui, self.nodes_lib, crate::nodes_menu::OpKind::Generator);
-            }
-            Tab::Properties => {
-                ui.label("Properties");
-                ui.separator();
-                ui.label("Select a node to see its properties.");
-            }
-            Tab::WidgetGallery(gallery) => {
-                gallery.ui(ui);
-            }
-            Tab::GradientEditor(gradient) => {
-                gradient_editor::gradient_editor_ui(ui, gradient);
-            }
-        }
-    }
-
-    /// Must not depend on where the tab currently sits: egui_dock keys the tab's
-    /// `Ui` off this, so a positional id flips between egui's two render passes
-    /// and takes every widget id nested inside the tab with it.
-    /// See `172-Editor UI Libraries.md`.
-    fn id(&mut self, tab: &mut Tab) -> egui::Id {
-        egui::Id::new(match tab {
-            Tab::Preview => "preview",
-            Tab::NodeGraph => "node_graph",
-            Tab::NodesLibrary => "nodes_library",
-            Tab::Properties => "properties",
-            Tab::WidgetGallery(_) => "widget_gallery",
-            Tab::GradientEditor(_) => "gradient_editor",
-        })
-    }
-
-    fn closeable(&mut self, _tab: &mut Tab) -> bool {
-        false
-    }
-}
-
-fn create_dock_state() -> egui_dock::DockState<Tab> {
-    // Layout: [Preview | Node Graph | Library/Properties/Gallery/GradientEditor tabs]
-    let mut dock_state = egui_dock::DockState::new(vec![Tab::Preview]);
-    let surface = dock_state.main_surface_mut();
-
-    let [_left, center] =
-        surface.split_right(egui_dock::NodeIndex::root(), 0.33, vec![Tab::NodeGraph]);
-    let [_center, _right_tabs] = surface.split_right(
-        center,
-        0.5,
-        vec![
-            Tab::NodesLibrary,
-            Tab::Properties,
-            Tab::WidgetGallery(egui_demo_lib::WidgetGallery::default()),
-            Tab::GradientEditor(ColorGradient::default()),
-        ],
-    );
-
-    dock_state
-}
-
-impl ApplicationHandler for App {
+impl ApplicationHandler<accesskit_winit::Event> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.is_some() {
             return;
         }
+        let mut errors = self.errors.take().unwrap_or_default();
         let window = Arc::new(
             event_loop
-                .create_window(
-                    WindowAttributes::default()
-                        .with_title("Coollab Editor (egui experiment)")
-                        .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0)),
-                )
+                .create_window(window_attributes(&mut errors))
                 .expect("Failed to create window"),
         );
-        self.state = Some(AppState::new(window));
+        let started = (|| -> Result<EditorWindow> {
+            let nodes_lib = NodesLibrary::new(shipped_nodes_folder()?);
+            let environment = EditorEnvironment {
+                user_data_directory: user_data_directory()?,
+                log: self
+                    .logging
+                    .as_ref()
+                    .and_then(|logging| logging.session.clone()),
+                errors,
+                feedback_endpoint: Some(feedback::links::FEEDBACK_ENDPOINT.to_owned()),
+                nodes_lib,
+                load_node_files: true,
+                server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
+                dialog_parent: Some(window.clone()),
+            };
+            EditorWindow::new(window.clone(), self.window_mode, environment)
+        })();
+        let mut state = match started {
+            Ok(state) => state,
+            Err(error) => {
+                tracing::error!("the editor could not start: {error}");
+                // A released build has no console to read the log in.
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.window_mode == WindowMode::Visible {
+                    rfd::MessageDialog::new()
+                        .set_level(rfd::MessageLevel::Error)
+                        .set_title("Coollab could not start")
+                        .set_description(error.to_string())
+                        .show();
+                }
+                event_loop.exit();
+                return;
+            }
+        };
+        state.egui_winit_state.init_accesskit(
+            event_loop,
+            &state.window,
+            self.accesskit_proxy.clone(),
+        );
+        if self.window_mode == WindowMode::Visible {
+            state.window.set_maximized(true);
+            state.window.set_visible(true);
+        }
+        self.state = Some(state);
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: accesskit_winit::Event) {
+        if let Some(state) = &mut self.state {
+            state.on_accesskit_event(event.window_event);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+        // Long enough for any save; short enough that a task that never ends
+        // cannot leave an invisible Coollab running for good.
+        const QUIT_PATIENCE: Duration = Duration::from_secs(60);
+
+        let Some(state) = &mut self.state else {
+            return;
+        };
+        let now = Instant::now();
+        if state.is_quitting() {
+            // Gone from the screen at once; the rest happens unseen.
+            let since = *self.quitting_since.get_or_insert_with(|| {
+                state.window.set_visible(false);
+                now
+            });
+            let gave_up = now.duration_since(since) >= QUIT_PATIENCE;
+            if state.may_exit() || gave_up {
+                if gave_up {
+                    tracing::error!(
+                        "quitting without waiting any longer for the work that should have finished first"
+                    );
+                }
+                state.shut_down();
+                event_loop.exit();
+                return;
+            }
+        } else if self.window_mode == WindowMode::Visible {
+            return;
+        }
+        if self
+            .last_hidden_frame
+            .is_none_or(|last| now.duration_since(last) >= FRAME_INTERVAL)
+        {
+            state.render();
+            self.last_hidden_frame = Some(now);
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(now + FRAME_INTERVAL));
+    }
+
+    /// Every way out that is not a crash comes here - the editor quitting,
+    /// and macOS's Cmd+Q, after which `run_app` never returns - so the
+    /// marker goes and the file is flushed here, not after `run_app`.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // The editor first, so what it writes as it goes (the gesture under
+        // way) still reaches the file.
+        self.state = None;
+        if let Some(logging) = self.logging.take() {
+            logging.exit_cleanly();
+        }
+    }
+
+    fn window_event(&mut self, _event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(state) = &mut self.state else {
             return;
         };
@@ -397,7 +267,8 @@ impl ApplicationHandler for App {
 
         match event {
             WindowEvent::CloseRequested => {
-                event_loop.exit();
+                state.request_quit();
+                state.window.request_redraw();
             }
             WindowEvent::Resized(size) => {
                 state.resize(size);
@@ -410,4 +281,110 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
+}
+
+fn window_attributes(errors: &mut Errors) -> WindowAttributes {
+    let icon = window_icon()
+        .internal_context("the window icon could not be decoded")
+        .inspect_err(|error| errors.report(error.clone(), None))
+        .ok();
+    let attributes = WindowAttributes::default()
+        // A checkout's build beside an installed Coollab: told apart in the
+        // taskbar. The version is in Help > About, not in the title.
+        .with_title(if cfg!(debug_assertions) {
+            "Coollab (dev)"
+        } else {
+            "Coollab"
+        })
+        .with_window_icon(icon)
+        .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+        // AccessKit must be attached before the window is first shown. Not
+        // maximized yet either: on Windows, winit maximizes a hidden window by
+        // showing it, then hides it again, which flashes it on screen.
+        .with_visible(false);
+    // Both traits name the method `with_name`, hence the qualified calls.
+    #[cfg(target_os = "linux")]
+    let attributes = {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        use winit::platform::x11::WindowAttributesExtX11;
+        let attributes = WindowAttributesExtWayland::with_name(attributes, APP_ID, "Coollab");
+        WindowAttributesExtX11::with_name(attributes, APP_ID, "Coollab")
+    };
+    attributes
+}
+
+/// The icon in the title bar, the taskbar and alt-tab on Windows and X11.
+/// macOS takes it from the `.app` bundle and Wayland from the `.desktop` file,
+/// and both ignore this.
+fn window_icon() -> Result<Icon> {
+    let image =
+        image::load_from_memory(include_bytes!("../app-resources/icons/window.png"))?.into_rgba8();
+    let (width, height) = image.dimensions();
+    Ok(Icon::from_rgba(image.into_raw(), width, height)?)
+}
+
+/// Where the editor keeps what it remembers between runs. A debug build
+/// keeps it in the repository (`user-data/`, gitignored), so what is
+/// switched on while developing never reaches an installed Coollab, and
+/// two checkouts do not share it.
+fn user_data_directory() -> Result<PathBuf> {
+    if cfg!(debug_assertions) {
+        // `src/apps/editor` -> the repository root.
+        return Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .map(|root| root.join("user-data"))
+            .internal_context("the editor crate is not three folders deep in the repository");
+    }
+    dirs::config_dir()
+        .map(|directory| directory.join(editor_session::APP_FOLDER_NAME))
+        .ok_or_else(|| {
+            user_error!("no user configuration directory to keep the settings in")
+                .fix("set the HOME environment variable")
+        })
+}
+
+/// Where the log files go: beside the other user data in a debug build, in
+/// the local (never roaming) application data of an installed Coollab.
+fn log_directory() -> Result<PathBuf> {
+    if cfg!(debug_assertions) {
+        return Ok(user_data_directory()?.join("logs"));
+    }
+    dirs::data_local_dir()
+        .map(|directory| directory.join(editor_session::APP_FOLDER_NAME).join("logs"))
+        .ok_or_else(|| user_error!("no local application data directory to keep the logs in"))
+}
+
+/// `--hidden`: run without showing the window, for a client driving the
+/// editor over HTTP. It still renders, and `window.screenshot` still
+/// captures the UI - at 1280x720 points, since a hidden window is never
+/// maximized.
+fn window_mode_argument() -> WindowMode {
+    if std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == "--hidden")
+    {
+        WindowMode::Hidden
+    } else {
+        WindowMode::Visible
+    }
+}
+
+/// `--port N`: the first port the HTTP server tries, instead of the default.
+/// For when the default range is taken by something unrelated.
+fn port_argument() -> Option<u16> {
+    // `args_os`: `args` panics on an argument that is not Unicode, which
+    // the OS may well pass (a file path, on Windows).
+    let mut arguments = std::env::args_os()
+        .skip(1)
+        .map(|argument| argument.to_string_lossy().into_owned());
+    while let Some(argument) = arguments.next() {
+        if argument == "--port" {
+            return arguments.next().and_then(|port| port.parse().ok());
+        }
+        if let Some(port) = argument.strip_prefix("--port=") {
+            return port.parse().ok();
+        }
+    }
+    None
 }

@@ -60,7 +60,13 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 ## Followups from [54-Switcher Node](../../post-mortems/54-Switcher%20Node.md)
 
 - **Version optimization** ([[Performance]]): Hash `active_subgraph_index + active scene's output version` instead of `AlwaysChanges`.
-- **Transitions**: Currently cut-only. Transition effects (hardware blending or shader-based) need a transition subgraph that takes two Images and a Percentage.
 - **Thumbnails**: Scene cards should show a preview thumbnail (render at small resolution).
-- **Snapshot Tests for Switcher**: the IrGraph test infrastructure landed (see [80-Runtime Graph Snapshot Tests](../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md)); a Switcher-specific test case still needs to be written.
-- **Graph outputs are not settled**: Currently `output_node_index` lives inside `OpSequenceDesc` and `execute_graph()` returns `Option<Data>`. But graphs could have 0 outputs (side-effect graphs, e.g. Lua updating Blackboard variables), 1 output (current), or multiple outputs (e.g. image + depth, multiple output windows). Points toward decoupling outputs from the graph: `output_node_index` should probably live outside `OpSequenceDesc`, with the caller specifying which node(s) to read from after execution.
+- **Graph outputs are not settled**: Currently `output_node_index` lives inside `RtFunctionDesc` and `execute_graph()` returns `Option<Data>`. But graphs could have 0 outputs (side-effect graphs, e.g. Lua updating Blackboard variables), 1 output (current), or multiple outputs (e.g. image + depth, multiple output windows). Points toward decoupling outputs from the graph: `output_node_index` should probably live outside `RtFunctionDesc`, with the caller specifying which node(s) to read from after execution.
+
+## Open after [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md)
+
+- Only a plain `mix` crossfade ships in `res/Nodes`. The ten gl-transitions ISFs (cell flip, doom screen, page curl, ...) sit in `src/tests/src/isf_tests/transition/` and are MIT with a `CREDIT` field - do we ship them as nodes too? A curation and licensing call, not a technical one. Without them the transition menu has exactly one entry. See [[Transitions]]
+- A transition can only be picked from the node library. It should be able to be a [[Sketch Node]] / a user-authored graph, once a graph is exposed as a node - which is the same mechanism the scenes want
+- Only one transition per switcher, applied to every switch. Per-scene incoming transitions (Resolume-style) were deliberately deferred until the single-transition case proves out
+- The transition's duration is a pin defaulting to 0.5 s. No easing - progress is linear in time. An easing curve belongs on the transition node itself or as a curve on the pin?
+- Nothing drives `reset_time_on_scene_change` from the UI yet: it is a pin, so it becomes a blackboard variable, and there is no inspector row for it. Whether restarting the incoming scene's time should even be the *default* is unsettled - which is why it has no snapshot test pinning it

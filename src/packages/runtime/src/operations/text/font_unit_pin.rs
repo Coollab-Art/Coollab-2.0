@@ -35,5 +35,5 @@ impl TypedValue for FontUnit {
 pub fn resolve_font_unit(ctx: &GpuContext, pin: &InputPin<DtyFontUnit>) -> Result<FontUnit> {
     let value = ctx.resolve_value(pin.from)?;
     FontUnit::from_value(&value)
-        .map_err(|reason| format!("a font-unit pin resolved to {value:?}, which {reason}").into())
+        .map_err(|reason| user_error!("a font-unit pin resolved to {value:?}, which {reason}"))
 }

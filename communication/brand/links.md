@@ -9,6 +9,7 @@ The single source of truth for every Coollab URL and handle. Anything that lists
 | Website                   | https://coollab-art.com/                                  | -      |
 | Download                  | https://coollab-art.com/Download                          | -      |
 | Getting-started tutorials | https://coollab-art.com/Tutorials/Getting%20Started/Intro | -      |
+| Privacy (bug reports)     | https://coollab-art.com/Privacy                           | -      |
 
 ## Social
 

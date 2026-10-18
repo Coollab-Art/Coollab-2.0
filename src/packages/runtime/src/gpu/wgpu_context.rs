@@ -3,6 +3,7 @@ use crate::prelude::*;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::sync::Arc;
 use std::sync::Mutex;
+use utils::lock;
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
 /// Owns the wgpu adapter, device, queue, and (optionally) a surface. Created
@@ -21,9 +22,9 @@ pub struct WgpuContext {
     pub surface: Option<wgpu::Surface<'static>>, // TODO(GPU) do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
     pub surface_config: Option<wgpu::SurfaceConfiguration>,
     /// Checked and cleared by `take_device_lost_error()`.
-    device_lost_message: Arc<Mutex<Option<String>>>,
+    device_lost_message: Arc<Mutex<Option<Error>>>,
     /// Checked and cleared by `take_uncaptured_error()`.
-    uncaptured_error: Arc<Mutex<Option<String>>>,
+    uncaptured_error: Arc<Mutex<Option<Error>>>,
     // pub render_targets_library: RenderTargetsLibrary,
 }
 
@@ -39,27 +40,58 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
     }
 }
 
+/// An adapter, and a device with everything the Runtime needs - for its own
+/// `WgpuContext`, or for an app that creates the device itself and hands it
+/// to `Runtime::new_from_existing`. `compatible_surface` guides the choice of
+/// adapter.
+pub async fn request_gpu(
+    instance: &wgpu::Instance,
+    compatible_surface: Option<&wgpu::Surface<'_>>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface,
+            // Bucketing exists to stop untrusted content fingerprinting the
+            // GPU via its exact limits. We are a desktop app, so report the
+            // real limits.
+            apply_limit_buckets: false,
+        })
+        .await
+        .context("no usable GPU was found")
+        .fix("update your graphics drivers")?;
+    let (device, queue) = adapter
+        .request_device(&device_descriptor(&adapter))
+        .await
+        .context("could not open the GPU")
+        .fix("update your graphics drivers")?;
+    Ok((adapter, device, queue))
+}
+
 /// See `27-Wgpu Error Handling.md`.
 fn setup_device_error_handlers(
     device: &wgpu::Device,
-    device_lost_message: &Arc<Mutex<Option<String>>>,
-    uncaptured_error: &Arc<Mutex<Option<String>>>,
+    device_lost_message: &Arc<Mutex<Option<Error>>>,
+    uncaptured_error: &Arc<Mutex<Option<Error>>>,
 ) {
     // Replace wgpu's default uncaptured error handler (which panics) with one
     // that stores the error so it can be surfaced as a Result by the runtime.
     let uncaptured_error_clone = uncaptured_error.clone();
+    // An error outside an error scope is a call of ours the GPU refused.
     device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-        if let Ok(mut slot) = uncaptured_error_clone.lock() {
-            *slot = Some(format!("wgpu uncaptured error: {error}"));
-        }
+        *lock(&uncaptured_error_clone) = Some(
+            Error::from(error).internal_context("the GPU refused a call outside any error scope"),
+        );
     }));
 
     // Store device loss error so the runtime can surface it as a Result and attempt recovery
     let device_lost_message_clone = device_lost_message.clone();
     device.set_device_lost_callback(move |reason, message| {
-        if let Ok(mut slot) = device_lost_message_clone.lock() {
-            *slot = Some(format!("GPU device lost ({reason:?}): {message}"));
-        }
+        *lock(&device_lost_message_clone) = Some(
+            user_error!("the GPU was lost ({reason:?}): {message}")
+                .fix("update your graphics drivers if this keeps happening"),
+        );
     });
 }
 
@@ -116,22 +148,7 @@ impl WgpuContext {
         instance: &wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
     ) -> Self {
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface,
-                // Bucketing exists to stop untrusted content fingerprinting the
-                // GPU via its exact limits. We are a desktop app, so report the
-                // real limits.
-                apply_limit_buckets: false,
-            })
-            .await
-            .unwrap();
-        let (device, queue) = adapter
-            .request_device(&device_descriptor(&adapter))
-            .await
-            .unwrap();
+        let (adapter, device, queue) = request_gpu(instance, compatible_surface).await.unwrap();
 
         let device_lost_message = Arc::new(Mutex::new(None));
         let uncaptured_error = Arc::new(Mutex::new(None));
@@ -150,16 +167,16 @@ impl WgpuContext {
 
     /// The adapter and surface survive device loss; only device + queue need replacement.
     pub fn recreate_device(&mut self) -> Result<()> {
+        // TODO(Web) a browser can't block on the device request.
+        #[allow(clippy::disallowed_methods)]
         let (device, queue) = pollster::block_on(
             self.adapter
                 .request_device(&device_descriptor(&self.adapter)),
         )
-        .map_err(|e| format!("Failed to recreate GPU device: {e}"))?;
+        .context("Failed to recreate GPU device")?;
 
         setup_device_error_handlers(&device, &self.device_lost_message, &self.uncaptured_error);
-        if let Ok(mut slot) = self.device_lost_message.lock() {
-            *slot = None;
-        }
+        *lock(&self.device_lost_message) = None;
         if let (Some(surface), Some(surface_config)) = (&self.surface, &self.surface_config) {
             surface.configure(&device, surface_config);
         }
@@ -168,12 +185,12 @@ impl WgpuContext {
         Ok(())
     }
 
-    pub fn take_device_lost_error(&self) -> Option<String> {
-        self.device_lost_message.lock().ok()?.take()
+    pub fn take_device_lost_error(&self) -> Option<Error> {
+        lock(&self.device_lost_message).take()
     }
 
-    pub fn take_uncaptured_error(&self) -> Option<String> {
-        self.uncaptured_error.lock().ok()?.take()
+    pub fn take_uncaptured_error(&self) -> Option<Error> {
+        lock(&self.uncaptured_error).take()
     }
 
     /// Turns the async wgpu errors `callback` provokes into an `Err`, phrased as
@@ -198,13 +215,29 @@ impl WgpuContext {
         // Pop every scope even once one has reported, otherwise the stack is unbalanced
         // and the next `pop` panics.
         let mut first_error = None;
+        // TODO(Web) a browser can't block on the pops, which resolve as promises:
+        // the error would have to be reported a frame late. See
+        // `150-Encoder Submit Error Scope.md`.
+        #[allow(clippy::disallowed_methods)]
         for error_scope in error_scopes.into_iter().rev() {
             if let Some(error) = pollster::block_on(error_scope.pop()) {
                 first_error = first_error.or(Some(error));
             }
         }
         match first_error {
-            Some(error) => Err(format!("GPU failed to {what_failed}: {error}").into()),
+            // Running out of memory is the user's scene being too big for
+            // the GPU; anything else is a call of ours the GPU refused.
+            Some(error) => {
+                let out_of_memory = matches!(error, wgpu::Error::OutOfMemory { .. });
+                let context = format!("the GPU failed to {what_failed}");
+                Err(if out_of_memory {
+                    Error::from(error)
+                        .context(context)
+                        .fix("lower the render size, or close other apps that use the GPU")
+                } else {
+                    Error::from(error).internal_context(context)
+                })
+            }
             None => Ok(value),
         }
     }

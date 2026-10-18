@@ -1,4 +1,4 @@
-# Contributing to Coollab
+# Getting started
 
 Project conventions, common commands, coding guidelines, architecture, and gotchas live in [AGENTS.md](AGENTS.md), **please go read it**.
 This file holds first-time setup steps that you only need once.
@@ -27,28 +27,29 @@ Install via your package manager:
 
 ```bash
 # Debian/Ubuntu
-sudo apt install cmake pkg-config \
-    libavformat-dev libavcodec-dev libavfilter-dev libavdevice-dev libavutil-dev libswresample-dev libswscale-dev \
-    libasound2-dev \
-    libblas3
+sudo apt install cmake pkg-config libasound2-dev
 
 # macOS
-brew install ffmpeg pkg-config cmake
+brew install cmake
 ```
 
 What each piece is for:
 - `cmake` — builds assimp (the 3D model importer) from source.
-- `pkg-config` — used by Rust build scripts to locate system libraries.
-- `libav*-dev` / `ffmpeg` — video and audio decoding (consumed by `ffmpeg-sys-the-third`).
+- `pkg-config` — used by Rust build scripts to locate system libraries. Linux only.
 - `libasound2-dev` — ALSA development headers, required by `cpal` (audio capture) at compile time. Linux only; macOS uses CoreAudio.
-- `libblas3` — BLAS runtime library, dlopen'd at startup by a transitive dep. Compile works without it; running the editor or tests does not. Linux only.
 
 ### On Windows
 
-`ffmpeg-prebuilt` ships a bundled FFmpeg — you don't have to install anything, but you do need to point cargo at it once. From the repo root, in PowerShell:
+Nothing more to install.
 
-```powershell
-[Environment]::SetEnvironmentVariable('FFMPEG_DIR', (Resolve-Path .\src\packages\ffmpeg-prebuilt).Path, 'User')
-```
+## Optional: video playback
 
-Then restart your computer.
+The video player node is behind the `video` cargo feature (`cargo run -p editor --features video`), off by default while video playback is being reworked. It needs FFmpeg:
+
+- **Linux** (FFmpeg 5.1 or newer, so Ubuntu 24.04+ / Debian 12+): `sudo apt install libavformat-dev libavcodec-dev libavfilter-dev libavdevice-dev libavutil-dev libswresample-dev libswscale-dev libblas3`. `libblas3` is dlopen'd at startup by Ubuntu's `libavfilter`: compiling works without it, running does not.
+- **macOS**: `brew install ffmpeg pkg-config`.
+- **Windows**: `ffmpeg-prebuilt` ships a bundled FFmpeg, but cargo needs pointing at it. Either build through `cargo xtask <command>`, which sets `FFMPEG_DIR` for you, or set it once in PowerShell from the repo root and restart your computer:
+
+  ```powershell
+  [Environment]::SetEnvironmentVariable('FFMPEG_DIR', (Resolve-Path .\src\packages\ffmpeg-prebuilt).Path, 'User')
+  ```

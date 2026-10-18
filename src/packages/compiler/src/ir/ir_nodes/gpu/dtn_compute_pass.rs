@@ -139,7 +139,7 @@ impl TypedDataNode for DtnComputePass {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let node = self.into_node();
-        let index = graph.push(node.clone());
+        let index = graph.add_erased_node(node.clone());
         OutputPins::of_node(index, &node)
     }
 }

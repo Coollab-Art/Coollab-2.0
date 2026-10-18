@@ -2,6 +2,8 @@
 
 The blog is the primary channel for dev news and announcements; everything else (socials, Discord) cross-posts *from* it via `/cross-post`.
 
+It carries important news only: major versions and in-depth looks at what we are building. A regular version gets social posts from its release notes instead (`/release` lists them), so the blog isn't flooded with every alpha.
+
 ## Voice & structure
 
 - Voice, taglines, and the standard call-to-action live in `brand/voice.md` and `brand/wording.md` - follow them, don't reinvent phrasings here.

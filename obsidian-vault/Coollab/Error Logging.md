@@ -1,3 +1,5 @@
-- [ ] Follow [# Rust Error Handling - Best Practices](https://youtu.be/j-VQCYP7wyw) to have a simple strategy with strings in the first place?
-- [ ] Validate the shader with naga first, so that we can report error without panicking, and then create the shader (without validation, is [create_shader_module_trusted](https://docs.rs/wgpu/latest/wgpu/struct.Device.html#method.create_shader_module_trusted) what we want?)
-- [ ] Report error if [[ISF]] parsing fails
+- A shader is validated twice: by naga in the compiler, then by wgpu in `op_shader_module`. wgpu's errors are already caught (`catch_errors`), so nothing panics; skipping the second validation with [create_shader_module_trusted](https://docs.rs/wgpu/latest/wgpu/struct.Device.html#method.create_shader_module_trusted) would only save time, for WGSL we generated ourselves. Worth it, given a shader wgpu rejects is then a bug of ours we would no longer hear about?
+
+- A codegen error names the shader, not the node, so the `Compile` status gets a generic fix instead of a location: mapping it back needs provenance through expand (a `TODO(Compiler)` in `editor_state/graph.rs`). See [[Compiler]].
+- The debug-build log path reads `apps/editor/../../../user-data/logs/...`; normalize it once a path helper exists in `utils`.
+- A hard crash (a segfault in a C library, an abort) loses the lines still queued in the file writer's worker - usually milliseconds' worth, but the last ones are the ones that matter. Writing on the calling thread would cost every line a disk write; flushing on a fatal signal / unhandled-exception handler would keep the queue. Worth it?

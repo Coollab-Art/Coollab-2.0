@@ -59,11 +59,10 @@ impl OpTextTemplate {
                     .iter()
                     .position(|input| input.name_in_template == name)
                     .map(ResolvedSegment::Placeholder)
-                    .ok_or_else(|| {
+                    .with_internal_context(|| {
                         format!(
                             "template references \"{{{name}}}\" but has no such input (compiler bug: the pins are derived from the template)"
                         )
-                        .into()
                     }),
             })
             .collect::<Result<Vec<_>>>()?;
@@ -88,12 +87,11 @@ impl Operation for OpTextTemplate {
                     let input = &self.desc.named_inputs[*index];
                     let value = ctx.resolve_value(input.from)?;
                     let Value::String(string) = &value else {
-                        return Err(format!(
+                        return Err(internal_error!(
                             "template input \"{{{}}}\" fed a {:?} (compiler bug: the pin is String-typed)",
                             input.name_in_template,
                             DataType::of_value(&value)
-                        )
-                        .into());
+                        ));
                     };
                     text.push_str(&string.0);
                 }

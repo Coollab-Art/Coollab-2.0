@@ -1,0 +1,213 @@
+//! One queue per lane. Priority is computed when popping, from the records
+//! as they are *now*, so a family raised by inheritance or a ready time moved
+//! by a trigger takes effect without re-sorting anything. Linear scans: a
+//! lane holds tens of entries, not thousands.
+
+use crate::record::{Priority, Record, Schedule};
+use crate::sync::{Mutex, lock};
+use crate::{Lane, TaskState};
+use async_task::Runnable;
+use std::any::Any;
+use std::sync::Arc;
+use web_time::Instant;
+
+#[cfg(not(target_arch = "wasm32"))]
+use crate::sync::{Condvar, ignore_poison};
+
+/// A slice, ready to be handed its lane's resource.
+pub(crate) type SliceWork = Box<dyn FnOnce(&mut dyn Any) + Send>;
+
+/// A task's future, woken and waiting to be polled, or a slice's closure
+/// waiting for the lane's resource.
+pub(crate) enum Work {
+    Future(Runnable<Arc<Record>>),
+    Slice(SliceWork),
+}
+
+pub(crate) struct Entry {
+    pub record: Arc<Record>,
+    pub work: Work,
+}
+
+/// What `reschedule` found: whether the entry's ready time could still be
+/// moved, or the task had left the queue for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reschedule {
+    /// Still waiting for its first poll: the new schedule is what it runs by.
+    Moved,
+    /// Already polled, or being popped for it, or flagged cancelled: moving
+    /// its schedule would change nothing, since it is past the point where
+    /// the ready time is read.
+    Started,
+    Finished,
+}
+
+/// What `pop_ready` found when nothing could run: when to look again, and
+/// the queue's generation at that moment, which `wait` compares against so
+/// a notification sent between the two is not slept through.
+// Only `wait` reads it, which a browser has no worker to call.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) struct Idle {
+    pub next_ready_at: Option<Instant>,
+    generation: u64,
+}
+
+/// The four lanes' queues. Shared by the registry and the workers, so a
+/// worker asleep on a lane holds the lanes, not the registry.
+#[derive(Default)]
+pub(crate) struct Lanes([LaneQueue; 4]);
+
+impl Lanes {
+    pub fn get(&self, lane: Lane) -> &LaneQueue {
+        &self.0[lane.index()]
+    }
+
+    pub fn notify_all(&self) {
+        for lane in &self.0 {
+            lane.notify();
+        }
+    }
+
+    /// Dropping an entry can queue another (a dropped slice wakes its task,
+    /// which lands on its lane), so this repeats until every lane is empty.
+    pub fn clear_all(&self) {
+        while self.0.iter().any(|lane| lane.len() > 0) {
+            for lane in &self.0 {
+                lane.clear();
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Queue {
+    entries: Vec<Entry>,
+    /// Bumped by every push and every notification, under the same lock as
+    /// the entries: the classic lost-wakeup guard. A worker that scanned the
+    /// queue, found nothing, and is about to sleep would otherwise miss a
+    /// push or a cancel that landed in between, and sleep until the next
+    /// one - forever on a quiet lane, which also hangs `shutdown`'s join.
+    generation: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct LaneQueue {
+    queue: Mutex<Queue>,
+    /// Wakes a worker when an entry arrives or becomes runnable.
+    #[cfg(not(target_arch = "wasm32"))]
+    condvar: Condvar,
+}
+
+impl LaneQueue {
+    pub fn push(&self, entry: Entry) {
+        {
+            let mut queue = lock(&self.queue);
+            queue.entries.push(entry);
+            queue.generation += 1;
+        }
+        // One entry needs one worker; waking every sleeper on the lane for
+        // each slice an export starts would have them all scan and go back
+        // to sleep. A worker between its scan and its sleep sees the
+        // generation move instead (`192-Task System.md`).
+        #[cfg(not(target_arch = "wasm32"))]
+        self.condvar.notify_one();
+    }
+
+    /// Moves a queued entry's ready time and deadline, under the lock a pop
+    /// takes it out from under, so the caller learns for sure whether the
+    /// move landed before the entry's first poll or the task is past it
+    /// (`192-Task System.md`).
+    pub fn reschedule(&self, record: &Record, schedule: Schedule) -> Reschedule {
+        let mut queue = lock(&self.queue);
+        let queued = queue
+            .entries
+            .iter()
+            .any(|entry| entry.record.id == record.id);
+        if record.is_finished() {
+            return Reschedule::Finished;
+        }
+        // Queued again after a yield is still started; cancelled, it runs
+        // only to finish.
+        if !queued || record.has_started() || record.is_cancelled() {
+            return Reschedule::Started;
+        }
+        record.set_schedule(schedule);
+        queue.generation += 1;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.condvar.notify_all();
+        Reschedule::Moved
+    }
+
+    /// The most urgent entry that may run now, or else when the earliest
+    /// entry waiting on time becomes ready (`None` if nothing does). One scan.
+    pub fn pop_ready(&self, now: Instant, perform: bool) -> Result<Entry, Idle> {
+        let mut queue = lock(&self.queue);
+        let mut best: Option<(usize, Priority)> = None;
+        let mut next_ready_at: Option<Instant> = None;
+        for (index, entry) in queue.entries.iter().enumerate() {
+            match entry.record.runnable_priority(now, perform) {
+                Some(priority) => {
+                    if best.is_none_or(|(_, best)| priority > best) {
+                        best = Some((index, priority));
+                    }
+                }
+                None => {
+                    let ready_at = entry.record.schedule().ready_at;
+                    if ready_at > now && next_ready_at.is_none_or(|next| ready_at < next) {
+                        next_ready_at = Some(ready_at);
+                    }
+                }
+            }
+        }
+        match best {
+            Some((index, _)) => Ok(queue.entries.swap_remove(index)),
+            None => Err(Idle {
+                next_ready_at,
+                generation: queue.generation,
+            }),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        lock(&self.queue).entries.len()
+    }
+
+    /// Blocks until notified, or until `idle.next_ready_at` if given. Returns
+    /// at once if the queue changed since `idle` was taken. Spurious returns
+    /// are fine: the caller just looks again.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait(&self, idle: Idle, now: Instant) {
+        let queue = lock(&self.queue);
+        if queue.generation != idle.generation {
+            return;
+        }
+        // The guard the wait hands back is dropped right away: the caller
+        // looks at the queue again through `pop_ready`.
+        match idle.next_ready_at {
+            Some(until) => drop(ignore_poison(
+                self.condvar
+                    .wait_timeout(queue, until.saturating_duration_since(now)),
+            )),
+            None => drop(ignore_poison(self.condvar.wait(queue))),
+        }
+    }
+
+    /// Something that may make a queued entry runnable changed: a cancel, a
+    /// resume, a moved ready time, Perform mode.
+    pub fn notify(&self) {
+        lock(&self.queue).generation += 1;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.condvar.notify_all();
+    }
+
+    /// Drops every entry. Dropping a future's `Runnable` cancels it in
+    /// `async-task`'s sense; a slice's sender drops with its closure, which
+    /// answers its handle with "cancelled".
+    pub fn clear(&self) {
+        let entries = std::mem::take(&mut lock(&self.queue).entries);
+        for entry in &entries {
+            entry.record.set_state_if_live(TaskState::Cancelled);
+            entry.record.forget_waker();
+        }
+    }
+}

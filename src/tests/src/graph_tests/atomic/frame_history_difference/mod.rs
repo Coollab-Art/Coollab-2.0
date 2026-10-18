@@ -52,7 +52,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let difference = {
-        let mut difference = DtnIsf::new(
+        let (mut difference, _) = DtnIsf::new(
             Path::new(env!("CARGO_MANIFEST_DIR")),
             r#"
 /*{

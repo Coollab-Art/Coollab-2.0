@@ -32,10 +32,9 @@ impl Operation for OpDepthStencilAttachmentDesc {
         let image = {
             let value = ctx.resolve_data(self.depth.from)?;
             let Data::Image(image) = value else {
-                return Err(format!(
+                return Err(internal_error!(
                     "DepthStencilAttachment depth pin fed by non-Image value {value:?} (compiler bug)"
-                )
-                .into());
+                ));
             };
             image
         };
@@ -46,10 +45,9 @@ impl Operation for OpDepthStencilAttachmentDesc {
             Some(clear_depth) => {
                 let value = ctx.resolve_value(clear_depth.from)?;
                 let Value::Float(clear) = value else {
-                    return Err(format!(
+                    return Err(internal_error!(
                         "DepthStencilAttachment clear_depth pin fed by non-Float value {value:?} (compiler bug)"
-                    )
-                    .into());
+                    ));
                 };
                 wgpu::LoadOp::Clear(clear.0 as f32)
             }

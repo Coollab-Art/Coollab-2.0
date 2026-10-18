@@ -1,4 +1,4 @@
-﻿use crate::audio::MultiChannelBufferData;
+use crate::audio::MultiChannelBufferData;
 use crate::graph::RtFunction;
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
@@ -54,10 +54,9 @@ impl Operation for OpPerChannel {
         let channels: Vec<Arc<Vec<f32>>> = match ctx.resolve_data(self.audio.from)? {
             Data::MultiChannelBuffer(buffer) => buffer.into_channels(),
             other => {
-                return Err(format!(
+                return Err(user_error!(
                     "PerChannel node expects MultiChannelBuffer input, got {other:?}"
-                )
-                .into());
+                ));
             }
         };
 
@@ -73,13 +72,17 @@ impl Operation for OpPerChannel {
             match self
                 .inner
                 .output_data()
-                .ok_or("PerChannel inner sequence has no output")?
+                .internal_context("PerChannel inner sequence has no output")?
             {
                 Data::Buffer(buffer) => result_channels.push(buffer),
                 Data::Value(Value::Float(FloatValue(value))) => {
                     result_channels.push(Arc::new(vec![value as f32]))
                 }
-                _ => return Err("PerChannel: inner must return Buffer or a Float value".into()),
+                _ => {
+                    return Err(user_error!(
+                        "PerChannel: inner must return Buffer or a Float value"
+                    ));
+                }
             }
         }
 

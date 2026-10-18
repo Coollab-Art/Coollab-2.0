@@ -16,7 +16,8 @@ use crate::ir;
 use runtime::operations::input_pin::InputPin;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
-use utils::{Result, internal};
+use utils::{OptionExt, user_error};
+use utils::{Result, internal_error};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
@@ -79,7 +80,7 @@ impl Codegen {
         input_refs: &[OutputPinRef],
     ) -> Result<Vec<OutputPinRef>> {
         if graph.outputs.is_empty() {
-            return Err("graph has no output".into());
+            return Err(user_error!("graph has no output"));
         }
         let view = GraphView {
             nodes: &graph.nodes,
@@ -108,7 +109,7 @@ impl Codegen {
             }),
             GeneratedNode::Single(reference) => {
                 if pin.output != 0 {
-                    return Err(internal!(
+                    return Err(internal_error!(
                         "single-output producer addressed at output {}",
                         pin.output
                     ));
@@ -222,11 +223,10 @@ impl Codegen {
                         .iter()
                         .any(|(group_index, _)| *group_index == slot.output.group_index)
                     {
-                        return Err(format!(
+                        return Err(user_error!(
                             "the compute pass writes a storage texture at group {}, but declares no storage group layout there",
                             slot.output.group_index
-                        )
-                        .into());
+                        ));
                     }
                     storage_outputs.push(StorageOutputDesc {
                         group_index: slot.output.group_index,
@@ -449,12 +449,11 @@ impl Codegen {
             IrNode::UniformBuffer(op) => {
                 // Each value pin fills the shader-block field of the same name.
                 if op.uniforms.len() != op.layout.fields.len() {
-                    return Err(format!(
+                    return Err(user_error!(
                         "uniform buffer supplies {} values but its shader block has {} fields",
                         op.uniforms.len(),
                         op.layout.fields.len()
-                    )
-                    .into());
+                    ));
                 }
                 let mut uniforms = Vec::with_capacity(op.uniforms.len());
                 for pin in &op.uniforms {
@@ -463,7 +462,7 @@ impl Codegen {
                         .fields
                         .iter()
                         .find(|field| field.name == pin.name)
-                        .ok_or_else(|| {
+                        .with_context(|| {
                             format!(
                                 "uniform buffer value '{}' matches no field of the shader block",
                                 pin.name
@@ -714,11 +713,10 @@ impl Codegen {
             }
             IrNode::ImageSize(op) => {
                 if !matches!(op.image.data_type(), DataType::Image | DataType::Depth) {
-                    return Err(format!(
+                    return Err(user_error!(
                         "ImageSize expects an image or depth texture, got {:?}",
                         op.image.data_type()
-                    )
-                    .into());
+                    ));
                 }
                 let image = self.resolve_pin(view, memo, &op.image)?;
                 op_ref(
@@ -768,7 +766,7 @@ impl Codegen {
             IrNode::Convert(op) => {
                 let from = op.input.data_type();
                 if !is_convertible(from, op.to) {
-                    return Err(format!("no conversion from {from:?} to {:?}", op.to).into());
+                    return Err(user_error!("no conversion from {from:?} to {:?}", op.to));
                 }
                 let input = self.resolve_pin(view, memo, &op.input)?; // ConvertNode keeps a bare erased pin
                 op_ref(
@@ -790,17 +788,35 @@ impl Codegen {
                         compile(scene.clone_box())
                     })
                     .collect::<Result<Vec<_>>>()?;
+                // The transition takes the two images it blends and how far
+                // along it is, so unlike a scene it is a *parameterized* unit.
+                // Its clock and duration pins exist only alongside it.
+                let transition = match switcher.transition() {
+                    Some((body, time, duration)) => {
+                        verify_signature(
+                            body,
+                            &[DataType::Image, DataType::Image, DataType::Float],
+                            &[DataType::Image],
+                        )?;
+                        Some(TransitionDesc {
+                            function: compile(body.clone_box())?,
+                            time: InputPin::new(self.resolve_pin(view, memo, time)?),
+                            duration: InputPin::new(self.resolve_pin(view, memo, duration)?),
+                        })
+                    }
+                    None => None,
+                };
+                let active_scene = self.resolve_pin(view, memo, &switcher.active_scene)?;
+                let reset_time_on_scene_change =
+                    self.resolve_pin(view, memo, &switcher.reset_time_on_scene_change)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::Switcher(OpSwitcherDesc {
                             label: switcher.label.clone(),
+                            active_scene: InputPin::new(active_scene),
+                            reset_time_on_scene_change: InputPin::new(reset_time_on_scene_change),
                             scenes,
-                            active_subgraph_variable_id: switcher
-                                .active_subgraph_variable_id
-                                .clone(),
-                            reset_time_on_scene_change_variable_id: switcher
-                                .reset_time_on_scene_change_variable_id
-                                .clone(),
+                            transition,
                         })),
                 )
             }
@@ -901,11 +917,10 @@ impl Codegen {
                     // is never needed. (Across units it is legitimate - each has
                     // its own desc - so this only checks within one.)
                     if self.out.variables.iter().any(|(id, _)| *id == source.id) {
-                        return Err(format!(
+                        return Err(user_error!(
                             "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
                             source.id
-                        )
-                        .into());
+                        ));
                     }
                     self.out
                         .variables
@@ -951,7 +966,7 @@ impl Codegen {
     ) -> Result<OutputPinRef> {
         let from = pin
             .from()
-            .ok_or_else(|| format!("input pin '{}' is unplugged", pin.name()))?;
+            .with_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
         self.resolve_pin_ref(view, memo, from)
     }
 
@@ -1013,10 +1028,14 @@ impl Codegen {
         }
         let layout = InputPin::new(self.resolve_pin(view, memo, &bind_group.layout)?);
         let OutputPinRef::Operation { op, .. } = layout.from else {
-            return Err("a bind group's 'layout' pin must be fed by a BindGroupLayout".into());
+            return Err(user_error!(
+                "a bind group's 'layout' pin must be fed by a BindGroupLayout"
+            ));
         };
         let OperationDesc::BindGroupLayout(layout_desc) = &self.out.operations[op.0] else {
-            return Err("a bind group's 'layout' pin must be fed by a BindGroupLayout".into());
+            return Err(user_error!(
+                "a bind group's 'layout' pin must be fed by a BindGroupLayout"
+            ));
         };
         let layout_entries = layout_desc.layout.entries.clone();
         // The entry list follows the layout's declared interface, so wiring
@@ -1027,11 +1046,10 @@ impl Codegen {
                 .iter()
                 .find(|(binding, ..)| *binding == layout_entry.binding)
             else {
-                return Err(format!(
+                return Err(user_error!(
                     "the layout declares binding {} but the bind group has no entry for it",
                     layout_entry.binding
-                )
-                .into());
+                ));
             };
             // The entry pin carries its producer's data type (see
             // `117-Typed Producers.md`), so the resource kind is derived from
@@ -1060,11 +1078,10 @@ impl Codegen {
                     BindingResourceDesc::Sampler(InputPin::new(*from))
                 }
                 (ty, data_type) => {
-                    return Err(format!(
+                    return Err(user_error!(
                         "kind mismatch at binding {}: the layout wants {ty:?}, got a {data_type:?} producer",
                         layout_entry.binding
-                    )
-                    .into());
+                    ));
                 }
             };
             entries.push(BindGroupEntryDesc {
@@ -1090,15 +1107,14 @@ impl Codegen {
                 .map(|(_, binding)| *binding)
                 .collect();
             offenders.dedup();
-            return Err(format!(
+            return Err(user_error!(
                 "the bind group has entries at bindings the layout does not declare (or two entries at one binding): {}",
                 offenders
                     .iter()
                     .map(u32::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
-            )
-            .into());
+            ));
         }
         Ok(OpBindGroupDesc {
             label: bind_group.label.clone(),
@@ -1124,11 +1140,10 @@ impl Codegen {
                 layouts.resize(index + 1, None);
             }
             if layouts[index].is_some() {
-                return Err(format!(
+                return Err(user_error!(
                     "the pipeline links two bind group layouts at group {}",
                     slot.group_index
-                )
-                .into());
+                ));
             }
             layouts[index] = Some(InputPin::new(self.resolve_pin(view, memo, &slot.layout)?));
         }
@@ -1146,38 +1161,46 @@ impl Codegen {
         storage_group_layouts: &[(u32, InputPin<DtyBindGroupLayout>)],
     ) -> Result<()> {
         let OutputPinRef::Operation { op, .. } = pipeline.from else {
-            return Err("a compute pass's 'pipeline' pin must be fed by a ComputePipeline".into());
+            return Err(user_error!(
+                "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
+            ));
         };
         let OperationDesc::ComputePipeline(pipeline_desc) = &self.out.operations[op.0] else {
-            return Err("a compute pass's 'pipeline' pin must be fed by a ComputePipeline".into());
+            return Err(user_error!(
+                "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
+            ));
         };
         let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
         let mut cover = |group_index: u32, layout_from: OutputPinRef| -> Result<()> {
             let slot = group_index as usize;
             let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
-                return Err(format!(
+                return Err(user_error!(
                     "the compute pass binds group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
-                )
-                .into());
+                ));
             };
             if covered[slot] {
-                return Err(format!("the compute pass binds group {group_index} twice").into());
+                return Err(user_error!(
+                    "the compute pass binds group {group_index} twice"
+                ));
             }
             covered[slot] = true;
             if layout_from != layout.from {
-                return Err(format!(
+                return Err(user_error!(
                     "the compute pass's group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the two don't share their layout node"
-                )
-                .into());
+                ));
             }
             Ok(())
         };
         for (group_index, bind_group_pin) in bind_groups {
             let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
-                return Err("a compute pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a compute pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
-                return Err("a compute pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a compute pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             cover(*group_index, bind_group_desc.layout.from)?;
         }
@@ -1186,10 +1209,9 @@ impl Codegen {
         }
         for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
             if layout.is_some() && !covered[slot] {
-                return Err(format!(
+                return Err(user_error!(
                     "the pipeline links a bind group layout at group {slot} but the compute pass binds nothing there"
-                )
-                .into());
+                ));
             }
         }
         Ok(())
@@ -1212,45 +1234,50 @@ impl Codegen {
         bind_groups: &[(u32, InputPin<DtyBindGroup>)],
     ) -> Result<()> {
         let OutputPinRef::Operation { op, .. } = pipeline.from else {
-            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+            return Err(user_error!(
+                "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
+            ));
         };
         let OperationDesc::RenderPipeline(pipeline_desc) = &self.out.operations[op.0] else {
-            return Err("a render pass's 'pipeline' pin must be fed by a RenderPipeline".into());
+            return Err(user_error!(
+                "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
+            ));
         };
         let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
         for (group_index, bind_group_pin) in bind_groups {
             let slot = *group_index as usize;
             let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
-                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a render pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
-                return Err("a render pass's bind-group pins must be fed by BindGroups".into());
+                return Err(user_error!(
+                    "a render pass's bind-group pins must be fed by BindGroups"
+                ));
             };
             let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
-                return Err(format!(
+                return Err(user_error!(
                     "the render pass sets a bind group at group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
-                )
-                .into());
+                ));
             };
             if covered[slot] {
-                return Err(
-                    format!("the render pass sets two bind groups at group {group_index}").into(),
-                );
+                return Err(user_error!(
+                    "the render pass sets two bind groups at group {group_index}"
+                ));
             }
             covered[slot] = true;
             if bind_group_desc.layout.from != layout.from {
-                return Err(format!(
+                return Err(user_error!(
                     "the render pass's bind group at group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the bind group and pipeline don't share their layout node"
-                )
-                .into());
+                ));
             }
         }
         for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
             if layout.is_some() && !covered[slot] {
-                return Err(format!(
+                return Err(user_error!(
                     "the pipeline links a bind group layout at group {slot} but the render pass sets no bind group there"
-                )
-                .into());
+                ));
             }
         }
         Ok(())
@@ -1329,7 +1356,9 @@ fn is_operation(node: &IrNode) -> bool {
 mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
-    use values::prelude::{ColorValue, IntValue, PathValue};
+    use crate::data_graph::ErasedDataNode;
+    use crate::gpu_helpers::DtnSideBySide;
+    use values::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
     use variables::prelude::VariableId;
 
     /// A minimal render pass writing into `attachment_images` (one color
@@ -1605,43 +1634,154 @@ mod tests {
         );
     }
 
-    /// The regression the declaration-on-the-node design exists to prevent: a
-    /// *gated* unit's body may declare variables, and they land on that unit's
-    /// own desc - reachable from the root, but not hoisted into it.
-    #[test]
-    fn a_gated_units_variables_land_on_its_own_desc() {
+    /// A scene: a flat colour of the named variable, filling the render size.
+    fn scene_declaring(variable: &str) -> DataGraph {
         let mut scene = DataGraph::new();
         let mut flat_color = DtnFlatColorImage::new();
         flat_color.size.connect(scene.add_node(DtnRenderSize));
         flat_color.color.connect(
             scene
-                .add_node(test_variable("scene color", DataType::Color))
+                .add_node(test_variable(variable, DataType::Color))
                 .try_typed::<DtyColor>()
                 .unwrap(),
         );
         let image = scene.add_node(flat_color);
         scene.set_output(image);
+        scene
+    }
 
-        let desc = compile(Box::new(DtnSwitcher {
-            label: None,
-            subgraphs: vec![Box::new(scene)],
-            active_subgraph_variable_id: VariableId("active".to_owned()),
-            reset_time_on_scene_change_variable_id: VariableId("reset".to_owned()),
-        }))
-        .unwrap();
+    /// A switcher with its control pins plugged, ready for a caller to add
+    /// scenes and a transition. The pins are constants rather than variables:
+    /// what a graph wires into them is the frontend's business, and a test of
+    /// codegen should not depend on that policy.
+    fn switcher_in(graph: &mut DataGraph) -> DtnSwitcher {
+        let mut switcher = DtnSwitcher::new();
+        switcher
+            .active_scene
+            .connect(graph.add_node(DtnConstant::new(IntValue(0))));
+        switcher
+            .reset_time_on_scene_change
+            .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
+        switcher
+    }
+
+    /// A switcher with a transition, and the two pins that came with it wired.
+    /// They are reached by name because the node builds them rather than
+    /// declaring them as fields - see `DtnSwitcher::set_transition`.
+    fn with_transition(
+        switcher: &mut DtnSwitcher,
+        graph: &mut DataGraph,
+        transition: Box<dyn ErasedDataNode>,
+    ) -> Result<()> {
+        switcher.set_transition(Some(transition));
+        let time = graph.add_node(DtnConstant::new(TimeValue::ZERO));
+        let duration = graph.add_node(DtnConstant::new(FloatValue(1.0)));
+        switcher.input_pin("time")?.connect(time)?;
+        switcher
+            .input_pin("transition_duration")?
+            .connect(duration)?;
+        Ok(())
+    }
+
+    /// The regression the declaration-on-the-node design exists to prevent: a
+    /// *gated* unit's body may declare variables, and they land on that unit's
+    /// own desc - reachable from the root, but not hoisted into it.
+    #[test]
+    fn a_gated_units_variables_land_on_its_own_desc() {
+        let mut graph = DataGraph::new();
+        let mut switcher = switcher_in(&mut graph);
+        switcher.subgraphs = vec![Box::new(scene_declaring("scene color"))];
+        let switcher = graph.add_node(switcher);
+        graph.set_output(switcher);
+
+        let desc = compile(Box::new(graph)).unwrap();
 
         assert!(
-            desc.variables.is_empty(),
+            !desc
+                .variables
+                .iter()
+                .any(|(id, _)| id.as_str() == "scene color"),
             "the scene's variable belongs to the scene's unit, not the parent's"
         );
-        assert_eq!(
+        assert!(
             desc.all_variables()
                 .iter()
-                .map(|(id, _)| id.as_str())
-                .collect::<Vec<_>>(),
-            ["scene color"],
+                .any(|(id, _)| id.as_str() == "scene color"),
             "and it is reachable from the root, for seeding the blackboard"
         );
+    }
+
+    /// A transition is a gated unit like a scene: compiled separately, and its
+    /// variables stay on its own desc rather than being hoisted into the
+    /// parent's. What it is *handed* - two images and a progress - is enforced
+    /// by `verify_signature`, which the next test covers.
+    #[test]
+    fn a_transition_compiles_to_its_own_unit() {
+        let mut graph = DataGraph::new();
+        let mut switcher = switcher_in(&mut graph);
+        switcher.subgraphs = vec![
+            Box::new(scene_declaring("first")),
+            Box::new(scene_declaring("second")),
+        ];
+        with_transition(&mut switcher, &mut graph, Box::new(transition_body())).unwrap();
+        let switcher = graph.add_node(switcher);
+        graph.set_output(switcher);
+
+        let desc = compile(Box::new(graph)).unwrap();
+
+        let switcher_desc = desc
+            .operations
+            .iter()
+            .find_map(|operation| match operation {
+                OperationDesc::Switcher(switcher) => Some(switcher),
+                _ => None,
+            })
+            .expect("the switcher is an operation of the root unit");
+        assert!(
+            switcher_desc.transition.is_some(),
+            "the transition compiled into a unit of its own"
+        );
+        assert!(
+            desc.variables.is_empty(),
+            "neither the scenes' nor the transition's variables reach the parent"
+        );
+    }
+
+    /// A transition that does not take (image, image, float) would be handed
+    /// arguments it cannot read, so it is refused at compile time rather than
+    /// failing per-frame.
+    #[test]
+    fn a_transition_with_the_wrong_signature_is_rejected() {
+        let mut graph = DataGraph::new();
+        let mut switcher = switcher_in(&mut graph);
+        switcher.subgraphs = vec![Box::new(scene_declaring("only scene"))];
+        // A scene, not a transition: it takes no parameters at all.
+        with_transition(
+            &mut switcher,
+            &mut graph,
+            Box::new(scene_declaring("wrong shape")),
+        )
+        .unwrap();
+        let switcher = graph.add_node(switcher);
+        graph.set_output(switcher);
+
+        assert!(compile(Box::new(graph)).is_err());
+    }
+
+    /// `(startImage, endImage, progress) -> image`, blending by putting the two
+    /// side by side - enough to exercise the unit boundary, where the picture is
+    /// the snapshot suite's business.
+    fn transition_body() -> DataGraph {
+        let mut transition = DataGraph::new();
+        let start = transition.add_input::<DtyImage>("startImage");
+        let end = transition.add_input::<DtyImage>("endImage");
+        transition.add_input::<DtyFloat>("progress");
+        let mut side_by_side = DtnSideBySide::new();
+        side_by_side.add_image(start);
+        side_by_side.add_image(end);
+        let blended = transition.add_node(side_by_side);
+        transition.set_output(blended);
+        transition
     }
 
     /// Two nodes declaring one variable in the same unit is a compiler bug - one

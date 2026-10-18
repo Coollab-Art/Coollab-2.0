@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "tests"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 # Internal

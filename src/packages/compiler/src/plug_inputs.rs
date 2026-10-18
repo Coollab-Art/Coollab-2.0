@@ -4,6 +4,14 @@
 //! and never decide who feeds them - that's the caller's call: an upstream node,
 //! a constant, or (via this helper) a blackboard variable the user can edit /
 //! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
+//!
+//! **A frontend calls these; no compiler phase may.** Reading an unwired pin as
+//! "the user wants to drive this themselves" is a policy about what authoring
+//! means, not a fact about the graph: to `expand`, `codegen` and `compile`, an
+//! unconnected pin stays an error, full stop. These helpers live here only
+//! because they are entirely generic over `dyn DataNode` - any frontend, not
+//! just Coollab's, would want them. The crate boundary does not enforce the
+//! rule today; a `compiler-helpers` crate would.
 
 use crate::data_graph::{DataGraph, DataNode};
 use crate::ir::DtnVariableDyn;
@@ -23,11 +31,25 @@ use variables::prelude::*;
 // now catches it; across units it still reaches `Blackboard::register`'s
 // debug_assert. Needs a real per-node identity - see `FrameHistoryId::stable`,
 // which has the same weakness.
+/// The scope a node with no label of its own gets. Every such node shares it,
+/// which is the collision the TODO below is about.
+const UNNAMED_SCOPE: &str = "<unnamed>";
+
+/// The variable `plug_unwired_value_inputs_with_variables` gives a pin, from
+/// the three things it is derived from: the node's label, the pin's display
+/// label and the pin's name. Public because an app that *writes* one of these
+/// variables - the editor, pushing a switcher's live scene into the selector it
+/// left unwired - has to name the same id, and deriving it twice is how the two
+/// drift apart.
+pub fn variable_id_of_unwired_pin(node_label: &str, pin_label: &str, pin_name: &str) -> VariableId {
+    VariableId::stable(pin_label, node_label, pin_name)
+}
+
 pub fn plug_unwired_value_inputs_with_variables(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
 ) -> Result<()> {
-    let scope = node.label().unwrap_or("<unnamed>").to_owned();
+    let scope = node.label().unwrap_or(UNNAMED_SCOPE).to_owned();
     for pin in node.input_pins_mut() {
         if pin.from().is_some() {
             continue;
@@ -37,7 +59,7 @@ pub fn plug_unwired_value_inputs_with_variables(
         };
         let value = metadata.with_default_value();
         let label = pin.label().to_owned();
-        let variable_id = VariableId::stable(&label, &scope, pin.name());
+        let variable_id = variable_id_of_unwired_pin(&scope, &label, pin.name());
         let producer = graph.add_node(DtnVariableDyn::declared(
             variable_id,
             pin.data_type(),

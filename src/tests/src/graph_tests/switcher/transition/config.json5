@@ -1,0 +1,9 @@
+[
+  {
+    // The switch lands on frame 30 (t = 0.5 s) and the 0.25 s crossfade ends on
+    // frame 45. Frame 0 is the scene before it, 30 is progress 0 (pure red), the
+    // three middles are what catches a transition that is right at the ends and
+    // wrong in between, and 46 is past the end (pure blue).
+    frames: [0, 30, 34, 38, 42, 45, 46],
+  },
+]

@@ -68,7 +68,7 @@ pub fn dump_graph(
     out.push_str("    classDef collapsed fill:#EECCFF;\n");
 
     let mut ir_graph = IrGraph::new();
-    let tracker = std::rc::Rc::new(std::cell::RefCell::new(GraphTracker::default()));
+    let tracker = std::sync::Arc::new(std::sync::Mutex::new(GraphTracker::default()));
     ir_graph.debugger = Some(tracker.clone());
 
     let _ = root_node.clone_box().expand_into_dyn(&mut ir_graph);
@@ -117,7 +117,7 @@ pub fn dump_graph(
     }
 
     let root_groups = process_groups(
-        &tracker.borrow().debug_groups,
+        &utils::lock(&tracker).debug_groups,
         &mut flat_groups,
         &mut node_to_group,
         &mut Vec::new(),

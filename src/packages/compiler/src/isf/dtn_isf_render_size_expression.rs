@@ -2,6 +2,7 @@ use crate::data_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::*;
+use utils::OptionExt;
 use utils::Result;
 
 /// An ISF pass's output size: a `WIDTH`/`HEIGHT` expression pair evaluated to an
@@ -91,7 +92,7 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
                                 .named_inputs
                                 .iter()
                                 .find(|pin| &pin.name == name)
-                                .ok_or_else(|| format!("no input named '${name}'"))?;
+                                .with_context(|| format!("no input named '${name}'"))?;
                             pin.require_producer()?
                         }
                     };

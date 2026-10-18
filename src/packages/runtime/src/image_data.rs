@@ -2,8 +2,10 @@ use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
-use utils::internal;
+use std::task::{Context, Poll, Waker};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ColorSpace {
@@ -105,7 +107,9 @@ impl ImageData {
             let (width, height) = cpu.0.dimensions();
             return ImageSize::new(width, height);
         }
-        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+        Err(internal_error!(
+            "ImageData has no data at all (neither cpu nor gpu)"
+        ))
     }
 
     pub fn resized(
@@ -130,7 +134,9 @@ impl ImageData {
         if self.cpu.is_some() {
             return self.resized_cpu(target_size, dst_rect, settings.filter);
         }
-        Err("ImageData has no data at all (neither cpu nor gpu)".into())
+        Err(internal_error!(
+            "ImageData has no data at all (neither cpu nor gpu)"
+        ))
     }
 
     /// GPU deep copy into a freshly pooled texture with the same spec, so a
@@ -208,7 +214,7 @@ impl ImageData {
             .unwrap()
             .first()
             .cloned()
-            .ok_or("resized_gpu called but no GPU texture available")?;
+            .internal_context("resized_gpu called but no GPU texture available")?;
 
         let destination = ctx.texture_pool.acquire(
             &ctx.wgpu.device,
@@ -291,7 +297,7 @@ impl ImageData {
         let cpu = self
             .cpu
             .as_ref()
-            .ok_or("resized_cpu called but no CPU image available")?;
+            .internal_context("resized_cpu called but no CPU image available")?;
 
         let filter_type = match filter {
             InterpolationFilter::Nearest => image::imageops::FilterType::Nearest,
@@ -312,7 +318,7 @@ impl ImageData {
         image::imageops::overlay(
             target
                 .as_mut_rgba8()
-                .ok_or("Failed to create RGBA8 target image")?,
+                .internal_context("Failed to create RGBA8 target image")?,
             &resized_source.to_rgba8(),
             dst_x,
             dst_y,
@@ -345,7 +351,7 @@ impl ImageData {
             cache.push(texture.clone());
             return Ok(texture);
         }
-        Err(internal!(
+        Err(internal_error!(
             "ImageData has no data at all (neither cpu nor gpu)"
         ))
     }
@@ -377,7 +383,7 @@ impl ImageData {
             // TODO(Image) proper GPU->GPU format conversion via a blit render pass
             todo!()
         }
-        Err(internal!(
+        Err(internal_error!(
             "ImageData has no data at all (neither cpu nor gpu)"
         ))
     }
@@ -389,11 +395,23 @@ impl ImageData {
             return Ok(cpu.0.to_rgba8());
         }
 
-        // Slow path: download from GPU (submit + wait immediately)
-        let pending = self.submit_readback(ctx)?;
-        let data = pending.wait_and_read(&ctx.wgpu.device)?;
-        image::RgbaImage::from_raw(data.size.width(), data.size.height(), data.pixels)
-            .ok_or_else(|| "Failed to create RgbaImage from downloaded GPU pixels".into())
+        // Slow path: download from GPU (submit + wait immediately). A browser
+        // cannot wait on the GPU: it awaits `submit_readback` from a task.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.submit_readback(ctx)?
+                .wait_and_read()?
+                .into_rgba_image()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = ctx;
+            // A browser build takes the asynchronous path; reaching this is
+            // our bug, not a platform limit.
+            Err(internal_error!(
+                "a synchronous GPU readback was requested in a browser"
+            ))
+        }
     }
 
     /// Submit GPU readback commands without blocking, enabling pipelined readback:
@@ -404,13 +422,33 @@ impl ImageData {
     }
 }
 
-/// Call `wait_and_read()` to block until the submitted GPU readback completes.
-/// See `63-NDI Output.md`.
+/// A readback submitted to the GPU, not yet on the CPU. A future, so a task
+/// awaits it without holding a thread; `wait_and_read` blocks for a caller
+/// outside any lane. See `63-NDI Output.md`.
 pub struct PendingReadback {
     buffer: wgpu::Buffer,
+    device: wgpu::Device,
     size: ImageSize,
     unpadded_bytes_per_row: u32,
     padded_bytes_per_row: u32,
+    /// `None` until the first poll asks for the mapping.
+    mapping: Option<Arc<Mutex<Mapping>>>,
+}
+
+impl std::fmt::Debug for PendingReadback {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PendingReadback")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the map callback hands the future.
+#[derive(Default)]
+struct Mapping {
+    result: Option<std::result::Result<(), wgpu::BufferAsyncError>>,
+    waker: Option<Waker>,
 }
 
 /// Raw RGBA8 pixel data downloaded from the GPU.
@@ -419,41 +457,107 @@ pub struct ReadbackData {
     pub size: ImageSize,
 }
 
+impl ReadbackData {
+    pub fn into_rgba_image(self) -> Result<image::RgbaImage> {
+        image::RgbaImage::from_raw(self.size.width(), self.size.height(), self.pixels)
+            .internal_context("Failed to create RgbaImage from downloaded GPU pixels")
+    }
+}
+
 impl PendingReadback {
-    pub fn wait_and_read(self, device: &wgpu::Device) -> Result<ReadbackData> {
+    /// Blocks until the GPU is done and the pixels are here. Native only: a
+    /// browser cannot wait on the GPU, it awaits the future instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait_and_read(self) -> Result<ReadbackData> {
         let buffer_slice = self.buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
-
-        // TODO(Image) Wait for the GPU to finish working on the submitted work. This doesn't work on WebGPU, so we would need
-        // to rely on the callback to know when the buffer is mapped. (Or maybe we just disable exporting images in the Web version?
-        device
+        self.device
             .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("GPU poll failed during readback: {e}"))?;
-
+            .context("GPU poll failed during readback")?;
         receiver
             .recv()
-            .map_err(|e| format!("Failed to receive map_async result: {e}"))?
-            .map_err(|e| format!("Buffer mapping failed: {e}"))?;
+            .context("Failed to receive map_async result")?
+            .context("Buffer mapping failed")?;
+        self.read_mapped()
+    }
 
-        let data = buffer_slice
+    /// The pixels, once the buffer is mapped.
+    fn read_mapped(&self) -> Result<ReadbackData> {
+        let data = self
+            .buffer
+            .slice(..)
             .get_mapped_range()
-            .map_err(|e| format!("Failed to map the readback buffer: {e}"))?;
+            .context("Failed to map the readback buffer")?;
         // Strip row padding
         let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
         for chunk in data.chunks(self.padded_bytes_per_row as usize) {
             pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
         }
-
-        drop(data); // TODO(Image) is this necessary?
+        // The range must be gone before the buffer is unmapped.
+        drop(data);
         self.buffer.unmap();
-
         Ok(ReadbackData {
             pixels,
             size: self.size,
         })
+    }
+}
+
+impl Future for PendingReadback {
+    type Output = Result<ReadbackData>;
+
+    /// The map callback fires when some thread processes the GPU's completed
+    /// work - a `queue.submit`, or the `Runtime::poll_device` the frame loop
+    /// calls every frame since a frame may submit nothing; this poll adds a
+    /// non-blocking one so a readback already done answers at once.
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let mapping = match &self.mapping {
+            Some(mapping) => mapping.clone(),
+            None => {
+                let mapping = Arc::new(Mutex::new(Mapping::default()));
+                let shared = mapping.clone();
+                self.buffer
+                    .slice(..)
+                    .map_async(wgpu::MapMode::Read, move |result| {
+                        let waker = {
+                            let mut mapping = utils::lock(&shared);
+                            mapping.result = Some(result);
+                            mapping.waker.take()
+                        };
+                        // Outside the lock: the wake may poll this future.
+                        if let Some(waker) = waker {
+                            waker.wake();
+                        }
+                    });
+                self.mapping = Some(mapping.clone());
+                mapping
+            }
+        };
+        // Before the lock: the callback may fire from inside this call, on
+        // this very thread, and it takes the lock.
+        if let Err(error) = self.device.poll(wgpu::PollType::Poll) {
+            return Poll::Ready(Err(
+                Error::from(error).context("the GPU failed while reading an image back")
+            ));
+        }
+        let mapped = {
+            let mut mapping = utils::lock(&mapping);
+            match mapping.result.take() {
+                Some(mapped) => mapped,
+                None => {
+                    mapping.waker = Some(cx.waker().clone());
+                    return Poll::Pending;
+                }
+            }
+        };
+        Poll::Ready(
+            mapped
+                .context("Buffer mapping failed")
+                .and_then(|()| self.read_mapped()),
+        )
     }
 }
 
@@ -537,9 +641,11 @@ fn submit_gpu_readback(
 
     Ok(PendingReadback {
         buffer,
+        device: ctx.wgpu.device.clone(),
         size: ImageSize::new_clamped(width, height),
         unpadded_bytes_per_row,
         padded_bytes_per_row,
+        mapping: None,
     })
 }
 
@@ -616,6 +722,8 @@ fn convert_image_to_format(
             let bytes: Vec<u8> = rgba.as_raw().iter().flat_map(|f| f.to_le_bytes()).collect();
             Ok((bytes, 16))
         }
-        _ => Err(format!("Unsupported texture format for CPU->GPU conversion: {format:?}").into()),
+        _ => Err(user_error!(
+            "Unsupported texture format for CPU->GPU conversion: {format:?}"
+        )),
     }
 }

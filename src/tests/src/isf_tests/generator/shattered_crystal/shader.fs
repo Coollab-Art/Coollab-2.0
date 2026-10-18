@@ -101,7 +101,9 @@ float mp(vec3 p) {
   // set object values - doing inside the scene allows for easier and nicer
   // effects!
   if (sceneDistance < 0.001) {
-    subsurfaceColor = pow(c, 3.) * baseSubsurfaceColor; // fake subsurface
+    // `abs`: `pow` of a negative base is undefined - NaN on some GPUs (lavapipe),
+    // `|x|^y` on most, which is what this always rendered.
+    subsurfaceColor = pow(abs(c), 3.) * baseSubsurfaceColor; // fake subsurface
     indexOfRefraction = 1.5 + c * 0.1;                  // index of refraction
     objectTransmission = 0.8 - c * 0.2;                 // object transmission
   }
@@ -129,7 +131,10 @@ void tr(vec3 rayOrigin, vec3 originalRayDirection, float transparencyInversion,
 vec3 nm(vec3 currentRayPosition) {
   mat3 k = mat3(currentRayPosition, currentRayPosition, currentRayPosition) -
            mat3(.0001);
-  return normalize(mp(currentRayPosition) - vec3(mp(k[0]), mp(k[1]), mp(k[2])));
+  vec3 gradient = mp(currentRayPosition) - vec3(mp(k[0]), mp(k[1]), mp(k[2]));
+  // Not `normalize`: a zero gradient (the three samples cancelling out) is NaN on
+  // some GPUs (lavapipe), which then spreads to black, and a zero vector on others.
+  return gradient / max(length(gradient), 1e-20);
 }
 
 // pixel "shader" (coloury bits)
@@ -146,7 +151,7 @@ vec4 px(vec3 currentRayPosition, vec3 currentRayNormal,
     vec3 l = vec3(0.7, 0.4, 0.9);
     float df = length(currentRayNormal * l);
     // very basic fresnel effect and custom specular effect
-    float fr = pow(1. - df, 2.) * 0.5;
+    float fr = pow(abs(1. - df), 2.) * 0.5; // `abs`: `df` can exceed 1, see `subsurfaceColor`
     float sp =
         (1. - length(cross(currentRayDirection, currentRayNormal))) * 0.2;
     float ao = min(mp(currentRayPosition + currentRayNormal * 0.5) - 0.5, 0.3) *

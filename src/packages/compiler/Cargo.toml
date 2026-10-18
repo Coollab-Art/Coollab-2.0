@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "compiler"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 # Internal
@@ -10,7 +12,6 @@ utils = {path = "../utils"}
 values = {path = "../values"}
 variables = {path = "../variables"}
 # External
-asset-importer = {workspace = true, features = ["build-assimp", "static-link"]}# assimp is built from `src-external/assimp`, see src/.cargo/config.toml. static-link so there is no assimp DLL to ship next to the executables
 derivative = {workspace = true}
 glam = {workspace = true}
 glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
@@ -20,3 +21,13 @@ petgraph = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 tracing = {workspace = true}
+
+# Native only: assimp is C++, and does not link into a browser build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+asset-importer = {workspace = true, features = ["build-assimp", "static-link"]}# assimp is built from `src-external/assimp`, see src/.cargo/config.toml. static-link so there is no assimp DLL to ship next to the executables
+# Not used from Rust: depending on it directly is what hands `build.rs` its `DEP_ASSIMP_INCLUDE`, to find the Draco library next to assimp.
+asset-importer-sys = {workspace = true}
+
+[package.metadata.cargo-machete]
+# Depended on for the `DEP_ASSIMP_INCLUDE` its build script exports, not for a Rust API.
+ignored = ["asset-importer-sys"]

@@ -126,9 +126,12 @@ fn draw_stop_markers(
         ));
     }
 
-    // Handle click on markers (select or start drag)
+    // Handle click on markers (select or start drag). Where the button went
+    // down, since a drag is only detected once the pointer has moved away;
+    // a click has already been released, which clears the press origin.
     if (response.clicked() || response.drag_started())
-        && let Some(pointer_pos) = ui.input(|input| input.pointer.latest_pos())
+        && let Some(pointer_pos) =
+            ui.input(|input| input.pointer.press_origin().or(input.pointer.latest_pos()))
         && let Some(index) = find_closest_marker(gradient, bar_rect, pointer_pos, marker_center_y)
     {
         state.selected_stop_index = Some(index);

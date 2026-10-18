@@ -1,0 +1,625 @@
+//! Commands: everything a user can do, as data. Every button, shortcut,
+//! canvas gesture and remote call issues one; nothing changes the editor
+//! directly. That single funnel is what makes undo, the palette, scripting
+//! and remote control complete - see the golden rule in `guidelines/editor.md`.
+//!
+//! Two vocabularies, deliberately: a [`Command`] is a user-invokable action
+//! that may read the world, mint ids and open UI; an [`Edit`] is the atomic
+//! document mutation it decomposes into. The undo history holds edits only -
+//! re-running a command on redo would mint fresh ids and consult a nodes
+//! library that may have changed since. The commands themselves live one per
+//! file under `commands`, in a module per group, and are always written with
+//! their path (`commands::graph::AddNode`), because `AddNode` names both a
+//! command and an edit. The decisions, and the
+//! alternatives they beat: `177-Command and Edit.md`.
+
+pub mod commands;
+mod history;
+pub mod keymap;
+mod palette;
+pub mod registry;
+pub(crate) mod schema;
+// Native only: sockets, a thread and a session file. Nothing above it may
+// depend on it, so the rest of the editor stays buildable for a browser.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod server;
+
+pub use history::History;
+pub use palette::{Palette, PaletteRow};
+
+use crate::document::{Document, Edit, NodeId, NodeIdMinter};
+use crate::errors::Errors;
+use crate::feedback::Feedback;
+use crate::image_export_dialog::ImageExportDialog;
+use crate::logging::LogSession;
+use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
+use crate::quit::Quit;
+use crate::ui_tree::{UiTreeRequest, WidgetQuery};
+use compiler_frontend::nodeslib::NodesLibrary;
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::collections::HashMap;
+use std::time::Duration;
+use tasks::{
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskKey, UserCancel,
+    Visibility, WhenUnwanted,
+};
+use tokio::sync::oneshot;
+use utils::Result;
+use variables::prelude::Blackboard;
+
+/// One thing the user can do. Implemented once per action, one file each, in
+/// `commands`, together with its [`StaticRisk`].
+pub trait Command: DynRisk {
+    /// Almost always `Done`, via `.into()` on the output; `Pending` for a
+    /// command whose answer only exists later.
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion>;
+
+    /// Whether it can run now, and if not, what to do about it.
+    fn availability(&self, ctx: &CommandContext) -> Availability;
+
+    /// Short label for the palette row. Not stored in the history, which
+    /// keeps no labels.
+    fn display_name(&self) -> String;
+
+    /// `Some` for a command that arrives as a stream - one per frame of a
+    /// drag, one per arrow-key repeat - so consecutive ones merge into a
+    /// single undo entry. Every structural command answers `None`.
+    fn coalesce(&self) -> Option<Coalesce>;
+}
+
+/// What a command can cost the user, known without building one - which is
+/// all the registry has.
+pub trait StaticRisk {
+    const RISK: Risk;
+}
+
+/// [`StaticRisk::RISK`] on a `dyn Command`, which a const cannot be read
+/// from.
+pub trait DynRisk {
+    fn risk(&self) -> Risk;
+}
+
+impl<T: StaticRisk> DynRisk for T {
+    fn risk(&self) -> Risk {
+        T::RISK
+    }
+}
+
+/// What running a command can cost the user, from nothing to something lost.
+/// A command declares the first variant that holds, from the top. Each
+/// consumer reads one: only `Undoable` commands may be steps of
+/// `history.batch` (`183-Batch Steps and Outputs.md`), and MCP clients get
+/// `ReadOnly` as `readOnlyHint` and `Destructive` as `destructiveHint`.
+///
+/// It belongs to the command's type, read without building one, so a command
+/// whose risk would depend on its arguments is two commands instead:
+/// `render.export_image` and `render.export_image_and_overwrite`. See
+/// `190-Command Risk.md`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Risk {
+    /// A query: answers something - the document, a screenshot, the
+    /// editor's status - and changes nothing.
+    ReadOnly,
+    /// Through edits the undo history records, so Ctrl+Z reverts it.
+    Undoable,
+    /// Changes what undo does not record, but loses nothing: the undo history
+    /// itself, an open menu, a debug option, a file written where there was
+    /// none.
+    NonDestructive,
+    /// May lose something - replaces a file.
+    Destructive,
+}
+
+/// A command's id, spelled from its file by the registry: what a button or a
+/// key binding names the command by, via its type.
+pub trait CommandId {
+    const ID: &'static str;
+}
+
+/// The value a command hands back to whoever issued it. `Nothing` for the
+/// many commands that only act. How the call itself ended is a
+/// [`CommandCompletion`], which carries this once it is done. `Clone`
+/// because a pending answer is a task's output, which every handle to the
+/// task gets a copy of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CommandOutput {
+    Nothing,
+    Node(NodeId),
+    Json(serde_json::Value),
+    /// A PNG.
+    Image(Vec<u8>),
+    /// One output per step of `history.batch`, in order.
+    Batch(Vec<CommandOutput>),
+}
+
+// By hand, so an image goes over the wire as base64 text with its type named,
+// which is what an HTTP client and an MCP client can both use as they are.
+impl Serialize for CommandOutput {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use base64::Engine;
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self {
+            CommandOutput::Nothing => serializer.serialize_none(),
+            CommandOutput::Node(id) => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("node", id)?;
+                map.end()
+            }
+            CommandOutput::Json(value) => {
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("value", value)?;
+                map.end()
+            }
+            CommandOutput::Image(png) => {
+                let mut map = serializer.serialize_map(Some(2))?;
+                map.serialize_entry("mime_type", "image/png")?;
+                map.serialize_entry(
+                    "image_base64",
+                    &base64::engine::general_purpose::STANDARD.encode(png),
+                )?;
+                map.end()
+            }
+            CommandOutput::Batch(outputs) => {
+                let mut sequence = serializer.serialize_seq(Some(outputs.len()))?;
+                for output in outputs {
+                    sequence.serialize_element(output)?;
+                }
+                sequence.end()
+            }
+        }
+    }
+}
+
+/// Where `preview.screenshot` gets its pixels. A trait so the command
+/// layer depends on "a preview can be read back", not on the runtime.
+pub trait PreviewSource {
+    fn has_preview(&self) -> bool;
+    /// The task that hands back a PNG of the last rendered frame, whose
+    /// readback is submitted now.
+    fn last_frame(&mut self) -> Result<GraphPng>;
+    /// A copy of the variables the preview renders with, for a frame rendered
+    /// later, off the UI thread.
+    fn blackboard(&self) -> Blackboard;
+}
+
+/// How the running server can be reached, for `process.status`. `None` until
+/// it is listening.
+#[derive(Clone, Copy, Debug)]
+pub struct ServerInfo {
+    pub port: u16,
+    pub launched_at_unix_seconds: u64,
+    /// The executable's modification time - *when this binary was built*, which
+    /// is the thing a driver checks before it spends an hour talking to a stale
+    /// one. Read from the file by the server, since `command/` may not touch
+    /// the filesystem. `None` if it could not be read.
+    pub executable_built_at_unix_seconds: Option<u64>,
+}
+
+/// Whether a command can run now. Not a `Result`: being unavailable is a
+/// routine answer the palette greys a row with, not a failure.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Availability {
+    Available,
+    Unavailable {
+        /// What to do about it, not just what is wrong - "No node is
+        /// selected: click one first", not "nothing selected".
+        reason: String,
+    },
+}
+
+/// How a call ended - the state of the call, where a [`CommandOutput`] is the
+/// value it hands back. Refusal is a routine outcome, so it is not an `Err`.
+/// See `186-Editor Server on rmcp.md`.
+#[derive(Debug)]
+pub enum CommandCompletion {
+    Done(CommandOutput),
+    /// Answered later, by the task the command started: `window.screenshot`
+    /// after the next paint, an export once its file is written. The handle
+    /// is the caller's interest in it: dropping it withdraws that interest,
+    /// which ends an answer nobody waits for (a `WhenUnwanted::Cancel` task)
+    /// and leaves a job running (`Continue`). See `192-Task System.md`.
+    Pending(TaskHandle<CommandOutput>),
+    /// Refused, with a reason the user or an agent can act on.
+    Unavailable {
+        reason: String,
+    },
+}
+
+impl From<CommandOutput> for CommandCompletion {
+    fn from(output: CommandOutput) -> Self {
+        CommandCompletion::Done(output)
+    }
+}
+
+/// A command's answer that a later frame produces: the UI tree of the next
+/// frame, a click in the one after. The task is the answer's
+/// registry citizen; the frame loop holds the [`FrameAnswerSender`] and
+/// answers it when the frame has run.
+#[derive(Debug)]
+pub struct FrameAnswer {
+    /// What `display_name` said: shown in the monitor.
+    what: String,
+    output: oneshot::Receiver<Result<CommandOutput>>,
+}
+
+/// What answers a [`FrameAnswer`], held by whoever does the work.
+#[derive(Debug)]
+pub struct FrameAnswerSender(oneshot::Sender<Result<CommandOutput>>);
+
+impl FrameAnswerSender {
+    /// Nobody waits for the answer any more: the task was cancelled - its
+    /// client cancelled or hung up, or it was issued from the UI, which
+    /// never waits. Check it before doing the work.
+    pub fn is_abandoned(&self) -> bool {
+        self.0.is_closed()
+    }
+
+    pub fn send(self, output: Result<CommandOutput>) {
+        // An abandoned answer has nobody to reach, which is fine.
+        let _ = self.0.send(output);
+    }
+}
+
+impl Task for FrameAnswer {
+    type Output = CommandOutput;
+
+    fn name(&self) -> String {
+        self.what.clone()
+    }
+
+    /// A client is waiting on it.
+    fn family(&self) -> Family {
+        Family::Awaited
+    }
+
+    /// Polled by the UI thread, which is also where the answer comes from.
+    fn lane(&self) -> Lane {
+        Lane::Main
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    /// An answer nobody waits for is not worth the frame's work.
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Cancel
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        None
+    }
+
+    async fn run(self, _task: TaskContext) -> Result<CommandOutput> {
+        self.output.await.unwrap_or_else(|_| {
+            Err(utils::internal_error!(
+                "a command's frame answer was dropped without an answer"
+            ))
+        })
+    }
+}
+
+/// Where the answer to a command issued from outside the UI goes - a client's
+/// over HTTP, a test's - once the frame that runs it has.
+pub struct Reply(oneshot::Sender<Result<CommandCompletion>>);
+
+/// The other end of a [`Reply`].
+pub type Answer = oneshot::Receiver<Result<CommandCompletion>>;
+
+impl Reply {
+    pub fn new() -> (Self, Answer) {
+        let (sender, receiver) = oneshot::channel();
+        (Self(sender), receiver)
+    }
+
+    pub fn send(self, completion: Result<CommandCompletion>) {
+        // The caller gave up waiting: nobody to answer any more.
+        let _ = self.0.send(completion);
+    }
+}
+
+/// Consecutive commands whose keys are equal merge into one undo entry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coalesce {
+    pub key: CoalesceKey,
+    /// For gestures that have no release event - a mouse wheel sends discrete
+    /// deltas and never says it is done - the idle time after which the next
+    /// command starts a new entry instead of merging. `None` where a precise
+    /// end-of-edit signal exists (`commands::history::EndEntry`), which is always better
+    /// than a timeout.
+    pub idle_timeout: Option<Duration>,
+}
+
+/// Names the *property being changed*, not the object and not the command:
+/// moving a node and selecting it never merge, while every command that moves
+/// the same set of nodes does.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+pub enum CoalesceKey {
+    NodePositions(BTreeSet<NodeId>),
+}
+
+/// Everything a command may touch. Built once per command by the app; the
+/// history is reachable only through the methods below, so a command cannot
+/// bypass the entry being recorded for it.
+pub struct CommandContext<'a> {
+    pub document: &'a mut Document,
+    pub library: &'a NodesLibrary,
+    pub node_graph: &'a mut NodeGraphState,
+    pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
+    pub palette: &'a mut Palette,
+    pub image_export_dialog: &'a mut ImageExportDialog,
+    pub node_ids: &'a mut NodeIdMinter,
+    /// What `preview.screenshot` reads.
+    pub preview: &'a mut dyn PreviewSource,
+    /// Where closing the editor stands, which `process.quit` moves on.
+    pub quit: &'a mut Quit,
+    /// The feedback dialog and the About window.
+    pub feedback: &'a mut Feedback,
+    /// How the HTTP server can be reached, for `process.status`.
+    pub server: Option<ServerInfo>,
+    /// The task system, for the `tasks.*` commands and for a command that
+    /// starts background work.
+    pub tasks: &'a tasks::Tasks,
+    /// Where a command reports what went wrong, and what `errors.list`
+    /// reads, so a client driving the editor sees the same failures the
+    /// user does.
+    pub errors: &'a mut Errors,
+    /// Where this session logs, for the `log.*` commands. `None` when it
+    /// only logs to the console.
+    pub log: Option<&'a LogSession>,
+    /// Recompile the preview once this frame's commands have run.
+    pub recompile_requested: bool,
+    /// `window.screenshot`s waiting for this frame to be painted.
+    pub window_captures: Vec<WindowCaptureSender>,
+    /// `window.ui_tree`s and `window.click`s waiting for the next frame's
+    /// description of the UI.
+    pub ui_tree_requests: Vec<UiTreeRequest>,
+    /// For measuring a node before it exists (`Canvas::measure_node`) and
+    /// for the clock coalescing runs on. An egui `Ui`, so commands execute
+    /// inside the frame, after the widgets that issued them.
+    pub ui: &'a mut egui::Ui,
+    history: &'a mut History,
+}
+
+impl<'a> CommandContext<'a> {
+    // Independent handles into the app, not a configuration to bundle.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        document: &'a mut Document,
+        library: &'a NodesLibrary,
+        node_graph: &'a mut NodeGraphState,
+        nodes_menu_request: &'a mut Option<NodesMenuRequest>,
+        palette: &'a mut Palette,
+        image_export_dialog: &'a mut ImageExportDialog,
+        node_ids: &'a mut NodeIdMinter,
+        preview: &'a mut dyn PreviewSource,
+        quit: &'a mut Quit,
+        feedback: &'a mut Feedback,
+        server: Option<ServerInfo>,
+        tasks: &'a tasks::Tasks,
+        errors: &'a mut Errors,
+        log: Option<&'a LogSession>,
+        ui: &'a mut egui::Ui,
+        history: &'a mut History,
+    ) -> Self {
+        Self {
+            document,
+            library,
+            node_graph,
+            nodes_menu_request,
+            palette,
+            image_export_dialog,
+            node_ids,
+            preview,
+            quit,
+            feedback,
+            server,
+            tasks,
+            errors,
+            log,
+            recompile_requested: false,
+            window_captures: Vec::new(),
+            ui_tree_requests: Vec::new(),
+            ui,
+            history,
+        }
+    }
+
+    /// Applies an edit to the document and records its inverse in the entry
+    /// being built. The only way a command changes the document.
+    pub fn apply(&mut self, edit: Edit) -> Result<()> {
+        let inverse = edit.apply(self.document)?;
+        self.history.record(inverse);
+        Ok(())
+    }
+
+    /// Runs another command as part of this one, so its edits land in the
+    /// same undo entry. A composite recurses through *this*, never through
+    /// [`execute`] - which is how "one top-level command = one undo entry"
+    /// holds without any flag.
+    pub fn execute_in_current_history_entry(
+        &mut self,
+        command: Box<dyn Command>,
+    ) -> Result<CommandCompletion> {
+        if let Availability::Unavailable { reason } = command.availability(self) {
+            return Ok(CommandCompletion::Unavailable { reason });
+        }
+        command.execute(self)
+    }
+
+    /// The window as this frame paints it, which does not exist yet: answered
+    /// with an `Image` after that paint.
+    /// See `182-Window and Preview Screenshots.md`.
+    pub fn defer_window_capture(&mut self) -> Result<CommandCompletion> {
+        let (capture, sender) = WindowCapture::new();
+        let handle = self.tasks.spawn(capture)?;
+        self.window_captures.push(sender);
+        Ok(CommandCompletion::Pending(handle))
+    }
+
+    /// The UI as the next frame draws it - the first one drawn after the
+    /// commands before this one ran: answered with its described tree.
+    pub fn defer_ui_tree_describe(&mut self, what: &str) -> Result<CommandCompletion> {
+        let (reply, pending) = self.frame_answer(what)?;
+        self.ui_tree_requests.push(UiTreeRequest::Describe(reply));
+        Ok(pending)
+    }
+
+    /// Found in the next frame's tree, clicked in the frame after it, and
+    /// answered once that one has run.
+    pub fn defer_click(&mut self, what: &str, widget: WidgetQuery) -> Result<CommandCompletion> {
+        let (reply, pending) = self.frame_answer(what)?;
+        self.ui_tree_requests
+            .push(UiTreeRequest::Click { widget, reply });
+        Ok(pending)
+    }
+
+    /// Starts the task that carries an answer a later frame produces, named
+    /// `what` in the monitor, and hands back the sender the frame answers
+    /// through.
+    fn frame_answer(&self, what: &str) -> Result<(FrameAnswerSender, CommandCompletion)> {
+        let (sender, output) = oneshot::channel();
+        let handle = self.tasks.spawn(FrameAnswer {
+            what: what.to_owned(),
+            output,
+        })?;
+        Ok((
+            FrameAnswerSender(sender),
+            CommandCompletion::Pending(handle),
+        ))
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
+    /// Steps the document back one entry. Nothing to record: the edits undo
+    /// applies are not new work, and the entry they came from moves to the
+    /// redo stack.
+    pub fn undo(&mut self) -> Result<()> {
+        self.history.undo(self.document)
+    }
+
+    pub fn redo(&mut self) -> Result<()> {
+        self.history.redo(self.document)
+    }
+
+    /// The edit-done signal: the next command with this key starts a new
+    /// entry instead of merging.
+    pub fn break_coalescing(&mut self, key: &CoalesceKey) {
+        self.history.break_coalescing(key);
+    }
+
+    /// The gesture the last command joined: see [`History::gesture`].
+    pub fn gesture(&self) -> Option<u64> {
+        self.history.gesture()
+    }
+
+    /// egui's clock, in seconds. Not `Instant`, which has no monotonic clock
+    /// on wasm.
+    pub fn now_in_seconds(&self) -> f64 {
+        self.ui.input(|input| input.time)
+    }
+}
+
+/// Runs a top-level command: opens a history entry, runs the command, commits
+/// the entry - or rolls its edits back if the command failed part-way, so a
+/// failed batch leaves the document untouched. One call, one undo entry.
+pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+    let coalesce = command.coalesce();
+    let now = ctx.now_in_seconds();
+    ctx.history.begin_entry();
+    match ctx.execute_in_current_history_entry(command) {
+        Ok(outcome) => {
+            ctx.history.commit_entry(coalesce, now);
+            Ok(outcome)
+        }
+        Err(error) => {
+            ctx.history.rollback_entry(ctx.document)?;
+            Err(error)
+        }
+    }
+}
+
+/// Builds an argument-less command, to judge it.
+type BuildCommand = fn() -> Box<dyn Command>;
+
+/// Where widgets and the canvas put the commands they issue, for the app to
+/// run once the frame's UI is built. Widgets never hold the history or the
+/// document - they hold this.
+///
+/// Also whether the commands a button shows can run, so the button can be
+/// greyed: a widget can't ask the editor, so the buttons drawn this frame
+/// are judged once the frame's commands have run, and read back on the next.
+#[derive(Default)]
+pub struct CommandQueue {
+    commands: Vec<Box<dyn Command>>,
+    /// The commands a button showed this frame, to judge.
+    shown: Vec<(&'static str, BuildCommand)>,
+    /// What the last judging found, by command id.
+    availability: HashMap<&'static str, Availability>,
+}
+
+impl CommandQueue {
+    pub fn push(&mut self, command: impl Command + 'static) {
+        self.commands.push(Box::new(command));
+    }
+
+    pub fn push_boxed(&mut self, command: Box<dyn Command>) {
+        self.commands.push(command);
+    }
+
+    pub fn drain(&mut self) -> Vec<Box<dyn Command>> {
+        std::mem::take(&mut self.commands)
+    }
+
+    /// A button shows the argument-less command `C`: judge whether it can
+    /// run, for the next frame. `None` until it has been judged once.
+    pub fn shown<C: Command + CommandId + Default + 'static>(&mut self) -> Option<&Availability> {
+        fn build<C: Command + Default + 'static>() -> Box<dyn Command> {
+            Box::new(C::default())
+        }
+        self.shown.push((C::ID, build::<C>));
+        self.availability.get(C::ID)
+    }
+
+    /// Judges the commands shown this frame. Returns whether one changed,
+    /// for the buttons to be drawn again.
+    pub fn judge_shown(&mut self, ctx: &CommandContext) -> bool {
+        let mut changed = false;
+        for (id, build) in std::mem::take(&mut self.shown) {
+            let availability = build().availability(ctx);
+            if self.availability.get(id) != Some(&availability) {
+                self.availability.insert(id, availability);
+                changed = true;
+            }
+        }
+        changed
+    }
+}

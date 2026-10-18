@@ -1,0 +1,19 @@
+[package]
+edition = "2024"
+name = "editor-mcp"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Ships as `coollab-mcp`: it is what a user types into an MCP client's config,
+# on a machine where "editor-mcp" says nothing about which product it belongs
+# to. So `cargo run -p editor-mcp` produces `coollab-mcp.exe`.
+[[bin]]
+name = "coollab-mcp"
+path = "src/main.rs"
+
+[dependencies]
+editor-session = {path = "../../packages/editor-session"}
+# Plain HTTP to 127.0.0.1 only, so no TLS feature.
+rmcp = {workspace = true, features = ["client", "server", "transport-io", "transport-streamable-http-client-reqwest"]}
+serde_json = {workspace = true}
+tokio = {workspace = true, features = ["macros", "rt", "sync", "time"]}

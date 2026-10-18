@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- @VERSION@ and @BUILD@ are filled in by release-build.yml. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.coollab-art.Coollab</string>
+    <key>CFBundleName</key>
+    <string>Coollab</string>
+    <key>CFBundleDisplayName</key>
+    <string>Coollab</string>
+    <key>CFBundleExecutable</key>
+    <string>Coollab</string>
+    <key>CFBundleIconFile</key>
+    <string>Coollab.icns</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@BUILD@</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.graphics-design</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <false/>
+    <key>NSCameraUsageDescription</key>
+    <string>Coollab uses the camera for the Webcam node.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Coollab uses the microphone for the audio-reactive nodes.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>Coollab needs access to external drives to save and load projects.</string>
+</dict>
+</plist>

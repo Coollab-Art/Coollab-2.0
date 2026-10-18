@@ -1,0 +1,329 @@
+//! Where every error the editor surfaces goes through - the one sink. It
+//! records them (a toast for a one-off, which `toasts` draws; an overlay or
+//! a badge for an ongoing condition), logs each once, and keeps the
+//! session's history for the Errors window. Nothing else in the editor logs
+//! an error or a warning.
+//!
+//! A one-off is a [`Errors::report`]: a command that failed, an export that
+//! did not land. An ongoing condition is a status, [`Errors::set_status`],
+//! that its owner clears when the cause is fixed: the compile error over the
+//! preview goes away with the edit that fixes it, not with the next
+//! unrelated error. See `204-Error Reporting.md`.
+
+mod widget;
+mod window;
+
+pub use widget::{highlight_node, show_error_body, show_location_link, take_highlighted_node};
+pub use window::{show_errors_menu, show_errors_window};
+
+use crate::document::NodeId;
+use compiler_frontend::nodeslib::NodeDefinitionId;
+use std::collections::{BTreeMap, VecDeque};
+use utils::{Error, ErrorKind};
+
+/// Where the user fixes it, when the error knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Location {
+    Node(NodeId),
+    ExportDialog,
+}
+
+/// An ongoing condition, one at a time per key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StatusKey {
+    /// The graph does not compile.
+    Compile,
+    /// The graph compiles but does not render.
+    Render,
+    GpuDevice,
+    /// The audio input the graph needs could not be opened, or stopped.
+    AudioDevice,
+    /// A node file on disk does not parse.
+    NodeFile(NodeDefinitionId),
+    /// Some of the node folder cannot be watched.
+    NodeFolder,
+    HttpServer,
+}
+
+/// An error as the sink keeps it.
+#[derive(Clone, Debug)]
+pub struct Report {
+    pub id: u64,
+    pub error: Error,
+    pub location: Option<Location>,
+}
+
+impl Report {
+    pub fn node(&self) -> Option<NodeId> {
+        match self.location {
+            Some(Location::Node(id)) => Some(id),
+            Some(Location::ExportDialog) | None => None,
+        }
+    }
+}
+
+/// One line of the session's history.
+#[derive(Clone, Debug)]
+pub struct HistoryEntry {
+    pub report: Report,
+    /// For a status: its key, and whether it has since been cleared.
+    pub status: Option<(StatusKey, bool)>,
+}
+
+/// How many history entries the Errors window keeps.
+const HISTORY_KEPT: usize = 200;
+
+/// Attached to a user error that has no fix to propose, deliberately: the
+/// rare case, written where it is known.
+#[derive(Debug)]
+pub struct NoFixPossible;
+
+#[derive(Default)]
+pub struct Errors {
+    statuses: Vec<(StatusKey, Report)>,
+    /// The one-offs reported since `take_new_reports`, for the toasts.
+    new_reports: Vec<Report>,
+    history: VecDeque<HistoryEntry>,
+    next_id: u64,
+    /// Whether the Errors window is open.
+    pub window_open: bool,
+    /// Asked for a frame whenever what is shown changes: an error can
+    /// arrive after this frame's toasts were drawn, or from a task while
+    /// the app is idle, and would otherwise wait for the pointer to move.
+    repaint: Option<egui::Context>,
+    /// Every report since the test harness last took them, so a test fails
+    /// on an error it did not expect.
+    #[cfg(test)]
+    unclaimed: Vec<Report>,
+}
+
+impl Errors {
+    /// From now on drawn in `ctx`'s frames. Before the editor exists the
+    /// sink only records and logs.
+    pub fn set_repaint(&mut self, ctx: &egui::Context) {
+        self.repaint = Some(ctx.clone());
+    }
+
+    /// A one-off: shown as a toast until dismissed, logged once.
+    pub fn report(&mut self, error: Error, location: Option<Location>) {
+        let report = self.record(error, location, None);
+        self.new_reports.push(report);
+        self.request_repaint();
+    }
+
+    /// The one-offs reported since the last call, for the toasts to show.
+    pub fn take_new_reports(&mut self) -> Vec<Report> {
+        std::mem::take(&mut self.new_reports)
+    }
+
+    fn request_repaint(&self) {
+        if let Some(ctx) = &self.repaint {
+            ctx.request_repaint();
+        }
+    }
+
+    /// An ongoing condition, replacing the previous one under the same key.
+    /// Logged when it starts and when it changes, not every frame it is
+    /// re-set with the same error.
+    pub fn set_status(&mut self, key: StatusKey, error: Error, location: Option<Location>) {
+        if let Some(current) = self.status(&key)
+            && current.error.same_text(&error)
+            && current.location == location
+        {
+            return;
+        }
+        self.clear_status(&key);
+        let report = self.record(error, location, Some(&key));
+        self.statuses.push((key, report));
+        self.request_repaint();
+    }
+
+    /// Sets or clears a status from how its owner fared, which is how most
+    /// owners report: the render either failed or it didn't.
+    pub fn set_status_from(&mut self, key: StatusKey, result: Result<(), Error>) {
+        match result {
+            Ok(()) => self.clear_status(&key),
+            Err(error) => self.set_status(key, error, None),
+        }
+    }
+
+    /// The cause is fixed: the status goes, and its history line says so.
+    pub fn clear_status(&mut self, key: &StatusKey) {
+        let Some(index) = self.statuses.iter().position(|(current, _)| current == key) else {
+            return;
+        };
+        let (_, report) = self.statuses.remove(index);
+        self.request_repaint();
+        tracing::info!(target: "coollab::error", "cleared: {}", report.error.headline());
+        if let Some(entry) = self
+            .history
+            .iter_mut()
+            .rev()
+            .find(|entry| entry.report.id == report.id)
+            && let Some((_, cleared)) = &mut entry.status
+        {
+            *cleared = true;
+        }
+    }
+
+    pub fn status(&self, key: &StatusKey) -> Option<&Report> {
+        self.statuses
+            .iter()
+            .find(|(current, _)| current == key)
+            .map(|(_, report)| report)
+    }
+
+    pub fn statuses(&self) -> impl Iterator<Item = (&StatusKey, &Report)> {
+        self.statuses.iter().map(|(key, report)| (key, report))
+    }
+
+    pub fn history(&self) -> impl DoubleEndedIterator<Item = &HistoryEntry> {
+        self.history.iter()
+    }
+
+    /// The nodes an active status points at, with what is wrong there.
+    pub fn node_errors(&self) -> BTreeMap<NodeId, String> {
+        self.statuses
+            .iter()
+            .filter_map(|(_, report)| Some((report.node()?, report.error.to_string())))
+            .collect()
+    }
+
+    /// Every report since the last call, for the test harness.
+    #[cfg(test)]
+    pub fn take_unclaimed(&mut self) -> Vec<Report> {
+        std::mem::take(&mut self.unclaimed)
+    }
+
+    /// Vets, numbers, logs and files the report; the caller shows it.
+    fn record(
+        &mut self,
+        error: Error,
+        location: Option<Location>,
+        status: Option<&StatusKey>,
+    ) -> Report {
+        self.next_id += 1;
+        let report = Report {
+            id: self.next_id,
+            error: vet(error, location.as_ref(), status),
+            location,
+        };
+        // The level and the `[error]` tag already say it is an error; a
+        // status names itself.
+        let what = match status {
+            Some(key) => format!("status {key:?}: "),
+            None => String::new(),
+        };
+        let location_text = match &report.location {
+            // Before the details, which run over several lines.
+            Some(Location::Node(id)) => format!("at node {id}: "),
+            Some(Location::ExportDialog) => "in the export dialog: ".to_owned(),
+            None => String::new(),
+        };
+        // Two macros rather than one `event!`: tracing needs the level at
+        // the call site to build its static callsite.
+        match report.error.kind() {
+            ErrorKind::Internal => tracing::error!(
+                target: "coollab::error",
+                "{what}{location_text}{:?}", report.error
+            ),
+            ErrorKind::User | ErrorKind::Unsupported => tracing::warn!(
+                target: "coollab::error",
+                "{what}{location_text}{:?}", report.error
+            ),
+        }
+        self.history.push_back(HistoryEntry {
+            report: report.clone(),
+            status: status.map(|key| (key.clone(), false)),
+        });
+        while self.history.len() > HISTORY_KEPT {
+            self.history.pop_front();
+        }
+        #[cfg(test)]
+        self.unclaimed.push(report.clone());
+        report
+    }
+}
+
+/// A user error must reach the user with something to do: a fix, or the
+/// place to fix it - a node, a dialog, or a status, which is shown where
+/// its owner lives (`204-Error Reporting.md`). One with neither is a
+/// mistake of ours: shown as such in a debug build, so it is noticed while
+/// developing, and padded with a generic line in a release, where the user
+/// still has to see the error.
+fn vet(error: Error, location: Option<&Location>, status: Option<&StatusKey>) -> Error {
+    match error.kind() {
+        ErrorKind::Internal | ErrorKind::Unsupported => error,
+        ErrorKind::User => {
+            if !error.fixes().is_empty()
+                || location.is_some()
+                || status.is_some()
+                || error.find::<NoFixPossible>().is_some()
+                || utils::is_unsupported_in_browser(&error)
+            {
+                error
+            } else if cfg!(debug_assertions) {
+                error.internal_context(
+                    "this user error proposes no fix - add one with `.fix(..)` where the cause is known",
+                )
+            } else {
+                error.fix("if this keeps happening, report it from the Help menu")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use utils::{internal_error, user_error};
+
+    #[test]
+    fn a_status_is_logged_once_and_cleared_when_its_cause_is_fixed() {
+        let mut errors = Errors::default();
+        errors.set_status(StatusKey::Compile, user_error!("bad"), None);
+        errors.set_status(StatusKey::Compile, user_error!("bad"), None);
+        assert_eq!(errors.history().count(), 1);
+        assert!(errors.status(&StatusKey::Compile).is_some());
+        errors.set_status_from(StatusKey::Compile, Ok(()));
+        assert!(errors.status(&StatusKey::Compile).is_none());
+        assert_eq!(
+            errors.history().next().unwrap().status,
+            Some((StatusKey::Compile, true))
+        );
+    }
+
+    #[test]
+    fn a_user_error_without_a_fix_or_a_place_is_a_bug_of_ours() {
+        let vetted = vet(user_error!("no fix"), None, None);
+        assert_eq!(vetted.kind(), ErrorKind::Internal);
+        let located = vet(user_error!("no fix"), Some(&Location::ExportDialog), None);
+        assert_eq!(located.kind(), ErrorKind::User);
+        let status = vet(user_error!("no fix"), None, Some(&StatusKey::Render));
+        assert_eq!(status.kind(), ErrorKind::User);
+        let fixed = vet(user_error!("no fix").fix("do this"), None, None);
+        assert_eq!(fixed.kind(), ErrorKind::User);
+        let deliberate = vet(user_error!("no fix").attach(NoFixPossible), None, None);
+        assert_eq!(deliberate.kind(), ErrorKind::User);
+        assert_eq!(
+            vet(internal_error!("bug"), None, None).kind(),
+            ErrorKind::Internal
+        );
+    }
+
+    #[test]
+    fn node_errors_come_from_active_statuses_only() {
+        let mut errors = Errors::default();
+        let node = crate::document::NodeIdMinter::new().unwrap().mint();
+        errors.report(user_error!("once"), Some(Location::Node(node)));
+        assert!(errors.node_errors().is_empty());
+        errors.set_status(
+            StatusKey::Compile,
+            user_error!("broken"),
+            Some(Location::Node(node)),
+        );
+        assert_eq!(errors.node_errors().len(), 1);
+        errors.clear_status(&StatusKey::Compile);
+        assert!(errors.node_errors().is_empty());
+    }
+}

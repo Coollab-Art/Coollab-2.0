@@ -2,7 +2,7 @@ use crate::Result;
 use crate::test_definition::TestDef;
 use crate::test_kind::Kind;
 use strum::IntoEnumIterator;
-use utils::{is_snake_case, similarity, sorted_by_similarity};
+use utils::{is_snake_case, similarity, sorted_by_similarity, user_error};
 
 /// Above this `similarity` (a 0..=1 score), a candidate test name is close enough
 /// to a typo'd `--test` filter to be worth suggesting instead of listing every
@@ -128,7 +128,7 @@ impl Filters {
 pub fn tests_to_run(mut all_tests: Vec<TestDef>, filters: &Filters) -> Result<Vec<TestDef>> {
     let filter_errors = filters.errors_for_filters_matching_nothing(&all_tests);
     if !filter_errors.is_empty() {
-        return Err(filter_errors.join("\n").into());
+        return Err(user_error!("{}", filter_errors.join("\n")));
     }
 
     all_tests.retain(|test| filters.keep(test));
@@ -184,13 +184,12 @@ fn verify_groups_are_snake_case(tests: &[TestDef]) -> Result<()> {
         })
         .collect();
     if !bad.is_empty() {
-        return Err(format!(
+        return Err(user_error!(
             "A test's group must be a single snake_case folder: tests are exactly \
-             <kind>_tests/<group>/<test> deep, and the group is a folder level of refs/ \
-             and part of every tmp/ filename. Fix these:\n{}",
+         <kind>_tests/<group>/<test> deep, and the group is a folder level of refs/ \
+         and part of every tmp/ filename. Fix these:\n{}",
             bad.join("\n")
-        )
-        .into());
+        ));
     }
     Ok(())
 }
@@ -211,10 +210,9 @@ fn verify_test_names_are_snake_case(tests: &[TestDef]) -> Result<()> {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        return Err(format!(
+        return Err(user_error!(
             "Test names must be snake_case. Just for the sake of consistency, and also - is forbidden because it is used to delimitate `test name` from `variant name` and from `frame index`.\n{bad_list}"
-        )
-        .into());
+        ));
     }
     Ok(())
 }

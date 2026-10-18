@@ -7,6 +7,7 @@ use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyImage, DtyImageSize, DtyMat4, DtyVec3,
 };
 use runtime::operations::wgpu;
+use utils::OptionExt;
 use utils::Result;
 use values::prelude::ColorValue;
 
@@ -94,7 +95,7 @@ impl TypedDataNode for DtnWireframeRenderer {
         }
 
         previous_pass
-            .ok_or("the model has no mesh to render")?
+            .context("the model has no mesh to render")?
             .output_pin_named("out")?
             .try_typed::<DtyImage>()
     }

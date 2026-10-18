@@ -72,13 +72,37 @@ mat2 mm2(in float a) {
   return mat2(c, s, -s, c);
 }
 
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
+vec4 seeded_hash(vec4 v) {
+  uint seed_bits = floatBitsToUint(seed);
+  return vec4(float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(floatBitsToUint(v.x), seed_bits))),
+              float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(floatBitsToUint(v.y), seed_bits))),
+              float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(floatBitsToUint(v.z), seed_bits))),
+              float_0_to_1_from_uint(uint_hash_2D_to_1D(uvec2(floatBitsToUint(v.w), seed_bits))));
+}
+
 float noise3D(vec3 p) {
   const vec3 s = vec3(17, 377, 1113);
   vec3 ip = floor(p);
   vec4 h = vec4(0.0, s.yz, s.y + s.z) + dot(ip, s);
   p -= ip;
   p = p * p * p * (p * (p * 6.0 - 15.0) + 10.0);
-  h = mix(fract(sin(h) * seed), fract(sin(h + s.x) * seed), p.x);
+  h = mix(seeded_hash(h), seeded_hash(h + s.x), p.x);
   h.xy = mix(h.xz, h.yw, p.y);
   return mix(h.x, h.y, p.z);
 }

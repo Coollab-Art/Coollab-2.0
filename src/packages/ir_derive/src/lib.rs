@@ -17,8 +17,9 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///
 /// The `DataNode` impl comes from scanning the struct's own fields. Pin fields -
 /// `InputPin<T>`, `Option<InputPin<T>>` and `Vec<InputPin<T>>` - become the pin
-/// enumeration; a `label` field becomes `label()` (`Option<String>` derefs, a
-/// plain `String` is always `Some`, no field means no label); `output_pin_specs()`
+/// enumeration; a `label` field becomes `label()` and `set_label()`
+/// (`Option<String>` derefs, a plain `String` is always `Some`, no field means
+/// no label and a `set_label` that swallows it); `output_pin_specs()`
 /// delegates to an inherent `output_pin_specs_impl(&self)`, which `impl_ir_node!`
 /// supplies for a single-output atomic and a multi-output or composite node
 /// writes itself.
@@ -41,7 +42,9 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   a struct literal, plus `None` for every optional pin, for exactly those
 ///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_sample_count })`;
 /// - a `set_<field>` per `Option<InputPin<T>>` field, which is the only way such a
-///   pin comes into being - so those names are field identifiers too;
+///   pin comes into being - so those names are field identifiers too. Opt out
+///   with `#[data_node(no_setter)]` on the field, for a pin the node creates
+///   itself together with whatever makes it meaningful;
 /// - a `DECLARED_PIN_NAMES` const listing those same field-named pins, for a node
 ///   whose remaining pins are built from data and must not collide with them
 ///   (`DtnFullscreenPass` and `DtnMeshPass`, reflecting a shader's interface).
@@ -84,6 +87,7 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
     let pins_mut = pin_enumeration(&pin_fields, Access::Mutable);
     let setters = optional_pin_setters(fields);
     let label = label_body(fields);
+    let set_label = set_label_body(fields);
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
     // Without a plain pin to name, the `Default` would be a field-wise
@@ -129,6 +133,9 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         impl #impl_generics ::compiler::data_graph::DataNode for #name #ty_generics #where_clause {
             fn label(&self) -> ::core::option::Option<&str> {
                 #label
+            }
+            fn set_label(&mut self, label: ::std::string::String) {
+                #set_label
             }
             fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
                 self.input_pins_impl()
@@ -248,6 +255,11 @@ fn optional_pin_setters(
         .iter()
         .filter_map(|field| {
             let ident = field.ident.as_ref()?;
+            // The node brings this pin into being itself, alongside whatever
+            // makes it meaningful - a free setter would let the two desync.
+            if has_data_node_flag(&field.attrs, "no_setter") {
+                return None;
+            }
             let inner = optional_pin_inner_type(&field.ty)?;
             let setter = format_ident!("set_{}", ident);
             let doc = format!(
@@ -303,6 +315,20 @@ fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2
         Some(true) => quote! { self.label.as_deref() },
         Some(false) => quote! { ::core::option::Option::Some(&self.label) },
         None => quote! { ::core::option::Option::None },
+    }
+}
+
+/// `DataNode::set_label`'s body, mirroring `label_body`. A node without the
+/// field swallows the label rather than refusing it: it has no identity to
+/// name, so there is nothing for a caller to do differently.
+fn set_label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2::TokenStream {
+    let label = fields
+        .iter()
+        .find(|field| field.ident.as_ref().is_some_and(|ident| ident == "label"));
+    match label.map(|field| last_segment_ident(&field.ty).as_deref() == Some("Option")) {
+        Some(true) => quote! { self.label = ::core::option::Option::Some(label); },
+        Some(false) => quote! { self.label = label; },
+        None => quote! { let _ = label; },
     }
 }
 

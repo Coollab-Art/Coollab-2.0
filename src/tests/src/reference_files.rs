@@ -13,6 +13,7 @@ use crate::fs::{display_path, has_extension, remove_files_if, sorted_dir_entries
 use crate::test_definition::{TestDef, TestOutput};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use utils::{ResultExt, user_error};
 
 /// Every reference file stem (inside `def.ref_dir()`) this test's current
 /// variants and frames call for.
@@ -79,7 +80,7 @@ pub fn remove_reference_of_other_kind(
             continue;
         }
         std::fs::remove_file(&other)
-            .map_err(|e| format!("Failed to delete '{}': {e}", display_path(&other)))?;
+            .with_context(|| format!("Failed to delete '{}'", display_path(&other)))?;
         if verbose {
             println!("  Removed the previous reference: {}", display_path(&other));
         }
@@ -115,10 +116,10 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
         return Ok(());
     }
     orphans.sort();
-    Err(format!(
+    Err(user_error!(
         "'{}' holds {} reference file(s) that no test asks for. A variant, test or group was \
-         renamed or removed without its references following. Delete them (or `git mv` them to \
-         the path the test now expects):\n{}",
+     renamed or removed without its references following. Delete them (or `git mv` them to \
+     the path the test now expects):\n{}",
         reference_dir.display(),
         orphans.len(),
         orphans
@@ -126,8 +127,7 @@ pub fn verify_no_orphan_references(all_tests: &[TestDef], reference_dir: &Path) 
             .map(|name| format!("  {name}"))
             .collect::<Vec<_>>()
             .join("\n")
-    )
-    .into())
+    ))
 }
 
 /// Walks `dir` recursively (`relative_dir` is its path relative to the refs

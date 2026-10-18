@@ -13,6 +13,7 @@ mod compute;
 mod failing;
 mod math;
 mod renderer_3d;
+mod switcher;
 mod text;
 
 use crate::Result;
@@ -20,6 +21,7 @@ use crate::load_variants::load_variants;
 use crate::test_definition::{Source, TestDef};
 use crate::test_kind::Kind;
 use std::path::{Path, PathBuf};
+use utils::user_error;
 
 /// The graph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
@@ -31,6 +33,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(failing::tests());
     all.extend(math::tests());
     all.extend(renderer_3d::tests());
+    all.extend(switcher::tests());
     all.extend(text::tests());
     verify_all_files_registered(&all)?;
     Ok(all)
@@ -47,11 +50,10 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
         .filter(|stem| !registered.contains(stem.as_str()))
         .collect();
     if !unregistered.is_empty() {
-        return Err(format!(
+        return Err(user_error!(
             "graph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `graph_tests!(...)` list in its folder's mod.rs.",
             unregistered.join(", ")
-        )
-        .into());
+        ));
     }
     Ok(())
 }
@@ -201,7 +203,6 @@ fn config_json5_path(module_path: &str) -> PathBuf {
 pub(crate) fn horizontal_pattern() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_horizontal.png")
 }
-
 
 /// Every non-`mod.rs` file stem under `graph_tests/`. `tests()` compares this
 /// against the registered tests to catch a test file that was never added to an

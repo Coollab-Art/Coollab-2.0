@@ -57,9 +57,9 @@ impl Operation for OpGenerateGlyphAtlas {
         let font_system = ctx.resolve_font_system(self.desc.font_system.from)?;
         let layout = ctx.resolve_text_layout(self.desc.layout.from)?;
 
-        let mut font_system = font_system
-            .lock()
-            .map_err(|_| "Generate-Glyph-Atlas: the font system mutex was poisoned")?;
+        let mut font_system = font_system.lock().map_err(|_| {
+            internal_error!("Generate-Glyph-Atlas: the font system mutex was poisoned")
+        })?;
         let mut is_dirty = false;
 
         for glyph in &layout.glyphs {
@@ -82,10 +82,8 @@ impl Operation for OpGenerateGlyphAtlas {
             let allocation = self
                 .allocator
                 .allocate(etagere::size2(width + 2, height + 2))
-                .ok_or(
-                    // TODO(Text) grow the atlas (or add a second one) instead of erroring.
-                    "The glyph atlas is full - use fewer distinct glyph sizes/styles, or reduce the font size",
-                )?;
+                .context("the glyph atlas is full")
+                .fix("use fewer distinct glyph sizes and styles, or a smaller font size")?;
             // The actual glyph pixels start 1px inside the allocation.
             let ox = allocation.rectangle.min.x + 1;
             let oy = allocation.rectangle.min.y + 1;

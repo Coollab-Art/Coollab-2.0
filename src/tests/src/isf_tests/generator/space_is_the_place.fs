@@ -89,7 +89,7 @@
 #define pi   3.141592653589793 	// pi
 
 float field(in vec3 p) {
-    float strength = 7. + .03 * log(1.e-6 + fract(sin(TIME) * 4373.11));
+    float strength = 7. + .03 * log(1.e-6 + float_0_to_1_from_uint(uint_hash_1D_to_1D(floatBitsToUint(TIME))));
     float accum = 0.;
     float prev = 0.;
     float tw = 0.;
@@ -104,6 +104,22 @@ float field(in vec3 p) {
     return max(0., 5. * accum / tw - .7);
 }
 
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
 void main() {
     vec2 uv = gl_FragCoord.xy / RENDERSIZE.xy - .5;
     uv.y *= RENDERSIZE.y / RENDERSIZE.x;

@@ -1,0 +1,258 @@
+//! The node-graph canvas: the view over the `Document` the user edits. The app
+//! owns one `NodeGraphState`, calls `show` each frame, and reads
+//! `preview_root` to know what to render.
+//!
+//! The canvas is an `egui_noodle::Canvas`; it reports what the user did as
+//! events, and this module turns each into a command - it never touches the
+//! document itself. The drawing is split off: `style` builds the
+//! `CanvasStyle`, `content` says how each node looks (pins, title, body), and
+//! `switcher` holds the switcher node and its card-row body.
+//!
+//! Why the canvas is `egui-noodle` and not `egui-snarl`: `175-Node Graph Canvas.md`.
+
+mod content;
+mod style;
+mod switcher;
+
+pub use content::GraphContent;
+pub use switcher::*;
+
+use crate::command::keymap::{Chord, keyboard_is_free};
+use crate::command::{CoalesceKey, CommandQueue, commands};
+use crate::document::{Document, NodeId};
+use crate::errors::{Errors, take_highlighted_node};
+use crate::theme::Palette;
+use compiler_frontend::nodeslib::NodesLibrary;
+use egui::{Key, Modifiers, Pos2, Ui, Vec2};
+use egui_noodle::{AnyPin, Canvas, CanvasEvent, CanvasStyle, InPin, MovePhase, OutPin, Wire};
+use std::collections::BTreeSet;
+use style::v1_style;
+
+pub struct NodeGraphState {
+    pub canvas: Canvas<NodeId>,
+    pub style: CanvasStyle,
+    /// The last node that was selected on its own. The preview follows it,
+    /// and placing a node selects it, so the preview follows that too. A
+    /// multi-selection names no single node to render, so it changes nothing.
+    /// Why the selection rather than the last node in topological order:
+    /// `173-Editor Graph Preview.md`. A placeholder until the graph has a real
+    /// output.
+    last_single_selection: Option<NodeId>,
+}
+
+impl NodeGraphState {
+    /// Starts empty - right-clicking the canvas, or dropping a wire in empty
+    /// space, is how nodes are added.
+    pub fn new() -> Self {
+        Self {
+            canvas: Canvas::new(),
+            style: v1_style(&Palette::dark()),
+            last_single_selection: None,
+        }
+    }
+
+    /// The node the preview renders. Derived, so it cannot dangle: a deleted
+    /// node simply stops being it.
+    pub fn preview_root(&self, document: &Document) -> Option<NodeId> {
+        self.last_single_selection
+            .filter(|root| document.graph().contains(*root))
+    }
+
+    pub fn select_only(&mut self, id: NodeId) {
+        self.canvas.select_only(id);
+        self.last_single_selection = Some(id);
+    }
+
+    pub fn set_selection(&mut self, nodes: BTreeSet<NodeId>) {
+        if let Some(&only) = single(&nodes) {
+            self.last_single_selection = Some(only);
+        }
+        self.canvas.set_selection(nodes);
+    }
+
+    /// Draws the canvas and turns what the user did into commands. The menu
+    /// the commands may open is drawn by the app, outside the dock, so it can
+    /// be centred on screen.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        document: &Document,
+        library: &NodesLibrary,
+        commands: &mut CommandQueue,
+        errors: &Errors,
+    ) {
+        let response = self.canvas.show(
+            ui,
+            document.graph(),
+            &mut GraphContent::new(
+                library,
+                commands,
+                errors.node_errors(),
+                take_highlighted_node(ui.ctx()),
+            ),
+            &self.style,
+        );
+
+        for event in response.events {
+            match event {
+                CanvasEvent::ContextMenuRequested { pos } => {
+                    commands.push(commands::nodes_menu::Open {
+                        context: NodesMenuContext::Place,
+                        at: Some(pos),
+                    });
+                }
+                CanvasEvent::WireDropped { from, pos } => {
+                    commands.push(commands::nodes_menu::Open {
+                        context: NodesMenuContext::CompleteWire(match from {
+                            AnyPin::Out(pin) => DanglingWire::FromOutputs(vec![pin]),
+                            AnyPin::In(pin) => DanglingWire::ToInputs(vec![pin]),
+                        }),
+                        at: Some(pos),
+                    });
+                }
+                CanvasEvent::WireInsertRequested { wire, pos } => {
+                    commands.push(commands::nodes_menu::Open {
+                        context: NodesMenuContext::InsertIntoWire(wire),
+                        at: Some(pos),
+                    });
+                }
+                CanvasEvent::NodeDroppedOnWire {
+                    wire,
+                    node,
+                    input,
+                    output,
+                    ..
+                } => {
+                    commands.push(commands::graph::SpliceNodeIntoWire {
+                        node,
+                        wire,
+                        input,
+                        output,
+                    });
+                }
+                // One command per frame of the drag; they coalesce into one
+                // undo entry, which the release closes.
+                CanvasEvent::NodesMoved { moves, phase } => {
+                    let key = CoalesceKey::NodePositions(
+                        moves.iter().map(|node_move| node_move.id).collect(),
+                    );
+                    commands.push(commands::graph::MoveNodes { moves });
+                    if phase == MovePhase::Finished {
+                        commands.push(commands::history::EndEntry { key });
+                    }
+                }
+                CanvasEvent::DeleteRequested {
+                    nodes,
+                    wires,
+                    bridges,
+                } => {
+                    commands.push(commands::graph::Delete {
+                        nodes,
+                        wires,
+                        bridges,
+                    });
+                }
+                // The policy the canvas reports is the one `content` declared,
+                // which is `Single` for every input: the command knows.
+                CanvasEvent::ConnectRequested { from, to, .. } => {
+                    commands.push(commands::graph::Connect { from, to });
+                }
+                // Selection is view state, read below.
+                CanvasEvent::SelectionChanged { .. } => {}
+            }
+        }
+
+        if let Some(&selected) = single(&self.canvas.selection().nodes) {
+            self.last_single_selection = Some(selected);
+        }
+    }
+
+    /// Arrow keys nudge the selection. Every repeat is a command; they
+    /// coalesce into one undo entry, which the key's release closes. Nothing
+    /// happens unless the keyboard is free.
+    pub fn issue_nudge_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
+        /// How far one arrow-key press nudges the selected nodes, in graph units.
+        const NUDGE: f32 = 10.0;
+
+        if !keyboard_is_free(ui.ctx()) {
+            return;
+        }
+        let selection = &self.canvas.selection().nodes;
+        let arrows = [
+            (Key::ArrowLeft, Vec2::new(-NUDGE, 0.0)),
+            (Key::ArrowRight, Vec2::new(NUDGE, 0.0)),
+            (Key::ArrowUp, Vec2::new(0.0, -NUDGE)),
+            (Key::ArrowDown, Vec2::new(0.0, NUDGE)),
+        ];
+        for (key, delta) in arrows {
+            let chord = Chord::logical(Modifiers::NONE, key);
+            if !selection.is_empty() && chord.consume(ui) {
+                commands.push(commands::graph::MoveNodesBy {
+                    nodes: selection.clone(),
+                    delta,
+                });
+            }
+            if chord.released(ui) {
+                commands.push(commands::history::EndEntry {
+                    key: CoalesceKey::NodePositions(selection.clone()),
+                });
+            }
+        }
+    }
+
+    /// F focuses the selection, or the whole graph when nothing is
+    /// selected; Home always the whole graph, as in Blender, so it is shown
+    /// whole without losing the selection. Only while the keyboard is free.
+    pub fn issue_view_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
+        if !keyboard_is_free(ui.ctx()) {
+            return;
+        }
+        let target = if Chord::logical(Modifiers::NONE, Key::Home).consume(ui) {
+            Some(commands::canvas::FocusTarget::All)
+        } else if Chord::logical(Modifiers::NONE, Key::F).consume(ui) {
+            Some(if self.canvas.selection().nodes.is_empty() {
+                commands::canvas::FocusTarget::All
+            } else {
+                commands::canvas::FocusTarget::Selection
+            })
+        } else {
+            None
+        };
+        if let Some(target) = target {
+            commands.push(commands::canvas::Focus { target });
+        }
+    }
+}
+
+/// The one element of a set, if it has exactly one.
+fn single<T: Ord>(set: &BTreeSet<T>) -> Option<&T> {
+    if set.len() == 1 { set.first() } else { None }
+}
+
+/// The nodes menu is open, and this is what the node the user picks will do.
+pub struct NodesMenuRequest {
+    pub context: NodesMenuContext,
+    /// Graph space: where the picked node goes.
+    pub at: Pos2,
+}
+
+/// What a node picked from the menu does once placed.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+pub enum NodesMenuContext {
+    /// Just placed - a right-click on empty canvas, or the palette.
+    Place,
+    /// Completes a wire dropped in empty space.
+    CompleteWire(DanglingWire),
+    /// Spliced into this wire, centred on the `+` that was clicked.
+    InsertIntoWire(#[schemars(with = "crate::command::schema::Wire")] Wire<NodeId>),
+}
+
+/// A wire dropped in empty space, waiting for a node to land on its loose end.
+/// Several pins so a bundle of wires picked up together can be completed at once.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+pub enum DanglingWire {
+    /// Dragged from output pins: they feed the new node's image input.
+    FromOutputs(#[schemars(with = "Vec<crate::command::schema::OutPin>")] Vec<OutPin<NodeId>>),
+    /// Dragged from input pins: the new node's output feeds them.
+    ToInputs(#[schemars(with = "Vec<crate::command::schema::InPin>")] Vec<InPin<NodeId>>),
+}

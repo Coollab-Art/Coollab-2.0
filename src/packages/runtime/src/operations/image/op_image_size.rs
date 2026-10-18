@@ -24,9 +24,9 @@ impl Operation for OpImageSizeDesc {
         let size = match ctx.resolve_data(self.image.from)? {
             Data::Image(image) => image.size()?,
             other => {
-                return Err(
-                    format!("image pin fed by non-image data {other:?} (compiler bug)").into(),
-                );
+                return Err(internal_error!(
+                    "image pin fed by non-image data {other:?} (compiler bug)"
+                ));
             }
         };
         Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])

@@ -12,11 +12,11 @@ pub use super::gpu::{
     OpRenderPassDesc, OpUninitializedDepthDesc, OpUninitializedImageDesc, OpVertexBufferDesc,
 };
 pub use super::image::OpResizeImageDesc;
-pub use super::op_switcher::OpSwitcherDesc;
+pub use super::op_switcher::{OpSwitcherDesc, TransitionDesc};
 pub use super::text::{
     OpAnimateTextFallDesc, OpAnimateTextRotateDesc, OpAnimateTextScaleDesc, OpFloatToTextDesc,
-    OpGenerateGlyphAtlasDesc, OpParseFontDesc, OpParseStringDesc, OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc,
-    OpShapeTextDesc, OpTextMesherDesc, OpTextTemplateDesc,
+    OpGenerateGlyphAtlasDesc, OpMarkdownToRichTextDesc, OpParseFontDesc, OpParseStringDesc,
+    OpPlainTextToRichTextDesc, OpShapeTextDesc, OpTextMesherDesc, OpTextTemplateDesc,
 };
 pub use super::value::OpMathExpressionDesc;
 
@@ -136,7 +136,11 @@ impl OperationDesc {
     /// which `compile` produced separately. Every other op has none.
     pub fn nested_functions(&self) -> Vec<&RtFunctionDesc> {
         match self {
-            OperationDesc::Switcher(desc) => desc.scenes.iter().collect(),
+            OperationDesc::Switcher(desc) => desc
+                .scenes
+                .iter()
+                .chain(desc.transition.as_ref().map(|t| &t.function))
+                .collect(),
             OperationDesc::FrameHistoryRead(desc) => vec![&desc.fallback],
             OperationDesc::PerChannel(desc) => vec![&desc.inner],
             OperationDesc::RenderPass(_)

@@ -8,7 +8,7 @@ use crate::pin::{
     PinConnector, StaticPinKind, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, PinKind};
-use utils::{Result, list_by_similarity};
+use utils::{Result, list_by_similarity, user_error};
 
 /// Derives everything a node needs beyond its own `expand_into`: this trait's
 /// whole impl, plus the pin constructors. Re-exported here so `use data_graph::DataNode`
@@ -23,8 +23,15 @@ pub use ir_derive::DataNode;
 /// concrete type. Named for the data-flow node family - the planned v1-style
 /// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
 /// and will not implement it.
-pub trait DataNode: std::fmt::Debug {
+/// `Send`: a graph is handed to a compile task on another thread.
+pub trait DataNode: std::fmt::Debug + Send {
     fn label(&self) -> Option<&str>;
+    /// Names this particular instance. A node placed twice needs two labels:
+    /// the label is the variable-ID scope the pluggers derive, so two nodes
+    /// sharing one produce colliding variable IDs. No-op for a node with no
+    /// `label` field - one that carries no identity of its own, and so cannot
+    /// be told apart from another of its kind anyway.
+    fn set_label(&mut self, label: String);
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
     fn output_pin_specs(&self) -> Vec<OutputPinSpec>;
@@ -43,11 +50,10 @@ pub trait DataNode: std::fmt::Debug {
             .find(|pin| pin.name() == name);
         match pin {
             Some(pin) => Ok(PinConnector { pin }),
-            None => Err(format!(
+            None => Err(user_error!(
                 "no input pin named '{name}'. This node has: {}",
                 list_by_similarity(name, names.iter().map(String::as_str))
-            )
-            .into()),
+            )),
         }
     }
 }
@@ -109,6 +115,9 @@ impl Clone for Box<dyn ErasedDataNode> {
 impl DataNode for Box<dyn ErasedDataNode> {
     fn label(&self) -> Option<&str> {
         (**self).label()
+    }
+    fn set_label(&mut self, label: String) {
+        (**self).set_label(label);
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         (**self).input_pins()

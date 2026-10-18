@@ -1,0 +1,15 @@
+# Calls that block the UI thread, which never waits on anything: slow work
+# is a task (`guidelines/tasks.md`). The `tests` app may block, and does.
+# And the egui calls whose plain form makes a UI mistake easy, which
+# `widgets.rs` wraps (`guidelines/editor.md`).
+
+disallowed-methods = [
+    { path = "runtime::Runtime::to_cpu_image_rgba8", reason = "blocks the UI thread on a GPU readback: await `Runtime::submit_image_readback` in a task" },
+    { path = "runtime::PendingReadback::wait_and_read", reason = "blocks the UI thread on a GPU readback: await the `PendingReadback` in a task" },
+    { path = "egui::Ui::add_enabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
+    { path = "egui::Ui::add_enabled_ui", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
+    { path = "egui::Ui::disable", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
+    { path = "egui::UiBuilder::disabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
+    { path = "egui::CollapsingHeader::enabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
+    { path = "egui::TextEdit::hint_text", reason = "egui's hint reads as text already typed in: use `widgets::text_field`" },
+]

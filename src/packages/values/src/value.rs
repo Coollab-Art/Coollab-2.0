@@ -2,7 +2,7 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are `ShaderType`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use utils::{Error, Result, internal};
+use utils::{Error, Result, internal_error, user_error};
 
 use crate::val_bool::*;
 use crate::val_color::*;
@@ -146,7 +146,7 @@ macro_rules! define_value_types {
                 match (self, new_value) {
                     $((Self::$variant(value, _), Value::$variant(new)) => *value = new.clone(),)*
                     (current, new) => {
-                        return Err(internal!(
+                        return Err(internal_error!(
                             "cannot set a {} value on a {} variable",
                             ValueRef::from(new).variant_name(),
                             current.value().variant_name()
@@ -223,8 +223,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
     let value = value.into();
     // No article before the variant name: "an Enum"/"a Vec2" would need to vary,
     // and the caller prepends its own context in front of this.
-    let not_a_number =
-        |detail: &str| -> Error { format!("{} {detail}", value.variant_name()).into() };
+    let not_a_number = |detail: &str| -> Error { user_error!("{} {detail}", value.variant_name()) };
     match value {
         ValueRef::Float(value) => Ok(value.0),
         ValueRef::Int(value) => Ok(value.0 as f64),
@@ -261,7 +260,6 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
 mod tests {
     use super::*;
     use std::hash::DefaultHasher;
-    use utils::is_internal;
 
     /// `Time` carries a unit, so it must never coerce implicitly - callers have
     /// to pick a component and unit via the time-to-float conversion. It is a
@@ -323,7 +321,7 @@ mod tests {
         let error = value
             .set_value(&Value::Bool(BoolValue(true)))
             .expect_err("a Bool must not be settable on a Float");
-        assert!(is_internal(&error));
+        assert_eq!(error.kind(), utils::ErrorKind::Internal);
         assert_eq!(float_of(&value), 1.5);
     }
 

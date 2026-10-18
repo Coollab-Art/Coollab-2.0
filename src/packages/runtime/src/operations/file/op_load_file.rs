@@ -1,5 +1,7 @@
 use crate::prelude::*;
-use values::prelude::Value;
+#[cfg(target_arch = "wasm32")]
+use utils::desktop_only;
+use values::prelude::{PathValue, Value};
 
 #[derive(Debug, Clone)]
 pub struct OpLoadFileDesc {
@@ -26,23 +28,18 @@ impl Operation for OpLoadFileDesc {
         self.label.as_deref().unwrap_or("LoadFile")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let value = ctx.resolve_value(self.path.from)?;
         let Value::Path(path) = value else {
-            return Err(format!("LoadFile path pin fed by non-Path value {value:?}").into());
+            return Err(user_error!(
+                "LoadFile path pin fed by non-Path value {value:?}"
+            ));
         };
         if path.raw().as_os_str().is_empty() {
             return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
         }
-        let canonical_path = path.canonical()?;
-        let bytes = std::fs::read(canonical_path).map_err(|e| {
-            format!(
-                "Failed to read '{}': {e} - check the path exists and is readable",
-                canonical_path.display()
-            )
-        })?;
-        Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
+        Ok(vec![Data::Bytes(BytesData(Arc::new(read_file(&path)?)))])
     }
 
     fn kind(&self) -> OpKind {
@@ -52,4 +49,20 @@ impl Operation for OpLoadFileDesc {
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
         ctx.version_from_inputs(&self.inputs())
     }
+}
+
+// TODO(Runtime) Runs on the UI thread, inside the render: a Blocking-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_file(path: &PathValue) -> Result<Vec<u8>> {
+    let canonical_path = path.canonical()?;
+    std::fs::read(canonical_path)
+        .with_context(|| format!("Failed to read '{}'", canonical_path.display()))
+        .fix("check the path exists and is readable")
+}
+
+// TODO(Web) a file the user picked, or one fetched from the page's server: a
+// different feature with its own node, since a browser has no path to read.
+#[cfg(target_arch = "wasm32")]
+fn read_file(_path: &PathValue) -> Result<Vec<u8>> {
+    Err(desktop_only!("Loading a file by its path"))
 }

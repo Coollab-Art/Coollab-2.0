@@ -110,8 +110,24 @@
     ]
 }*/
 
+// --- DETERMINISTIC HASH FUNCTIONS ---
+uint uint_hash_1D_to_1D(uint seed) {
+    seed += (seed << 10u); seed ^= (seed >> 6u);
+    seed += (seed << 3u);  seed ^= (seed >> 11u);
+    seed += (seed << 15u); return seed;
+}
+uint uint_hash_2D_to_1D(uvec2 seed) {
+    return uint_hash_1D_to_1D(seed.x ^ uint_hash_1D_to_1D(seed.y));
+}
+float float_0_to_1_from_uint(uint x) {
+    const float UINT_MAX_AS_FLOAT = 4294967295.;
+    return float(x) / UINT_MAX_AS_FLOAT;
+}
+// ------------------------------------
+
+// Replaced original fract(sin(...)) noise with deterministic bitwise hashing for cross-GPU consistency.
 float rand(vec2 co) {
-  return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  return float_0_to_1_from_uint(uint_hash_2D_to_1D(floatBitsToUint(co)));
 }
 
 void main() {
@@ -226,8 +242,10 @@ void main() {
                                local_glitch_size,
                            TIME));
     } else {
-      random.x = rand(vec2(xy.x, TIME));
-      random.y = rand(vec2(xy.y, TIME));
+      // The exact pixel coordinate, not `xy`: that one comes out of a division
+      // whose rounding differs between GPUs, and so does its hash.
+      random.x = rand(vec2(gl_FragCoord.x, TIME));
+      random.y = rand(vec2(gl_FragCoord.y, TIME));
     }
 
     //	if doing a horizontal glitch do a random shift

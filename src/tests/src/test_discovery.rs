@@ -37,6 +37,7 @@ use crate::load_variants::load_variants;
 use crate::test_definition::{Source, Variant};
 use compiler::data_graph::ErasedDataNode;
 use std::path::{Path, PathBuf};
+use utils::{ResultExt, user_error};
 
 /// Fixed name of a test folder's config, in every kind.
 const CONFIG_FILE_NAME: &str = "config.json5";
@@ -95,8 +96,7 @@ impl DiscoveredTest {
         let Some(config) = &self.config else {
             return Ok(vec![Variant::default()]);
         };
-        load_variants(config)
-            .map_err(|e| format!("Failed to load '{CONFIG_FILE_NAME}': {e}").into())
+        load_variants(config).with_context(|| format!("Failed to load '{CONFIG_FILE_NAME}'"))
     }
 }
 
@@ -104,7 +104,10 @@ impl DiscoveredTest {
 /// than silently skipping the offending test.
 pub fn discover_tests(layout: &KindLayout) -> Result<Vec<DiscoveredTest>> {
     if !layout.root.is_dir() {
-        return Err(format!("'{}' does not exist.", display_relative_path(&layout.root),).into());
+        return Err(user_error!(
+            "'{}' does not exist.",
+            display_relative_path(&layout.root),
+        ));
     }
 
     let mut tests = Vec::new();
@@ -113,13 +116,12 @@ pub fn discover_tests(layout: &KindLayout) -> Result<Vec<DiscoveredTest>> {
             let group = dir_name(&entry)?;
             tests.extend(tests_in_group(layout, &entry, &group)?);
         } else if has_extension(&entry, &layout.entry_extensions) {
-            return Err(format!(
+            return Err(user_error!(
                 "'{}' sits directly in '{}'. Every test belongs to a group, so move it into one \
-                 (e.g. 'atomic/'): the layout is <kind>_tests/<group>/<test>.",
+             (e.g. 'atomic/'): the layout is <kind>_tests/<group>/<test>.",
                 display_relative_path(&entry),
                 display_relative_path(&layout.root),
-            )
-            .into());
+            ));
         }
         // Any other file at the kind root is a shared asset (`isf_test_image.png`,
         // the model kind's environment maps) or `mod.rs`.
@@ -144,13 +146,12 @@ fn tests_in_group(
                 config: None,
             });
         } else if has_extension(&entry, &["json5"]) {
-            return Err(format!(
+            return Err(user_error!(
                 "'{}' sits directly in the group '{group}'. A test's variants live inside its own \
-                 folder as '{CONFIG_FILE_NAME}' - declaring variants gives a test a second file, \
-                 which makes it a folder named after itself.",
+             folder as '{CONFIG_FILE_NAME}' - declaring variants gives a test a second file, \
+             which makes it a folder named after itself.",
                 display_relative_path(&entry),
-            )
-            .into());
+            ));
         }
         // Any other file in a group folder is an asset shared by its tests.
     }
@@ -170,37 +171,34 @@ fn test_folder(layout: &KindLayout, dir: &Path, group: &str) -> Result<Discovere
         // Naming the expected stem beats listing the allowed extensions: the model
         // kind accepts every format assimp can import, which is far too many to
         // put in a message.
-        return Err(format!(
+        return Err(user_error!(
             "The test folder '{name}' holds no file that could be its entry file, expected at \
-             least one named '{}.<ext>'. A folder in a group is a test, and a test has something \
-             to render.",
+         least one named '{}.<ext>'. A folder in a group is a test, and a test has something \
+         to render.",
             layout.entry_stem,
-        )
-        .into());
+        ));
     }
 
     for entry in &entry_files {
         if entry.parent() != Some(dir) {
-            return Err(format!(
+            return Err(user_error!(
                 "'{}' sits in a subfolder of the test folder '{name}'. Assets may nest, but a \
-                 test may not contain another test - move it up beside '{name}' as its own test.",
+             test may not contain another test - move it up beside '{name}' as its own test.",
                 display_relative_path(entry),
-            )
-            .into());
+            ));
         }
 
         let file_name = entry.file_name().unwrap_or_default().to_string_lossy();
         let expected_prefix = format!("{}.", layout.entry_stem);
         // We only check the prefix to support for certain file formats like Ogre that force .mesh.xml extensions
         if !file_name.starts_with(&expected_prefix) {
-            return Err(format!(
+            return Err(user_error!(
                 "The test folder '{name}' holds '{}', but a test folder's entry file is always \
-                 named '{}.<ext>'. The folder name is the test's identity; a fixed file name inside \
-                 it is what keeps a rename from having to touch two places.",
+             named '{}.<ext>'. The folder name is the test's identity; a fixed file name inside \
+             it is what keeps a rename from having to touch two places.",
                 display_relative_path(entry),
                 layout.entry_stem,
-            )
-            .into());
+            ));
         }
     }
 
@@ -242,11 +240,10 @@ fn dir_name(dir: &Path) -> Result<String> {
         .and_then(|name| name.to_str())
         .map(str::to_owned)
         .ok_or_else(|| {
-            format!(
+            user_error!(
                 "Directory name is not valid UTF-8: '{}'",
                 display_relative_path(dir)
             )
-            .into()
         })
 }
 
@@ -255,10 +252,9 @@ fn file_stem(path: &Path) -> Result<String> {
         .and_then(|stem| stem.to_str())
         .map(str::to_owned)
         .ok_or_else(|| {
-            format!(
+            user_error!(
                 "File name is not valid UTF-8: '{}'",
                 display_relative_path(path)
             )
-            .into()
         })
 }

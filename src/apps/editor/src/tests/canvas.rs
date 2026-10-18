@@ -1,0 +1,209 @@
+//! What a gesture on the canvas becomes: the command the editor turns its
+//! event into, and the undo entry that command lands in.
+
+use super::{
+    click_at, click_label, connect, double_click_at, drag, generator_into_post, header_on_screen,
+    is_shown, node_pos, nodes, on_screen, place, preview_root, undo, wire_on_screen, wires,
+};
+use crate::command::commands::canvas::Select;
+use crate::document::test_support::wire;
+use crate::test_harness::TestEditor;
+use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
+
+/// One undo puts a dragged node back where the drag began, and the next
+/// drag is an entry of its own.
+#[test]
+fn a_drag_is_one_undo_entry_that_the_release_closes() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let start = node_pos(&editor, node);
+
+    let grab = header_on_screen(&editor, node);
+    drag(
+        &mut editor,
+        grab,
+        grab + Vec2::new(60.0, 40.0),
+        Modifiers::NONE,
+    );
+    let after_first = node_pos(&editor, node);
+    assert_ne!(after_first, start);
+    let grab = header_on_screen(&editor, node);
+    drag(
+        &mut editor,
+        grab,
+        grab + Vec2::new(30.0, 0.0),
+        Modifiers::NONE,
+    );
+
+    undo(&mut editor);
+    assert_eq!(node_pos(&editor, node), after_first);
+    undo(&mut editor);
+    assert_eq!(node_pos(&editor, node), start);
+}
+
+#[test]
+fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
+    let mut editor = TestEditor::new();
+    let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, -50.0));
+    let pin = editor.node_graph().canvas.layout().nodes[&generator].outputs[0]
+        .rect
+        .center();
+    let from = on_screen(&editor, pin);
+    drag(
+        &mut editor,
+        from,
+        from + Vec2::new(250.0, 0.0),
+        Modifiers::NONE,
+    );
+
+    click_label(&mut editor, "post.fs");
+
+    let added = nodes(&editor)
+        .into_iter()
+        .find(|node| *node != generator)
+        .expect("a node was added");
+    assert_eq!(
+        wires(&editor),
+        [wire(generator, added, "inputImage")].into()
+    );
+}
+
+#[test]
+fn a_node_inserted_by_double_clicking_a_wire_goes_with_one_undo() {
+    let mut editor = TestEditor::new();
+    let (generator, post) = generator_into_post(&mut editor);
+    let wire_before = wire(generator, post, "inputImage");
+
+    let on_wire = wire_on_screen(&editor, wire_before);
+    double_click_at(&mut editor, on_wire);
+    click_label(&mut editor, "float_then_image.fs");
+    assert_eq!(nodes(&editor).len(), 3);
+    assert!(!wires(&editor).contains(&wire_before));
+
+    undo(&mut editor);
+    assert_eq!(nodes(&editor), [generator, post].into());
+    assert_eq!(wires(&editor), [wire_before].into());
+}
+
+/// Cutting the middle of a chain bridges its ends, and undo restores it.
+#[test]
+fn a_cut_through_a_node_deletes_it_and_bridges_the_chain() {
+    let mut editor = TestEditor::new();
+    let generator = place(&mut editor, "generator.fs", Pos2::new(-400.0, -50.0));
+    let middle = place(&mut editor, "post.fs", Pos2::new(-100.0, -50.0));
+    let last = place(&mut editor, "post.fs", Pos2::new(200.0, -50.0));
+    connect(&mut editor, generator, middle, "inputImage");
+    connect(&mut editor, middle, last, "inputImage");
+
+    let rect = editor.node_graph().canvas.layout().nodes[&middle].rect;
+    let above = on_screen(&editor, rect.center_top() - Vec2::new(0.0, 30.0));
+    let below = on_screen(&editor, rect.center_bottom() + Vec2::new(0.0, 30.0));
+    drag(&mut editor, above, below, Modifiers::COMMAND);
+
+    assert!(!nodes(&editor).contains(&middle));
+    assert_eq!(wires(&editor), [wire(generator, last, "inputImage")].into());
+    undo(&mut editor);
+    assert!(nodes(&editor).contains(&middle));
+    assert_eq!(wires(&editor).len(), 2);
+}
+
+/// Held down, an arrow key repeats: every repeat moves the node, and the
+/// release closes the entry they share.
+#[test]
+fn holding_an_arrow_key_nudges_in_one_undo_entry() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let start = node_pos(&editor, node);
+
+    for repeat in [false, true, true] {
+        editor.ui().event(egui::Event::Key {
+            key: Key::ArrowRight,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    editor.ui().key_up(Key::ArrowRight);
+    editor.settle();
+    assert!(node_pos(&editor, node).x > start.x);
+
+    undo(&mut editor);
+    assert_eq!(node_pos(&editor, node), start);
+    assert!(
+        editor.history().can_undo(),
+        "the node itself is still there"
+    );
+}
+
+/// The preview renders the node selected on its own: a click on another
+/// node moves it there.
+#[test]
+fn the_preview_follows_the_node_clicked() {
+    let mut editor = TestEditor::new();
+    let (generator, post) = generator_into_post(&mut editor);
+    assert_eq!(preview_root(&editor), Some(post));
+
+    let header = header_on_screen(&editor, generator);
+    click_at(&mut editor, header, PointerButton::Primary);
+    assert_eq!(preview_root(&editor), Some(generator));
+}
+
+/// A secondary click on empty canvas opens the nodes menu, and the node
+/// picked lands there.
+#[test]
+fn a_right_click_on_empty_canvas_places_the_node_picked() {
+    let mut editor = TestEditor::new();
+    let at = on_screen(&editor, Pos2::ZERO);
+    click_at(&mut editor, at, PointerButton::Secondary);
+    click_label(&mut editor, "generator.fs");
+    assert_eq!(nodes(&editor).len(), 1);
+}
+
+#[test]
+fn a_right_click_on_a_wire_deletes_it() {
+    let mut editor = TestEditor::new();
+    let (generator, post) = generator_into_post(&mut editor);
+    let wire = wire(generator, post, "inputImage");
+    let on_wire = wire_on_screen(&editor, wire);
+    click_at(&mut editor, on_wire, PointerButton::Secondary);
+    assert!(wires(&editor).is_empty());
+}
+
+/// Keys acting on the editor are left to a dialog while it is open: an
+/// arrow key moves nothing behind it, Home frames nothing, A opens no menu.
+#[test]
+fn editor_keys_do_nothing_behind_a_dialog() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::new(5000.0, 5000.0));
+    let start = node_pos(&editor, node);
+    let center = editor.node_graph().canvas.view.center;
+    editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::E);
+    editor.settle();
+
+    editor.ui().key_press(Key::ArrowRight);
+    editor.ui().key_press(Key::Home);
+    editor.ui().key_press(Key::A);
+    editor.settle();
+    assert_eq!(node_pos(&editor, node), start);
+    assert_eq!(editor.node_graph().canvas.view.center, center);
+    assert!(!is_shown(&editor, "generator.fs"), "the nodes menu opened");
+}
+
+/// F with nothing selected shows the whole graph rather than doing nothing.
+#[test]
+fn f_with_nothing_selected_focuses_the_whole_graph() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::new(5000.0, 5000.0));
+    editor
+        .run_command(Select {
+            nodes: Default::default(),
+        })
+        .unwrap();
+    assert!(editor.node_graph().canvas.view.center.x < 1000.0);
+
+    editor.ui().key_press(Key::F);
+    editor.settle();
+    let center = editor.node_graph().canvas.view.center;
+    assert!(center.x > 4900.0 && center.y > 4900.0, "view at {center:?}");
+}

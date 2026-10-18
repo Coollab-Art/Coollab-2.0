@@ -1,8 +1,10 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use utils::Result;
+use std::time::Duration;
+use utils::{Error, OptionExt, ResultExt, lock, unsupported_error};
+use utils::{Result, unsupported_in_browser};
+use web_time::Instant;
 
 /// Captures audio from an input device. The capture runs on a separate high-priority
 /// thread managed by cpal, writing into a ring buffer read from the main thread.
@@ -12,10 +14,30 @@ pub struct AudioCapture {
     stream: Option<cpal::Stream>,
     buffer: Arc<Mutex<AudioBuffer>>,
     version: Arc<AtomicU64>,
-    device_lost: Arc<AtomicBool>,
+    events: Arc<StreamEvents>,
     current_device_id: cpal::DeviceId,
     last_device_check: Instant,
     sample_rate_in_hertz: u32,
+    dropouts: DropoutTally,
+}
+
+/// What the stream's error callback, on the audio thread, leaves for the
+/// frame to read. Atomics, and a lock taken only on a real failure: nothing
+/// there may wait, or format a log line, or it causes the very dropouts it
+/// would report.
+#[derive(Default)]
+struct StreamEvents {
+    device_lost: AtomicBool,
+    /// Why the capture is not working right now: what the stream reported
+    /// last, or why reconnecting failed. `None` while it works.
+    failure: Mutex<Option<Error>>,
+    /// Samples lost since the frame last read it: the machine was too busy
+    /// to collect them in time.
+    dropouts: AtomicU64,
+    /// The system switched the input device, and the stream followed it.
+    rerouted: AtomicBool,
+    /// The system refused the audio thread real-time priority.
+    realtime_denied: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -120,40 +142,54 @@ pub struct AudioDeviceInfo {
 }
 
 impl AudioCapture {
-    pub fn list_input_devices() -> Vec<AudioDeviceInfo> {
-        let host = cpal::default_host();
-        let Some(devices) = host.input_devices().ok() else {
-            // TODO(Audio) return these errors if any
-            return vec![];
-        };
-        devices
+    /// A device whose id can't be read is left out: it couldn't be found
+    /// again to open it.
+    pub fn list_input_devices() -> Result<Vec<AudioDeviceInfo>> {
+        let devices = cpal::default_host()
+            .input_devices()
+            .context("could not list the audio input devices")?;
+        Ok(devices
             .filter_map(|device| {
                 Some(AudioDeviceInfo {
                     name: device_name(&device),
                     id: device.id().ok()?,
                 })
             })
-            .collect()
+            .collect())
     }
 
-    pub fn current_device_name(&self) -> Option<String> {
-        let device = find_device_by_id(&self.current_device_id)?;
-        Some(device_name(&device))
+    /// `None` while the device is disconnected.
+    pub fn current_device_name(&self) -> Result<Option<String>> {
+        Ok(find_device_by_id(&self.current_device_id)?.map(|device| device_name(&device)))
+    }
+
+    /// Why the capture is not working right now, while it isn't.
+    pub fn failure(&self) -> Option<Error> {
+        lock(&self.events.failure).clone()
     }
 
     /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
     pub fn new_default_device(buffer_duration: Duration) -> Result<Self> {
+        // TODO(Web) capture through `getUserMedia`: cpal's WebAudio host is output only.
+        if cfg!(target_arch = "wasm32") {
+            return Err(unsupported_in_browser!("Audio input"));
+        }
         let host = cpal::default_host();
         let device = host
             .default_input_device()
-            .ok_or("No default audio input device found")?;
+            .context("no default audio input device")
+            .map_err(|error| error.fix("connect a microphone or another audio input"))?;
         Self::new_from_device(&device, buffer_duration)
     }
 
     /// `buffer_duration` determines the number of samples to keep per channel in the ring buffer.
     pub fn new_from_device_info(info: &AudioDeviceInfo, buffer_duration: Duration) -> Result<Self> {
-        let device = find_device_by_id(&info.id)
-            .ok_or_else(|| format!("Audio device '{}' not found", info.name))?;
+        if cfg!(target_arch = "wasm32") {
+            return Err(unsupported_in_browser!("Audio input"));
+        }
+        let device = find_device_by_id(&info.id)?
+            .with_context(|| format!("the audio device '{}' is not connected", info.name))
+            .map_err(|error| error.fix("connect it, or pick another audio input"))?;
         Self::new_from_device(&device, buffer_duration)
     }
 
@@ -166,24 +202,25 @@ impl AudioCapture {
 
         let buffer = Arc::new(Mutex::new(AudioBuffer::new(channel_count, buffer_size)));
         let version = Arc::new(AtomicU64::new(0));
-        let device_lost = Arc::new(AtomicBool::new(false));
+        let events = Arc::new(StreamEvents::default());
 
         let stream = Self::build_stream(
             device,
             &config,
             Arc::clone(&buffer),
             Arc::clone(&version),
-            Arc::clone(&device_lost),
+            Arc::clone(&events),
         )?;
 
         Ok(Self {
             stream: Some(stream),
             buffer,
             version,
-            device_lost,
+            events,
             current_device_id: device_id,
             last_device_check: Instant::now(),
             sample_rate_in_hertz,
+            dropouts: DropoutTally::default(),
         })
     }
 
@@ -192,31 +229,23 @@ impl AudioCapture {
         config: &cpal::SupportedStreamConfig,
         buffer: Arc<Mutex<AudioBuffer>>,
         version: Arc<AtomicU64>,
-        device_lost: Arc<AtomicBool>,
+        events: Arc<StreamEvents>,
     ) -> Result<cpal::Stream> {
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => device.build_input_stream(
-                &config.config(),
+                config.config(),
                 move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    if let Ok(mut buf) = buffer.lock() {
-                        buf.write_interleaved(data);
-                    }
+                    lock(&buffer).write_interleaved(data);
                     version.fetch_add(1, Ordering::Relaxed);
                 },
-                move |err| {
-                    if matches!(err, cpal::StreamError::DeviceNotAvailable) {
-                        device_lost.store(true, Ordering::Relaxed);
-                    }
-                    // TODO(Audio) report error
-                },
+                move |error: cpal::Error| events.record(error),
                 None,
             )?,
             format => {
-                return Err(format!(
-                    "Unsupported audio sample format: {:?}. Expected F32.",
-                    format
+                return Err(unsupported_error!(
+                    "the audio input's sample format {format:?} (only 32-bit float is supported)"
                 )
-                .into());
+                .fix("pick another audio input device"));
             }
         };
 
@@ -264,10 +293,15 @@ impl AudioCapture {
         buf.grow_if_necessary(needed);
     }
 
-    /// If the device was lost (disconnected), try to reconnect to the same device.
-    /// Called once per frame; only does work when the device_lost flag is set.
-    pub fn maybe_reconnect(&mut self) {
-        if !self.device_lost.load(Ordering::Relaxed) {
+    /// Called once per frame: logs what the stream went through that needs
+    /// no action - dropouts, counted over a few seconds; the input device
+    /// switched; real-time priority refused - and, while the device is lost,
+    /// tries to reconnect to it. Why that fails becomes [`Self::failure`]; a
+    /// reconnection clears it.
+    // TODO(Audio) Enumerates the devices on the UI thread while one is lost; belongs to an audio service on its own thread.
+    pub fn poll(&mut self) {
+        self.log_events(Instant::now());
+        if !self.events.device_lost.load(Ordering::Relaxed) {
             return;
         }
 
@@ -277,59 +311,185 @@ impl AudioCapture {
         }
         self.last_device_check = Instant::now();
 
-        // Try to find the same device by ID and reconnect to it
-        let host = cpal::default_host();
-        let Some(devices) = host.input_devices().ok() else {
-            return;
-        };
-
-        for device in devices {
-            if device.id().ok().as_ref() == Some(&self.current_device_id) {
-                self.stream = None;
-                let Ok(config) = device.default_input_config() else {
-                    return;
-                };
-                let channel_count = config.channels() as u32;
-                self.sample_rate_in_hertz = config.sample_rate();
-                *self.buffer.lock().unwrap_or_else(|e| e.into_inner()) =
-                    AudioBuffer::new(channel_count, self.buffer_size());
-
-                if let Ok(stream) = Self::build_stream(
-                    &device,
-                    &config,
-                    Arc::clone(&self.buffer),
-                    Arc::clone(&self.version),
-                    Arc::clone(&self.device_lost),
-                ) {
-                    self.stream = Some(stream);
-                    self.device_lost.store(false, Ordering::Relaxed);
-                }
-                // TODO(Audio) report Err
-                return;
-            }
+        match self.reconnect() {
+            Ok(true) => *lock(&self.events.failure) = None,
+            // Not connected again yet: the stream's own failure stays.
+            Ok(false) => {}
+            Err(error) => *lock(&self.events.failure) = Some(error),
         }
-        // Device not found yet, will retry next check
+    }
+
+    /// Diagnostics, at `info`: worth having in every log, since a report of
+    /// jittery audio-reactive visuals is explained by them, and rare - a
+    /// burst of dropouts is one line.
+    fn log_events(&mut self, now: Instant) {
+        if self.events.rerouted.swap(false, Ordering::Relaxed) {
+            tracing::info!(
+                "audio input: the system switched the input device, and the capture followed it"
+            );
+        }
+        if self.events.realtime_denied.swap(false, Ordering::Relaxed) {
+            tracing::info!(
+                "audio input: the system refused the audio thread real-time priority, so dropouts are likelier under load"
+            );
+        }
+        let new = self.events.dropouts.swap(0, Ordering::Relaxed);
+        if let Some((count, over)) = self.dropouts.record(new, now) {
+            tracing::info!(
+                "audio input: {count} dropouts in the last {:.0} s - samples lost while the machine was too busy to collect them",
+                over.as_secs_f64()
+            );
+        }
+    }
+
+    /// Whether the device was found and its stream rebuilt.
+    fn reconnect(&mut self) -> Result<bool> {
+        let Some(device) = find_device_by_id(&self.current_device_id)? else {
+            return Ok(false);
+        };
+        self.stream = None;
+        let config = device
+            .default_input_config()
+            .context("could not read the audio device's settings")?;
+        let channel_count = config.channels() as u32;
+        self.sample_rate_in_hertz = config.sample_rate();
+        *lock(&self.buffer) = AudioBuffer::new(channel_count, self.buffer_size());
+        let stream = Self::build_stream(
+            &device,
+            &config,
+            Arc::clone(&self.buffer),
+            Arc::clone(&self.version),
+            Arc::clone(&self.events),
+        )
+        .context("could not reconnect the audio device")?;
+        self.stream = Some(stream);
+        self.events.device_lost.store(false, Ordering::Relaxed);
+        Ok(true)
     }
 }
 
-fn find_device_by_id(id: &cpal::DeviceId) -> Option<cpal::Device> {
-    let host = cpal::default_host();
-    host.input_devices()
-        .ok()?
-        .find(|device| device.id().ok().as_ref() == Some(id))
+impl StreamEvents {
+    /// On the audio thread: what needs no action is counted or flagged, for
+    /// the frame to log; a real failure is kept for the app to show.
+    fn record(&self, error: cpal::Error) {
+        match error.kind() {
+            cpal::ErrorKind::Xrun => {
+                self.dropouts.fetch_add(1, Ordering::Relaxed);
+            }
+            // cpal followed the new default device itself. A kind it added,
+            // removed and re-added across 0.18.x.
+            cpal::ErrorKind::DeviceChanged => self.rerouted.store(true, Ordering::Relaxed),
+            cpal::ErrorKind::RealtimeDenied => self.realtime_denied.store(true, Ordering::Relaxed),
+            kind => {
+                if kind == cpal::ErrorKind::DeviceNotAvailable {
+                    self.device_lost.store(true, Ordering::Relaxed);
+                }
+                *lock(&self.failure) = Some(stream_failure(error));
+            }
+        }
+    }
+}
+
+/// How long dropouts are counted before they are logged as one line.
+const DROPOUT_WINDOW: Duration = Duration::from_secs(5);
+
+/// Dropouts counted over a few seconds, so a burst of them is one log line.
+#[derive(Default)]
+struct DropoutTally {
+    count: u64,
+    /// When the first dropout not logged yet came.
+    since: Option<Instant>,
+}
+
+impl DropoutTally {
+    /// Adds `new` dropouts. Once [`DROPOUT_WINDOW`] has passed since the
+    /// first one not logged yet, returns how many came, and over how long.
+    fn record(&mut self, new: u64, now: Instant) -> Option<(u64, Duration)> {
+        if new > 0 {
+            self.count += new;
+            self.since.get_or_insert(now);
+        }
+        let over = now.saturating_duration_since(self.since?);
+        if over < DROPOUT_WINDOW {
+            return None;
+        }
+        self.since = None;
+        Some((std::mem::take(&mut self.count), over))
+    }
+}
+
+/// A stream error that stops the capture, as the user sees it, with what
+/// to do about it.
+fn stream_failure(error: cpal::Error) -> Error {
+    let fix = match error.kind() {
+        cpal::ErrorKind::PermissionDenied => {
+            "allow this app to use the microphone in your system's privacy settings"
+        }
+        cpal::ErrorKind::DeviceBusy => "close the other app using it, or pick another device",
+        cpal::ErrorKind::DeviceNotAvailable => "connect it again: it reconnects on its own",
+        _ => "pick another audio input device",
+    };
+    Error::from(error)
+        .context("the audio input stopped")
+        .fix(fix)
+}
+
+/// `None` while it is not connected.
+fn find_device_by_id(id: &cpal::DeviceId) -> Result<Option<cpal::Device>> {
+    let mut devices = cpal::default_host()
+        .input_devices()
+        .context("could not list the audio input devices")?;
+    Ok(devices.find(|device| device.id().ok().as_ref() == Some(id)))
 }
 
 fn device_name(device: &cpal::Device) -> String {
-    // On Windows, cpal's `description().name()` returns generic names like "Microphone".
-    // The actual product name (e.g. "G433 Gaming Headset") is in the `extended` field,
-    // which comes from Windows' DEVPKEY_Device_FriendlyName (e.g. "Microphone (G433 Gaming Headset)").
-    // We prefer that when available.
-    // This works on all platforms: macOS and Linux already return good names in `name()`.
-    let Some(description) = device.description().ok() else {
-        return "Unknown device".to_owned();
-    };
-    if let Some(friendly) = description.extended().first() {
-        return friendly.clone();
+    match device.description() {
+        Ok(description) => description.to_string(),
+        Err(_) => "Unknown device".to_owned(),
     }
-    description.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the user can't act on is counted or flagged, never shown; what
+    /// they can is a failure that says what to do.
+    #[test]
+    fn only_a_stream_error_the_user_can_act_on_is_a_failure() {
+        let events = StreamEvents::default();
+        for ignored in [
+            cpal::ErrorKind::DeviceChanged,
+            cpal::ErrorKind::Xrun,
+            cpal::ErrorKind::Xrun,
+            cpal::ErrorKind::RealtimeDenied,
+        ] {
+            events.record(cpal::Error::new(ignored));
+        }
+        assert!(lock(&events.failure).is_none());
+        assert_eq!(events.dropouts.load(Ordering::Relaxed), 2);
+        assert!(events.rerouted.load(Ordering::Relaxed));
+
+        events.record(cpal::Error::new(cpal::ErrorKind::PermissionDenied));
+        let denied = lock(&events.failure).clone().unwrap();
+        assert_eq!(denied.kind(), utils::ErrorKind::User);
+        assert!(!denied.fixes().is_empty());
+    }
+
+    /// A burst of dropouts is one line, once the window has passed.
+    #[test]
+    fn dropouts_are_counted_over_a_window() {
+        let start = Instant::now();
+        let mut tally = DropoutTally::default();
+        assert_eq!(tally.record(0, start), None, "nothing to log");
+        assert_eq!(tally.record(3, start), None);
+        assert_eq!(tally.record(2, start + Duration::from_secs(1)), None);
+        let (count, over) = tally.record(0, start + DROPOUT_WINDOW).unwrap();
+        assert_eq!((count, over), (5, DROPOUT_WINDOW));
+        assert_eq!(
+            tally.record(0, start + DROPOUT_WINDOW * 3),
+            None,
+            "logged once"
+        );
+    }
 }

@@ -5,6 +5,6 @@
   {name: "progress_0", variables: {progress: 0.0}},
   {name: "progress_25", variables: {progress: 0.25}},
   {name: "progress_50", variables: {progress: 0.5}},
-  {name: "progress_75", variables: {progress: 0.75}},
+  {name: "progress_75", variables: {progress: 0.75}, ssim: 0.96}, // 0.970 on lavapipe, 0.976 on Metal
   {name: "progress_100", variables: {progress: 1.0}},
 ]

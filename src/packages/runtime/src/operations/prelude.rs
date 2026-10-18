@@ -27,10 +27,10 @@ pub use crate::operations::shader_type::ShaderType;
 pub use crate::operations::source::Source;
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFallDesc, OpAnimateTextRotateDesc,
-    OpAnimateTextScaleDesc, OpFloatToTextDesc, OpGenerateGlyphAtlasDesc, OpParseFontDesc,
-    OpParseStringDesc, OpMarkdownToRichTextDesc, OpPlainTextToRichTextDesc, OpShapeTextDesc, OpTextMesherDesc,
-    OpTextTemplateDesc, RichTextStyle, TemplateSegment, TextAlign, TextTemplateInput,
-    names_used_in_template, parse_template,
+    OpAnimateTextScaleDesc, OpFloatToTextDesc, OpGenerateGlyphAtlasDesc, OpMarkdownToRichTextDesc,
+    OpParseFontDesc, OpParseStringDesc, OpPlainTextToRichTextDesc, OpShapeTextDesc,
+    OpTextMesherDesc, OpTextTemplateDesc, RichTextStyle, TemplateSegment, TextAlign,
+    TextTemplateInput, names_used_in_template, parse_template,
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{

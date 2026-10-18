@@ -1,27 +1,173 @@
-## Cleanup
+## Laying a solid foundation for the Editor, doing all the big systems that get more and more costly the later you do them, and that help development as soon as they are in
 
-- setup a workflow to update dependencies regularly (including our forks, we should merge latest upstream into them): when updating claude should give me a changelog, we should consider if new features of the lib could be useful to us and if we should change things to use them (new egui widget, new graphics feature in wgpu etc)
+### Tasks system
 
+- What would be the next steps of the Task system?
+
+### Compilation caches / Thumbnail caches
+
+share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?) Also keep assets loaded like images (the Image Library already does that ? Can we improve that system ? and generalize to 3D model loading etc)
+Also thumbnail caches is the same mechanism ?
+
+### Merge Editor branch into main
+
+### Serialization
+
+how do we merge history in a shared project?
+(btw, one hisotyr per scene? would make sense)
+when creating a new project it asks you if it is solo or shared (and on hover tells you what changes: auto-packing mode etc)
+
+- setup backward compatibility now?
+- need its own solid battery of tests?
+- each scene should be a separate file
+- autosave
+- copy/paste of nodes should go into the clipboard, as serialized data
+
+### User Settings
+
+### Split editor / window / Async runtime
+
+- share one runtime between all the output windows ? How does it work if each has its own render loop schedule?
+
+- What is the proper way to handle vsync ? Respecting the vsync the screen wants, not an arbitrary 60 number
+- `CommandContext` grows by one field, one positional `new()` parameter and two threading lines at its construction sites in `editor_state` for every menu or dialog a command can open (`palette`, `nodes_menu_request`, `image_export_dialog`). Group the editor's view state into one struct passed as a single `&mut`?
+- how to make sure the runtime rendering doesn't conflict with ui rendering and slow it down ? Especially since they share textures (the UI displays them). (I think the Task System already solved this, at least partially)
+
+### Claude setup
+
+- keep the auto-loaded context bounded (AGENTS.md plus GENERAL.md is long; measuring its token count once a release would tell you when to split).
 - reorganize structure of the docs folder ?
+- are our Gotchas sections really relevant?
+- Isn't info too much duplicated between markdown files, doc comments etc? What is the best organization?
 
-Ask Claude what other good dev practices / workflows we have not setup yet for the project (maybe some AI specific ?).
-- Changelog (listing all the new features and bug fixes between version, guideline: write a line there each time you implement something, better than having to recall at the moment of the release what all the new changes are)
-- Telemetry -> but people don't like it
-- Launcher -> for later, for now people can buy on steam to get auto-updates
-- Button "Report bug" that sends us the logs and a message from the user, and their project file
-- Project save (with retrocompatibility ?)
-- User Settings
-- Les Commandes il faut les mettre en place relativement tôt, et les tester
-- Command Palette is very nice, with fuzzy search, and recent commands
-- Profiler
+### Profiling / Benchmark
 
-## UI, Editor
+- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
+- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
+- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
+  - The true thing is we should see the generated RtFunction, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
+- Tests like at Smode that assert the perfs of something haven't gotten worse? Both for UI and Runtime?
 
-- Generate node thumbnails
+### GPU debug tools
 
-## IrGraph
+- a command that triggers a RenderDoc frame capture, and a window listing live GPU resources and memory use. Leaks in long VJ sessions only show up after an hour.
+
+### New runtime data model, pin semantic etc
+
+### Perform mode / Play mode
+
+- to distinguish "editing a slider in the editor" vs "editing the value during a show, like via midi or osc or timeline or script or trigger etc" maybe we have a Play mode like unity ? This would also prevent people from forgetting to switch to perfmor mode / on-air before a show. This clarifies : you can edit varaibles during a show, and when you stop it everything is back to initial state, ready to be played again from the beginning. The thing to avoid : it's confusing in Unity when you edit something during Play, and then at the end of play you lose your edits. Maybe we have two separate panels: everything changed in the editor, even during play, is persisted, and you have a separate Perform panel whose edits are only for one Play session ?
+This also maybe clarifies the question of the VariableRegistry which is both a runtime concept, and also manipulated by the editor. Maybe instead we keep the two worlds separate ? Maybe this even means Editor could be done with web tech, since VaraibleRegistry is purely a Player concern, which can have its ugly debuggin ui in egui. Maybe all the nice editor stuff is done in web, and all the debug tooling and Player UI is done in egui ? BUt probably complicates things, and ideally we wouldstill reuse the same Variable widget (eg slider for float variable), and variable types to edit both in the editor and at runtime. Maybe we even keep a single VariableRegistry, and startng Play just makes a copy of the variable registry so edits done during play don't affect the original in the inspector ?
+The Play could start a new window(s) of the Player, so that the editor stays separate, and starts a Player process when it wants to play. This way it is the exact same mode as if the player was started directly from the project, without going through the Editor
+Problem : it might be too complex of a system for people who just want to patch and hack around. The unity model is better for big projects, profesionnal users. We would lose the immediacy of "i midi learn this slider, and now i can move it with my controller". Or maybe we keep the "immediate mode", and also have a dedicated Play mode that oopens the proper fullscreen window, so people are still forced to use it, it still properly enables perf optimizations, and doesn'tt persist anything that happens during Play (unless it was edited manually via the editor)
+
+### User Documentation
+
+- very important to keep it updated when we change things. And ideally have it nicely integrated inside the software, eg having it contextually when hovering some UI elements or a given node. And also have interactive examples/tutorials directly in the software?
+
+- need its own kinds of tests? Eg asserting that everything has a documentation?
+
+- A shortcuts cheatsheet inside the editor (a Help menu entry, or a command in the palette), listing every keyboard shortcut and canvas gesture. Generated from the keymap and from `egui-noodle`'s `docs/shortcuts.md`, so it can't drift the way a hand-written list in the release notes does (see `2.0.0-alpha.1`'s Highlights in `CHANGELOG.md`)
+
+### Launcher / Auto-updates
+
+-> for later, for now people can buy on steam to get auto-updates
+(will become important when we setup the "1€ per month to get updates one month in advance" and will want to release new versions very regularly with nice small updates, fixes, etc)
+
+Also auto-updates? At least for the launcher, maybe we can do it for the Editor for now, bypassing the launcher, as long as we ensure serialization is always compatible, at least during the beta/ptut period
+
+### Web version
+
+- [[Web]]: the [[Player]] runs in a browser, and so will a restricted Editor at launch, for outreach: workshops with nothing to install, trying Coollab from a link, remixable shared projects. Not for beta testers: a native update check or the [[Launcher]] gets them new versions for less, and tests the real product. See `188-Web Editor.md`. Today only web-readiness is enforced (`scripts/check_browser_build.py`). Left to do:
+	- The web Player's entry point, and the async GPU work it needs (the `TODO(Web)`s in `runtime`: device creation, error scopes, readback)
+	- Make the Editor crate build without `winit` / `egui-winit` outside its platform shell (`main.rs`, `editor_window.rs`), so the rest gets checked for the browser too. `EditorState` no longer needs a window, but still takes a `winit::Window` as the file picker's parent
+	- Versioned project files with migrations, rather than forbidding saves on the web
+	- WebGPU gaps: no `POLYGON_MODE_LINE` (wireframe renderer), `FLOAT32_FILTERABLE` is optional; `cosmic-text` can't reach system fonts, so bundle them
+	- Where a browser build gets the node library and a node's sibling files (`.vs`, IMPORTED images) from: embedded, or fetched
+
+- need to run all the tests (eg UI tests) in Browser too, on top of windows+mac+linux (do we need to test each browser separately ? Chrome+Firefox+Safari at least? Since every other browser reuses the core of one of those three right?)
+
+### Tests
+
+- every node that ships with the actual Coollab editor should be snapshot tested to ensure it always renders the same (same code as thumbnails, a modifier gets a standard test image it applies to (might be a different image than from thumbnails: thumbnails want to be aesthetic and showcase the feature properly, tests with simply want to use test pattern? Or maybe its better to use the same rendering as thumbnails exactly, ensuring thumbnails always render the same))
+
+- Fuzz and property tests. They are what actually enforces your "never panic" rule:
+  - random graphs, asserting codegen returns Ok or Err and never panics;
+  - cargo-fuzz on the ISF and GLSL parsers and on the project loader.
+
+- src/tests is actually just the tests for the runtime / renderer, so maybe it should move inside that crate? The UI tests live inside the editor, etc
+
+- should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
+
+- setup tests for all the new features
+  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
+  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
+
+- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
+
+- "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
+
+### No Sleep
+
+eg when exporting video you can turn the screen off but keep computer running
+during Play you must keep the screen on
+
+### Localization
+
+- Do I want to do it?
+
+## What does it take to finally make some cool creations? (i.e. what does the PTUT want, but that is not a priority in terms of saving time in the long run)
+
+### Display params of effects in the inspector
+
+- Need to cleanup the Variables system, maybe do the big data model change, pin semantics etc!
+
+### Properly select what is the current output node
+
+### Make a selection of useful ISF effects
+
+- Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
+
+### Let people import their own ISF
+
+- In release  (or should it be a separate flag?) don't hot reload the built in nodes, only the folder with the ones added by the user. Should we include_dir! the built-in nodes to bake them in the exe? If there are many isn't it a problem?
+
+### Reintroduce v1's nodes? Or export scenes from v1 to v2
+
+### Expose 3D nodes
+
+### Expose Text nodes
+
+### Polish the Switcher
+
+- Having the switcher as a node is cool, but we *also* need a dedicated UI really like resolume's grid where all the space is dedicated to laying out all your clips
+
+### Scenes
+
+Maybe a module can also indicate if a param is slow to change at runtime, eg if it can't/doesn't want to keep things loaded all the time. This would say "hey this is a configuration, but please don't play with it at runtime, or at least warn your users they shouldn't do that"
+
+In Coollab, an input port of a scene should be told if what it receives is animated or not, so it can optimize even across function call boundaries. (cd mod's "Baked vs Live")
+
+- save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
+  - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
+
+### Nodes Library / Nodes Menu
+
+- node menu with thumbnails, auto-gen thumbnails for every node, including your custom scene (right-click -> regenerate thumbnail to update it ? Or do we update auto after every save of the scene ? By rendering with the scene with all its params at default value, time at 0 etc)
+- Maybe if two UI nodes have the same name+category+etc we just create one node, but it has a dropdown to select between the two actual nodes. This way we could have a Blur node, and if we (or someone else) wants to implement another blur algorithm, it will end up as an option on the usual Blur node. For the users it's nice it means there is a simple concept (Blur), no confusing "Over (light)" and "Over (paint)". And they can switch the "mode" to see what works best for them.
+
+### Improve nodes UX
+
+- Wire snapping affordance: when a dragged wire comes close enough to a pin, a short link grows out of the pin toward the wire, showing what releasing will connect to. Seen in a node program whose name we lost; Node Wrangler's lazy connect is the same idea at node scale. Belongs in [[egui-noodle]] once `pin_at` drives an overlay.
+- [[TiXL]] and [[Blender]] have a very good graph UX, take some inspiratoin
+- is there still a point in `to_ui_graph` ? now that we own the model, the model could be the ui graph directly, passed to noodle for displaying, and the the compiler for compiling
+- nodes minimap, like the nodes lib i used to use in Coollab
+
+## Engine / Renderer
 
 ### Cleanups
+
+- debug option to output the IrGraph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
 
 - step in end-session-recap : ask if it's worth writing an article about what we just did. Let me judge most of the time, unless you know it's a small cleanup thing.
 
@@ -77,10 +223,12 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 ### Pin semantic
 
+- PB: when creating a node group that eg represents a 3D scenes, users want to manipulate its output as a single Model pin, not separate vertex and index buffers etc. So, maybe not in the IR graph, but at least in the data graph, or even one lever higher, we need to have more complex pins to store eg a full 3D scene. => probably the Table solve this
+
 - In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
 => indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
 => and what the fuck is VideoTime?
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
+- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Deliberately *not* snapshot-tested: whether resetting is the right default - or whether there should be several behaviours to pick from - is undecided, and a reference image would pin a decision we expect to move. See [[Image Switcher (Launchpad Node)]])
 
 - maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
 
@@ -93,16 +241,28 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 
 - the shadertoy/isf always returns a node with one image output pin, so we should have something in the rust type system to indicate that. Eg maybe a IrGeneratorNode type ? So that eg the Switcher instead of storing any nodes stores an actual IrGeneratorNode ? And also difference test wouldn't have to do the runtime-checked `try_connect(moving_disk)` if we knew moving_disk as a single output pin of Image (the check would move to compile time)
 
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Need to do an irgraph test to enforce the behaviour of resetting time or not. Can have two subscenes that just do an OpFlatColor (one red, one green, and add the two channels))
-
 - maybe RenderSize just become one normal input of the graph, in case you want your graph to produce images. This makes non-image graphs (eg one that just outputs a string) not having to be coupled with that RenderSize concept. It's very good that RenderSize is a pin because we might want to render a specific subgraph at half resolution, so it's good that it's not reading from a global RenderSize variable, but instead has an explicit input.
-  - The auto-resize to render size at the end of the OpSequence that the runtime currently does probably disappear ? It's the responsibility of the IrnGraph to do that. And for example some graphs that are just ()->Image can't have their render size controlled (eg just a LoadImage node). (We should add warning if an input pin is unused, to avoid people forgetting to use their RenderSize input) This avoids putting a resize if the graph can already prove that it's output is at the right size. But adds the risk of forgetting to resize at the end of the graph if necessary. But that also removes the weird thing were the runtime injects a resize that you have no control over (Fit and Placement modes)
+  - The auto-resize to render size at the end of the RtFunction that the runtime currently does probably disappear ? It's the responsibility of the IrnGraph to do that. And for example some graphs that are just ()->Image can't have their render size controlled (eg just a LoadImage node). (We should add warning if an input pin is unused, to avoid people forgetting to use their RenderSize input) This avoids putting a resize if the graph can already prove that it's output is at the right size. But adds the risk of forgetting to resize at the end of the graph if necessary. But that also removes the weird thing were the runtime injects a resize that you have no control over (Fit and Placement modes)
   - Nodes like a gen ai that always renders at 500x500 would not have a RenderSize pin. If we want to control RenderSize we would have to explicitly place a Resize node. Some .mod too would not necessarily be able to respect the RenderSize
   - A node that splits the screen in 4 and renders 4 different scenes in each corner, can tell each scene to render at half resolution.
 - Probably Time and FrameIndex (and CurrentDate) too become explicit pins on the Node, this way we can choose how we control them (eg a Switcher can decide to have one FrameIndex per scene, or not, and reset it by itself when switching scene). This pushes towards a Pin Semantic rather than one global Node Signature. Since eg the snapshot tests when something that take a RenderSize and outputs an Image, but then if there is a Time pin we will provide the necessary info, same for FrameIndex, CurrentDate etc. And some nodes will not have those pins if they don't need that info, and then we can still use them. So the Snapshot Test will need to iterate over all the pins with semantics, and provide each of them if they are requested. This is a much nicer design than global Variables.
 - Some pin need fixed semantics (maybe better than the primary vs secondary distinction ?) Eg RenderSize is a semantic. The current image producing nodes that the runtime expects would be of the shape RenderSize->Image. And the new string snapshot tests would be of the shape ()->String.
   - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
 - Replace the graph's input pins with DtnGraphInputs and DtnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during codegen it will not cause problem with runtime caching
+
+### Runtime
+
+- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
+- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
+  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
+  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
+
+- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
+
+### Compiler backend
+
+- code-review lower.rs
+- Need to analyze the whole design of the backend / lowering and improve things, remove boilerplate, reduce chances for making programming errors
 
 ### Test IrGraph features, introduce loops
 
@@ -117,84 +277,16 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
 - all our small logic and arithmetic ops (eg taking render size and dividing it by two, or looping until a texture size is 1, etc) should they be expressed via a scripting language ? Probably not we don't want to spawn a Lua interpreter if we know at compile time that we just want to divide a number by 2 (Script are great for custom user-defined complex number processing pipelines). So we probably need an efficient way to represent them for the runtime. The are kind of ops, but still quite different from the current ones : no heavy calculation, no need for caching, they just output one number / bool, not a full image or buffer. In some sense they are similar to the ValueSources : they produce a Value that doesn't need caching. Maybe we should revisit our design and have ValueSources be normal ops that put a value into a register. Some ops need caching, others don't and that's okay maybe ? Also : is a register really a nice perf gain ? or simplicity gain ? Maybe we can use another concept. Anyways, we need a way to express compute the bool "is image.width > 1" and then pass that bool as a loop condition / jump statement condition. Or maybe we need a completely other level than the OpList ? Maybe these two concepts do not mix well together ? (big computation intensive ops, and small computation ops) Though it would be nice to unify them.
 - Bokeh blur
 
-### UI for IrGraph
+### Debug UI for IrGraph
 
 - start by a UI for the IrGraph, where we can see caching, what is rendering and what is not, each frame. Also preview thumbnail the output of each node (texture, or number, or buffer)
   - Also allow to create/edit IrGraphs from that UI
-- ui automatable / scriptable / MCP from day one ? So we can write automatic tests for the UI? Or if not going through the UI, having an Action system so everything can be done via script
-- Task system (so we can compile the graph NOT on the ui thread). Guideline: never do slow things on the UI thread. A good task system will help a lot, we can use it for the hot reloading of all nodes, make sure it's not too costly, but also runs frequently, and also does not take priority over more important tasks. Autosave too should be on a background thread.
-- design Debug Options system (cf below). Eg to monitor all tasks, see the invisible ones (the ones that don't have a progress bar). Need the toaster notif system from Coollab v1
-- how to make sure the runtime rendering doesn't conflict with ui rendering and slow it down ? Especially since they share textures (the UI displays them)
-- save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
-  - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
-- PB: when creating a node group that eg represents a 3D scenes, users want to manipulate its output as a single Model pin, not separate vertex and index buffers etc. So, maybe not in the IR graph, but at least in the data graph, or even one lever higher, we need to have more complex pins to store eg a full 3D scene.
-- node menu with thumbnails, auto-gen thumbnails for every node, including your custom scene (right-click -> regenerate thumbnail to update it ? Or do we update auto after every save of the scene ? By rendering with the scene with all its params at default value, time at 0 etc)
 
-## Error logging / debug options
+## Cool effects
 
-- Debug Option is just a Variable in a blackboard ? (probably not the main blackboard, but another on the side) We can reuse the Even type for buttons Debug Opt, and Boolean for toggle Debug Opts
-- read the TODO(Error)
-- review the bail! macro, apply it everywhere if we like it (is it a good idea ? i feel like it obscures the code. But if it's standard rust practice keep it)
-- setup proper error handling system
-- maybe the distinction between user-facing errors and dev errors can be at the level of the Error enum : we know that some variants are for users, other for devs, and the low level function that returns the error doesn't have to know about that choice (one caveat : maybe sometimes the same error type can be shown to user or not. But maybe in that case we add a bool to that variant of the enum ?)
-	- the editor has no error-surfacing UI at all: everything goes to `tracing`. An internal error (`utils::is_internal`) should be visibly distinguishable from a user error
-- `dir_has_entries` should return an internal error when dir is not found / no right to read
-- always return Errors; avoid `debug!`, logging, etc.; never silently ignore errors / empty-options returned by a call to a function / library
-- "debug options" system (claude should feel free to create some, also it can use them for debugging (need a way to enable / disable them programmatically) Claude should know the list of them to know the debugging tools available to it when it needs to debug something) ((cf `69-MCP - HTTP - AI Agent Integration.md`))
-  - Criterion for the system:
-    - can set them via CLI flags
-    - can set them programmatically
-    - can set them from the UI, and they are serialized (is it a good idea ? it would conflict with setting them from CLI. And do users want it ? They probably only enable it because i tell them to, and then they forget to disable it. If we do so, we should make sure that useful things like framerate are not in debug options)
-    - each app has it's own
-    - each "module" can declare it's own, so that eg any app using the Compiler crate gets the Compiler debug options
-    - must be very easy to add new debug options (use macros ? or a stringly-typed system)
-  - debug option to print whenever we rerender
-  - those logs like `debug!("Loading image from disk: {}", canonical_path.display());` should be enable by a debug option ? Or always present is fine ?
-  - debug option to output the IrGraph as a standard graph format that we could then preview (we could even use a web package to preview it in-app)
-  - Revisit this section of AGENTS.md, probably make a dedicated ddebug option section
-> **Invest in debug tools.** They pay off later, and many of them (history viewers, registry inspectors, etc.) are also useful to power users - keep them in the final build rather than gating them behind a debug feature flag.
-- also revisit the error handling section of agents.md
-- guideline: error messagess should be explicit and give as much context as possible, and propose potential solutions to try (or say that it's likely a bug and should be reported to the devs)
-- cleaner logging: log file inside dev dir, allways same errors in log file and console, and toast in ui in debug mode. Use that crate that allows to progressively add context to error messages (cf that video about error handling)
-- make debug print also show in console
-- Make a trait, impl it for `Option` and `Result`, with methods `log()`, `log_and_panick()` ??
-- go ahead and fix all the simple TODOs, especially error logging (once we have that proper system in place)
+- Very efficient blur: https://youtu.be/YJVYX8tllj4
 
-## Compiler backend
-
-- code-review lower.rs
-- Need to analyze the whole design of the backend / lowering and improve things, remove boilerplate, reduce chances for making programming errors
-
-## Runtime
-
-- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
-- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
-  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
-  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
-
-- Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
-
-## Profiling / Benchmark
-
-- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
-- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
-- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
-  - The true thing is we should see the generated OpSequence, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
-
-## Tests
-
-- should all of the effects we ship in the editor be snapshot-tested too ? I think so. Don't duplicate them in the tests folder, instead the test app should grab them somehow from the editor folder. Also make sure we don't duplicate too much, keep the complex tests in the test folder only if they were showcasing a bug we fixed, otherwise if it's already in the editor it shouldn't be in tests too. Eg some (all?) of our transitions will be in the editor already so we can remove them from the tests. 
-
-- setup tests for all the new features
-  - test the Switcher
-  - for audio features, test with 1, 2 or 3 channels per audio data, so we can verify if PerChannel works properly
-  - How to test audio input features ? We can at least test input from audio file, and also test volume and fft on fixed audio data. And ideally they output a string into a file, it's easier than to output an image (but NO, it's harder to visually confirm if the output is correct or not)
-
-- Multithread: each test is a task, run on a thread pool => NO, makes it more complicated, risk of tests interfering (eg if a test needs several threads), and risk of bugs. And they mostly are gpu-bound anyways so it probably doesn't save much time?
-
-- "Export as test" command from UI, takes the current scene, saves just the compiler representation of it (nodes, without their position) ("UiGraph").
-
-## Comm
+## Communication
 
 - décider d'une plateforme de crowdfunding (OpenCollective ? Patreon ? les deux ? une autre ?). Aussi quelle est la meilleure stratégie crowdfunding ? Donner accès aux versions beta ? Meetup avec dev, pouvoir donner feedback et idées, etc ? Ptet tous les articles sont toujours publis (cross-postés sur le blog) et comme ça ils teasent les features, et ça c'est pour les patreon uniquement l'early-access
 - consider Product Hunt, cf PixieEditor https://www.producthunt.com/products/pixieditor?utm_source=other&utm_medium=social
@@ -202,6 +294,9 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
   - **Steam** - a store page (Krita-style: free, optional paid). Worth it for distribution + wishlists, but it's a real commitment (Steamworks onboarding, the $100 fee, store assets). Create it when we're ready to sell/distribute, then announce via its dashboard (no API).
   - **Product Hunt** - a one-off launch day (cf. PixiEditor). Pick the date deliberately, prep the gallery + maker comment (`/cross-post` produces `product-hunt.txt`). Fully manual.
   - When either goes live, add it via `/update-link` and flip its row in `brand/links.md` from *planned* to live.
+
+- Announce Beta + "corwdfunding strategy": 
+  - I release the first beta for everyone once it is ready, and then for updates they land with 1 month delay free and open source. Basically I have two version of the code: the one I am working one, and that patreons get access, and then after 1 month each bit of code moves into the public version of the code. This allows me to keep the project fully free and open-source, while still giving some perks to the people who help me support the project. The money is not meant to become my salary, this would require too many people to donate and I don't necessarily expect that to happen any time soon. But it allows me to make cool stuff happen, like an in-person meeting / party, or paying the trip for interns to go some cool places like conferences, festivals to play their creation etc. First goal might be to help pay the trip to Lille for the ptut. I can ask them to ask around them for people to donate, all the Imacs etc. And we can make cool insta stories showing what we have been able to do with the money people gave us! And pitch the next monetary goal, like in-person meeting / party that would be so amazing. It's cool if people can see goals: what their money will be used for, we can eg give an estimate of how much it would cost for a trip for 4 persons in Lille.
 
 ## Pull Request / publish
 
@@ -214,16 +309,11 @@ Ask Claude what other good dev practices / workflows we have not setup yet for t
     > Hi! Here is a PR for naga! I'm starting with small ones but I would really like to get involved into improving the GLSL frontend as I need it for a personal project. So any advice / good practices are welcome as I learn the codebase and get ready to tackle bigger PRs! (I'm creating a VJ app where you can import ISF shaders, so I need to make sure that we support any random glsl shader found on the Internet)
 - publish our DATE ISF shader on the online ISF browsing site
 
-## Editor
-
-- Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
-
 ##
 
 - support running debug exe outside of the ide (node path problems)
 - investigate quality of hash used when choosing var id (important, saved in project file)
 - sometimes we use version(), sometimes we use hash, maybe always using hash is better? But how to handle "always changes"? (nb: that always/never/maybe enum is annoying because we often have to convert it to a single version number)
-- tell it that we are cross platform and shouldn't accept something that works just on windows 
 - 14573 760
 Build a nice resolution picker, with presets and ability to save your own, and ability to scale (eg use 1080p, but then halve resolution)
 
@@ -257,11 +347,8 @@ Build a nice resolution picker, with presets and ability to save your own, and a
   - button "Add to collection" with a tooltip saying it copies file locally
   - make isf module private again ? And expose something at the compiler level to load isf?
   - remove fallback_image_path
-- start implementing switcher: nice UI, transitions, layering effects on each other, and handling the Runtime implementation of a Switcher
 - export Coollab 1.x to ISF (could even do multiple ISF in a row if we have a Caching node)
 - hot reloading of images (make a note for later to disable in Perform mode? but some funny setups might depend on that (e.g. another system modifies the image on disk and the user expects it to reload) Its probably fine to always be hot-reloading (but keep a note of that design decision))
-- for switcher node we should have a Subgraph node. Maybe then we remove the IrGraph class completely and move all the code to the node? This avoids duplication. And by default instead of storing an IrGraph for each Output, either we store a `dyn Operation`, or we hardcode the fact that it's always a `Subgraph`
-- Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
 - For post-process switcher, the sub-graphs need the input image? We probably need a new texture source with the ID of the "pin" inside the switcher, or maybe we point them directly to the right Operation in the parent graph at compile time.
 - How do we share the command encoder between the parent and child graph?
 - Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
@@ -280,11 +367,8 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 		- button "Add to collection" with a tooltip saying it copies file locally
 		- make isf module private again? And expose something at the compiler level to load isf?
 		- remove `fallback_image_path`
+- Layering effects on each other inside a switcher scene - the [[Layer]] stack, which is the half of the switcher work still open.
 - [[Image Switcher (Launchpad Node)]]. The plan is to test that feature, which is the big highlight of 2.0, and be able to demo it to people quickly during the [[Crowdfunding]]. And then the rest of the compiler will be built later, but for now with [[ISF]] we already have enough generators and modifiers and transitions.
-	- start implementing switcher: nice UI, transitions, layering effects on each other, and handling the Runtime implementation of a Switcher
-	- for switcher node we should have a `Subgraph` node. Maybe then we remove the `IrGraph` class completely and move all the code to the node? This avoids duplication. By default instead of storing an `IrGraph` for each Output, either store a `dyn Operation` or hardcode that it's always a `Subgraph`
-	- Implement switcher node, with transitions. It decides which subgraph(s) to execute and then optionally blends them
-	- For post-process switcher, the sub-graphs need the input image — probably need a new texture source with the ID of the "pin" inside the switcher, or point them directly to the right Operation in the parent graph at compile time
 	- How do we share the command encoder between the parent and child graph?
 	- Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
 - Coollab 1.x Export to ISF — could even do multiple ISF in a row if we have a Caching node. See [[Export ISF from v1]] for the v1→v2 specifics
@@ -293,7 +377,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - [[Scene]]
 - [[Mapping]]
 - Output to wifi (LED)
-- Choose a [[License]]
 - Color Ramp
 	- Color Spaces
 		- I need to learn more about HDR. Are there things I need to think about now to prepare support in the future?
@@ -327,3 +410,4 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - I like the name: Flow graph for control flow, logic, events over time, and Data graph for "stateless", "pure", functional, declarative, given some inputs produce an output *immediately*
 - Outputting to a screen at a given FPS can be a Flow graph?
   - Flow graphs should kinda mix with data graphs, namely they should accept normal Data pins on top of their dedicated Control Flow pins, and so you could have Data nodes in a Flow graph.
+- Re-decide on merit the past decisions that cited churn (`AGENTS.md`: churn is never a reason): `42-Naga GLSL Fixes Upstreamed.md` line 47 kept naga's split Image/Sampler types because a combined one "would ripple through every backend"; `166-Internal Errors.md` is already superseded by `204-Error Reporting.md`. Grep `post-mortems/` for "ripple", "touch every", "call sites" when one of those areas is next worked on.

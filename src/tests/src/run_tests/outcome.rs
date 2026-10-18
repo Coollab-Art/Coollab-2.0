@@ -1,4 +1,10 @@
-use utils::ImageSize;
+use utils::{Error, ImageSize};
+
+/// How a failing test shows an error: everything about it - the kind, the
+/// fixes, the cause, the backtrace of a bug - not only its one-line form.
+pub(super) fn describe(error: &Error) -> String {
+    error.details().trim_end().to_owned()
+}
 
 pub(super) struct TestResult {
     pub(super) display_name: String,

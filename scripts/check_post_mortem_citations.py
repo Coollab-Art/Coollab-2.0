@@ -18,17 +18,21 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CITATION = re.compile(r"`(\d+-[^`\n]*?\.md)`")
 
 
+def post_mortems():
+    yield from (ROOT / "post-mortems").glob("*.md")
+
+
 def files_that_cite():
     """Everywhere a citation must resolve - post-mortems included, since they cite
     each other and a citation is always written out in full (never elided)."""
     yield from (ROOT / "src").rglob("*.rs")
     yield from (ROOT / "guidelines").glob("*.md")
-    yield from (ROOT / "post-mortems").glob("*.md")
+    yield from post_mortems()
     yield ROOT / "AGENTS.md"
 
 
 def main() -> int:
-    existing = {path.name for path in (ROOT / "post-mortems").glob("*.md")}
+    existing = {path.name for path in post_mortems()}
     broken = []
     total = 0
     for path in files_that_cite():
@@ -45,8 +49,9 @@ def main() -> int:
         for file, number, name in broken:
             print(f"  {file}:{number}  {name}", file=sys.stderr)
         print(
-            "\nEach must name a file in post-mortems/. If a post-mortem was renamed, update "
-            "the citations; if a rename swept through a citation string, restore it.",
+            "\nEach must name a file in post-mortems/. If a "
+            "post-mortem was renamed, update the citations; if a rename swept through a "
+            "citation string, restore it.",
             file=sys.stderr,
         )
         return 1

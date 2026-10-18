@@ -30,10 +30,9 @@ impl Operation for OpColorAttachmentDesc {
         let image = {
             let value = ctx.resolve_data(self.image.from)?;
             let Data::Image(image) = value else {
-                return Err(format!(
+                return Err(internal_error!(
                     "ColorAttachment image pin fed by non-Image value {value:?} (compiler bug)"
-                )
-                .into());
+                ));
             };
             image
         };
@@ -42,10 +41,9 @@ impl Operation for OpColorAttachmentDesc {
         let ops = if let Some(clear_color) = &self.clear_color {
             if let Ok(color_data) = ctx.resolve_value(clear_color.from) {
                 let Value::Color(color) = color_data else {
-                    return Err(format!(
+                    return Err(internal_error!(
                         "ColorAttachment clear_color pin fed by non-Color value {color_data:?} (compiler bug)"
-                    )
-                    .into());
+                    ));
                 };
                 wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {

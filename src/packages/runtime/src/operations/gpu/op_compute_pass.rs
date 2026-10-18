@@ -56,9 +56,9 @@ impl OpComputePassDesc {
     /// side, which cannot see this file.
     fn dispatch(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
         if self.storage_outputs.is_empty() {
-            return Err(
-                "ComputePass writes nothing - it needs at least one storage texture output".into(),
-            );
+            return Err(user_error!(
+                "ComputePass writes nothing - it needs at least one storage texture output"
+            ));
         }
 
         let pipeline_data = ctx.resolve_compute_pipeline(self.pipeline.from)?;
@@ -180,7 +180,7 @@ impl Operation for OpComputePass {
         self.label.as_deref().unwrap_or("ComputePass")
     }
 
-    #[instrument(skip(ctx))]
+    #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         Ok(self.dispatch(ctx)?.into_iter().map(Data::Image).collect())
     }

@@ -72,7 +72,7 @@ impl Operation for OpShapeTextDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let font_system = ctx.resolve_font_system(self.font_system.from)?;
         let Value::RichText(rich_text) = ctx.resolve_value(self.text.from)? else {
-            return Err("Shape-Text expects a RichText input".into());
+            return Err(user_error!("Shape-Text expects a RichText input"));
         };
         let rich_text = rich_text.0;
         let line_height_multiplier =
@@ -106,7 +106,7 @@ impl Operation for OpShapeTextDesc {
 
         let mut font_system = font_system
             .lock()
-            .map_err(|_| "Shape-Text: the font system mutex was poisoned")?;
+            .map_err(|_| internal_error!("Shape-Text: the font system mutex was poisoned"))?;
 
         // The buffer metrics are a default; each span overrides them.
         let mut buffer = cosmic_text::Buffer::new(

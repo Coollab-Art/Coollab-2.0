@@ -32,11 +32,10 @@ impl Operation for OpConvertFloatToIntDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let value = ctx.resolve_value(self.float.from)?;
         let Value::Float(float) = &value else {
-            return Err(format!(
+            return Err(user_error!(
                 "Float-to-Int expects a Float input, got {:?}",
                 DataType::of_value(&value)
-            )
-            .into());
+            ));
         };
         Ok(vec![Data::Value(Value::Int(IntValue(float_as_int(
             float.0,

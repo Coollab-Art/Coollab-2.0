@@ -3,6 +3,7 @@
 use crate::test_definition::Variant;
 use std::path::Path;
 use utils::{Result, is_snake_case};
+use utils::{ResultExt, user_error};
 
 /// Returns a single default variant when the file doesn't exist.
 /// Errors if a variant name isn't snake_case (it ends up in a reference filename).
@@ -11,9 +12,9 @@ pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
         return Ok(vec![Variant::default()]);
     }
     let content = std::fs::read_to_string(json_path)
-        .map_err(|e| format!("Failed to read test config '{}': {e}", json_path.display()))?;
+        .with_context(|| format!("Failed to read test config '{}'", json_path.display()))?;
     let variants: Vec<Variant> = json5::from_str(&content)
-        .map_err(|e| format!("Failed to parse test config '{}': {e}", json_path.display()))?;
+        .with_context(|| format!("Failed to parse test config '{}'", json_path.display()))?;
     if variants.is_empty() {
         return Ok(vec![Variant::default()]);
     }
@@ -23,11 +24,10 @@ pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
         if let Some(name) = &variant.name
             && (name.is_empty() || !is_snake_case(name))
         {
-            return Err(format!(
+            return Err(user_error!(
                 "Variant name '{name}' in '{}' is not snake_case. Use lowercase letters, digits and single underscores (e.g. 'horizontal_fit_x'), just like test names.",
                 json_path.display()
-            )
-            .into());
+            ));
         }
     }
     Ok(variants)

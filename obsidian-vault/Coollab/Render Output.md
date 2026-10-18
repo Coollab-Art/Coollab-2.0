@@ -89,3 +89,12 @@ Salvaged from the deleted post-mortem 47-Multi-Window (it described the dead Dio
 - One render thread renders the scene once per frame, atomically swaps the result into a shared `latest_texture`, then notifies all output windows to redraw; each window just blits the latest texture to its surface on `RedrawRequested`.
 - Window create/destroy is driven by custom user events sent through `EventLoopProxy` (the UI thread never touches winit windows directly).
 - macOS requires the winit event loop on the main thread - rules out spawning the window/event loop on a background thread, so the editor's event loop must host the output windows.
+## Frame loop / output manager, redesigned (from the [[Task]] system design)
+
+- Resurrect and redesign the dioxus prototype's `RenderLoop` as a reusable package, since the [[Coollab Player]] needs it whether or not Play ([[Perform Mode]]) is a separate process.
+	- One clock evaluates the graph once per tick, producing every output node at once. If each output rendered the graph at its own rate, stateful ops ([[Feedback]], simulations) would advance at different speeds.
+	- Each output presents the *latest* frame at its own vsync: Mailbox where available, else a small present thread per output that only copies and presents. Ticks at the fastest output's rate, so no output is ever more than one frame behind (same conclusion as the LED-output bullet in [[Roadmap Dev]]).
+	- Fixed-update nodes get their own clock, separate from the render clock (see [[Global Architecture]]).
+	- Export is an output with an unbounded framerate (see [[Global Architecture]]), which is one more reason an export and Play can't run together: two clocks driving the same state.
+	- The task system's GPU lane is polled by whichever thread owns the live submissions: the UI thread today, this render thread later, a Player process maybe. The [[Task]] system stays agnostic to that choice.
+- Should Play run in a separate [[Coollab Player]] process? For: crash isolation, the OS preempts GPU work between processes (nothing inside one process can), and it is the exact code path of the standalone Player. Against: needs [[Serialization]] and serializable descs first, live edits during Play must cross a process boundary (losing immediacy), every asset and compiled shader is loaded twice, and MIDI ports are often exclusive to one process on Windows.

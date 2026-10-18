@@ -1,0 +1,357 @@
+//! The steps of one frame, which a host runs in order: `before_frame`, `ui`,
+//! `after_frame`.
+
+use super::EditorState;
+use super::dispatch::{answer_server_requests, execute_and_publish};
+use super::graph::{Compiling, RuntimePreview};
+use crate::command::server::Server;
+use crate::command::{
+    CommandCompletion, CommandContext, CommandQueue, PaletteRow, commands, keymap,
+};
+use crate::command_button::command_button;
+use crate::debug_options::{self, LOG_RECOMPILES};
+use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
+use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
+use crate::nodes_menu::show_nodes_menu_modal;
+use crate::progress_bars::show_progress_bars;
+use crate::tabs::TabViewerImpl;
+use crate::toasts::show_toasts;
+use egui::Button;
+use std::time::Duration;
+use tasks::{Budget, Lane, TaskEnd};
+
+/// How much of a frame the Main lane may take. Arbitrary: enough to apply a
+/// few results, too little to be felt.
+const MAIN_LANE_BUDGET: Duration = Duration::from_millis(2);
+
+impl EditorState {
+    /// Brings the graph up to date and renders it, before the UI that
+    /// displays the result is built. The graph renders *before* egui so its
+    /// texture is ready to be drawn this frame - which is also why the
+    /// preview's size is a frame old (see `show_preview`).
+    pub fn before_frame(&mut self) {
+        // Handed the editor itself: a Main slice applies a task's result
+        // (`192-Task System.md`).
+        let tasks = self.tasks.clone();
+        tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
+        self.surface_failed_ui_answers();
+        self.surface_unread_task_failures();
+
+        let compile_key = self.compile_key();
+        if self.last_compiled != Some(compile_key) {
+            if LOG_RECOMPILES.is_on() {
+                tracing::info!(
+                    "recompiling the preview - changed: {}",
+                    compile_key.describe_changes_since(self.last_compiled.as_ref())
+                );
+            }
+            // Recorded before compiling, so a failing graph is not retried
+            // every frame: the last good frame stays up with the error over it.
+            self.last_compiled = Some(compile_key);
+            self.start_compile();
+        }
+        self.apply_finished_compile();
+        let rendered = self.render_preview();
+        self.errors.set_status_from(StatusKey::Render, rendered);
+        // After the live frame, so background GPU work queues behind it, one
+        // slice per frame.
+        self.tasks
+            .poll(Lane::Gpu, &mut self.runtime, Budget::Count(1));
+        // What the GPU finished, to whoever awaits it: a readback's callback
+        // fires from here when the frame submitted nothing.
+        let polled = self.runtime.poll_device();
+        self.errors.set_status_from(StatusKey::GpuDevice, polled);
+        let audio = self.runtime.audio_failure().map_or(Ok(()), Err);
+        self.errors.set_status_from(StatusKey::AudioDevice, audio);
+    }
+
+    /// Builds the whole UI for one frame, then runs every command the frame
+    /// asked for.
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        self.update_frames_per_second(ui.ctx());
+
+        let dock_state = &mut self.dock_state;
+        let nodes_lib = &self.nodes_lib;
+        let node_graph = &mut self.node_graph;
+        let document = &mut self.document;
+        let history = &mut self.history;
+        let commands = &mut self.commands;
+        let node_ids = &mut self.node_ids;
+        let palette = &mut self.palette;
+        let image_export_dialog = &mut self.image_export_dialog;
+        let dialog_parent = self.dialog_parent.as_deref();
+        let debug_menu = &mut self.debug_menu;
+        let last_compiled = &mut self.last_compiled;
+        let server = self.server.as_ref();
+        let requests = &mut self.requests;
+        let nodes_menu_request = &mut self.nodes_menu_request;
+        let preview = self.preview.as_ref();
+        let mut preview_source = RuntimePreview {
+            runtime: &mut self.runtime,
+            blackboard: &self.blackboard,
+            preview,
+        };
+        let preview_size = &mut self.preview_size;
+        let errors = &mut self.errors;
+        let toasts = &mut self.toasts;
+        let frames_per_second = self.frames_per_second;
+        let compiling_for = self.compiling.as_ref().map(Compiling::age);
+        let tasks = &self.tasks;
+        let window_captures = &mut self.window_captures;
+        let ui_answers = &mut self.ui_answers;
+        let ui_automation = &mut self.ui_automation;
+        let quit = &mut self.quit;
+        let feedback = &mut self.feedback;
+        let log = self.log.as_ref();
+        let command_log = &mut self.command_log;
+        egui::Panel::top("menu_bar").show(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    command_button::<commands::image_export_dialog::Open>(
+                        ui,
+                        commands,
+                        Button::new("Export image..."),
+                    );
+                });
+                ui.menu_button("Edit", |ui| {
+                    command_button::<commands::history::Undo>(ui, commands, Button::new("Undo"));
+                    command_button::<commands::history::Redo>(ui, commands, Button::new("Redo"));
+                });
+                ui.menu_button("Help", |ui| show_help_menu(ui, commands));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    debug_menu.show(ui, commands);
+                    show_errors_menu(ui, errors);
+                    // Always in sight, for whatever the user wants to tell us.
+                    if ui.button("💬 Feedback").clicked() {
+                        commands.push(open_feedback(FeedbackKind::Feedback));
+                    }
+                });
+            });
+        });
+        debug_options::show_debug_views(ui.ctx(), commands, tasks);
+        show_progress_bars(ui, tasks, commands);
+        show_errors_window(ui.ctx(), errors, commands);
+        if let Some(server) = server
+            && let Some(error) = server.take_failure()
+        {
+            errors.set_status(
+                StatusKey::HttpServer,
+                error.fix("restart the editor to drive it over HTTP again"),
+                None,
+            );
+        }
+
+        let style = egui_dock::Style::from_egui(ui.style());
+        let mut viewer = TabViewerImpl {
+            nodes_lib,
+            node_graph,
+            document,
+            commands,
+            preview,
+            preview_size,
+            errors,
+            frames_per_second,
+            compiling_for,
+        };
+        egui_dock::DockArea::new(dock_state)
+            .style(style)
+            .show_inside(ui, &mut viewer);
+        for report in errors.take_new_reports() {
+            toasts.error(report);
+        }
+        show_toasts(ui, toasts, commands, tasks);
+
+        // Outside the dock, so it is centred on the screen and lives on the
+        // top layer rather than inside the canvas's transformed sublayer.
+        show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
+        image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
+        show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
+        show_about_window(ui.ctx(), &mut feedback.about);
+        quit.update(tasks);
+        quit.show_dialog(ui.ctx(), tasks, commands);
+        keymap::issue_shortcut_commands(ui, commands);
+        node_graph.issue_nudge_commands(ui, commands);
+        node_graph.issue_view_commands(ui, commands);
+
+        if palette.is_open() {
+            // Each row is judged against the editor as it stands, with
+            // its own `Ui` so the palette can be drawn with this one.
+            let mut judging_ui = ui.new_child(egui::UiBuilder::new().invisible());
+            let ctx = CommandContext::new(
+                document,
+                nodes_lib,
+                node_graph,
+                nodes_menu_request,
+                palette,
+                image_export_dialog,
+                node_ids,
+                &mut preview_source,
+                quit,
+                feedback,
+                server.map(Server::info),
+                tasks,
+                errors,
+                log,
+                &mut judging_ui,
+                history,
+            );
+            let rows = commands::palette_commands()
+                .into_iter()
+                .map(|command| PaletteRow {
+                    availability: command.availability(&ctx),
+                    command,
+                })
+                .collect();
+            let CommandContext { palette, .. } = ctx;
+            palette.show(ui.ctx(), rows, commands);
+        }
+
+        // Everything the frame asked for - by the UI, then by clients over
+        // HTTP - run now that the widgets are built. Inside the egui
+        // closure because a command may need the `Ui`, to measure a node
+        // before placing it.
+        let mut ctx = CommandContext::new(
+            document,
+            nodes_lib,
+            node_graph,
+            nodes_menu_request,
+            palette,
+            image_export_dialog,
+            node_ids,
+            &mut preview_source,
+            quit,
+            feedback,
+            server.map(Server::info),
+            tasks,
+            errors,
+            log,
+            ui,
+            history,
+        );
+        for command in commands.drain() {
+            match execute_and_publish(command, None, "ui", &mut ctx, server, command_log) {
+                Ok(CommandCompletion::Done(_)) => {}
+                // Kept for its error, which nobody else would read.
+                Ok(CommandCompletion::Pending(handle)) => ui_answers.push(handle),
+                Ok(CommandCompletion::Unavailable { reason }) => {
+                    toasts.notice(format!("Not run: {reason}"));
+                }
+                Err(error) => ctx.errors.report(error, None),
+            }
+        }
+        for (command, reply) in requests.drain(..) {
+            reply.send(execute_and_publish(
+                command,
+                None,
+                "test",
+                &mut ctx,
+                server,
+                command_log,
+            ));
+        }
+        if let Some(server) = server {
+            answer_server_requests(server, &mut ctx, command_log);
+        }
+        // Against the editor as the frame's commands left it.
+        if commands.judge_shown(&ctx) {
+            ctx.ui.ctx().request_repaint();
+        }
+        window_captures.append(&mut ctx.window_captures);
+        ui_automation.asked(std::mem::take(&mut ctx.ui_tree_requests));
+        if ctx.recompile_requested {
+            *last_compiled = None;
+        }
+    }
+
+    /// Once the frame has run.
+    pub fn after_frame(&mut self) {
+        self.apply_debug_option_changes();
+        self.answer_ui_tree_requests();
+    }
+
+    /// A task that failed with nobody to read its output: the error would
+    /// reach no one otherwise.
+    fn surface_unread_task_failures(&mut self) {
+        for task in self.tasks.take_unread_failures() {
+            let error = task
+                .error
+                .unwrap_or_else(|| utils::internal_error!("the task failed without saying why"));
+            self.errors
+                .report(error.context(format!("'{}' failed", task.name)), None);
+        }
+    }
+
+    /// A command the UI issued answers later through a task; a failure is
+    /// shown where every other command's is.
+    fn surface_failed_ui_answers(&mut self) {
+        let mut failed = Vec::new();
+        self.ui_answers.retain(|handle| match handle.try_end() {
+            None => true,
+            Some(TaskEnd::Done(_) | TaskEnd::Cancelled) => false,
+            Some(TaskEnd::Failed(error)) => {
+                failed.push(error);
+                false
+            }
+        });
+        for error in failed {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// Saves the debug options when one changed, and applies what one does
+    /// outside the code that reads it.
+    fn apply_debug_option_changes(&mut self) {
+        let options_on = debug_options::options_on();
+        if options_on == self.saved_debug_options {
+            return;
+        }
+        debug_options::apply_effects();
+        // Recorded even when saving fails, so the error is logged once
+        // rather than every frame.
+        self.saved_debug_options = options_on;
+        #[cfg(not(target_arch = "wasm32"))]
+        // Refused only while shutting down, when nothing is left to save for.
+        if let Err(error) = self.debug_options_saver.arm() {
+            self.errors.report(
+                error.internal_context("the debug options could not be scheduled for saving"),
+                None,
+            );
+        }
+    }
+
+    fn update_frames_per_second(&mut self, ctx: &egui::Context) {
+        const SMOOTHING: f32 = 0.05;
+
+        // `stable_dt` rather than `unstable_dt`: it ignores the outliers a
+        // window manager throws in, which are not what the user is measuring.
+        let delta_time_in_seconds = ctx.input(|input| input.stable_dt);
+        if delta_time_in_seconds <= 0.0 {
+            return;
+        }
+        let measured = 1.0 / delta_time_in_seconds;
+        self.frames_per_second += (measured - self.frames_per_second) * SMOOTHING;
+    }
+}
+
+/// About, the two ways to write to us, and the log they send.
+fn show_help_menu(ui: &mut egui::Ui, commands: &mut CommandQueue) {
+    command_button::<commands::help::About>(ui, commands, Button::new("About Coollab"));
+    ui.separator();
+    if ui.button("Report a bug...").clicked() {
+        commands.push(open_feedback(FeedbackKind::Bug));
+    }
+    if ui.button("Send feedback...").clicked() {
+        commands.push(open_feedback(FeedbackKind::Feedback));
+    }
+    command_button::<commands::log::Reveal>(ui, commands, Button::new("Show the log file"));
+}
+
+/// The feedback dialog, blank, on the `kind` tab.
+fn open_feedback(kind: FeedbackKind) -> commands::feedback::Open {
+    commands::feedback::Open {
+        draft: Draft {
+            kind,
+            ..Draft::default()
+        },
+    }
+}

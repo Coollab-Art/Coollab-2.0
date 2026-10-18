@@ -1,9 +1,13 @@
-# TODO: revisit once 2.0 ships — log-file path and project-file extension may change.
 name: Bug Report
 description: File a bug report
 title: "[Bug] "
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **The quickest way is from Coollab itself:** Help > Report a bug... (or the "Send the report" button on an error) sends us your message, this session's log and, if you want, your project, in one click.
+        Use this form if you'd rather report it here, or if Coollab can't start at all.
   - type: textarea
     id: what-happened
     attributes:
@@ -12,16 +16,10 @@ body:
     validations:
       required: true
   - type: textarea
-    id: project-file
-    attributes:
-      label: Project file
-      description: Please share your project file which is causing the problem, so that we can easily reproduce it. [Here is a quick tutorial to find your project file](https://coollab-art.com/Tutorials/Miscellaneous/Finding%20your%20project%20file)
-    validations:
-      required: false
-  - type: textarea
     id: log-file
     attributes:
       label: Log file
-      description: "[Use this quick tutorial](https://coollab-art.com/Tutorials/Miscellaneous/Log%20File) to find the \"LOG Coollab.txt\" file, and drop it here"
+      description: |
+        Help > Show the log file opens the folder it is in. Drop the newest `coollab-*.log` file here. If Coollab can't start, the logs are in `%LOCALAPPDATA%\Coollab2\logs` on Windows, `~/.local/share/Coollab2/logs` on Linux (`~/.var/app/com.coollab_art.Coollab/data/Coollab2/logs` for the Flatpak) and `~/Library/Application Support/Coollab2/logs` on macOS.
     validations:
       required: true

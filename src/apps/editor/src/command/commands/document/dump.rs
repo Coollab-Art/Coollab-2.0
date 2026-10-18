@@ -1,0 +1,68 @@
+use crate::command::{
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
+};
+use crate::document::{AuthoredNode, Document};
+use crate::node_graph::NodeGraphState;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+use utils::Result;
+
+/// The whole document as JSON: every node with its id, definition and
+/// position, every wire, and which node the preview shows. What a driver
+/// reads back to see what its commands did.
+#[derive(Deserialize, JsonSchema)]
+pub struct Dump;
+
+impl Command for Dump {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        Ok(CommandOutput::Json(document_json(ctx.document, ctx.node_graph)).into())
+    }
+
+    fn availability(&self, _ctx: &CommandContext) -> Availability {
+        Availability::Available
+    }
+
+    fn display_name(&self) -> String {
+        "Dump the document".to_owned()
+    }
+
+    fn coalesce(&self) -> Option<Coalesce> {
+        None
+    }
+}
+
+/// The whole document as JSON: what `document.dump` answers, and the
+/// project a bug report sends.
+pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
+    let nodes: Vec<serde_json::Value> = document
+            .graph()
+            .nodes()
+            .map(|(id, node)| {
+                let payload = match node.payload.authored() {
+                    AuthoredNode::Classical(classical) => {
+                        json!({ "definition": classical.definition })
+                    }
+                    AuthoredNode::Switcher(switcher) => json!({
+                        "switcher": {
+                            "active_index": switcher.active_index,
+                            "cards": switcher.cards.iter().map(|card| &card.definition).collect::<Vec<_>>(),
+                            "transition": switcher.transition,
+                        }
+                    }),
+                };
+                json!({ "id": id, "pos": node.pos, "payload": payload })
+            })
+            .collect();
+    json!({
+        "nodes": nodes,
+        "wires": document.graph().wires(),
+        "preview_root": node_graph.preview_root(document),
+        "selection": node_graph.canvas.selection().nodes,
+    })
+}
+
+impl StaticRisk for Dump {
+    const RISK: Risk = Risk::ReadOnly;
+}

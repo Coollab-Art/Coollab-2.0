@@ -12,6 +12,7 @@ use runtime::operations::prelude::ShaderType;
 
 use runtime::operations::wgpu;
 use std::collections::BTreeMap;
+use utils::{OptionExt, user_error};
 use utils::{Result, list_by_similarity};
 
 /// Reflects the bind-group interface across the given shader `stages`: vertex + fragment
@@ -48,11 +49,11 @@ pub fn reflect_bind_group_layouts(
                     existing.entry.visibility |= entry.entry.visibility;
                 }
                 Some(existing) => {
-                    return Err(format!(
+                    return Err(user_error!(
                         "shader stages disagree on binding (group {}, binding {}): {existing:?} vs {entry:?}",
-                        key.0, key.1
-                    )
-                    .into());
+                        key.0,
+                        key.1
+                    ));
                 }
             }
         }
@@ -89,11 +90,10 @@ impl VertexAttribute {
             3 => wgpu::VertexFormat::Float32x3,
             4 => wgpu::VertexFormat::Float32x4,
             other => {
-                return Err(format!(
+                return Err(user_error!(
                     "the '{}' vertex attribute has {other} components, which no vertex format covers",
                     self.name
-                )
-                .into());
+                ));
             }
         })
     }
@@ -110,7 +110,7 @@ pub fn reflect_vertex_attributes(module: &naga::Module) -> Result<Vec<VertexAttr
         .entry_points
         .iter()
         .find(|entry_point| entry_point.stage == naga::ShaderStage::Vertex)
-        .ok_or("the vertex shader declares no @vertex entry point")?;
+        .context("the vertex shader declares no @vertex entry point")?;
 
     let mut attributes = Vec::new();
     for argument in &entry_point.function.arguments {
@@ -129,7 +129,9 @@ pub fn reflect_vertex_attributes(module: &naga::Module) -> Result<Vec<VertexAttr
             None => {
                 let naga::ir::TypeInner::Struct { members, .. } = &module.types[argument.ty].inner
                 else {
-                    return Err("a vertex entry-point argument has neither a @location/@builtin binding nor a struct type".into());
+                    return Err(user_error!(
+                        "a vertex entry-point argument has neither a @location/@builtin binding nor a struct type"
+                    ));
                 };
                 for member in members {
                     let Some(binding) = &member.binding else {
@@ -162,7 +164,7 @@ fn push_vertex_attribute(
         return Ok(()); // A @builtin the pipeline supplies itself.
     };
     let name =
-        name.ok_or_else(|| format!("the vertex input at @location({location}) is unnamed"))?;
+        name.with_context(|| format!("the vertex input at @location({location}) is unnamed"))?;
     attributes.push(VertexAttribute {
         name: name.to_owned(),
         shader_location: *location,
@@ -193,7 +195,7 @@ pub fn reflect_fragment_outputs(module: &naga::Module) -> Result<Vec<FragmentOut
         .entry_points
         .iter()
         .find(|entry_point| entry_point.stage == naga::ShaderStage::Fragment)
-        .ok_or("the fragment shader declares no @fragment entry point")?;
+        .context("the fragment shader declares no @fragment entry point")?;
 
     let mut outputs = Vec::new();
     if let Some(result) = &entry_point.function.result {
@@ -204,7 +206,9 @@ pub fn reflect_fragment_outputs(module: &naga::Module) -> Result<Vec<FragmentOut
             None => {
                 let naga::ir::TypeInner::Struct { members, .. } = &module.types[result.ty].inner
                 else {
-                    return Err("the fragment entry point's result has neither a @location/@builtin binding nor a struct type".into());
+                    return Err(user_error!(
+                        "the fragment entry point's result has neither a @location/@builtin binding nor a struct type"
+                    ));
                 };
                 for member in members {
                     let Some(binding) = &member.binding else {
@@ -242,11 +246,12 @@ fn float_component_count(
     use naga::ir::{ScalarKind, TypeInner};
     match &module.types[ty].inner {
         TypeInner::Scalar(scalar) if scalar.kind == ScalarKind::Float => Ok(1),
-        TypeInner::Vector { size, scalar } if scalar.kind == ScalarKind::Float => Ok(*size as usize),
-        inner => Err(format!(
+        TypeInner::Vector { size, scalar } if scalar.kind == ScalarKind::Float => {
+            Ok(*size as usize)
+        }
+        inner => Err(user_error!(
             "the '{name}' vertex input has type {inner:?}; only float scalars and vectors are supported"
-        )
-        .into()),
+        )),
     }
 }
 
@@ -263,11 +268,10 @@ pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<Ubo
         .iter()
         .filter(|(_, ty)| matches!(ty.inner, naga::ir::TypeInner::Struct { .. }))
         .filter_map(|(_, ty)| ty.name.as_deref());
-    Err(format!(
+    Err(user_error!(
         "uniform block '{block_name}' not found in the shader. It declares the blocks: {}",
         list_by_similarity(block_name, declared)
-    )
-    .into())
+    ))
 }
 
 /// Like `reflect_ubo_layout`, but looks the block up by its *binding* name - the
@@ -289,7 +293,9 @@ pub fn reflect_ubo_layout_of_binding(
             continue;
         }
         let naga::ir::TypeInner::Struct { members, span } = &ty.inner else {
-            return Err(format!("uniform binding '{binding_name}' is not a struct block").into());
+            return Err(user_error!(
+                "uniform binding '{binding_name}' is not a struct block"
+            ));
         };
         return ubo_layout_from_struct(module, members, *span, binding_name);
     }
@@ -303,11 +309,10 @@ pub fn reflect_ubo_layout_of_binding(
                 .as_deref()
                 .or(module.types[global.ty].name.as_deref())
         });
-    Err(format!(
+    Err(user_error!(
         "uniform binding '{binding_name}' not found in the shader. It declares the bindings: {}",
         list_by_similarity(binding_name, declared)
-    )
-    .into())
+    ))
 }
 
 fn ubo_layout_from_struct(
@@ -323,7 +328,7 @@ fn ubo_layout_from_struct(
                 name: member
                     .name
                     .clone()
-                    .ok_or_else(|| format!("unnamed field in uniform block '{block_name}'"))?,
+                    .with_context(|| format!("unnamed field in uniform block '{block_name}'"))?,
                 offset: member.offset,
                 shader_type: reflect_field_shader_type(module, member.ty, block_name)?,
             })
@@ -344,7 +349,7 @@ fn reflect_field_shader_type(
     use naga::ir::{ScalarKind, TypeInner, VectorSize};
     let inner = &module.types[ty].inner;
     let unsupported = || -> utils::Error {
-        format!("uniform block '{block_name}' has a field of unsupported type {inner:?}").into()
+        user_error!("uniform block '{block_name}' has a field of unsupported type {inner:?}")
     };
     Ok(match inner {
         TypeInner::Scalar(scalar) => match scalar.kind {
@@ -388,11 +393,14 @@ fn storage_access(
     if access == naga::ir::StorageAccess::STORE {
         Ok(wgpu::StorageTextureAccess::WriteOnly)
     } else {
-        Err(format!(
+        Err(user_error!(
             "storage texture '{name}' is declared '{}', but only 'write' is supported - a compute pass allocates a fresh texture, so there is nothing to read back",
-            if access.contains(naga::ir::StorageAccess::STORE) { "read_write" } else { "read" }
-        )
-        .into())
+            if access.contains(naga::ir::StorageAccess::STORE) {
+                "read_write"
+            } else {
+                "read"
+            }
+        ))
     }
 }
 
@@ -463,8 +471,10 @@ pub fn reflect_compute_workgroup_size(module: &naga::Module) -> Result<[u32; 3]>
         .collect();
     match compute_entry_points.as_slice() {
         [entry_point] => Ok(entry_point.workgroup_size),
-        [] => Err("the compute shader declares no @compute entry point".into()),
-        several => Err(format!(
+        [] => Err(user_error!(
+            "the compute shader declares no @compute entry point"
+        )),
+        several => Err(user_error!(
             "the compute shader declares {} @compute entry points, but a pass dispatches one: {}",
             several.len(),
             several
@@ -472,8 +482,7 @@ pub fn reflect_compute_workgroup_size(module: &naga::Module) -> Result<[u32; 3]>
                 .map(|entry_point| entry_point.name.as_str())
                 .collect::<Vec<_>>()
                 .join(", ")
-        )
-        .into()),
+        )),
     }
 }
 
@@ -487,11 +496,11 @@ fn reflect_global(
     // An instance-less GLSL uniform block has no variable name; its name is the
     // block's (the type's).
     let Some(name) = global.name.clone().or_else(|| ty.name.clone()) else {
-        return Err(format!(
+        return Err(user_error!(
             "unnamed shader binding at (group {}, binding {})",
-            resource_binding.group, resource_binding.binding
-        )
-        .into());
+            resource_binding.group,
+            resource_binding.binding
+        ));
     };
 
     let binding_type = match (global.space, &ty.inner) {
@@ -543,10 +552,9 @@ fn reflect_global(
             view_dimension: wgpu::TextureViewDimension::D2,
         },
         (space, inner) => {
-            return Err(format!(
+            return Err(user_error!(
                 "unsupported shader binding '{name}' (address space {space:?}, type {inner:?})"
-            )
-            .into());
+            ));
         }
     };
 

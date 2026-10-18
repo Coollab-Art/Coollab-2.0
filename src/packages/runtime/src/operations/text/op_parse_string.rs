@@ -23,7 +23,7 @@ impl Operation for OpParseString {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bytes = ctx.resolve_bytes(self.data.from)?;
         let string = String::from_utf8(bytes.to_vec())
-            .map_err(|e| format!("ParseString failed to parse bytes as UTF-8: {e}"))?;
+            .context("ParseString failed to parse bytes as UTF-8")?;
         Ok(vec![Data::Value(Value::String(StringValue(string)))])
     }
 

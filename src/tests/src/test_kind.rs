@@ -1,6 +1,7 @@
 use crate::Result;
 use crate::test_definition::TestDef;
 use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
+use utils::user_error;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
 pub enum Kind {
@@ -27,11 +28,10 @@ impl Kind {
     /// Parse a `--kind` CLI argument
     pub fn from_arg(arg: &str) -> Result<Self> {
         arg.parse().map_err(|_| {
-            format!(
+            user_error!(
                 "unknown test kind '{arg}'. Use one of: {}",
                 Self::accepted_args()
             )
-            .into()
         })
     }
 

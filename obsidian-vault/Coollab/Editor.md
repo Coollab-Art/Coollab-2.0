@@ -14,6 +14,8 @@ The Coollab app itself - the node-graph authoring UI. We are starting the first 
 	- Where does compilation run, and what exactly does it hand over? (`RtFunctionDesc` is already the boundary - see `135-Dtn Nodes and Compiler Phases.md`.)
 	- How does this interact with the [[Task]] system, which wants GPU access for [[Thumbnail]]s at the same time as rendering?
 	- Ties into [[Incremental compilation]] (recompile is destructive today, so any graph edit resets [[Feedback]] loops) and [[Graph Warm-Up]].
+	- The first pass answered this only *provisionally*, to get a preview on screen: the `Runtime` sits in the editor's own state, shares the wgpu device egui draws with, and the graph's render runs on the UI thread right before egui (compiling it is a [[Task]] on the Cpu lane since `192-Task System.md`). None of the questions above are settled by that - it is the simplest shape that works; the shared-`Runtime` direction is in [[Runtime]]. Rationale in `173-Editor Graph Preview.md`. Two pains it already makes concrete:
+		- `set_rt_function` clears the texture pool and rebuilds everything, so *every* graph edit restarts the whole render.
 - **Pin semantic** - see the section of the same name in `Roadmap Dev.md`, which is the densest existing material. There is no role or semantic field on a pin today: roles are recovered by *name convention* (`inputImage` means post-process in `nodeslib.rs`; `startImage`/`endImage`/`progress` means Transition to the [[Linker]]). This is the natural place a real concept slots in. Covers [[Time]], [[Render Size]], the `progress` pin of a [[Transitions]] node, and effect roles generally. Sub-questions already written up: Ambient (auto-filled) pins vs Role pins, and whether semantics live on the DataGraph only or also on the IrGraph.
 	- Related: [[Time]] is emitted today by grepping the shader source for the keyword (acknowledged false-positive `TODO` in `isf/inputs.rs` and `shadertoy/mod.rs`), and [[Render Size]] is an atomic source node rather than anything semantic.
 - **[[Node Identity]]** - already flagged a release blocker; the editor makes it acute, since save/load and incremental-compile cache keys both need it.
@@ -23,8 +25,7 @@ The Coollab app itself - the node-graph authoring UI. We are starting the first 
 
 Design each first-pass decision so these stay possible. Each links to where the material already lives.
 
-- **[[Task]] system** - everything that must happen off the UI thread. The editor should open as fast as possible and fill in behind: loading every node, then parsing and compiling the ISFs. Also background [[Thumbnail]] rendering, node hot-reload at low priority, and autosave. Key question: how to share GPU resources as efficiently as possible across all of that, and how to cache/share the compilation of an ISF *including* the compiled GPU objects. Currently only ~5 lines in `Roadmap Dev.md`.
-	- **Debug Viewer for tasks** - see every running and finished task, including the invisible ones. Part of the wider Debug Options system.
+- **[[Task]] system** - exists (`192-Task System.md`); what is still to move onto it - opening fast and filling in behind (loading every node, then compiling the ISFs), [[Thumbnail]] rendering, hot-reload, autosave - and how GPU resources and compiled ISFs get shared across all of that are tracked in [[Task]] and [[Runtime]].
 	- The image/gif effect-preview code (`169-Effect Previews.md`, plus quick-and-dirty work on a branch) is the seed for auto-generated thumbnails.
 - **[[Serialization]] / [[Scene]] export-import** - [[Scene]]s save separately from the project so they can be reimported elsewhere. Local (this project only) vs Global (all your projects). Precompiled or not, preparing for the [[Marketplace]]. Should compilation artifacts be cached to disk to speed up project loading?
 - **Nodes menu** - see [[Nodes Menu, Categories]] and [[Thumbnail]].
@@ -53,7 +54,7 @@ These exist in the [[Compiler]] but need review and tests before they reach the 
 - [[Video Playback]] and [[Webcam]].
 - Audio reactivity: audio input, FFT, volume, per-channel - see [[Audio]] and [[Audio Analysis]].
 - [[ShaderToy]] import.
-- [[Switcher]] and the [[Layer]] stack. `link.rs` and `compile_switcher.rs` are commented out pending the redesign in [[Layer]], so this is blocked on that question being settled first.
+- The [[Layer]] stack. `link.rs` is commented out pending the redesign in [[Layer]], so this is blocked on that question being settled first. (The [[Switcher]] half is no longer: `compile_switcher.rs` is gone, replaced by `NodeConfig::Switcher` in `ui_graph` - see [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md).)
 - Date, [[Frame Index]] and [[Render Size]] as user-visible source nodes - which is entangled with the Pin semantic question above, so it may not stay a node at all.
 - The [[Text]] extras: the per-character animators have no graph tests and no composite that reaches them (`DtnText` exposes no rich-text input pin), and only float-to-text exists among the value-to-text conversions.
 
@@ -66,6 +67,13 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 	- These want to become their own OS windows eventually - see the multi-window design in [[Render Output]].
 - Ctrl+Space pops up the "folder explorer" (like Unreal) to browse all scenes and open one.
 - An Inspector panel showing the parameters of the currently selected node / thing.
+	- A placeholder today - it has a tab and no content. `gradient_editor.rs` is dead code (`#[allow(dead_code)]`) waiting on it: a gradient parameter is what gives that widget a home again.
 - Right-clicking the nodes canvas opens the nodes menu, **centred on screen** rather than at the pointer.
 	- The switcher's "+" menu stays anchored to its button instead, since it belongs to one node. Worth revisiting if the two conventions feel inconsistent in use.
 - This layout is what settled the docking-library choice - see `172-Editor UI Libraries.md`.
+- Tab names are Nodes / Inspector / Preview, provisionally. "Canvas" was preferred for the graph tab - it says *this is where you make your creation* - but in art software (Photoshop, Krita, Procreate) "canvas" means the picture itself, which here is the adjacent Preview tab, so the label would point at the wrong panel of the two. Revisiting it means renaming Preview to something that doesn't compete ("Render"? "Output"?), and renaming our own internal use of "canvas" - `egui-noodle`'s `Canvas` type.
+- The node canvas is [[egui-noodle]], our own crate; its open items live in that note.
+
+## Canvas keys
+
+- The canvas's keys are gated two ways: Delete only while the pointer is over the canvas (`egui-noodle`), the arrows, F and Home whenever no text field or modal dialog has the keyboard. Pick one? Pointer-gating is what Blender does and would stop F acting on the canvas while the user works in another panel, but a keyboard-only user can't hover.

@@ -1,7 +1,7 @@
 use crate::operations::pin::DataType;
 use std::fmt;
 use std::str::FromStr;
-use utils::{Error, Result};
+use utils::{Error, Result, user_error};
 
 /// The type a shader declares a uniform field with - the 32-bit
 /// **representation** layer, as opposed to the 64-bit authoring layer
@@ -89,7 +89,7 @@ impl FromStr for ShaderType {
             "uvec4" => Self::UVec4,
             "mat3" => Self::Mat3,
             "mat4" => Self::Mat4,
-            other => return Err(format!("'{other}' is not a supported UBO field type").into()),
+            other => return Err(user_error!("'{other}' is not a supported UBO field type")),
         })
     }
 }

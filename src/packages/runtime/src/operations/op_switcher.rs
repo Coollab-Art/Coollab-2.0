@@ -1,44 +1,104 @@
-// See `54-Switcher Node.md`
+// See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
 use crate::graph::RtFunction;
 use crate::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
 
-/// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence; only the
-/// active one runs.
+/// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence; only
+/// the active one runs, except while a transition is under way.
 #[derive(Debug, Clone)]
 pub struct OpSwitcherDesc {
     pub label: Option<String>,
+    pub active_scene: InputPin<DtyInt>,
+    /// Whether Time/FrameIndex reset on scene change.
+    pub reset_time_on_scene_change: InputPin<DtyBool>,
     pub scenes: Vec<RtFunctionDesc>,
-    pub active_subgraph_variable_id: VariableId,
-    /// Bool variable controlling whether Time/FrameIndex reset on scene change.
-    pub reset_time_on_scene_change_variable_id: VariableId,
+    /// `None` cuts.
+    pub transition: Option<TransitionDesc>,
+}
+
+/// A crossfade and what it takes to time one. They travel together because
+/// neither pin means anything without a transition to run.
+#[derive(Debug, Clone)]
+pub struct TransitionDesc {
+    /// `(outgoing image, incoming image, progress) -> image`.
+    pub function: RtFunctionDesc,
+    /// The clock progress is measured against.
+    pub time: InputPin<DtyTime>,
+    /// In seconds.
+    pub duration: InputPin<DtyFloat>,
 }
 
 impl OpSwitcherDesc {
-    /// No input pins - a control-flow node that reads its selector variable
-    /// ambiently and mutates per-scene variables in `on_before_frame` (impure;
-    /// see `version()`).
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![]
+        let mut inputs = vec![self.active_scene.from, self.reset_time_on_scene_change.from];
+        if let Some(transition) = &self.transition {
+            inputs.extend([transition.time.from, transition.duration.from]);
+        }
+        inputs
     }
 }
 
+/// The crossfade and its two pins, materialized. Mirrors `TransitionDesc`:
+/// holding them together is what makes "no transition, no clock to read" a
+/// fact rather than a rule.
+#[derive(Debug)]
+struct Transition {
+    function: RtFunction,
+    time: InputPin<DtyTime>,
+    duration: InputPin<DtyFloat>,
+}
+
+impl Transition {
+    /// The clock reading progress is measured against.
+    fn now_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
+        let Value::Time(now) = ctx.resolve_value(self.time.from)? else {
+            return Err(internal_error!("the Switcher's time pin is not a Time"));
+        };
+        Ok(now.time_in_seconds_f64())
+    }
+
+    fn duration_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
+        let Value::Float(FloatValue(duration)) = ctx.resolve_value(self.duration.from)? else {
+            return Err(internal_error!(
+                "the Switcher's transition_duration pin is not a Float"
+            ));
+        };
+        Ok(duration)
+    }
+}
+
+/// A switch in progress: which scene is fading out, and since when.
+#[derive(Debug, Clone, Copy)]
+struct Crossfade {
+    from_scene: usize,
+    started_at_in_seconds: f64,
+}
+
 /// Runtime materialization of `OpSwitcherDesc`. Owns one `RtFunction` per
-/// scene and forwards execution to whichever subgraph is currently selected
-/// via the active-subgraph variable. Resets Time/FrameIndex on scene change.
+/// scene plus one for the transition, and forwards execution to whichever
+/// scene is selected - or to both ends of the crossfade while one is running.
 #[derive(Debug)]
 pub struct OpSwitcher {
     label: String,
+    active_scene: InputPin<DtyInt>,
+    reset_time_on_scene_change: InputPin<DtyBool>,
     subgraphs: Vec<RtFunction>,
-    active_subgraph_variable_id: VariableId,
+    transition: Option<Transition>,
     /// Each scene's own variables, so a scene change can reset its
     /// Time/FrameIndex. Derived from the scene descs - a compilation unit
     /// declares its variables, so nobody has to keep a parallel list in sync.
     variables_per_subgraph: Vec<Vec<VariableId>>,
-    reset_time_on_scene_change_variable_id: VariableId,
-    previous_active_index: Option<usize>,
+    /// The scene `execute` last selected.
+    active_index: Option<usize>,
+    /// Set by `execute` when it sees a new scene and the reset is asked for,
+    /// consumed by the *next* `on_before_frame` - hence the one-frame lag.
+    reset_pending: Option<usize>,
+    crossfade: Option<Crossfade>,
+    /// Bumped every execute, and handed to the transition as its arguments'
+    /// version.
+    execution_count: u64,
 }
 
 impl OpSwitcher {
@@ -49,8 +109,20 @@ impl OpSwitcher {
         }
         Ok(Self {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
+            active_scene: desc.active_scene,
+            reset_time_on_scene_change: desc.reset_time_on_scene_change,
             subgraphs,
-            active_subgraph_variable_id: desc.active_subgraph_variable_id.clone(),
+            transition: desc
+                .transition
+                .as_ref()
+                .map(|transition| {
+                    Ok::<_, utils::Error>(Transition {
+                        function: RtFunction::new(wgpu, &transition.function)?,
+                        time: transition.time,
+                        duration: transition.duration,
+                    })
+                })
+                .transpose()?,
             variables_per_subgraph: desc
                 .scenes
                 .iter()
@@ -62,36 +134,18 @@ impl OpSwitcher {
                         .collect()
                 })
                 .collect(),
-            reset_time_on_scene_change_variable_id: desc
-                .reset_time_on_scene_change_variable_id
-                .clone(),
-            previous_active_index: None,
+            active_index: None,
+            reset_pending: None,
+            crossfade: None,
+            execution_count: 0,
         })
     }
 
-    fn active_subgraph_index(&self, variables: &dyn VariableStore) -> usize {
-        let Some(NamedVariable {
-            value: ValueWithMetadata::Int(int_data, _),
-            ..
-        }) = variables.get(&self.active_subgraph_variable_id)
-        else {
-            // TODO(Switcher) log an error
-            return 0;
-        };
-
-        // Wrap index if out of bounds
-        let index = int_data.0.rem_euclid(self.subgraphs.len().max(1) as i64);
-        index as usize
-    }
-
-    fn should_reset_time_on_scene_change(&self, variables: &dyn VariableStore) -> bool {
-        matches!(
-            variables.get(&self.reset_time_on_scene_change_variable_id),
-            Some(NamedVariable {
-                value: ValueWithMetadata::Bool(BoolValue(true), _),
-                ..
-            })
-        )
+    /// Wraps an out-of-range index rather than erroring: the selector is a live
+    /// control (a MIDI pad, an OSC message), and a button with nothing mapped
+    /// to it must not black the output out. See `54-Switcher Node.md`.
+    fn wrap(&self, index: i64) -> usize {
+        index.rem_euclid(self.subgraphs.len().max(1) as i64) as usize
     }
 
     fn reset_subgraph_variables(&self, subgraph_index: usize, variables: &mut dyn VariableStore) {
@@ -113,6 +167,77 @@ impl OpSwitcher {
             }
         }
     }
+
+    /// Begin showing `index`, crossfading from whatever is on screen.
+    fn start_switch_to(&mut self, index: usize, ctx: &GpuContext) -> Result<()> {
+        // Switching away from a scene that was itself still fading in keeps the
+        // one actually on screen as the outgoing image, rather than one the
+        // user never saw settle. Without a transition there is nothing to time,
+        // and no clock pin to read either.
+        let started_at_in_seconds = match &self.transition {
+            Some(transition) => Some(transition.now_in_seconds(ctx)?),
+            None => None,
+        };
+        if let (Some(previous), Some(started_at_in_seconds)) =
+            (self.active_index, started_at_in_seconds)
+        {
+            self.crossfade = Some(Crossfade {
+                from_scene: previous,
+                started_at_in_seconds,
+            });
+        }
+        // Read here rather than in `on_before_frame`, which cannot see a pin -
+        // and needn't, since the reset it performs is already a frame behind.
+        let Value::Bool(BoolValue(reset_time)) =
+            ctx.resolve_value(self.reset_time_on_scene_change.from)?
+        else {
+            return Err(internal_error!(
+                "the Switcher's reset_time_on_scene_change pin is not a Bool"
+            ));
+        };
+        self.reset_pending = reset_time.then_some(index);
+        self.active_index = Some(index);
+        Ok(())
+    }
+
+    /// How far along a running crossfade is, and `None` once there is nothing
+    /// left to blend. Answered before the outgoing scene renders, so a finished
+    /// crossfade costs nothing.
+    fn crossfade_progress(&self, ctx: &GpuContext) -> Result<Option<(Crossfade, f64)>> {
+        // No transition to run, or no switch under way: the change was a cut.
+        let (Some(transition), Some(crossfade)) = (&self.transition, self.crossfade) else {
+            return Ok(None);
+        };
+        // A zero duration is a cut the user asked for, not an error: it lands
+        // past the end of the range checked below.
+        let duration_in_seconds = transition.duration_in_seconds(ctx)?;
+        let progress = if duration_in_seconds > 0.0 {
+            (transition.now_in_seconds(ctx)? - crossfade.started_at_in_seconds)
+                / duration_in_seconds
+        } else {
+            1.0
+        };
+        Ok((0.0..1.0)
+            .contains(&progress)
+            .then_some((crossfade, progress)))
+    }
+
+    /// The image one scene produces this frame. Takes the scenes rather than
+    /// `&mut self` so the caller can hold the transition at the same time.
+    fn render_scene(
+        subgraphs: &mut [RtFunction],
+        index: usize,
+        ctx: &mut GpuContext,
+    ) -> Result<Data> {
+        let subgraph = subgraphs
+            .get_mut(index)
+            .ok_or_else(|| internal_error!("Switcher has no scene {index}"))?;
+        // Scenes are generators (no parent inputs).
+        subgraph.execute(&[], &mut ctx.shared_context())?;
+        subgraph
+            .output_data()
+            .ok_or_else(|| internal_error!("Switcher scene {index} has no output"))
+    }
 }
 
 impl Operation for OpSwitcher {
@@ -121,18 +246,27 @@ impl Operation for OpSwitcher {
     }
 
     fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
-        let current_index = self.active_subgraph_index(variables);
-        let scene_changed = self.previous_active_index != Some(current_index);
-
-        if scene_changed && self.should_reset_time_on_scene_change(variables) {
-            self.reset_subgraph_variables(current_index, variables);
+        // TODO(Switcher) one frame late: which scene to reset is only known once
+        // `execute` has resolved the `active_scene` pin, and this is the only
+        // place variables are mutable. The incoming scene therefore shows one
+        // frame at the outgoing scene's time. The real fix is the variables
+        // rework - see [[Variable]] and [[Graph Warm-Up]].
+        if let Some(index) = self.reset_pending.take() {
+            self.reset_subgraph_variables(index, variables);
         }
 
-        self.previous_active_index = Some(current_index);
-
-        // Recursively init the active subgraph (for nested Switchers)
-        if let Some(subgraph) = self.subgraphs.get_mut(current_index) {
-            subgraph.on_before_frame(variables);
+        // Recursively init the scenes on screen (for nested Switchers) - both
+        // ends of a crossfade, since both are running.
+        for index in [self.active_index, self.crossfade.map(|c| c.from_scene)]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(subgraph) = self.subgraphs.get_mut(index) {
+                subgraph.on_before_frame(variables);
+            }
+        }
+        if let Some(transition) = &mut self.transition {
+            transition.function.on_before_frame(variables);
         }
     }
 
@@ -153,7 +287,8 @@ impl Operation for OpSwitcher {
             // graph producing a value has none.
             let render_size = ctx
                 .render_size
-                .ok_or("An empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either. Give the switcher a scene.")?;
+                .context("an empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either")
+                .fix("give the switcher a scene")?;
             return Ok(vec![Data::Image(ctx.flat_colors.get(
                 0.,
                 0.,
@@ -162,16 +297,52 @@ impl Operation for OpSwitcher {
                 render_size,
             ))]);
         }
+        self.execution_count += 1;
 
-        let index = self.active_subgraph_index(ctx.variables);
-        let subgraph = &mut self.subgraphs[index];
+        let Value::Int(IntValue(selected)) = ctx.resolve_value(self.active_scene.from)? else {
+            return Err(internal_error!(
+                "the Switcher's active_scene pin is not an Int"
+            ));
+        };
+        let index = self.wrap(selected);
 
-        // Switcher's scene subgraphs are generators (no parent inputs).
-        subgraph.execute(&[], &mut ctx.shared_context())?;
+        if self.active_index != Some(index) {
+            self.start_switch_to(index, ctx)?;
+        }
 
-        let data = subgraph
-            .output_data()
-            .ok_or("Switcher subgraph has no output")?;
-        Ok(vec![data])
+        let incoming = Self::render_scene(&mut self.subgraphs, index, ctx)?;
+
+        let Some((crossfade, progress)) = self.crossfade_progress(ctx)? else {
+            self.crossfade = None;
+            return Ok(vec![incoming]);
+        };
+
+        let outgoing = Self::render_scene(&mut self.subgraphs, crossfade.from_scene, ctx)?;
+        // Versioned by the execute counter: the progress changes every frame, so
+        // a constant version would let the transition's own operations cache
+        // their first frame and never move again.
+        let versioned = |data| VersionedData {
+            data,
+            version: self.execution_count,
+        };
+        let arguments = [
+            versioned(outgoing),
+            versioned(incoming),
+            versioned(Data::Value(Value::Float(FloatValue(progress)))),
+        ];
+        // `crossfade_progress` answered `Some`, which it only does with a
+        // transition in hand.
+        let Some(transition) = self.transition.as_mut() else {
+            return Err(internal_error!(
+                "the Switcher's transition vanished mid-frame"
+            ));
+        };
+        transition.function.execute(
+            &[&arguments[0], &arguments[1], &arguments[2]],
+            &mut ctx.shared_context(),
+        )?;
+        Ok(vec![transition.function.output_data().ok_or_else(
+            || internal_error!("the Switcher's transition has no output"),
+        )?])
     }
 }

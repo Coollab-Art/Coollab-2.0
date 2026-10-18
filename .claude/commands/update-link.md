@@ -13,6 +13,7 @@ Coollab's links live in a few canonical spots plus the external profiles themsel
 3. **Update the canonical sources:**
    - `communication/brand/links.md` - the doc source of truth (the table row).
    - `website/src/links.js` - the website source of truth. Editing the URL here propagates to the footer, navbar, and homepage automatically.
+   - `src/apps/editor/src/feedback/links.rs` - the links the editor itself shows (About, the feedback dialog, the report fallback): the website, Discord, GitHub, the email, the privacy page.
    - `communication/brand/wording.md` - only if the link appears in a bio or CTA (the standard social bio's `🔗` line, the Discord / website CTAs).
 
 4. **Adding or removing a *platform* also needs its icon wired into the website:**

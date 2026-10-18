@@ -86,7 +86,9 @@ pub enum IrNode {
     Convert(ConvertNode),
     ConvertTimeToFloat(DtnConvertTimeToFloat),
     ConvertFloatToInt(DtnConvertFloatToInt),
-    Switcher(DtnSwitcher),
+    // Boxed: the pins plus the held scenes and transition make it the largest
+    // variant by far.
+    Switcher(Box<DtnSwitcher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     OrbitCamera(Box<DtnOrbitCamera>),
     AudioInput(DtnAudioInput),
@@ -171,6 +173,9 @@ impl DataNode for IrNode {
     fn label(&self) -> Option<&str> {
         with_node!(self, node => node.label())
     }
+    fn set_label(&mut self, label: String) {
+        with_node!(self, node => node.set_label(label))
+    }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         with_node!(self, node => node.input_pins())
     }
@@ -222,7 +227,7 @@ macro_rules! impl_ir_node {
         impl $crate::data_graph::TypedDataNode for $ty {
             type Outputs = $outputs;
             fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
-                let index = graph.push($crate::ir::IntoIrNode::into_node(self));
+                let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
                 <$outputs as $crate::data_graph::StaticOutputs>::at_node(index)
             }
         }
@@ -251,7 +256,7 @@ macro_rules! impl_ir_node {
             impl $crate::data_graph::TypedDataNode for $ty {
                 type Outputs = $crate::pin::OutputPin<[<Dty $data_type>]>;
                 fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
-                    let index = graph.push($crate::ir::IntoIrNode::into_node(self));
+                    let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
                     $crate::pin::OutputPin::new($crate::pin::OutputPinAddress::new(index))
                 }
             }
@@ -279,7 +284,7 @@ pub struct GraphOutput {
 /// (like `tests/src/graph_dump.rs`) to trace which `IrNode`s came from which
 /// composite `TypedDataNode`s. This keeps test-only visualization state out of
 /// the compiler's production `IrGraph`.
-pub trait IrGraphDebugger: std::any::Any {
+pub trait IrGraphDebugger: std::any::Any + Send {
     fn push_group(&mut self, name: String, label: Option<String>, start_index: usize);
     fn pop_group(&mut self, end_index: usize);
 
@@ -312,13 +317,17 @@ pub struct IrGraph {
     pub label: Option<String>,
 
     /// Optional hook to track composite node expansion boundaries (used by `tests`
-    /// for graph visualization).
-    pub debugger: Option<std::rc::Rc<std::cell::RefCell<dyn IrGraphDebugger>>>,
+    /// for graph visualization). `Arc<Mutex>` rather than `Rc<RefCell>` only so
+    /// the graph stays `Send`, which handing it to a compile task needs.
+    pub debugger: Option<std::sync::Arc<std::sync::Mutex<dyn IrGraphDebugger>>>,
 }
 
 impl DataNode for IrGraph {
     fn label(&self) -> Option<&str> {
         self.label.as_deref()
+    }
+    fn set_label(&mut self, label: String) {
+        self.label = Some(label);
     }
     fn input_pins(&self) -> Vec<&dyn InputPinView> {
         self.inputs.iter().map(|p| p as &dyn InputPinView).collect()
@@ -348,7 +357,7 @@ impl IntoIrNode for IrNode {
 impl TypedDataNode for IrNode {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.push(self.clone());
+        let index = graph.add_erased_node(self.clone());
         OutputPins::of_node(index, &self)
     }
 }
@@ -378,21 +387,20 @@ impl IrGraph {
 
         let label = node.label().map(String::from);
         if !is_atomic && let Some(ref dbg) = self.debugger {
-            dbg.borrow_mut()
-                .push_group(name.to_string(), label, self.nodes.len());
+            utils::lock(dbg).push_group(name.to_string(), label, self.nodes.len());
         }
 
         let res = node.expand_into(self);
 
         if !is_atomic && let Some(ref dbg) = self.debugger {
-            dbg.borrow_mut().pop_group(self.nodes.len());
+            utils::lock(dbg).pop_group(self.nodes.len());
         }
         res
     }
 
     /// Append one already-erased node, returning where it landed. The primitive
     /// every atomic's `expand_into` is built on.
-    pub(crate) fn push(&mut self, node: IrNode) -> NodeIndex {
+    pub(crate) fn add_erased_node(&mut self, node: IrNode) -> NodeIndex {
         let index = NodeIndex(self.nodes.len());
         self.nodes.push(node);
         index

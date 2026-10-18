@@ -28,20 +28,18 @@ impl Operation for OpImageSizeFromComponentsDesc {
         let resolve = |from, name: &str| -> Result<u32> {
             let value = ctx.resolve_value(from)?;
             let Value::Int(component) = &value else {
-                return Err(format!(
+                return Err(internal_error!(
                     "image-size component pin fed by non-Int value {:?} (compiler bug)",
                     DataType::of_value(&value)
-                )
-                .into());
+                ));
             };
             // The pin is a signed 64-bit `Int`, so it can hold values no image
             // dimension can; `ImageSize::new` only sees the ones that fit.
             u32::try_from(component.0).map_err(|_| {
-                format!(
+                user_error!(
                     "image {name} is {}, which is not a valid dimension",
                     component.0
                 )
-                .into()
             })
         };
         let size = ImageSize::new(

@@ -1,0 +1,379 @@
+// See `66-Video Playback Node.md`
+
+use crate::prelude::*;
+use std::path::Path;
+use std::sync::Mutex;
+use values::prelude::Value;
+
+/// Runtime materialization of `OpVideoPlayerDesc`. Owns an ffmpeg
+/// `VideoDecoder` and outputs one `ImageData` per execute call, keyed off the
+/// configured Time variable. CPU-only - the render loop must call
+/// `as_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
+pub struct OpVideoPlayer {
+    desc: OpVideoPlayerDesc,
+    /// Display label, formatted once from the desc (includes the filename).
+    label: String,
+    /// Mutex serializes access to the non-thread-safe ffmpeg types in `VideoDecoder`,
+    /// and gives us `Sync` for free (since `VideoDecoder: Send`).
+    /// Option for lazy init on first execute().
+    decoder: Mutex<Option<VideoDecoder>>,
+    cached_frame: Mutex<Option<CachedFrame>>,
+}
+
+struct CachedFrame {
+    frame_index: u64,
+    image_data: ImageData,
+}
+
+impl OpVideoPlayer {
+    pub fn new(desc: &OpVideoPlayerDesc) -> Self {
+        let default = format!("VideoPlayer ({})", utils::display_filename(&desc.path));
+        Self {
+            label: match &desc.label {
+                Some(desc_label) => format!("{default} {desc_label}"),
+                None => default,
+            },
+            desc: desc.clone(),
+            decoder: Mutex::new(None),
+            cached_frame: Mutex::new(None),
+        }
+    }
+}
+
+impl std::fmt::Debug for OpVideoPlayer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpVideoPlayer")
+            .field("label", &self.label)
+            .field("path", &self.desc.path)
+            .finish()
+    }
+}
+
+impl Operation for OpVideoPlayer {
+    fn label(&self) -> &str {
+        &self.label
+    }
+
+    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        // Playback time (seconds) flows in through the time pin.
+        let time_seconds = match ctx.resolve_value(self.desc.time.from)? {
+            Value::Float(seconds) => seconds.0,
+            other => {
+                return Err(user_error!(
+                    "Video player: expected a Float time, got {other:?}"
+                ));
+            }
+        };
+
+        // Lazy-init decoder on first execute
+        let mut decoder_guard = utils::lock(&self.decoder);
+        if decoder_guard.is_none() {
+            tracing::info!("Video player: opening '{}'", self.desc.path.display());
+            *decoder_guard = Some(VideoDecoder::open(&self.desc.path)?);
+            tracing::info!("Video player: opened successfully");
+        }
+        let decoder = decoder_guard
+            .as_mut()
+            .internal_context("the video decoder was opened just above")?;
+
+        // Compute target frame from time
+        let video_time = if decoder.duration_seconds > 0.0 {
+            time_seconds.rem_euclid(decoder.duration_seconds)
+        } else {
+            time_seconds
+        };
+        let target_frame = (video_time * decoder.frame_rate).floor() as u64;
+
+        // Check cache
+        {
+            let cache = utils::lock(&self.cached_frame);
+            if let Some(cached) = cache.as_ref()
+                && cached.frame_index == target_frame
+            {
+                return Ok(vec![Data::Image(cached.image_data.clone())]);
+            }
+        }
+
+        // If target is behind current position, loop back to start
+        if target_frame < decoder.current_frame_index {
+            decoder.seek_to_start()?;
+        }
+
+        // Decode frames until we reach the target
+        let mut rgba_image = None;
+        let mut loop_attempts = 0;
+        while decoder.current_frame_index <= target_frame {
+            match decoder.decode_next_frame() {
+                Ok(frame) => rgba_image = Some(frame),
+                Err(DecodeError::Eof) => {
+                    loop_attempts += 1;
+                    if loop_attempts > 1 {
+                        return Err(user_error!(
+                            "Video: failed to decode any frames after looping"
+                        ));
+                    }
+                    tracing::debug!("Video EOF, looping to start");
+                    decoder.seek_to_start()?;
+                }
+                Err(DecodeError::Other(error)) => return Err(error),
+            }
+        }
+
+        let image = match rgba_image {
+            Some(img) => img,
+            None => {
+                return Err(user_error!("No video frame decoded"));
+            }
+        };
+        let image_data = ImageData::from_cpu(
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(image))),
+            ColorSpace::Srgb,
+        );
+
+        // Update cache
+        {
+            let mut cache = utils::lock(&self.cached_frame);
+            *cache = Some(CachedFrame {
+                frame_index: target_frame,
+                image_data: image_data.clone(),
+            });
+        }
+
+        Ok(vec![Data::Image(image_data)])
+    }
+
+    fn kind(&self) -> OpKind {
+        OpKind::Cpu
+    }
+
+    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
+        ctx.version_from_inputs(&self.desc.inputs())
+    }
+}
+
+enum DecodeError {
+    Eof,
+    Other(utils::Error),
+}
+
+// --- FFmpeg decoder wrapper ---
+
+struct VideoDecoder {
+    input_context: ffmpeg::format::context::Input,
+    decoder: ffmpeg::codec::decoder::Video,
+    video_stream_index: usize,
+    scaler: ffmpeg::software::scaling::Context,
+    frame_rate: f64,
+    duration_seconds: f64,
+    current_frame_index: u64,
+    size: ImageSize,
+}
+
+// FFmpeg types wrap raw C pointers (*mut AVFormatContext, *mut SwsContext, etc.) and
+// are not auto-Send. ffmpeg's C API permits moving them across threads as long as no
+// two threads use the same instance concurrently, which the wrapping `Mutex` in
+// `OpVideoPlayer` guarantees. See `70-Video Decoder unsafe Send impl.md`.
+// SAFETY: VideoDecoder is only ever accessed through `Mutex<Option<VideoDecoder>>`.
+unsafe impl Send for VideoDecoder {}
+
+static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();
+static FFMPEG_INIT_ERROR: Mutex<Option<Error>> = Mutex::new(None);
+
+fn ensure_ffmpeg_initialized() -> Result<()> {
+    FFMPEG_INIT.call_once(|| {
+        if let Err(error) = ffmpeg::init() {
+            *utils::lock(&FFMPEG_INIT_ERROR) = Some(
+                Error::from(error)
+                    .context("Failed to initialize FFmpeg")
+                    .fix("reinstall the application: its FFmpeg libraries may be damaged"),
+            );
+        }
+    });
+    match utils::lock(&FFMPEG_INIT_ERROR).as_ref() {
+        Some(error) => Err(error.clone()),
+        None => Ok(()),
+    }
+}
+
+impl VideoDecoder {
+    fn open(path: &Path) -> Result<Self> {
+        ensure_ffmpeg_initialized()?;
+
+        let input_context = ffmpeg::format::input(path)
+            .with_context(|| format!("Failed to open video '{}'", path.display()))?;
+
+        let video_stream = input_context
+            .streams()
+            .best(ffmpeg::media::Type::Video)
+            .with_context(|| format!("No video stream found in '{}'", path.display()))?;
+
+        let video_stream_index = video_stream.index();
+
+        // Extract metadata before creating decoder (stream borrows input_context)
+        let frame_rate = {
+            let rate = video_stream.avg_frame_rate();
+            if rate.numerator() != 0 {
+                rate.numerator() as f64 / rate.denominator() as f64
+            } else {
+                let rate = video_stream.rate();
+                if rate.numerator() != 0 {
+                    rate.numerator() as f64 / rate.denominator() as f64
+                } else {
+                    // TODO(VideoPlayer) a warning the user sees ("this video
+                    // has no frame rate: played at 30 fps"), once an op can
+                    // return one next to its frame (see [[Error]]).
+                    30.0
+                }
+            }
+        };
+
+        let duration_seconds = {
+            let time_base = video_stream.time_base();
+            let duration = video_stream.duration();
+            if duration > 0 {
+                duration as f64 * time_base.numerator() as f64 / time_base.denominator() as f64
+            } else {
+                // Fallback to container duration
+                input_context.duration() as f64 / f64::from(ffmpeg::ffi::AV_TIME_BASE)
+            }
+        };
+
+        let codec_parameters = video_stream.parameters();
+        let decoder_context = ffmpeg::codec::Context::from_parameters(codec_parameters)
+            .context("Failed to create codec context")?;
+        let decoder = decoder_context
+            .decoder()
+            .video()
+            .context("Failed to open video decoder")?;
+
+        let width = decoder.width();
+        let height = decoder.height();
+
+        let scaler = ffmpeg::software::scaling::Context::get(
+            decoder.format(),
+            width,
+            height,
+            ffmpeg::format::Pixel::RGBA,
+            width,
+            height,
+            ffmpeg::software::scaling::Flags::BILINEAR,
+        )
+        .context("Failed to create pixel format scaler")?;
+
+        Ok(Self {
+            input_context,
+            decoder,
+            video_stream_index,
+            scaler,
+            frame_rate,
+            duration_seconds,
+            current_frame_index: 0,
+            size: ImageSize::new_clamped(width, height),
+        })
+    }
+
+    /// `Err(DecodeError::Eof)` on end-of-stream, `Err(DecodeError::Other)` on a real error.
+    fn decode_next_frame(&mut self) -> std::result::Result<image::RgbaImage, DecodeError> {
+        let mut decoded_frame = ffmpeg::frame::Video::empty();
+
+        loop {
+            // Try to receive a frame from the decoder first (may have buffered frames)
+            match self.decoder.receive_frame(&mut decoded_frame) {
+                Ok(()) => {
+                    return self
+                        .scale_and_convert(&decoded_frame)
+                        .map_err(DecodeError::Other);
+                }
+                Err(ffmpeg::Error::Other { errno }) if errno == EAGAIN_ERRNO => {
+                    // Decoder needs more data, read next packet below
+                }
+                Err(ffmpeg::Error::Eof) => return Err(DecodeError::Eof),
+                Err(error) => {
+                    return Err(DecodeError::Other(
+                        Error::from(error).context("could not receive a decoded frame"),
+                    ));
+                }
+            }
+
+            // Read packets until we find one for our video stream
+            if !self.send_next_video_packet().map_err(DecodeError::Other)? {
+                // EOF: send EOF to decoder and drain remaining frames
+                let _ = self.decoder.send_eof();
+                match self.decoder.receive_frame(&mut decoded_frame) {
+                    Ok(()) => {
+                        return self
+                            .scale_and_convert(&decoded_frame)
+                            .map_err(DecodeError::Other);
+                    }
+                    Err(_) => return Err(DecodeError::Eof),
+                }
+            }
+        }
+    }
+
+    fn scale_and_convert(
+        &mut self,
+        decoded_frame: &ffmpeg::frame::Video,
+    ) -> Result<image::RgbaImage> {
+        let mut rgba_frame = ffmpeg::frame::Video::empty();
+        self.scaler
+            .run(decoded_frame, &mut rgba_frame)
+            .context("Pixel format conversion failed")?;
+        let image = copy_frame_to_rgba_image(&rgba_frame, self.size)?;
+        self.current_frame_index += 1;
+        Ok(image)
+    }
+
+    /// Returns false on EOF (no more packets).
+    fn send_next_video_packet(&mut self) -> Result<bool> {
+        for packet_result in self.input_context.packets() {
+            let (stream, packet) = packet_result.context("Failed to read packet")?;
+            if stream.index() == self.video_stream_index {
+                self.decoder
+                    .send_packet(&packet)
+                    .context("Failed to send packet to decoder")?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn seek_to_start(&mut self) -> Result<()> {
+        self.input_context
+            .seek(0, 0..i64::MAX)
+            .context("Failed to seek to start")?;
+        self.decoder.flush();
+        self.current_frame_index = 0;
+        Ok(())
+    }
+}
+
+/// EAGAIN errno value - decoder needs more input data before it can produce a frame.
+/// Error::Other { errno } stores the *positive* POSIX code (AVUNERROR unwraps the sign),
+/// so we match against the raw EAGAIN, not AVERROR(EAGAIN).
+const EAGAIN_ERRNO: i32 = libc::EAGAIN;
+
+fn copy_frame_to_rgba_image(
+    frame: &ffmpeg::frame::Video,
+    size: ImageSize,
+) -> Result<image::RgbaImage> {
+    let data = frame.data(0);
+    let stride = frame.stride(0);
+
+    // If stride matches width*4, data is contiguous
+    let expected_stride = size.width() as usize * 4;
+    let pixels = if stride == expected_stride {
+        data[..expected_stride * size.height() as usize].to_vec()
+    } else {
+        // Copy row by row, skipping stride padding
+        let mut pixels = Vec::with_capacity(expected_stride * size.height() as usize);
+        for y in 0..size.height() as usize {
+            let row_start = y * stride;
+            pixels.extend_from_slice(&data[row_start..row_start + expected_stride]);
+        }
+        pixels
+    };
+
+    image::RgbaImage::from_raw(size.width(), size.height(), pixels)
+        .context("Failed to create RgbaImage from decoded video frame")
+}

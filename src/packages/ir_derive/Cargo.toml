@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "ir_derive"
+license = "BSL-1.0"
+publish = false
 
 [lib]
 proc-macro = true

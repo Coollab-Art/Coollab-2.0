@@ -1,0 +1,1 @@
+- Provide one shared `dxcompiler.dll` for every installed Coollab version: wgpu picks it up on its own, so each version could drop its statically linked DXC and get lighter (`201-Cross-Platform Release Builds.md`).

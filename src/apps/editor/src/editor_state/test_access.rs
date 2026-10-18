@@ -1,0 +1,69 @@
+use super::EditorState;
+use crate::command::{Answer, Command, History, Palette, Reply};
+use crate::document::Document;
+use crate::image_export_dialog::ImageExportDialog;
+use crate::node_graph::NodeGraphState;
+use crate::quit::Quit;
+use compiler_frontend::nodeslib::NodesLibrary;
+
+/// What `test_harness` reads and does, which the editor itself never needs.
+#[cfg(test)]
+impl EditorState {
+    /// Runs `command` with the next frame's commands. The answer arrives once
+    /// that frame has run.
+    pub fn request(&mut self, command: Box<dyn Command>) -> Answer {
+        let (reply, answer) = Reply::new();
+        self.requests.push((command, reply));
+        answer
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    pub fn node_graph(&self) -> &NodeGraphState {
+        &self.node_graph
+    }
+
+    pub fn tasks(&self) -> &tasks::Tasks {
+        &self.tasks
+    }
+
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+
+    pub fn image_export_dialog(&self) -> &ImageExportDialog {
+        &self.image_export_dialog
+    }
+
+    pub fn quit(&self) -> &Quit {
+        &self.quit
+    }
+
+    pub fn feedback_dialog(&self) -> &crate::feedback::FeedbackDialog {
+        &self.feedback.dialog
+    }
+
+    /// For a test that edits a node's file, as the watcher would.
+    pub fn nodes_lib_mut(&mut self) -> &mut NodesLibrary {
+        &mut self.nodes_lib
+    }
+
+    /// Whether a compile is in flight, a command's work is still waiting on
+    /// a frame, a job the UI started (an export) is still running, or a
+    /// check or a save is still on its way to the disk.
+    pub fn is_busy(&self) -> bool {
+        self.compiling.is_some()
+            || self.wants_accesskit()
+            || !self.window_captures.is_empty()
+            || !self.ui_answers.is_empty()
+            || self.image_export_dialog.is_checking()
+            || self.image_export_dialog.is_exporting()
+            || self.debug_options_saver.is_armed()
+    }
+}

@@ -2,7 +2,7 @@
 //! preprocessor (`glsl-lang-pp`) *before* parsing, so `parse` returns a fully-resolved
 //! AST: `#ifdef`/`#define`/comments gone, macros expanded. See `79-GLSL AST.md`.
 
-use utils::Result;
+use utils::{Error, Result};
 
 pub use glsl_lang::ast;
 pub use glsl_lang::ast::TranslationUnit;
@@ -11,6 +11,7 @@ pub use glsl_lang::visitor::{Host, HostMut, Visit, Visitor, VisitorMut};
 use glsl_lang::parse::{DefaultParse as _, ParseOptions};
 
 use super::GLSL_VERSION;
+use utils::user_error;
 
 /// `default_version` must equal the `__VERSION__` define we hand naga, so `#if __VERSION__`
 /// resolves identically in glsl-lang and naga. ISF shaders omit `#version`, so it always
@@ -30,7 +31,7 @@ pub fn parse(code: &str) -> Result<ast::TranslationUnit> {
             // with a terse "invalid token"; surface a clearer message in that case.
             check_for_non_ascii(code)
                 .err()
-                .unwrap_or_else(|| format!("GLSL parse error: {error}").into())
+                .unwrap_or_else(|| Error::from(error).context("the GLSL does not parse"))
         })
 }
 
@@ -51,11 +52,11 @@ fn check_for_non_ascii(code: &str) -> Result<()> {
     let Some((character, line, column)) = first_non_ascii_outside_comments(code) else {
         return Ok(());
     };
-    Err(format!(
-        "Non-ASCII character '{character}' (U+{:04X}) at line {line}, column {column}. GLSL only allows ASCII.",
+    Err(user_error!(
+        "non-ASCII character '{character}' (U+{:04X}) at line {line}, column {column}",
         character as u32
     )
-    .into())
+    .fix("GLSL only allows ASCII: remove the character, or replace it"))
 }
 
 /// First non-ASCII char outside `//` and `/* */` comments, with its 1-based (line, column).

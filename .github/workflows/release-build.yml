@@ -1,77 +1,410 @@
 name: Release build
 
-# Manual-only. We trigger this when we have a feature worth releasing - blog post,
-# Patreon demo, campaign milestone. No schedule: the macOS 10x minute-multiplier
-# would burn quota on a private repo.
+# Releasing is pushing a tag (`/release` does it): `v<version>`, with <version> exactly
+# `src/apps/editor/Cargo.toml`'s and a `## <version> <name>` section in CHANGELOG.md,
+# whose heading and text become the release's title and description. When everything is green, the run
+# creates a *draft* GitHub release with the packages attached, which you review and
+# publish by hand. A failure publishes nothing: fix it, then move the tag to the fixed
+# commit and push it again. A manual run (workflow_dispatch) builds the packages
+# without releasing them, to try the packaging. No schedule: the macOS 10x
+# minute-multiplier would burn quota on a private repo.
+# Design: post-mortems/201-Cross-Platform Release Builds.md.
+#
+# Never calls a commit releasable unless its test suite passed on all three OSes
+# (`skip_tests`, on manual runs only, builds anyway and labels the run as untested): `gate`
+# looks for a green `test.yml` run on this exact commit, and `tests` runs the
+# suite when there is none - alongside the builds, not before them, so a release
+# takes as long as the slower of the two. The final `release` job is what says
+# whether the run is a release: download the packages only from a run where it's green.
+#
+# The macOS job needs six repository secrets (APPLE_DEVELOPER_ID_CERTIFICATE,
+# APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, APPLE_ID_USERNAME,
+# APPLE_ID_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID), the same ones Coollab v1 uses.
+
+run-name: Release build${{ inputs.skip_tests && ' (tests skipped)' || '' }}
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: Build without running the test suite first (when this commit has no green run yet) - to try the packaging. The run's name then says so, and its packages are untested. A tag push always runs the tests.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+  APP_ID: com.coollab_art.Coollab
+  RESOURCES: src/apps/editor/app-resources
+  NODES: src/apps/editor/res
+
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            name: linux-x86_64
-          - os: windows-latest
-            name: windows-x86_64
-          - os: macos-13
-            name: macos-x86_64
-          - os: macos-14
-            name: macos-aarch64
-    runs-on: ${{ matrix.os }}
-    env:
-      CARGO_INCREMENTAL: 0
-      CARGO_TERM_COLOR: always
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
     steps:
-      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tested=false
+          for run_id in $(gh api "repos/${{ github.repository }}/actions/workflows/test.yml/runs?head_sha=${{ github.sha }}&status=success&per_page=20" --jq '.workflow_runs[].id'); do
+            # A scheduled run that skipped its tests is "successful" too: require
+            # the 3 OSes of the matrix and the OS-independent checks to have
+            # actually passed, the `_extras*` snapshot groups included.
+            passed=$(gh api "repos/${{ github.repository }}/actions/runs/$run_id/jobs" \
+              --jq '[.jobs[] | select(.name != "skip_check")] | length == 4 and all(.conclusion == "success") and all(.name | contains("no extras") | not)')
+            if [ "$passed" = true ]; then
+              tested=true
+              echo "Run $run_id tested ${{ github.sha }} on every OS."
+              break
+            fi
+          done
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: gate
+    if: ${{ !inputs.skip_tests && needs.gate.outputs.tested != 'true' }}
+    uses: ./.github/workflows/test.yml
+
+  # The license notices every package ships: our own license, the crates'
+  # (cargo-about), and the native libraries we link statically.
+  # Also reads the version, once, for every package's name.
+  licenses:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
         with:
           submodules: false
-
-      # Selective init: pull only the submodules the workspace path-deps need.
-      # See post-mortems/77-CI Tests and Release Builds.md.
       - name: Init required submodules
-        run: git submodule update --init --recursive src-external/wgpu src-external/egui-snarl src-external/assimp
+        run: git submodule update --init --recursive src-external/wgpu src-external/assimp
+      - id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' src/apps/editor/Cargo.toml | head -1)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the version from src/apps/editor/Cargo.toml."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A release's tag names its version, so it must be the one the code carries.
+      - name: The tag matches the version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::The tag is $TAG, but src/apps/editor/Cargo.toml says version $VERSION: tag v$VERSION, or change the version first."
+            exit 1
+          fi
+          if ! grep -qE "^## $VERSION( |$)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $VERSION <name>' section, which becomes the release's description. /release writes it."
+            exit 1
+          fi
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - name: Collect licenses
+        run: |
+          mkdir -p licenses-out/licenses
+          (cd src && cargo about generate -c about.toml about.hbs -o ../licenses-out/THIRD_PARTY_LICENSES.html)
+          cp LICENSE licenses-out/LICENSE.txt
+          cp LICENSE-GPL-3.0 licenses-out/LICENSE-GPL-3.0.txt
+          cp src-external/assimp/LICENSE licenses-out/licenses/assimp.txt
+          cp src-external/assimp/contrib/draco/LICENSE licenses-out/licenses/draco.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licenses
+          path: licenses-out/
 
+  windows:
+    needs: licenses
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.licenses.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          save-cache: 'false'
+      # Statically linked DXC, so DX12-only machines can compile the 3D renderer's shaders (see runtime's Cargo.toml).
+      - name: Build
+        working-directory: src
+        run: cargo build -p editor --release --features static-dxc
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: package/Coollab
+      - name: Package
+        run: |
+          cp src/target/release/editor.exe package/Coollab/Coollab.exe
+          cp -r "$NODES" package/Coollab/res
+          curl -fsSL https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler/main/LICENSE.TXT -o package/Coollab/licenses/dxc.txt
+          (cd package && 7z a -tzip "../Coollab-$VERSION-windows-x86_64.zip" Coollab)
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Coollab-*-windows-x86_64.zip
+          # As is: an artifact is otherwise zipped for download, a zip inside a zip.
+          # It takes the file's name.
+          archive: false
+          if-no-files-found: error
+
+  # One universal app: both architectures are built on Apple Silicon (the
+  # cmake crate sets CMAKE_OSX_ARCHITECTURES per target) and merged with lipo,
+  # so there is no Intel runner to pay for and a single download for users.
+  macos:
+    needs: licenses
+    runs-on: macos-14
+    env:
+      # Matches LSMinimumSystemVersion in Info.plist; also read by asset-importer-sys for assimp.
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      VERSION: ${{ needs.licenses.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          save-cache: 'false'
+      # One invocation, so cargo overlaps the two builds' single-core tails.
+      - name: Build both architectures
+        working-directory: src
+        run: cargo build -p editor --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: licenses
+      - name: Assemble Coollab.app
+        run: |
+          app=package/Coollab.app/Contents
+          mkdir -p "$app/MacOS" "$app/Resources"
+          lipo -create -output "$app/MacOS/Coollab" \
+            src/target/aarch64-apple-darwin/release/editor \
+            src/target/x86_64-apple-darwin/release/editor
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/${{ github.run_number }}/" "$RESOURCES/Info.plist" > "$app/Info.plist"
+          cp "$RESOURCES/icons/Coollab.icns" "$app/Resources/"
+          cp -r "$NODES" "$app/Resources/res"
+          cp -r licenses/. "$app/Resources/"
+      # Coollab v1's recipe, plus the entitlements the hardened runtime needs for audio input and the camera.
+      - name: Sign and notarize
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_ID_USERNAME: ${{ secrets.APPLE_ID_USERNAME }}
+          APPLE_ID_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_ID_APP_SPECIFIC_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$CERTIFICATE_BASE64" ]; then
+            echo "::error::The Apple signing secrets are missing from this repository (see the header of this workflow)."
+            exit 1
+          fi
+          echo "$CERTIFICATE_BASE64" | base64 --decode > certificate.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security import certificate.p12 -k build.keychain -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          rm certificate.p12
+          codesign --force --timestamp --options runtime --entitlements "$RESOURCES/Coollab.entitlements" --sign "Developer ID Application: Jules Fouchy ($TEAM_ID)" package/Coollab.app
+          ditto -c -k --keepParent package/Coollab.app notarize.zip
+          xcrun notarytool submit notarize.zip --apple-id "$APPLE_ID_USERNAME" --password "$APPLE_ID_APP_SPECIFIC_PASSWORD" --team-id "$TEAM_ID" --wait
+          xcrun stapler staple package/Coollab.app
+          spctl --assess --type execute --verbose package/Coollab.app
+      - name: Zip
+        run: ditto -c -k --keepParent package/Coollab.app "Coollab-$VERSION-macos-universal.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Coollab-*-macos-universal.zip
+          # As is: an artifact is otherwise zipped for download, a zip inside a zip.
+          # It takes the file's name.
+          archive: false
+          if-no-files-found: error
+
+  # Built on the oldest supported Ubuntu, so the binary only needs glibc 2.35.
+  # Staged as an install prefix (bin/, share/), which both the tarball and the
+  # Flatpak use as is - the editor finds its files in ../share/coollab/res.
+  linux:
+    needs: licenses
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.licenses.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
       # No caching - plain apt for reliability. See test.yml for the rationale.
-      - name: Install system libraries (Linux)
-        if: matrix.os == 'ubuntu-latest'
+      - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavdevice-dev libavfilter-dev \
-            libasound2-dev \
-            libblas3
-
-      - name: Install FFmpeg (macOS)
-        if: startsWith(matrix.os, 'macos')
-        run: brew install ffmpeg
-
-      # Windows uses the bundled src/packages/ffmpeg-prebuilt/ - no install step needed.
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo registry, git deps, and target/
-        uses: Swatinem/rust-cache@v2
+          sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: ./.github/actions/setup-rust
         with:
-          workspaces: src
-          cache-on-failure: true
-
-      - name: Release build
+          save-cache: 'false'
+      - name: Build
         working-directory: src
-        run: cargo xtask build -p editor --release
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        run: cargo build -p editor --release
+      - uses: actions/download-artifact@v8
         with:
-          name: coollab-editor-${{ matrix.name }}
-          path: |
-            src/target/release/editor
-            src/target/release/editor.exe
+          name: licenses
+          path: licenses
+      - name: Stage the install prefix
+        run: |
+          prefix=staging/Coollab
+          mkdir -p "$prefix/bin" "$prefix/share/coollab" "$prefix/share/applications" "$prefix/share/metainfo" "$prefix/share/icons"
+          install -m 755 src/target/release/editor "$prefix/bin/Coollab"
+          cp -r "$NODES" "$prefix/share/coollab/res"
+          cp -r licenses/. "$prefix/share/coollab/"
+          cp -r "$RESOURCES/icons/hicolor" "$prefix/share/icons/"
+          cp "$RESOURCES/$APP_ID.desktop" "$prefix/share/applications/"
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/" "$RESOURCES/$APP_ID.metainfo.xml" > "$prefix/share/metainfo/$APP_ID.metainfo.xml"
+      - name: Tarball
+        run: |
+          cp -r staging/Coollab "Coollab-$VERSION"
+          install -m 755 "$RESOURCES/install.sh" "Coollab-$VERSION/install.sh"
+          tar -czf "Coollab-$VERSION-linux-x86_64.tar.gz" "Coollab-$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Coollab-*-linux-x86_64.tar.gz
+          # As is: an artifact is otherwise zipped for download, a zip inside a zip.
+          # It takes the file's name.
+          archive: false
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-staging
+          path: staging/Coollab/
+          if-no-files-found: error
+
+  flatpak:
+    needs: [linux, licenses]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-staging
+          path: ${{ env.RESOURCES }}/flatpak-staging
+      - name: Restore the executable bit
+        run: chmod 755 "$RESOURCES/flatpak-staging/bin/Coollab"
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: Coollab-${{ needs.licenses.outputs.version }}-linux-x86_64.flatpak
+          manifest-path: ${{ env.RESOURCES }}/${{ env.APP_ID }}.yml
+          # Uploaded below instead: the action's own upload zips the bundle, and
+          # renames it with the architecture appended a second time.
+          upload-artifact: false
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Coollab-*-linux-x86_64.flatpak
+          archive: false
+          if-no-files-found: error
+
+  # The verdict: green only when every package built, and the commit is tested (an
+  # earlier green run the gate found, or `tests` above) - unless `skip_tests` was
+  # ticked, in which case it says the packages are untested instead of failing.
+  release:
+    needs: [gate, tests, licenses, windows, macos, linux, flatpak]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write  # to delete the internal artifacts
+      contents: write  # to create the draft release
+    steps:
+      # `licenses` and `linux-staging` only pass files between jobs; the run should
+      # offer the four packages and nothing else. Deleted even when a job failed.
+      - name: Delete the internal artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[] | select(.name == "licenses" or .name == "linux-staging") | .id'); do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+          done
+      - name: Tested and built
+        env:
+          GATE: ${{ needs.gate.result }}
+          LICENSES: ${{ needs.licenses.result }}
+          EARLIER_GREEN_RUN: ${{ needs.gate.outputs.tested }}
+          TESTS: ${{ needs.tests.result }}
+          SKIP_TESTS: ${{ inputs.skip_tests }}
+          BUILDS: ${{ needs.windows.result }} ${{ needs.macos.result }} ${{ needs.linux.result }} ${{ needs.flatpak.result }}
+        run: |
+          echo "gate: $GATE, tests: $TESTS, builds (windows macos linux flatpak): $BUILDS"
+          if [ "$GATE" != success ]; then
+            echo "::error::The gate failed, so whether this commit is tested is unknown."
+            exit 1
+          fi
+          if [ "$LICENSES" != success ]; then
+            echo "::error::The licenses job failed (for a tag, check that it matches the version in Cargo.toml), so nothing was built."
+            exit 1
+          fi
+          if [ "$EARLIER_GREEN_RUN" != true ] && [ "$TESTS" != success ]; then
+            if [ "$SKIP_TESTS" = true ]; then
+              echo "::warning::Tests skipped on request: these packages are untested."
+            else
+              echo "::error::This commit is not tested - these packages must not be released."
+              exit 1
+            fi
+          fi
+          for result in $BUILDS; do
+            if [ "$result" != success ]; then
+              echo "::error::A package failed to build."
+              exit 1
+            fi
+          done
+      # Only for a tag, and only once everything above is green.
+      - uses: actions/checkout@v7
+        if: github.ref_type == 'tag'
+        with:
+          submodules: false
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v8
+        if: github.ref_type == 'tag'
+        with:
+          pattern: Coollab-*
+          path: packages
+          merge-multiple: true
+      - name: Draft the GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.licenses.outputs.version }}
+        run: |
+          # A draft left by an earlier attempt at this tag is replaced (the tag stays).
+          if [ "$(gh release view "$TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --repo "${{ github.repository }}" --yes
+          fi
+          # The version's CHANGELOG.md section: its heading ("2.0.0-alpha.2 Node Editor")
+          # is the title, what follows down to the next version is the description.
+          title=$(grep -E "^## $VERSION( |$)" CHANGELOG.md | head -1 | sed 's/^## //')
+          awk -v heading="## $title" '$0 == heading { inside = 1; next } inside && /^## / { exit } inside' CHANGELOG.md > notes.md
+          # A version with a pre-release part (`2.0.0-alpha.1`) is marked as a pre-release.
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" packages/* --repo "${{ github.repository }}" \
+            --draft $prerelease --verify-tag --title "$title" --notes-file notes.md
+          echo "Draft release created: review it and publish it on GitHub." >> "$GITHUB_STEP_SUMMARY"

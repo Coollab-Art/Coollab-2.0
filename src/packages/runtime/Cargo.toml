@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "runtime"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 # Internal
@@ -15,11 +17,7 @@ cosmic-text = {workspace = true}
 cpal = {workspace = true}
 derivative = {workspace = true}
 etagere = {workspace = true}
-ffmpeg = {workspace = true}
-ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt"}
 image = {workspace = true}
-libc = {workspace = true}
-libloading = {workspace = true}
 meval = {workspace = true}
 midir = {workspace = true}
 pastey = {workspace = true}
@@ -30,10 +28,39 @@ realfft = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 sys-locale = {workspace = true}
 tracing = {workspace = true}
-walkdir = {workspace = true}
+web-time = {workspace = true}# `std::time::Instant` panics in a browser
 wgpu = {workspace = true, features = ["naga-ir"]}# TODO do we still need naga-ir feature?
 wmidi = {workspace = true}
 # nokhwa = {workspace = true, features = ["input-native"]}
+
+# Native only: none of these build for a browser, and the code using them is
+# behind `#[cfg(not(target_arch = "wasm32"))]`, returning an
+# `unsupported_in_browser!` error there instead.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ffmpeg = {workspace = true, optional = true}
+ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt", optional = true}
+libc = {workspace = true}
+libloading = {workspace = true}
+walkdir = {workspace = true}
+
+[features]
+# The video player node, decoded with FFmpeg. Off by default while video playback
+# waits for its dedicated pass (see [[Video Playback]]): building it needs FFmpeg
+# installed on Linux/macOS, and shipping it means bundling FFmpeg on every platform.
+# See `201-Cross-Platform Release Builds.md`.
+video = ["dep:ffmpeg", "dep:ffmpeg-prebuilt"]
+# DXC, statically linked, as the DX12 shader compiler. wgpu's default
+# (`Dx12Compiler::Auto`) uses it when present, else a `dxcompiler.dll` it finds, else
+# FXC - which can't compile the 3D renderer's shaders (it gives up unrolling their
+# loops), so a Windows machine without Vulkan would render no 3D. On for releases and
+# Windows CI only: linking it needs Visual Studio's ATL component, and dev machines
+# render through Vulkan anyway. A no-op off Windows. See `201-Cross-Platform Release Builds.md`.
+static-dxc = ["wgpu/static-dxc"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# An `Operation` is `Send + Sync`, which wgpu's WebGPU types only are with this.
+# Sound as long as the wasm build has no threads (no `atomics` target feature).
+wgpu = {workspace = true, features = ["naga-ir", "fragile-send-sync-non-atomic-wasm"]}
 
 # `ffmpeg-prebuilt` is a no-API marker crate: its build.rs copies FFmpeg DLLs and
 # sets FFMPEG_DIR. Depended on for that build-time side effect, not a Rust API.

@@ -7,7 +7,7 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage,
 };
 use runtime::operations::wgpu;
-use utils::Result;
+use utils::{Result, ResultExt, internal_error, user_error};
 
 /// One draw of one mesh, as a composite node - the vertex-buffer sibling of
 /// `DtnFullscreenPass`. `new` reflects both shader stages: the bind-group
@@ -101,9 +101,9 @@ impl DtnMeshPass {
     /// pass and `clone`s it per draw rather than calling `new` in the loop.
     pub fn new(vertex_wgsl: &str, fragment_wgsl: &str) -> Result<Self> {
         let vertex_module = naga::front::wgsl::parse_str(vertex_wgsl)
-            .map_err(|error| format!("the vertex shader does not compile: {error}"))?;
+            .context("the vertex shader does not compile")?;
         let fragment_module = naga::front::wgsl::parse_str(fragment_wgsl)
-            .map_err(|error| format!("the fragment shader does not compile: {error}"))?;
+            .context("the fragment shader does not compile")?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[
                 (&vertex_module, wgpu::ShaderStages::VERTEX),
@@ -152,7 +152,7 @@ impl DtnMeshPass {
         let name = name.into();
         let output = self.color_outputs.resolve(&name)?;
         if self.color_targets.iter().any(|spec| spec.output == output) {
-            return Err(format!("the '{name}' color target is already fed").into());
+            return Err(user_error!("the '{name}' color target is already fed"));
         }
         // The shader's own name where it has one, so the output pin and the
         // shader agree; the caller's label stands in for an unnamed output.
@@ -187,12 +187,13 @@ impl DtnMeshPass {
             // An unnamed output is necessarily the only one, so there is nothing
             // to list when that is the one left unfed.
             return Err(match missing.as_slice() {
-                [] => "the fragment shader writes a color output that no color target feeds - call add_color_target".into(),
-                missing => format!(
+                [] => user_error!(
+                    "the fragment shader writes a color output that no color target feeds - call add_color_target"
+                ),
+                missing => user_error!(
                     "the fragment shader writes color outputs that no color target feeds: {} - add one for each",
                     missing.join(", ")
-                )
-                .into(),
+                ),
             });
         }
         Ok(self.color_order())
@@ -213,13 +214,13 @@ impl DtnMeshPass {
         producer: OutputPin<DtyVertexBuffer>,
     ) -> Result<()> {
         let attributes = self.verified_attributes(attributes)?;
-        self.push_vertex_buffer(attributes, step_mode, producer);
+        self.add_vertex_buffer_resolved(attributes, step_mode, producer);
         Ok(())
     }
 
     /// The per-frame `add_vertex_buffer` with names already resolved, so the baked
     /// path can resolve once and reuse the indices to derive its element count.
-    fn push_vertex_buffer(
+    fn add_vertex_buffer_resolved(
         &mut self,
         attributes: Vec<usize>,
         step_mode: wgpu::VertexStepMode,
@@ -255,7 +256,7 @@ impl DtnMeshPass {
         let mut vertex_buffer = DtnVertexBuffer::new(data, element_count);
         vertex_buffer.label = Some(self.vertex_attributes.names(&attributes));
         let producer = graph.add_node(vertex_buffer);
-        self.push_vertex_buffer(attributes, step_mode, producer);
+        self.add_vertex_buffer_resolved(attributes, step_mode, producer);
         Ok(())
     }
 
@@ -276,11 +277,10 @@ impl DtnMeshPass {
                 .iter()
                 .any(|buffer| buffer.attributes.contains(index))
             {
-                return Err(format!(
+                return Err(user_error!(
                     "the '{}' vertex attribute is already fed by another buffer",
                     self.vertex_attributes.name(*index)
-                )
-                .into());
+                ));
             }
         }
         Ok(attributes)
@@ -314,23 +314,24 @@ impl TypedDataNode for DtnMeshPass {
         // so color targets are optional - but rendering into nothing at all is a
         // mistake. See `143-Geometry Pass Everywhere.md`.
         if self.color_targets.is_empty() && self.depth_stencil_attachment.is_none() {
-            return Err(
-                "the pass renders into nothing - add a color target, or a depth attachment for a depth-only pass".into(),
-            );
+            return Err(user_error!(
+                "the pass renders into nothing - add a color target, or a depth attachment for a depth-only pass"
+            ));
         }
         let depth_stencil_state = match (&self.depth_stencil_attachment, &self.depth_stencil_state)
         {
             (Some(_), Some(state)) => Some(state.clone()),
             (None, None) => None,
             (Some(_), None) => {
-                return Err(
-                    "a depth attachment is connected but `depth_stencil_state` is unset - the pipeline needs it to depth-test".into(),
-                );
+                return Err(user_error!(
+                    "a depth attachment is connected but `depth_stencil_state` is unset - the pipeline needs it to depth-test"
+                ));
             }
             (None, Some(_)) => {
-                return Err(
-                    "`depth_stencil_state` is set but no depth attachment is connected - call `set_depth_stencil_attachment`".into(),
-                );
+                // How the pass was built, by our own code.
+                return Err(internal_error!(
+                    "`depth_stencil_state` is set but no depth attachment is connected - call `set_depth_stencil_attachment`"
+                ));
             }
         };
         // The one place call order stops mattering: from here on, target N is
@@ -432,11 +433,10 @@ impl TypedDataNode for DtnMeshPass {
 /// forgotten connection rather than a default (`guidelines/ir-architecture.md`).
 fn draw_range_producer(pin: &InputPin<DtyInt>) -> Result<OutputPin<DtyInt>> {
     pin.producer().ok_or_else(|| {
-        format!(
+        user_error!(
             "the '{}' pin was added but left unplugged - connect it, or drop it to draw everything",
             pin.name
         )
-        .into()
     })
 }
 
@@ -452,20 +452,19 @@ fn verify_vertex_buffers(
     // inexpressible today. Supporting it means dropping this check and requiring
     // `vertex_end`, since with no attribute there is no count to derive.
     if attributes.is_empty() {
-        return Err(
-            "the vertex shader declares no @location input, so this pass has no buffer to feed - use DtnFullscreenPass if you wanted its built-in fullscreen triangle".into(),
-        );
+        return Err(user_error!(
+            "the vertex shader declares no @location input, so this pass has no buffer to feed - use DtnFullscreenPass if you wanted its built-in fullscreen triangle"
+        ));
     }
     for index in 0..attributes.len() {
         if !buffers
             .iter()
             .any(|buffer| buffer.attributes.contains(&index))
         {
-            return Err(format!(
+            return Err(user_error!(
                 "the '{}' vertex attribute was not fed - every @location the vertex shader declares needs a buffer (pass zeros if the model has none)",
                 attributes.name(index)
-            )
-            .into());
+            ));
         }
     }
 
@@ -473,7 +472,9 @@ fn verify_vertex_buffers(
         .iter()
         .any(|buffer| buffer.step_mode == wgpu::VertexStepMode::Vertex)
     {
-        return Err("the pass has no per-vertex buffer - it would draw no vertices".into());
+        return Err(user_error!(
+            "the pass has no per-vertex buffer - it would draw no vertices"
+        ));
     }
 
     Ok(())

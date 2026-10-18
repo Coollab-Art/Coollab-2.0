@@ -15,12 +15,12 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         # submodules: false (default). The website build only reads from website/,
         # so we skip the private-notes submodule and avoid its credential issue.
         # See post-mortems/76-Website Deploy.md.
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -29,10 +29,14 @@ jobs:
       - run: npm ci
         working-directory: website
 
+      # The server-side endpoints, which the build doesn't exercise.
+      - run: npm run test:functions
+        working-directory: website
+
       - run: npm run build
         working-directory: website
 
-      - uses: cloudflare/wrangler-action@v3
+      - uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

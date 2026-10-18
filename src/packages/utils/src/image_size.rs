@@ -1,3 +1,4 @@
+use crate::user_error;
 use crate::{Error, Result};
 
 /// Pass this around instead of separate `width: u32, height: u32` arguments.
@@ -21,6 +22,8 @@ use crate::{Error, Result};
     serde::Serialize,
     serde::Deserialize,
 )]
+// Through `new`, so a deserialized size holds the same promise as a built one.
+#[serde(try_from = "UncheckedImageSize")]
 #[repr(C)]
 pub struct ImageSize {
     width: u32,
@@ -47,7 +50,7 @@ impl ImageSize {
     pub fn new(width: u32, height: u32) -> Result<Self> {
         let verify = |name: &str, value: u32| -> Result<()> {
             if value < Self::MIN_DIMENSION {
-                return Err(Error::from(format!("image {name} must not be zero")));
+                return Err(user_error!("image {name} must not be zero"));
             }
             Ok(())
         };
@@ -83,6 +86,20 @@ impl ImageSize {
 
     pub fn aspect_ratio(&self) -> f32 {
         self.width as f32 / self.height as f32
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct UncheckedImageSize {
+    width: u32,
+    height: u32,
+}
+
+impl TryFrom<UncheckedImageSize> for ImageSize {
+    type Error = Error;
+
+    fn try_from(size: UncheckedImageSize) -> Result<Self> {
+        Self::new(size.width, size.height)
     }
 }
 

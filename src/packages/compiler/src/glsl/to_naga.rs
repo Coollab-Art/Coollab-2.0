@@ -3,7 +3,9 @@
 
 use naga::front::glsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
-use utils::Result;
+#[cfg(not(target_arch = "wasm32"))]
+use utils::internal_error;
+use utils::{Result, ResultExt, user_error};
 
 pub fn glsl_to_naga_module(
     glsl_code: &str,
@@ -13,43 +15,57 @@ pub fn glsl_to_naga_module(
     // naga's GLSL parser uses deep recursion that can overflow the default thread stack
     // on large shaders. We run it on a thread with a larger stack to avoid this.
     // 8 MB stack - enough for very large shaders (default is typically 1-2 MB)
-    const STACK_SIZE: usize = 8 * 1024 * 1024;
+    // A browser has no threads: there it runs inline, on the stack size set for
+    // the wasm target in `src/.cargo/config.toml` (`189-Browser Build Check.md`).
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        const STACK_SIZE: usize = 8 * 1024 * 1024;
 
-    let glsl_code = glsl_code.to_owned();
-    let handle = std::thread::Builder::new()
-        .stack_size(STACK_SIZE)
-        .spawn(move || -> std::result::Result<naga::Module, String> {
-            let module = glsl::Frontend::default() // TODO(Compiler) reuse the Frontend to improve performance
-                .parse(
-                    &glsl::Options {
-                        stage: shader_stage,
-                        defines,
-                    },
-                    &glsl_code,
-                )
-                .map_err(|e| {
-                    format!(
-                        "{error:#}\n\n{glsl_code:#}",
-                        error = e.emit_to_string(&glsl_code)
-                    )
-                })?;
+        let glsl_code = glsl_code.to_owned();
+        let handle = std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn(move || parse_and_validate(&glsl_code, shader_stage, defines))
+            .context("Failed to spawn GLSL compilation thread")?;
 
-            let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all()); // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
-            validator.validate(&module).map_err(|e| {
-                format!(
-                    "{error:#}\n\n{glsl_code:#}",
-                    error = e.emit_to_string(&glsl_code)
-                )
-            })?;
+        handle
+            .join()
+            .map_err(|_| internal_error!("GLSL compilation thread panicked"))?
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        parse_and_validate(glsl_code, shader_stage, defines)
+    }
+}
 
-            Ok(module)
-        })
-        .map_err(|e| format!("Failed to spawn GLSL compilation thread: {e}"))?;
+fn parse_and_validate(
+    glsl_code: &str,
+    shader_stage: naga::ShaderStage,
+    defines: naga::FastHashMap<String, String>,
+) -> Result<naga::Module> {
+    let module = glsl::Frontend::default() // TODO(Compiler) reuse the Frontend to improve performance
+        .parse(
+            &glsl::Options {
+                stage: shader_stage,
+                defines,
+            },
+            glsl_code,
+        )
+        .map_err(|e| {
+            user_error!(
+                "{error:#}\n\n{glsl_code:#}",
+                error = e.emit_to_string(glsl_code)
+            )
+        })?;
 
-    handle
-        .join()
-        .map_err(|_| "GLSL compilation thread panicked".to_string())?
-        .map_err(|e| e.into())
+    let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all()); // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
+    validator.validate(&module).map_err(|e| {
+        user_error!(
+            "{error:#}\n\n{glsl_code:#}",
+            error = e.emit_to_string(glsl_code)
+        )
+    })?;
+
+    Ok(module)
 }
 
 pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
@@ -57,12 +73,12 @@ pub fn naga_module_to_wgsl(module: &naga::Module) -> Result<String> {
     // TODO(Compiler) avoid double validation by returning ModuleInfo from glsl_to_naga_module()
     let info = Validator::new(ValidationFlags::all(), Capabilities::all())
         .validate(module)
-        .map_err(|e| format!("{e}"))?;
+        .internal_context("the generated module does not validate")?;
 
     let mut wgsl = String::new();
     naga::back::wgsl::Writer::new(&mut wgsl, naga::back::wgsl::WriterFlags::empty())
         .write(module, &info)
-        .map_err(|e| format!("{e}"))?;
+        .internal_context("the generated module cannot be written as WGSL")?;
 
     Ok(wgsl)
 }

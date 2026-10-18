@@ -1,10 +1,20 @@
-/// FNV-1a hash of two strings. Stable across Rust versions (unlike `DefaultHasher`).
+/// FNV-1a hash of a string. Stable across Rust versions (unlike `DefaultHasher`).
 /// See `64-Project Save-Load.md`.
+pub fn stable_hash(text: &str) -> u64 {
+    fnv1a(text.bytes())
+}
+
+/// The two strings are separated by a byte no UTF-8 encoding contains, so
+/// `("ab", "c")` and `("a", "bc")` hash differently.
 pub fn stable_hash_two_strings(a: &str, b: &str) -> u64 {
+    fnv1a(a.bytes().chain([0xFF]).chain(b.bytes()))
+}
+
+fn fnv1a(bytes: impl Iterator<Item = u8>) -> u64 {
     const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
     const FNV_PRIME: u64 = 0x100000001b3;
     let mut hash = FNV_OFFSET_BASIS;
-    for byte in a.bytes().chain([0xFF]).chain(b.bytes()) {
+    for byte in bytes {
         hash ^= byte as u64;
         hash = hash.wrapping_mul(FNV_PRIME);
     }

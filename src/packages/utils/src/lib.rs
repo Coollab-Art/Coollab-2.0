@@ -3,22 +3,34 @@
 //! `foldwatch` stays namespaced because `Watcher`/`Event` need disambiguation.
 
 mod base36;
+mod debug_option;
 mod error;
+// Native only: a browser has no filesystem to watch or list.
+#[cfg(not(target_arch = "wasm32"))]
 pub mod foldwatch;
+#[cfg(not(target_arch = "wasm32"))]
 mod fs;
 mod image_size;
 mod math;
 mod path;
 mod rect;
+#[cfg(not(target_arch = "wasm32"))]
+mod running_lock;
 mod similarity;
 mod string;
+mod sync;
 
 pub use base36::*;
+pub use debug_option::*;
 pub use error::*;
+#[cfg(not(target_arch = "wasm32"))]
 pub use fs::*;
 pub use image_size::*;
 pub use math::*;
 pub use path::*;
 pub use rect::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use running_lock::*;
 pub use similarity::*;
 pub use string::*;
+pub use sync::*;

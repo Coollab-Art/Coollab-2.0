@@ -16,7 +16,7 @@ use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBindGroup};
 use runtime::operations::wgpu;
 use std::collections::{HashMap, HashSet};
-use utils::{Result, internal};
+use utils::{Result, internal_error, user_error};
 
 /// The part of a reflected interface a pass node keeps as config: which groups
 /// exist and which of their bindings are uniform buffers. The pins themselves
@@ -102,11 +102,10 @@ impl ShaderInterface {
                         });
                     }
                     ref other => {
-                        return Err(format!(
+                        return Err(user_error!(
                             "unsupported binding type for shader input '{}': {other:?}",
                             entry.name
-                        )
-                        .into());
+                        ));
                     }
                 }
             }
@@ -207,11 +206,13 @@ fn verify_storage_groups_are_pure(
             .iter()
             .find(|entry| !matches!(entry.entry.ty, wgpu::BindingType::StorageTexture { .. }))
         {
-            return Err(format!(
-                "@group({}) holds the storage texture '{}' alongside '{}' - a group with storage textures may hold nothing else, since the pass builds it. Move '{}' to another @group",
-                storage_texture.group_index, storage_texture.name, offender.name, offender.name
+            return Err(user_error!(
+                "@group({}) holds the storage texture '{}' alongside '{}', but a group with storage textures may hold nothing else, since the pass builds it",
+                storage_texture.group_index,
+                storage_texture.name,
+                offender.name
             )
-            .into());
+            .fix(format!("move '{}' to another @group", offender.name)));
         }
     }
     Ok(())
@@ -232,7 +233,7 @@ fn reflect_ubo_layout_across_stages(
             Err(error) => first_error = first_error.or(Some(error)),
         }
     }
-    Err(first_error.unwrap_or_else(|| format!("uniform binding '{binding_name}' not found").into()))
+    Err(first_error.unwrap_or_else(|| user_error!("uniform binding '{binding_name}' not found")))
 }
 
 /// Where each shader-input pin lands, derived by matching its name against the
@@ -281,7 +282,10 @@ fn sort_inputs_to_destinations(
                 .push(pin);
         } else {
             // `reflect` built every pin from this same reflected interface.
-            return Err(internal!("pin '{}' matches no shader entry", pin.name));
+            return Err(internal_error!(
+                "pin '{}' matches no shader entry",
+                pin.name
+            ));
         }
     }
     Ok((entries_per_group, ubo_field_pins))
@@ -298,11 +302,10 @@ fn verify_input_names_are_unique(
     let mut seen: HashSet<&str> = reserved_pin_names.iter().copied().collect();
     for pin in inputs {
         if !seen.insert(pin.name.as_str()) {
-            return Err(format!(
+            return Err(user_error!(
                 "duplicate shader input name '{}' (a uniform field colliding with a binding, or with a built-in pin name) - rename it in the shader",
                 pin.name
-            )
-            .into());
+            ));
         }
     }
     Ok(())

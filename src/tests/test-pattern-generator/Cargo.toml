@@ -1,6 +1,8 @@
 [package]
 edition = "2024"
 name = "test-pattern-generator"
+license = "BSL-1.0"
+publish = false
 
 [dependencies]
 ab_glyph = {workspace = true}

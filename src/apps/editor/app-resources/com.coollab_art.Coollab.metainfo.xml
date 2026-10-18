@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.coollab_art.Coollab</id>
+  <name>Coollab</name>
+  <summary>Generative visuals for everyone</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="com.coollab_art">
+    <name>Coollab</name>
+  </developer>
+  <!-- The description is communication/brand/wording.md's Core + Extra paragraphs, verbatim. -->
+  <description>
+    <p>Coollab is a free, open-source, node-based software for creating generative visuals in real time. It is designed to be very intuitive and easy to use, yet very powerful and flexible!</p>
+    <p>Start with any image or shape, like your Webcam, add any modifier on top of it, like a Kaleidoscope, and you already have some cool results. You can then play with the 100s of effects to change the color, distort the image, add particles, react to audio, and much more!</p>
+    <p>Coollab can be used for VJing, exporting videos, creating interactive installations, etc.!</p>
+  </description>
+  <launchable type="desktop-id">com.coollab_art.Coollab.desktop</launchable>
+  <url type="homepage">https://coollab-art.com/</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Graphics</category>
+  </categories>
+  <keywords>
+    <keyword>generative</keyword>
+    <keyword>nodes</keyword>
+    <keyword>shader</keyword>
+    <keyword>VJ</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://coollab-art.com/img/page-hero.jpg</image>
+    </screenshot>
+  </screenshots>
+  <!-- release-build.yml fills in @VERSION@ and @DATE@. -->
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

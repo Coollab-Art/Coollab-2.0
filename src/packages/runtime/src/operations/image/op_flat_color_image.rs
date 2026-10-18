@@ -24,18 +24,16 @@ impl Operation for OpFlatColorImageDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let value = ctx.resolve_value(self.color.from)?;
         let Value::Color(color) = value else {
-            return Err(format!(
+            return Err(internal_error!(
                 "FlatColorImage color pin fed by non-Color value {value:?} (compiler bug)"
-            )
-            .into());
+            ));
         };
         let size = {
             let value = ctx.resolve_value(self.size.from)?;
             let Value::ImageSize(size) = value else {
-                return Err(format!(
+                return Err(internal_error!(
                     "FlatColorImage size pin fed by non-ImageSize value {value:?} (compiler bug)"
-                )
-                .into());
+                ));
             };
             size.0
         };

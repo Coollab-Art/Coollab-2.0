@@ -99,7 +99,8 @@
     "statusBarItem.remoteBackground": "#f925cc",
     "statusBarItem.remoteForeground": "#15202b",
     "statusBar.debuggingBackground": "#61dafb",
-    "statusBar.debuggingForeground": "#15202b"
+    "statusBar.debuggingForeground": "#15202b",
+    "statusBar.inactiveBackground": "#61dafb"
 },
   "peacock.color": "#61dafb"
 }

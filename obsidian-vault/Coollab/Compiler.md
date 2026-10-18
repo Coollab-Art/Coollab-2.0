@@ -17,7 +17,7 @@ The compiler should be able to export just one specific Scene as a shader. And c
 
 Default Curve -> Image should not go through Shape, but rasterize the Curve directly (can be achieved by having a [[Conversion Graph]] where the cost is higher to go Curve -> Shape -> Image rather then Curve->Image)
 
-- [ ] When compiling and exporting to an OpSequenceDesc, hardcode all constants in the graph, unless they are marked as [[Exposed parameters]]. Only those will be controllable via OSC at runtime, and editable in the UI when importing the scene.
+- [ ] When compiling and exporting to an RtFunctionDesc, hardcode all constants in the graph, unless they are marked as [[Exposed parameters]]. Only those will be controllable via OSC at runtime, and editable in the UI when importing the scene.
 
 - [ ] [[Incremental compilation]]: eg when adding a new scene to a switcher, don't recompile all the other scenes
 - [ ] Should pre-compile all ISFs in the background, so we don't have have to recompile each time we instantiate them
@@ -59,7 +59,6 @@ Current thinking: runtime-side wins because of the Switcher problem. Compiler-si
 
 The swap-input approach is a workaround: nodes read inputs from `ctx.node_outputs[index]` rather than receiving them explicitly. A future refactor could make all Operations receive inputs as `execute(inputs: &[&Data], ctx)`, which would:
 - Make PerChannel trivial (pass channel data directly).
-- Enable subgraph input pins (e.g. a Transition subgraph in the Switcher receiving 2 images + a percentage).
 - Potentially resolve the ExecutionContext/SharedContext split.
 
 RenderPass already declares all its deps in `nodes_we_depend_on()` so this is feasible.
@@ -71,3 +70,7 @@ RenderPass already declares all its deps in `nodes_we_depend_on()` so this is fe
 - **Shader modules could carry their parsed module / reflected interface**: callers that reflect layouts (the `DtnAllInOne*Pass` composites, tests) parse the WGSL they are about to put into a `DtnShaderModule`, and the runtime parses the same source again when creating the wgpu module. If the shader node carried its naga module (or just its reflected interface), the re-parse disappears and codegen could validate bind groups against the actual shader interface. Same naga-version-portability concern as the "move shader compilation into the backend" bullet above - these would land together.
 - `uniforms.rs::convert_to` is now the only `for_each_value_variant!` reifier left (runtime `DataType` -> the statically-typed `DtnConvertTo::<DtyX>`, erroring on the 15 non-value types). `139-Dynamically-Typed Source Nodes.md` removed the need for the equivalent on variables by making the erased node insertable instead - could `DtnConvertTo` get a `DtnConvertToDyn` the same way and delete the macro? Its target type comes from a reflected UBO field, so it is genuinely runtime-known; the question is only whether the node-shaped form reads better than the macro. Not urgent - it works and is tested.
 
+- Layering smell: a crate that merely *authors* a graph has to depend on [[Runtime]]. The pin type vocabulary (`DtyImage`, `DataType`, ...) lives in `runtime::operations::prelude`, so `compiler-frontend` took a `runtime` dependency purely to name `DtyImage`. Should the type vocabulary move into `compiler` (or a crate below both), leaving `runtime` to depend on it rather than own it? See [[Dynamic Graph Authoring]].
+
+
+- A `compiler-helpers` crate for the generic helpers that manipulate compiler types *on a frontend's behalf* but must never be used by the compiler itself - `plug_inputs.rs` is the live example ("an unwired pin means the user wants to drive it" is authoring policy, not a fact about the graph). They are generic over `dyn DataNode` with no Coollab specifics, so they do not belong in [[compiler-frontend]]; but sitting in `compiler` there is nothing stopping a compiler phase from calling them. Today the rule is only a doc comment. A crate boundary would enforce it.

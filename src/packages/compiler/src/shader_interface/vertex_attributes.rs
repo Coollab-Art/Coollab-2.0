@@ -7,7 +7,7 @@
 use super::reflect::{VertexAttribute, reflect_vertex_attributes};
 use runtime::operations::prelude::VertexBufferLayoutDesc;
 use runtime::operations::wgpu;
-use utils::{Result, list_by_similarity};
+use utils::{Result, list_by_similarity, user_error};
 
 /// A vertex stage's `@location` inputs, in location order. Attributes are
 /// addressed by index into this set, so a caller resolves names once
@@ -38,7 +38,9 @@ impl VertexAttributes {
     /// name the shader doesn't declare.
     pub fn resolve(&self, names: &[&str]) -> Result<Vec<usize>> {
         if names.is_empty() {
-            return Err("a vertex buffer must hold at least one attribute".into());
+            return Err(user_error!(
+                "a vertex buffer must hold at least one attribute"
+            ));
         }
         names
             .iter()
@@ -47,14 +49,13 @@ impl VertexAttributes {
                     .iter()
                     .position(|declared| declared.name == *name)
                     .ok_or_else(|| {
-                        format!(
+                        user_error!(
                             "the vertex shader declares no '{name}' input. It declares: {}",
                             list_by_similarity(
                                 name,
                                 self.0.iter().map(|declared| declared.name.as_str())
                             )
                         )
-                        .into()
                     })
             })
             .collect()
@@ -102,12 +103,11 @@ impl VertexAttributes {
         // guarded anyway so the division below can never be by zero.
         debug_assert!(floats_per_element != 0);
         if floats_per_element == 0 || !data.len().is_multiple_of(floats_per_element) {
-            return Err(format!(
+            return Err(user_error!(
                 "the '{}' vertex buffer holds {} floats, which its {floats_per_element} per element do not divide",
                 self.names(indices),
                 data.len()
-            )
-            .into());
+            ));
         }
         Ok((data.len() / floats_per_element) as u32)
     }

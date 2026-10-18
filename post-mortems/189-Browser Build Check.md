@@ -1,0 +1,17 @@
+# Browser Build Check
+
+*2026 September 30*
+
+*Status: implemented.*
+
+The Player must run in a browser, and a restricted Editor will too (`188-Web Editor.md`). Nothing checked that `runtime`, `compiler` and `compiler-frontend` still built for `wasm32-unknown-unknown`, and in fact they didn't: `ffmpeg-sys-the-third`'s build script failed first. Native-only backends (FFmpeg, NDI, assimp, file loading) now sit behind `#[cfg(not(target_arch = "wasm32"))]`. `scripts/check_browser_build.py`, run in CI, builds those crates for the browser target with a lint that rejects the calls that fail there at runtime.
+
+## Alternatives considered
+
+**Clippy for the wasm target with its own config, vs. a plain `cargo check`, vs. a lint on the native build.** `cargo check --target wasm32-unknown-unknown` is not enough: `std::fs`, `std::time::Instant`, `pollster::block_on` and `std::thread` all compile there, and only fail, panic or hang at runtime. A `disallowed-methods` lint catches them, but on the native build it can't: `web_time::Instant`, the replacement, is a plain re-export of `std::time::Instant` on native, so banning `std::time::Instant::now` would flag the fix as well. The native lint would also flag every legitimately native-only module (the HTTP server, the tests app, NDI) and need an `#[allow]` on each. Running clippy for the wasm target solves both: `web_time` resolves to its own type there, and `cfg`'d-out code isn't compiled, so an `#[allow]` only appears where a browser build really needs a replacement, always with a `// TODO(Web)`. The config lives in `src/wasm-clippy/clippy.toml`, selected with `CLIPPY_CONF_DIR`, because a `clippy.toml` found normally would also apply to the native clippy run.
+
+**The editor stays out of the check, vs. separating its platform shell now.** `egui-winit` doesn't build for wasm (its `dropped_file.rs` doesn't even compile there), and the editor's `main.rs` and `app_state` are built on it. Checking the editor would first mean splitting that platform shell from the rest of the crate, a structural change to code the user was working on during this session. Deferred. The editor keeps its grep rule in `guidelines/editor.md`, and the split is a roadmap item.
+
+**An `unsupported_in_browser!` error kind, vs. a plain error message with a download link.** The user asked for the error to give a link to the native version. The shared packages can't name Coollab or link to its site (`guidelines/GENERAL.md`). So, like `internal!` (`166-Internal Errors.md`), the error carries its kind in the value (`utils::is_unsupported_in_browser`), and the editor adds the link when it displays the error. The message proposes no fix of its own, despite the "propose a fix" rule: "use the desktop version instead" was the first wording, and the user pointed out that an app using these packages may be web-only, with no desktop version to offer. Only the app knows the fix.
+
+**The GLSL parser's big stack: a thread on native and a linker flag on wasm, vs. the linker flag everywhere.** naga's GLSL parser recurses deeply, so it runs on an 8 MB thread. The user asked whether the wasm approach, raising the stack with a linker flag, would be better on native too. It wouldn't: a linker flag only sizes the main thread, on Linux even that comes from `ulimit -s`, and it stops helping the moment compilation moves off the main thread. On wasm there are no threads and the whole module runs on one stack sized by the linker, so the flag (`-zstack-size`, in `src/.cargo/config.toml`) is the only option there.

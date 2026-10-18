@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use utils::CanonicalizedPath;
+use utils::{CanonicalizedPath, Error, Result};
 
 /// A filesystem path variable value that memoizes its canonicalization, so
 /// every consumer shares one `canonicalize` syscall instead of redoing it.
@@ -10,7 +10,7 @@ use utils::CanonicalizedPath;
 #[serde(from = "PathBuf", into = "PathBuf")]
 pub struct PathValue {
     raw: PathBuf,
-    canonical: OnceLock<Result<CanonicalizedPath, String>>,
+    canonical: OnceLock<Result<CanonicalizedPath>>,
 }
 
 impl PathValue {
@@ -30,11 +30,11 @@ impl PathValue {
 
     /// The canonicalized path, computed once on first call and memoized. Errors
     /// (with a stored message) if the file couldn't be resolved.
-    pub fn canonical(&self) -> Result<&CanonicalizedPath, String> {
+    pub fn canonical(&self) -> Result<&CanonicalizedPath> {
         self.canonical
-            .get_or_init(|| CanonicalizedPath::new(&self.raw).map_err(|e| e.to_string()))
+            .get_or_init(|| CanonicalizedPath::new(&self.raw))
             .as_ref()
-            .map_err(|error| error.clone())
+            .map_err(Error::clone)
     }
 
     /// Drop the memoized canonicalization so the next `canonical()` recomputes.

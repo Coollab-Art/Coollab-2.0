@@ -1,19 +1,47 @@
-use notify::{Config, PollWatcher, RecursiveMode};
+//! Watches folders for files of given extensions, two ways at once: the OS's
+//! native watcher reports a change the moment it happens (and calls the
+//! `on_change` callback, so a `tasks::Trigger` can be armed from it), and a
+//! polling watcher reports, on each `poll`, what the native one missed -
+//! which it does when a buffer overflows on Windows, and always
+//! on network drives. Both feed one queue, and a change both of them saw is
+//! reported once: an event whose file still has the modification time and
+//! size last reported for it is dropped. An event only says *something*
+//! happened to a path; what is reported is what the file system says now - a
+//! file that is gone is `Removed`, whatever the event (a rename reports its
+//! old name as modified). What goes wrong - a folder that can't be read, a
+//! watch the OS dropped - is reported next to the events, never skipped.
+//! See `192-Task System.md`.
+
+use crate::Error;
+use notify::{Config, PollWatcher, RecommendedWatcher, RecursiveMode};
+use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::Path;
-use std::sync::mpsc::{Receiver, channel};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 use walkdir::WalkDir;
 
-/// Polling-based recursive folder watcher filtered by file extension.
-/// Initial state is delivered as `Event::Added` for every existing file (so
-/// callers don't need a separate "scan once" pass before going into
-/// watch-and-react mode).
+type OnChange = Box<dyn Fn() + Send + Sync>;
+
+/// Recursive folder watcher filtered by file extension. Initial state is
+/// delivered as `Event::Added` for every existing file (so callers don't need
+/// a separate "scan once" pass before going into watch-and-react mode).
+/// Shared between the thread that polls and the one that reads: every method
+/// takes `&self`.
 pub struct Watcher {
-    watcher: PollWatcher,
-    receiver: Receiver<notify::Result<notify::Event>>,
+    /// Reports changes as they happen, on its own thread, for as long as it
+    /// is held. `None` only in the tests of the poll alone.
+    _native: Option<RecommendedWatcher>,
+    /// Reports, on `poll`, what `native` missed.
+    polling: PollWatcher,
+    /// Locked together, so two drains cannot report the same change.
+    queue: Mutex<Queue>,
     extensions: Vec<OsString>,
+    on_change: Arc<OnceLock<OnChange>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Added,
     Changed,
@@ -24,56 +52,110 @@ impl Watcher {
     /// Watch every path in `paths` recursively, emitting events only for files
     /// whose extension is in `extensions` (extensions must NOT include the
     /// leading `.`). Each existing file is reported as `Event::Added` before
-    /// any real filesystem change - call `poll()` then `for_each_event()` to
-    /// consume that initial batch.
+    /// any real filesystem change - call `take_events` to consume that
+    /// initial batch.
     pub fn new(
         paths: impl IntoIterator<Item = impl AsRef<Path>>,
         extensions: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> notify::Result<Self> {
+        Self::with_native_watcher(paths, extensions, true)
+    }
+
+    fn with_native_watcher(
+        paths: impl IntoIterator<Item = impl AsRef<Path>>,
+        extensions: impl IntoIterator<Item = impl Into<OsString>>,
+        native: bool,
+    ) -> notify::Result<Self> {
         // TODO(Utils) debug assertion to make sure extensions don't start with a .
         let (sender, receiver) = channel();
-        let mut watcher =
-            PollWatcher::new(sender.clone(), Config::default().with_manual_polling())?;
+        let on_change: Arc<OnceLock<OnChange>> = Arc::new(OnceLock::new());
+        let handler = |sender: Sender<notify::Result<notify::Event>>| {
+            let on_change = on_change.clone();
+            move |event: notify::Result<notify::Event>| {
+                // Fails only once the `Watcher` is dropped: nobody is left
+                // to tell.
+                let _ = sender.send(event);
+                if let Some(on_change) = on_change.get() {
+                    on_change();
+                }
+            }
+        };
+        let mut native = native
+            .then(|| {
+                <RecommendedWatcher as notify::Watcher>::new(
+                    handler(sender.clone()),
+                    Config::default(),
+                )
+            })
+            .transpose()?;
+        let mut polling = <PollWatcher as notify::Watcher>::new(
+            handler(sender.clone()),
+            Config::default().with_manual_polling(),
+        )?;
 
         for path in paths {
-            notify::Watcher::watch(&mut watcher, path.as_ref(), RecursiveMode::Recursive)?;
-            // Force triggering an initial "Added" event for all files
+            if let Some(native) = &mut native {
+                notify::Watcher::watch(native, path.as_ref(), RecursiveMode::Recursive)?;
+            }
+            notify::Watcher::watch(&mut polling, path.as_ref(), RecursiveMode::Recursive)?;
+            // Force triggering an initial "Added" event for all files. The
+            // receiver is still here, so the sends cannot fail.
             for entry in WalkDir::new(path.as_ref()) {
-                let Ok(entry) = entry else { continue }; // TODO(Utils) report the error
-                let _/* TODO(Utils) report the error */ = sender.send(Ok(notify::Event::new(notify::EventKind::Create(
-                    notify::event::CreateKind::File,
-                ))
-                .add_path(entry.path().into())));
+                let event = match entry {
+                    Ok(entry) => Ok(notify::Event::new(notify::EventKind::Create(
+                        notify::event::CreateKind::File,
+                    ))
+                    .add_path(entry.path().into())),
+                    Err(error) => Err(walk_error(error)),
+                };
+                let _ = sender.send(event);
             }
         }
 
         Ok(Watcher {
-            watcher,
-            receiver,
+            _native: native,
+            polling,
+            queue: Mutex::new(Queue {
+                receiver,
+                reported: Reported::default(),
+            }),
             extensions: extensions.into_iter().map(|e| e.into()).collect(),
+            on_change,
         })
     }
 
-    pub fn poll(&self) -> notify::Result<()> {
-        self.watcher.poll()
+    /// Called, on the watcher's own thread, whenever a change is reported -
+    /// how a consumer learns there is something to `take_events`. Set once;
+    /// a second callback is ignored.
+    pub fn set_on_change(&self, callback: impl Fn() + Send + Sync + 'static) {
+        let _ = self.on_change.set(Box::new(callback));
     }
 
-    /// Drain pending events and invoke `callback(path, event)` for each one
-    /// whose extension matches the configured filter. Non-matching events are
-    /// dropped silently. Call `poll()` first to actually push events into the
-    /// queue.
-    pub fn for_each_event(&mut self, mut callback: impl FnMut(&Path, Event)) {
-        for event_result in self.receiver.try_iter() {
-            let Ok(event) = event_result else { continue };
-            let Some(path) = event.paths.first() else {
-                continue;
+    /// Scans the watched folders for what the native watcher missed; the
+    /// safety net, run every few seconds. notify compares modification times
+    /// in whole seconds and reports only one that went up, so a second save
+    /// within the same second is caught by the next one at the latest.
+    pub fn poll(&self) -> notify::Result<()> {
+        self.polling.poll()
+    }
+
+    /// Drains the events reported so far, one per path, for the files whose
+    /// extension matches the configured filter: each path's state as the file
+    /// system has it now, leaving out what was already reported. Also what
+    /// went wrong since the last drain: a file the walk couldn't read, an
+    /// error the OS watcher reported.
+    pub fn take_events(&self) -> (Vec<(PathBuf, Event)>, Vec<Error>) {
+        let mut queue = crate::lock(&self.queue);
+        let mut events: Vec<(PathBuf, Event)> = Vec::new();
+        let mut errors = Vec::new();
+        for event_result in queue.receiver.try_iter() {
+            let event = match event_result {
+                Ok(event) => event,
+                Err(error) => {
+                    errors.push(Error::from(error));
+                    continue;
+                }
             };
-            let Some(extension) = path.extension() else {
-                continue;
-            };
-            if !self.extensions.contains(&extension.to_os_string()) {
-                continue;
-            }
             let kind = match event.kind {
                 notify::EventKind::Create(_) => Event::Added,
                 notify::EventKind::Modify(_) => Event::Changed,
@@ -82,7 +164,351 @@ impl Watcher {
                 | notify::EventKind::Access(_)
                 | notify::EventKind::Other => continue,
             };
-            callback(path, kind);
+            // Every path: a rename names both ends.
+            for path in &event.paths {
+                let matches = path
+                    .extension()
+                    .is_some_and(|extension| self.extensions.contains(&extension.to_os_string()));
+                if !matches {
+                    continue;
+                }
+                match events.iter_mut().find(|(known, _)| known == path) {
+                    Some((_, known)) => *known = kind,
+                    None => events.push((path.clone(), kind)),
+                }
+            }
         }
+        let reported = &mut queue.reported;
+        let events = events
+            .into_iter()
+            .filter_map(|(path, kind)| {
+                let observed = Observed::of(&path);
+                reported
+                    .report(&path, kind, observed)
+                    .map(|kind| (path, kind))
+            })
+            .collect();
+        (events, errors)
+    }
+}
+
+/// A folder entry the walk couldn't read, as the watcher's own errors are.
+fn walk_error(error: walkdir::Error) -> notify::Error {
+    let path = error.path().map(Path::to_owned);
+    let notify_error = match error.into_io_error() {
+        Some(io_error) => notify::Error::io(io_error),
+        // A symbolic link loop: the only walk error that is not the OS's.
+        None => notify::Error::generic("a symbolic link loops back on itself"),
+    };
+    match path {
+        Some(path) => notify_error.add_path(path),
+        None => notify_error,
+    }
+}
+
+struct Queue {
+    receiver: Receiver<notify::Result<notify::Event>>,
+    reported: Reported,
+}
+
+/// What identifies a version of a file without reading it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    modified: SystemTime,
+    len: u64,
+}
+
+/// A file as the file system has it right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Observed {
+    Present(Stamp),
+    Gone,
+    /// There, but its metadata cannot be read: whatever reads the file next
+    /// will find out why.
+    Unreadable,
+}
+
+impl Observed {
+    fn of(path: &Path) -> Self {
+        match std::fs::metadata(path) {
+            Ok(metadata) => match metadata.modified() {
+                Ok(modified) => Observed::Present(Stamp {
+                    modified,
+                    len: metadata.len(),
+                }),
+                Err(_) => Observed::Unreadable,
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Observed::Gone,
+            Err(_) => Observed::Unreadable,
+        }
+    }
+}
+
+/// The last state reported for each file.
+#[derive(Default)]
+struct Reported(HashMap<PathBuf, ReportedState>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReportedState {
+    Present(Stamp),
+    Removed,
+}
+
+impl Reported {
+    /// What to report about `path`, given what an event said (`kind`) and
+    /// what the file system says (`observed`); `None` when nothing changed
+    /// since the last report. Records what it reports.
+    fn report(&mut self, path: &Path, kind: Event, observed: Observed) -> Option<Event> {
+        match observed {
+            Observed::Present(stamp) => {
+                let state = ReportedState::Present(stamp);
+                let previous = self.0.insert(path.to_owned(), state);
+                (previous != Some(state)).then_some(match kind {
+                    // Gone and back within one drain.
+                    Event::Removed => Event::Added,
+                    Event::Added | Event::Changed => kind,
+                })
+            }
+            Observed::Gone => match self.0.insert(path.to_owned(), ReportedState::Removed) {
+                Some(ReportedState::Present(_)) => Some(Event::Removed),
+                // Already reported gone, or never reported at all (a file
+                // created and deleted between two drains).
+                Some(ReportedState::Removed) | None => None,
+            },
+            Observed::Unreadable => {
+                self.0.remove(path);
+                Some(kind)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn present(seconds: u64, len: u64) -> Observed {
+        Observed::Present(Stamp {
+            modified: SystemTime::UNIX_EPOCH + Duration::from_secs(seconds),
+            len,
+        })
+    }
+
+    /// The native watcher and the poll both report one edit.
+    #[test]
+    fn a_change_seen_by_both_watchers_is_reported_once() {
+        let mut reported = Reported::default();
+        let path = Path::new("a.fs");
+        let mut report = |kind, observed| reported.report(path, kind, observed);
+        assert_eq!(report(Event::Added, present(1, 10)), Some(Event::Added));
+        assert_eq!(report(Event::Changed, present(2, 10)), Some(Event::Changed));
+        assert_eq!(report(Event::Changed, present(2, 10)), None);
+        assert_eq!(report(Event::Changed, present(2, 11)), Some(Event::Changed));
+        assert_eq!(report(Event::Removed, Observed::Gone), Some(Event::Removed));
+        assert_eq!(report(Event::Removed, Observed::Gone), None);
+        assert_eq!(report(Event::Added, present(2, 11)), Some(Event::Added));
+    }
+
+    /// A rename reports its old name as modified; the file is gone.
+    #[test]
+    fn a_file_that_is_gone_is_removed_whatever_the_event_said() {
+        let mut reported = Reported::default();
+        let path = Path::new("a.fs");
+        reported.report(path, Event::Added, present(1, 10));
+        assert_eq!(
+            reported.report(path, Event::Changed, Observed::Gone),
+            Some(Event::Removed)
+        );
+        // Never reported, so nothing to take back.
+        assert_eq!(
+            reported.report(Path::new("b.fs"), Event::Changed, Observed::Gone),
+            None
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_always_reported() {
+        let mut reported = Reported::default();
+        let path = Path::new("a.fs");
+        for _ in 0..2 {
+            assert_eq!(
+                reported.report(path, Event::Changed, Observed::Unreadable),
+                Some(Event::Changed)
+            );
+        }
+    }
+
+    // Real files in a temporary folder, through the real watchers. Each wait
+    // fails by timeout rather than hanging; a native watcher reports within
+    // milliseconds, but a loaded CI machine can take much longer.
+
+    const PATIENCE: Duration = Duration::from_secs(10);
+    /// How long to listen for an event that must not come.
+    const QUIET: Duration = Duration::from_millis(500);
+
+    struct Folder {
+        directory: tempfile::TempDir,
+    }
+
+    impl Folder {
+        /// A folder holding `a.fs` and a file of another extension.
+        fn new() -> Self {
+            let directory = tempfile::tempdir().unwrap();
+            std::fs::write(directory.path().join("a.fs"), "first").unwrap();
+            std::fs::write(directory.path().join("ignored.txt"), "first").unwrap();
+            Self { directory }
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.directory.path().join(name)
+        }
+
+        /// A watcher of the folder, past its initial batch.
+        fn watch(&self, native: bool) -> Watcher {
+            let watcher =
+                Watcher::with_native_watcher([self.directory.path()], ["fs"], native).unwrap();
+            let (events, errors) = watcher.take_events();
+            assert!(errors.is_empty(), "{errors:?}");
+            assert_eq!(events, [(self.path("a.fs"), Event::Added)]);
+            watcher
+        }
+    }
+
+    /// Drains until something is reported for each of `paths`, failing
+    /// after `PATIENCE`; returns everything drained. Which of `Added` and
+    /// `Changed` a native watcher reports for an edit is the platform's call
+    /// (macOS merges flags), so a test asserts the path, and `Removed` only
+    /// when it means it.
+    fn wait_for(watcher: &Watcher, paths: &[PathBuf]) -> Vec<(PathBuf, Event)> {
+        let started = Instant::now();
+        let mut drained: Vec<(PathBuf, Event)> = Vec::new();
+        while !paths
+            .iter()
+            .all(|path| drained.iter().any(|(reported, _)| reported == path))
+        {
+            assert!(
+                started.elapsed() < PATIENCE,
+                "nothing was reported for one of {paths:?}; got {drained:?}"
+            );
+            let (events, errors) = watcher.take_events();
+            assert!(errors.is_empty(), "{errors:?}");
+            drained.extend(events);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drained
+    }
+
+    /// One report for `path`, telling the file is there.
+    fn reported_present_once(drained: &[(PathBuf, Event)], path: &Path) -> bool {
+        let reports: Vec<Event> = drained
+            .iter()
+            .filter(|(reported, _)| reported == path)
+            .map(|(_, event)| *event)
+            .collect();
+        matches!(reports.as_slice(), [Event::Added | Event::Changed])
+    }
+
+    /// What is reported over `QUIET`, after a poll.
+    fn reported_after_a_poll(watcher: &Watcher) -> Vec<(PathBuf, Event)> {
+        watcher.poll().unwrap();
+        std::thread::sleep(QUIET);
+        let (events, errors) = watcher.take_events();
+        assert!(errors.is_empty(), "{errors:?}");
+        events
+    }
+
+    /// The poll compares modification times in whole seconds, and only
+    /// reports one that went up: set it rather than wait for the clock.
+    fn write_later(path: &Path, content: &str) {
+        let modified = std::fs::metadata(path).unwrap().modified().unwrap();
+        std::fs::write(path, content).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(modified + Duration::from_secs(2))
+            .unwrap();
+    }
+
+    #[test]
+    fn an_edit_both_watchers_see_is_reported_once() {
+        let folder = Folder::new();
+        let watcher = folder.watch(true);
+        write_later(&folder.path("a.fs"), "second");
+        let drained = wait_for(&watcher, &[folder.path("a.fs")]);
+        assert!(
+            reported_present_once(&drained, &folder.path("a.fs")),
+            "{drained:?}"
+        );
+        assert_eq!(reported_after_a_poll(&watcher), []);
+    }
+
+    /// What a network drive gets: no native events at all.
+    #[test]
+    fn the_poll_alone_reports_an_edit_an_addition_and_a_removal() {
+        let folder = Folder::new();
+        let watcher = folder.watch(false);
+        write_later(&folder.path("a.fs"), "second");
+        std::fs::write(folder.path("b.fs"), "new").unwrap();
+        std::fs::write(folder.path("ignored.txt"), "second").unwrap();
+        let mut reported = reported_after_a_poll(&watcher);
+        reported.sort_by(|left, right| left.0.cmp(&right.0));
+        assert_eq!(
+            reported,
+            [
+                (folder.path("a.fs"), Event::Changed),
+                (folder.path("b.fs"), Event::Added),
+            ]
+        );
+        std::fs::remove_file(folder.path("a.fs")).unwrap();
+        assert_eq!(
+            reported_after_a_poll(&watcher),
+            [(folder.path("a.fs"), Event::Removed)]
+        );
+        assert_eq!(reported_after_a_poll(&watcher), []);
+    }
+
+    /// How editors save, and how `write_atomically` does: a temporary file
+    /// renamed over the target.
+    #[test]
+    fn an_atomic_save_is_reported_once() {
+        let folder = Folder::new();
+        let watcher = folder.watch(true);
+        crate::write_atomically(&folder.path("a.fs"), b"second, longer").unwrap();
+        let drained = wait_for(&watcher, &[folder.path("a.fs")]);
+        assert!(
+            reported_present_once(&drained, &folder.path("a.fs")),
+            "{drained:?}"
+        );
+        assert_eq!(reported_after_a_poll(&watcher), []);
+    }
+
+    #[test]
+    fn a_renamed_file_is_removed_under_its_old_name_and_added_under_its_new_one() {
+        let folder = Folder::new();
+        let watcher = folder.watch(true);
+        std::fs::rename(folder.path("a.fs"), folder.path("b.fs")).unwrap();
+        let drained = wait_for(&watcher, &[folder.path("a.fs"), folder.path("b.fs")]);
+        let old_name: Vec<&(PathBuf, Event)> = drained
+            .iter()
+            .filter(|(path, _)| *path == folder.path("a.fs"))
+            .collect();
+        assert_eq!(old_name, [&(folder.path("a.fs"), Event::Removed)]);
+        assert!(
+            reported_present_once(&drained, &folder.path("b.fs")),
+            "{drained:?}"
+        );
+        assert_eq!(reported_after_a_poll(&watcher), []);
+    }
+
+    #[test]
+    fn a_removal_is_reported_once() {
+        let folder = Folder::new();
+        let watcher = folder.watch(true);
+        std::fs::remove_file(folder.path("a.fs")).unwrap();
+        let drained = wait_for(&watcher, &[folder.path("a.fs")]);
+        assert_eq!(drained, [(folder.path("a.fs"), Event::Removed)]);
+        assert_eq!(reported_after_a_poll(&watcher), []);
     }
 }

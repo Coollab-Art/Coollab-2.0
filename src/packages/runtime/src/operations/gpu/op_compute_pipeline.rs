@@ -31,9 +31,10 @@ impl Operation for OpComputePipeline {
         let bind_group_count = self.bind_group_layouts.len() as u32;
         let max_bind_groups = ctx.wgpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
-            return Err(format!(
-                "Shader requires {bind_group_count} bind groups but the GPU only supports {max_bind_groups}. This shader has too many textures/uniforms for your hardware."
-            ).into());
+            return Err(user_error!(
+                "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
+            )
+            .fix("use fewer textures and uniforms in the shader"));
         }
         let bind_group_layouts = self
             .bind_group_layouts
@@ -82,6 +83,7 @@ impl OpComputePipeline {
                         immediate_size: 0,
                     });
 
+            // TODO(Runtime) Built on the UI thread at the first render after each recompile; build it while instantiating, inside the compile task, like the shader modules.
             ctx.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: None,

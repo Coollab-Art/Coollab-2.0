@@ -47,22 +47,18 @@ impl OpMathExpression {
                     .iter()
                     .position(|input| input.name_in_expression == name)
                     .map(meval_variable)
-                    .ok_or_else(|| {
+                    .with_internal_context(|| {
                         format!(
                             "expression references \"{{{name}}}\" but has no such input (compiler bug: the pins are derived from the expression)"
                         )
-                        .into()
                     }),
             })
             .collect::<Result<String>>()?;
         // Reported against what the author wrote: `expression` names its inputs by
         // index, which would mean nothing to them.
-        expression.parse::<meval::Expr>().map_err(|e| {
-            format!(
-                "Failed to parse math expression \"{}\": {e}",
-                desc.expression
-            )
-        })?;
+        expression
+            .parse::<meval::Expr>()
+            .with_context(|| format!("Failed to parse math expression \"{}\"", desc.expression))?;
         Ok(Self {
             desc: desc.clone(),
             expression,
@@ -83,22 +79,22 @@ impl Operation for OpMathExpression {
         for (index, input) in self.desc.named_inputs.iter().enumerate() {
             let value = ctx.resolve_value(input.from)?;
             let Value::Float(float) = &value else {
-                return Err(format!(
+                return Err(internal_error!(
                     "expression input \"{{{}}}\" fed a {:?} (compiler bug: the pin is Float-typed, so a convert should have been inserted)",
                     input.name_in_expression,
                     DataType::of_value(&value)
-                )
-                .into());
+                ));
             };
             context.var(meval_variable(index), float.0);
         }
 
-        let result = meval::eval_str_with_context(&self.expression, &context).map_err(|e| {
-            format!(
-                "Failed to evaluate math expression \"{}\": {e}",
-                self.desc.expression
-            )
-        })?;
+        let result =
+            meval::eval_str_with_context(&self.expression, &context).with_context(|| {
+                format!(
+                    "Failed to evaluate math expression \"{}\"",
+                    self.desc.expression
+                )
+            })?;
         // Precision loss only happens here, at the f32 boundary.
         Ok(vec![Data::Value(Value::Float(FloatValue(result)))])
     }
