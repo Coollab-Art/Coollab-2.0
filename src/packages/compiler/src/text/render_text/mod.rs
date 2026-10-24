@@ -75,7 +75,6 @@ impl TypedDataNode for DtnRenderText {
                 include_str!("./fragment.wgsl"),
             )?;
             pass.label = Some(self.label.unwrap_or_else(|| "Render Text".to_owned()));
-            pass.render_size.connect(render_size);
             pass.add_color_target(
                 "color",
                 wgpu::ColorTargetState {

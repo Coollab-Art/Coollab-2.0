@@ -226,7 +226,6 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             ..Default::default()
         };
         pass_template.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
-        pass_template.render_size.connect(render_size);
         pass_template.input_pin("view_proj")?.connect(view_proj)?;
         pass_template.input_pin("eye_pos")?.connect(eye_pos)?;
 
@@ -360,7 +359,6 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .replace("// {SSAO_NOISE}", &noise_str);
         let mut ssao_pass = DtnFullscreenPass::new(&ssao_frag, wgpu::TextureFormat::R8Unorm)?;
         ssao_pass.label = Some("SSAO Compute".into());
-        ssao_pass.render_size.connect(render_size);
         ssao_pass
             .input_pin("t_world_position")?
             .connect(gbuffer.output_pin_named("world_position")?)?;
@@ -408,7 +406,6 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             wgpu::TextureFormat::R8Unorm,
         )?;
         blur_pass.label = Some("SSAO Blur".into());
-        blur_pass.render_size.connect(render_size);
         blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
         blur_pass
             .input_pin("s_ao")?
@@ -453,7 +450,6 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
         let mut current_image = lighting_pass(
             graph,
-            render_size,
             &gbuffer,
             eye_pos,
             &self.model_data.lights,
@@ -485,7 +481,6 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let mut depth_state = default_depth_stencil_state(DEPTH_FORMAT);
             depth_state.depth_write_enabled = Some(false);
             forward_template.depth_stencil_state = Some(depth_state);
-            forward_template.render_size.connect(render_size);
             forward_template
                 .input_pin("view_proj")?
                 .connect(view_proj)?;
@@ -705,7 +700,6 @@ fn skybox_pass(
     let mut pass =
         DtnFullscreenPass::new(include_str!("./skybox_fragment.wgsl"), COMPOSITE_FORMAT)?;
     pass.label = Some("Skybox".into());
-    pass.render_size.connect(render_size);
     pass.input_pin("t_lit")?.connect(lit_image)?;
     pass.input_pin("t_environment")?.connect(env_image)?;
     pass.input_pin("s_environment")?.connect(env_sampler)?;
@@ -735,7 +729,6 @@ fn tonemapping_pass(
     let mut pass =
         DtnFullscreenPass::new(include_str!("./tonemap_fragment.wgsl"), COMPOSITE_FORMAT)?;
     pass.label = Some("Tonemapping".into());
-    pass.render_size.connect(render_size);
     pass.input_pin("t_linear")?.connect(linear_image)?;
 
     let composite = {
@@ -756,7 +749,6 @@ fn tonemapping_pass(
 /// clearing a fresh one.
 fn lighting_pass(
     graph: &mut IrGraph,
-    render_size: OutputPin<DtyImageSize>,
     gbuffer: &OutputPins,
     eye_pos: OutputPin<DtyVec3>,
     lights: &[LightData],
@@ -786,7 +778,6 @@ fn lighting_pass(
             operation: wgpu::BlendOperation::Add,
         },
     });
-    pass.render_size.connect(render_size);
     pass.input_pin("t_albedo")?
         .connect(gbuffer.output_pin_named("albedo_metallic")?)?;
     pass.input_pin("t_normal")?

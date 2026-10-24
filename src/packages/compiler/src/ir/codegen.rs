@@ -149,8 +149,6 @@ impl Codegen {
                     })
                     .collect::<Result<Vec<_>>>()?;
                 self.verify_render_pass_bind_groups(&pipeline, &bind_groups)?;
-                let render_size =
-                    InputPin::new(self.resolve_pin(view, memo, &render_pass.render_size)?);
                 let depth_stencil_attachment =
                     self.resolve_optional_pin(view, memo, &render_pass.depth_stencil_attachment)?;
                 let color_attachments = render_pass
@@ -177,7 +175,6 @@ impl Codegen {
                         label: render_pass.label.clone(),
                         pipeline,
                         bind_groups,
-                        render_size,
                         depth_stencil_attachment,
                         color_attachments,
                         vertex_buffers,
@@ -1386,9 +1383,6 @@ mod tests {
 
         let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
-        render_pass
-            .render_size
-            .connect(graph.add_node(DtnRenderSize));
         render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         for (index, image) in attachment_images.into_iter().enumerate() {
             let mut color_attachment = DtnColorAttachment::new();
@@ -1433,9 +1427,6 @@ mod tests {
         };
         let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
-        render_pass
-            .render_size
-            .connect(graph.add_node(DtnRenderSize));
         attach_color_attachment(&mut graph, &mut render_pass);
         render_pass.vertex_end = Some(crate::pin::InputPin::new("vertex_end"));
         let pass = graph.add_node(render_pass);
@@ -2021,10 +2012,8 @@ mod tests {
             graph.add_node(pipeline)
         };
 
-        let render_size = graph.add_node(DtnRenderSize);
         let mut render_pass = DtnRenderPass::new();
         render_pass.pipeline.connect(pipeline);
-        render_pass.render_size.connect(render_size);
         render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
@@ -2159,9 +2148,6 @@ mod tests {
         let mut render_pass = DtnRenderPass::new();
         render_pass.add_bind_group(0, bind_group);
         render_pass.pipeline.connect(pipeline);
-        render_pass
-            .render_size
-            .connect(graph.add_node(DtnRenderSize));
         render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
@@ -2290,9 +2276,6 @@ mod tests {
                 render_pass.add_bind_group(layout_configs[which].0, groups[which]);
             }
             render_pass.pipeline.connect(pipeline);
-            render_pass
-                .render_size
-                .connect(graph.add_node(DtnRenderSize));
             render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);
@@ -2367,9 +2350,6 @@ mod tests {
                 render_pass.add_bind_group(1, bind_group1);
             }
             render_pass.pipeline.connect(pipeline);
-            render_pass
-                .render_size
-                .connect(graph.add_node(DtnRenderSize));
             render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
             attach_color_attachment(&mut graph, &mut render_pass);
             let pass = graph.add_node(render_pass);

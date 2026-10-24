@@ -4,10 +4,6 @@
 
 - What would be the next steps of the Task system?
 
-### Error reporting
-
-great, now one more pass again : are there still things left we could implement for the error reporting system? list them in order of priority
-
 ### Compilation caches / Thumbnail caches
 
 share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?) Also keep assets loaded like images (the Image Library already does that ? Can we improve that system ? and generalize to 3D model loading etc)
@@ -15,7 +11,8 @@ Also thumbnail caches is the same mechanism ?
 
 ### Serialization
 
-how do we merge history in a shared project?
+
+
 (btw, one hisotyr per scene? would make sense)
 when creating a new project it asks you if it is solo or shared (and on hover tells you what changes: auto-packing mode etc)
 
@@ -146,6 +143,8 @@ during Play you must keep the screen on
 - make sure we don't hit max texture/buffer size, how do we pass very big buffers? (maybe buffers can be bigger than textures? otherwise split into two buffers/textures, but what about sampling at the border? Maybe ISF using textures for audio is a bad idea, and except for ISF we use buffers for our audio data)
 
 ### Particles
+
+need to finish compute shader api, and allow mutations in IR graph and handle all that properly
 
 ### Expose Text nodes
 

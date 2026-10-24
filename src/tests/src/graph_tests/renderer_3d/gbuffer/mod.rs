@@ -72,7 +72,6 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
         include_str!("./gbuffer_fragment.wgsl"),
     )?;
     pass.label = Some("G-Buffer Pass".into());
-    pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
     pass.add_color_target(
@@ -114,7 +113,6 @@ fn lighting_pass(
         wgpu::TextureFormat::Rgba8Unorm,
     )?;
     pass.label = Some("Lighting Pass".into());
-    pass.render_size.connect(render_size);
     let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
     attachment.size.connect(render_size);
     attachment

@@ -65,7 +65,6 @@ impl TypedDataNode for DtnDepthToImage {
 
         let mut pass = DtnFullscreenPass::new(DEPTH_VIS_FRAGMENT, wgpu::TextureFormat::Rgba8Unorm)?;
         pass.label = Some(self.label.unwrap_or_else(|| "Depth Visualization".into()));
-        pass.render_size.connect(depth_size);
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("depth_texture")?.connect(depth)?;
         graph.add_node(pass)

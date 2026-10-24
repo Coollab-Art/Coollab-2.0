@@ -31,7 +31,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
         )?;
-        pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),

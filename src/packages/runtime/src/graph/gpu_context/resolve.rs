@@ -4,6 +4,7 @@ use values::prelude::{EnumValueBridge, Value};
 
 impl GpuContext<'_> {
     /// Resolve an image-category pin (`DtyImage` or `DtyDepth`) to a GPU texture.
+    #[track_caller]
     pub fn resolve_image<T: PinType<Output = ImageData>>(
         &mut self,
         pin: &InputPin<T>,
@@ -25,6 +26,7 @@ impl GpuContext<'_> {
     ///   both at once.
     ///
     /// Only an operation output or subgraph `GraphInput` can feed an image pin.
+    #[track_caller]
     pub fn resolve_image_with_version(&self, pin: &InputPin<DtyImage>) -> Result<(ImageData, u64)> {
         let (data, version) = match pin.from {
             OutputPinRef::Operation { op, output } => {
@@ -48,6 +50,7 @@ impl GpuContext<'_> {
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a
     /// `FloatValue`, `InputPin<DtyBuffer>` the samples). A pin fed by the wrong
     /// type is a compiler bug, reported by `OpInputs::resolve`.
+    #[track_caller]
     pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
         self.inputs.resolve(pin, self.variables, self.render_size)
     }
@@ -68,6 +71,7 @@ impl GpuContext<'_> {
     /// `u32` the GPU takes. A negative or oversized value is a user error, and
     /// names the pin, since a count pin is otherwise indistinguishable from its
     /// siblings in the message.
+    #[track_caller]
     pub fn resolve_count(&self, pin: &InputPin<DtyInt>, pin_name: &str) -> Result<u32> {
         let value = self.resolve(pin)?;
         u32::try_from(value.0).map_err(|_| {
@@ -84,19 +88,23 @@ impl GpuContext<'_> {
     }
 
     /// `None` for an absent pin - the caller supplies that pin's identity.
+    #[track_caller]
     pub fn resolve_optional_count(
         &self,
         pin: &Option<InputPin<DtyInt>>,
         pin_name: &str,
     ) -> Result<Option<u32>> {
-        pin.as_ref()
-            .map(|pin| self.resolve_count(pin, pin_name))
-            .transpose()
+        // A `match`, not `map`: a closure would end the `#[track_caller]` chain.
+        match pin {
+            Some(pin) => self.resolve_count(pin, pin_name).map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Resolve a registered Rust enum's pin (`InputPin<DtySamplerFilter>`) to
     /// that enum, by label. Not part of `resolve`: on top of the type check, a
     /// label that names no variant can fail.
+    #[track_caller]
     pub fn resolve_enum<T: TypedValue + EnumValueBridge>(
         &self,
         pin: &InputPin<T::DataType>,

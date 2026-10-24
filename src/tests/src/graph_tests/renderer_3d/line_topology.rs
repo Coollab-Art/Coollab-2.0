@@ -33,7 +33,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mesh_pass = {
         let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.primitive_state.topology = wgpu::PrimitiveTopology::LineStrip;
-        pass.render_size.connect(render_size);
         pass.add_color_target(
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),

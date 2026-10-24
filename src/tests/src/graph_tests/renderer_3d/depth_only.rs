@@ -25,7 +25,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let depth_pass = {
         let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
         pass.label = Some("Depth-Only Pass".into());
-        pass.render_size.connect(render_size);
         pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
         pass.set_depth_stencil_attachment(depth_stencil_attachment);
         pass.add_baked_vertex_buffer(

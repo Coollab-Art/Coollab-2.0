@@ -21,7 +21,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let render_size = graph.add_node(DtnRenderSize);
     let near_triangle_pass = near_yellow_triangle(&mut graph, render_size)?;
-    let far_quad_pass = far_blue_quad(&mut graph, render_size, &near_triangle_pass)?;
+    let far_quad_pass = far_blue_quad(&mut graph, &near_triangle_pass)?;
 
     graph.set_output(far_quad_pass.output_pin_named("color")?);
     Ok(Box::new(graph))
@@ -49,7 +49,6 @@ fn near_yellow_triangle(
 
     let mut pass = DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./yellow.wgsl"))?;
     pass.label = Some("Near yellow triangle".into());
-    pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
     pass.add_color_target(
@@ -73,11 +72,7 @@ fn near_yellow_triangle(
 
 /// Loads the previous pass's depth *and* color rather than clearing either, then
 /// draws a full-screen quad behind the triangle (z = 0.6).
-fn far_blue_quad(
-    graph: &mut DataGraph,
-    render_size: OutputPin<DtyImageSize>,
-    previous_pass: &OutputPins,
-) -> Result<OutputPins> {
+fn far_blue_quad(graph: &mut DataGraph, previous_pass: &OutputPins) -> Result<OutputPins> {
     let depth_stencil_attachment = {
         let mut attachment = DtnDepthStencilAttachment::new();
         attachment
@@ -96,7 +91,6 @@ fn far_blue_quad(
 
     let mut pass = DtnMeshPass::new(include_str!("./vertex.wgsl"), include_str!("./blue.wgsl"))?;
     pass.label = Some("Far blue quad".into());
-    pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
     pass.set_depth_stencil_attachment(depth_stencil_attachment);
     pass.add_color_target(

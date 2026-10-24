@@ -10,6 +10,8 @@ Reach for the project's helper instead of the raw/std one.
 - Always use `TexturePool::acquire()` to get textures - never call `device.create_texture()` directly
 - Use `FlatColorLibrary::get()` for placeholder/fallback images (e.g. transparent 1x1) - don't create `ImageData` from scratch, the library caches them
 - Prefer `create_buffer_init` over `create_buffer` + `write_buffer` for first-time GPU buffer creation
+- **An op reads a typed pin with `ctx.resolve(&pin)`, never by matching the `Data`/`Value` it resolved.** The pin's `Dty*` marker (`PinType`) gives the Rust type, and the one "pin fed by the wrong type" `internal_error!` lives in `into_pin_type`. `resolve_value` / `resolve_data` are only for genuinely untyped `OutputPinRef` pins (`OpConvert`). Every resolver is `#[track_caller]`, so that error names the op's own line: a new resolver gets the attribute too, and calls the next one outside a closure (a closure ends the chain - `resolve_optional_count` uses a `match`, not `map`).
+- **An op holding a nested `RtFunction` (a switcher's scenes, a frame history's fallback) returns it from `live_functions` / `live_functions_mut`**, and the runtime walks it for every per-op hook (`on_before_frame`, `collect_warnings`). Never forward a hook by hand: one op that held a function forgot to, and its function never got `on_before_frame`.
 
 ## Gotchas
 

@@ -355,7 +355,6 @@ impl TypedDataNode for DtnShadertoy {
             DtnFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
         pass.label = Some(format!("'{isf_name}'"));
         let render_size = graph.add_node(DtnRenderSize);
-        pass.render_size.connect(render_size);
         let color_attachment = {
             let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
             attachment.size.connect(render_size);

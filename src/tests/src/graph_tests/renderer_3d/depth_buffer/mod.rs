@@ -91,7 +91,6 @@ fn triangles_pass(
             DepthWrite::Off => "off",
         }
     ));
-    pass.render_size.connect(render_size);
     pass.depth_stencil_state = Some(wgpu::DepthStencilState {
         depth_compare: Some(depth_compare),
         depth_write_enabled: Some(matches!(depth_write, DepthWrite::On)),

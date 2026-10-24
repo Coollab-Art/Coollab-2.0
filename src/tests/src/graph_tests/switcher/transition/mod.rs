@@ -124,7 +124,6 @@ fn crossfade() -> Result<DataGraph> {
 
     let mut pass = DtnFullscreenPass::new(include_str!("./crossfade.wgsl"), FORMAT)?;
     pass.label = Some("Crossfade".into());
-    pass.render_size.connect(render_size);
     pass.color_attachment.connect(attachment);
     pass.input_pin("t_start")?.connect(start)?;
     pass.input_pin("t_end")?.connect(end)?;

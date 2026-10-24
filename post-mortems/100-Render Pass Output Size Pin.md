@@ -2,6 +2,8 @@
 
 *2026 June 18*
 
+*Superseded by [206-Render Pass Size from Attachments.md](206-Render%20Pass%20Size%20from%20Attachments.md) - the render pass no longer has a size pin; its attachments carry the size.*
+
 `IrnRenderPass` lives in the app-agnostic `compiler-backend`, yet its `render_size` field was an `IrRenderSize` - the ISF-specific carrier of raw `WIDTH`/`HEIGHT` expression strings (`"floor($WIDTH/2.0)"`) plus the pins feeding the variables they reference. That leaked an ISF concern into a node any frontend is supposed to reuse, and it duplicated work: the ISF frontend built the same render-size expression twice per pass (once for the `RENDERSIZE` UBO, once for `render_size`), and the runtime evaluated it twice per frame (the `OpRenderSize` op feeding the UBO, *and* `OpRenderPass`'s own `RenderSizeEvaluator`). The change makes `render_size` a plain `IrInputPin<data_type::ImageSize>` fed by the existing expression node. Implemented and validated (all 157 ISF + 17 irgraph snapshots pixel-identical).
 
 ## Alternatives considered

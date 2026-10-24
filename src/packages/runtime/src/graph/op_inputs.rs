@@ -103,6 +103,7 @@ impl<'a> OpInputs<'a> {
     /// Resolve a typed pin to its Rust payload. The compiler guarantees pin
     /// types, so a mismatch is a compiler bug; the executor's context adds the
     /// operation's label.
+    #[track_caller]
     pub fn resolve<T: PinType>(
         &self,
         pin: &InputPin<T>,
@@ -114,13 +115,32 @@ impl<'a> OpInputs<'a> {
 }
 
 /// `data`, resolved for `pin`, as the pin type's payload. The one place a pin
-/// fed by the wrong type is reported.
+/// fed by the wrong type is reported, with the line that resolved it: every
+/// resolver on the way is `#[track_caller]`, so it names the op's own line,
+/// and so the pin, even in a build without debug symbols.
+#[track_caller]
 pub(crate) fn into_pin_type<T: PinType>(pin: &InputPin<T>, data: Data) -> Result<T::Output> {
-    T::from_data(data).map_err(|data| {
-        internal_error!(
-            "{:?} pin fed by {:?}, which holds {data:?} (compiler bug)",
+    let resolved_at = std::panic::Location::caller();
+    match T::from_data(data) {
+        Ok(output) => Ok(output),
+        Err(data) => Err(internal_error!(
+            "{:?} pin fed by {:?}, which holds {data:?}, resolved at {resolved_at} (compiler bug)",
             T::DATA_TYPE,
             pin.from
-        )
-    })
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The error names the line that resolved the pin: the only thing telling
+    /// apart two pins of one type on the same op.
+    #[test]
+    fn a_pin_fed_by_the_wrong_type_names_where_it_was_resolved() {
+        let pin = InputPin::<DtyFloat>::new(OutputPinRef::Source(SourceIndex(0)));
+        let error = into_pin_type(&pin, Data::Buffer(Arc::new(Vec::new()))).unwrap_err();
+        assert!(error.to_string().contains("op_inputs.rs"), "{error}");
+    }
 }

@@ -11,7 +11,6 @@ pub struct OpRenderPassDesc {
     /// is set at. Order-independent. An empty group (a `None` pipeline-layout
     /// slot) simply has no entry. See `121-Render Pass Bind Group Indices.md`.
     pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
-    pub render_size: InputPin<DtyImageSize>,
     pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
@@ -31,7 +30,6 @@ impl OpRenderPassDesc {
         let mut inputs = Vec::new();
         inputs.push(self.pipeline.from);
         inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
-        inputs.push(self.render_size.from);
         if let Some(dt) = &self.depth_stencil_attachment {
             inputs.push(dt.from);
         }
@@ -95,9 +93,6 @@ impl OpRenderPassDesc {
             .map(|(group_index, pin)| Ok((*group_index, ctx.resolve(pin)?.bind_group)))
             .collect::<Result<_>>()?;
 
-        // TODO(Runtime) The render size is resolved only to be dropped: the
-        // attachments carry the size. Remove the pin, or say what it is for.
-        ctx.resolve(&self.render_size)?;
         let mut color_attachment_images = Vec::new();
         let mut color_attachment_views = Vec::new();
         let mut color_attachment_ops = Vec::new();

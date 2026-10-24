@@ -72,7 +72,6 @@ fn main() -> @location(0) vec4f {
         let mut pass = DtnRenderPass::new();
         pass.label = Some("triangle over blue".into());
         pass.pipeline.connect(pipeline);
-        pass.render_size.connect(render_size);
         // Bufferless triangle (positions hardcoded in the vertex shader).
         pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         pass.add_color_attachment("color", color_attachment);

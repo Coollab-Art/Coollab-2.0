@@ -13,7 +13,6 @@ pub struct BindGroupSlot {
 pub struct DtnRenderPass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyRenderPipeline>,
-    pub render_size: InputPin<DtyImageSize>,
     /// Order-independent; each bind group carries the `@group(N)` it is set at.
     /// An empty group simply has no entry.
     #[data_node(pin_in = "bind_group")]

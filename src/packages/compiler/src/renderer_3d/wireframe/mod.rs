@@ -62,7 +62,6 @@ impl TypedDataNode for DtnWireframeRenderer {
             polygon_mode: wgpu::PolygonMode::Line,
             ..Default::default()
         };
-        pass_template.render_size.connect(render_size);
         pass_template.input_pin("view_proj")?.connect(view_proj)?;
         pass_template.input_pin("eye_pos")?.connect(eye_pos)?;
 

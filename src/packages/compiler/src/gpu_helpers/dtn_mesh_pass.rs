@@ -3,7 +3,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, VertexAttributes};
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyImageSize, DtyIndexBuffer, DtyInt,
+    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInt,
     DtyVertexBuffer, IndexData, ShaderStage,
 };
 use runtime::operations::wgpu;
@@ -22,7 +22,6 @@ use utils::{Result, ResultExt, internal_error};
 /// for what it hands back rather than that machinery - see `144-Mesh Pass Naming.md`.
 /// ```ignore
 /// let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
-/// pass.render_size.connect(render_size);
 /// pass.add_color_target("out", COLOR_FORMAT.into(), color_attachment)?;
 /// pass.add_vertex_buffer(&["position"], wgpu::VertexStepMode::Vertex, positions)?;
 /// pass.input_pin("view_proj")?.connect(view_proj)?; // a UBO field
@@ -41,7 +40,6 @@ pub struct DtnMeshPass {
     /// doesn't depth-test at all. Build the usual one with
     /// `default_depth_stencil_state(format)`.
     pub depth_stencil_state: Option<wgpu::DepthStencilState>,
-    pub render_size: InputPin<DtyImageSize>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
     /// reflected interface - callers go through the inherited `input_pin(name)`.
@@ -384,7 +382,6 @@ impl TypedDataNode for DtnMeshPass {
             let mut render_pass = DtnRenderPass::new();
             render_pass.label = self.label;
             render_pass.pipeline.connect(pipeline);
-            render_pass.render_size = self.render_size;
             for index in color_order {
                 let pin = &self.color_targets[index].attachment;
                 render_pass.add_color_attachment(pin.name.clone(), pin.require_producer()?);
@@ -569,7 +566,6 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
         assert_eq!(
             names_and_types,
             vec![
-                ("render_size", DataType::ImageSize),
                 ("tint", DataType::Vec4),
                 ("roughness", DataType::Float),
                 ("t_base_color", DataType::Image),
@@ -587,12 +583,12 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
             DtnMeshPass::new(
                 VERTEX,
                 r"
-@group(0) @binding(0) var render_size: texture_2d<f32>;
+@group(0) @binding(0) var depth_stencil_attachment: texture_2d<f32>;
 @group(0) @binding(1) var s: sampler;
 
 @fragment
 fn main() -> @location(0) vec4f {
-    return textureSample(render_size, s, vec2f(0.0));
+    return textureSample(depth_stencil_attachment, s, vec2f(0.0));
 }
 ",
             )
@@ -746,12 +742,6 @@ fn main() {}
             vertex_buffer_producer(),
         )
         .unwrap();
-        pass.render_size
-            .connect(OutputPin::new_typed(
-                OutputPinAddress::new(NodeIndex(0)),
-                DataType::ImageSize,
-            ))
-            .unwrap();
         pass.depth_stencil_state = Some(default_depth_stencil_state(
             wgpu::TextureFormat::Depth32Float,
         ));
@@ -788,12 +778,6 @@ fn main() -> GBuffer {
             vertex_buffer_producer(),
         )
         .unwrap();
-        pass.render_size
-            .connect(OutputPin::new_typed(
-                OutputPinAddress::new(NodeIndex(0)),
-                DataType::ImageSize,
-            ))
-            .unwrap();
         pass
     }
 
@@ -941,7 +925,6 @@ fn main() -> GBuffer {
 
         let mesh_pass = {
             let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT).unwrap();
-            pass.render_size.connect(render_size);
             pass.add_color_target(
                 "out",
                 wgpu::TextureFormat::Rgba8Unorm.into(),
@@ -1026,7 +1009,6 @@ fn main() -> GBuffer {
     fn a_baked_buffer_carries_its_reflected_element_count() {
         let mut graph = IrGraph::new();
         let mut pass = DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT).unwrap();
-        pass.render_size.connect(graph.add_node(DtnRenderSize));
         pass.add_baked_vertex_buffer(
             &mut graph,
             &["position", "uv"],

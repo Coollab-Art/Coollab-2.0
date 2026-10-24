@@ -2,9 +2,7 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, reflect_fragment_outputs};
-use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyImage, DtyImageSize, ShaderStage,
-};
+use runtime::operations::prelude::{DataType, DtyColorAttachment, DtyImage, ShaderStage};
 use runtime::operations::wgpu;
 use std::sync::LazyLock;
 use utils::{Error, Result};
@@ -52,7 +50,6 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(
 ///
 /// ```ignore
 /// let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
-/// pass.render_size.connect(render_size);
 /// pass.color_attachment.connect(graph.add_node(color_attachment)?);
 /// pass.input_pin("t_diffuse")?.connect(image)?; // a texture binding
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
@@ -73,7 +70,6 @@ pub struct DtnFullscreenPass {
     /// G-buffer's composite target). Config rather than a pin: changing it
     /// rebuilds the pipeline, like every other `DtnRenderPipeline` knob.
     pub blend: Option<wgpu::BlendState>,
-    pub render_size: InputPin<DtyImageSize>,
     /// The target. `DtnInitialColorAttachment` covers "fresh image, cleared";
     /// wire an `DtnColorAttachment` by hand to load or reuse an image.
     pub color_attachment: InputPin<DtyColorAttachment>,
@@ -128,8 +124,8 @@ impl TypedDataNode for DtnFullscreenPass {
     /// Appends the pass's IR nodes (shader modules, layouts, bind groups, UBOs,
     /// pipeline, render pass) into `graph`, returning the rendered image. All
     /// pins must be connected first: the shader-input producers are forwarded
-    /// into the bind groups here, the UBO field pins move into their
-    /// `DtnUniformBuffer`, and `render_size` moves into the render pass.
+    /// into the bind groups here, and the UBO field pins move into their
+    /// `DtnUniformBuffer`.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let label_prefix = self
             .label
@@ -170,7 +166,6 @@ impl TypedDataNode for DtnFullscreenPass {
             let mut render_pass = DtnRenderPass::new();
             render_pass.label = self.label;
             render_pass.pipeline.connect(pipeline);
-            render_pass.render_size = self.render_size;
             let color_attachment = self.color_attachment.require_producer()?;
             render_pass.add_color_attachment("color", color_attachment);
             // Bufferless: three vertices, no vertex or index buffer.
@@ -247,7 +242,6 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         assert_eq!(
             names_and_types,
             vec![
-                ("render_size", DataType::ImageSize),
                 ("color_attachment", DataType::ColorAttachment),
                 ("brightness", DataType::Float),
                 ("tint", DataType::Vec4),
@@ -327,7 +321,6 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let pass = {
             let mut pass =
                 DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
-            pass.render_size.connect(render_size);
             let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
             attachment.size.connect(render_size);
             attachment
@@ -363,7 +356,6 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let render_size = graph.add_node(DtnRenderSize);
         let mut pass =
             DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
-        pass.render_size.connect(render_size);
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
         attachment.size.connect(render_size);
         attachment

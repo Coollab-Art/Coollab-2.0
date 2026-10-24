@@ -60,7 +60,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let fullscreen_pass = {
         let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
         pass.label = Some("Address Mode".into());
-        pass.render_size.connect(render_size);
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("t_diffuse")?.connect(image)?;
         pass.input_pin("s_diffuse")?.connect(sampler)?;

@@ -32,6 +32,7 @@ impl<'a> ResolveContext<'a> {
     }
 
     /// `GpuContext::resolve`, for an op whose version depends on a pin's value.
+    #[track_caller]
     pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
         self.inputs.resolve(pin, self.variables, self.render_size)
     }
