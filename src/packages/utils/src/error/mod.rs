@@ -105,6 +105,16 @@ impl Error {
         this
     }
 
+    /// `errors` as one, with `headline` above them: `None` without any, the
+    /// one with it as its context, or [`Self::with_children`].
+    pub fn merged(headline: impl Into<String>, mut errors: Vec<Error>) -> Option<Self> {
+        match errors.len() {
+            0 => None,
+            1 => errors.pop().map(|error| error.context(headline)),
+            _ => Some(Self::with_children(headline, errors)),
+        }
+    }
+
     /// Several failures as one: the headline is `message`, each failure a
     /// child. Internal if any child is, else unsupported if any child is,
     /// else a user error.
@@ -381,6 +391,18 @@ mod tests {
 
     #[derive(Debug, PartialEq)]
     struct Tag(u32);
+
+    #[test]
+    fn merged_keeps_a_lone_error_s_fixes_and_nests_several() {
+        assert!(Error::merged("headline", Vec::new()).is_none());
+        let one = Error::merged("headline", vec![user_error!("a").fix("do this")]).unwrap();
+        assert_eq!(one.fixes(), ["do this"]);
+        assert!(one.children().is_empty());
+        let several =
+            Error::merged("headline", vec![user_error!("a"), internal_error!("b")]).unwrap();
+        assert_eq!(several.children().len(), 2);
+        assert_eq!(several.kind(), ErrorKind::Internal);
+    }
 
     #[test]
     fn kind_and_attachments_survive_context() {

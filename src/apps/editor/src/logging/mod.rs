@@ -11,6 +11,8 @@ mod crash;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
+mod forward;
+#[cfg(not(target_arch = "wasm32"))]
 mod line_format;
 #[cfg(not(target_arch = "wasm32"))]
 mod redact;
@@ -20,13 +22,15 @@ mod stdio;
 mod system_info;
 mod tasks;
 #[cfg(test)]
-mod test_support;
+pub mod test_support;
 
 pub use command_log::CommandLog;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crash::{answer_crash, install_panic_hook};
 #[cfg(not(target_arch = "wasm32"))]
 pub use files::parts_of;
+#[cfg(not(target_arch = "wasm32"))]
+pub use forward::LibraryEvents;
 #[cfg(not(target_arch = "wasm32"))]
 pub use line_format::entry_level;
 #[cfg(not(target_arch = "wasm32"))]
@@ -64,6 +68,8 @@ pub struct LogSession {
 /// flushes and ends the writers.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct Logging {
+    /// What libraries log as warnings and errors, for the error sink.
+    pub library_events: LibraryEvents,
     pub session: Option<LogSession>,
     /// Held while the session runs: what tells the next launch whether it
     /// crashed.
@@ -86,6 +92,7 @@ static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 #[cfg(not(target_arch = "wasm32"))]
 pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
     let (filter, handle) = reload::Layer::new(filter(false));
+    let library_events = LibraryEvents::default();
     let mut guards = Vec::new();
     let mut capture_failure = None;
     let console = match log_directory.map(|_| stdio::capture()) {
@@ -115,6 +122,7 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
         .with(filter)
         .with(stdout)
         .with(file)
+        .with(forward::ForwardLibraryEvents(library_events.clone()))
         .try_init()
         .internal_context("a global tracing subscriber was already installed")?;
     warnings.extend(capture_failure);
@@ -123,6 +131,7 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
     let _ = FILTER.set(handle);
     *utils::lock(&WRITERS) = Some(guards);
     Ok(Logging {
+        library_events,
         session,
         marker,
         warnings,
@@ -175,27 +184,31 @@ fn filter(verbose: bool) -> EnvFilter {
         return filter;
     }
     let ours = if verbose { "debug" } else { "info" };
-    let directives = [
-        "info".to_owned(),
-        format!("editor={ours}"),
-        format!("coollab={ours}"),
-        format!("runtime={ours}"),
-        format!("compiler={ours}"),
-        format!("compiler_frontend={ours}"),
-        format!("egui_noodle={ours}"),
-        format!("editor_session={ours}"),
-        format!("tasks={ours}"),
-        format!("utils={ours}"),
-        format!("values={ours}"),
-        format!("variables={ours}"),
-        "wgpu=warn".to_owned(),
-        "wgpu_core=warn".to_owned(),
-        "wgpu_hal=warn".to_owned(),
-        "naga=warn".to_owned(),
-        "winit=warn".to_owned(),
-    ];
-    EnvFilter::new(directives.join(","))
+    let directives = std::iter::once("info".to_owned())
+        .chain(OUR_TARGETS.iter().map(|target| format!("{target}={ours}")))
+        .chain(
+            ["wgpu", "wgpu_core", "wgpu_hal", "naga", "winit"]
+                .iter()
+                .map(|target| format!("{target}=warn")),
+        );
+    EnvFilter::new(directives.collect::<Vec<_>>().join(","))
 }
+
+/// Our crates, and `coollab::*` - the sink's own lines and the native output
+/// capture's: the log's targets that are not a library's.
+const OUR_TARGETS: &[&str] = &[
+    "coollab",
+    "editor",
+    "runtime",
+    "compiler",
+    "compiler_frontend",
+    "egui_noodle",
+    "editor_session",
+    "tasks",
+    "utils",
+    "values",
+    "variables",
+];
 
 #[cfg(not(target_arch = "wasm32"))]
 type Guards = Vec<tracing_appender::non_blocking::WorkerGuard>;

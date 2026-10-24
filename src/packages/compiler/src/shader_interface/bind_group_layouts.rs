@@ -9,7 +9,7 @@ use crate::data_graph::GraphBuilder;
 use crate::ir::{DtnBindGroup, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{BindGroupLayoutDesc, DtyBindGroup, DtyBindGroupLayout};
-use utils::{Result, list_by_similarity, user_error};
+use utils::{Result, internal_error, list_by_similarity};
 
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout node, no bind group, and
@@ -125,7 +125,7 @@ impl BindGroupLayouts {
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
     ) -> Result<(u32, OutputPin<DtyBindGroup>)> {
         let Some(Some(group_layout)) = self.layout_nodes.get(group_index as usize) else {
-            return Err(user_error!(
+            return Err(internal_error!(
                 "cannot build a bind group for group {group_index}: the shader declares no binding there"
             ));
         };
@@ -137,7 +137,7 @@ impl BindGroupLayouts {
         for (binding_name, producer) in entries {
             let Some(layout_entry) = declared.iter().find(|entry| entry.name == binding_name)
             else {
-                return Err(user_error!(
+                return Err(internal_error!(
                     "group {group_index} declares no binding named '{binding_name}'. It declares: {}",
                     list_by_similarity(
                         &binding_name,
@@ -155,7 +155,13 @@ impl BindGroupLayouts {
                 .iter()
                 .any(|entry| entry.binding == layout_entry.entry.binding)
             {
-                return Err(user_error!(
+                // TODO(Error) An ISF or Shadertoy source that declares its own
+                // uniform block (`uniform Name { ... };`) reaches this, and is
+                // offered to report a bug: `strip_unknown_uniforms` zeroes a
+                // bare uniform but leaves a block, which still needs a binding.
+                // Neutralizing blocks too (its ignored test says how) makes
+                // this unreachable from a user's shader.
+                return Err(internal_error!(
                     "the shader declares binding '{}' in group {group_index} but no entry was supplied for it",
                     layout_entry.name
                 ));
@@ -180,7 +186,7 @@ impl BindGroupLayouts {
         if missing.is_empty() {
             Ok(())
         } else {
-            Err(user_error!(
+            Err(internal_error!(
                 "the shader declares bind group(s) {} but no bind group was built for them",
                 missing.join(", ")
             ))

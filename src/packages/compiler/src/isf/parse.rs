@@ -295,8 +295,7 @@ fn deserialize_option_f64<'de, D: serde::Deserializer<'de>>(
 }
 
 /// ISF allows numeric values to be specified as strings (e.g. `"2"` instead of `2`).
-/// Accepts `"2.0"` (fractional part is zero) but rejects `"2.5"`.
-/// ISF allows numeric values to be specified as strings (e.g. `"2"` instead of `2`).
+/// A fractional value (`2.5` or `"2.5"`) is truncated toward zero.
 fn deserialize_option_i64<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<i64>, D::Error> {

@@ -1,4 +1,3 @@
 - See also [[Error Logging]], [[Error Message]].
-- User errors that still propose no fix get one wherever the cause is known (the sink turns a fixless, unlocated one into an internal error in debug builds). Sweep the `user_error!` sites in `compiler` and `runtime` as they come up.
 - Hovering a located error only outlines the node; `Location::Panel` (flash the tab) was dropped for now.
-- A warning from a runtime op has no way out yet: an op can only fail or succeed, so the video player's "no frame rate, played at 30 fps" waits (`TODO(VideoPlayer)` in `ffmpeg.rs`). Warnings travel next to `Ok` in the compiler already (`Isf::warnings`, shown as the node file's status); an op would need the same next to its output.
+- A runtime op's warning (`Operation::collect_warnings`) reaches the editor without its node: it shows as the global `RenderWarning` status, so the user can't jump to the video node at fault. The runtime knows ops, not nodes - the compiler would have to carry the node a desc came from down to its op (as `AtNode` does for build errors), and the walker tag each warning with it.

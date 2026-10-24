@@ -1,5 +1,4 @@
 use crate::prelude::*;
-use values::prelude::Value;
 
 #[derive(Debug, Clone)]
 pub struct OpFlatColorImageDesc {
@@ -22,21 +21,8 @@ impl Operation for OpFlatColorImageDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let value = ctx.resolve_value(self.color.from)?;
-        let Value::Color(color) = value else {
-            return Err(internal_error!(
-                "FlatColorImage color pin fed by non-Color value {value:?} (compiler bug)"
-            ));
-        };
-        let size = {
-            let value = ctx.resolve_value(self.size.from)?;
-            let Value::ImageSize(size) = value else {
-                return Err(internal_error!(
-                    "FlatColorImage size pin fed by non-ImageSize value {value:?} (compiler bug)"
-                ));
-            };
-            size.0
-        };
+        let color = ctx.resolve(&self.color)?;
+        let size = ctx.resolve(&self.size)?.0;
         Ok(vec![Data::Image(
             ctx.flat_colors
                 .get(color.r, color.g, color.b, color.a, size),

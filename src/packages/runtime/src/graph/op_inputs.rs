@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::Value;
+use values::prelude::{ImageSizeValue, Value};
 use variables::prelude::VariableStore;
 
 /// This operation's gathered inputs: the cached outputs of each producing
@@ -63,37 +63,64 @@ impl<'a> OpInputs<'a> {
             .with_internal_context(|| format!("graph input slot {slot} not supplied"))
     }
 
-    /// Resolve a value pin to its current `Value` (a producing op's output, a
-    /// constant, or a variable's current value). Needs only `variables`, no GPU
-    /// state.
-    pub fn resolve_value(
+    /// Resolve a pin to its current `Data`: a producing op's output, a
+    /// constant, a variable's current value, the render size, or a value this
+    /// unit was called with. Needs only `variables` and the render size, no GPU
+    /// state. Prefer `resolve`, which also checks the pin's type.
+    pub fn resolve_data(
         &self,
         from: OutputPinRef,
         variables: &dyn VariableStore,
-    ) -> Result<Value> {
+        render_size: Option<ImageSize>,
+    ) -> Result<Data> {
         match from {
-            OutputPinRef::Operation { op, output } => match self.operation_output(op, output)? {
-                Data::Value(value) => Ok(value.clone()),
-                other => Err(user_error!("value pin fed by non-value data {other:?}")),
-            },
+            OutputPinRef::Operation { op, output } => {
+                Ok(self.operation_output(op, output)?.clone())
+            }
             OutputPinRef::Source(index) => match self.source(index)? {
-                Source::Constant(value) => Ok(value),
+                Source::Constant(value) => Ok(Data::Value(value)),
                 Source::Variable(id) => variables
                     .get(&id)
-                    .map(|named| named.value.to_value())
+                    .map(|named| Data::Value(named.value.to_value()))
                     .with_context(|| format!("value pin's variable '{id}' not found")),
+                // See `97-ImageSize Value and Conversions.md`.
+                Source::RenderSize => {
+                    let render_size = render_size
+                        .context("this graph reads the render size, but it produces a value rather than an image, so it has no render size")
+                        .fix("output an image, or drop the render-size node")?;
+                    Ok(Data::Value(Value::ImageSize(ImageSizeValue(render_size))))
+                }
                 // A value this unit was called with - a transition's progress,
                 // say. The caller supplies it per invocation.
-                Source::GraphInput { slot } => match &self.graph_input(slot)?.data {
-                    Data::Value(value) => Ok(value.clone()),
-                    other => Err(user_error!(
-                        "value pin fed by graph input {slot}, which was supplied {other:?}"
-                    )),
-                },
-                source @ (Source::RenderSize | Source::Date) => Err(internal_error!(
-                    "value pin fed by source {source:?} (compiler bug)"
+                Source::GraphInput { slot } => Ok(self.graph_input(slot)?.data.clone()),
+                source @ Source::Date => Err(internal_error!(
+                    "pin fed by source {source:?} (compiler bug)"
                 )),
             },
         }
     }
+
+    /// Resolve a typed pin to its Rust payload. The compiler guarantees pin
+    /// types, so a mismatch is a compiler bug; the executor's context adds the
+    /// operation's label.
+    pub fn resolve<T: PinType>(
+        &self,
+        pin: &InputPin<T>,
+        variables: &dyn VariableStore,
+        render_size: Option<ImageSize>,
+    ) -> Result<T::Output> {
+        into_pin_type(pin, self.resolve_data(pin.from, variables, render_size)?)
+    }
+}
+
+/// `data`, resolved for `pin`, as the pin type's payload. The one place a pin
+/// fed by the wrong type is reported.
+pub(crate) fn into_pin_type<T: PinType>(pin: &InputPin<T>, data: Data) -> Result<T::Output> {
+    T::from_data(data).map_err(|data| {
+        internal_error!(
+            "{:?} pin fed by {:?}, which holds {data:?} (compiler bug)",
+            T::DATA_TYPE,
+            pin.from
+        )
+    })
 }

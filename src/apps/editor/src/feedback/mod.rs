@@ -156,3 +156,63 @@ fn read_log(first_part: &std::path::Path) -> utils::Result<String> {
     }
     Ok(text)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A session of two parts, and another session's file next to it.
+    fn log_folder() -> (tempfile::TempDir, PathBuf) {
+        let folder = tempfile::tempdir().unwrap();
+        let first = folder.path().join("coollab-2026-10-11_14-03-22_p12.log");
+        std::fs::write(&first, "the header\n").unwrap();
+        std::fs::write(
+            folder
+                .path()
+                .join("coollab-2026-10-11_14-03-22_p12.part3.log"),
+            "the end\n",
+        )
+        .unwrap();
+        std::fs::write(
+            folder.path().join("coollab-2026-10-10_09-00-00_p7.log"),
+            "another session\n",
+        )
+        .unwrap();
+        (folder, first)
+    }
+
+    fn assemble(kind: FeedbackKind, log: PathBuf) -> Report {
+        ReportParts {
+            draft: Draft {
+                kind,
+                attach_project: true,
+                ..Draft::default()
+            },
+            project: Some(serde_json::json!({ "nodes": [] })),
+            log: Some(log),
+        }
+        .assemble()
+        .unwrap()
+    }
+
+    #[test]
+    fn a_bug_report_carries_every_part_of_its_session_s_log_and_the_project() {
+        let (_folder, first) = log_folder();
+        let report = assemble(FeedbackKind::Bug, first);
+        let log = report.log.unwrap();
+        assert!(
+            log.contains("the header") && log.contains("the end"),
+            "{log}"
+        );
+        assert!(!log.contains("another session"), "{log}");
+        assert!(report.project.is_some());
+    }
+
+    #[test]
+    fn feedback_carries_neither_log_nor_project() {
+        let (_folder, first) = log_folder();
+        let report = assemble(FeedbackKind::Feedback, first);
+        assert!(report.log.is_none());
+        assert!(report.project.is_none());
+    }
+}

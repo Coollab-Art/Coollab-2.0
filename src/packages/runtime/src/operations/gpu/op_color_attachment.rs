@@ -1,5 +1,4 @@
 use crate::prelude::*;
-use values::prelude::Value;
 
 #[derive(Debug, Clone)]
 pub struct OpColorAttachmentDesc {
@@ -27,45 +26,25 @@ impl Operation for OpColorAttachmentDesc {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Resolve image
-        let image = {
-            let value = ctx.resolve_data(self.image.from)?;
-            let Data::Image(image) = value else {
-                return Err(internal_error!(
-                    "ColorAttachment image pin fed by non-Image value {value:?} (compiler bug)"
-                ));
-            };
-            image
-        };
+        let image = ctx.resolve(&self.image)?;
 
         // Resolve optional clear color
-        let ops = if let Some(clear_color) = &self.clear_color {
-            if let Ok(color_data) = ctx.resolve_value(clear_color.from) {
-                let Value::Color(color) = color_data else {
-                    return Err(internal_error!(
-                        "ColorAttachment clear_color pin fed by non-Color value {color_data:?} (compiler bug)"
-                    ));
-                };
-                wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: color.r as f64,
-                        g: color.g as f64,
-                        b: color.b as f64,
-                        a: color.a as f64,
-                    }),
-                    store: wgpu::StoreOp::Store,
-                }
-            } else {
-                wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                }
+        let load = match &self.clear_color {
+            Some(clear_color) => {
+                let color = ctx.resolve(clear_color)?;
+                wgpu::LoadOp::Clear(wgpu::Color {
+                    r: color.r as f64,
+                    g: color.g as f64,
+                    b: color.b as f64,
+                    a: color.a as f64,
+                })
             }
-        } else {
-            // Pin is disconnected or error, default to Load
-            wgpu::Operations {
-                load: wgpu::LoadOp::Load,
-                store: wgpu::StoreOp::Store,
-            }
+            // Pin is disconnected, default to Load
+            None => wgpu::LoadOp::Load,
+        };
+        let ops = wgpu::Operations {
+            load,
+            store: wgpu::StoreOp::Store,
         };
 
         Ok(vec![Data::ColorAttachment(ColorAttachmentData {

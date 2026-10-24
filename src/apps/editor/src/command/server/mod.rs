@@ -90,6 +90,20 @@ impl CommandRunner {
     }
 }
 
+/// What an agent should do about an error that is not its request's fault:
+/// report it, with its user's consent. `None` for a user error.
+fn report_hint(kind: utils::ErrorKind) -> Option<&'static str> {
+    match kind {
+        utils::ErrorKind::User => None,
+        utils::ErrorKind::Internal => Some(
+            "This is a bug in Coollab, not in your request. Prepare a bug report with `feedback.preview` (`about` set to this error), show it to your user, and send it with `feedback.send` if they agree.",
+        ),
+        utils::ErrorKind::Unsupported => Some(
+            "Coollab does not support this yet. If your user wants it, prepare feedback asking for it with `feedback.preview` (`kind: feedback`), show it to them, and send it with `feedback.send` if they agree.",
+        ),
+    }
+}
+
 /// When this executable was linked, from its own modification time. Read at
 /// run time rather than stamped in at build time: a build script that emits any
 /// `rerun-if-changed` stops re-running on ordinary source changes, so a

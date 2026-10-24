@@ -4,12 +4,14 @@
 
 - What would be the next steps of the Task system?
 
+### Error reporting
+
+great, now one more pass again : are there still things left we could implement for the error reporting system? list them in order of priority
+
 ### Compilation caches / Thumbnail caches
 
 share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?) Also keep assets loaded like images (the Image Library already does that ? Can we improve that system ? and generalize to 3D model loading etc)
 Also thumbnail caches is the same mechanism ?
-
-### Merge Editor branch into main
 
 ### Serialization
 
@@ -135,6 +137,15 @@ during Play you must keep the screen on
 ### Reintroduce v1's nodes? Or export scenes from v1 to v2
 
 ### Expose 3D nodes
+
+### Audio-reactive
+
+- revive the existing features
+- bpm detection (or at least manual set / tap), timeline units expressed in bpm? and something that sends an event in sync with the beat, every each bpm
+- select frequencie range you react to
+- make sure we don't hit max texture/buffer size, how do we pass very big buffers? (maybe buffers can be bigger than textures? otherwise split into two buffers/textures, but what about sampling at the border? Maybe ISF using textures for audio is a bad idea, and except for ISF we use buffers for our audio data)
+
+### Particles
 
 ### Expose Text nodes
 

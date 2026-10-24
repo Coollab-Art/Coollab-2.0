@@ -2,7 +2,6 @@
 // and `83-Node Parameters as Variables.md`
 
 use crate::prelude::*;
-use values::prelude::Value;
 
 /// For deliberate, in-graph resizing to a chosen resolution. NOT how the graph
 /// output is fit to the requested render size - the runtime does that at the
@@ -40,24 +39,14 @@ impl Operation for OpResizeImageDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
-            placement: ctx.resolve_enum(self.behaviour.placement.from)?,
-            filter: ctx.resolve_enum(self.behaviour.filter.from)?,
+            placement: ctx.resolve_enum(&self.behaviour.placement)?,
+            filter: ctx.resolve_enum(&self.behaviour.filter)?,
         };
-        let target_size = {
-            let value = ctx.resolve_value(self.target_size.from)?;
-            let Value::ImageSize(size) = value else {
-                return Err(internal_error!(
-                    "ResizeImage target_size pin fed by non-ImageSize value {value:?} (compiler bug)"
-                ));
-            };
-            size.0
-        };
+        let target_size = ctx.resolve(&self.target_size)?.0;
 
         // resolve_image gives us the GPU texture; pull the source ImageData so
         // `resized()` can take the fast GPU blit path.
-        let Data::Image(input_image) = ctx.resolve_data(self.image.from)? else {
-            return Err(user_error!("ResizeImage node: input is not an image"));
-        };
+        let input_image = ctx.resolve(&self.image)?;
 
         // TODO(GPU) benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize.
         // Ensure GPU texture exists so resized() takes the fast GPU blit path.

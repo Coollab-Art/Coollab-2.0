@@ -11,6 +11,7 @@
 // No console window next to a released Coollab. Debug builds keep it, for the logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod color_emoji;
 mod command;
 mod command_button;
 mod debug_options;
@@ -156,6 +157,11 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                     .and_then(|logging| logging.session.clone()),
                 errors,
                 feedback_endpoint: Some(feedback::links::FEEDBACK_ENDPOINT.to_owned()),
+                library_events: self
+                    .logging
+                    .as_ref()
+                    .map(|logging| logging.library_events.clone())
+                    .unwrap_or_default(),
                 nodes_lib,
                 load_node_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),

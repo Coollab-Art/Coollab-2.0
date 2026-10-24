@@ -215,6 +215,14 @@ impl Runtime {
         self.blitter_cache.get_or_create(&self.wgpu.device, format)
     }
 
+    /// What degrades the render right now without failing it: read it every
+    /// frame, a warning goes away with its cause.
+    pub fn warnings(&self) -> Vec<Error> {
+        let mut warnings = Vec::new();
+        self.sequence.collect_warnings(&mut warnings);
+        warnings
+    }
+
     #[instrument(level = "debug", skip_all)]
     pub fn set_rt_function(&mut self, desc: &RtFunctionDesc) -> Result<()> {
         // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
@@ -284,7 +292,7 @@ impl Runtime {
             Some(Data::Image(image_data)) => {
                 image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
             }
-            Some(_) => Err(user_error!("Output node should produce an Image")),
+            Some(_) => Err(internal_error!("Output node should produce an Image")),
             // HACK: a graph with no output node has no image to return, so we return a
             // transparent image at render_size just to satisfy the requested dimensions.
             // The no-output-image case needs a proper design at some point.
@@ -298,7 +306,7 @@ impl Runtime {
     pub fn execute_value(&mut self, variables: &dyn VariableStore) -> Result<Option<Value>> {
         match self.execute(variables, None)? {
             Some(Data::Value(value)) => Ok(Some(value)),
-            Some(_) => Err(user_error!("Output node should produce a Value")),
+            Some(_) => Err(internal_error!("Output node should produce a Value")),
             None => Ok(None),
         }
     }
@@ -406,10 +414,10 @@ impl Runtime {
                 value: ValueWithMetadata::Float(value, _),
                 ..
             }) => value.0,
-            // A setup error, not a bug on our side: whoever owns the blackboard
-            // must seed it before driving time.
+            // The app that owns the blackboard must seed it before driving
+            // time, so a missing one is that app's bug, not the user's.
             _ => {
-                return Err(user_error!(
+                return Err(internal_error!(
                     "the global_time_speed system variable is missing or not a Float - register it via register_system_variables before updating variables"
                 ));
             }

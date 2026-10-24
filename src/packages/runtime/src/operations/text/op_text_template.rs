@@ -20,12 +20,15 @@ pub struct OpTextTemplateDesc {
 pub struct TextTemplateInput {
     /// Name used in the template (e.g. "width" from `{width}`).
     pub name_in_template: String,
-    pub from: OutputPinRef,
+    pub pin: InputPin<DtyString>,
 }
 
 impl OpTextTemplateDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.named_inputs.iter().map(|input| input.from).collect()
+        self.named_inputs
+            .iter()
+            .map(|input| input.pin.from)
+            .collect()
     }
 }
 
@@ -85,15 +88,7 @@ impl Operation for OpTextTemplate {
                 ResolvedSegment::Literal(literal) => text.push_str(literal),
                 ResolvedSegment::Placeholder(index) => {
                     let input = &self.desc.named_inputs[*index];
-                    let value = ctx.resolve_value(input.from)?;
-                    let Value::String(string) = &value else {
-                        return Err(internal_error!(
-                            "template input \"{{{}}}\" fed a {:?} (compiler bug: the pin is String-typed)",
-                            input.name_in_template,
-                            DataType::of_value(&value)
-                        ));
-                    };
-                    text.push_str(&string.0);
+                    text.push_str(&ctx.resolve(&input.pin)?.0);
                 }
             }
         }

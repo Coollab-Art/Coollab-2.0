@@ -1,6 +1,5 @@
 use crate::gpu::texture_pool::TextureSpec;
 use crate::prelude::*;
-use values::prelude::Value;
 
 #[derive(Debug, Clone)]
 pub struct OpUninitializedDepthDesc {
@@ -23,15 +22,7 @@ impl Operation for OpUninitializedDepthDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let size = {
-            let value = ctx.resolve_value(self.size.from)?;
-            let Value::ImageSize(size) = value else {
-                return Err(internal_error!(
-                    "UninitializedDepth size pin fed by non-ImageSize value {value:?} (compiler bug)"
-                ));
-            };
-            size.0
-        };
+        let size = ctx.resolve(&self.size)?.0;
 
         let texture = ctx.texture_pool.acquire(
             &ctx.wgpu.device,

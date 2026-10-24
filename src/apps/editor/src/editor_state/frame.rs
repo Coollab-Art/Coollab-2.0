@@ -19,6 +19,7 @@ use crate::toasts::show_toasts;
 use egui::Button;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
+use utils::Error;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
 /// few results, too little to be felt.
@@ -36,6 +37,15 @@ impl EditorState {
         tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
         self.surface_failed_ui_answers();
         self.surface_unread_task_failures();
+        #[cfg(not(target_arch = "wasm32"))]
+        for event in self.library_events.take() {
+            self.errors.library_event(
+                event.level,
+                &event.target,
+                &event.message,
+                debug_options::LOG_TOAST_WARNINGS.is_on(),
+            );
+        }
 
         let compile_key = self.compile_key();
         if self.last_compiled != Some(compile_key) {
@@ -53,6 +63,9 @@ impl EditorState {
         self.apply_finished_compile();
         let rendered = self.render_preview();
         self.errors.set_status_from(StatusKey::Render, rendered);
+        let warning = Error::merged("the preview renders with warnings", self.runtime.warnings());
+        self.errors
+            .set_status_from(StatusKey::RenderWarning, warning.map_or(Ok(()), Err));
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
         self.tasks

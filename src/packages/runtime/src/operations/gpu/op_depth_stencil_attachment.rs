@@ -1,5 +1,4 @@
 use crate::prelude::*;
-use values::prelude::Value;
 
 /// Resolves a depth texture + its load/clear ops into a `Data::DepthStencilAttachment`
 /// for the render pass. Mirror of `OpColorAttachment`. See
@@ -29,28 +28,12 @@ impl Operation for OpDepthStencilAttachmentDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let image = {
-            let value = ctx.resolve_data(self.depth.from)?;
-            let Data::Image(image) = value else {
-                return Err(internal_error!(
-                    "DepthStencilAttachment depth pin fed by non-Image value {value:?} (compiler bug)"
-                ));
-            };
-            image
-        };
+        let image = ctx.resolve(&self.depth)?;
 
         // A connected clear value clears the depth to it; otherwise the pass loads
         // (preserves) the incoming depth - the cross-pass depth-reuse case.
         let load = match &self.clear_depth {
-            Some(clear_depth) => {
-                let value = ctx.resolve_value(clear_depth.from)?;
-                let Value::Float(clear) = value else {
-                    return Err(internal_error!(
-                        "DepthStencilAttachment clear_depth pin fed by non-Float value {value:?} (compiler bug)"
-                    ));
-                };
-                wgpu::LoadOp::Clear(clear.0 as f32)
-            }
+            Some(clear_depth) => wgpu::LoadOp::Clear(ctx.resolve(clear_depth)?.0 as f32),
             None => wgpu::LoadOp::Load,
         };
 

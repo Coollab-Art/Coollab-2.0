@@ -15,7 +15,7 @@ use crate::preview::Preview;
 use crate::preview_png::GraphPng;
 use compiler::data_graph::DataGraph;
 use compiler::variable_id_of_unwired_pin;
-use compiler_frontend::nodeslib::{NodeDefinitionId, switcher_definition_id};
+use compiler_frontend::nodeslib::switcher_definition_id;
 use compiler_frontend::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
 use runtime::operations::prelude::RtFunctionDesc;
@@ -31,18 +31,6 @@ use variables::prelude::{Blackboard, VariableStore};
 
 /// The switcher pin the scene cards drive.
 const ACTIVE_SCENE: &str = "active_scene";
-
-/// The warnings a node file loaded with, as one: `None` without any.
-fn node_file_warning(id: &NodeDefinitionId, warnings: &[Error]) -> Option<Error> {
-    match warnings {
-        [] => None,
-        [warning] => Some(warning.clone().context(format!("the node '{}'", id.name))),
-        several => Some(Error::with_children(
-            format!("the node '{}' loaded with warnings", id.name),
-            several.to_vec(),
-        )),
-    }
-}
 
 /// The node a build error points at, if it points at one: `AtNode` is only
 /// attached by `build_data_graph`, so any other error answers `None`.
@@ -322,7 +310,13 @@ impl EditorState {
                 NodeFileChange::Upsert {
                     definition,
                     warnings,
-                } => (&definition.id, node_file_warning(&definition.id, warnings)),
+                } => (
+                    &definition.id,
+                    Error::merged(
+                        format!("the node '{}' loaded with warnings", definition.id.name),
+                        warnings.clone(),
+                    ),
+                ),
                 NodeFileChange::Remove(id) => (id, None),
                 NodeFileChange::Invalid { id, error } => (id, Some(error.clone())),
             };

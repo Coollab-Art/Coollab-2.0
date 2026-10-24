@@ -59,10 +59,11 @@ impl NdiLibrary {
                     return Self::load_from_dll_path(&entry.into_path());
                 }
             }
-            return Err(user_error!(
-                "{NDI_DLL_NAME} not found in {}",
-                path.display()
-            ));
+            return Err(
+                user_error!("{NDI_DLL_NAME} not found in {}", path.display()).fix(format!(
+                    "pick the folder the NDI Runtime is installed in, or {NDI_DLL_NAME} itself"
+                )),
+            );
         }
         Self::load_from_dll_path(path)
     }
@@ -194,7 +195,8 @@ fn find_ndi_runtime() -> Result<PathBuf> {
         return Ok(path);
     }
 
-    Err(user_error!("NDI Runtime not found ({NDI_DLL_NAME})"))
+    Err(user_error!("NDI Runtime not found ({NDI_DLL_NAME})")
+        .fix("install the NDI Runtime from ndi.video, or set NDILIB_REDIST_FOLDER to the folder holding it"))
 }
 
 #[cfg(target_os = "windows")]

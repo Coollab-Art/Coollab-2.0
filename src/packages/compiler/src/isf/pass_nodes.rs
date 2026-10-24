@@ -329,7 +329,9 @@ impl IsfExpansion<'_> {
                     named_buffers
                         .iter()
                         .find(|b| b.name == *target)
-                        .expect("Named buffer not found")
+                        .with_internal_context(|| {
+                            format!("no named buffer for the pass TARGET '{target}'")
+                        })?
                         .format
                 }
                 None => super::compile::pass_output_format(pass),

@@ -341,8 +341,10 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::ImageSize(_, _)
         | ValueWithMetadata::RichText(_, _) => {
             return Err(user_error!(
-                "continuous MIDI mapping (a 0..1 fader) only supports Float, Int, Bool, Enum and Event variables"
-            ));
+                "a MIDI fader cannot drive a {} variable",
+                value.value().variant_name()
+            )
+            .fix("map the fader to a Float, Int, Bool, Enum or Event variable instead"));
         }
     }
     Ok(())

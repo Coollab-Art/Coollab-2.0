@@ -7,7 +7,7 @@
 use crate::ir::{DtnConvertTo, IrGraph};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use utils::{Result, user_error};
+use utils::{Result, internal_error};
 
 /// `producer` itself when it already has type `to`, else `convert_to`. What a
 /// caller wiring a producer into a typed slot wants - a UBO field, an ISF input -
@@ -66,7 +66,7 @@ macro_rules! define_convert_to {
                 | DataType::FontSystem
                 | DataType::TextLayout
                 | DataType::GlyphInfoMap => {
-                    return Err(user_error!("cannot convert a value to {to:?}"));
+                    return Err(internal_error!("cannot convert a value to {to:?}"));
                 }
             })
         }

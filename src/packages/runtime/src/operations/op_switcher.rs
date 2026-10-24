@@ -53,19 +53,11 @@ struct Transition {
 impl Transition {
     /// The clock reading progress is measured against.
     fn now_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
-        let Value::Time(now) = ctx.resolve_value(self.time.from)? else {
-            return Err(internal_error!("the Switcher's time pin is not a Time"));
-        };
-        Ok(now.time_in_seconds_f64())
+        Ok(ctx.resolve(&self.time)?.time_in_seconds_f64())
     }
 
     fn duration_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
-        let Value::Float(FloatValue(duration)) = ctx.resolve_value(self.duration.from)? else {
-            return Err(internal_error!(
-                "the Switcher's transition_duration pin is not a Float"
-            ));
-        };
-        Ok(duration)
+        Ok(ctx.resolve(&self.duration)?.0)
     }
 }
 
@@ -188,13 +180,7 @@ impl OpSwitcher {
         }
         // Read here rather than in `on_before_frame`, which cannot see a pin -
         // and needn't, since the reset it performs is already a frame behind.
-        let Value::Bool(BoolValue(reset_time)) =
-            ctx.resolve_value(self.reset_time_on_scene_change.from)?
-        else {
-            return Err(internal_error!(
-                "the Switcher's reset_time_on_scene_change pin is not a Bool"
-            ));
-        };
+        let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
         self.reset_pending = reset_time.then_some(index);
         self.active_index = Some(index);
         Ok(())
@@ -240,6 +226,15 @@ impl OpSwitcher {
     }
 }
 
+impl OpSwitcher {
+    fn scenes_on_screen(&self) -> [Option<usize>; 2] {
+        [
+            self.active_index,
+            self.crossfade.map(|crossfade| crossfade.from_scene),
+        ]
+    }
+}
+
 impl Operation for OpSwitcher {
     fn label(&self) -> &str {
         &self.label // TODO(Switcher) should store an Option<String>, and fallback to "Switcher" here. This avoids storing the "Switcher" string unnecessarily
@@ -254,20 +249,38 @@ impl Operation for OpSwitcher {
         if let Some(index) = self.reset_pending.take() {
             self.reset_subgraph_variables(index, variables);
         }
+    }
 
-        // Recursively init the scenes on screen (for nested Switchers) - both
-        // ends of a crossfade, since both are running.
-        for index in [self.active_index, self.crossfade.map(|c| c.from_scene)]
-            .into_iter()
-            .flatten()
-        {
-            if let Some(subgraph) = self.subgraphs.get_mut(index) {
-                subgraph.on_before_frame(variables);
-            }
-        }
-        if let Some(transition) = &mut self.transition {
-            transition.function.on_before_frame(variables);
-        }
+    /// The scenes on screen - both ends of a crossfade, since both are
+    /// running - and the transition, ready for the next switch.
+    fn live_functions(&self) -> Vec<&RtFunction> {
+        let on_screen = self.scenes_on_screen();
+        self.subgraphs
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| on_screen.contains(&Some(*index)))
+            .map(|(_, subgraph)| subgraph)
+            .chain(
+                self.transition
+                    .iter()
+                    .map(|transition| &transition.function),
+            )
+            .collect()
+    }
+
+    fn live_functions_mut(&mut self) -> Vec<&mut RtFunction> {
+        let on_screen = self.scenes_on_screen();
+        self.subgraphs
+            .iter_mut()
+            .enumerate()
+            .filter(|(index, _)| on_screen.contains(&Some(*index)))
+            .map(|(_, subgraph)| subgraph)
+            .chain(
+                self.transition
+                    .iter_mut()
+                    .map(|transition| &mut transition.function),
+            )
+            .collect()
     }
 
     fn kind(&self) -> OpKind {
@@ -299,11 +312,7 @@ impl Operation for OpSwitcher {
         }
         self.execution_count += 1;
 
-        let Value::Int(IntValue(selected)) = ctx.resolve_value(self.active_scene.from)? else {
-            return Err(internal_error!(
-                "the Switcher's active_scene pin is not an Int"
-            ));
-        };
+        let IntValue(selected) = ctx.resolve(&self.active_scene)?;
         let index = self.wrap(selected);
 
         if self.active_index != Some(index) {

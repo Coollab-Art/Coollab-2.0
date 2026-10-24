@@ -28,6 +28,9 @@ impl EditorState {
         pixels_per_point: f32,
         target: PaintTarget,
     ) {
+        let shapes = self
+            .color_emoji
+            .paint_over(ctx, shapes, &mut textures_delta);
         let paint_jobs = ctx.tessellate(shapes, pixels_per_point);
 
         let screen_descriptor = egui_wgpu::ScreenDescriptor {

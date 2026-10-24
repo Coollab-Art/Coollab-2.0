@@ -5,6 +5,7 @@ use super::links::{DISCORD, EMAIL};
 use super::{FeedbackKind, Report, ReportParts};
 use crate::command::CommandOutput;
 use crate::editor_state::EditorState;
+use crate::toasts::{Lifetime, Link};
 use base64::Engine;
 use std::io::Write;
 use std::path::PathBuf;
@@ -102,14 +103,18 @@ impl Task for SendReport {
         let kind = report.kind;
         let notice_id = id.clone();
         task.main(move |editor: &mut EditorState| {
-            editor.toasts.notice(match kind {
-                FeedbackKind::Bug => format!(
-                    "Bug report sent - thank you! Its number is {notice_id}, to ask for it to be deleted."
+            // Until closed: the number is there to be copied.
+            let what = match kind {
+                FeedbackKind::Bug => "Bug report",
+                FeedbackKind::Feedback => "Feedback",
+            };
+            editor.toasts.notice_with(
+                format!(
+                    "{what} sent - thank you! Its number is {notice_id}, to ask for it to be deleted."
                 ),
-                FeedbackKind::Feedback => format!(
-                    "Feedback sent - thank you! Its number is {notice_id}, to ask for it to be deleted."
-                ),
-            });
+                Vec::new(),
+                Lifetime::UntilClosed,
+            );
         })
         .await?;
         Ok(CommandOutput::Json(serde_json::json!({ "id": id })))
@@ -299,10 +304,23 @@ impl Task for SaveUnsentReport {
         let saved = path.clone();
         task.blocking(move || write_zip(&report, &saved)).await??;
         task.main(move |editor: &mut EditorState| {
-            editor.toasts.notice(format!(
-                "Report saved as {}. Send it to us at {EMAIL}, or on Discord: {DISCORD}",
-                path.display()
-            ));
+            editor.toasts.notice_with(
+                format!(
+                    "Report saved as {}. Send it to us by email or on Discord.",
+                    path.display()
+                ),
+                vec![
+                    Link {
+                        label: "Email us",
+                        url: format!("mailto:{EMAIL}?subject=Coollab%20bug%20report"),
+                    },
+                    Link {
+                        label: "Discord",
+                        url: DISCORD.to_owned(),
+                    },
+                ],
+                Lifetime::UntilClosed,
+            );
         })
         .await
     }

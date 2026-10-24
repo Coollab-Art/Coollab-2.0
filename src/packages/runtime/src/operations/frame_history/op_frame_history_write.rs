@@ -30,7 +30,7 @@ impl Operation for OpFrameHistoryWrite {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.variables)?;
-        let (image, content_version) = ctx.resolve_image_with_version(self.image.from)?;
+        let (image, content_version) = ctx.resolve_image_with_version(&self.image)?;
         ctx.frame_histories.write(
             self.history_id,
             self.max_frames_ago,

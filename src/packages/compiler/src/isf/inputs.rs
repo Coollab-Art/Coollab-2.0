@@ -183,7 +183,7 @@ fn producer_of_input(
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     input_producers.get(name).copied().ok_or_else(|| {
-        user_error!("the '{name}' input pin is unplugged - connect it before expand_into")
+        internal_error!("the '{name}' input pin is unplugged - connect it before expand_into")
     })
 }
 
@@ -494,13 +494,15 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
         } => {
             if VALUES.len() != LABELS.len() {
                 return Err(user_error!(
-                    "a 'long' input has {} VALUES but {} LABELS - they must correspond one-to-one",
+                    "a 'long' input has {} VALUES but {} LABELS",
                     VALUES.len(),
                     LABELS.len()
-                ));
+                )
+                .fix("give it exactly one LABEL per VALUE, in the same order"));
             }
             if VALUES.is_empty() {
-                return Err(user_error!("a 'long' input must list at least one VALUE"));
+                return Err(user_error!("a 'long' input lists no VALUES")
+                    .fix("list its choices in VALUES, with one LABEL each in LABELS"));
             }
             let options: Vec<EnumOption> = VALUES
                 .iter()

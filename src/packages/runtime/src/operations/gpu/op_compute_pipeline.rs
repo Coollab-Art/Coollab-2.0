@@ -41,11 +41,11 @@ impl Operation for OpComputePipeline {
             .iter()
             .map(|pin| {
                 pin.as_ref()
-                    .map(|pin| ctx.resolve_bind_group_layout(pin.from))
+                    .map(|pin| Ok(ctx.resolve(pin)?.layout))
                     .transpose()
             })
             .collect::<Result<Vec<_>>>()?;
-        let compute = ctx.resolve_shader(self.compute_shader.from)?;
+        let compute = ctx.resolve(&self.compute_shader)?;
         let pipeline = self.link(ctx.wgpu, &compute, &bind_group_layouts)?;
         Ok(vec![Data::ComputePipeline(Arc::new(ComputePipelineData {
             pipeline,

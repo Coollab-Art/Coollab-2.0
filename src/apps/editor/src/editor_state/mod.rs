@@ -43,6 +43,7 @@ use runtime::{Runtime, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
+use crate::color_emoji::ColorEmoji;
 use crate::command::server::Server;
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
@@ -50,6 +51,8 @@ use crate::document::{Document, NodeIdMinter};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::logging::LibraryEvents;
 use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_library::{StartWatchingNodeFiles, watch_node_files};
@@ -81,6 +84,10 @@ pub struct EditorEnvironment {
     pub errors: Errors,
     /// Where a bug report or feedback is posted. `None` sends nothing.
     pub feedback_endpoint: Option<String>,
+    /// What libraries log as warnings and errors, for the error sink. Never
+    /// filled without a log (a test).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub library_events: LibraryEvents,
     pub nodes_lib: NodesLibrary,
     /// Whether the node files under `nodes_lib.nodes_root()` are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with
@@ -137,6 +144,10 @@ pub struct EditorState {
     pub toasts: Toasts,
     /// The feedback dialog and the About window.
     feedback: Feedback,
+    /// Paints the colour emoji over the text egui laid out.
+    pub color_emoji: ColorEmoji,
+    #[cfg(not(target_arch = "wasm32"))]
+    library_events: LibraryEvents,
     /// What the nodes menu is open for. `None` while it is closed.
     nodes_menu_request: Option<NodesMenuRequest>,
     /// Smoothed over several frames, because the raw per-frame rate flickers
@@ -184,6 +195,8 @@ impl EditorState {
             log,
             mut errors,
             feedback_endpoint,
+            #[cfg(not(target_arch = "wasm32"))]
+            library_events,
             nodes_lib,
             load_node_files,
             server_port,
@@ -284,6 +297,9 @@ impl EditorState {
             preview_size: None,
             errors,
             toasts,
+            #[cfg(not(target_arch = "wasm32"))]
+            library_events,
+            color_emoji: ColorEmoji::default(),
             feedback: Feedback {
                 endpoint: feedback_endpoint,
                 ..Feedback::default()

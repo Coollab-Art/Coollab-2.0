@@ -298,6 +298,11 @@ fn as_shader_int(value: i64) -> Result<i32> {
             i32::MIN,
             i32::MAX
         )
+        .fix(format!(
+            "keep the value driving it between {} and {}",
+            i32::MIN,
+            i32::MAX
+        ))
     })
 }
 
@@ -307,6 +312,10 @@ fn as_shader_uint(value: i64) -> Result<u32> {
             "{value} does not fit in a shader 'uint' (0 to {})",
             u32::MAX
         )
+        .fix(format!(
+            "keep the value driving it between 0 and {}",
+            u32::MAX
+        ))
     })
 }
 

@@ -31,7 +31,7 @@ impl Operation for OpParseFont {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let bytes = ctx.resolve_bytes(self.desc.data.from)?;
+        let bytes = ctx.resolve(&self.desc.data)?.0;
 
         // Only runs when the bytes changed (`version`), so this is a new font.
         // TODO(Runtime) Parses on the UI thread, inside the render: a Cpu-lane job the runtime hands to a spawner, keeping the previous output meanwhile.

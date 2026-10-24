@@ -24,6 +24,10 @@ utils::debug_options! {
     /// Log what the packages do (every image loaded, every texture made,
     /// every invisible task): in the console and the log file alike.
     pub LOG_VERBOSE: Toggle = "log.verbose";
+    /// Show as a toast every warning and error a library logs - wgpu,
+    /// winit, cpal - which are otherwise only in the log (an error is also
+    /// in the Errors window's history).
+    pub LOG_TOAST_WARNINGS: Toggle = "log.toast_warnings";
     /// Outline the widget under the mouse, and show why it is laid out the
     /// way it is.
     // egui only has it in debug builds.

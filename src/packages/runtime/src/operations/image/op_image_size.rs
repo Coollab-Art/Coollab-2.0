@@ -21,14 +21,7 @@ impl Operation for OpImageSizeDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let size = match ctx.resolve_data(self.image.from)? {
-            Data::Image(image) => image.size()?,
-            other => {
-                return Err(internal_error!(
-                    "image pin fed by non-image data {other:?} (compiler bug)"
-                ));
-            }
-        };
+        let size = ctx.resolve(&self.image)?.size()?;
         Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
     }
 

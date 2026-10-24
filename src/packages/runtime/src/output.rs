@@ -86,7 +86,7 @@ impl Output for WindowOutput {
                 return Ok(PresentOutcome::SurfaceOutOfDate);
             }
             wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(user_error!("A validation error was raised while acquiring the next surface frame - see the error scope / uncaptured error for the cause"));
+                return Err(internal_error!("A validation error was raised while acquiring the next surface frame - see the error scope / uncaptured error for the cause"));
             }
         };
         let mut encoder = ctx

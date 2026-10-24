@@ -122,6 +122,7 @@ jobs:
           cp LICENSE-GPL-3.0 licenses-out/LICENSE-GPL-3.0.txt
           cp src-external/assimp/LICENSE licenses-out/licenses/assimp.txt
           cp src-external/assimp/contrib/draco/LICENSE licenses-out/licenses/draco.txt
+          cp src/apps/editor/res/fonts/NotoColorEmoji-LICENSE.txt licenses-out/licenses/noto-color-emoji.txt
       - uses: actions/upload-artifact@v7
         with:
           name: licenses

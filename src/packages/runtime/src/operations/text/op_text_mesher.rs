@@ -46,9 +46,9 @@ impl Operation for OpTextMesher {
 
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let layout = ctx.resolve_text_layout(self.layout.from)?;
-        let glyph_info = ctx.resolve_glyph_info_map(self.glyph_info.from)?;
-        let render_size = ctx.resolve_image_size(&self.render_size, "render_size")?;
+        let layout = ctx.resolve(&self.layout)?;
+        let glyph_info = ctx.resolve(&self.glyph_info)?;
+        let render_size = ctx.resolve(&self.render_size)?.0;
 
         let (vertices, indices) = build_geometry(&layout, &glyph_info, render_size);
 

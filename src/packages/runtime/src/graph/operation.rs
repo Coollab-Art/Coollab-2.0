@@ -1,3 +1,4 @@
+use crate::graph::RtFunction;
 use crate::prelude::*;
 use variables::prelude::VariableStore;
 
@@ -25,7 +26,7 @@ pub enum OpVersion {
 /// Per-frame contract every concrete `Op*` node implements. The runtime walks
 /// the operation sequence in topological order calling `version()` (cache
 /// check), then `execute()` if needed. Each op resolves its own typed input
-/// pins via the context (`ctx.resolve_*` / `ctx.hash_input`). `kind()` controls
+/// pins via the context (`ctx.resolve(&pin)` / `ctx.hash_input`). `kind()` controls
 /// encoder batching; `on_before_frame()` runs each frame before `execute()`.
 /// New op kinds need a corresponding variant in
 /// `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md`.
@@ -49,5 +50,24 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion>;
 
     /// Called once per frame before execute(), with mutable variable access.
+    /// The ops of [`Self::live_functions`] get it too, from the runtime.
     fn on_before_frame(&mut self, _variables: &mut dyn VariableStore) {}
+
+    /// What degrades this op's output right now without failing it - a video
+    /// with no frame rate, played at 30 fps. The current state, not a
+    /// history: a warning goes away with its cause. The ops of
+    /// [`Self::live_functions`] are asked too, by the runtime.
+    fn collect_warnings(&self, _warnings: &mut Vec<Error>) {}
+
+    /// The functions this op runs inside it that are live this frame - a
+    /// switcher's scenes on screen. The runtime walks them for every per-op
+    /// hook, so an op holding a function only says which are live.
+    fn live_functions(&self) -> Vec<&RtFunction> {
+        Vec::new()
+    }
+
+    /// [`Self::live_functions`], the same ones, mutably.
+    fn live_functions_mut(&mut self) -> Vec<&mut RtFunction> {
+        Vec::new()
+    }
 }

@@ -1,9 +1,8 @@
-use crate::operations::text::font_unit_pin::{DtyFontUnit, resolve_font_unit};
-use crate::operations::text::op_animate_text_fall::resolve_float;
+use crate::operations::text::font_unit_pin::DtyFontUnit;
 use crate::prelude::*;
 use runtime_derive::EnumDataType;
 use values::EnumValueBridge;
-use values::prelude::{FontUnit, Value};
+use values::prelude::FontUnit;
 
 /// Horizontal text alignment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]
@@ -70,17 +69,13 @@ impl Operation for OpShapeTextDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let font_system = ctx.resolve_font_system(self.font_system.from)?;
-        let Value::RichText(rich_text) = ctx.resolve_value(self.text.from)? else {
-            return Err(user_error!("Shape-Text expects a RichText input"));
-        };
-        let rich_text = rich_text.0;
-        let line_height_multiplier =
-            resolve_float(ctx, &self.line_height_multiplier, "line_height_multiplier")?;
-        let letter_spacing = resolve_float(ctx, &self.letter_spacing, "letter_spacing")?;
-        let alignment: TextAlign = ctx.resolve_enum(self.alignment.from)?;
-        let max_width = resolve_float(ctx, &self.max_width, "max_width")?;
-        let render_size = ctx.resolve_image_size(&self.render_size, "render_size")?;
+        let font_system = ctx.resolve(&self.font_system)?;
+        let rich_text = ctx.resolve(&self.text)?.0;
+        let line_height_multiplier = ctx.resolve(&self.line_height_multiplier)?.0 as f32;
+        let letter_spacing = ctx.resolve(&self.letter_spacing)?.0 as f32;
+        let alignment: TextAlign = ctx.resolve_enum(&self.alignment)?;
+        let max_width = ctx.resolve(&self.max_width)?.0 as f32;
+        let render_size = ctx.resolve(&self.render_size)?.0;
         let canvas_height = render_size.height().max(1) as f32;
 
         let as_pixels = |value: f32, unit: FontUnit, own_font_size: f32| -> f32 {
@@ -116,7 +111,7 @@ impl Operation for OpShapeTextDesc {
 
         let max_width_px = as_pixels(
             max_width,
-            resolve_font_unit(ctx, &self.max_width_unit)?,
+            ctx.resolve_enum(&self.max_width_unit)?,
             BASE_FONT_SIZE,
         );
         buffer.set_size(
@@ -131,7 +126,7 @@ impl Operation for OpShapeTextDesc {
         // One span per RichChar (cosmic-text merges adjacent identical spans
         // internally, so this costs the same as fewer, bigger spans). See
         // `165-RichText and Per-Character Animation.md`.
-        let letter_spacing_unit = resolve_font_unit(ctx, &self.letter_spacing_unit)?;
+        let letter_spacing_unit = ctx.resolve_enum(&self.letter_spacing_unit)?;
         let mut spans = Vec::with_capacity(rich_text.len());
         let mut current_byte = 0;
         for rich_char in rich_text.iter() {

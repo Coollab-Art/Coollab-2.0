@@ -2,14 +2,13 @@ use crate::audio::MultiChannelBufferData;
 use crate::graph::RtFunction;
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
-use variables::prelude::VariableStore;
 
 /// Runs `inner` once per channel of its multi-channel audio input. `inner` is a
 /// mini sequence whose single `GraphInput` is fed the channel buffer each
 /// iteration. See `57-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone)]
 pub struct OpPerChannelDesc {
-    pub audio: InputPin<DtyBuffer>,
+    pub audio: InputPin<DtyMultiChannelBuffer>,
     pub inner: RtFunctionDesc,
 }
 
@@ -26,7 +25,7 @@ impl OpPerChannelDesc {
 #[derive(Debug)]
 pub struct OpPerChannel {
     label: String,
-    audio: InputPin<DtyBuffer>,
+    audio: InputPin<DtyMultiChannelBuffer>,
     inner: RtFunction,
 }
 
@@ -46,19 +45,16 @@ impl Operation for OpPerChannel {
         &self.label
     }
 
-    fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
-        self.inner.on_before_frame(variables);
+    fn live_functions(&self) -> Vec<&RtFunction> {
+        vec![&self.inner]
+    }
+
+    fn live_functions_mut(&mut self) -> Vec<&mut RtFunction> {
+        vec![&mut self.inner]
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let channels: Vec<Arc<Vec<f32>>> = match ctx.resolve_data(self.audio.from)? {
-            Data::MultiChannelBuffer(buffer) => buffer.into_channels(),
-            other => {
-                return Err(user_error!(
-                    "PerChannel node expects MultiChannelBuffer input, got {other:?}"
-                ));
-            }
-        };
+        let channels = ctx.resolve(&self.audio)?.into_channels();
 
         let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(channels.len());
         for channel in channels {
@@ -79,7 +75,7 @@ impl Operation for OpPerChannel {
                     result_channels.push(Arc::new(vec![value as f32]))
                 }
                 _ => {
-                    return Err(user_error!(
+                    return Err(internal_error!(
                         "PerChannel: inner must return Buffer or a Float value"
                     ));
                 }

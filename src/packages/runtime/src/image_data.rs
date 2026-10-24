@@ -722,8 +722,8 @@ fn convert_image_to_format(
             let bytes: Vec<u8> = rgba.as_raw().iter().flat_map(|f| f.to_le_bytes()).collect();
             Ok((bytes, 16))
         }
-        _ => Err(user_error!(
-            "Unsupported texture format for CPU->GPU conversion: {format:?}"
+        _ => Err(unsupported_error!(
+            "the texture format {format:?} cannot be converted from the CPU to the GPU yet"
         )),
     }
 }

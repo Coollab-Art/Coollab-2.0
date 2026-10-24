@@ -166,3 +166,74 @@ macro_rules! define_pin_data_types {
     };
 }
 values::for_each_value_variant!(define_pin_data_types);
+
+/// What resolving an `InputPin<Self>` yields: the Rust payload of the one `Data`
+/// variant a pin of this type can carry. Lets `GpuContext::resolve` hand back
+/// a typed value, so the "pin fed by the wrong type" compiler-bug error is
+/// written once, in `OpInputs::resolve`, instead of in every operation.
+pub trait PinType: WithDataType {
+    type Output;
+    /// `Err` hands the mismatched `Data` back, for the error message: boxed,
+    /// since only a compiler bug takes that path.
+    fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>>;
+}
+
+/// `PinType` for every `Value`-kind marker: its output is the variant's payload
+/// (`DtyFloat` yields a `FloatValue`).
+macro_rules! impl_value_pin_type {
+    ($($variant:ident => $value:ty, $meta:ty;)*) => { pastey::paste! {
+        const _: () = {
+            use crate::graph::Data;
+            use values::prelude::*;
+            $(
+                impl PinType for [<Dty $variant>] {
+                    type Output = $value;
+                    fn from_data(data: Data) -> Result<$value, Box<Data>> {
+                        match data {
+                            Data::Value(Value::$variant(value)) => Ok(value),
+                            other => Err(Box::new(other)),
+                        }
+                    }
+                }
+            )*
+        };
+    } };
+}
+values::for_each_value_variant!(impl_value_pin_type);
+
+/// `PinType` for the non-value markers, each naming the `Data` variant it reads.
+macro_rules! impl_data_pin_type {
+    ($($marker:ident => $variant:ident, $output:ty;)*) => { pastey::paste! { $(
+        impl PinType for [<Dty $marker>] {
+            type Output = $output;
+            fn from_data(data: crate::graph::Data) -> Result<$output, Box<crate::graph::Data>> {
+                match data {
+                    crate::graph::Data::$variant(payload) => Ok(payload),
+                    other => Err(Box::new(other)),
+                }
+            }
+        }
+    )* } };
+}
+impl_data_pin_type! {
+    Image => Image, crate::image_data::ImageData;
+    // A depth texture travels as `Data::Image` too - see `DtyDepth`.
+    Depth => Image, crate::image_data::ImageData;
+    Bytes => Bytes, crate::graph::BytesData;
+    UniformBuffer => UniformBuffer, crate::graph::UniformBufferData;
+    Buffer => Buffer, std::sync::Arc<Vec<f32>>;
+    MultiChannelBuffer => MultiChannelBuffer, crate::audio::MultiChannelBufferData;
+    Shader => Shader, std::sync::Arc<crate::graph::CompiledShader>;
+    RenderPipeline => RenderPipeline, std::sync::Arc<crate::graph::RenderPipelineData>;
+    ComputePipeline => ComputePipeline, std::sync::Arc<crate::graph::ComputePipelineData>;
+    BindGroupLayout => BindGroupLayout, crate::graph::BindGroupLayoutData;
+    BindGroup => BindGroup, crate::graph::BindGroupData;
+    Sampler => Sampler, wgpu::Sampler;
+    IndexBuffer => IndexBuffer, crate::index_buffer_data::IndexBufferData;
+    VertexBuffer => VertexBuffer, crate::vertex_buffer_data::VertexBufferData;
+    ColorAttachment => ColorAttachment, crate::graph::ColorAttachmentData;
+    DepthStencilAttachment => DepthStencilAttachment, crate::graph::DepthStencilAttachmentData;
+    FontSystem => FontSystem, std::sync::Arc<std::sync::Mutex<cosmic_text::FontSystem>>;
+    TextLayout => TextLayout, std::sync::Arc<crate::text_data::TextLayoutData>;
+    GlyphInfoMap => GlyphInfoMap, std::sync::Arc<crate::text_data::GlyphInfoMap>;
+}

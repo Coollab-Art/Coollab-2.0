@@ -13,6 +13,8 @@ use crate::document::NodeId;
 use crate::document::test_support::library;
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::Errors;
+use crate::logging::LibraryEvents;
+use crate::logging::test_support::LogCapture;
 use egui_kittest::Harness;
 use runtime::{Runtime, request_gpu};
 use std::ops::{Deref, DerefMut};
@@ -45,6 +47,9 @@ pub struct TestEditor {
     /// What the editor surfaced that no test claimed yet.
     surfaced_errors: Vec<Error>,
     _one_at_a_time: MutexGuard<'static, ()>,
+    /// What the editor logged, printed when the test fails. Last, so it
+    /// still captures the editor closing.
+    log: LogCapture,
 }
 
 impl TestEditor {
@@ -58,6 +63,7 @@ impl TestEditor {
         let one_at_a_time = ONE_EDITOR_AT_A_TIME
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        let log = LogCapture::start();
         let textures_delta = Arc::new(Mutex::new(egui::TexturesDelta::default()));
         let mut harness = Harness::builder()
             .renderer(DeltaCollector(textures_delta.clone()))
@@ -80,6 +86,7 @@ impl TestEditor {
             log: None,
             errors: Errors::default(),
             feedback_endpoint: None,
+            library_events: LibraryEvents::default(),
             nodes_lib: library(),
             load_node_files: false,
             server_port: None,
@@ -109,6 +116,7 @@ impl TestEditor {
             user_data: Some(user_data),
             surfaced_errors: Vec::new(),
             _one_at_a_time: one_at_a_time,
+            log,
         };
         test_editor.settle();
         test_editor
@@ -264,6 +272,11 @@ impl TestEditor {
         (!self.surfaced_errors.is_empty()).then(|| self.surfaced_errors.remove(0))
     }
 
+    /// What the editor logged so far, as its log file would hold it.
+    pub fn log(&self) -> String {
+        self.log.text()
+    }
+
     fn note_surfaced_error(&mut self) {
         let Some(editor) = self.harness.state_mut().as_mut() else {
             return;
@@ -297,6 +310,13 @@ impl Drop for TestEditor {
         // What the last frame surfaced too, not only what an earlier step
         // had already collected.
         self.note_surfaced_error();
+        if std::thread::panicking() || !self.surfaced_errors.is_empty() {
+            eprintln!(
+                "--- the editor's log ---
+{}--- end of the log ---",
+                self.log()
+            );
+        }
         if !std::thread::panicking() && !self.surfaced_errors.is_empty() {
             panic!(
                 "the editor surfaced errors the test did not expect: {:#?}",

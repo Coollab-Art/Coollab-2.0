@@ -54,8 +54,8 @@ impl Operation for OpGenerateGlyphAtlas {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let font_system = ctx.resolve_font_system(self.desc.font_system.from)?;
-        let layout = ctx.resolve_text_layout(self.desc.layout.from)?;
+        let font_system = ctx.resolve(&self.desc.font_system)?;
+        let layout = ctx.resolve(&self.desc.layout)?;
 
         let mut font_system = font_system.lock().map_err(|_| {
             internal_error!("Generate-Glyph-Atlas: the font system mutex was poisoned")

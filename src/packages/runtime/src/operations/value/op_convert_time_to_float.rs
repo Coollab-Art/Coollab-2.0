@@ -45,15 +45,9 @@ impl Operation for OpConvertTimeToFloatDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let value = ctx.resolve_value(self.input.from)?;
-        let Value::Time(time) = &value else {
-            return Err(user_error!(
-                "Time-to-Float expects a Time input, got {:?}",
-                DataType::of_value(&value)
-            ));
-        };
+        let time = ctx.resolve(&self.input)?;
         Ok(vec![Data::Value(Value::Float(FloatValue(
-            time_component_as_f64(time, self.component, self.unit),
+            time_component_as_f64(&time, self.component, self.unit),
         )))])
     }
 

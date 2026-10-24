@@ -81,7 +81,22 @@ impl RtFunction {
 
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
         for &node_idx in &self.execution_order {
-            self.graph[node_idx].on_before_frame(variables);
+            let operation = &mut self.graph[node_idx];
+            operation.on_before_frame(variables);
+            for function in operation.live_functions_mut() {
+                function.on_before_frame(variables);
+            }
+        }
+    }
+
+    /// Every operation's current warnings, nested functions' included.
+    pub fn collect_warnings(&self, warnings: &mut Vec<Error>) {
+        for &node_idx in &self.execution_order {
+            let operation = &self.graph[node_idx];
+            operation.collect_warnings(warnings);
+            for function in operation.live_functions() {
+                function.collect_warnings(warnings);
+            }
         }
     }
 

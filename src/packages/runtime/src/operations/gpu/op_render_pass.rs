@@ -1,6 +1,5 @@
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
-use values::prelude::*;
 
 #[derive(Debug, Clone)]
 pub struct OpRenderPassDesc {
@@ -68,7 +67,7 @@ impl OpRenderPassDesc {
     /// `126-In-Place Attachment Mutation and Copy Insertion.md`).
     fn render(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
         if self.color_attachments.is_empty() && self.depth_stencil_attachment.is_none() {
-            return Err(user_error!(
+            return Err(internal_error!(
                 "RenderPass requires at least one attachment (color or depth)"
             ));
         }
@@ -76,76 +75,45 @@ impl OpRenderPassDesc {
         // The pipeline carries the output format we allocate the target with.
         // Bind groups arrive already built, each tagged with the `@group(N)` it
         // is set at (codegen verified it matches the pipeline's layout there).
-        let pipeline_data = ctx.resolve_render_pipeline(self.pipeline.from)?;
+        let pipeline_data = ctx.resolve(&self.pipeline)?;
 
-        let mut vertex_buffers_data = Vec::with_capacity(self.vertex_buffers.len());
-        for vb in &self.vertex_buffers {
-            match ctx.resolve_data(vb.from)? {
-                Data::VertexBuffer(data) => vertex_buffers_data.push(data),
-                other => {
-                    return Err(internal_error!(
-                        "vertex_buffer pin fed by {other:?} (compiler bug)"
-                    ));
-                }
-            }
-        }
+        let vertex_buffers_data = self
+            .vertex_buffers
+            .iter()
+            .map(|pin| ctx.resolve(pin))
+            .collect::<Result<Vec<_>>>()?;
 
-        let index_buffer_data = match &self.index_buffer {
-            Some(ib) => match ctx.resolve_data(ib.from)? {
-                Data::IndexBuffer(data) => Some(data),
-                other => {
-                    return Err(internal_error!(
-                        "index_buffer pin fed by {other:?} (compiler bug)"
-                    ));
-                }
-            },
-            None => None,
-        };
+        let index_buffer_data = self
+            .index_buffer
+            .as_ref()
+            .map(|pin| ctx.resolve(pin))
+            .transpose()?;
 
         let bind_groups: Vec<(u32, wgpu::BindGroup)> = self
             .bind_groups
             .iter()
-            .map(|(group_index, pin)| Ok((*group_index, ctx.resolve_bind_group(pin.from)?)))
+            .map(|(group_index, pin)| Ok((*group_index, ctx.resolve(pin)?.bind_group)))
             .collect::<Result<_>>()?;
 
-        let value = ctx.resolve_value(self.render_size.from)?;
-        if !matches!(value, Value::ImageSize(_)) {
-            return Err(internal_error!(
-                "render-size pin fed by non-ImageSize value {value:?} (compiler bug)"
-            ));
-        };
+        // TODO(Runtime) The render size is resolved only to be dropped: the
+        // attachments carry the size. Remove the pin, or say what it is for.
+        ctx.resolve(&self.render_size)?;
         let mut color_attachment_images = Vec::new();
         let mut color_attachment_views = Vec::new();
         let mut color_attachment_ops = Vec::new();
-        for ca in &self.color_attachments {
-            match ctx.resolve_data(ca.from)? {
-                Data::ColorAttachment(attachment) => {
-                    let (image, view) = consume_attachment(&attachment.image, ctx)?;
-                    color_attachment_views.push(view);
-                    color_attachment_ops.push(attachment.ops);
-                    color_attachment_images.push(image);
-                }
-                other => {
-                    return Err(internal_error!(
-                        "color_attachment pin fed by {other:?} (compiler bug)"
-                    ));
-                }
-            }
+        for pin in &self.color_attachments {
+            let attachment = ctx.resolve(pin)?;
+            let (image, view) = consume_attachment(&attachment.image, ctx)?;
+            color_attachment_views.push(view);
+            color_attachment_ops.push(attachment.ops);
+            color_attachment_images.push(image);
         }
 
         let (depth_image, depth_texture_view, depth_ops) =
-            if let Some(dt) = &self.depth_stencil_attachment {
-                match ctx.resolve_data(dt.from)? {
-                    Data::DepthStencilAttachment(attachment) => {
-                        let (image, view) = consume_attachment(&attachment.image, ctx)?;
-                        (Some(image), Some(view), Some(attachment.depth_ops))
-                    }
-                    other => {
-                        return Err(internal_error!(
-                            "depth_stencil_attachment pin fed by {other:?} (compiler bug)"
-                        ));
-                    }
-                }
+            if let Some(pin) = &self.depth_stencil_attachment {
+                let attachment = ctx.resolve(pin)?;
+                let (image, view) = consume_attachment(&attachment.image, ctx)?;
+                (Some(image), Some(view), Some(attachment.depth_ops))
             } else {
                 (None, None, None)
             };
@@ -309,7 +277,7 @@ impl OpRenderPassDesc {
                 None => agreed = Some(buffer.element_count),
                 Some(count) if count == buffer.element_count => {}
                 Some(count) => {
-                    return Err(user_error!(
+                    return Err(internal_error!(
                         "the {wanted:?}-step vertex buffers disagree on how many elements they hold ({count} and {}), so '{pin_name}' cannot be derived - connect it to say how much to draw",
                         buffer.element_count
                     ));

@@ -41,6 +41,27 @@ fn a_drag_is_one_undo_entry_that_the_release_closes() {
     assert_eq!(node_pos(&editor, node), start);
 }
 
+/// A drag sends a move every frame; the log has one line for all of them.
+#[test]
+fn a_drag_is_one_line_in_the_log() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let grab = header_on_screen(&editor, node);
+    drag(
+        &mut editor,
+        grab,
+        grab + Vec2::new(60.0, 40.0),
+        Modifiers::NONE,
+    );
+    // The next command ends the gesture, which writes its line.
+    undo(&mut editor);
+
+    let log = editor.log();
+    let moves: Vec<&str> = log.lines().filter(|line| line.contains("Move")).collect();
+    assert_eq!(moves.len(), 1, "{log}");
+    assert!(moves[0].contains("ui:"), "{log}");
+}
+
 #[test]
 fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
     let mut editor = TestEditor::new();

@@ -25,11 +25,7 @@ impl Operation for OpPlainTextToRichTextDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let Value::String(text) = ctx.resolve_value(self.text.from)? else {
-            return Err(user_error!(
-                "Plain-Text-to-Rich-Text expects a String input"
-            ));
-        };
+        let text = ctx.resolve(&self.text)?;
         let style = self.style.resolve(ctx)?;
 
         let rich_chars: Vec<RichChar> = text

@@ -25,14 +25,8 @@ impl Operation for OpImageSizeFromComponentsDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let resolve = |from, name: &str| -> Result<u32> {
-            let value = ctx.resolve_value(from)?;
-            let Value::Int(component) = &value else {
-                return Err(internal_error!(
-                    "image-size component pin fed by non-Int value {:?} (compiler bug)",
-                    DataType::of_value(&value)
-                ));
-            };
+        let resolve = |pin: &InputPin<DtyInt>, name: &str| -> Result<u32> {
+            let component = ctx.resolve(pin)?;
             // The pin is a signed 64-bit `Int`, so it can hold values no image
             // dimension can; `ImageSize::new` only sees the ones that fit.
             u32::try_from(component.0).map_err(|_| {
@@ -40,11 +34,12 @@ impl Operation for OpImageSizeFromComponentsDesc {
                     "image {name} is {}, which is not a valid dimension",
                     component.0
                 )
+                .fix(format!("set the {name} to a positive number of pixels"))
             })
         };
         let size = ImageSize::new(
-            resolve(self.width.from, "width")?,
-            resolve(self.height.from, "height")?,
+            resolve(&self.width, "width")?,
+            resolve(&self.height, "height")?,
         )?;
         Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
     }

@@ -33,13 +33,7 @@ impl Operation for OpFloatToTextDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let value = ctx.resolve_value(self.float.from)?;
-        let Value::Float(float) = &value else {
-            return Err(user_error!(
-                "Float-to-Text expects a Float input, got {:?}",
-                DataType::of_value(&value)
-            ));
-        };
+        let float = ctx.resolve(&self.float)?;
         Ok(vec![Data::Value(Value::String(StringValue(
             float_as_text(float.0, self.format),
         )))])

@@ -1,3 +1,4 @@
+use crate::color_emoji;
 use egui::style::*;
 use egui::{Color32, FontData, FontDefinitions, FontFamily, Shadow, Stroke};
 use std::sync::Arc;
@@ -231,27 +232,40 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
             "../res/fonts/RobotoMono-Regular.ttf"
         ))),
     );
-    // Satoshi as primary proportional font, with egui's default as fallback for missing glyphs
+    let emoji = color_emoji::FONT_NAME.to_owned();
+    fonts
+        .font_data
+        .insert(emoji.clone(), Arc::new(color_emoji::font_data()));
+    // Satoshi as primary proportional font, then the colour emoji, then
+    // egui's default as fallback for missing glyphs
     fonts
         .families
         .entry(FontFamily::Proportional)
         .or_default()
-        .insert(0, "Satoshi".to_owned());
+        .splice(0..0, ["Satoshi".to_owned(), emoji.clone()]);
     fonts
         .families
         .entry(FontFamily::Monospace)
         .or_default()
-        .insert(0, "RobotoMono".to_owned());
+        .splice(0..0, ["RobotoMono".to_owned(), emoji.clone()]);
     // Bold and Italic as custom families
     fonts
         .families
         .entry(FontFamily::Name("Bold".into()))
         .or_default()
-        .extend(["SatoshiBold".to_owned(), "Satoshi".to_owned()]);
+        .extend([
+            "SatoshiBold".to_owned(),
+            "Satoshi".to_owned(),
+            emoji.clone(),
+        ]);
     fonts
         .families
         .entry(FontFamily::Name("Italic".into()))
         .or_default()
-        .extend(["SatoshiItalic".to_owned(), "Satoshi".to_owned()]);
+        .extend([
+            "SatoshiItalic".to_owned(),
+            "Satoshi".to_owned(),
+            emoji.clone(),
+        ]);
     ctx.set_fonts(fonts);
 }

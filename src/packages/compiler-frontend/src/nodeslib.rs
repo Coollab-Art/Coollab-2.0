@@ -236,9 +236,10 @@ impl NodeDefinitionId {
             .collect();
         if components.len() != 3 {
             return Err(user_error!(
-                "Expected node path '<tab>/<category>/<name>', got '{}'",
+                "the node file '{}' is not in a '<tab>/<category>/' folder of the nodes folder",
                 relative.display()
-            ));
+            )
+            .fix("move it into a category folder, inside a tab folder of the nodes folder"));
         }
         Ok(NodeDefinitionId {
             tab: components[0].into(),

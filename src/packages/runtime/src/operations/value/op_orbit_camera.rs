@@ -24,24 +24,9 @@ impl Operation for OpOrbitCameraDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let orbit = ctx.resolve_value(self.orbit.from)?;
-        let target = ctx.resolve_value(self.target.from)?;
-        let render_size = ctx.resolve_value(self.render_size.from)?;
-
-        let Value::Vec3(orbit) = orbit else {
-            return Err(user_error!("OrbitCamera expects a Vec3 for orbit"));
-        };
-        let Value::Vec3(target) = target else {
-            return Err(user_error!("OrbitCamera expects a Vec3 for target"));
-        };
-        let Value::ImageSize(render_size) = render_size else {
-            return Err(user_error!(
-                "OrbitCamera expects an ImageSize for render_size"
-            ));
-        };
-
-        let orbit = orbit.0;
-        let target = target.0;
+        let orbit = ctx.resolve(&self.orbit)?.0;
+        let target = ctx.resolve(&self.target)?.0;
+        let render_size = ctx.resolve(&self.render_size)?;
 
         // Prevent radius from being exactly zero to avoid a degenerate look_at matrix
         let radius = orbit.x.max(0.00001);

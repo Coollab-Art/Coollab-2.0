@@ -5,7 +5,7 @@
 //! call site stops mattering. See `147-Color Attachments by Name.md`.
 
 use super::reflect::{FragmentOutput, reflect_fragment_outputs};
-use utils::{Result, list_by_similarity, user_error};
+use utils::{Result, internal_error, list_by_similarity};
 
 /// A fragment stage's `@location` outputs, in location order. Outputs are
 /// addressed by index into this set, so a caller resolves a name once
@@ -32,7 +32,7 @@ impl ColorOutputs {
     /// `147-Color Attachments by Name.md` for why that hybrid is sound.
     pub fn resolve(&self, name: &str) -> Result<usize> {
         match self.0.as_slice() {
-            [] => Err(user_error!(
+            [] => Err(internal_error!(
                 "the fragment shader declares no color output, so this pass has no color target to feed - it can only render depth"
             )),
             [FragmentOutput { name: None, .. }] => Ok(0),
@@ -40,7 +40,7 @@ impl ColorOutputs {
                 .iter()
                 .position(|output| output.name.as_deref() == Some(name))
                 .ok_or_else(|| {
-                    user_error!(
+                    internal_error!(
                         "the fragment shader declares no '{name}' output. It declares: {}",
                         list_by_similarity(name, self.declared_names())
                     )

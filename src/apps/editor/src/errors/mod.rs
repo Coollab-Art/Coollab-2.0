@@ -35,10 +35,13 @@ pub enum StatusKey {
     Compile,
     /// The graph compiles but does not render.
     Render,
+    /// The graph renders, degraded: a video with no frame rate, played at
+    /// 30 fps. Not drawn over the preview, which still shows what was asked.
+    RenderWarning,
     GpuDevice,
     /// The audio input the graph needs could not be opened, or stopped.
     AudioDevice,
-    /// A node file on disk does not parse.
+    /// A node file on disk does not parse, or loaded with warnings.
     NodeFile(NodeDefinitionId),
     /// Some of the node folder cannot be watched.
     NodeFolder,
@@ -91,6 +94,9 @@ pub struct Errors {
     /// arrive after this frame's toasts were drawn, or from a task while
     /// the app is idle, and would otherwise wait for the pointer to move.
     repaint: Option<egui::Context>,
+    /// The library events already shown, by a hash of their target and
+    /// message: a library repeating one every frame is shown once.
+    library_events_seen: std::collections::HashSet<u64>,
     /// Every report since the test harness last took them, so a test fails
     /// on an error it did not expect.
     #[cfg(test)]
@@ -109,6 +115,33 @@ impl Errors {
         let report = self.record(error, location, None);
         self.new_reports.push(report);
         self.request_repaint();
+    }
+
+    /// A warning or an error a library logged - already in the log, so not
+    /// logged again. An error gets an entry in the history, never a toast or
+    /// a count; with `toast`, the `log.toast_warnings` debug option, a
+    /// warning and an error are both toasts. Each is shown once a session.
+    /// Why so quietly: `204-Error Reporting.md`.
+    pub fn library_event(
+        &mut self,
+        level: tracing::Level,
+        target: &str,
+        message: &str,
+        toast: bool,
+    ) {
+        if level > tracing::Level::WARN
+            || (level == tracing::Level::WARN && !toast)
+            || !self.library_events_seen.insert(hash_of(&(target, message)))
+        {
+            return;
+        }
+        // Ours to look at: a library complaining is often a call of ours.
+        let error = utils::internal_error!("{target} logged: {message}");
+        let report = self.file(error, None, None);
+        if toast {
+            self.new_reports.push(report);
+            self.request_repaint();
+        }
     }
 
     /// The one-offs reported since the last call, for the toasts to show.
@@ -202,12 +235,7 @@ impl Errors {
         location: Option<Location>,
         status: Option<&StatusKey>,
     ) -> Report {
-        self.next_id += 1;
-        let report = Report {
-            id: self.next_id,
-            error: vet(error, location.as_ref(), status),
-            location,
-        };
+        let report = self.file(error, location, status);
         // The level and the `[error]` tag already say it is an error; a
         // status names itself.
         let what = match status {
@@ -232,6 +260,23 @@ impl Errors {
                 "{what}{location_text}{:?}", report.error
             ),
         }
+        report
+    }
+
+    /// Vets, numbers and files the report in the history, without logging
+    /// it.
+    fn file(
+        &mut self,
+        error: Error,
+        location: Option<Location>,
+        status: Option<&StatusKey>,
+    ) -> Report {
+        self.next_id += 1;
+        let report = Report {
+            id: self.next_id,
+            error: vet(error, location.as_ref(), status),
+            location,
+        };
         self.history.push_back(HistoryEntry {
             report: report.clone(),
             status: status.map(|key| (key.clone(), false)),
@@ -251,6 +296,14 @@ impl Errors {
 /// mistake of ours: shown as such in a debug build, so it is noticed while
 /// developing, and padded with a generic line in a release, where the user
 /// still has to see the error.
+/// Within this session only: never stored.
+fn hash_of(value: &impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
 fn vet(error: Error, location: Option<&Location>, status: Option<&StatusKey>) -> Error {
     match error.kind() {
         ErrorKind::Internal | ErrorKind::Unsupported => error,
@@ -309,6 +362,22 @@ mod tests {
             vet(internal_error!("bug"), None, None).kind(),
             ErrorKind::Internal
         );
+    }
+
+    /// What a library logs is in the log already: an error gets a line in
+    /// the history, once, and only the debug option makes toasts of them.
+    #[test]
+    fn a_library_s_error_is_in_the_history_once_and_a_toast_only_on_demand() {
+        use tracing::Level;
+        let mut errors = Errors::default();
+        errors.library_event(Level::WARN, "wgpu", "a warning", false);
+        errors.library_event(Level::ERROR, "wgpu", "an error", false);
+        errors.library_event(Level::ERROR, "wgpu", "an error", false);
+        assert_eq!(errors.history().count(), 1);
+        assert!(errors.take_new_reports().is_empty());
+
+        errors.library_event(Level::WARN, "winit", "a warning", true);
+        assert_eq!(errors.take_new_reports().len(), 1);
     }
 
     #[test]

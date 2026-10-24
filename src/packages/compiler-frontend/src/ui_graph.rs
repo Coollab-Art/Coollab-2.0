@@ -12,7 +12,7 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::prelude::{DtyFloat, DtyImage};
 use std::collections::HashMap;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 use values::prelude::ColorValue;
 
 /// Addresses a node within one [`UiGraph`].
@@ -105,8 +105,13 @@ fn add_node(
             .get(&connection.from)
             .internal_context("it is fed by a node that has not been built yet")?;
         node.input_pin(&connection.to_input)
-            .with_context(|| format!("it has no input named '{}'", connection.to_input))?
-            .connect(*producer)?;
+            .with_context(|| format!("it has no input named '{}'", connection.to_input))
+            .fix("its file no longer declares that input: move the wire to another input, or remove it")?
+            .connect(*producer)
+            .fix(format!(
+                "remove the wire into '{}', or plug in an output of the type it expects",
+                connection.to_input
+            ))?;
     }
 
     plug_unwired_image_inputs_with(graph, &mut node, black_image)?;
@@ -114,6 +119,12 @@ fn add_node(
 
     // A node the user can wire to the rest of the graph has one output; a
     // multi-output node needs the UI to say which, and nothing says it yet.
+    let output_count = node.output_pin_specs().len();
+    if output_count != 1 {
+        return Err(unsupported_error!(
+            "the node has {output_count} outputs, but only a node with exactly one output can be wired yet"
+        ));
+    }
     let outputs = graph.add_erased_node(node);
     producers.insert(index, outputs.output_pin()?);
     Ok(())

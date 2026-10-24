@@ -110,6 +110,11 @@ rustls = {version = "0.23", default-features = false}
 # A bug report's log, compressed; the report saved as a .zip when it can't be sent.
 flate2 = "1.1"
 zip = {version = "9.0", default-features = false}
+# Colour emoji: Noto Color Emoji's bitmaps, and an emoji sequence shaped into
+# its glyph. The versions egui's own text layout uses, so no second copy of
+# the font crates is built.
+skrifa = "0.44"
+harfrust = "0.12"
 
 # Enable more optimization in the release profile at the cost of compile time.
 # No debug info for dependencies: we never step into them, and assimp's (built

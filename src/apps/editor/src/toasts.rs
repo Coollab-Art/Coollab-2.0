@@ -12,11 +12,10 @@ use crate::errors::{Report, highlight_node, show_error_body, show_location_link}
 use crate::feedback::{Draft, FeedbackKind, UnsentReport, spawn_save_unsent};
 use crate::widgets;
 use egui::{Align2, RichText, Ui};
+use std::time::Duration;
 use tasks::Tasks;
 use utils::ErrorKind;
 
-/// How long a notice stays, counted again from the pointer leaving it.
-const NOTICE_SECONDS: f64 = 5.0;
 const WIDTH: f32 = 380.0;
 
 #[derive(Default)]
@@ -42,9 +41,21 @@ impl Toasts {
     /// Something that went right, or that the user should know: fades on
     /// its own.
     pub fn notice(&mut self, text: impl Into<String>) {
+        self.notice_with(text, Vec::new(), Lifetime::default());
+    }
+
+    /// A notice with links under its text, which stays as long as
+    /// `lifetime` says: one the user acts on - a link to click, a number to
+    /// copy - stays until closed.
+    pub fn notice_with(&mut self, text: impl Into<String>, links: Vec<Link>, lifetime: Lifetime) {
         let text = text.into();
         tracing::info!(target: "coollab::notice", "{text}");
-        self.push(Toast::notice(text));
+        self.push(Toast::Notice {
+            text,
+            links,
+            lifetime,
+            shown_at: None,
+        });
     }
 
     /// An error the sink recorded: shown until dismissed.
@@ -67,9 +78,32 @@ impl Toasts {
     }
 }
 
+/// How long a notice stays.
+#[derive(Clone, Copy)]
+pub enum Lifetime {
+    UntilClosed,
+    /// Counted from when it was shown, or the pointer last left it.
+    Fades(Duration),
+}
+
+/// Long enough to read a line.
+impl Default for Lifetime {
+    fn default() -> Self {
+        Self::Fades(Duration::from_secs(5))
+    }
+}
+
+/// A link under a notice's text.
+pub struct Link {
+    pub label: &'static str,
+    pub url: String,
+}
+
 enum Toast {
     Notice {
         text: String,
+        links: Vec<Link>,
+        lifetime: Lifetime,
         /// When it was first shown, or the pointer last left it.
         shown_at: Option<f64>,
     },
@@ -122,13 +156,6 @@ impl Toast {
             details: report.error.details(),
             report,
             bug_report: BugReportDraft::default(),
-        }
-    }
-
-    fn notice(text: String) -> Self {
-        Self::Notice {
-            text,
-            shown_at: None,
         }
     }
 }
@@ -189,8 +216,13 @@ fn show_toast(
     let shown = frame.show(ui, |ui| {
         ui.set_min_width(WIDTH);
         match toast {
-            Toast::Notice { text, .. } => {
+            Toast::Notice { text, links, .. } => {
                 ui.label(text.as_str());
+                ui.horizontal_wrapped(|ui| {
+                    for link in links.iter() {
+                        ui.hyperlink_to(link.label, &link.url);
+                    }
+                });
                 false
             }
             Toast::Error {
@@ -219,13 +251,17 @@ fn show_toast(
             }
             closed || sent
         }
-        Toast::Notice { shown_at, .. } => {
+        Toast::Notice {
+            lifetime, shown_at, ..
+        } => {
+            let Lifetime::Fades(duration) = *lifetime else {
+                return closed;
+            };
             if response.contains_pointer() || shown_at.is_none() {
                 *shown_at = Some(now);
             }
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(250));
-            closed || now - shown_at.unwrap_or(now) > NOTICE_SECONDS
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+            closed || now - shown_at.unwrap_or(now) > duration.as_secs_f64()
         }
     }
 }

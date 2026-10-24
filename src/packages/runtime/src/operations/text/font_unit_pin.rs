@@ -30,10 +30,3 @@ impl TypedValue for FontUnit {
         FontUnit::to_value(self)
     }
 }
-
-/// The unit a pin carries, for an op resolving one.
-pub fn resolve_font_unit(ctx: &GpuContext, pin: &InputPin<DtyFontUnit>) -> Result<FontUnit> {
-    let value = ctx.resolve_value(pin.from)?;
-    FontUnit::from_value(&value)
-        .map_err(|reason| user_error!("a font-unit pin resolved to {value:?}, which {reason}"))
-}

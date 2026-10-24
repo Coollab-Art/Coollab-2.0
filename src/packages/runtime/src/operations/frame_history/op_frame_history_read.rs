@@ -2,7 +2,6 @@ use crate::graph::RtFunction;
 use crate::prelude::*;
 use crate::system_variables::current_frame_index;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use values::prelude::Value;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` back. On a miss
 /// (warmup, or `frames_ago` beyond the ring's capacity) it runs `fallback`, a
@@ -42,9 +41,17 @@ impl Operation for OpFrameHistoryRead {
         "FrameHistoryRead"
     }
 
+    fn live_functions(&self) -> Vec<&RtFunction> {
+        vec![&self.fallback]
+    }
+
+    fn live_functions_mut(&mut self) -> Vec<&mut RtFunction> {
+        vec![&mut self.fallback]
+    }
+
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.variables)?;
-        let frames_ago = frames_ago_value(ctx.resolve_value(self.frames_ago.from)?)?;
+        let frames_ago = ctx.resolve(&self.frames_ago)?.0;
 
         // `frames_ago < 1` is a runtime user error (the pin can be driven by any
         // variable), not a compiler bug - treat it as a miss and serve the fallback
@@ -74,10 +81,7 @@ impl Operation for OpFrameHistoryRead {
 
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
         let frame_index = current_frame_index(ctx.variables)?;
-        let frames_ago = frames_ago_value(
-            ctx.inputs
-                .resolve_value(self.frames_ago.from, ctx.variables)?,
-        )?;
+        let frames_ago = ctx.resolve(&self.frames_ago)?.0;
         // A hit derives from the resolved entry's content version (not the live
         // producer). NOTE: this does NOT actually stabilize a frozen producer -
         // `content_version` is the render pass's input-hash, which churns with the
@@ -101,17 +105,5 @@ impl Operation for OpFrameHistoryRead {
             }
             None => Ok(OpVersion::AlwaysChanges),
         }
-    }
-}
-
-/// The resolved `frames_ago` value. Errors only on a non-int (a compiler bug -
-/// the pin is typed `Int`). A `< 1` value is a runtime user error left for the
-/// callers to handle gracefully (treated as a miss -> fallback), not rejected here.
-fn frames_ago_value(value: Value) -> Result<i64> {
-    match value {
-        Value::Int(int) => Ok(int.0),
-        other => Err(internal_error!(
-            "frames_ago pin fed by non-int value {other:?} (compiler bug)"
-        )),
     }
 }

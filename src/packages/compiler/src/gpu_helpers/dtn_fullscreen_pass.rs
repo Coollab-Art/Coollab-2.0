@@ -8,7 +8,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use std::sync::LazyLock;
 use utils::{Error, Result};
-use utils::{ResultExt, user_error};
+use utils::{ResultExt, internal_error};
 use values::prelude::IntValue;
 
 /// The vertex stage every `DtnFullscreenPass` pairs its fragment with. Draws one
@@ -198,14 +198,14 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
     let outputs = reflect_fragment_outputs(fragment_module)?;
     match outputs.as_slice() {
         [output] if output.location == 0 => Ok(()),
-        [output] => Err(user_error!(
+        [output] => Err(internal_error!(
             "the fragment shader writes its color output at @location({}), but a fullscreen pass renders into a single attachment at @location(0)",
             output.location
         )),
-        [] => Err(user_error!(
+        [] => Err(internal_error!(
             "the fragment shader writes no color output, but a fullscreen pass renders into one - use DtnMeshPass for a depth-only pass"
         )),
-        outputs => Err(user_error!(
+        outputs => Err(internal_error!(
             "the fragment shader writes {} color outputs, but a fullscreen pass renders into a single attachment - use DtnMeshPass for multiple targets",
             outputs.len()
         )),

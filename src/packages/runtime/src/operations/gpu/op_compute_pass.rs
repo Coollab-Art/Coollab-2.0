@@ -56,17 +56,17 @@ impl OpComputePassDesc {
     /// side, which cannot see this file.
     fn dispatch(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
         if self.storage_outputs.is_empty() {
-            return Err(user_error!(
+            return Err(internal_error!(
                 "ComputePass writes nothing - it needs at least one storage texture output"
             ));
         }
 
-        let pipeline_data = ctx.resolve_compute_pipeline(self.pipeline.from)?;
+        let pipeline_data = ctx.resolve(&self.pipeline)?;
 
         let bind_groups: Vec<(u32, wgpu::BindGroup)> = self
             .bind_groups
             .iter()
-            .map(|(group_index, pin)| Ok((*group_index, ctx.resolve_bind_group(pin.from)?)))
+            .map(|(group_index, pin)| Ok((*group_index, ctx.resolve(pin)?.bind_group)))
             .collect::<Result<_>>()?;
 
         // Fresh target per output, mipmappable and samplable so downstream passes
@@ -74,7 +74,7 @@ impl OpComputePassDesc {
         let mut output_images = Vec::with_capacity(self.storage_outputs.len());
         let mut output_views = Vec::with_capacity(self.storage_outputs.len());
         for slot in &self.storage_outputs {
-            let size = ctx.resolve_image_size(&slot.size, "storage-output size")?;
+            let size = ctx.resolve(&slot.size)?.0;
             let texture = ctx.texture_pool.acquire(
                 &ctx.wgpu.device,
                 &TextureSpec {
@@ -147,7 +147,7 @@ impl OpComputePassDesc {
     ) -> Result<Vec<(u32, wgpu::BindGroup)>> {
         let mut bind_groups = Vec::with_capacity(self.storage_group_layouts.len());
         for (group_index, layout_pin) in &self.storage_group_layouts {
-            let layout = ctx.resolve_bind_group_layout(layout_pin.from)?;
+            let layout = ctx.resolve(layout_pin)?.layout;
             let entries: Vec<wgpu::BindGroupEntry> = self
                 .storage_outputs
                 .iter()

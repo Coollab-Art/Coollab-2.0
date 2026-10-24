@@ -100,15 +100,15 @@ pub fn read_node_file_changes(
     nodes_root: &Path,
 ) -> (Vec<NodeFileChange>, Option<Error>) {
     let (events, watch_errors) = watcher.take_events();
-    let watch_failure = (!watch_errors.is_empty()).then(|| {
-        Error::with_children(
-            format!(
-                "some node files in {} could not be watched",
-                nodes_root.display()
-            ),
-            watch_errors,
-        )
-        .fix("check the node folder is readable: changes to those files are not picked up")
+    let watch_failure = Error::merged(
+        format!(
+            "some node files in {} could not be watched",
+            nodes_root.display()
+        ),
+        watch_errors,
+    )
+    .map(|error| {
+        error.fix("check the node folder is readable: changes to those files are not picked up")
     });
     let mut changes = Vec::new();
     for (path, event) in events {

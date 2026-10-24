@@ -1,6 +1,6 @@
-use crate::operations::text::font_unit_pin::{DtyFontUnit, resolve_font_unit};
+use crate::operations::text::font_unit_pin::DtyFontUnit;
 use crate::prelude::*;
-use values::prelude::{FontUnit, Value};
+use values::prelude::FontUnit;
 
 /// The styling pins shared by the text-to-rich-text conversion ops
 /// (`OpPlainTextToRichText`, `OpMarkdownToRichText`): the uniform style every
@@ -25,15 +25,11 @@ impl RichTextStyle {
     }
 
     pub fn resolve(&self, ctx: &GpuContext) -> Result<ResolvedRichTextStyle> {
-        let Value::Float(font_size) = ctx.resolve_value(self.font_size.from)? else {
-            return Err(user_error!("rich-text style expects a Float for font_size"));
-        };
-        let Value::Color(color) = ctx.resolve_value(self.color.from)? else {
-            return Err(user_error!("rich-text style expects a Color input"));
-        };
+        let font_size = ctx.resolve(&self.font_size)?;
+        let color = ctx.resolve(&self.color)?;
         Ok(ResolvedRichTextStyle {
             font_size: font_size.0 as f32,
-            font_unit: resolve_font_unit(ctx, &self.font_unit)?,
+            font_unit: ctx.resolve_enum(&self.font_unit)?,
             color: [color.r, color.g, color.b, color.a],
         })
     }

@@ -63,12 +63,12 @@ impl Operation for OpRenderPipeline {
             .iter()
             .map(|pin| {
                 pin.as_ref()
-                    .map(|pin| ctx.resolve_bind_group_layout(pin.from))
+                    .map(|pin| Ok(ctx.resolve(pin)?.layout))
                     .transpose()
             })
             .collect::<Result<Vec<_>>>()?;
-        let vertex = ctx.resolve_shader(self.vertex_shader.from)?;
-        let fragment = ctx.resolve_shader(self.fragment_shader.from)?;
+        let vertex = ctx.resolve(&self.vertex_shader)?;
+        let fragment = ctx.resolve(&self.fragment_shader)?;
         let vertex_buffer_layouts: Vec<_> = self
             .vertex_buffer_layouts
             .iter()

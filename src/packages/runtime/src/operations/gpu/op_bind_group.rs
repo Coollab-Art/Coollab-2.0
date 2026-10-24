@@ -55,7 +55,7 @@ impl Operation for OpBindGroup {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let layout = ctx.resolve_bind_group_layout(self.layout.from)?;
+        let layout = ctx.resolve(&self.layout)?.layout;
 
         // Phase 1: resolve every binding's resource into owned values that outlive
         // the bind-group entries (textures need &mut ctx for lazy CPU->GPU conversion).
@@ -68,21 +68,19 @@ impl Operation for OpBindGroup {
         for entry in &self.entries {
             let resource = match &entry.resource {
                 BindingResourceDesc::UniformBuffer(pin) => {
-                    Resolved::UniformBuffer(ctx.resolve_uniform_buffer(pin.from)?)
+                    Resolved::UniformBuffer(ctx.resolve(pin)?.buffer)
                 }
                 BindingResourceDesc::Texture(pin) => {
-                    let texture = ctx.resolve_image(pin.from)?;
+                    let texture = ctx.resolve_image(pin)?;
                     Resolved::Texture(texture.create_view(&wgpu::TextureViewDescriptor::default()))
                 }
                 // Identical to `Texture` on purpose: the split exists for
                 // graph-build validation, not for execution.
                 BindingResourceDesc::DepthTexture(pin) => {
-                    let texture = ctx.resolve_image(pin.from)?;
+                    let texture = ctx.resolve_image(pin)?;
                     Resolved::Texture(texture.create_view(&wgpu::TextureViewDescriptor::default()))
                 }
-                BindingResourceDesc::Sampler(pin) => {
-                    Resolved::Sampler(ctx.resolve_sampler(pin.from)?)
-                }
+                BindingResourceDesc::Sampler(pin) => Resolved::Sampler(ctx.resolve(pin)?),
             };
             resolved.push((entry.binding, resource));
         }

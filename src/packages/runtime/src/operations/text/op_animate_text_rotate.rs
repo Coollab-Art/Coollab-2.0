@@ -1,5 +1,4 @@
 use crate::operations::text::easing::staggered_ease_out_cubic;
-use crate::operations::text::op_animate_text_fall::resolve_float;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
@@ -38,13 +37,11 @@ impl Operation for OpAnimateTextRotateDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let Value::RichText(rich_text) = ctx.resolve_value(self.text.from)? else {
-            return Err(user_error!("Animate-Text-Rotate expects a RichText input"));
-        };
-        let time = resolve_float(ctx, &self.time, "time")?;
-        let duration = resolve_float(ctx, &self.duration, "duration")?;
-        let delay_per_char = resolve_float(ctx, &self.delay_per_char, "delay_per_char")?;
-        let rotation_distance = resolve_float(ctx, &self.rotation_distance, "rotation_distance")?;
+        let rich_text = ctx.resolve(&self.text)?;
+        let time = ctx.resolve(&self.time)?.0 as f32;
+        let duration = ctx.resolve(&self.duration)?.0 as f32;
+        let delay_per_char = ctx.resolve(&self.delay_per_char)?.0 as f32;
+        let rotation_distance = ctx.resolve(&self.rotation_distance)?.0 as f32;
 
         let mut rich_text = rich_text.0;
         let mut char_index = 0;

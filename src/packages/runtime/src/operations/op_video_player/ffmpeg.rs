@@ -3,7 +3,6 @@
 use crate::prelude::*;
 use std::path::Path;
 use std::sync::Mutex;
-use values::prelude::Value;
 
 /// Runtime materialization of `OpVideoPlayerDesc`. Owns an ffmpeg
 /// `VideoDecoder` and outputs one `ImageData` per execute call, keyed off the
@@ -54,16 +53,15 @@ impl Operation for OpVideoPlayer {
         &self.label
     }
 
+    fn collect_warnings(&self, warnings: &mut Vec<Error>) {
+        if let Some(decoder) = utils::lock(&self.decoder).as_ref() {
+            warnings.extend(decoder.frame_rate_warning.clone());
+        }
+    }
+
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Playback time (seconds) flows in through the time pin.
-        let time_seconds = match ctx.resolve_value(self.desc.time.from)? {
-            Value::Float(seconds) => seconds.0,
-            other => {
-                return Err(user_error!(
-                    "Video player: expected a Float time, got {other:?}"
-                ));
-            }
-        };
+        let time_seconds = ctx.resolve(&self.desc.time)?.0;
 
         // Lazy-init decoder on first execute
         let mut decoder_guard = utils::lock(&self.decoder);
@@ -109,7 +107,11 @@ impl Operation for OpVideoPlayer {
                     loop_attempts += 1;
                     if loop_attempts > 1 {
                         return Err(user_error!(
-                            "Video: failed to decode any frames after looping"
+                            "no frame of the video '{}' could be decoded",
+                            self.desc.path.display()
+                        )
+                        .fix(
+                            "the file may be empty or damaged: re-encode it, or pick another video",
                         ));
                     }
                     tracing::debug!("Video EOF, looping to start");
@@ -122,7 +124,7 @@ impl Operation for OpVideoPlayer {
         let image = match rgba_image {
             Some(img) => img,
             None => {
-                return Err(user_error!("No video frame decoded"));
+                return Err(internal_error!("No video frame decoded"));
             }
         };
         let image_data = ImageData::from_cpu(
@@ -164,6 +166,8 @@ struct VideoDecoder {
     video_stream_index: usize,
     scaler: ffmpeg::software::scaling::Context,
     frame_rate: f64,
+    /// Set when the video has no frame rate, played at 30 fps.
+    frame_rate_warning: Option<Error>,
     duration_seconds: f64,
     current_frame_index: u64,
     size: ImageSize,
@@ -209,6 +213,7 @@ impl VideoDecoder {
 
         let video_stream_index = video_stream.index();
 
+        let mut frame_rate_warning = None;
         // Extract metadata before creating decoder (stream borrows input_context)
         let frame_rate = {
             let rate = video_stream.avg_frame_rate();
@@ -219,9 +224,13 @@ impl VideoDecoder {
                 if rate.numerator() != 0 {
                     rate.numerator() as f64 / rate.denominator() as f64
                 } else {
-                    // TODO(VideoPlayer) a warning the user sees ("this video
-                    // has no frame rate: played at 30 fps"), once an op can
-                    // return one next to its frame (see [[Error]]).
+                    frame_rate_warning = Some(
+                        user_error!(
+                            "the video '{}' has no frame rate: it is played at 30 fps",
+                            path.display()
+                        )
+                        .fix("re-encode it with a frame rate"),
+                    );
                     30.0
                 }
             }
@@ -266,6 +275,7 @@ impl VideoDecoder {
             video_stream_index,
             scaler,
             frame_rate,
+            frame_rate_warning,
             duration_seconds,
             current_frame_index: 0,
             size: ImageSize::new_clamped(width, height),

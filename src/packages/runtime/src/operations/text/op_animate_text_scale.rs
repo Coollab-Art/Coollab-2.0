@@ -1,5 +1,4 @@
 use crate::operations::text::easing::staggered_ease_out_cubic;
-use crate::operations::text::op_animate_text_fall::resolve_float;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
@@ -37,14 +36,12 @@ impl Operation for OpAnimateTextScaleDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let Value::RichText(rich_text) = ctx.resolve_value(self.text.from)? else {
-            return Err(user_error!("Animate-Text-Scale expects a RichText input"));
-        };
-        let time = resolve_float(ctx, &self.time, "time")?;
-        let duration = resolve_float(ctx, &self.duration, "duration")?;
-        let delay_per_char = resolve_float(ctx, &self.delay_per_char, "delay_per_char")?;
-        let start_scale = resolve_float(ctx, &self.start_scale, "start_scale")?;
-        let end_scale = resolve_float(ctx, &self.end_scale, "end_scale")?;
+        let rich_text = ctx.resolve(&self.text)?;
+        let time = ctx.resolve(&self.time)?.0 as f32;
+        let duration = ctx.resolve(&self.duration)?.0 as f32;
+        let delay_per_char = ctx.resolve(&self.delay_per_char)?.0 as f32;
+        let start_scale = ctx.resolve(&self.start_scale)?.0 as f32;
+        let end_scale = ctx.resolve(&self.end_scale)?.0 as f32;
 
         let mut rich_text = rich_text.0;
         let mut char_index = 0;

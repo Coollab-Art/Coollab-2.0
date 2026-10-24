@@ -1,7 +1,7 @@
 use crate::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use utils::desktop_only;
-use values::prelude::{PathValue, Value};
+use values::prelude::PathValue;
 
 #[derive(Debug, Clone)]
 pub struct OpLoadFileDesc {
@@ -30,12 +30,7 @@ impl Operation for OpLoadFileDesc {
 
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let value = ctx.resolve_value(self.path.from)?;
-        let Value::Path(path) = value else {
-            return Err(user_error!(
-                "LoadFile path pin fed by non-Path value {value:?}"
-            ));
-        };
+        let path = ctx.resolve(&self.path)?;
         if path.raw().as_os_str().is_empty() {
             return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
         }

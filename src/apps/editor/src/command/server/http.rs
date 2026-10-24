@@ -92,6 +92,9 @@ enum CommandAnswer {
         kind: utils::ErrorKind,
         /// What to try, when the error knows.
         fixes: Vec<String>,
+        /// For an error that is not the caller's fault, how to report it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hint: Option<&'static str>,
     },
 }
 
@@ -113,6 +116,7 @@ async fn command(State(state): State<AppState>, body: Bytes) -> Response {
         error: error.to_string(),
         kind: error.kind(),
         fixes: error.fixes().to_vec(),
+        hint: super::report_hint(error.kind()),
     };
     let answer = match state.runner.run(call).await {
         Ok(CommandCompletion::Done(result)) => CommandAnswer::Done { result },

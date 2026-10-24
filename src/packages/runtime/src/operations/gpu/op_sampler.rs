@@ -138,15 +138,15 @@ impl Operation for OpSampler {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let magnification: SamplerFilter = ctx.resolve_enum(self.magnification.from)?;
-        let minification: SamplerFilter = ctx.resolve_enum(self.minification.from)?;
-        let mipmap_mode: MipmapMode = ctx.resolve_enum(self.mipmap_mode.from)?;
+        let magnification: SamplerFilter = ctx.resolve_enum(&self.magnification)?;
+        let minification: SamplerFilter = ctx.resolve_enum(&self.minification)?;
+        let mipmap_mode: MipmapMode = ctx.resolve_enum(&self.mipmap_mode)?;
         let defaults = SamplerAddressModes::default();
         let address_mode = |pin: &Option<InputPin<DtySamplerAddressMode>>,
                             unset: SamplerAddressMode|
          -> Result<wgpu::AddressMode> {
             match pin {
-                Some(pin) => Ok(ctx.resolve_enum::<SamplerAddressMode>(pin.from)?.to_wgpu()),
+                Some(pin) => Ok(ctx.resolve_enum::<SamplerAddressMode>(pin)?.to_wgpu()),
                 None => Ok(unset.to_wgpu()),
             }
         };
@@ -163,11 +163,10 @@ impl Operation for OpSampler {
                 && mipmap_mode == MipmapMode::Linear)
         {
             return Err(user_error!(
-                "a sampler with anisotropy {} needs every filter to be linear, but got \
-             magnification {magnification:?}, minification {minification:?}, mipmap \
-             {mipmap_mode:?} - either set all three to linear, or set anisotropy to 1 (off)",
+                "a sampler with anisotropy {} needs every filter to be linear, but got magnification {magnification:?}, minification {minification:?}, mipmap {mipmap_mode:?}",
                 self.anisotropy
-            ));
+            )
+            .fix("set all three filters to linear, or set anisotropy to 1 (off)"));
         }
 
         let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {

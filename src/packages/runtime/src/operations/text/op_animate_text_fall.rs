@@ -35,13 +35,11 @@ impl Operation for OpAnimateTextFallDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let Value::RichText(rich_text) = ctx.resolve_value(self.text.from)? else {
-            return Err(user_error!("Animate-Text-Fall expects a RichText input"));
-        };
-        let time = resolve_float(ctx, &self.time, "time")?;
-        let duration = resolve_float(ctx, &self.duration, "duration")?;
-        let delay_per_char = resolve_float(ctx, &self.delay_per_char, "delay_per_char")?;
-        let fall_distance = resolve_float(ctx, &self.fall_distance, "fall_distance")?;
+        let rich_text = ctx.resolve(&self.text)?;
+        let time = ctx.resolve(&self.time)?.0 as f32;
+        let duration = ctx.resolve(&self.duration)?.0 as f32;
+        let delay_per_char = ctx.resolve(&self.delay_per_char)?.0 as f32;
+        let fall_distance = ctx.resolve(&self.fall_distance)?.0 as f32;
 
         let mut rich_text = rich_text.0;
         // Whitespace is skipped for index counting so the stagger stays
@@ -72,18 +70,4 @@ impl Operation for OpAnimateTextFallDesc {
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
         ctx.version_from_inputs(&self.inputs())
     }
-}
-
-/// Resolves a Float pin to `f32`, naming the pin in the error.
-pub(crate) fn resolve_float(
-    ctx: &GpuContext,
-    pin: &InputPin<DtyFloat>,
-    pin_name: &str,
-) -> Result<f32> {
-    let Value::Float(value) = ctx.resolve_value(pin.from)? else {
-        return Err(internal_error!(
-            "{pin_name} pin fed by a non-float value (compiler bug)"
-        ));
-    };
-    Ok(value.0 as f32)
 }

@@ -273,14 +273,8 @@ fn output_result(output: utils::Result<CommandOutput>) -> CallToolResult {
 /// fault it is.
 fn describe_error(error: &utils::Error) -> String {
     let mut text = error.details();
-    match error.kind() {
-        utils::ErrorKind::User => {}
-        utils::ErrorKind::Internal => text.push_str(
-            "This is a bug in Coollab, not in your request. Prepare a bug report with `feedback.preview` (`about` set to this error), show it to your user, and send it with `feedback.send` if they agree.",
-        ),
-        utils::ErrorKind::Unsupported => text.push_str(
-            "Coollab does not support this yet. If your user wants it, prepare feedback asking for it with `feedback.preview` (`kind: feedback`), show it to them, and send it with `feedback.send` if they agree.",
-        ),
+    if let Some(hint) = super::report_hint(error.kind()) {
+        text.push_str(hint);
     }
     text
 }

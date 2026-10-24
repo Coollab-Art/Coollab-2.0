@@ -31,6 +31,11 @@ impl<'a> ResolveContext<'a> {
         }
     }
 
+    /// `GpuContext::resolve`, for an op whose version depends on a pin's value.
+    pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
+        self.inputs.resolve(pin, self.variables, self.render_size)
+    }
+
     pub fn variable_hash(&self, id: &VariableIdRef) -> u64 {
         let mut hasher = DefaultHasher::new();
         if let Some(named_variable) = self.variables.get(id) {

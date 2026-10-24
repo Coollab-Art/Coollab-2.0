@@ -16,7 +16,7 @@ use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBindGroup};
 use runtime::operations::wgpu;
 use std::collections::{HashMap, HashSet};
-use utils::{Result, internal_error, user_error};
+use utils::{Result, internal_error, unsupported_error, user_error};
 
 /// The part of a reflected interface a pass node keeps as config: which groups
 /// exist and which of their bindings are uniform buffers. The pins themselves
@@ -102,8 +102,8 @@ impl ShaderInterface {
                         });
                     }
                     ref other => {
-                        return Err(user_error!(
-                            "unsupported binding type for shader input '{}': {other:?}",
+                        return Err(unsupported_error!(
+                            "the shader input '{}' has a binding type we do not support: {other:?}",
                             entry.name
                         ));
                     }
@@ -233,7 +233,8 @@ fn reflect_ubo_layout_across_stages(
             Err(error) => first_error = first_error.or(Some(error)),
         }
     }
-    Err(first_error.unwrap_or_else(|| user_error!("uniform binding '{binding_name}' not found")))
+    Err(first_error
+        .unwrap_or_else(|| internal_error!("uniform binding '{binding_name}' not found")))
 }
 
 /// Where each shader-input pin lands, derived by matching its name against the
@@ -303,9 +304,10 @@ fn verify_input_names_are_unique(
     for pin in inputs {
         if !seen.insert(pin.name.as_str()) {
             return Err(user_error!(
-                "duplicate shader input name '{}' (a uniform field colliding with a binding, or with a built-in pin name) - rename it in the shader",
+                "duplicate shader input name '{}' (a uniform field colliding with a binding, or with a built-in pin name)",
                 pin.name
-            ));
+            )
+            .fix(format!("rename '{}' in the shader", pin.name)));
         }
     }
     Ok(())

@@ -19,12 +19,15 @@ pub struct OpMathExpressionDesc {
 pub struct MathExpressionInput {
     /// Name used in the expression (e.g. "blurAmount" from `{blurAmount}`).
     pub name_in_expression: String,
-    pub from: OutputPinRef,
+    pub pin: InputPin<DtyFloat>,
 }
 
 impl OpMathExpressionDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.named_inputs.iter().map(|input| input.from).collect()
+        self.named_inputs
+            .iter()
+            .map(|input| input.pin.from)
+            .collect()
     }
 }
 
@@ -77,15 +80,7 @@ impl Operation for OpMathExpression {
         context.func("ceil", f64::ceil);
         context.func("round", f64::round);
         for (index, input) in self.desc.named_inputs.iter().enumerate() {
-            let value = ctx.resolve_value(input.from)?;
-            let Value::Float(float) = &value else {
-                return Err(internal_error!(
-                    "expression input \"{{{}}}\" fed a {:?} (compiler bug: the pin is Float-typed, so a convert should have been inserted)",
-                    input.name_in_expression,
-                    DataType::of_value(&value)
-                ));
-            };
-            context.var(meval_variable(index), float.0);
+            context.var(meval_variable(index), ctx.resolve(&input.pin)?.0);
         }
 
         let result =
@@ -138,7 +133,7 @@ mod tests {
                 .iter()
                 .map(|name| MathExpressionInput {
                     name_in_expression: (*name).to_owned(),
-                    from: OutputPinRef::Source(SourceIndex(0)),
+                    pin: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
                 })
                 .collect(),
         }

@@ -10,7 +10,7 @@ use crate::prelude::*;
 #[derive(Debug, Clone)]
 pub struct OpMultiChannelBufferToImageDesc {
     pub label: Option<String>,
-    pub buffer: InputPin<DtyImage>,
+    pub buffer: InputPin<DtyMultiChannelBuffer>,
 }
 
 impl OpMultiChannelBufferToImageDesc {
@@ -27,11 +27,7 @@ impl Operation for OpMultiChannelBufferToImageDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let Data::MultiChannelBuffer(buffer) = ctx.resolve_data(self.buffer.from)? else {
-            return Err(internal_error!(
-                "MultiChannelBufferToImage: input is not a multi-channel buffer (compiler bug)"
-            ));
-        };
+        let buffer = ctx.resolve(&self.buffer)?;
 
         // TODO(Audio) the samples-as-width / channels-as-height layout is fixed for
         // now (matches ISF). Make it a config field on the desc when a use case

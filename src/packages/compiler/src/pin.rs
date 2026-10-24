@@ -19,7 +19,7 @@
 
 use crate::data_graph::DataNode;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use utils::{Error, Result, list_by_similarity, user_error};
+use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 use values::prelude::ValueMetadata;
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
@@ -108,7 +108,7 @@ impl OutputPin<TypedAtConstruction> {
     /// Errs if the data type isn't `T`.
     pub fn try_typed<T: StaticPinKind + WithDataType>(self) -> Result<OutputPin<T>> {
         if self.data_type() != T::DATA_TYPE {
-            return Err(user_error!(
+            return Err(internal_error!(
                 "cannot view a {:?} producer as {:?}",
                 self.data_type(),
                 T::DATA_TYPE
@@ -353,10 +353,11 @@ impl InputPin<TypedAtConstruction> {
 }
 
 /// An `Option` pin spells absence as `None`, so a pin that exists and is
-/// unplugged is a forgotten connection rather than a default - hence the fix the
-/// message proposes. See `guidelines/ir-architecture.md`.
+/// unplugged is a forgotten connection rather than a default - a bug in the
+/// code that built the node, since a UI plugs every pin the user leaves alone.
+/// See `guidelines/ir-architecture.md`.
 fn unplugged(pin_name: &str) -> Error {
-    user_error!("the '{pin_name}' pin is unplugged - connect it before expanding the node")
+    internal_error!("the '{pin_name}' pin is unplugged - connect it before expanding the node")
 }
 
 /// A fresh pin named `name`, wired to `producer`. Returns the pin plus the
@@ -573,7 +574,7 @@ impl OutputPins {
     pub fn output_pin(&self) -> Result<OutputPin<TypedAtConstruction>> {
         match self.0.as_slice() {
             [(_, producer)] => Ok(*producer),
-            outputs => Err(user_error!(
+            outputs => Err(internal_error!(
                 "output_pin() needs exactly one output but the node has {}; select one with output_pin_named(name)",
                 outputs.len()
             )),
@@ -587,7 +588,7 @@ impl OutputPins {
             .find(|(output_name, _)| output_name == name)
             .map(|(_, producer)| *producer)
             .ok_or_else(|| {
-                user_error!(
+                internal_error!(
                     "no output named '{name}'. This node has: {}",
                     list_by_similarity(
                         name,
@@ -603,7 +604,7 @@ impl OutputPins {
             .get(index)
             .map(|(_, producer)| *producer)
             .ok_or_else(|| {
-                user_error!(
+                internal_error!(
                     "output slot {index} is out of range ({} outputs)",
                     self.0.len()
                 )

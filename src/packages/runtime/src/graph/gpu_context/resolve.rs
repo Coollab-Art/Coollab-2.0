@@ -1,33 +1,15 @@
 use crate::gpu::texture_pool::PooledTexture;
 use crate::prelude::*;
-use std::sync::Mutex;
-use values::prelude::{EnumValueBridge, ImageSizeValue, Value};
+use values::prelude::{EnumValueBridge, Value};
 
 impl GpuContext<'_> {
-    /// Resolve an image-category pin to a GPU texture.
-    pub fn resolve_image(&mut self, from: OutputPinRef) -> Result<PooledTexture> {
-        // TODO(Runtime) This match is identical to `resolve_data`'s, only the error
-        // string differs - delegate to it instead of duplicating it.
-        let data = match from {
-            OutputPinRef::Operation { op, output } => {
-                self.inputs.operation_output(op, output)?.clone()
-            }
-            OutputPinRef::Source(index) => match self.inputs.source(index)? {
-                Source::GraphInput { slot } => self.inputs.graph_input(slot)?.data.clone(),
-                source @ (Source::Constant(_)
-                | Source::Variable(_)
-                | Source::RenderSize
-                | Source::Date) => {
-                    return Err(internal_error!(
-                        "image pin fed by non-image source {source:?} (compiler bug)"
-                    ));
-                }
-            },
-        };
-        match data {
-            Data::Image(image) => image.as_gpu_texture(&mut self.texture_context()),
-            other => Err(user_error!("image pin fed by non-image data {other:?}")),
-        }
+    /// Resolve an image-category pin (`DtyImage` or `DtyDepth`) to a GPU texture.
+    pub fn resolve_image<T: PinType<Output = ImageData>>(
+        &mut self,
+        pin: &InputPin<T>,
+    ) -> Result<PooledTexture> {
+        self.resolve(pin)?
+            .as_gpu_texture(&mut self.texture_context())
     }
 
     /// The producer's `ImageData` plus that producer op's output version - what
@@ -43,8 +25,8 @@ impl GpuContext<'_> {
     ///   both at once.
     ///
     /// Only an operation output or subgraph `GraphInput` can feed an image pin.
-    pub fn resolve_image_with_version(&self, from: OutputPinRef) -> Result<(ImageData, u64)> {
-        let (data, version) = match from {
+    pub fn resolve_image_with_version(&self, pin: &InputPin<DtyImage>) -> Result<(ImageData, u64)> {
+        let (data, version) = match pin.from {
             OutputPinRef::Operation { op, output } => {
                 self.inputs.operation_output_with_version(op, output)?
             }
@@ -60,158 +42,44 @@ impl GpuContext<'_> {
                 }
             },
         };
-        match data {
-            Data::Image(image) => Ok((image.clone(), version)),
+        Ok((into_pin_type(pin, data.clone())?, version))
+    }
+
+    /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a
+    /// `FloatValue`, `InputPin<DtyBuffer>` the samples). A pin fed by the wrong
+    /// type is a compiler bug, reported by `OpInputs::resolve`.
+    pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
+        self.inputs.resolve(pin, self.variables, self.render_size)
+    }
+
+    /// Resolve a pin whose type is only known at construction (an
+    /// `OutputPinRef` rather than an `InputPin<Dty*>`) to its current `Value`.
+    /// A typed pin goes through `resolve` instead.
+    pub fn resolve_value(&self, from: OutputPinRef) -> Result<Value> {
+        match self.resolve_data(from)? {
+            Data::Value(value) => Ok(value),
             other => Err(internal_error!(
-                "frame-history image pin fed by non-image data {other:?} (compiler bug)"
+                "value pin fed by non-value data {other:?} (compiler bug)"
             )),
         }
     }
 
-    /// Resolve a uniform-buffer pin to its GPU buffer (cheap Arc clone).
-    pub fn resolve_uniform_buffer(&self, from: OutputPinRef) -> Result<wgpu::Buffer> {
-        self.resolve_operation_data(from, "uniform-buffer", |data| match data {
-            Data::UniformBuffer(uniform_buffer) => Some(uniform_buffer.buffer.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a bytes pin to its file contents (cheap Arc clone).
-    pub fn resolve_bytes(&self, from: OutputPinRef) -> Result<Arc<Vec<u8>>> {
-        self.resolve_operation_data(from, "bytes", |data| match data {
-            Data::Bytes(bytes) => Some(bytes.0.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a shader pin to its compiled module (cheap Arc clone).
-    pub fn resolve_shader(&self, from: OutputPinRef) -> Result<Arc<CompiledShader>> {
-        self.resolve_operation_data(from, "shader", |data| match data {
-            Data::Shader(shader) => Some(shader.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a render-pipeline pin to its linked pipeline (cheap Arc clone).
-    pub fn resolve_render_pipeline(&self, from: OutputPinRef) -> Result<Arc<RenderPipelineData>> {
-        self.resolve_operation_data(from, "render-pipeline", |data| match data {
-            Data::RenderPipeline(pipeline) => Some(pipeline.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a compute-pipeline pin to its linked pipeline (cheap Arc clone).
-    pub fn resolve_compute_pipeline(&self, from: OutputPinRef) -> Result<Arc<ComputePipelineData>> {
-        self.resolve_operation_data(from, "compute-pipeline", |data| match data {
-            Data::ComputePipeline(pipeline) => Some(pipeline.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a bind-group-layout pin to its layout (cheap Arc clone).
-    pub fn resolve_bind_group_layout(&self, from: OutputPinRef) -> Result<wgpu::BindGroupLayout> {
-        self.resolve_operation_data(from, "bind-group-layout", |data| match data {
-            Data::BindGroupLayout(layout) => Some(layout.layout.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a sampler pin to its sampler (cheap Arc clone).
-    pub fn resolve_sampler(&self, from: OutputPinRef) -> Result<wgpu::Sampler> {
-        self.resolve_operation_data(from, "sampler", |data| match data {
-            Data::Sampler(sampler) => Some(sampler.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a bind-group pin to its bind group (cheap Arc clone).
-    pub fn resolve_bind_group(&self, from: OutputPinRef) -> Result<wgpu::BindGroup> {
-        self.resolve_operation_data(from, "bind-group", |data| match data {
-            Data::BindGroup(bind_group) => Some(bind_group.bind_group.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a font-system pin to its shared font system (cheap Arc clone).
-    pub fn resolve_font_system(
-        &self,
-        from: OutputPinRef,
-    ) -> Result<Arc<Mutex<cosmic_text::FontSystem>>> {
-        self.resolve_operation_data(from, "font-system", |data| match data {
-            Data::FontSystem(font_system) => Some(font_system.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a text-layout pin to its shaped layout (cheap Arc clone).
-    pub fn resolve_text_layout(&self, from: OutputPinRef) -> Result<Arc<TextLayoutData>> {
-        self.resolve_operation_data(from, "text-layout", |data| match data {
-            Data::TextLayout(layout) => Some(layout.clone()),
-            _ => None,
-        })
-    }
-
-    /// Resolve a glyph-atlas pin to its atlas (cheap Arc clone).
-    pub fn resolve_glyph_info_map(&self, from: OutputPinRef) -> Result<Arc<GlyphInfoMap>> {
-        self.resolve_operation_data(from, "glyph-info-map", |data| match data {
-            Data::GlyphInfoMap(glyph_info) => Some(glyph_info.clone()),
-            _ => None,
-        })
-    }
-
-    /// The shared shape of the resolvers above: such a pin must be fed by an
-    /// operation, and the gathered output must hold the right `Data` variant
-    /// (`extract` returns `None` on any other). `pin_kind` names the pin in the
-    /// compiler-bug errors.
-    fn resolve_operation_data<T>(
-        &self,
-        from: OutputPinRef,
-        pin_kind: &str,
-        extract: impl FnOnce(&Data) -> Option<T>,
-    ) -> Result<T> {
-        let OutputPinRef::Operation { op, output } = from else {
-            return Err(internal_error!(
-                "{pin_kind} pin must be fed by an operation (compiler bug)"
-            ));
-        };
-        let data = self.inputs.operation_output(op, output)?;
-        extract(data)
-            .with_internal_context(|| format!("{pin_kind} pin fed by {data:?} (compiler bug)"))
-    }
-
-    /// Resolve a value pin to its current `Value`.
-    pub fn resolve_value(&self, from: OutputPinRef) -> Result<Value> {
-        // `RenderSize` needs the ambient render size, which lives here and not on
-        // `OpInputs`. Resolve it here.
-        // See `97-ImageSize Value and Conversions.md`.
-        if let OutputPinRef::Source(index) = from
-            && let Source::RenderSize = self.inputs.source(index)?
-        {
-            let render_size = self
-                .render_size
-                .context("this graph reads the render size, but it produces a value rather than an image, so it has no render size")
-                .fix("output an image, or drop the render-size node")?;
-            return Ok(Value::ImageSize(ImageSizeValue(render_size)));
-        }
-        self.inputs.resolve_value(from, self.variables)
-    }
-
     /// Resolves a count pin (a workgroup count, a vertex index, ...) to the
-    /// `u32` the GPU takes. A non-`Int` value is a compiler bug; a negative or
-    /// oversized one is a user error, and both name the pin, since a count pin
-    /// is otherwise indistinguishable from its siblings in the message.
+    /// `u32` the GPU takes. A negative or oversized value is a user error, and
+    /// names the pin, since a count pin is otherwise indistinguishable from its
+    /// siblings in the message.
     pub fn resolve_count(&self, pin: &InputPin<DtyInt>, pin_name: &str) -> Result<u32> {
-        let Value::Int(value) = self.resolve_value(pin.from)? else {
-            return Err(internal_error!(
-                "{pin_name} pin fed by a non-int value (compiler bug)"
-            ));
-        };
+        let value = self.resolve(pin)?;
         u32::try_from(value.0).map_err(|_| {
             user_error!(
                 "{pin_name} is {}, but a count must be between 0 and {}",
                 value.0,
                 u32::MAX
             )
+            .fix(format!(
+                "feed {pin_name} a value between 0 and {}",
+                u32::MAX
+            ))
         })
     }
 
@@ -226,41 +94,21 @@ impl GpuContext<'_> {
             .transpose()
     }
 
-    pub fn resolve_image_size(
+    /// Resolve a registered Rust enum's pin (`InputPin<DtySamplerFilter>`) to
+    /// that enum, by label. Not part of `resolve`: on top of the type check, a
+    /// label that names no variant can fail.
+    pub fn resolve_enum<T: TypedValue + EnumValueBridge>(
         &self,
-        pin: &InputPin<DtyImageSize>,
-        pin_name: &str,
-    ) -> Result<ImageSize> {
-        match self.resolve_value(pin.from)? {
-            Value::ImageSize(size) => Ok(size.0),
-            other => Err(internal_error!(
-                "{pin_name} pin fed by {other:?} (compiler bug)"
-            )),
-        }
+        pin: &InputPin<T::DataType>,
+    ) -> Result<T> {
+        let enum_value = self.resolve(&InputPin::<DtyEnum>::new(pin.from))?;
+        T::resolve(&enum_value).context(T::NAME)
     }
 
-    /// Resolve an `Enum` value pin to its Rust enum via `EnumValueBridge`.
-    pub fn resolve_enum<T: EnumValueBridge>(&self, from: OutputPinRef) -> Result<T> {
-        let value = self.resolve_value(from)?;
-        T::from_value(&value).context(T::NAME)
-    }
-
-    /// Resolve a pin fed by an operation output or a `GraphInput` to its `Data`
-    /// (used for audio buffers and CPU-side image access).
+    /// Resolve an untyped pin to its `Data`. A typed pin goes through `resolve`
+    /// instead.
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
-        match from {
-            OutputPinRef::Operation { op, output } => {
-                Ok(self.inputs.operation_output(op, output)?.clone())
-            }
-            OutputPinRef::Source(index) => match self.inputs.source(index)? {
-                Source::GraphInput { slot } => Ok(self.inputs.graph_input(slot)?.data.clone()),
-                source @ (Source::Constant(_)
-                | Source::Variable(_)
-                | Source::RenderSize
-                | Source::Date) => Err(internal_error!(
-                    "data pin fed by source {source:?} (compiler bug)"
-                )),
-            },
-        }
+        self.inputs
+            .resolve_data(from, self.variables, self.render_size)
     }
 }

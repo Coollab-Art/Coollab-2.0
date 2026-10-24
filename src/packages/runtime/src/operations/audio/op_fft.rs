@@ -40,11 +40,7 @@ impl Operation for OpFFT {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let Data::Buffer(samples) = ctx.resolve_data(self.desc.audio.from)? else {
-            return Err(internal_error!(
-                "the FFT node was wired to something other than a buffer"
-            ));
-        };
+        let samples = ctx.resolve(&self.desc.audio)?;
 
         if samples.is_empty() {
             return Ok(vec![Data::Buffer(Arc::new(vec![
