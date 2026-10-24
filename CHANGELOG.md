@@ -43,6 +43,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ An audio input that can't be opened, or stops (unplugged, taken by another app, refused by the system's privacy settings), says so over the preview, with what to do
 - ✨ A node file that loads with a warning (an ISF version Coollab doesn't know, read as ISF 2.0) says so in the Errors window, and a node folder that can't be watched too
 - ✨ Emoji are drawn in colour everywhere in the interface
+- ✨ An ISF shader that loads an image by an absolute path, which works only on the computer it was written on, says so
+- ✨ After a hard crash, the log offered for the report now goes up to its very last line
 - ✨ A video with no frame rate says so in the Errors window, as long as it plays (at 30 fps)
 - 🤏 Menu items that can't run right now are greyed out, saying why on hover, as in the command palette
 - ✨ Coollab writes a log file per session (Windows: `%LOCALAPPDATA%\Coollab2\logs`), with the build, the machine, the GPU, every action and what the libraries it uses print - what a bug report needs. `log.read` and `log.reveal` for agents and the palette

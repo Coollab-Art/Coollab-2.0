@@ -417,7 +417,7 @@ mod tests {
     ) -> RunningService<RoleClient, ClientConfig> {
         let (runner, requests) = command_runner();
         fake_ui(requests, answer);
-        let server = McpServer::with_inline_wait(runner, Duration::from_millis(50));
+        let server = McpServer::with_inline_wait(runner, Duration::from_secs(1));
         let (server_transport, client_transport) = tokio::io::duplex(1 << 20);
         tokio::spawn(async move {
             if let Ok(service) = server.serve(server_transport).await {
@@ -525,7 +525,7 @@ mod tests {
     #[tokio::test]
     async fn a_slow_answer_becomes_a_task_for_a_client_that_supports_them() {
         let client = connect(true, |_| {
-            Answer::Later(Duration::from_millis(300), CommandOutput::Nothing)
+            Answer::Later(Duration::from_secs(2), CommandOutput::Nothing)
         })
         .await;
         let CallToolResponse::Task(created) = call(&client, "window.screenshot").await else {
@@ -551,7 +551,7 @@ mod tests {
     #[tokio::test]
     async fn a_slow_answer_is_held_open_for_a_client_without_tasks() {
         let client = connect(false, |_| {
-            Answer::Later(Duration::from_millis(300), CommandOutput::Image(vec![1]))
+            Answer::Later(Duration::from_secs(2), CommandOutput::Image(vec![1]))
         })
         .await;
         let result = completed(call(&client, "window.screenshot").await);

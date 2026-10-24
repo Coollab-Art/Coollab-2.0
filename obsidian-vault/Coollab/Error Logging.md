@@ -2,4 +2,3 @@
 
 - A codegen error names the shader, not the node, so the `Compile` status gets a generic fix instead of a location: mapping it back needs provenance through expand (a `TODO(Compiler)` in `editor_state/graph.rs`). See [[Compiler]].
 - The debug-build log path reads `apps/editor/../../../user-data/logs/...`; normalize it once a path helper exists in `utils`.
-- A hard crash (a segfault in a C library, an abort) loses the lines still queued in the file writer's worker - usually milliseconds' worth, but the last ones are the ones that matter. Writing on the calling thread would cost every line a disk write; flushing on a fatal signal / unhandled-exception handler would keep the queue. Worth it?

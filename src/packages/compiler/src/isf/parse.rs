@@ -18,8 +18,8 @@ pub struct Isf<'a> {
     pub version: IsfVersion,
     pub meta: Meta,
     pub code: &'a str,
-    /// What loaded, but differently from what the file asked for: a version
-    /// we don't support, read as ISF 2.0.
+    /// What loaded, but may not work as the file meant: a version we don't
+    /// support, read as ISF 2.0; an image found by an absolute path.
     pub warnings: Vec<Error>,
 }
 
@@ -31,12 +31,39 @@ pub fn parse_isf(isf_text: &str) -> Result<Isf<'_>> {
     let mut meta = parse_meta(isf_strings.meta)?;
     let (version, version_warning) = parse_isf_version(&meta.ISFVSN);
     resolve_persistent_buffers(&mut meta)?;
+    let warnings = version_warning
+        .into_iter()
+        .chain(absolute_import_warnings(&meta))
+        .collect();
     Ok(Isf {
         version,
         meta,
         code: isf_strings.code,
-        warnings: version_warning.into_iter().collect(),
+        warnings,
     })
+}
+
+/// An IMPORTED image found by an absolute path loads on the machine it was
+/// written on, and nowhere else. Either platform's spelling: the file may
+/// come from another one.
+fn absolute_import_warnings(meta: &Meta) -> Vec<Error> {
+    let is_absolute = |path: &str| {
+        let bytes = path.as_bytes();
+        path.starts_with(['/', '\\'])
+            || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+    };
+    meta.IMPORTED
+        .iter()
+        .flatten()
+        .filter(|(_, image)| is_absolute(&image.PATH))
+        .map(|(name, image)| {
+            user_error!(
+                "IMPORTED image '{name}' is found by an absolute path, '{}', which exists on this machine only",
+                image.PATH
+            )
+            .fix("give its path relative to the ISF file, and keep the image next to it")
+        })
+        .collect()
 }
 
 /// A version we don't know is read as ISF 2.0, with a warning saying so.
@@ -625,6 +652,28 @@ void main()
                 ..Default::default()
             }
         );
+    }
+
+    /// An absolute path works only on the machine the shader was written on.
+    #[test]
+    fn an_imported_image_with_an_absolute_path_warns() {
+        // `path` as JSON spells it: a backslash is doubled.
+        let isf_with = |path: &str| {
+            format!(
+                r#"/*{{"ISFVSN": "2", "IMPORTED": {{"noise": {{"PATH": "{path}"}}}}}}*/
+void main() {{}}"#
+            )
+        };
+        for absolute in [
+            "C:/textures/noise.png",
+            "/home/me/noise.png",
+            r"C:\\noise.png",
+        ] {
+            let text = isf_with(absolute);
+            assert_eq!(parse_isf(&text).unwrap().warnings.len(), 1, "{absolute}");
+        }
+        let text = isf_with("textures/noise.png");
+        assert!(parse_isf(&text).unwrap().warnings.is_empty());
     }
 
     #[test]

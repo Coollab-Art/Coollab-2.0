@@ -92,6 +92,7 @@ fn main() {
         errors.report(warning, None);
     }
     logging::install_panic_hook();
+    logging::install_fatal_handlers();
     tracing::info!(target: "coollab::system", "{}", logging::system_info());
     if let Some(session) = &logging.session {
         tracing::info!(target: "coollab::system", "log: {}", session.file.display());

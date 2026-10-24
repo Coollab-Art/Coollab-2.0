@@ -9,7 +9,9 @@ use crate::command::{
     CommandCompletion, CommandContext, CommandQueue, PaletteRow, commands, keymap,
 };
 use crate::command_button::command_button;
-use crate::debug_options::{self, LOG_RECOMPILES};
+use crate::debug_options::{
+    self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
+};
 use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -61,20 +63,39 @@ impl EditorState {
             self.start_compile();
         }
         self.apply_finished_compile();
-        let rendered = self.render_preview();
+        let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
+            utils::internal_error!("a pretend render error, from the Debug menu")
+        });
         self.errors.set_status_from(StatusKey::Render, rendered);
         let warning = Error::merged("the preview renders with warnings", self.runtime.warnings());
+        let warning =
+            debug_options::or_pretend(&FAULT_RENDER_WARNING, warning.map_or(Ok(()), Err), || {
+                utils::unsupported_error!(
+                    "a pretend unsupported feature, from the Debug menu: the render is degraded"
+                )
+            });
         self.errors
-            .set_status_from(StatusKey::RenderWarning, warning.map_or(Ok(()), Err));
+            .set_status_from(StatusKey::RenderWarning, warning);
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
         self.tasks
             .poll(Lane::Gpu, &mut self.runtime, Budget::Count(1));
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
-        let polled = self.runtime.poll_device();
+        let polled =
+            debug_options::or_pretend(&FAULT_GPU_DEVICE, self.runtime.poll_device(), || {
+                utils::user_error!("the GPU device was lost (pretend, from the Debug menu)")
+                    .fix("turn off Fault: Gpu device lost in the Debug menu")
+            });
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
-        let audio = self.runtime.audio_failure().map_or(Ok(()), Err);
+        let audio = debug_options::or_pretend(
+            &FAULT_AUDIO_DEVICE,
+            self.runtime.audio_failure().map_or(Ok(()), Err),
+            || {
+                utils::user_error!("the audio input can't be opened (pretend, from the Debug menu)")
+                    .fix("turn off Fault: Audio device in the Debug menu")
+            },
+        );
         self.errors.set_status_from(StatusKey::AudioDevice, audio);
     }
 

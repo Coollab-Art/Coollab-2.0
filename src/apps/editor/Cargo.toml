@@ -71,6 +71,10 @@ rustls = {workspace = true, features = ["ring", "std"]}
 flate2 = {workspace = true}
 zip = {workspace = true, features = ["deflate-flate2"]}
 
+# Writes the log out on a hard crash (`logging/fatal.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = {workspace = true, features = ["Win32_System_Diagnostics_Debug", "Win32_System_Kernel"]}
+
 # Embeds the icon, the manifest and the version info into the executable.
 [target.'cfg(windows)'.build-dependencies]
 winresource = {workspace = true}

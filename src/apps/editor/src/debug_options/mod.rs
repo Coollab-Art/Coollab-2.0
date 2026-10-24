@@ -16,7 +16,7 @@ pub use menu::DebugMenu;
 pub use persistence::{SaveDebugOptions, load_options, options_saver};
 pub use windows::show_debug_views;
 
-use utils::{DebugOption, Result, user_error};
+use utils::{DebugOption, Error, Result, user_error};
 
 utils::debug_options! {
     /// Log each recompilation of the preview, with what changed to cause it.
@@ -39,6 +39,19 @@ utils::debug_options! {
     /// Every background task, the invisible ones included: its family, lane,
     /// state, progress and timing, with cancel and pause.
     pub TASKS_MONITOR: Window = "tasks.monitor";
+    /// Fail every compile with a pretend user error at the previewed node:
+    /// the error over the preview, the node's badge, "Show me where".
+    pub FAULT_COMPILE: Toggle = "fault.compile_error";
+    /// Fail every frame's render with a pretend internal error: the
+    /// "please report this bug" block.
+    pub FAULT_RENDER: Toggle = "fault.render_error";
+    /// Pretend the GPU device is lost.
+    pub FAULT_GPU_DEVICE: Toggle = "fault.gpu_device_lost";
+    /// Pretend the audio input can't be opened.
+    pub FAULT_AUDIO_DEVICE: Toggle = "fault.audio_device";
+    /// Pretend the render is degraded by a feature we don't support: a
+    /// warning in the Errors window, with "Ask for it".
+    pub FAULT_RENDER_WARNING: Toggle = "fault.render_warning";
 }
 
 /// Every option the editor shows - its own, then those of the packages it
@@ -85,6 +98,21 @@ pub fn options_on() -> Vec<&'static str> {
         .filter(|option| option.is_on())
         .map(|option| option.id)
         .collect()
+}
+
+/// `result`, or while `option` is on, the error `pretend` makes: how a
+/// `fault.*` option stands in for a real failure, where the real result goes,
+/// so turning it off clears the error as fixing the cause would.
+pub fn or_pretend(
+    option: &DebugOption,
+    result: Result<()>,
+    pretend: impl FnOnce() -> Error,
+) -> Result<()> {
+    if option.is_on() {
+        Err(pretend())
+    } else {
+        result
+    }
 }
 
 /// What an option does outside the code that reads it, applied whenever the

@@ -69,6 +69,57 @@ fn a_compile_error_clears_once_the_graph_is_fixed() {
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
 }
 
+/// A `fault.*` option shows its pretend error for as long as it is on, of
+/// the kind it stands for, and turning it off clears it as a fix would.
+#[test]
+fn a_fault_option_shows_its_error_until_turned_off() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let faults = [
+        ("fault.compile_error", StatusKey::Compile, ErrorKind::User),
+        ("fault.render_error", StatusKey::Render, ErrorKind::Internal),
+        (
+            "fault.gpu_device_lost",
+            StatusKey::GpuDevice,
+            ErrorKind::User,
+        ),
+        (
+            "fault.audio_device",
+            StatusKey::AudioDevice,
+            ErrorKind::User,
+        ),
+        (
+            "fault.render_warning",
+            StatusKey::RenderWarning,
+            ErrorKind::Unsupported,
+        ),
+    ];
+    for (id, key, kind) in faults {
+        let set = |value| commands::debug_options::Set {
+            id: id.to_owned(),
+            value,
+        };
+        editor.run_command(set(true)).unwrap();
+        editor.settle();
+        assert_eq!(
+            editor.take_error().map(|error| error.kind()),
+            Some(kind),
+            "{id}"
+        );
+        assert!(editor.errors.status(&key).is_some(), "{id}");
+        if key == StatusKey::Compile {
+            assert_eq!(
+                editor.errors.status(&key).unwrap().node(),
+                Some(node),
+                "the compile error points at the previewed node"
+            );
+        }
+        editor.run_command(set(false)).unwrap();
+        editor.settle();
+        assert!(editor.errors.status(&key).is_none(), "{id}");
+    }
+}
+
 /// `canvas.focus` moves the view to the nodes, over a few frames.
 #[test]
 fn focusing_brings_a_node_into_view() {

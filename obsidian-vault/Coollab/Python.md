@@ -6,7 +6,7 @@ Parse the node file to see which module are needed, and if they are not installe
 
 [[Security]] will be a lot harder with Python
 
-If a Python node fails to run, show the [[Error Message]], and suggest to upgrade the version of Python or the version of each dependency.
+If a Python node fails to run, show the [[Error]], and suggest to upgrade the version of Python or the version of each dependency.
 
 Maybe there is no need to parse the Python to find the imports, maybe the error returned by [[PyO3]] is an explicit enum telling us which module is missing.
 

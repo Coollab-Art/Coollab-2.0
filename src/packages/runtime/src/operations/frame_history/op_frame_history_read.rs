@@ -24,6 +24,8 @@ pub struct OpFrameHistoryRead {
     history_id: FrameHistoryId,
     frames_ago: InputPin<DtyInt>,
     fallback: RtFunction,
+    /// Set while `frames_ago` asks for no past frame at all.
+    frames_ago_warning: Option<Error>,
 }
 
 impl OpFrameHistoryRead {
@@ -32,6 +34,7 @@ impl OpFrameHistoryRead {
             history_id: desc.history_id,
             frames_ago: desc.frames_ago,
             fallback: RtFunction::new(wgpu, &desc.fallback)?,
+            frames_ago_warning: None,
         })
     }
 }
@@ -39,6 +42,10 @@ impl OpFrameHistoryRead {
 impl Operation for OpFrameHistoryRead {
     fn label(&self) -> &str {
         "FrameHistoryRead"
+    }
+
+    fn collect_warnings(&self, warnings: &mut Vec<Error>) {
+        warnings.extend(self.frames_ago_warning.clone());
     }
 
     fn live_functions(&self) -> Vec<&RtFunction> {
@@ -55,8 +62,11 @@ impl Operation for OpFrameHistoryRead {
 
         // `frames_ago < 1` is a runtime user error (the pin can be driven by any
         // variable), not a compiler bug - treat it as a miss and serve the fallback
-        // rather than failing the whole render.
-        // TODO(Feedback) surface a warning when frames_ago < 1.
+        // rather than failing the whole render, and say so.
+        self.frames_ago_warning = (frames_ago < 1).then(|| {
+            user_error!("a frame history is read {frames_ago} frames ago: it shows its fallback")
+                .fix("read it 1 frame ago or more")
+        });
         if frames_ago >= 1
             && let Some(entry) = ctx
                 .frame_histories

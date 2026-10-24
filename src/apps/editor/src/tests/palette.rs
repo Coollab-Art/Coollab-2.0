@@ -1,5 +1,6 @@
 use super::{nodes, place};
 use crate::command::commands;
+use crate::debug_options::all_options;
 use crate::test_harness::TestEditor;
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
@@ -51,11 +52,19 @@ fn the_last_command_run_is_listed_first() {
 }
 
 /// The palette offers exactly the commands a user can run with nothing else
-/// to hand, and every one of them says whether it can run right now.
+/// to hand, and every one of them says whether it can run right now. Each
+/// `fault.*` option, switched on then off, shows its pretend error once -
+/// the compile one needs a node to compile: nothing else may fail.
 #[test]
 fn every_palette_command_judges_its_availability() {
     let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
     for command in commands::palette_commands() {
         assert!(editor.run_boxed_command(command).is_ok());
     }
+    let faults = all_options()
+        .filter(|option| option.id.starts_with("fault."))
+        .count();
+    let surfaced = std::iter::from_fn(|| editor.take_error()).count();
+    assert_eq!(surfaced, faults);
 }

@@ -9,6 +9,8 @@ mod command_log;
 #[cfg(not(target_arch = "wasm32"))]
 mod crash;
 #[cfg(not(target_arch = "wasm32"))]
+mod fatal;
+#[cfg(not(target_arch = "wasm32"))]
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
 mod forward;
@@ -27,6 +29,8 @@ pub mod test_support;
 pub use command_log::CommandLog;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crash::{answer_crash, install_panic_hook};
+#[cfg(not(target_arch = "wasm32"))]
+pub use fatal::install_fatal_handlers;
 #[cfg(not(target_arch = "wasm32"))]
 pub use files::parts_of;
 #[cfg(not(target_arch = "wasm32"))]
@@ -166,6 +170,17 @@ static WRITERS: std::sync::Mutex<Option<Guards>> = std::sync::Mutex::new(None);
 fn flush_writers() {
     // Taken out first: a worker's drop must not run under the lock.
     let writers = utils::lock(&WRITERS).take();
+    drop(writers);
+}
+
+/// [`flush_writers`] from a dying process: skipped if the lock is held,
+/// rather than waiting on a thread that may be the one that crashed.
+#[cfg(not(target_arch = "wasm32"))]
+fn flush_writers_unless_busy() {
+    let writers = WRITERS
+        .try_lock()
+        .ok()
+        .and_then(|mut writers| writers.take());
     drop(writers);
 }
 

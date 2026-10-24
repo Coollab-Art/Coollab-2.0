@@ -8,6 +8,7 @@
 
 use super::EditorState;
 use crate::command::PreviewSource;
+use crate::debug_options::FAULT_COMPILE;
 use crate::document::{NodeId, input_id, instance_label};
 use crate::errors::{Location, StatusKey};
 use crate::nodes_library::{NodeFileChange, apply_node_file_changes};
@@ -136,6 +137,11 @@ impl EditorState {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
+        if FAULT_COMPILE.is_on() {
+            let error = user_error!("a pretend compile error, from the Debug menu")
+                .fix("turn off Fault: Compile error in the Debug menu");
+            return self.fail_to_start_compile(error, Some(Location::Node(root)));
+        }
         let started = build_data_graph(&ui_graph, &self.nodes_lib)
             .and_then(|graph| self.tasks.spawn(PreviewCompile { graph }));
         match started {
@@ -342,6 +348,7 @@ impl EditorState {
             payload_key: self.document.compilation_payload_key(),
             preview_root: self.node_graph.preview_root(&self.document),
             library_revision: self.nodes_lib.revision(),
+            pretend_failure: FAULT_COMPILE.is_on(),
         }
     }
 }
@@ -382,6 +389,8 @@ pub(super) struct CompileKey {
     payload_key: u64,
     preview_root: Option<NodeId>,
     library_revision: u64,
+    /// `fault.compile_error`: switching it recompiles.
+    pretend_failure: bool,
 }
 
 impl CompileKey {
@@ -403,6 +412,10 @@ impl CompileKey {
             (
                 self.library_revision != previous.library_revision,
                 "the nodes library",
+            ),
+            (
+                self.pretend_failure != previous.pretend_failure,
+                "the fault.compile_error debug option",
             ),
         ]
         .into_iter()
