@@ -1,7 +1,8 @@
 use crate::{
-    Family, InPerform, Kind, Lane, OnQuit, TaskId, TaskKey, TaskState, UserCancel, Visibility,
+    Family, InPerform, Lane, OnQuit, SliceInfo, TaskId, TaskKey, TaskState, UserCancel, Visibility,
 };
 use serde::Serialize;
+use std::time::Duration;
 use utils::Error;
 
 /// Everything the registry knows about one task, for the monitor and for
@@ -23,9 +24,11 @@ pub struct TaskInfo {
     /// two runs: how long until it may run.
     pub ready_in_ms: Option<u64>,
     pub paused: bool,
-    pub kind: Kind,
     pub parent: Option<TaskId>,
     pub children: Vec<TaskId>,
+    /// The slices it started that are queued or running, in the order it
+    /// started them.
+    pub slices: Vec<SliceInfo>,
     pub key: Option<TaskKey>,
     pub visibility: Visibility,
     pub in_perform: InPerform,
@@ -41,8 +44,11 @@ pub struct TaskInfo {
     pub awaited: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct ProgressInfo {
+    /// Bumped by every change, so a reader comparing it tells a change it
+    /// missed (to a value and back) from none.
+    pub revision: u64,
     pub done: u64,
     /// `None` while indeterminate.
     pub total: Option<u64>,
@@ -64,4 +70,8 @@ pub struct TimingInfo {
     pub longest_poll_ms: u64,
     /// By how much it missed its deadline, if it had one and did.
     pub missed_deadline_by_ms: Option<u64>,
+}
+
+pub(crate) fn as_ms(duration: Duration) -> u64 {
+    duration.as_millis() as u64
 }

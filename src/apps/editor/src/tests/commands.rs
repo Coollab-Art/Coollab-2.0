@@ -173,33 +173,6 @@ fn a_cancelled_task_ends_cancelled() {
     assert_eq!(info["state"], "Cancelled");
 }
 
-/// Nothing stops a running slice, so the refusal points at its task.
-#[test]
-fn a_slice_cannot_be_cancelled_on_its_own() {
-    let mut editor = TestEditor::new();
-    editor
-        .run_command(tasks::StartDummy {
-            seconds: 60.0,
-            fail: false,
-        })
-        .unwrap();
-    let slice = (0..5000)
-        .find_map(|_| {
-            editor.step();
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            editor
-                .tasks()
-                .snapshot()
-                .into_iter()
-                .find(|info| info.kind == ::tasks::Kind::Slice && !info.state.is_terminal())
-        })
-        .expect("the dummy task starts a slice");
-    let outcome = editor
-        .run_command(tasks::Cancel { id: slice.id.0 })
-        .unwrap();
-    assert!(matches!(outcome, CommandCompletion::Unavailable { .. }));
-}
-
 /// The JSON form is what an agent sends over MCP: the same command, parsed
 /// the way the server parses it.
 #[test]

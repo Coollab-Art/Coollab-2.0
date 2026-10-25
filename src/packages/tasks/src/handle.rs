@@ -3,7 +3,7 @@ use crate::scheduler::{Inner, current_record};
 use crate::{ProgressInfo, TaskId, TaskState};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
 use utils::{Error, Result};
 use utils::{internal_error, lock, user_error};
@@ -24,16 +24,23 @@ pub fn is_cancelled(error: &Error) -> bool {
     error.find::<Cancelled>().is_some()
 }
 
-/// A task's output, set once, awaited by any number of handles.
+/// A task's output, set once, then read by any number of handles - or taken
+/// by the one handle that wants it, when nobody else does.
 pub(crate) struct Shared<T> {
-    slot: OnceLock<Result<T>>,
+    slot: Mutex<Slot<T>>,
     wakers: Mutex<Vec<Waker>>,
+}
+
+enum Slot<T> {
+    Empty,
+    Set(Result<T>),
+    Taken,
 }
 
 impl<T> Default for Shared<T> {
     fn default() -> Self {
         Self {
-            slot: OnceLock::new(),
+            slot: Mutex::new(Slot::Empty),
             wakers: Mutex::new(Vec::new()),
         }
     }
@@ -48,11 +55,15 @@ pub(crate) enum Origin {
     Join,
 }
 
-impl<T: Clone> Shared<T> {
+impl<T> Shared<T> {
     pub fn set(&self, output: Result<T>) {
-        // A second set is a bug in this crate, not in the task: the one
-        // place that sets it is the wrapper future, which runs once.
-        let _ = self.slot.set(output);
+        {
+            let mut slot = lock(&self.slot);
+            // Set once, by the wrapper future, which runs once.
+            if let Slot::Empty = *slot {
+                *slot = Slot::Set(output);
+            }
+        }
         // Woken outside the lock: a wake runs a scheduler's `schedule`, or
         // whatever an awaiter outside the system does in its waker.
         let wakers: Vec<Waker> = lock(&self.wakers).drain(..).collect();
@@ -61,8 +72,17 @@ impl<T: Clone> Shared<T> {
         }
     }
 
-    pub fn get(&self) -> Option<Result<T>> {
-        self.slot.get().cloned()
+    /// The output, moved out: whoever reads it after gets an internal error.
+    fn take(&self) -> Option<Result<T>> {
+        let mut slot = lock(&self.slot);
+        match std::mem::replace(&mut *slot, Slot::Taken) {
+            Slot::Empty => {
+                *slot = Slot::Empty;
+                None
+            }
+            Slot::Set(output) => Some(output),
+            Slot::Taken => Some(Err(taken_error())),
+        }
     }
 
     fn register(&self, waker: &Waker) {
@@ -71,6 +91,20 @@ impl<T: Clone> Shared<T> {
             wakers.push(waker.clone());
         }
     }
+}
+
+impl<T: Clone> Shared<T> {
+    pub fn get(&self) -> Option<Result<T>> {
+        match &*lock(&self.slot) {
+            Slot::Empty => None,
+            Slot::Set(output) => Some(output.clone()),
+            Slot::Taken => Some(Err(taken_error())),
+        }
+    }
+}
+
+fn taken_error() -> Error {
+    internal_error!("a task's output was read after a handle took it")
 }
 
 /// How a task ended, as [`TaskHandle::try_end`] reports it. Why a task whose
@@ -115,7 +149,7 @@ impl<T> std::fmt::Debug for TaskHandle<T> {
     }
 }
 
-impl<T: Clone> TaskHandle<T> {
+impl<T> TaskHandle<T> {
     pub(crate) fn new(
         shared: Arc<Shared<T>>,
         record: Arc<Record>,
@@ -156,36 +190,45 @@ impl<T: Clone> TaskHandle<T> {
         web_time::Instant::now().saturating_duration_since(self.record.created_at())
     }
 
-    /// How the task ended, if it has, without awaiting. What a frame loop
-    /// calls each frame, and the way to decide whether to report a failure:
-    /// a [`TaskEnd::Cancelled`] task's owner no longer wanted it, while a
-    /// task that failed for want of work cancelled under it is
-    /// [`TaskEnd::Failed`], its error still [`is_cancelled`].
-    pub fn try_end(&self) -> Option<TaskEnd<T>> {
+    /// [`Self::try_end`], moving the output out instead of cloning it: for
+    /// an output that is big, or not `Clone`. Only for a handle nobody
+    /// shares - another handle to the same task (a `Dedup` joiner's) would
+    /// find the output gone, so taking from a shared one fails internally
+    /// (`192-Task System.md`).
+    pub fn try_take_end(&self) -> Option<TaskEnd<T>> {
+        self.end_with(|shared| {
+            if self.record.handle_count() > 1 {
+                return Some(Err(internal_error!(
+                    "the output of {} was taken while other handles share it",
+                    self.record.name
+                )));
+            }
+            shared.take()
+        })
+    }
+
+    /// The task's end, its output read by `output` once the record is
+    /// terminal.
+    fn end_with(&self, output: impl FnOnce(&Shared<T>) -> Option<Result<T>>) -> Option<TaskEnd<T>> {
         // The output lands before the record turns terminal
         // (`Inner::finish_delivering`), so the state is the gate: once it is
         // terminal, the output is there.
         if !self.record.is_finished() {
             return None;
         }
-        Some(match (self.record.state(), self.shared.get()) {
-            (TaskState::Cancelled, _) => TaskEnd::Cancelled,
-            (_, Some(Ok(value))) => TaskEnd::Done(value),
-            (_, Some(Err(error))) => TaskEnd::Failed(error),
-            // A panic outside the task's own poll (a destructor's) ends the
-            // record without running the wrapper that delivers the output.
-            (_, None) => TaskEnd::Failed(self.record.error().unwrap_or_else(|| {
-                internal_error!("{} ended without an output", self.record.name)
-            })),
+        Some(match self.record.state() {
+            TaskState::Cancelled => TaskEnd::Cancelled,
+            _ => match output(&self.shared) {
+                Some(Ok(value)) => TaskEnd::Done(value),
+                Some(Err(error)) => TaskEnd::Failed(error),
+                // A panic outside the task's own poll (a destructor's) ends
+                // the record without running the wrapper that delivers the
+                // output.
+                None => TaskEnd::Failed(self.record.error().unwrap_or_else(|| {
+                    internal_error!("{} ended without an output", self.record.name)
+                })),
+            },
         })
-    }
-
-    /// The output if it has landed, without awaiting. Test-only: it can say
-    /// `Some` while the record is not yet terminal, which the model test
-    /// checks and no consumer should have to think about.
-    #[cfg(test)]
-    pub(crate) fn try_output(&self) -> Option<Result<T>> {
-        self.shared.get()
     }
 
     /// How far the task is, for whoever shows it on the task's behalf: an
@@ -208,6 +251,25 @@ impl<T: Clone> TaskHandle<T> {
         self.record.add_own_interest();
         self.owns = false;
         self.record.withdraw_interest(Interest::Handle);
+    }
+}
+
+impl<T: Clone> TaskHandle<T> {
+    /// How the task ended, if it has, without awaiting. What a frame loop
+    /// calls each frame, and the way to decide whether to report a failure:
+    /// a [`TaskEnd::Cancelled`] task's owner no longer wanted it, while a
+    /// task that failed for want of work cancelled under it is
+    /// [`TaskEnd::Failed`], its error still [`is_cancelled`].
+    pub fn try_end(&self) -> Option<TaskEnd<T>> {
+        self.end_with(Shared::get)
+    }
+
+    /// The output if it has landed, without awaiting. Test-only: it can say
+    /// `Some` while the record is not yet terminal, which the model test
+    /// checks and no consumer should have to think about.
+    #[cfg(all(test, not(loom)))]
+    pub(crate) fn try_output(&self) -> Option<Result<T>> {
+        self.shared.get()
     }
 }
 

@@ -48,13 +48,7 @@ fn cancelling_a_task_skips_the_slices_it_had_started() {
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(logged(&log), ["export"]);
     assert!(is_cancelled(&export.try_output().unwrap().unwrap_err()));
-    assert!(
-        tasks
-            .snapshot()
-            .iter()
-            .filter(|info| info.kind == Kind::Slice)
-            .all(|info| info.state == TaskState::Cancelled)
-    );
+    assert!(tasks.info(export.id()).unwrap().slices.is_empty());
 }
 
 #[test]
@@ -108,7 +102,7 @@ fn dropping_a_slice_handle_before_it_runs_skips_the_slice() {
 }
 
 #[test]
-fn cancelling_a_slice_from_the_registry_skips_it() {
+fn pausing_a_task_holds_the_slices_it_had_started() {
     let (tasks, _, log) = tasks();
     let mut task = probe("task", Family::Visible, &log);
     let slice_log = log.clone();
@@ -119,15 +113,57 @@ fn cancelling_a_slice_from_the_registry_skips_it() {
     });
     let handle = tasks.spawn(task).unwrap();
     tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
-    let slice = tasks
-        .snapshot()
-        .into_iter()
-        .find(|info| info.kind == Kind::Slice)
-        .unwrap();
-    tasks.cancel(slice.id);
+    tasks.pause(handle.id());
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(logged(&log), ["task"]);
-    assert!(is_cancelled(&handle.try_output().unwrap().unwrap_err()));
+    assert_eq!(tasks.queued(Lane::Cpu), 1);
+    tasks.resume(handle.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["task", "slice"]);
+    assert_eq!(handle.try_output().unwrap().unwrap(), 1);
+}
+
+#[test]
+fn a_task_lists_its_slices_until_they_ran() {
+    let (tasks, _, log) = tasks();
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|task| async move {
+        let first = task.cpu(|| 1);
+        let second = task.gpu(|_: &mut ()| 2);
+        Ok(first.await? + second.await?)
+    });
+    let handle = tasks.spawn(task).unwrap();
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    let slices = tasks.info(handle.id()).unwrap().slices;
+    assert_eq!(
+        slices.iter().map(|slice| slice.lane).collect::<Vec<_>>(),
+        [Lane::Cpu, Lane::Gpu]
+    );
+    assert!(slices.iter().all(|slice| slice.state == SliceState::Queued));
+    poll_all(&tasks, Lane::Cpu);
+    tasks.poll(Lane::Gpu, &mut (), Budget::All);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(handle.try_output().unwrap().unwrap(), 3);
+    assert!(tasks.info(handle.id()).unwrap().slices.is_empty());
+}
+
+#[test]
+fn a_slice_of_an_older_task_runs_before_a_newer_task_of_its_family() {
+    let (tasks, _, log) = tasks();
+    let mut older = probe("older", Family::Visible, &log);
+    let slice_log = log.clone();
+    older.body = body(move |task| async move {
+        task.cpu(move || slice_log.lock().unwrap().push("older slice"))
+            .await?;
+        Ok(1)
+    });
+    tasks.spawn(older).unwrap();
+    let newer = tasks.spawn(probe("newer", Family::Visible, &log)).unwrap();
+    // Runs `older`, which queues its slice behind `newer`.
+    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(logged(&log), ["older", "older slice", "newer"]);
+    assert_eq!(newer.try_output().unwrap().unwrap(), 1);
 }
 
 #[test]
@@ -302,4 +338,124 @@ fn a_cancelled_slice_is_not_promoted_above_live_work() {
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(logged(&log), ["task", "visible"]);
     assert_eq!(tasks.queued(Lane::Cpu), 0);
+}
+
+#[test]
+fn a_lanes_scope_wraps_each_slice_and_its_error_fails_the_slice() {
+    let (tasks, _, log) = tasks();
+    let scope_log = log.clone();
+    tasks.set_slice_scope(Lane::Gpu, move |counter: &mut u32, slice| {
+        scope_log.lock().unwrap().push("enter");
+        slice(counter);
+        scope_log.lock().unwrap().push("exit");
+        if *counter > 1 {
+            return Err(utils::user_error!("the scope caught something"));
+        }
+        Ok(())
+    });
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|task| async move {
+        let first = task
+            .gpu(|counter: &mut u32| {
+                *counter += 1;
+                *counter
+            })
+            .await?;
+        let second = task
+            .gpu(|counter: &mut u32| {
+                *counter += 1;
+                *counter
+            })
+            .await;
+        assert!(second.is_err());
+        Ok(first)
+    });
+    let handle = tasks.spawn(task).unwrap();
+    let mut counter = 0u32;
+    for _ in 0..3 {
+        poll_all(&tasks, Lane::Cpu);
+        tasks.poll(Lane::Gpu, &mut counter, Budget::All);
+    }
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(handle.try_output().unwrap().unwrap(), 1);
+    assert_eq!(logged(&log), ["task", "enter", "exit", "enter", "exit"]);
+}
+
+#[test]
+fn a_scope_that_skips_its_slice_fails_it_internally() {
+    let (tasks, _, log) = tasks();
+    tasks.set_slice_scope(Lane::Gpu, |_: &mut (), _| Ok(()));
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|task| async move { task.gpu(|_: &mut ()| 1).await });
+    let handle = tasks.spawn(task).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    tasks.poll(Lane::Gpu, &mut (), Budget::All);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(
+        handle.try_output().unwrap().unwrap_err().kind(),
+        utils::ErrorKind::Internal
+    );
+}
+
+#[test]
+fn a_scope_on_a_lane_polled_with_another_resource_fails_its_slices_internally() {
+    let (tasks, _, log) = tasks();
+    tasks.set_slice_scope(Lane::Gpu, |_: &mut String, slice| {
+        slice(&mut String::new());
+        Ok(())
+    });
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|task| async move { task.gpu(|_: &mut u32| 1).await });
+    let handle = tasks.spawn(task).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    tasks.poll(Lane::Gpu, &mut 0u32, Budget::All);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(
+        handle.try_output().unwrap().unwrap_err().kind(),
+        utils::ErrorKind::Internal
+    );
+}
+
+#[test]
+fn a_lanes_scope_learns_that_its_slice_panicked() {
+    let (tasks, _, log) = tasks();
+    let ends = Arc::new(Mutex::new(Vec::new()));
+    tasks.set_slice_scope(Lane::Gpu, {
+        let ends = ends.clone();
+        move |resource: &mut (), slice| {
+            ends.lock().unwrap().push(slice(resource));
+            Ok(())
+        }
+    });
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|task| async move {
+        let _ = task.gpu(|_: &mut ()| -> u32 { panic!("boom") }).await;
+        task.gpu(|_: &mut ()| 1).await
+    });
+    let handle = tasks.spawn(task).unwrap();
+    for _ in 0..2 {
+        poll_all(&tasks, Lane::Cpu);
+        tasks.poll(Lane::Gpu, &mut (), Budget::All);
+    }
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(handle.try_output().unwrap().unwrap(), 1);
+    assert_eq!(*ends.lock().unwrap(), [SliceEnd::Panicked, SliceEnd::Ran]);
+}
+
+#[test]
+fn a_scope_that_panics_fails_its_slice_and_the_lane_survives() {
+    let (tasks, _, log) = tasks();
+    tasks.set_slice_scope(Lane::Gpu, |_: &mut (), _| -> utils::Result<()> {
+        panic!("scope boom")
+    });
+    let mut task = probe("task", Family::Visible, &log);
+    task.body = body(|task| async move { task.gpu(|_: &mut ()| 1).await });
+    let handle = tasks.spawn(task).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    tasks.poll(Lane::Gpu, &mut (), Budget::All);
+    poll_all(&tasks, Lane::Cpu);
+    assert_eq!(
+        handle.try_output().unwrap().unwrap_err().kind(),
+        utils::ErrorKind::Internal
+    );
 }

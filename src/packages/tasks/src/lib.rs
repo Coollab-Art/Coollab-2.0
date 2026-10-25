@@ -17,6 +17,7 @@ mod progress;
 mod queue;
 mod record;
 mod scheduler;
+mod slice;
 mod sync;
 mod task;
 mod trigger;
@@ -32,8 +33,9 @@ pub use info::{ProgressInfo, TaskInfo, TimingInfo};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pollster::block_on;
 pub use progress::Progress;
-pub use record::{Kind, TaskId, TaskState};
+pub use record::{TaskId, TaskState};
 pub use scheduler::{Budget, Clock, Config, PollOutcome, Tasks, TasksToHandleBeforeQuitting};
+pub use slice::{SliceEnd, SliceInfo, SliceState};
 pub use task::{
     InPerform, KeyPolicy, Lane, OnQuit, Task, TaskKey, UserCancel, Visibility, WhenUnwanted,
 };

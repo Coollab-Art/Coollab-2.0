@@ -4,29 +4,69 @@
 //! lane holds tens of entries, not thousands.
 
 use crate::record::{Priority, Record, Schedule};
+use crate::slice::{Slice, SliceRun, SliceScope};
 use crate::sync::{Mutex, lock};
 use crate::{Lane, TaskState};
 use async_task::Runnable;
-use std::any::Any;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use web_time::Instant;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::sync::{Condvar, ignore_poison};
 
-/// A slice, ready to be handed its lane's resource.
-pub(crate) type SliceWork = Box<dyn FnOnce(&mut dyn Any) + Send>;
+/// A slice's closure, which answers its handle.
+pub(crate) type SliceWork = Box<dyn FnOnce(SliceRun<'_>) + Send>;
 
-/// A task's future, woken and waiting to be polled, or a slice's closure
-/// waiting for the lane's resource.
-pub(crate) enum Work {
+pub(crate) enum Entry {
+    /// A task's future, woken and waiting to be polled.
     Future(Runnable<Arc<Record>>),
-    Slice(SliceWork),
+    /// A slice's closure waiting for the lane's resource. It runs as its task
+    /// says, so the entry holds the task.
+    Slice {
+        task: Arc<Record>,
+        slice: Arc<Slice>,
+        work: SliceWork,
+    },
 }
 
-pub(crate) struct Entry {
-    pub record: Arc<Record>,
-    pub work: Work,
+impl Entry {
+    pub fn lane(&self) -> Lane {
+        match self {
+            Entry::Future(runnable) => runnable.metadata().lane(),
+            Entry::Slice { slice, .. } => slice.lane,
+        }
+    }
+
+    fn runnable_priority(&self, now: Instant, perform: bool) -> Option<Priority> {
+        match self {
+            Entry::Future(runnable) => runnable.metadata().runnable_priority(now, perform),
+            Entry::Slice { task, slice, .. } => task.slice_priority(slice, now, perform),
+        }
+    }
+
+    /// When a future that may not run yet becomes ready. A slice never waits
+    /// on time.
+    fn ready_at(&self) -> Option<Instant> {
+        match self {
+            Entry::Future(runnable) => Some(runnable.metadata().schedule().ready_at),
+            Entry::Slice { .. } => None,
+        }
+    }
+
+    /// What dropping the entry unrun leaves behind: a future's record turns
+    /// `Cancelled`, a slice leaves its task. Dropping a future's `Runnable`
+    /// cancels it in `async-task`'s sense; a slice's sender drops with its
+    /// closure, which answers its handle with "cancelled".
+    pub fn discard(self) {
+        match self {
+            Entry::Future(runnable) => {
+                let record = runnable.metadata();
+                record.set_state_if_live(TaskState::Cancelled);
+                record.forget_waker();
+            }
+            Entry::Slice { task, slice, .. } => task.remove_slice(slice.number),
+        }
+    }
 }
 
 /// What `reschedule` found: whether the entry's ready time could still be
@@ -68,13 +108,12 @@ impl Lanes {
         }
     }
 
-    /// Dropping an entry can queue another (a dropped slice wakes its task,
-    /// which lands on its lane), so this repeats until every lane is empty.
+    /// Once shutting down: an entry dropped here can wake another (a
+    /// dropped slice wakes its task), which `Inner::enqueue` then discards
+    /// instead of queuing.
     pub fn clear_all(&self) {
-        while self.0.iter().any(|lane| lane.len() > 0) {
-            for lane in &self.0 {
-                lane.clear();
-            }
+        for lane in &self.0 {
+            lane.clear();
         }
     }
 }
@@ -93,12 +132,23 @@ struct Queue {
 #[derive(Default)]
 pub(crate) struct LaneQueue {
     queue: Mutex<Queue>,
+    /// What the lane's owner wraps around each of its slices, if it set one.
+    scope: OnceLock<SliceScope>,
     /// Wakes a worker when an entry arrives or becomes runnable.
     #[cfg(not(target_arch = "wasm32"))]
     condvar: Condvar,
 }
 
 impl LaneQueue {
+    /// Ignored when the lane has one already.
+    pub fn set_scope(&self, scope: SliceScope) {
+        let _ = self.scope.set(scope);
+    }
+
+    pub fn scope(&self) -> Option<&SliceScope> {
+        self.scope.get()
+    }
+
     pub fn push(&self, entry: Entry) {
         {
             let mut queue = lock(&self.queue);
@@ -119,10 +169,9 @@ impl LaneQueue {
     /// (`192-Task System.md`).
     pub fn reschedule(&self, record: &Record, schedule: Schedule) -> Reschedule {
         let mut queue = lock(&self.queue);
-        let queued = queue
-            .entries
-            .iter()
-            .any(|entry| entry.record.id == record.id);
+        let queued = queue.entries.iter().any(
+            |entry| matches!(entry, Entry::Future(runnable) if runnable.metadata().id == record.id),
+        );
         if record.is_finished() {
             return Reschedule::Finished;
         }
@@ -145,15 +194,17 @@ impl LaneQueue {
         let mut best: Option<(usize, Priority)> = None;
         let mut next_ready_at: Option<Instant> = None;
         for (index, entry) in queue.entries.iter().enumerate() {
-            match entry.record.runnable_priority(now, perform) {
+            match entry.runnable_priority(now, perform) {
                 Some(priority) => {
                     if best.is_none_or(|(_, best)| priority > best) {
                         best = Some((index, priority));
                     }
                 }
                 None => {
-                    let ready_at = entry.record.schedule().ready_at;
-                    if ready_at > now && next_ready_at.is_none_or(|next| ready_at < next) {
+                    if let Some(ready_at) = entry.ready_at()
+                        && ready_at > now
+                        && next_ready_at.is_none_or(|next| ready_at < next)
+                    {
                         next_ready_at = Some(ready_at);
                     }
                 }
@@ -200,14 +251,11 @@ impl LaneQueue {
         self.condvar.notify_all();
     }
 
-    /// Drops every entry. Dropping a future's `Runnable` cancels it in
-    /// `async-task`'s sense; a slice's sender drops with its closure, which
-    /// answers its handle with "cancelled".
+    /// Drops every entry, outside the lock: dropping one can queue another.
     pub fn clear(&self) {
         let entries = std::mem::take(&mut lock(&self.queue).entries);
-        for entry in &entries {
-            entry.record.set_state_if_live(TaskState::Cancelled);
-            entry.record.forget_waker();
+        for entry in entries {
+            entry.discard();
         }
     }
 }

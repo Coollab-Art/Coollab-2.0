@@ -10,7 +10,7 @@
 //! `notifications/progress` per step when the client gave a progress token.
 //! See `186-Editor Server on rmcp.md`.
 
-use super::CommandRunner;
+use super::{CommandRunner, PROGRESS_INTERVAL};
 use crate::command::{CommandCompletion, CommandOutput, Risk, registry};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, ContentBlock,
@@ -28,9 +28,6 @@ use tasks::{ProgressInfo, TaskHandle};
 /// How long a pending answer is waited for before the call becomes a task.
 /// Arbitrary: long enough for a frame, short enough not to feel stuck.
 const INLINE_WAIT: Duration = Duration::from_secs(1);
-
-/// How often a task's progress is looked at while a call waits on it.
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub struct McpServer {

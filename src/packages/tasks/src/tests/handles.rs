@@ -651,3 +651,92 @@ fn a_task_cancelled_itself_ends_cancelled() {
     poll_all(&tasks, Lane::Cpu);
     assert!(matches!(handle.try_end(), Some(TaskEnd::Cancelled)));
 }
+
+/// An output that cannot be cloned, as an instantiated function is.
+#[derive(Debug)]
+struct Unique(u32);
+
+#[derive(Debug)]
+struct MakeUnique;
+
+impl Task for MakeUnique {
+    type Output = Unique;
+
+    fn name(&self) -> String {
+        "make unique".to_owned()
+    }
+
+    fn family(&self) -> Family {
+        Family::Visible
+    }
+
+    fn lane(&self) -> Lane {
+        Lane::Cpu
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Cancel
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        Some((TaskKey("unique".to_owned()), KeyPolicy::Dedup))
+    }
+
+    async fn run(self, _: TaskContext) -> Result<Unique> {
+        Ok(Unique(7))
+    }
+}
+
+#[test]
+fn a_handle_nobody_shares_takes_an_output_that_cannot_be_cloned() {
+    let (tasks, _, _) = tasks();
+    let handle = tasks.spawn(MakeUnique).unwrap();
+    assert!(handle.try_take_end().is_none());
+    poll_all(&tasks, Lane::Cpu);
+    let Some(TaskEnd::Done(Unique(value))) = handle.try_take_end() else {
+        panic!("the output is there to take");
+    };
+    assert_eq!(value, 7);
+    // Taken once: a second take is a bug of the caller's.
+    let Some(TaskEnd::Failed(error)) = handle.try_take_end() else {
+        panic!("the output is gone");
+    };
+    assert_eq!(error.kind(), utils::ErrorKind::Internal);
+}
+
+#[test]
+fn taking_from_a_shared_handle_fails_and_leaves_the_output() {
+    let (tasks, _, _) = tasks();
+    let first = tasks.spawn(MakeUnique).unwrap();
+    let second = tasks.spawn(MakeUnique).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    let Some(TaskEnd::Failed(error)) = first.try_take_end() else {
+        panic!("another handle shares the task");
+    };
+    assert_eq!(error.kind(), utils::ErrorKind::Internal);
+    drop(first);
+    assert!(matches!(
+        second.try_take_end(),
+        Some(TaskEnd::Done(Unique(7)))
+    ));
+}

@@ -3,8 +3,9 @@
 //! Blocking lanes.
 
 use super::{Budget, Inner, PollOutcome};
-use crate::queue::{Entry, Work};
+use crate::queue::Entry;
 use crate::record::Record;
+use crate::slice::SliceRun;
 use crate::{Lane, TaskState};
 use async_task::Runnable;
 use std::any::Any;
@@ -34,22 +35,17 @@ pub(crate) fn current_record() -> Option<Arc<Record>> {
 
 impl Inner {
     pub(super) fn enqueue_future(&self, runnable: Runnable<Arc<Record>>) {
-        let record = runnable.metadata().clone();
-        record.set_state_if_live(TaskState::Queued);
-        self.enqueue(Entry {
-            record,
-            work: Work::Future(runnable),
-        });
+        runnable.metadata().set_state_if_live(TaskState::Queued);
+        self.enqueue(Entry::Future(runnable));
     }
 
     pub(super) fn enqueue(&self, entry: Entry) {
         if self.shutdown.load(Ordering::Relaxed) {
-            // Nothing will poll it; dropping it drops the future or the slice.
-            entry.record.set_state_if_live(TaskState::Cancelled);
-            entry.record.forget_waker();
+            // Nothing will poll it.
+            entry.discard();
             return;
         }
-        let lane = entry.record.lane();
+        let lane = entry.lane();
         self.lanes.get(lane).push(entry);
         if let Some(hook) = self.wake_hook.get() {
             hook(lane);
@@ -87,22 +83,35 @@ impl Inner {
     /// One poll of a future, or one slice. Each turns the cancelled flag into
     /// its own `Cancelled` output, so a cancelled entry runs like any other.
     pub(super) fn run_entry(&self, entry: Entry, resource: &mut dyn Any) {
-        let Entry { record, work } = entry;
-        let began = self.now();
-        record.set_state_if_live(TaskState::Running);
-        record.began_poll(began);
-        let previous = CURRENT.with(|current| current.replace(Some(record.clone())));
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match work {
-            Work::Future(runnable) => {
-                runnable.run();
+        match entry {
+            Entry::Future(runnable) => self.poll_future(runnable),
+            // The closure catches what panics in it, the lane's scope
+            // included, and answers its handle with it.
+            Entry::Slice { task, slice, work } => {
+                slice.began(self.now());
+                work(SliceRun {
+                    cancelled: task.is_slice_cancelled(&slice),
+                    resource,
+                    scope: self.lanes.get(slice.lane).scope(),
+                });
+                task.remove_slice(slice.number);
             }
-            Work::Slice(run) => run(resource),
+        }
+    }
+
+    fn poll_future(&self, runnable: Runnable<Arc<Record>>) {
+        let record = runnable.metadata().clone();
+        let began = self.now();
+        let poll_epoch = record.start_poll(began);
+        let previous = CURRENT.with(|current| current.replace(Some(record.clone())));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            runnable.run();
         }));
         CURRENT.with(|current| current.replace(previous));
         record.ended_poll(self.now().saturating_duration_since(began));
         match outcome {
             // Not rescheduled during its run: it awaits something.
-            Ok(()) => record.transition(TaskState::Running, TaskState::Waiting),
+            Ok(()) => record.poll_returned_pending(poll_epoch),
             // The wrapper catches a panic in the task's own poll; one that
             // reaches here came from a destructor or from `async-task`, and
             // the task is unusable.

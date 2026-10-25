@@ -1,9 +1,5 @@
 ## Laying a solid foundation for the Editor, doing all the big systems that get more and more costly the later you do them, and that help development as soon as they are in
 
-### Tasks system
-
-- What would be the next steps of the Task system?
-
 ### Compilation caches / Thumbnail caches
 
 share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?) Also keep assets loaded like images (the Image Library already does that ? Can we improve that system ? and generalize to 3D model loading etc)

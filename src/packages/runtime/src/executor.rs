@@ -3,6 +3,7 @@ use crate::audio::AudioDeviceInfo;
 use crate::flat_color_library::FlatColorLibrary;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
+use crate::gpu::wgpu_context::catch_device_errors;
 use crate::graph::*;
 use crate::image_data::ImageData;
 use crate::output::*;
@@ -32,6 +33,9 @@ pub struct Runtime {
     audio_duration: Option<Duration>,
     // TODO(Runtime) osc_manager
     last_update_instant: Option<Instant>,
+    /// Set when `sequence` was emptied behind its owner's back, until
+    /// `take_function_dropped` reads it.
+    function_dropped: bool,
 }
 
 impl Runtime {
@@ -81,14 +85,17 @@ impl Runtime {
             audio_open_failure: None,
             audio_duration: None,
             last_update_instant: None,
+            function_dropped: false,
         }
     }
 
     /// Reuses the existing wgpu context. If `reset_gpu_caches` is true, also drops the texture
-    /// pool and the other GPU-tied caches, for fair benchmarking.
+    /// pool and the other GPU-tied caches: for fair benchmarking, or to rebuild a runtime
+    /// a caller panicked while holding.
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         self.sequence = RtFunction::empty(); // TODO(Runtime) should be set to None
+        self.function_dropped = true;
         self.last_update_instant = None;
         if reset_gpu_caches {
             self.clear_gpu_caches();
@@ -147,6 +154,19 @@ impl Runtime {
     pub fn resize(&mut self, new_window_size: ImageSize) {
         self.wgpu.resize(new_window_size);
         self.texture_pool.clear(); // We probably won't need any of those textures at the old resolution anymore
+    }
+
+    /// Runs `callback` in its own GPU error scopes, so what the GPU refuses
+    /// during it fails it, rather than whatever reads the uncaptured errors
+    /// next - the live frame. For work an app runs between its frames: a
+    /// background job's GPU step.
+    pub fn catch_errors<T>(
+        &mut self,
+        what_failed: &str,
+        callback: impl FnOnce(&mut Runtime) -> T,
+    ) -> Result<T> {
+        let device = self.wgpu.device.clone();
+        catch_device_errors(&device, what_failed, || callback(self))
     }
 
     // TODO(Runtime) we should not expose wgpu
@@ -266,7 +286,14 @@ impl Runtime {
         }
         self.clear_gpu_caches();
         self.sequence = RtFunction::empty();
+        self.function_dropped = true;
         Ok(())
+    }
+
+    /// Whether the function given to `set_rt_function` was dropped since the
+    /// last call - by a device loss, by `reset` - so it has to be set again.
+    pub fn take_function_dropped(&mut self) -> bool {
+        std::mem::take(&mut self.function_dropped)
     }
 
     /// Does NOT present to a window or update time - the caller controls time explicitly (e.g. by calling `update_variables()`).

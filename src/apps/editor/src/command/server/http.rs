@@ -1,5 +1,5 @@
-use super::CommandRunner;
 use super::mcp::McpServer;
+use super::{CommandRunner, PROGRESS_INTERVAL, task_event};
 use crate::command::{CommandCompletion, CommandOutput, registry::CommandCall};
 use axum::Router;
 use axum::body::Bytes;
@@ -12,18 +12,27 @@ use axum::routing::{get, post};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::Arc;
-use tokio::sync::broadcast;
-use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
+use tasks::{TaskId, Tasks};
+use tokio::sync::{broadcast, mpsc};
+use tokio_stream::wrappers::{BroadcastStream, ReceiverStream};
+use tokio_stream::{Stream, StreamExt};
 
 #[derive(Clone)]
 struct AppState {
     runner: CommandRunner,
     events: broadcast::Sender<String>,
+    tasks: Tasks,
 }
 
-pub fn router(token: String, runner: CommandRunner, events: broadcast::Sender<String>) -> Router {
+pub fn router(
+    token: String,
+    runner: CommandRunner,
+    events: broadcast::Sender<String>,
+    tasks: Tasks,
+) -> Router {
     let mcp_server = McpServer::new(runner.clone());
     let mcp = StreamableHttpService::new(
         move || Ok(mcp_server.clone()),
@@ -44,7 +53,11 @@ pub fn router(token: String, runner: CommandRunner, events: broadcast::Sender<St
                 "the endpoints are POST /command, /mcp and GET /events",
             )
         })
-        .with_state(AppState { runner, events })
+        .with_state(AppState {
+            runner,
+            events,
+            tasks,
+        })
         .layer(middleware::from_fn_with_state(
             Arc::<str>::from(token),
             guard,
@@ -130,14 +143,52 @@ async fn command(State(state): State<AppState>, body: Bytes) -> Response {
     axum::Json(answer).into_response()
 }
 
-/// Every command executed, as it happens, for as long as the client listens.
+/// What the editor publishes - commands run, tasks spawned and ended - and
+/// the progress of every live task, merged.
 async fn events_stream(
     State(state): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     // A subscriber that fell behind skips what it missed.
-    let events = BroadcastStream::new(state.events.subscribe())
-        .filter_map(|event| event.ok().map(|json| Ok(Event::default().data(json))));
+    let published = BroadcastStream::new(state.events.subscribe()).filter_map(Result::ok);
+    let events = published
+        .merge(task_progress(state.tasks))
+        .map(|json| Ok(Event::default().data(json)));
     Sse::new(events).keep_alive(KeepAlive::default())
+}
+
+/// A `task_event` for each live task whose progress changed since the last
+/// look, looked at every `PROGRESS_INTERVAL` for as long as the subscriber
+/// stays: a task advancing a thousand times a second costs one event per
+/// look. A task that never reported progress sends none. Read off the
+/// registry rather than pushed by the tasks, so a subscriber may hear of a
+/// task's progress just after its end (`192-Task System.md`).
+fn task_progress(tasks: Tasks) -> impl Stream<Item = String> {
+    let (sender, receiver) = mpsc::channel(64);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(PROGRESS_INTERVAL);
+        let mut last_seen: HashMap<TaskId, u64> = HashMap::new();
+        loop {
+            tokio::select! {
+                _ = interval.tick() => {}
+                // Gone, though nothing changed to tell it with a failed send.
+                () = sender.closed() => return,
+            }
+            let live = tasks.live_progress();
+            for (id, revision) in &live {
+                if last_seen.get(id).copied().unwrap_or(0) == *revision {
+                    continue;
+                }
+                let Some(info) = tasks.info(*id) else {
+                    continue;
+                };
+                if sender.send(task_event(&info).to_string()).await.is_err() {
+                    return;
+                }
+            }
+            last_seen = live.into_iter().collect();
+        }
+    });
+    ReceiverStream::new(receiver)
 }
 
 #[cfg(test)]
@@ -148,8 +199,56 @@ mod tests {
     use tower::ServiceExt;
 
     fn test_router() -> Router {
+        router_with_tasks(no_workers())
+    }
+
+    fn router_with_tasks(tasks: Tasks) -> Router {
         let (runner, _requests) = command_runner();
-        router("secret".to_owned(), runner, broadcast::channel(1).0)
+        router("secret".to_owned(), runner, broadcast::channel(1).0, tasks)
+    }
+
+    fn no_workers() -> Tasks {
+        Tasks::new(tasks::Config {
+            cpu_workers: 0,
+            blocking_workers: 0,
+        })
+        .unwrap()
+    }
+
+    /// Nothing publishes progress: the stream looks at the registry itself.
+    #[tokio::test]
+    async fn an_events_subscriber_hears_a_live_tasks_progress() {
+        let tasks = no_workers();
+        let _dummy = tasks
+            .spawn(crate::debug_options::DummyTask {
+                seconds: 60.0,
+                fail: false,
+            })
+            .unwrap();
+        // Its first poll reports a total, then it awaits a slice nobody runs.
+        tasks.poll(tasks::Lane::Cpu, &mut (), tasks::Budget::All);
+        let response = router_with_tasks(tasks)
+            .oneshot(
+                Request::get("/events")
+                    .header(header::AUTHORIZATION, "Bearer secret")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let mut body = response.into_body().into_data_stream();
+        let heard = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while let Some(Ok(chunk)) = body.next().await {
+                let text = String::from_utf8_lossy(&chunk).into_owned();
+                if text.contains("\"progress\"") {
+                    return text;
+                }
+            }
+            panic!("the stream ended without a progress event");
+        })
+        .await
+        .expect("a progress event arrives within one look");
+        assert!(heard.contains("Dummy task"));
     }
 
     async fn status_of(request: axum::http::request::Builder) -> StatusCode {

@@ -6,10 +6,10 @@ mod run;
 mod spawn;
 
 pub(crate) use run::current_record;
-pub(crate) use spawn::{SliceOutcome, SliceSpec, outcome_of};
 
 use crate::queue::{Lanes, Reschedule};
-use crate::record::{Interest, Kind, Record, Schedule};
+use crate::record::{Interest, Record, Schedule};
+use crate::slice::SliceEnd;
 use crate::{
     Family, InPerform, Lane, OnQuit, Task, TaskHandle, TaskId, TaskInfo, TaskKey, TaskState,
 };
@@ -18,7 +18,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use utils::{Error, Result, lock};
+use utils::{Error, OptionExt, Result, lock};
 use web_time::Instant;
 
 /// How many threads each pool gets. Only native builds have pools: in a
@@ -97,6 +97,9 @@ pub(crate) struct Inner {
     /// Tasks that failed with nobody to read their output - no handle held,
     /// no task awaiting them - until the app takes them to show.
     unread_failures: Mutex<VecDeque<TaskInfo>>,
+    /// Lock order: taken before a record's interests (a joiner becomes one,
+    /// and `withdraw` reads them, under it), never after. Never held across
+    /// `withdraw` or `cancel`, which take it again.
     keyed: Mutex<HashMap<(TypeId, TaskKey), KeyedEntry>>,
     next_id: AtomicU64,
     /// Told whenever a lane gets work, so the app can request a frame for
@@ -167,10 +170,35 @@ impl Tasks {
 
     /// Called, from whichever thread it happens on, with a snapshot of a
     /// task as it is spawned (`Queued`) and as it ends (`Done`, `Failed` or
-    /// `Cancelled`); slices are not reported. What a client's event stream
-    /// is fed from. Set once; a second hook is ignored.
+    /// `Cancelled`). What a client's event stream is fed from. Set once; a
+    /// second hook is ignored.
     pub fn set_event_hook(&self, hook: impl Fn(TaskInfo) + Send + Sync + 'static) {
         let _ = self.0.event_hook.set(Box::new(hook));
+    }
+
+    /// Wraps every slice `lane` runs: `scope` is handed the lane's resource
+    /// and the slice, runs the slice on it, and learns whether it panicked -
+    /// which may have left the resource half-updated, for the scope to
+    /// rebuild. An `Err` it returns becomes the slice's output, so an error
+    /// the scope catches around the slice fails that slice's task
+    /// (`192-Task System.md`). Set once per lane, before the lane runs a
+    /// slice; a second scope is ignored.
+    pub fn set_slice_scope<R: 'static>(
+        &self,
+        lane: Lane,
+        scope: impl Fn(&mut R, &mut dyn FnMut(&mut R) -> SliceEnd) -> Result<()> + Send + Sync + 'static,
+    ) {
+        self.0.lanes.get(lane).set_scope(Box::new(
+            move |resource: &mut dyn Any, slice: &mut dyn FnMut(&mut dyn Any) -> SliceEnd| {
+                let resource = resource.downcast_mut::<R>().with_internal_context(|| {
+                    format!(
+                        "the {lane:?} lane's slice scope takes a `{}`, which is not what the lane is polled with",
+                        std::any::type_name::<R>()
+                    )
+                })?;
+                scope(resource, &mut |resource: &mut R| slice(resource))
+            },
+        ));
     }
 
     /// Entering Perform cancels every running `InPerform::Hold` task and
@@ -184,14 +212,14 @@ impl Tasks {
         self.0.is_perform()
     }
 
-    /// A force cancel. On a slice, it only skips one that has not started:
-    /// a running slice is a sync closure nothing interrupts, so it finishes
-    /// and its task goes on. Cancelling the task is what ends the work.
+    /// A force cancel. Its queued slices are skipped; a running one is a
+    /// sync closure nothing interrupts, so it finishes.
     pub fn cancel(&self, id: TaskId) {
         self.0.cancel(id);
     }
 
-    /// Keeps the task queued without running it, whatever its priority.
+    /// Keeps the task queued without running it, whatever its priority, and
+    /// its queued slices with it.
     pub fn pause(&self, id: TaskId) {
         self.0.with_live(id, |record| record.set_paused(true));
     }
@@ -237,6 +265,16 @@ impl Tasks {
         infos
     }
 
+    /// Every live task's progress revision: what a reader compares to tell
+    /// which tasks' progress changed since it last looked, before asking
+    /// for their [`Self::info`].
+    pub fn live_progress(&self) -> Vec<(TaskId, u64)> {
+        lock(&self.0.live)
+            .values()
+            .map(|record| (record.id, record.progress.revision()))
+            .collect()
+    }
+
     pub fn info(&self, id: TaskId) -> Option<TaskInfo> {
         let record = lock(&self.0.live).get(&id).cloned().or_else(|| {
             lock(&self.0.finished)
@@ -256,7 +294,7 @@ impl Tasks {
         let mut plan = TasksToHandleBeforeQuitting::default();
         let mut live: Vec<Arc<Record>> = lock(&self.0.live).values().cloned().collect();
         live.sort_by_key(|record| record.id);
-        for record in live.iter().filter(|record| record.kind == Kind::Task) {
+        for record in &live {
             match &record.policy.on_quit {
                 OnQuit::Cancel => plan.cancel.push(record.id),
                 OnQuit::Ask { what_is_lost } => plan.ask.push((record.id, what_is_lost.clone())),
@@ -283,18 +321,25 @@ impl Inner {
         self.perform.load(Ordering::Relaxed)
     }
 
-    /// Runs `callback` on a live task, then wakes its lane, since what the
-    /// callback changed may make it runnable.
+    /// Runs `callback` on a live task, then wakes its lanes, since what the
+    /// callback changed may make it, or a slice of it, runnable.
     fn with_live(&self, id: TaskId, callback: impl FnOnce(&Record)) {
         let record = lock(&self.live).get(&id).cloned();
         if let Some(record) = record {
             callback(&record);
-            self.notify_lane(record.lane());
+            self.notify_lanes_of(&record);
         }
     }
 
     pub(crate) fn notify_lane(&self, lane: Lane) {
         self.lanes.get(lane).notify();
+    }
+
+    /// The task's lane and its slices'.
+    fn notify_lanes_of(&self, record: &Record) {
+        for lane in record.lanes() {
+            self.notify_lane(lane);
+        }
     }
 
     fn next_id(&self) -> TaskId {
@@ -322,18 +367,14 @@ impl Inner {
     ) {
         {
             // Moved from `live` to `finished` under the latter's lock, so a
-            // reader that misses it in one finds it in the other. Finished
-            // slices are not kept: a task with hundreds of them would push
-            // every real task out of the monitor's history.
+            // reader that misses it in one finds it in the other.
             let mut finished = lock(&self.finished);
             if lock(&self.live).remove(&record.id).is_none() {
                 return;
             }
-            if record.kind == Kind::Task {
-                finished.push_back(record.clone());
-                while finished.len() > FINISHED_KEPT {
-                    finished.pop_front();
-                }
+            finished.push_back(record.clone());
+            while finished.len() > FINISHED_KEPT {
+                finished.pop_front();
             }
         }
         // Sampled before delivering: an awaiter the delivery wakes may read
@@ -342,19 +383,12 @@ impl Inner {
         let awaited = record.is_awaited();
         deliver();
         record.finish(state, error, self.now());
-        if state == TaskState::Failed && record.kind == Kind::Task && !awaited {
+        if state == TaskState::Failed && !awaited {
             let mut unread = lock(&self.unread_failures);
             unread.push_back(record.snapshot(self.now()));
             while unread.len() > FINISHED_KEPT {
                 unread.pop_front();
             }
-        }
-        // Nor do finished slices stay listed under their task, where
-        // thousands would pile up.
-        if record.kind == Kind::Slice
-            && let Some(parent) = &record.parent
-        {
-            parent.remove_child(record.id);
         }
         if let Some(key) = &record.policy.key {
             // Keyed by output type too, which the record doesn't know; the
@@ -362,12 +396,10 @@ impl Inner {
             lock(&self.keyed)
                 .retain(|(_, entry_key), entry| entry_key != key || entry.record.id != record.id);
         }
-        // Over, the task wants nothing any more: its slices, and every child
-        // nothing else wants, go with it.
+        // Over, the task wants nothing any more: every child nothing else
+        // wants goes with it.
         self.withdraw_from_children(record);
-        if record.kind == Kind::Task
-            && let Some(hook) = self.event_hook.get()
-        {
+        if let Some(hook) = self.event_hook.get() {
             hook(record.snapshot(self.now()));
         }
         // Last, so the hook sees the registry without the task: a trigger
@@ -445,8 +477,9 @@ impl Inner {
         }
         record.cancel();
         self.withdraw_from_children(&record);
-        // A worker asleep on the lane has to see the cancelled entry.
-        self.notify_lane(record.lane());
+        // A worker asleep on a lane has to see the cancelled entries: the
+        // task's, and its slices'.
+        self.notify_lanes_of(&record);
     }
 
     fn set_perform(&self, on: bool) {

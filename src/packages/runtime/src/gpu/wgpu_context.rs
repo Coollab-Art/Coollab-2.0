@@ -199,47 +199,7 @@ impl WgpuContext {
     /// (resource creation, command submission) belongs inside one of these.
     /// See `27-Wgpu Error Handling.md`.
     pub fn catch_errors<T>(&self, what_failed: &str, callback: impl FnOnce() -> T) -> Result<T> {
-        // A scope captures only its own kind of error and lets the others through to
-        // the uncaptured handler, so being exhaustive means one scope per kind. They
-        // are thread-local and must be popped in reverse order, hence pushing and
-        // popping in this one function; the pops resolve without polling the device.
-        let error_scopes = [
-            wgpu::ErrorFilter::OutOfMemory,
-            wgpu::ErrorFilter::Validation,
-            wgpu::ErrorFilter::Internal,
-        ]
-        .map(|filter| self.device.push_error_scope(filter));
-
-        let value = callback();
-
-        // Pop every scope even once one has reported, otherwise the stack is unbalanced
-        // and the next `pop` panics.
-        let mut first_error = None;
-        // TODO(Web) a browser can't block on the pops, which resolve as promises:
-        // the error would have to be reported a frame late. See
-        // `150-Encoder Submit Error Scope.md`.
-        #[allow(clippy::disallowed_methods)]
-        for error_scope in error_scopes.into_iter().rev() {
-            if let Some(error) = pollster::block_on(error_scope.pop()) {
-                first_error = first_error.or(Some(error));
-            }
-        }
-        match first_error {
-            // Running out of memory is the user's scene being too big for
-            // the GPU; anything else is a call of ours the GPU refused.
-            Some(error) => {
-                let out_of_memory = matches!(error, wgpu::Error::OutOfMemory { .. });
-                let context = format!("the GPU failed to {what_failed}");
-                Err(if out_of_memory {
-                    Error::from(error)
-                        .context(context)
-                        .fix("lower the render size, or close other apps that use the GPU")
-                } else {
-                    Error::from(error).internal_context(context)
-                })
-            }
-            None => Ok(value),
-        }
+        catch_device_errors(&self.device, what_failed, callback)
     }
 
     /// The only place render-pass validation errors can be caught: wgpu defers them
@@ -261,6 +221,56 @@ impl WgpuContext {
         if let Some(surface) = &self.surface {
             surface.configure(&self.device, surface_config);
         }
+    }
+}
+
+/// [`WgpuContext::catch_errors`] on a device the caller holds apart from its
+/// context, so the callback may borrow the context's owner mutably.
+pub(crate) fn catch_device_errors<T>(
+    device: &wgpu::Device,
+    what_failed: &str,
+    callback: impl FnOnce() -> T,
+) -> Result<T> {
+    // A scope captures only its own kind of error and lets the others through to
+    // the uncaptured handler, so being exhaustive means one scope per kind. They
+    // are thread-local and must be popped in reverse order, hence pushing and
+    // popping in this one function; the pops resolve without polling the device.
+    let error_scopes = [
+        wgpu::ErrorFilter::OutOfMemory,
+        wgpu::ErrorFilter::Validation,
+        wgpu::ErrorFilter::Internal,
+    ]
+    .map(|filter| device.push_error_scope(filter));
+
+    let value = callback();
+
+    // Pop every scope even once one has reported, otherwise the stack is unbalanced
+    // and the next `pop` panics.
+    let mut first_error = None;
+    // TODO(Web) a browser can't block on the pops, which resolve as promises:
+    // the error would have to be reported a frame late. See
+    // `150-Encoder Submit Error Scope.md`.
+    #[allow(clippy::disallowed_methods)]
+    for error_scope in error_scopes.into_iter().rev() {
+        if let Some(error) = pollster::block_on(error_scope.pop()) {
+            first_error = first_error.or(Some(error));
+        }
+    }
+    match first_error {
+        // Running out of memory is the user's scene being too big for
+        // the GPU; anything else is a call of ours the GPU refused.
+        Some(error) => {
+            let out_of_memory = matches!(error, wgpu::Error::OutOfMemory { .. });
+            let context = format!("the GPU failed to {what_failed}");
+            Err(if out_of_memory {
+                Error::from(error)
+                    .context(context)
+                    .fix("lower the render size, or close other apps that use the GPU")
+            } else {
+                Error::from(error).internal_context(context)
+            })
+        }
+        None => Ok(value),
     }
 }
 

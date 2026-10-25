@@ -129,9 +129,11 @@ pub struct TaskKey(pub String);
 /// forget a property, and the policy is attached to the type rather than
 /// repeated at each spawn. The policy is read once, when the task is spawned.
 pub trait Task: Debug + Send + 'static {
-    /// `Clone` because several handles may await the same task
-    /// ([`KeyPolicy::Dedup`]), each getting the value.
-    type Output: Clone + Send + Sync + 'static;
+    /// Awaiting it, or reading it with `TaskHandle::try_end`, clones it, since
+    /// several handles may share one task ([`KeyPolicy::Dedup`]). An output
+    /// that is big, or not `Clone`, is moved out with
+    /// `TaskHandle::try_take_end` by the one handle that wants it.
+    type Output: Send + 'static;
 
     /// Shown to the user and in the monitor: "Export out.mp4".
     fn name(&self) -> String;

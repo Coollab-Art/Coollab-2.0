@@ -392,3 +392,42 @@ fn a_sleeping_task_holds_no_lane_and_wakes_on_time() {
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(sleeper.try_output().unwrap().unwrap(), 1);
 }
+
+/// A task woken during its poll can be picked up by a second worker before
+/// the first one's poll has returned: the first worker's "it awaits
+/// something" must not overwrite the second one's `Running`. Stepped by
+/// hand, in the order two workers would interleave.
+#[test]
+fn a_poll_ending_after_the_next_one_began_leaves_the_task_running() {
+    use crate::record::{Policy, Record, Schedule};
+    let now = Instant::now();
+    let record = Record::new(
+        TaskId(1),
+        "task".to_owned(),
+        String::new(),
+        None,
+        Policy {
+            family: Family::Visible,
+            lane: Lane::Cpu,
+            when_unwanted: WhenUnwanted::Continue,
+            visibility: Visibility::Invisible,
+            in_perform: InPerform::Continue,
+            on_quit: OnQuit::Cancel,
+            user_cancel: UserCancel::Allowed,
+            key: None,
+        },
+        Schedule {
+            ready_at: now,
+            deadline_at: None,
+        },
+        now,
+    );
+    let first = record.start_poll(now);
+    // Woken during the first poll, queued, and popped by another worker.
+    record.set_state_if_live(TaskState::Queued);
+    let second = record.start_poll(now);
+    record.poll_returned_pending(first);
+    assert_eq!(record.state(), TaskState::Running);
+    record.poll_returned_pending(second);
+    assert_eq!(record.state(), TaskState::Waiting);
+}

@@ -49,6 +49,11 @@ impl EditorState {
             );
         }
 
+        // A device loss or a reset emptied the runtime: the graph has to be
+        // compiled and handed to it again, however unchanged it is.
+        if self.runtime.take_function_dropped() {
+            self.last_compiled = None;
+        }
         let compile_key = self.compile_key();
         if self.last_compiled != Some(compile_key) {
             if LOG_RECOMPILES.is_on() {

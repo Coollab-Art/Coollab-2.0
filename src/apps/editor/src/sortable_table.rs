@@ -66,13 +66,14 @@ impl<'a, Row> SortableTable<'a, Row> {
     }
 
     /// Draws the header and `rows` in the order given. A header click takes
-    /// effect from the next frame, which it asks for.
-    pub fn show(
+    /// effect from the next frame, which it asks for. The rows need not be
+    /// what the columns compare: grouped rows sort by their group.
+    pub fn show<Item>(
         self,
         ui: &mut Ui,
-        rows: &[Row],
+        rows: &[Item],
         row_height: f32,
-        mut row_ui: impl FnMut(&mut TableRow<'_, '_>, &Row),
+        mut row_ui: impl FnMut(&mut TableRow<'_, '_>, &Item),
     ) {
         let mut clicked = None;
         let mut builder = TableBuilder::new(ui).id_salt(self.id).striped(true);

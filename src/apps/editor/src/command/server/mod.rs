@@ -30,6 +30,7 @@ use serde::Serialize;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tasks::{TaskInfo, Tasks};
 use tokio::sync::broadcast;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
 
@@ -44,6 +45,10 @@ const PORTS_TRIED: u16 = 50;
 /// milliseconds; a compile can take a second or two. Waiting for a pending
 /// answer afterwards is not bounded by this.
 const UI_ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often a task's progress is looked at for a client following it: an
+/// MCP call waiting on it, a `GET /events` subscriber.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 pub struct Server {
     info: ServerInfo,
@@ -122,7 +127,7 @@ impl Server {
     /// Binds the first free port from `preferred_port` up, writes the session
     /// file, and starts listening. `project` names the document in the session
     /// file, for a client choosing between several editors.
-    pub fn start(preferred_port: u16, project: &str) -> Result<Self> {
+    pub fn start(preferred_port: u16, project: &str, tasks: Tasks) -> Result<Self> {
         let (listener, port) = bind(preferred_port)?;
         listener
             .set_nonblocking(true)
@@ -146,7 +151,7 @@ impl Server {
         // Enough for a burst of commands; a subscriber further behind than
         // this misses the oldest events rather than holding the editor up.
         let (events, _) = broadcast::channel(256);
-        let router = http::router(token, runner, events.clone());
+        let router = http::router(token, runner, events.clone(), tasks);
         let failure = Arc::new(Mutex::new(None));
         let thread_failure = failure.clone();
         std::thread::Builder::new()
@@ -200,6 +205,18 @@ impl Server {
     pub fn publisher(&self) -> EventPublisher {
         EventPublisher(self.events.clone())
     }
+}
+
+/// A task as `GET /events` describes it, whether it started, ended or
+/// progressed.
+pub fn task_event(info: &TaskInfo) -> serde_json::Value {
+    serde_json::json!({
+        "task": info.id.0,
+        "name": info.name,
+        "state": info.state,
+        "progress": info.progress,
+        "error": info.error,
+    })
 }
 
 /// Sends events to every `GET /events` subscriber, from any thread.

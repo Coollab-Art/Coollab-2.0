@@ -44,7 +44,7 @@ use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
 use crate::color_emoji::ColorEmoji;
-use crate::command::server::Server;
+use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::document::{Document, NodeIdMinter};
@@ -65,7 +65,7 @@ use crate::toasts::Toasts;
 use graph::{CompileKey, Compiling};
 #[cfg(not(target_arch = "wasm32"))]
 use tasks::Trigger;
-use tasks::{Lane, TaskHandle, Tasks};
+use tasks::{Lane, SliceEnd, TaskHandle, Tasks};
 
 use ui_automation::UiAutomation;
 
@@ -224,6 +224,20 @@ impl EditorState {
                 }
             }
         });
+        // Each Gpu slice in its own error scopes: what the GPU refuses during
+        // a background job's step fails that job, not the next live frame.
+        tasks.set_slice_scope(Lane::Gpu, |runtime: &mut Runtime, slice| {
+            let mut end = SliceEnd::Ran;
+            let caught = runtime.catch_errors("run a background job's step", |runtime| {
+                end = slice(runtime)
+            });
+            // It may have left the runtime half-updated: rebuilt from scratch,
+            // the preview's function with it (`take_function_dropped`).
+            if end == SliceEnd::Panicked {
+                runtime.reset(true);
+            }
+            caught
+        });
 
         errors.set_repaint(egui_ctx);
         let mut toasts = Toasts::new(egui_ctx);
@@ -233,33 +247,31 @@ impl EditorState {
         {
             toasts.crash_prompt();
         }
-        let server = server_port.and_then(|port| match Server::start(port, "untitled") {
-            Ok(server) => {
-                tracing::info!("HTTP server listening on 127.0.0.1:{}", server.info().port);
-                Some(server)
-            }
-            Err(error) => {
-                errors.set_status(
-                    StatusKey::HttpServer,
-                    error
-                        .context("the editor cannot be driven over HTTP this session")
-                        .fix("restart it, with another `--port` if that one is taken"),
-                    None,
-                );
-                None
-            }
-        });
+        let server =
+            server_port.and_then(
+                |port| match Server::start(port, "untitled", tasks.clone()) {
+                    Ok(server) => {
+                        tracing::info!("HTTP server listening on 127.0.0.1:{}", server.info().port);
+                        Some(server)
+                    }
+                    Err(error) => {
+                        errors.set_status(
+                            StatusKey::HttpServer,
+                            error
+                                .context("the editor cannot be driven over HTTP this session")
+                                .fix("restart it, with another `--port` if that one is taken"),
+                            None,
+                        );
+                        None
+                    }
+                },
+            );
         // Every task's start and end: in the log, and in `GET /events`.
         let publisher = server.as_ref().map(Server::publisher);
         tasks.set_event_hook(move |info| {
             log_task_event(&info);
             if let Some(publisher) = &publisher {
-                publisher.publish(&serde_json::json!({
-                    "task": info.id.0,
-                    "name": info.name,
-                    "state": info.state,
-                    "error": info.error,
-                }));
+                publisher.publish(&task_event(&info));
             }
         });
 

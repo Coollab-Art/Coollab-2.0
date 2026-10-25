@@ -1,39 +1,20 @@
 //! Spawning: a task's policy and key, the future that wraps its `run` with
-//! cancellation and panic handling, and a slice's closure.
+//! cancellation and panic handling, and queuing a slice.
 
 use super::{Inner, KeyedEntry};
 use crate::handle::{Origin, Shared, cancelled_error, is_cancelled};
-use crate::queue::{Entry, Work};
-use crate::record::{FinishHook, Interest, Kind, Policy, Record, Schedule};
-use crate::{
-    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskHandle, TaskState,
-    UserCancel, Visibility, WhenUnwanted,
-};
+use crate::queue::{Entry, SliceWork};
+use crate::record::{FinishHook, Interest, Policy, Record, Schedule};
+use crate::slice::Slice;
+use crate::{InPerform, KeyPolicy, Lane, Task, TaskContext, TaskHandle, TaskState};
 use async_task::Runnable;
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::Poll;
 use utils::{Error, Result, internal_error, lock, panic_message, user_error};
 use web_time::Instant;
-
-/// How a slice's closure ended, for its record.
-pub(crate) struct SliceOutcome {
-    pub state: TaskState,
-    pub error: Option<Error>,
-}
-
-/// A slice's closure as the context builds it, handed its own record so it
-/// can see its cancellation: answers its own handle, and reports how it
-/// ended for the record.
-pub(crate) type SliceRun = Box<dyn FnOnce(&Record, &mut dyn Any) -> SliceOutcome + Send>;
-
-/// A slice as the context hands it over: where it runs, and what runs.
-pub(crate) struct SliceSpec {
-    pub lane: Lane,
-    pub run: SliceRun,
-}
 
 /// The state a task's output puts it in, and the error to show for it. A
 /// cancellation that is not the task's own - `cancelled` is its record's
@@ -128,7 +109,6 @@ impl Inner {
             self.next_id(),
             task.name(),
             format!("{task:?}"),
-            Kind::Task,
             parent.cloned(),
             policy,
             schedule,
@@ -143,13 +123,6 @@ impl Inner {
         lock(&self.live).insert(record.id, record.clone());
         if let Some(parent) = parent {
             parent.add_child(record.id);
-            // A cancel landing between the record's creation (which read
-            // the flag) and the child's listing missed it: withdraw here
-            // what that cascade would have. Idempotent, so seeing it twice
-            // is fine.
-            if parent.is_cancelled() {
-                record.withdraw_interest(Interest::Parent);
-            }
         }
         if let Some((map_key, _, keyed)) = &mut keyed {
             keyed.insert(
@@ -161,6 +134,13 @@ impl Inner {
             );
         }
         drop(keyed);
+        // A cancel landing between the record's creation (which read the
+        // flag) and the child's listing missed it: withdraw here what that
+        // cascade would have. Idempotent, so seeing it twice is fine. After
+        // the keyed map's lock, which `withdraw` takes.
+        if parent.is_some_and(|parent| parent.is_cancelled()) {
+            self.withdraw(&record, Interest::Parent);
+        }
         if let Some(superseded) = superseded {
             self.cancel(superseded.id);
         }
@@ -214,10 +194,7 @@ impl Inner {
                     // The registry is gone: the runnable drops, and the
                     // future with it. Its record's waker would keep the
                     // allocation - and so the record - alive forever.
-                    None => {
-                        runnable.metadata().set_state_if_live(TaskState::Cancelled);
-                        runnable.metadata().forget_waker();
-                    }
+                    None => Entry::Future(runnable).discard(),
                 }
             },
         );
@@ -234,57 +211,20 @@ impl Inner {
         ))
     }
 
+    /// Queues `work` on `lane` as a slice of `task`, which it lives on until
+    /// it ran.
     pub(crate) fn spawn_slice(
-        self: &Arc<Self>,
-        parent: &Arc<Record>,
-        spec: SliceSpec,
-    ) -> Arc<Record> {
-        let now = self.now();
-        let record = Arc::new(Record::new(
-            self.next_id(),
-            parent.name.clone(),
-            format!("slice on the {:?} lane", spec.lane),
-            Kind::Slice,
-            Some(parent.clone()),
-            // Family, deadline and Perform policy are read through the parent.
-            Policy {
-                family: Family::Background,
-                lane: spec.lane,
-                when_unwanted: WhenUnwanted::Cancel,
-                visibility: Visibility::Invisible,
-                in_perform: InPerform::Continue,
-                on_quit: OnQuit::Cancel,
-                user_cancel: UserCancel::Refused {
-                    why: "A slice is part of its task's work: cancel the task, which cancels its slices"
-                        .to_owned(),
-                },
-                key: None,
-            },
-            Schedule {
-                ready_at: now,
-                deadline_at: None,
-            },
-            now,
-        ));
-        lock(&self.live).insert(record.id, record.clone());
-        parent.add_child(record.id);
-        // Born into a cancelled task: the cascade already ran.
-        if parent.is_cancelled() {
-            record.cancel();
-        }
-        let inner = Arc::downgrade(self);
-        let finishing = record.clone();
-        let run = spec.run;
-        let work: crate::queue::SliceWork = Box::new(move |resource: &mut dyn Any| {
-            let outcome = run(&finishing, resource);
-            if let Some(inner) = inner.upgrade() {
-                inner.finish(&finishing, outcome.state, outcome.error);
-            }
+        &self,
+        task: &Arc<Record>,
+        lane: Lane,
+        work: SliceWork,
+    ) -> Arc<Slice> {
+        let slice = task.add_slice(lane, self.now());
+        self.enqueue(Entry::Slice {
+            task: task.clone(),
+            slice: slice.clone(),
+            work,
         });
-        self.enqueue(Entry {
-            record: record.clone(),
-            work: Work::Slice(work),
-        });
-        record
+        slice
     }
 }

@@ -67,7 +67,7 @@ fn block_on_awaits_a_task_run_by_a_worker() {
 /// spawns would mask the loss: any later push re-wakes the worker.
 #[test]
 fn a_lane_wait_returns_at_once_if_the_queue_changed_since_it_looked() {
-    use crate::queue::{Entry, LaneQueue, Work};
+    use crate::queue::{Entry, LaneQueue};
     use crate::record::{Policy, Record, Schedule};
     let queue = Arc::new(LaneQueue::default());
     let now = Instant::now();
@@ -78,7 +78,6 @@ fn a_lane_wait_returns_at_once_if_the_queue_changed_since_it_looked() {
         TaskId(1),
         "task".to_owned(),
         String::new(),
-        Kind::Task,
         None,
         Policy {
             family: Family::Visible,
@@ -96,9 +95,10 @@ fn a_lane_wait_returns_at_once_if_the_queue_changed_since_it_looked() {
         },
         now,
     ));
-    queue.push(Entry {
-        record,
-        work: Work::Slice(Box::new(|_| {})),
+    queue.push(Entry::Slice {
+        slice: record.add_slice(Lane::Cpu, now),
+        task: record,
+        work: Box::new(|_| {}),
     });
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn({

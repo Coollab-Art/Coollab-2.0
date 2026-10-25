@@ -4,9 +4,9 @@
 //! the primitives in `sync` for `loom`'s; run with
 //! `RUSTFLAGS="--cfg loom" cargo test -p tasks --release`.
 
-use crate::queue::{Entry, LaneQueue, Work};
-use crate::record::{Kind, Policy, Record, Schedule};
-use crate::{Family, InPerform, Lane, OnQuit, TaskId, Visibility, WhenUnwanted};
+use crate::queue::{Entry, LaneQueue};
+use crate::record::{Policy, Record, Schedule};
+use crate::{Family, InPerform, Lane, OnQuit, TaskId, UserCancel, Visibility, WhenUnwanted};
 use loom::thread;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +18,6 @@ fn record(now: Instant) -> Arc<Record> {
         TaskId(1),
         "task".to_owned(),
         String::new(),
-        Kind::Task,
         None,
         Policy {
             family: Family::Visible,
@@ -58,9 +57,11 @@ fn a_worker_never_sleeps_through_a_push() {
             }
         });
         let pusher = thread::spawn(move || {
-            queue.push(Entry {
-                record: record(now),
-                work: Work::Slice(Box::new(|_| {})),
+            let task = record(now);
+            queue.push(Entry::Slice {
+                slice: task.add_slice(Lane::Cpu, now),
+                task,
+                work: Box::new(|_| {}),
             });
         });
         worker.join().unwrap();

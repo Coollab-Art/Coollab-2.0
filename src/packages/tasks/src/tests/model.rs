@@ -230,23 +230,17 @@ impl Model {
             Budget::All,
             Budget::Time(Duration::ZERO),
         ]);
-        let before: HashMap<TaskId, u64> = self
-            .tasks
-            .snapshot()
-            .into_iter()
+        let before = self.tasks.snapshot();
+        let polls_before: HashMap<TaskId, u64> = before
+            .iter()
             .map(|info| (info.id, info.timing.polls))
             .collect();
         let predicted = self.predict_winner(lane);
-        let candidates: Vec<String> = self
-            .tasks
-            .snapshot()
-            .iter()
-            .filter(|info| info.lane == lane && info.state == TaskState::Queued)
-            .map(|info| {
+        let candidates: Vec<String> = queued_entries(&before, lane)
+            .map(|(info, slice)| {
                 format!(
-                    "{} {:?} parent={:?} family={:?}/{:?} paused={} deadline={:?} cancelled={:?}",
+                    "{} slice={slice:?} parent={:?} family={:?}/{:?} paused={} deadline={:?} cancelled={:?}",
                     info.id,
-                    info.kind,
                     info.parent,
                     info.family,
                     info.effective_family,
@@ -269,17 +263,27 @@ impl Model {
         if let Budget::Count(1) = budget
             && outcome.ran == 1
         {
-            let ran: Vec<TaskId> = self
-                .tasks
-                .snapshot()
-                .into_iter()
+            let after = self.tasks.snapshot();
+            // A task polled, or a slice gone from its task: one has run.
+            let mut ran: Vec<EntryId> = after
+                .iter()
                 .filter(|info| {
-                    before
+                    polls_before
                         .get(&info.id)
                         .is_some_and(|polls| info.timing.polls > *polls)
                 })
-                .map(|info| info.id)
+                .map(|info| (info.id, 0))
                 .collect();
+            let slices_after: HashSet<EntryId> = after
+                .iter()
+                .flat_map(|info| info.slices.iter().map(|slice| (info.id, slice.number)))
+                .collect();
+            ran.extend(
+                before
+                    .iter()
+                    .flat_map(|info| info.slices.iter().map(|slice| (info.id, slice.number)))
+                    .filter(|slice| !slices_after.contains(slice)),
+            );
             if let Some(winner) = predicted
                 && !ran.is_empty()
             {
@@ -308,26 +312,25 @@ ops:
     /// The entry the lane should pop next, or `None` when the model cannot
     /// tell: a candidate it may know as cancelled, or a trigger's task whose
     /// ready time it does not track.
-    fn predict_winner(&self, lane: Lane) -> Option<TaskId> {
+    fn predict_winner(&self, lane: Lane) -> Option<EntryId> {
         let now = self.clock.now();
         let snapshot = self.tasks.snapshot();
         let by_id: HashMap<TaskId, &TaskInfo> =
             snapshot.iter().map(|info| (info.id, info)).collect();
-        let mut best: Option<(Priority, TaskId)> = None;
-        for info in snapshot
-            .iter()
-            .filter(|info| info.lane == lane && info.state == TaskState::Queued)
-        {
+        let mut best: Option<(Priority, EntryId)> = None;
+        // A slice runs as its task says, so `info` is its task's.
+        for (info, slice) in queued_entries(&snapshot, lane) {
             // The task this entry takes its policy from.
             let root = self.root_of(info, &by_id)?;
             if self.trigger_tasks.contains(&root) {
                 return None;
             }
             let known = self.known.get(&root)?;
-            if self.maybe_cancelled(info, &by_id) {
+            // A slice of a task that is over may have lost its handle.
+            if self.maybe_cancelled(info, &by_id) || (slice.is_some() && info.state.is_terminal()) {
                 return None;
             }
-            // Only an entry that never ran is held.
+            // Only a task that never ran is held.
             if info.paused || (self.perform && known.holds && info.timing.polls == 0) {
                 continue;
             }
@@ -335,17 +338,18 @@ ops:
             // declare no deadline of their own.
             let deadline_at = self.effective_deadline(info, &by_id);
             let due = deadline_at.is_some_and(|deadline_at| deadline_at <= now);
+            let entry = (info.id, slice.unwrap_or(0));
             let priority = (
                 due,
                 Reverse(if due { deadline_at } else { None }),
                 info.effective_family,
-                Reverse(info.id),
+                Reverse(entry),
             );
             if best.is_none_or(|(best, _)| priority > best) {
-                best = Some((priority, info.id));
+                best = Some((priority, entry));
             }
         }
-        best.map(|(_, id)| id)
+        best.map(|(_, entry)| entry)
     }
 
     fn effective_deadline(
@@ -512,10 +516,7 @@ ops:
     fn check(&self) {
         let snapshot = self.tasks.snapshot();
         for lane in Lane::ALL {
-            let queued = snapshot
-                .iter()
-                .filter(|info| info.lane == lane && info.state == TaskState::Queued)
-                .count();
+            let queued = queued_entries(&snapshot, lane).count();
             assert_eq!(
                 self.tasks.queued(lane),
                 queued,
@@ -530,14 +531,14 @@ ops:
                 "seed {}: nothing runs between steps",
                 self.seed
             );
-            if info.state.is_terminal() {
-                assert_eq!(
-                    info.kind,
-                    Kind::Task,
-                    "seed {}: a finished slice stayed",
-                    self.seed
-                );
-            }
+            assert!(
+                info.slices
+                    .iter()
+                    .all(|slice| slice.state == SliceState::Queued),
+                "seed {}: a slice of {} runs between steps",
+                self.seed,
+                info.id
+            );
             assert!(info.effective_family >= info.family);
         }
         for handle in &self.handles {
@@ -615,7 +616,27 @@ ops:
     }
 }
 
-type Priority = (bool, Reverse<Option<Instant>>, Family, Reverse<TaskId>);
+/// A task's own entry is its slice 0.
+type EntryId = (TaskId, u64);
+
+type Priority = (bool, Reverse<Option<Instant>>, Family, Reverse<EntryId>);
+
+/// What `lane` holds as the snapshot tells it: each queued task, and each
+/// slice still listed on a task, with its number.
+fn queued_entries(
+    snapshot: &[TaskInfo],
+    lane: Lane,
+) -> impl Iterator<Item = (&TaskInfo, Option<u64>)> {
+    snapshot.iter().flat_map(move |info| {
+        let own = (info.lane == lane && info.state == TaskState::Queued).then_some((info, None));
+        let slices = info
+            .slices
+            .iter()
+            .filter(move |slice| slice.lane == lane)
+            .map(move |slice| (info, Some(slice.number)));
+        own.into_iter().chain(slices)
+    })
+}
 
 /// A random body; `depth` bounds the nesting of child tasks.
 fn random_body(rng: &mut Rng, log: &Log, depth: usize) -> Option<Body> {

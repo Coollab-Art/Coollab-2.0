@@ -4,7 +4,7 @@
 //! every interleaving of them. Everything else in the crate keeps `std`.
 
 #[cfg(not(loom))]
-pub(crate) use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+pub(crate) use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(not(loom))]
 pub(crate) use std::sync::{Mutex, MutexGuard};
 // A browser has no worker to sleep on one.
@@ -12,20 +12,20 @@ pub(crate) use std::sync::{Mutex, MutexGuard};
 pub(crate) use std::sync::Condvar;
 
 #[cfg(loom)]
-pub(crate) use loom::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+pub(crate) use loom::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(loom)]
 pub(crate) use loom::sync::{Condvar, Mutex, MutexGuard};
 
 use std::sync::LockResult;
 
-/// `AtomicU8::try_update`, which `std` renamed from `fetch_update` (now
+/// `AtomicU64::try_update`, which `std` renamed from `fetch_update` (now
 /// deprecated) and `loom` still calls `fetch_update`.
 pub(crate) fn try_update(
-    atomic: &AtomicU8,
+    atomic: &AtomicU64,
     set_order: Ordering,
     fetch_order: Ordering,
-    update: impl FnMut(u8) -> Option<u8>,
-) -> Result<u8, u8> {
+    update: impl FnMut(u64) -> Option<u64>,
+) -> Result<u64, u64> {
     #[cfg(not(loom))]
     return atomic.try_update(set_order, fetch_order, update);
     #[cfg(loom)]

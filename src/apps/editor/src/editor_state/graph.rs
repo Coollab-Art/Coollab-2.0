@@ -170,8 +170,8 @@ impl EditorState {
         else {
             return;
         };
-        let Some(end) = handle.try_end() else {
-            // Finished says the output is there (`try_end`).
+        let Some(end) = handle.try_take_end() else {
+            // Finished says the output is there (`try_take_end`).
             self.errors.set_status(
                 StatusKey::Compile,
                 utils::internal_error!("a finished compile has no outcome"),

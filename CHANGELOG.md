@@ -64,7 +64,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 Placeholder text in text fields (like the export dialog's file name) is dimmed and in italics, so it no longer looks like text already typed in
 - 🤏 Closing Coollab while an image is still being exported asks first instead of losing it - keep working, quit anyway, or quit once the export is done - and the window disappears at once even when settings are still being saved
 - ✨ Screen readers: menus and panels describe themselves through AccessKit (the node canvas doesn't yet)
-- ✨ Scripting: tools and AI agents can drive the editor over HTTP and MCP - run any command, take screenshots, read what's on screen and click it
+- ✨ Scripting: tools and AI agents can drive the editor over HTTP and MCP - run any command, take screenshots, read what's on screen and click it, and follow every command run and every background job with its progress as it happens
 - ✨ Packages for every platform: a zip for Windows, a signed and notarized app for macOS (Apple Silicon and Intel in one download), and a Flatpak or a tarball for Linux
 - ✨ App icon on every platform, in the taskbar, the Dock and the Linux app menus
 - 🤏 If Coollab can't start, it says why in a message box instead of closing silently

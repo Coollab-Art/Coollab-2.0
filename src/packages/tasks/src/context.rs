@@ -1,6 +1,7 @@
 use crate::handle::cancelled_error;
 use crate::record::{Record, Schedule};
-use crate::scheduler::{Inner, SliceOutcome, SliceSpec, outcome_of};
+use crate::scheduler::Inner;
+use crate::slice::{Slice, SliceEnd, SliceRun};
 use crate::{Lane, Progress, Task, TaskHandle, TaskId};
 use std::any::Any;
 use std::future::Future;
@@ -122,38 +123,32 @@ impl TaskContext {
             // sees its sender dropped and answers "cancelled".
             return SliceHandle {
                 receiver,
-                record: None,
+                slice: None,
                 tasks: self.tasks.clone(),
             };
         };
-        // Its own record, not the parent's: cancelling the parent cascades to
-        // it, and so does dropping its handle or cancelling it from the
-        // monitor.
-        let closure = Box::new(move |slice: &Record, resource: &mut dyn Any| {
-            let output = if slice.is_cancelled() {
+        let closure = Box::new(move |run: SliceRun<'_>| {
+            let output = if run.cancelled {
                 Err(cancelled_error())
             } else {
-                match resource.downcast_mut::<G>() {
-                    Some(resource) => {
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(resource)))
-                            .map_err(|panic| {
-                                internal_error!("a slice panicked: {}", panic_message(&*panic))
-                            })
-                    }
-                    None => Err(internal_error!(
-                        "a slice on the {lane:?} lane asked for a resource of type `{}`, which is not what that lane is polled with",
-                        std::any::type_name::<G>()
-                    )),
-                }
+                // The work's own panic is caught inside, so the lane's scope
+                // learns of it; this one catches a panic of the scope's.
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    run.scoped(|resource| run_on_resource(lane, resource, work))
+                }))
+                .unwrap_or_else(|panic| {
+                    Err(internal_error!(
+                        "the {lane:?} lane's slice scope panicked: {}",
+                        panic_message(&*panic)
+                    ))
+                })
             };
-            let (state, error) = outcome_of(&output, slice.is_cancelled());
             let _ = sender.send(output);
-            SliceOutcome { state, error }
         });
-        let record = tasks.spawn_slice(&self.record, SliceSpec { lane, run: closure });
+        let slice = tasks.spawn_slice(&self.record, lane, closure);
         SliceHandle {
             receiver,
-            record: Some(record),
+            slice: Some(slice),
             tasks: self.tasks.clone(),
         }
     }
@@ -165,12 +160,38 @@ impl TaskContext {
     }
 }
 
+/// A slice's work on the lane's resource, if it is the type the slice asked
+/// for, with whether it panicked.
+fn run_on_resource<G: 'static, R>(
+    lane: Lane,
+    resource: &mut dyn Any,
+    work: impl FnOnce(&mut G) -> R,
+) -> (Result<R>, SliceEnd) {
+    let Some(resource) = resource.downcast_mut::<G>() else {
+        let error = internal_error!(
+            "a slice on the {lane:?} lane asked for a resource of type `{}`, which is not what that lane is polled with",
+            std::any::type_name::<G>()
+        );
+        return (Err(error), SliceEnd::Ran);
+    };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(resource))) {
+        Ok(output) => (Ok(output), SliceEnd::Ran),
+        Err(panic) => (
+            Err(internal_error!(
+                "a slice panicked: {}",
+                panic_message(&*panic)
+            )),
+            SliceEnd::Panicked,
+        ),
+    }
+}
+
 /// The result of a slice. Dropping it before the slice answered skips the
 /// slice.
 pub struct SliceHandle<R> {
     receiver: oneshot::Receiver<Result<R>>,
     /// `None` only when the slice could not be spawned at all.
-    record: Option<Arc<Record>>,
+    slice: Option<Arc<Slice>>,
     tasks: Weak<Inner>,
 }
 
@@ -186,19 +207,19 @@ impl<R> Future for SliceHandle<R> {
 
 impl<R> Drop for SliceHandle<R> {
     fn drop(&mut self) {
-        // Whether the slice answered is read off the channel, not the
-        // record: the slice sends before its record is finished, and the
-        // common case - awaited, then dropped - must not cancel a slice that
-        // is over and wake the whole lane for it.
+        // Whether the slice answered is read off the channel: the common
+        // case - awaited, then dropped - must not cancel a slice that is
+        // over and wake the whole lane for it.
         let unanswered = matches!(
             self.receiver.try_recv(),
             Err(oneshot::error::TryRecvError::Empty)
         );
-        if unanswered
-            && let Some(record) = &self.record
-            && let Some(tasks) = self.tasks.upgrade()
-        {
-            tasks.cancel(record.id);
+        if unanswered && let Some(slice) = &self.slice {
+            slice.cancel();
+            // A worker asleep on the lane has to see the cancelled entry.
+            if let Some(tasks) = self.tasks.upgrade() {
+                tasks.notify_lane(slice.lane);
+            }
         }
     }
 }

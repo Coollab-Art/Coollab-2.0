@@ -5,7 +5,7 @@ use crate::command::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use tasks::{Kind, TaskId, UserCancel};
+use tasks::{TaskId, UserCancel};
 use utils::Result;
 
 /// Stop a background task, and everything it started. Cooperative: it stops
@@ -22,29 +22,17 @@ impl Command for Cancel {
         Ok(CommandOutput::Nothing.into())
     }
 
-    /// Not a slice: nothing stops one that runs, and cancelling its task
-    /// cancels the ones still queued (`192-Task System.md`). Nor a task
-    /// declaring `UserCancel::Refused`, whose reason it passes on.
+    /// Not a task declaring `UserCancel::Refused`, whose reason it passes on.
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let Some(info) = ctx.tasks.info(TaskId(self.id)) {
-            if info.kind == Kind::Slice
-                && let Some(parent) = info.parent
-            {
-                return Availability::Unavailable {
-                    reason: format!(
-                        "#{} is a slice of task {parent}, and a slice cannot be cancelled on its own: cancel {parent}, which cancels its slices too",
-                        self.id
-                    ),
-                };
-            }
-            if let UserCancel::Refused { why } = info.user_cancel {
-                return Availability::Unavailable {
-                    reason: format!(
-                        "task #{} ({}) cannot be cancelled. {why}. It stops when the editor quits.",
-                        self.id, info.name
-                    ),
-                };
-            }
+        if let Some(info) = ctx.tasks.info(TaskId(self.id))
+            && let UserCancel::Refused { why } = info.user_cancel
+        {
+            return Availability::Unavailable {
+                reason: format!(
+                    "task #{} ({}) cannot be cancelled. {why}. It stops when the editor quits.",
+                    self.id, info.name
+                ),
+            };
         }
         require_live(ctx, self.id)
     }

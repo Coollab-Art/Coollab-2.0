@@ -147,27 +147,19 @@ fn the_history_keeps_the_last_finished_tasks_only() {
 }
 
 #[test]
-fn finished_slices_leave_the_registry() {
+fn slices_are_not_tasks_of_the_registry() {
     let (tasks, _, log) = tasks();
     let mut task = probe("task", Family::Visible, &log);
     task.body = body(|task| async move {
         task.cpu(|| 1).await?;
         task.cpu(|| 2).await
     });
-    tasks.spawn(task).unwrap();
-    tasks.poll(Lane::Cpu, &mut (), Budget::Count(1));
-    assert_eq!(
-        tasks
-            .snapshot()
-            .iter()
-            .filter(|info| info.kind == Kind::Slice)
-            .count(),
-        1
-    );
+    let first = tasks.spawn(task).unwrap();
     poll_all(&tasks, Lane::Cpu);
-    let snapshot = tasks.snapshot();
-    assert_eq!(snapshot.len(), 1);
-    assert_eq!(snapshot[0].kind, Kind::Task);
+    let second = tasks.spawn(probe("second", Family::Visible, &log)).unwrap();
+    assert_eq!(tasks.snapshot().len(), 2);
+    // Its slices took no task id.
+    assert_eq!(second.id().0, first.id().0 + 1);
 }
 
 #[test]
@@ -303,7 +295,6 @@ fn snapshots_name_the_task_and_what_it_declared() {
     assert_eq!(info.family, Family::Requested);
     assert_eq!(info.in_perform, InPerform::Hold);
     assert_eq!(info.key, Some(TaskKey("k".to_owned())));
-    assert_eq!(info.kind, Kind::Task);
     assert_eq!(info.parent, None);
     assert!(!info.paused);
 }
