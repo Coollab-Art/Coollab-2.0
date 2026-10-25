@@ -1,7 +1,7 @@
 use crate::handle::cancelled_error;
 use crate::record::{Record, Schedule};
 use crate::scheduler::Inner;
-use crate::slice::{Slice, SliceEnd, SliceRun};
+use crate::slice::{Slice, SliceRun};
 use crate::{Lane, Progress, Task, TaskHandle, TaskId};
 use std::any::Any;
 use std::future::Future;
@@ -131,8 +131,8 @@ impl TaskContext {
             let output = if run.cancelled {
                 Err(cancelled_error())
             } else {
-                // The work's own panic is caught inside, so the lane's scope
-                // learns of it; this one catches a panic of the scope's.
+                // The work's own panic is caught inside, inside the lane's
+                // scope; this one catches a panic of the scope's.
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     run.scoped(|resource| run_on_resource(lane, resource, work))
                 }))
@@ -161,29 +161,20 @@ impl TaskContext {
 }
 
 /// A slice's work on the lane's resource, if it is the type the slice asked
-/// for, with whether it panicked.
+/// for.
 fn run_on_resource<G: 'static, R>(
     lane: Lane,
     resource: &mut dyn Any,
     work: impl FnOnce(&mut G) -> R,
-) -> (Result<R>, SliceEnd) {
+) -> Result<R> {
     let Some(resource) = resource.downcast_mut::<G>() else {
-        let error = internal_error!(
+        return Err(internal_error!(
             "a slice on the {lane:?} lane asked for a resource of type `{}`, which is not what that lane is polled with",
             std::any::type_name::<G>()
-        );
-        return (Err(error), SliceEnd::Ran);
+        ));
     };
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(resource))) {
-        Ok(output) => (Ok(output), SliceEnd::Ran),
-        Err(panic) => (
-            Err(internal_error!(
-                "a slice panicked: {}",
-                panic_message(&*panic)
-            )),
-            SliceEnd::Panicked,
-        ),
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(resource)))
+        .map_err(|panic| internal_error!("a slice panicked: {}", panic_message(&*panic)))
 }
 
 /// The result of a slice. Dropping it before the slice answered skips the

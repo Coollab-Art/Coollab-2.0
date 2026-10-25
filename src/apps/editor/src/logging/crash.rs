@@ -73,10 +73,12 @@ pub fn answer_crash(directory: &Path) {
 }
 
 /// Logs a panic - its message, where, which thread, and a backtrace - before
-/// the default hook prints it. A panic on the main thread then ends the
-/// process, the log flushed and the crash marker left: unwinding out of
-/// winit's event loop left the process hanging, its window gone, instead of
-/// exiting. A panic elsewhere unwinds as usual: a task's becomes its error.
+/// the default hook prints it, then ends the process, the log flushed and
+/// the crash marker left, whichever thread panicked: a panic is a bug, and
+/// nothing goes on running on what it left behind (`192-Task System.md`).
+/// From here rather than by unwinding: unwinding out of winit's event loop
+/// left the process hanging, its window gone, and the task system turns a
+/// task's panic into its error, which only this keeps from being survived.
 pub fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
@@ -93,10 +95,9 @@ pub fn install_panic_hook() {
             std::backtrace::Backtrace::force_capture()
         );
         previous(panic);
-        if thread.name() == Some("main") {
-            super::flush_writers();
-            std::process::exit(101);
-        }
+        // Not waiting on a lock the panicking thread may hold.
+        super::flush_writers_unless_busy();
+        std::process::exit(101);
     }));
 }
 

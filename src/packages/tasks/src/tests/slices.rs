@@ -417,32 +417,6 @@ fn a_scope_on_a_lane_polled_with_another_resource_fails_its_slices_internally() 
 }
 
 #[test]
-fn a_lanes_scope_learns_that_its_slice_panicked() {
-    let (tasks, _, log) = tasks();
-    let ends = Arc::new(Mutex::new(Vec::new()));
-    tasks.set_slice_scope(Lane::Gpu, {
-        let ends = ends.clone();
-        move |resource: &mut (), slice| {
-            ends.lock().unwrap().push(slice(resource));
-            Ok(())
-        }
-    });
-    let mut task = probe("task", Family::Visible, &log);
-    task.body = body(|task| async move {
-        let _ = task.gpu(|_: &mut ()| -> u32 { panic!("boom") }).await;
-        task.gpu(|_: &mut ()| 1).await
-    });
-    let handle = tasks.spawn(task).unwrap();
-    for _ in 0..2 {
-        poll_all(&tasks, Lane::Cpu);
-        tasks.poll(Lane::Gpu, &mut (), Budget::All);
-    }
-    poll_all(&tasks, Lane::Cpu);
-    assert_eq!(handle.try_output().unwrap().unwrap(), 1);
-    assert_eq!(*ends.lock().unwrap(), [SliceEnd::Panicked, SliceEnd::Ran]);
-}
-
-#[test]
 fn a_scope_that_panics_fails_its_slice_and_the_lane_survives() {
     let (tasks, _, log) = tasks();
     tasks.set_slice_scope(Lane::Gpu, |_: &mut (), _| -> utils::Result<()> {

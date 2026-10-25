@@ -9,7 +9,6 @@ pub(crate) use run::current_record;
 
 use crate::queue::{Lanes, Reschedule};
 use crate::record::{Interest, Record, Schedule};
-use crate::slice::SliceEnd;
 use crate::{
     Family, InPerform, Lane, OnQuit, Task, TaskHandle, TaskId, TaskInfo, TaskKey, TaskState,
 };
@@ -177,19 +176,17 @@ impl Tasks {
     }
 
     /// Wraps every slice `lane` runs: `scope` is handed the lane's resource
-    /// and the slice, runs the slice on it, and learns whether it panicked -
-    /// which may have left the resource half-updated, for the scope to
-    /// rebuild. An `Err` it returns becomes the slice's output, so an error
-    /// the scope catches around the slice fails that slice's task
-    /// (`192-Task System.md`). Set once per lane, before the lane runs a
-    /// slice; a second scope is ignored.
+    /// and the slice, and runs the slice on it. An `Err` it returns becomes
+    /// the slice's output, so an error the scope catches around the slice
+    /// fails that slice's task (`192-Task System.md`). Set once per lane,
+    /// before the lane runs a slice; a second scope is ignored.
     pub fn set_slice_scope<R: 'static>(
         &self,
         lane: Lane,
-        scope: impl Fn(&mut R, &mut dyn FnMut(&mut R) -> SliceEnd) -> Result<()> + Send + Sync + 'static,
+        scope: impl Fn(&mut R, &mut dyn FnMut(&mut R)) -> Result<()> + Send + Sync + 'static,
     ) {
         self.0.lanes.get(lane).set_scope(Box::new(
-            move |resource: &mut dyn Any, slice: &mut dyn FnMut(&mut dyn Any) -> SliceEnd| {
+            move |resource: &mut dyn Any, slice: &mut dyn FnMut(&mut dyn Any)| {
                 let resource = resource.downcast_mut::<R>().with_internal_context(|| {
                     format!(
                         "the {lane:?} lane's slice scope takes a `{}`, which is not what the lane is polled with",

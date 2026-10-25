@@ -65,7 +65,7 @@ use crate::toasts::Toasts;
 use graph::{CompileKey, Compiling};
 #[cfg(not(target_arch = "wasm32"))]
 use tasks::Trigger;
-use tasks::{Lane, SliceEnd, TaskHandle, Tasks};
+use tasks::{Lane, TaskHandle, Tasks};
 
 use ui_automation::UiAutomation;
 
@@ -227,16 +227,7 @@ impl EditorState {
         // Each Gpu slice in its own error scopes: what the GPU refuses during
         // a background job's step fails that job, not the next live frame.
         tasks.set_slice_scope(Lane::Gpu, |runtime: &mut Runtime, slice| {
-            let mut end = SliceEnd::Ran;
-            let caught = runtime.catch_errors("run a background job's step", |runtime| {
-                end = slice(runtime)
-            });
-            // It may have left the runtime half-updated: rebuilt from scratch,
-            // the preview's function with it (`take_function_dropped`).
-            if end == SliceEnd::Panicked {
-                runtime.reset(true);
-            }
-            caught
+            runtime.catch_errors("run a background job's step", |runtime| slice(runtime))
         });
 
         errors.set_repaint(egui_ctx);

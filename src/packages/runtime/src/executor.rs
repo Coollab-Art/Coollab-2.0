@@ -90,8 +90,7 @@ impl Runtime {
     }
 
     /// Reuses the existing wgpu context. If `reset_gpu_caches` is true, also drops the texture
-    /// pool and the other GPU-tied caches: for fair benchmarking, or to rebuild a runtime
-    /// a caller panicked while holding.
+    /// pool and the other GPU-tied caches, for fair benchmarking.
     /// See `29-Snapshot Test Infrastructure.md`.
     pub fn reset(&mut self, reset_gpu_caches: bool) {
         self.sequence = RtFunction::empty(); // TODO(Runtime) should be set to None

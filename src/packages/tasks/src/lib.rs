@@ -4,8 +4,11 @@
 //! monitor and for clients. Inside `run`, a [`TaskContext`] starts slices on
 //! a lane and awaits them, so a long export pipelines its GPU renders against
 //! its CPU encodes without holding a thread. Domain-agnostic: the app supplies
-//! the lanes' resources and the task types. See `192-Task System.md` and
-//! `guidelines/tasks.md`.
+//! the lanes' resources and the task types. A task or a slice that panics
+//! fails with an internal error rather than taking its worker down, so
+//! whoever awaits it hears of it instead of hanging; an app that holds a
+//! panic fatal ends the process from its panic hook, which runs first. See
+//! `192-Task System.md` and `guidelines/tasks.md`.
 
 #![forbid(unsafe_code)]
 
@@ -35,7 +38,7 @@ pub use pollster::block_on;
 pub use progress::Progress;
 pub use record::{TaskId, TaskState};
 pub use scheduler::{Budget, Clock, Config, PollOutcome, Tasks, TasksToHandleBeforeQuitting};
-pub use slice::{SliceEnd, SliceInfo, SliceState};
+pub use slice::{SliceInfo, SliceState};
 pub use task::{
     InPerform, KeyPolicy, Lane, OnQuit, Task, TaskKey, UserCancel, Visibility, WhenUnwanted,
 };

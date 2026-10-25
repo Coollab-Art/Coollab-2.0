@@ -16,16 +16,7 @@ use web_time::Instant;
 /// A lane's scope as the lane stores it, its resource type erased; see
 /// `Tasks::set_slice_scope`.
 pub(crate) type SliceScope =
-    Box<dyn Fn(&mut dyn Any, &mut dyn FnMut(&mut dyn Any) -> SliceEnd) -> Result<()> + Send + Sync>;
-
-/// How a slice's work went, as its lane's scope learns it. One that panicked
-/// held the lane's resource, which it may have left half-updated: the
-/// scope's to rebuild.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SliceEnd {
-    Ran,
-    Panicked,
-}
+    Box<dyn Fn(&mut dyn Any, &mut dyn FnMut(&mut dyn Any)) -> Result<()> + Send + Sync>;
 
 /// What a slice's closure is handed when its lane runs it.
 pub(crate) struct SliceRun<'a> {
@@ -37,20 +28,17 @@ pub(crate) struct SliceRun<'a> {
 
 impl SliceRun<'_> {
     /// Runs `work` on the resource, inside the lane's scope if it has one.
-    pub fn scoped<T>(self, work: impl FnOnce(&mut dyn Any) -> (Result<T>, SliceEnd)) -> Result<T> {
+    pub fn scoped<T>(self, work: impl FnOnce(&mut dyn Any) -> Result<T>) -> Result<T> {
         let Some(scope) = self.scope else {
-            return work(self.resource).0;
+            return work(self.resource);
         };
         let mut work = Some(work);
         let mut output = None;
-        let scoped = scope(self.resource, &mut |resource| match work.take() {
-            Some(work) => {
-                let (result, end) = work(resource);
-                output = Some(result);
-                end
-            }
+        let scoped = scope(self.resource, &mut |resource| {
             // Run twice by the scope: the slice already did its work.
-            None => SliceEnd::Ran,
+            if let Some(work) = work.take() {
+                output = Some(work(resource));
+            }
         });
         match (scoped, output) {
             (Err(error), _) => Err(error),

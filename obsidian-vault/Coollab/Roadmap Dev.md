@@ -17,6 +17,12 @@ Also thumbnail caches is the same mechanism ?
 
 ### User Settings
 
+### Error reporting
+
+serialization will be nice to save eg the mail they entered so they don't have to type it all the time (needs to be serialized as user data, not project data)
+next to the optional mail field, say that this report is otherwise completely anonymous
+details = what do we collect?
+
 ### Split editor / window / Async runtime
 
 - share one runtime between all the output windows ? How does it work if each has its own render loop schedule?
