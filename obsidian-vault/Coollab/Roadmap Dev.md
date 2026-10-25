@@ -7,13 +7,6 @@ Also thumbnail caches is the same mechanism ?
 
 ### Serialization
 
-(btw, one hisotyr per scene? would make sense)
-
-- setup backward compatibility now?
-- need its own solid battery of tests?
-- each scene should be a separate file
-- autosave
-- copy/paste of nodes should go into the clipboard, as serialized data
 
 ### User Settings
 
@@ -338,7 +331,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - Midi cleanup:
   - reintroduce "emulate midi controller"
 - Save cleanup
-  - [ ] Save / Load several projects
   - [ ] save ndi path (as a user setting, not project setting)
 - faire la vue où on peut voir toutes les variables, avec les trois onglets "Custom", "Core" et "Parameters" (pas sûr du nom du dernier)
   - Ptet les variables en plus du nom et de l'id ont une source" qui dit de quel node / scène ça vient, mais ptet trop compliqué à maintenir

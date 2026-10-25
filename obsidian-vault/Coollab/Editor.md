@@ -27,7 +27,7 @@ Design each first-pass decision so these stay possible. Each links to where the 
 
 - **[[Task]] system** - exists (`192-Task System.md`); what is still to move onto it - opening fast and filling in behind (loading every node, then compiling the ISFs), [[Thumbnail]] rendering, hot-reload, autosave - and how GPU resources and compiled ISFs get shared across all of that are tracked in [[Task]] and [[Runtime]].
 	- The image/gif effect-preview code (`169-Effect Previews.md`, plus quick-and-dirty work on a branch) is the seed for auto-generated thumbnails.
-- **[[Serialization]] / [[Scene]] export-import** - [[Scene]]s save separately from the project so they can be reimported elsewhere. Local (this project only) vs Global (all your projects). Precompiled or not, preparing for the [[Marketplace]]. Should compilation artifacts be cached to disk to speed up project loading?
+- **[[Serialization]] / [[Scene]] export-import** - precompiled or not, preparing for the [[Marketplace]]? Should compilation artifacts be cached to disk to speed up project loading? (Local vs global scenes and export: `211-Scenes and Library Copies.md`.)
 - **Nodes menu** - see [[Nodes Menu, Categories]] and [[Thumbnail]].
 	- A thumbnail for everything, auto-generated or a manual icon where that reads better.
 	- **Auto-classification** into Generator / Post-Process / Transition / Blend Mode, applied uniformly to builtin nodes, ISFs, *and* user-created scenes (which appear in the menu as ordinary nodes) - see [[Automatically assign a category to nodes]]. Concrete payoff: the [[Switcher]] wants a Transition, so its dropdown lists every node classified as one, user-made scenes included.
@@ -77,3 +77,7 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 ## Canvas keys
 
 - The canvas's keys are gated two ways: Delete only while the pointer is over the canvas (`egui-noodle`), the arrows, F and Home whenever no text field or modal dialog has the keyboard. Pick one? Pointer-gating is what Blender does and would stop F acting on the canvas while the user works in another panel, but a keyboard-only user can't hover.
+
+## Undo and drags
+
+- One undo history per project that switches to the change's scene and frames its nodes, and the drag preview layer: an overlay API in [[egui-noodle]], one `MoveNodes` on release (`209-Undo Scope and Drag Preview.md`).

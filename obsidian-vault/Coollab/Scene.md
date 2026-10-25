@@ -3,7 +3,6 @@
 - [ ] Start designing a Media Grid like in Resolume (the `Launchpad`). Maybe the blackboard should not only contain floats, but also an image selector? Or do it the other way around, current Coollab = one scene, and the Launchpad allows you to switch between scenes
 
 ## Use cases 
-- Collaborative VJ project: each person creates a scene, and then we merge them in a common project at the end (would be nice to put all scenes in a shared folder (Drive, Git), and then link them in the common project, so that updating a scene file automatically update in the aggregating project (Imported scene, with a relative path. OR we can add Scene Folders where all scenes in that folder are automatically imported (by default the only scene folder is one in user data)))
 - [[Multiple scenes on the same screen]]
 - [[Timeline]]
 - [[Image Switcher (Launchpad Node)]]
@@ -53,3 +52,9 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - Variable namespacing across scenes: today scenes share a `/Exposed/speed` variable in the Blackboard, which is intentional. If we ever want per-scene namespacing (e.g. `scenes/<scene_name>/my_var`), we'll need a prefixing scheme.
 - Switcher caching: `OpSwitcher::version()` returns `AlwaysChanges`, so the active subgraph re-renders every frame. Tracking version changes across subgraph boundaries (e.g. forwarding the active subgraph's hash up) would unlock skipping when nothing changed - currently avoided for complexity.
+
+## From [211-Scenes and Library Copies](../../post-mortems/211-Scenes%20and%20Library%20Copies.md)
+
+- Build scene kinds: `Scene { id, name, origin, pinned_thumbnail, content: SceneContent }`, a `SceneKind` trait with `interface()` (computed, never stored) and `to_data_graph()`, and `Edit` split into `Project` plus one group per kind.
+- Promote to library, fork back, export / import a `.coollab-scene` (state only, no history, with the scenes it instances, definitions, assets and a thumbnail), the library update badge.
+- An "auto-update unmodified copies" setting for node authors, so a library ISF they edit hot-reloads in an open project.

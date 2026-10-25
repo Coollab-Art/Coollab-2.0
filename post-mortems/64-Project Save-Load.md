@@ -2,6 +2,8 @@
 
 *2026 April 8*
 
+*Superseded by [207-Project Document and Sync.md](207-Project%20Document%20and%20Sync.md) - describes the Dioxus prototype's single JSON5 project file.*
+
 Auto-save project state on close, auto-load on open. Single file containing scenes, blackboard variables, and output configs.
 
 ## File Format: JSON5

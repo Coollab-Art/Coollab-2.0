@@ -1,0 +1,19 @@
+# Project Assets
+
+*2026 October 25*
+
+*Status: decided, not yet implemented. Depends on the project document (`207-Project Document and Sync.md`).*
+
+How images, videos and other files a project uses are stored, for solo projects and for projects shared through Drive.
+
+## Alternatives considered
+
+**Copied into the project by default, vs. linked in place, vs. always copied.** Linking keeps disk usage down but breaks a project the day a file in Downloads gets deleted; always copying duplicates huge videos and a VJ's clip library. Chosen: below a size threshold every import is copied, with its origin recorded and refreshed when the original changes (editing in Krita still updates live); above it, one inline choice: **move** into the project (the default, for a video just downloaded; the original goes to the recycle bin across drives), **copy**, or **leave in place**. Undoing an import removes the reference and never moves or deletes a file, since a teammate may use it - moving the file back on undo was the first version.
+
+**One logical asset, vs. one file per content version.** Content-addressed files dedup for free and let the history restore the exact pixels of any moment, but every Krita save leaves a new file behind and uploads it, the folder fills with hashes the user can't map to "sunset.png", and cleaning old versions has to ask whether the history or a teammate's unsynced work still needs one. The user ranked undoing an asset change as unimportant against disk space and Drive quota. Chosen: an asset is an id in the document; its file is named after the id and overwritten in place on refresh, keeping no versions; going back in history shows today's texture. The asset records who refreshed it last, so a texture that changes under a teammate can be explained. Dedup at import was considered and left out: it needs a hash per asset, and merging two imports of identical content from different originals would make one refresh change both.
+
+**No automatic garbage collection, vs. GC tied to history and compaction.** GC races a teammate whose unsynced edit still uses an asset, and users keep files around to use later. A "Clean up unused assets" command lists the assets used nowhere, with sizes, and moves what the user ticks to the recycle bin.
+
+**Relative links checked by each person, vs. requiring shared files inside the project folder, vs. copying every link once a project is shared.** The user's common layout is one Drive folder holding the Coollab project next to an After Effects project and its renders. Requiring files inside the project would force that layout; copying every linked file as soon as a second person appears duplicated renders that already sync and re-uploaded them on every render. Detecting where a synced folder starts was judged too complicated, and is not needed: a link is a relative path (absolute as fallback), each person checks that their links resolve and publishes what is missing, and whoever has a missing file copies it in after claiming the job through the document, so two people never both upload it.
+
+**Thumbnails: automatic ones local, only pinned ones shared, vs. sharing automatic thumbnails.** Shared automatic thumbnails let a teammate see them immediately, but they would pile up in the document's history or, as files, be rewritten and uploaded on every edit, with two GPUs rendering slightly different bytes for the same scene. A per-person thumbnail file and a single shared file were both considered on the way. Chosen: automatic thumbnails are derived data, regenerated on each machine into the local cache; only a thumbnail the user pins on purpose goes into the document. Exports and library items carry one generated at export. Picking the most varied of several frames was rejected as overkill for per-category rules rendering frame 0.
