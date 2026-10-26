@@ -10,6 +10,12 @@ pub fn stable_hash_two_strings(a: &str, b: &str) -> u64 {
     fnv1a(a.bytes().chain([0xFF]).chain(b.bytes()))
 }
 
+/// [`stable_hash`] of raw bytes: a checksum that reads the same in every
+/// version.
+pub fn stable_hash_of_bytes(bytes: &[u8]) -> u64 {
+    fnv1a(bytes.iter().copied())
+}
+
 fn fnv1a(bytes: impl Iterator<Item = u8>) -> u64 {
     const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
     const FNV_PRIME: u64 = 0x100000001b3;

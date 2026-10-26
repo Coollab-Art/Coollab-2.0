@@ -4,8 +4,12 @@
 //! bring it to the current one. What a file holds is told by its name, not by
 //! the file. See `207-Project Document and Sync.md`.
 //!
-//! The project document is not one of these: it is a CRDT, with its own
-//! storage.
+//! The project document is not one of these: it is a CRDT, appended to
+//! records files ([`append_record`]) change by change.
+
+mod records;
+
+pub use records::*;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

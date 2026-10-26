@@ -34,6 +34,7 @@ use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
+use crate::project::Projects;
 use crate::quit::Quit;
 use crate::settings::Settings;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
@@ -49,6 +50,7 @@ use tasks::{
 use tokio::sync::oneshot;
 use utils::Result;
 use variables::prelude::Blackboard;
+use winit::window::Window;
 
 /// One thing the user can do. Implemented once per action, one file each, in
 /// `commands`, together with its [`StaticRisk`].
@@ -408,6 +410,11 @@ pub struct CommandContext<'a> {
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
     pub ui: &'a mut egui::Ui,
+    /// The open project. Switching to another is a task's, once it has read
+    /// the folder.
+    pub projects: &'a Projects,
+    /// What the OS file picker is modal to. `None` without a window.
+    pub dialog_parent: Option<&'a Window>,
     history: &'a mut History,
 }
 
@@ -431,6 +438,8 @@ impl<'a> CommandContext<'a> {
         errors: &'a mut Errors,
         log: Option<&'a LogSession>,
         ui: &'a mut egui::Ui,
+        projects: &'a Projects,
+        dialog_parent: Option<&'a Window>,
         history: &'a mut History,
     ) -> Self {
         Self {
@@ -453,6 +462,8 @@ impl<'a> CommandContext<'a> {
             window_captures: Vec::new(),
             ui_tree_requests: Vec::new(),
             ui,
+            projects,
+            dialog_parent,
             history,
         }
     }

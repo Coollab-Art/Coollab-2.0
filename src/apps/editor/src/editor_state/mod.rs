@@ -28,6 +28,7 @@ mod dispatch;
 mod frame;
 mod graph;
 mod painting;
+mod project;
 #[cfg(test)]
 mod test_access;
 mod ui_automation;
@@ -59,6 +60,7 @@ use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::nodes_library::{StartWatchingNodeFiles, watch_node_files};
 use crate::preview::Preview;
 use crate::preview_png::WindowCaptureSender;
+use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::settings::{SaveSettingsFile, Settings};
 use crate::tabs::{Tab, create_dock_state};
@@ -111,6 +113,10 @@ pub struct EditorState {
     node_watcher: Option<Arc<foldwatch::Watcher>>,
     document: Document,
     history: History,
+    /// The project the document is saved in.
+    projects: Projects,
+    /// Opening the project the editor starts with, until it is open.
+    opening_project: Option<TaskHandle<CommandOutput>>,
     /// What the UI asked for this frame, run once the frame is built.
     commands: CommandQueue,
     node_ids: NodeIdMinter,
@@ -291,13 +297,21 @@ impl EditorState {
         // log goes out with bug reports.
         tracing::info!(target: "coollab::system", "machine: {}", settings.machine_id);
 
+        // Empty until the project the editor starts with is open.
         let document = Document::new();
         let history = History::new(&document);
+        let projects = Projects::new(&tasks, directories.machine.join("projects"));
+        let opening_project = tasks.spawn(SwitchProject {
+            switch: Switch::Reopen(settings.recent_projects.first().cloned()),
+            untitled_folder: projects.untitled_folder.clone(),
+        })?;
         Ok(Self {
             nodes_lib,
             node_watcher: None,
             document,
             history,
+            projects,
+            opening_project: Some(opening_project),
             commands: CommandQueue::default(),
             node_ids: NodeIdMinter::new()?,
             palette: Palette::default(),
@@ -349,6 +363,10 @@ impl EditorState {
     /// from a Main-lane slice, so the change is seen like any other.
     pub fn push_command(&mut self, command: impl Command + 'static) {
         self.commands.push(command);
+    }
+
+    pub fn push_boxed_command(&mut self, command: Box<dyn Command>) {
+        self.commands.push_boxed(command);
     }
 
     /// The window should disappear: the user quit, and only work that must

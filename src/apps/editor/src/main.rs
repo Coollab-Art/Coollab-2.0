@@ -34,6 +34,7 @@ mod nodes_menu;
 mod preview;
 mod preview_png;
 mod progress_bars;
+mod project;
 mod quit;
 mod settings;
 mod sortable_table;

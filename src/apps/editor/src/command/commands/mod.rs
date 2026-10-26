@@ -20,6 +20,7 @@ pub mod nodes_menu;
 pub mod palette;
 pub mod preview;
 pub mod process;
+pub mod project;
 pub mod render;
 pub mod switcher;
 pub mod tasks;
@@ -62,6 +63,13 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
             }));
         }
     }
+    // Last, so a test running every row has the debug options act on the
+    // document it built, not on a new project's.
+    palette_commands.extend([
+        Box::new(project::New) as Box<dyn Command>,
+        Box::new(project::OpenDialog),
+        Box::new(project::SaveAsDialog),
+    ]);
     palette_commands
 }
 

@@ -16,6 +16,7 @@ mod nodes_menu;
 mod palette;
 mod pin_values;
 mod preview;
+mod project;
 mod quit;
 mod settings;
 

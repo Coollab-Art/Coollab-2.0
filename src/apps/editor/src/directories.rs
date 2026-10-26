@@ -9,7 +9,8 @@ pub struct Directories {
     /// Follows the person from machine to machine - roaming on Windows: their
     /// settings, the debug options.
     pub user: PathBuf,
-    /// This computer only: its own settings (its id among them), the logs.
+    /// This computer only: its own settings (its id among them), the recent
+    /// projects, the untitled projects (`projects/`), the logs.
     pub machine: PathBuf,
     // TODO(Serialization) a `cache` folder (`cache_dir`), with its first
     // user: compiled shaders, thumbnails.

@@ -16,11 +16,14 @@ use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::progress_bars::show_progress_bars;
+use crate::project::{Project, Projects};
+use crate::settings::Settings;
 use crate::tabs::TabViewerImpl;
 use crate::toasts::show_toasts;
 use egui::Button;
+use std::path::PathBuf;
 use std::time::Duration;
-use tasks::{Budget, Lane, TaskEnd};
+use tasks::{Budget, Lane, TaskEnd, TaskHandle};
 use utils::Error;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
@@ -114,6 +117,7 @@ impl EditorState {
         let node_graph = &mut self.node_graph;
         let document = &mut self.document;
         let history = &mut self.history;
+        let projects = &self.projects;
         let commands = &mut self.commands;
         let node_ids = &mut self.node_ids;
         let palette = &mut self.palette;
@@ -147,17 +151,16 @@ impl EditorState {
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
-                    command_button::<commands::image_export_dialog::Open>(
-                        ui,
-                        commands,
-                        Button::new("Export image..."),
-                    );
+                    show_file_menu(ui, commands, projects, settings)
                 });
                 ui.menu_button("Edit", |ui| {
                     command_button::<commands::history::Undo>(ui, commands, Button::new("Undo"));
                     command_button::<commands::history::Redo>(ui, commands, Button::new("Redo"));
                 });
                 ui.menu_button("Help", |ui| show_help_menu(ui, commands));
+                if let Some(project) = &projects.current {
+                    ui.label(egui::RichText::new(project.name()).weak());
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     debug_menu.show(ui, commands);
                     show_errors_menu(ui, errors);
@@ -234,6 +237,8 @@ impl EditorState {
                 errors,
                 log,
                 &mut judging_ui,
+                projects,
+                dialog_parent,
                 history,
             );
             let rows = commands::palette_commands()
@@ -268,6 +273,8 @@ impl EditorState {
             errors,
             log,
             ui,
+            projects,
+            dialog_parent,
             history,
         );
         for command in commands.drain() {
@@ -309,6 +316,26 @@ impl EditorState {
     pub fn after_frame(&mut self) {
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
+        if let Err(error) = self.projects.save_soon(&self.document) {
+            self.errors.report(error, None);
+        }
+        self.surface_failed_project_opening();
+    }
+
+    /// The project the editor starts with is opened by a task nobody awaits.
+    fn surface_failed_project_opening(&mut self) {
+        let Some(end) = self.opening_project.as_ref().and_then(TaskHandle::try_end) else {
+            return;
+        };
+        self.opening_project = None;
+        if let TaskEnd::Failed(error) = end {
+            self.errors.report(
+                error
+                    .context("could not open a project")
+                    .fix("open one from the File menu"),
+                None,
+            );
+        }
     }
 
     /// A task that failed with nobody to read its output: the error would
@@ -396,4 +423,43 @@ fn open_feedback(kind: FeedbackKind) -> commands::feedback::Open {
             ..Draft::default()
         },
     }
+}
+
+fn show_file_menu(
+    ui: &mut egui::Ui,
+    commands: &mut CommandQueue,
+    projects: &Projects,
+    settings: &Settings,
+) {
+    command_button::<commands::project::New>(ui, commands, Button::new("New project"));
+    command_button::<commands::project::OpenDialog>(ui, commands, Button::new("Open project..."));
+    let current = projects.current.as_ref().map(Project::folder);
+    let recent: Vec<&PathBuf> = settings
+        .recent_projects
+        .iter()
+        .filter(|folder| Some(folder.as_path()) != current)
+        .collect();
+    ui.menu_button("Open recent", |ui| {
+        if recent.is_empty() {
+            ui.weak("No other project yet");
+        }
+        for folder in recent {
+            if ui.button(utils::display_filename(folder)).clicked() {
+                commands.push(commands::project::Open {
+                    path: folder.clone(),
+                });
+            }
+        }
+    });
+    command_button::<commands::project::SaveAsDialog>(
+        ui,
+        commands,
+        Button::new("Save project as..."),
+    );
+    ui.separator();
+    command_button::<commands::image_export_dialog::Open>(
+        ui,
+        commands,
+        Button::new("Export image..."),
+    );
 }

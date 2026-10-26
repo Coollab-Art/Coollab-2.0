@@ -25,7 +25,7 @@ use std::hash::{Hash, Hasher};
 
 use crate::node_graph::{ACTIVE_SCENE, SwitcherNode};
 use compiler::variable_id_of_unwired_pin;
-use loro::{Frontiers, LoroDoc};
+use loro::{ExportMode, Frontiers, LoroDoc, VersionVector};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt};
@@ -128,8 +128,12 @@ impl Default for Document {
 
 impl Document {
     pub fn new() -> Self {
+        Self::of(LoroDoc::new())
+    }
+
+    fn of(loro: LoroDoc) -> Self {
         Self {
-            loro: LoroDoc::new(),
+            loro,
             graph: Graph::new(),
             projected: BTreeMap::new(),
             built: BTreeMap::new(),
@@ -145,10 +149,43 @@ impl Document {
         &self.loro
     }
 
+    /// The document a project file holds.
+    pub fn from_loro(loro: LoroDoc) -> Result<Self> {
+        let mut document = Self::of(loro);
+        document.project()?;
+        Ok(document)
+    }
+
+    /// Everything the document holds, and the version it is at.
+    pub(crate) fn snapshot(&self) -> Result<(Vec<u8>, VersionVector)> {
+        let snapshot = self
+            .loro
+            .export(ExportMode::Snapshot)
+            .internal_context("could not export the document")?;
+        Ok((snapshot, self.loro.oplog_vv()))
+    }
+
+    /// The changes made since `version`, and the version they bring it to.
+    /// `None` when there are none.
+    pub(crate) fn changes_since(
+        &self,
+        version: &VersionVector,
+    ) -> Result<Option<(Vec<u8>, VersionVector)>> {
+        let current = self.loro.oplog_vv();
+        if current == *version {
+            return Ok(None);
+        }
+        let changes = self
+            .loro
+            .export(ExportMode::updates(version))
+            .internal_context("could not export the document's changes")?;
+        Ok(Some((changes, current)))
+    }
+
     /// Everything the document holds, as an update another peer imports.
     #[cfg(test)]
     pub(crate) fn export(&self) -> Vec<u8> {
-        self.loro.export(loro::ExportMode::all_updates()).unwrap()
+        self.loro.export(ExportMode::all_updates()).unwrap()
     }
 
     /// Merges another peer's update in.

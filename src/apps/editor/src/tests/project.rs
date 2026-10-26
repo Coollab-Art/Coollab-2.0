@@ -1,0 +1,187 @@
+//! Project files: every change is saved as it is made, and the project the
+//! editor had open is there again after a restart - whatever happened to the
+//! last write.
+
+use super::{connect, generator_into_post, place, wires};
+use crate::command::commands::project;
+use crate::project::MANIFEST;
+use crate::test_harness::TestEditor;
+use egui::Pos2;
+use std::path::{Path, PathBuf};
+
+fn folder(editor: &TestEditor) -> PathBuf {
+    editor
+        .projects()
+        .current
+        .as_ref()
+        .unwrap()
+        .folder()
+        .to_owned()
+}
+
+/// Every file under `folder`, at any depth.
+fn files_under(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(files_under(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// The one segment this session wrote to.
+fn segment(editor: &TestEditor) -> PathBuf {
+    let segments: Vec<PathBuf> = files_under(&folder(editor).join(".coollab").join("sync"));
+    assert_eq!(segments.len(), 1);
+    segments[0].clone()
+}
+
+#[test]
+fn every_change_is_there_after_a_restart() {
+    let mut editor = TestEditor::new();
+    let (generator, post) = generator_into_post(&mut editor);
+    let node = place(&mut editor, "post.fs", Pos2::new(40.0, 50.0));
+    connect(&mut editor, post, node, "inputImage");
+    editor.settle();
+    let wired = wires(&editor);
+
+    let editor = editor.restart();
+    let graph = editor.document().graph();
+    assert!(graph.contains(generator) && graph.contains(post));
+    assert_eq!(graph.node(node).unwrap().pos, Pos2::new(40.0, 50.0));
+    assert_eq!(wires(&editor), wired);
+    assert!(
+        !editor.history().can_undo(),
+        "undo lasts the session it was made in"
+    );
+}
+
+/// What a project is read from is folded into one snapshot when it opens,
+/// so a project does not grow a file per session.
+#[test]
+fn opening_a_project_leaves_one_snapshot() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let mut editor = editor.restart();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+
+    let editor = editor.restart();
+    let coollab = folder(&editor).join(".coollab");
+    assert_eq!(files_under(&coollab.join("snapshots")).len(), 1);
+    assert!(files_under(&coollab.join("sync")).is_empty());
+    assert_eq!(editor.document().graph().nodes().count(), 2);
+}
+
+/// A crash in the middle of writing the last change loses that change only,
+/// and says so.
+#[test]
+fn a_change_cut_short_by_a_crash_is_lost_with_a_warning() {
+    let mut editor = TestEditor::new();
+    let kept = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let mut bytes = std::fs::read(segment(&editor)).unwrap();
+    bytes.extend_from_slice(&[200, 0, 0, 0, 1, 2, 3]);
+    std::fs::write(segment(&editor), bytes).unwrap();
+
+    let mut editor = editor.restart();
+    assert!(editor.document().graph().contains(kept));
+    let warning = editor.take_error().unwrap();
+    assert_eq!(warning.kind(), utils::ErrorKind::User);
+    assert!(editor.take_error().is_none());
+}
+
+/// Damage in the middle of the history is not a write cut short: the
+/// project is not opened from what is left, and the user is told which file.
+#[test]
+fn a_damaged_project_is_not_opened() {
+    let mut editor = TestEditor::new();
+    // Settled in between, so each is a record of its own.
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let damaged = folder(&editor);
+    let mut bytes = std::fs::read(segment(&editor)).unwrap();
+    bytes[12] ^= 0xFF;
+    std::fs::write(segment(&editor), bytes).unwrap();
+
+    let mut editor = editor.restart();
+    assert!(editor.take_error().is_some());
+    assert_ne!(
+        folder(&editor),
+        damaged,
+        "a new project was started instead"
+    );
+    assert_eq!(editor.document().graph().nodes().count(), 0);
+}
+
+#[test]
+fn a_new_project_is_empty_and_the_last_one_stays_recent() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let first = folder(&editor);
+
+    editor.run_command(project::New).unwrap();
+    assert_eq!(editor.document().graph().nodes().count(), 0);
+    assert_ne!(folder(&editor), first);
+    assert_eq!(editor.settings().recent_projects[1], first);
+
+    editor
+        .run_command(project::Open {
+            path: first.join(MANIFEST),
+        })
+        .unwrap();
+    assert_eq!(editor.document().graph().nodes().count(), 1);
+}
+
+/// "Save as" on an untitled project moves it: what was made there is in the
+/// new folder, the untitled one is gone, and changes keep being saved.
+#[test]
+fn saving_an_untitled_project_as_moves_it() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    let untitled = folder(&editor);
+    let target = tempfile::tempdir().unwrap();
+    let saved = target.path().join("My project");
+
+    editor
+        .run_command(project::SaveAs {
+            path: saved.clone(),
+        })
+        .unwrap();
+    assert_eq!(folder(&editor), saved);
+    assert!(!untitled.exists());
+    assert!(saved.join(MANIFEST).exists());
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+
+    let editor = editor.restart();
+    assert_eq!(folder(&editor), saved);
+    assert_eq!(editor.document().graph().nodes().count(), 2);
+    assert!(!editor.settings().recent_projects.contains(&untitled));
+}
+
+/// A project is never written over.
+#[test]
+fn saving_as_into_a_folder_that_holds_something_is_refused() {
+    let mut editor = TestEditor::new();
+    let target = tempfile::tempdir().unwrap();
+    std::fs::write(target.path().join("notes.txt"), "mine").unwrap();
+    let before = folder(&editor);
+
+    let result = editor.run_command(project::SaveAs {
+        path: target.path().to_owned(),
+    });
+    assert!(result.is_err());
+    assert_eq!(folder(&editor), before);
+}

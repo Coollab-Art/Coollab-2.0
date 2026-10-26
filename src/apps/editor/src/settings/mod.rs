@@ -12,7 +12,7 @@ use crate::directories::Directories;
 use persistence::Migration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasks::{Tasks, Trigger};
 use utils::{Error, Result, ResultExt, internal_error, user_error};
@@ -91,12 +91,19 @@ impl SettingsFile for MachineSettings {
 const MACHINE_ID_FILE: &str = "machine_id.json5";
 pub const MACHINE_ID_MIGRATIONS: &[Migration] = &[];
 
+/// The projects opened on this machine, the last one first: it is what the
+/// editor opens at startup. Not a setting either.
+const RECENT_PROJECTS_FILE: &str = "recent_projects.json5";
+pub const RECENT_PROJECTS_MIGRATIONS: &[Migration] = &[];
+const RECENT_PROJECTS_KEPT: usize = 10;
+
 /// Both settings files, the machine's id, and what saves each when it
 /// changes.
 pub struct Settings {
     pub user: UserSettings,
     pub machine: MachineSettings,
     pub machine_id: String,
+    pub recent_projects: Vec<PathBuf>,
     /// The operating system's names for the person and the machine, asked
     /// once: on a machine in a company domain, asking can take a while.
     os_user_name: String,
@@ -104,6 +111,7 @@ pub struct Settings {
     user_saver: Trigger<SaveSettingsFile>,
     machine_saver: Trigger<SaveSettingsFile>,
     machine_id_saver: Trigger<SaveSettingsFile>,
+    recent_projects_saver: Trigger<SaveSettingsFile>,
 }
 
 impl Settings {
@@ -123,7 +131,10 @@ impl Settings {
                 Some(id) => (id, false),
                 None => (new_machine_id()?, true),
             };
+        let recent_projects_path = directories.machine.join(RECENT_PROJECTS_FILE);
         let settings = Self {
+            recent_projects: read(&recent_projects_path, RECENT_PROJECTS_MIGRATIONS, problems)
+                .unwrap_or_default(),
             user: read_file::<UserSettings>(directories, problems),
             machine: read_file::<MachineSettings>(directories, problems),
             machine_id,
@@ -148,6 +159,18 @@ impl Settings {
                     )
                 },
             ),
+            recent_projects_saver: settings_saver(
+                tasks,
+                "recent projects",
+                recent_projects_path,
+                Duration::from_millis(100),
+                |editor| {
+                    persistence::encode_versioned(
+                        RECENT_PROJECTS_MIGRATIONS,
+                        &editor.settings().recent_projects,
+                    )
+                },
+            ),
         };
         if machine_is_new {
             // At once: it is what every later session must find.
@@ -168,12 +191,25 @@ impl Settings {
             .with_internal_context(|| format!("the {} could not be scheduled for saving", S::WHAT))
     }
 
+    /// Puts `folder` first among the recent projects, `previous` - the
+    /// folder it was saved from - leaving them.
+    pub fn remember_project(&mut self, folder: &Path, previous: Option<&Path>) -> Result<()> {
+        self.recent_projects
+            .retain(|recent| recent != folder && Some(recent.as_path()) != previous);
+        self.recent_projects.insert(0, folder.to_owned());
+        self.recent_projects.truncate(RECENT_PROJECTS_KEPT);
+        self.recent_projects_saver
+            .arm()
+            .internal_context("the recent projects could not be scheduled for saving")
+    }
+
     /// Whether a change is waiting to be saved.
     #[cfg(test)]
     pub fn is_saving(&self) -> bool {
         self.user_saver.is_armed()
             || self.machine_saver.is_armed()
             || self.machine_id_saver.is_armed()
+            || self.recent_projects_saver.is_armed()
     }
 
     pub fn user_name(&self) -> &str {
