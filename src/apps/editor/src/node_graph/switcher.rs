@@ -23,7 +23,7 @@ const CARD_COLORS: &[Color32] = &[
 /// value is authored like any pin's, as `GraphNode::active_card` reads it.
 pub const ACTIVE_SCENE: &str = "active_scene";
 
-#[derive(Clone, Debug, Default, Hash)]
+#[derive(Clone, Debug, Default, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SwitcherNode {
     pub cards: Vec<SwitcherCard>,
     /// What the switcher crossfades with. `None` cuts.
@@ -44,7 +44,7 @@ impl SwitcherNode {
     }
 }
 
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SwitcherCard {
     /// The scene this card shows. A whole node, because a node is the currency
     /// everything is expressed in: a user-authored graph becomes a node too.

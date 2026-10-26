@@ -31,6 +31,7 @@ resolver = "3"
 ab_glyph = "0.2.32"
 async-task = "4.7"
 loom = "0.7"
+loro = "1.17"
 asset-importer = { version = "0.8.0", default-features = false }
 # Only for the `DEP_ASSIMP_INCLUDE` it exports to `compiler`'s build.rs. Keep in step with asset-importer.
 asset-importer-sys = "0.8.0"

@@ -7,3 +7,22 @@ pub use batch::Batch;
 pub use end_entry::EndEntry;
 pub use redo::Redo;
 pub use undo::Undo;
+
+use crate::command::CommandContext;
+use crate::document::NodeId;
+use std::collections::BTreeSet;
+
+/// Selects the nodes an undo or a redo changed, so the user sees what it did:
+/// with teammates, it can be a change they did not just make. Leaves the
+/// selection alone when it only deleted.
+// TODO(Multi-User) also frame them, once the canvas can (`209-Undo Scope and
+// Drag Preview.md`).
+fn show_changed_nodes(ctx: &mut CommandContext, touched: BTreeSet<NodeId>) {
+    let changed: BTreeSet<NodeId> = touched
+        .into_iter()
+        .filter(|id| ctx.document.graph().contains(*id))
+        .collect();
+    if !changed.is_empty() {
+        ctx.node_graph.set_selection(changed);
+    }
+}

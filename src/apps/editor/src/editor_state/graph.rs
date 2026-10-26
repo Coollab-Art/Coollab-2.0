@@ -339,10 +339,12 @@ impl EditorState {
             }
         }
         // An edited shader may have dropped an input some wire was plugged
-        // into. It reaches the preview through the library revision in the
-        // compile key.
-        if apply_node_file_changes(&mut self.nodes_lib, changes) {
-            self.document.reconcile_with_library(&self.nodes_lib);
+        // into, or brought one back. It reaches the preview through the
+        // library revision in the compile key.
+        if apply_node_file_changes(&mut self.nodes_lib, changes)
+            && let Err(error) = self.document.reconcile_with_library(&self.nodes_lib)
+        {
+            self.errors.report(error, None);
         }
     }
 

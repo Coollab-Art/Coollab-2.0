@@ -9,6 +9,7 @@
 //! `guidelines/editor.md`.
 
 mod edit;
+mod store;
 
 pub use edit::Edit;
 
@@ -24,10 +25,11 @@ use std::hash::{Hash, Hasher};
 
 use crate::node_graph::{ACTIVE_SCENE, SwitcherNode};
 use compiler::variable_id_of_unwired_pin;
+use loro::{Frontiers, LoroDoc};
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use utils::{Error, OptionExt};
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, ResultExt, internal_error, user_error};
 use values::prelude::{Value, ValueMetadata};
 use variables::prelude::VariableId;
 
@@ -61,6 +63,21 @@ impl std::fmt::Display for NodeId {
     }
 }
 
+/// The inverse of `Display`, which is how the document keys its nodes.
+impl std::str::FromStr for NodeId {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        let parsed = text.split_once(':').and_then(|(site, counter)| {
+            Some(Self {
+                site: u64::from_str_radix(site, 16).ok()?,
+                counter: counter.parse().ok()?,
+            })
+        });
+        parsed.with_internal_context(|| format!("'{text}' is not a node id"))
+    }
+}
+
 /// Where this session's node ids come from. Session state, not document
 /// state: the random `site` is what keeps ids unique across sessions, so the
 /// counter can start over every time.
@@ -90,8 +107,17 @@ impl NodeIdMinter {
     }
 }
 
+/// The truth is a Loro document (`store`), which merges with other peers'
+/// and which undo walks back; `graph` is what it projects to, in the form the
+/// canvas draws and compilation reads, with each node's instance.
 pub struct Document {
+    loro: LoroDoc,
     graph: Graph<GraphNode, NodeId>,
+    /// Each node as it was last projected, to project only what changed.
+    projected: BTreeMap<NodeId, serde_json::Value>,
+    /// The nodes an edit built, instance included, for the projection to
+    /// take rather than leave uninstantiated until the next reconcile.
+    built: BTreeMap<NodeId, GraphNode>,
 }
 
 impl Default for Document {
@@ -103,13 +129,164 @@ impl Default for Document {
 impl Document {
     pub fn new() -> Self {
         Self {
+            loro: LoroDoc::new(),
             graph: Graph::new(),
+            projected: BTreeMap::new(),
+            built: BTreeMap::new(),
         }
     }
 
     /// Read-only. Every change goes through an [`Edit`].
     pub fn graph(&self) -> &Graph<GraphNode, NodeId> {
         &self.graph
+    }
+
+    pub(crate) fn loro(&self) -> &LoroDoc {
+        &self.loro
+    }
+
+    /// Everything the document holds, as an update another peer imports.
+    #[cfg(test)]
+    pub(crate) fn export(&self) -> Vec<u8> {
+        self.loro.export(loro::ExportMode::all_updates()).unwrap()
+    }
+
+    /// Merges another peer's update in.
+    #[cfg(test)]
+    pub(crate) fn import(&mut self, update: &[u8]) -> Result<()> {
+        self.loro
+            .import(update)
+            .internal_context("could not merge a peer's changes")?;
+        self.project()?;
+        Ok(())
+    }
+
+    /// Commits what the edits since the last commit wrote, under `origin`
+    /// when they must stay off the undo stack.
+    pub(crate) fn commit(&self, origin: Option<&str>) {
+        if let Some(origin) = origin {
+            self.loro.set_next_commit_origin(origin);
+        }
+        self.loro.commit();
+    }
+
+    /// Takes the document back to `version`, for a command that failed
+    /// part-way, under an `origin` that keeps it off the undo stack.
+    pub(crate) fn revert_to(&mut self, version: &Frontiers, origin: &str) -> Result<()> {
+        self.commit(Some(origin));
+        self.loro
+            .revert_to(version)
+            .internal_context("could not take back a command that failed")?;
+        self.commit(Some(origin));
+        self.project()?;
+        Ok(())
+    }
+
+    /// What an undo or a redo leaves to do once Loro has run it: keep the
+    /// changes of others it reverted, under an `origin` that keeps that off
+    /// the undo stack, then project. `before` is the version before it.
+    /// Returns the nodes it touched.
+    pub(crate) fn finish_undo(
+        &mut self,
+        before: &Frontiers,
+        origin: &str,
+    ) -> Result<BTreeSet<NodeId>> {
+        store::keep_others_changes(&self.loro, before)?;
+        self.commit(Some(origin));
+        self.project()
+    }
+
+    /// Brings `graph` in line with the Loro document, changing only what
+    /// differs so its revisions only move for a real change. A node whose
+    /// authored part changed loses its instance, unless an edit built it -
+    /// `reconcile_with_library` instantiates the rest. Returns the nodes
+    /// whose state changed or whose wires did.
+    fn project(&mut self) -> Result<BTreeSet<NodeId>> {
+        let mut touched = BTreeSet::new();
+        let mut built = std::mem::take(&mut self.built);
+        let stored = store::nodes(&self.loro)?;
+
+        let gone: Vec<NodeId> = self
+            .graph
+            .nodes()
+            .map(|(id, _)| id)
+            .filter(|id| !stored.contains_key(id))
+            .collect();
+        for id in gone {
+            self.graph.remove_node(id);
+            self.projected.remove(&id);
+        }
+
+        for (id, raw) in stored {
+            if self.projected.get(&id) == Some(&raw) {
+                continue;
+            }
+            touched.insert(id);
+            let node = store::parse_node(raw.clone())?;
+            self.projected.insert(id, raw);
+            let instance = match built.remove(&id) {
+                Some(built) if built.authored == node.authored => built.instance,
+                _ => None,
+            };
+            match self.graph.node_mut(id) {
+                Some(existing) => {
+                    if existing.payload.authored != node.authored {
+                        existing.payload.authored = node.authored;
+                        existing.payload.instance = instance;
+                    }
+                    existing.payload.pin_values = node.pin_values;
+                    if existing.pos != node.pos {
+                        self.graph.set_pos(id, node.pos);
+                    }
+                }
+                None => {
+                    let payload = GraphNode {
+                        authored: node.authored,
+                        pin_values: node.pin_values,
+                        instance,
+                    };
+                    self.graph
+                        .add_node(id, payload, node.pos)
+                        .map_err(|_| internal_error!("node {id} was projected twice"))?;
+                }
+            }
+        }
+
+        touched.extend(self.project_wires()?);
+        Ok(touched)
+    }
+
+    /// Shows the wires the document holds, less those whose nodes are gone
+    /// (one deleted by a teammate while another wired it) and those into an
+    /// input the node no longer declares - kept in the document, so they
+    /// come back with their input. A node not instantiated yet keeps its
+    /// wires: nothing is known about its inputs. Returns the nodes at the
+    /// ends of the wires that changed.
+    fn project_wires(&mut self) -> Result<BTreeSet<NodeId>> {
+        let shown: BTreeSet<Wire<NodeId>> = store::wires(&self.loro)?
+            .into_iter()
+            .filter(|wire| {
+                let Some(to) = self.graph.node(wire.to.node) else {
+                    return false;
+                };
+                self.graph.contains(wire.from.node)
+                    && (to.payload.instance.is_none()
+                        || to.payload.input_pin(wire.to.input).is_some())
+            })
+            .collect();
+        let current: BTreeSet<Wire<NodeId>> = self.graph.wires().iter().copied().collect();
+        let mut touched = BTreeSet::new();
+        for wire in current.difference(&shown) {
+            self.graph.disconnect(*wire);
+            touched.extend([wire.from.node, wire.to.node]);
+        }
+        for wire in shown.difference(&current) {
+            self.graph
+                .connect(*wire)
+                .map_err(|_| internal_error!("a wire was projected onto a missing node"))?;
+            touched.extend([wire.from.node, wire.to.node]);
+        }
+        Ok(touched)
     }
 
     /// What the compiled graph depends on in the nodes' *payloads*, which
@@ -173,7 +350,7 @@ impl Document {
             // A pin's id is the hash of its name, so the wire finds its input
             // whatever position the shader now declares it at.
             let Some(pin) = node.payload.input_pin(wire.to.input) else {
-                continue; // The input is gone; `prune_stale_wires` removes the wire.
+                continue; // Not instantiated: no input is known yet.
             };
             connections.push(UiConnection {
                 from: index_of(wire.from.node)?,
@@ -192,43 +369,25 @@ impl Document {
         ))
     }
 
-    /// Rebuilds every node's instance against the library, then removes the
-    /// wires that no longer have an input to plug into - one renamed or
-    /// deleted while the graph was open. A wire into a node whose definition
-    /// is *missing* altogether survives: that is a shader mid-reload or
-    /// failing to parse, and the user's work must outlast it.
+    /// Rebuilds every node's instance against the library, then shows again
+    /// exactly the wires that have an input to plug into: an input renamed
+    /// or deleted while the graph was open hides its wire, which stays in the
+    /// document and comes back with the input. A node whose definition is
+    /// *missing* altogether keeps them all: that is a shader mid-reload or
+    /// failing to parse.
     ///
-    /// A repair, not an edit: a library reload is not something the user did,
-    /// so it never lands on the undo stack. Run it after a reload and after
-    /// undo/redo alike, since both hand back nodes instantiated against a
-    /// library that has since moved.
-    pub fn reconcile_with_library(&mut self, library: &NodesLibrary) {
+    /// Writes nothing to the document: a library reload is not something the
+    /// user did. Run it after a reload and after undo/redo alike, since both
+    /// hand back nodes not instantiated yet.
+    pub fn reconcile_with_library(&mut self, library: &NodesLibrary) -> Result<()> {
         let ids: Vec<NodeId> = self.graph.nodes().map(|(id, _)| id).collect();
         for id in ids {
             if let Some(node) = self.graph.node_mut(id) {
                 node.payload.reinstantiate(library, id);
             }
         }
-
-        let stale: Vec<Wire<NodeId>> = self
-            .graph
-            .wires()
-            .iter()
-            .copied()
-            .filter(|wire| {
-                let Some(node) = self.graph.node(wire.to.node) else {
-                    return false;
-                };
-                node.payload.instance.is_some() && node.payload.input_pin(wire.to.input).is_none()
-            })
-            .collect();
-        for wire in stale {
-            tracing::warn!(
-                "removing a wire into an input that {} no longer declares",
-                wire.to.node
-            );
-            self.graph.disconnect(wire);
-        }
+        self.project_wires()?;
+        Ok(())
     }
 }
 
@@ -254,7 +413,7 @@ pub struct GraphNode {
     instance: Option<Box<dyn ErasedDataNode>>,
 }
 
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum AuthoredNode {
     /// An ISF node resolved by `NodeDefinitionId` against the `NodesLibrary`.
     Classical(ClassicalNode),
@@ -264,7 +423,7 @@ pub enum AuthoredNode {
     // Future: Gradient, ImagePreview, ScriptBlock, ...
 }
 
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClassicalNode {
     pub definition: NodeDefinitionId,
 }
@@ -311,15 +470,6 @@ impl GraphNode {
 
     pub fn pin_values(&self) -> &BTreeMap<InputId, Value> {
         &self.pin_values
-    }
-
-    /// Sets the value of `input`, `None` putting it back to its default.
-    /// Returns what it was. For `Edit::SetPinValue` only.
-    fn replace_pin_value(&mut self, input: InputId, value: Option<Value>) -> Option<Value> {
-        match value {
-            Some(value) => self.pin_values.insert(input, value),
-            None => self.pin_values.remove(&input),
-        }
     }
 
     /// The value `pin` takes: the one set on it, or its default. A value that
@@ -785,15 +935,17 @@ mod tests {
                 POST_PROCESS_REORDERED.into(),
             )
             .unwrap();
-        document.reconcile_with_library(&library);
+        document.reconcile_with_library(&library).unwrap();
 
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input, "inputImage");
     }
 
+    /// Hidden rather than rewired to whatever input took its place, and kept:
+    /// putting the input back brings the wire back.
     #[test]
-    fn a_wire_into_an_input_the_shader_lost_is_removed_not_rewired() {
+    fn a_wire_into_an_input_the_shader_lost_is_hidden_until_it_comes_back() {
         let mut library = library();
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
@@ -807,11 +959,20 @@ mod tests {
                 POST_PROCESS_WITH_AUDIO.into(),
             )
             .unwrap();
-        document.reconcile_with_library(&library);
+        document.reconcile_with_library(&library).unwrap();
 
         assert!(document.graph().wires().is_empty());
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert!(ui_graph.connections.is_empty());
+
+        library
+            .add_or_replace_node(
+                &def_id("float_then_image.fs"),
+                POST_PROCESS_WITH_FLOAT.into(),
+            )
+            .unwrap();
+        document.reconcile_with_library(&library).unwrap();
+        assert_eq!(document.graph().wires().len(), 1);
     }
 
     /// A shader that fails to parse mid-edit vanishes from the library for a
@@ -823,7 +984,9 @@ mod tests {
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
-        document.reconcile_with_library(&NodesLibrary::new("nodes"));
+        document
+            .reconcile_with_library(&NodesLibrary::new("nodes"))
+            .unwrap();
 
         assert_eq!(document.graph().wires().len(), 1);
     }

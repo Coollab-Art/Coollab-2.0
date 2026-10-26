@@ -5,9 +5,9 @@
 //!
 //! Two vocabularies, deliberately: a [`Command`] is a user-invokable action
 //! that may read the world, mint ids and open UI; an [`Edit`] is the atomic
-//! document mutation it decomposes into. The undo history holds edits only -
-//! re-running a command on redo would mint fresh ids and consult a nodes
-//! library that may have changed since. The commands themselves live one per
+//! document mutation it decomposes into. Undo walks back edits, never
+//! commands - re-running a command on redo would mint fresh ids and consult a
+//! nodes library that may have changed since. The commands themselves live one per
 //! file under `commands`, in a module per group, and are always written with
 //! their path (`commands::graph::AddNode`), because `AddNode` names both a
 //! command and an edit. The decisions, and the
@@ -457,11 +457,11 @@ impl<'a> CommandContext<'a> {
         }
     }
 
-    /// Applies an edit to the document and records its inverse in the entry
-    /// being built. The only way a command changes the document.
+    /// Applies an edit to the document, as part of the entry being built.
+    /// The only way a command changes the document.
     pub fn apply(&mut self, edit: Edit) -> Result<()> {
-        let inverse = edit.apply(self.document)?;
-        self.history.record(inverse);
+        edit.apply(self.document)?;
+        self.history.record();
         Ok(())
     }
 
@@ -529,14 +529,13 @@ impl<'a> CommandContext<'a> {
         self.history.can_redo()
     }
 
-    /// Steps the document back one entry. Nothing to record: the edits undo
-    /// applies are not new work, and the entry they came from moves to the
-    /// redo stack.
-    pub fn undo(&mut self) -> Result<()> {
+    /// Steps the document back one entry, and returns the nodes it touched.
+    /// Not an entry of its own: the entry moves to the redo stack.
+    pub fn undo(&mut self) -> Result<BTreeSet<NodeId>> {
         self.history.undo(self.document)
     }
 
-    pub fn redo(&mut self) -> Result<()> {
+    pub fn redo(&mut self) -> Result<BTreeSet<NodeId>> {
         self.history.redo(self.document)
     }
 
@@ -564,10 +563,10 @@ impl<'a> CommandContext<'a> {
 pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
     let coalesce = command.coalesce();
     let now = ctx.now_in_seconds();
-    ctx.history.begin_entry();
+    ctx.history.begin_entry(ctx.document);
     match ctx.execute_in_current_history_entry(command) {
         Ok(outcome) => {
-            ctx.history.commit_entry(coalesce, now);
+            ctx.history.commit_entry(ctx.document, coalesce, now)?;
             Ok(outcome)
         }
         Err(error) => {

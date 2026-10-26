@@ -13,10 +13,10 @@ pub struct Undo;
 
 impl Command for Undo {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.undo()?;
-        // Redoing a wire into an input the shader has since lost would
-        // recreate it; undo can do the same in reverse. Repair either way.
-        ctx.document.reconcile_with_library(ctx.library);
+        let touched = ctx.undo()?;
+        // The nodes it brought back or changed are not instantiated yet.
+        ctx.document.reconcile_with_library(ctx.library)?;
+        super::show_changed_nodes(ctx, touched);
         Ok(CommandOutput::Nothing.into())
     }
 

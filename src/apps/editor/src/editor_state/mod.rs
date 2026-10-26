@@ -291,11 +291,13 @@ impl EditorState {
         // log goes out with bug reports.
         tracing::info!(target: "coollab::system", "machine: {}", settings.machine_id);
 
+        let document = Document::new();
+        let history = History::new(&document);
         Ok(Self {
             nodes_lib,
             node_watcher: None,
-            document: Document::new(),
-            history: History::new(),
+            document,
+            history,
             commands: CommandQueue::default(),
             node_ids: NodeIdMinter::new()?,
             palette: Palette::default(),
