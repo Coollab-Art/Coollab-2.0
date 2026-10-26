@@ -18,9 +18,8 @@ const KEPT_THROUGH_UNDO: &str = "not-undoable:kept-through-undo";
 
 pub struct History {
     manager: UndoManager,
-    /// The version before the command being executed, and whether it has
-    /// applied an edit yet.
-    open: Option<OpenEntry>,
+    /// The version before the command being executed.
+    before_entry: Option<Frontiers>,
     /// The last committed entry that may still absorb a coalescing command:
     /// its key, when it was committed, and its gesture number. While it is
     /// set, the manager's group is open. Cleared by anything that makes the
@@ -29,11 +28,6 @@ pub struct History {
     last_coalesce: Option<OpenGesture>,
     /// Numbers each gesture entry, for [`History::gesture`].
     gestures_started: u64,
-}
-
-struct OpenEntry {
-    before: Frontiers,
-    edited: bool,
 }
 
 struct OpenGesture {
@@ -51,7 +45,7 @@ impl History {
         manager.set_max_undo_steps(usize::MAX);
         Self {
             manager,
-            open: None,
+            before_entry: None,
             last_coalesce: None,
             gestures_started: 0,
         }
@@ -74,17 +68,7 @@ impl History {
     }
 
     pub(crate) fn begin_entry(&mut self, document: &Document) {
-        self.open = Some(OpenEntry {
-            before: document.loro().oplog_frontiers(),
-            edited: false,
-        });
-    }
-
-    /// Notes that the command being executed applied an edit.
-    pub(crate) fn record(&mut self) {
-        if let Some(open) = &mut self.open {
-            open.edited = true;
-        }
+        self.before_entry = Some(document.loro().oplog_frontiers());
     }
 
     /// Commits the command's edits as one entry. A command that changed
@@ -97,23 +81,20 @@ impl History {
         coalesce: Option<Coalesce>,
         now_in_seconds: f64,
     ) -> Result<()> {
-        if !self.open.take().is_some_and(|open| open.edited) {
+        self.before_entry = None;
+        if !document.has_uncommitted_edits() {
             return Ok(());
         }
-        let merges_into = match (&coalesce, &self.last_coalesce) {
+        let number = match (&coalesce, &self.last_coalesce) {
             (Some(coalesce), Some(last))
                 if coalesce.key == last.key
                     && coalesce.idle_timeout.is_none_or(|timeout| {
                         now_in_seconds - last.committed_at < timeout.as_secs_f64()
                     }) =>
             {
-                Some(last.number)
+                last.number
             }
-            _ => None,
-        };
-        let number = match merges_into {
-            Some(number) => number,
-            None => {
+            _ => {
                 // The edits are not committed yet, so a group started now
                 // holds them.
                 self.manager.group_end();
@@ -138,8 +119,10 @@ impl History {
     /// Takes back what the entry being built has done so far, for a command
     /// that failed part-way, so it leaves the document as it found it.
     pub(crate) fn rollback_entry(&mut self, document: &mut Document) -> Result<()> {
-        match self.open.take() {
-            Some(open) if open.edited => document.revert_to(&open.before, ROLLED_BACK),
+        match self.before_entry.take() {
+            Some(before) if document.has_uncommitted_edits() => {
+                document.revert_to(&before, ROLLED_BACK)
+            }
             _ => Ok(()),
         }
     }
@@ -226,7 +209,6 @@ mod tests {
         history.begin_entry(document);
         for edit in edits {
             edit.apply(document).unwrap();
-            history.record();
         }
         history.commit_entry(document, coalesce, now).unwrap();
     }
@@ -487,7 +469,6 @@ mod tests {
         history.begin_entry(&document);
         for edit in [move_to(ids[0], 10.0), move_to(ids[0], 20.0)] {
             edit.apply(&mut document).unwrap();
-            history.record();
         }
         // The third edit fails: a node that does not exist.
         assert!(move_to(minter.mint(), 0.0).apply(&mut document).is_err());

@@ -1,6 +1,7 @@
 use super::folder::{self, Manifest};
 use crate::command::CommandOutput;
 use crate::editor_state::EditorState;
+use crate::random::random_id;
 use loro::LoroDoc;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -16,9 +17,8 @@ pub enum Switch {
     /// A new, untitled one.
     New,
     Open(PathBuf),
-    /// The one that was open last, or a new one when there is none or it
-    /// can't be opened: what the editor starts with.
-    Reopen(Option<PathBuf>),
+    /// The one that was open last, or a new one when it can't be opened.
+    Reopen(PathBuf),
     /// This one, saved into a new folder. An untitled one moves there.
     SaveAs(PathBuf),
 }
@@ -38,10 +38,9 @@ impl Task for SwitchProject {
     fn name(&self) -> String {
         match &self.switch {
             Switch::New => "Start a new project".to_owned(),
-            Switch::Open(folder) | Switch::Reopen(Some(folder)) => {
+            Switch::Open(folder) | Switch::Reopen(folder) => {
                 format!("Open {}", utils::display_filename(folder))
             }
-            Switch::Reopen(None) => "Start a project".to_owned(),
             Switch::SaveAs(folder) => format!("Save as {}", utils::display_filename(folder)),
         }
     }
@@ -88,23 +87,20 @@ impl Task for SwitchProject {
         match self.switch {
             Switch::New => new(&task, self.untitled_folder).await?,
             Switch::Open(folder) => open(&task, folder, self.untitled_folder).await?,
-            Switch::Reopen(last) => {
-                if let Some(folder) = last {
-                    match open(&task, folder, self.untitled_folder.clone()).await {
-                        Ok(()) => return Ok(CommandOutput::Nothing),
-                        Err(error) if is_cancelled(&error) => return Err(error),
-                        Err(error) => {
-                            let error = error.context(
-                                "could not reopen the last project, so a new one was started",
-                            );
-                            task.main(move |editor: &mut EditorState| {
-                                editor.errors.report(error, None)
-                            })
-                            .await?;
-                        }
+            Switch::Reopen(folder) => {
+                match open(&task, folder, self.untitled_folder.clone()).await {
+                    Ok(()) => {}
+                    Err(error) if is_cancelled(&error) => return Err(error),
+                    Err(error) => {
+                        let error = error
+                            .context("could not reopen the last project, so a new one was started");
+                        task.main(move |editor: &mut EditorState| {
+                            editor.errors.report(error, None)
+                        })
+                        .await?;
+                        new(&task, self.untitled_folder).await?;
                     }
                 }
-                new(&task, self.untitled_folder).await?;
             }
             Switch::SaveAs(folder) => save_as(&task, folder).await?,
         }
@@ -159,7 +155,7 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
         move || {
             folder::create(&folder, &manifest, Some(&snapshot))?;
             if saving.from_untitled {
-                folder::remove(&from).context(
+                utils::remove_path(&from).context(
                     "the project was saved, but its untitled folder could not be removed",
                 )?;
             }
@@ -168,7 +164,12 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
     })
     .await??;
     task.main(move |editor: &mut EditorState| {
-        editor.saved_as(saving.from, folder, id, saving.version)
+        editor.saved_as(
+            saving.from_untitled.then_some(saving.from),
+            folder,
+            id,
+            saving.version,
+        )
     })
     .await?
 }
@@ -183,7 +184,5 @@ pub struct SavingAs {
 }
 
 fn new_id() -> Result<String> {
-    let mut bytes = [0u8; 8];
-    getrandom::fill(&mut bytes).context("could not draw a random id for the project")?;
-    Ok(format!("{:016x}", u64::from_le_bytes(bytes)))
+    random_id().context("could not draw a random id for the project")
 }

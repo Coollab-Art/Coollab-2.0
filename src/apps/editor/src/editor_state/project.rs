@@ -50,21 +50,17 @@ impl EditorState {
     }
 
     /// The project now lives in `folder`, which holds the document up to
-    /// `written`; what changed since is saved there.
+    /// `written`; what changed since is saved there. `moved_from` is the
+    /// untitled folder it left, if it was one.
     pub fn saved_as(
         &mut self,
-        from: PathBuf,
+        moved_from: Option<PathBuf>,
         folder: PathBuf,
         id: String,
         written: VersionVector,
     ) -> Result<()> {
-        let was_untitled = self
-            .projects
-            .current
-            .as_ref()
-            .is_some_and(Project::is_untitled);
         self.settings
-            .remember_project(&folder, was_untitled.then_some(from.as_path()))?;
+            .remember_project(&folder, moved_from.as_deref())?;
         self.projects.current = Some(Project::new(folder, false, id, &self.document, written));
         Ok(())
     }

@@ -24,9 +24,7 @@ const PIN_VALUES: &str = "pin_values";
 #[derive(Deserialize)]
 pub(super) struct StoredNode {
     pub authored: AuthoredNode,
-    #[serde(deserialize_with = "deserialize_pos")]
     pub pos: Pos2,
-    #[serde(deserialize_with = "deserialize_pin_values")]
     pub pin_values: BTreeMap<InputId, Value>,
 }
 
@@ -49,17 +47,13 @@ pub(super) fn insert_node(
         .get_map(NODES)
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add a node to the document")?;
-    node.insert(AUTHORED, to_loro(authored)?)
-        .internal_context("could not write a node")?;
-    node.insert(POS, to_loro(&[pos.x, pos.y])?)
-        .internal_context("could not write a node's position")?;
+    write_authored(&node, authored)?;
+    write_pos(&node, pos)?;
     let values = node
         .insert_container(PIN_VALUES, LoroMap::new())
         .internal_context("could not write a node's pin values")?;
     for (input, value) in pin_values {
-        values
-            .insert(&input.0.to_string(), to_loro(value)?)
-            .internal_context("could not write a pin value")?;
+        write_pin_value(&values, *input, Some(value))?;
     }
     Ok(())
 }
@@ -71,15 +65,11 @@ pub(super) fn remove_node(doc: &LoroDoc, id: NodeId) -> Result<()> {
 }
 
 pub(super) fn set_pos(doc: &LoroDoc, id: NodeId, pos: Pos2) -> Result<()> {
-    node(doc, id)?
-        .insert(POS, to_loro(&[pos.x, pos.y])?)
-        .internal_context("could not write a node's position")
+    write_pos(&node(doc, id)?, pos)
 }
 
 pub(super) fn set_authored(doc: &LoroDoc, id: NodeId, authored: &AuthoredNode) -> Result<()> {
-    node(doc, id)?
-        .insert(AUTHORED, to_loro(authored)?)
-        .internal_context("could not write a node")
+    write_authored(&node(doc, id)?, authored)
 }
 
 pub(super) fn set_pin_value(
@@ -90,12 +80,7 @@ pub(super) fn set_pin_value(
 ) -> Result<()> {
     let values = child_map(&node(doc, id)?, PIN_VALUES)
         .internal_context("a node in the document has no pin values")?;
-    let key = input.0.to_string();
-    match value {
-        Some(value) => values.insert(&key, to_loro(value)?),
-        None => values.delete(&key),
-    }
-    .internal_context("could not write a pin value")
+    write_pin_value(&values, input, value)
 }
 
 pub(super) fn add_wire(doc: &LoroDoc, wire: Wire<NodeId>) -> Result<()> {
@@ -235,23 +220,24 @@ fn parse_id(id: &str) -> Result<u64> {
         .with_internal_context(|| format!("'{id}' in the document is not an id"))
 }
 
-fn deserialize_pos<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<Pos2, D::Error> {
-    let [x, y] = <[f32; 2]>::deserialize(deserializer)?;
-    Ok(Pos2::new(x, y))
+fn write_authored(node: &LoroMap, authored: &AuthoredNode) -> Result<()> {
+    node.insert(AUTHORED, to_loro(authored)?)
+        .internal_context("could not write a node")
 }
 
-fn deserialize_pin_values<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<BTreeMap<InputId, Value>, D::Error> {
-    BTreeMap::<String, Value>::deserialize(deserializer)?
-        .into_iter()
-        .map(|(input, value)| {
-            let input = input.parse().map_err(serde::de::Error::custom)?;
-            Ok((InputId(input), value))
-        })
-        .collect()
+fn write_pos(node: &LoroMap, pos: Pos2) -> Result<()> {
+    node.insert(POS, to_loro(&pos)?)
+        .internal_context("could not write a node's position")
+}
+
+/// `None` puts the pin back to its default.
+fn write_pin_value(values: &LoroMap, input: InputId, value: Option<&Value>) -> Result<()> {
+    let key = input.0.to_string();
+    match value {
+        Some(value) => values.insert(&key, to_loro(value)?),
+        None => values.delete(&key),
+    }
+    .internal_context("could not write a pin value")
 }
 
 /// A typed value as a Loro value, through JSON: `LoroValue`'s human-readable

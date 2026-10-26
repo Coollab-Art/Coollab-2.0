@@ -216,7 +216,6 @@ mod tests {
             let before = shape(&document);
             history.begin_entry(&document);
             edit.clone().apply(&mut document).unwrap();
-            history.record();
             history.commit_entry(&document, None, 0.0).unwrap();
             let after = shape(&document);
             assert_ne!(before, after, "{edit:?} changed nothing");
@@ -246,7 +245,6 @@ mod tests {
 
         history.begin_entry(&document);
         Edit::RemoveNode(id).apply(&mut document).unwrap();
-        history.record();
         history.commit_entry(&document, None, 0.0).unwrap();
         assert!(!document.graph().contains(id));
         history.undo(&mut document).unwrap();

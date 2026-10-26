@@ -23,7 +23,7 @@ use crate::toasts::show_toasts;
 use egui::Button;
 use std::path::PathBuf;
 use std::time::Duration;
-use tasks::{Budget, Lane, TaskEnd, TaskHandle};
+use tasks::{Budget, Lane, TaskEnd};
 use utils::Error;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
@@ -318,23 +318,6 @@ impl EditorState {
         self.answer_ui_tree_requests();
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);
-        }
-        self.surface_failed_project_opening();
-    }
-
-    /// The project the editor starts with is opened by a task nobody awaits.
-    fn surface_failed_project_opening(&mut self) {
-        let Some(end) = self.opening_project.as_ref().and_then(TaskHandle::try_end) else {
-            return;
-        };
-        self.opening_project = None;
-        if let TaskEnd::Failed(error) = end {
-            self.errors.report(
-                error
-                    .context("could not open a project")
-                    .fix("open one from the File menu"),
-                None,
-            );
         }
     }
 

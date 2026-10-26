@@ -68,7 +68,7 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 1. **UI** (`src/apps/editor`)
    - Lets users create graphs of nodes, layers, or other interfaces
-   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`, `tasks`). This keeps logic reusable across other apps, and testable without spinning up a UI. One deliberate exception: the command layer (`command/`, `document/` - undo history, palette, HTTP/MCP server) lives in the editor, because no other app has an undo stack or authors documents, and `Graph` stores egui types anyway; see `177-Command and Edit.md`.
+   - **Keep the editor package as thin as possible** - it should contain UI code only (widgets, layout, event handlers, view state). Core logic belongs in `compiler`, `runtime`, or a shared package (e.g. `utils`, `variables`, `tasks`). This keeps logic reusable across other apps, and testable without spinning up a UI. One deliberate exception: the command layer (`command/`, `document/` - undo history, palette, HTTP/MCP server) and the project files it is saved in (`project/`) live in the editor, because no other app has an undo stack or authors documents - the Player will read the compiled function, not the project - and `Graph` stores egui types anyway; see `177-Command and Edit.md` and `207-Project Document and Sync.md`.
 
 2. **Compiler** (`src/packages/compiler`) - app-agnostic and shareable (MapGyver, etc.), decoupled from wgpu details. Its phases have exact names, not interchangeable in code, comments or docs:
 

@@ -140,10 +140,6 @@ impl Project {
         &self.folder
     }
 
-    pub fn is_untitled(&self) -> bool {
-        self.is_untitled
-    }
-
     /// For the menu: the folder's name, or that it has none.
     pub fn name(&self) -> String {
         if self.is_untitled {

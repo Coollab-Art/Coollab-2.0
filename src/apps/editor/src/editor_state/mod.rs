@@ -115,8 +115,6 @@ pub struct EditorState {
     history: History,
     /// The project the document is saved in.
     projects: Projects,
-    /// Opening the project the editor starts with, until it is open.
-    opening_project: Option<TaskHandle<CommandOutput>>,
     /// What the UI asked for this frame, run once the frame is built.
     commands: CommandQueue,
     node_ids: NodeIdMinter,
@@ -301,8 +299,13 @@ impl EditorState {
         let document = Document::new();
         let history = History::new(&document);
         let projects = Projects::new(&tasks, directories.machine.join("projects"));
-        let opening_project = tasks.spawn(SwitchProject {
-            switch: Switch::Reopen(settings.recent_projects.first().cloned()),
+        // Nobody awaits it: a failure reaches the user as a task's nobody
+        // read (`surface_unread_task_failures`).
+        tasks.spawn(SwitchProject {
+            switch: match settings.recent_projects.first() {
+                Some(last) => Switch::Reopen(last.clone()),
+                None => Switch::New,
+            },
             untitled_folder: projects.untitled_folder.clone(),
         })?;
         Ok(Self {
@@ -311,7 +314,6 @@ impl EditorState {
             document,
             history,
             projects,
-            opening_project: Some(opening_project),
             commands: CommandQueue::default(),
             node_ids: NodeIdMinter::new()?,
             palette: Palette::default(),

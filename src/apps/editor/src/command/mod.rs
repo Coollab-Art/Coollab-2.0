@@ -471,9 +471,7 @@ impl<'a> CommandContext<'a> {
     /// Applies an edit to the document, as part of the entry being built.
     /// The only way a command changes the document.
     pub fn apply(&mut self, edit: Edit) -> Result<()> {
-        edit.apply(self.document)?;
-        self.history.record();
-        Ok(())
+        edit.apply(self.document)
     }
 
     /// Runs another command as part of this one, so its edits land in the

@@ -15,13 +15,7 @@ pub struct AlreadyExists {
 /// one, and two writers of the same path never share a temporary file.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> crate::Result<()> {
     use std::io::Write;
-    let folder = match path.parent() {
-        Some(folder) if !folder.as_os_str().is_empty() => folder,
-        _ => Path::new("."),
-    };
-    std::fs::create_dir_all(folder)
-        .with_context(|| format!("Failed to create the folder '{}'", folder.display()))
-        .fix("choose another folder")?;
+    let folder = create_parent_folder(path)?;
     // Dropped unpersisted on any failure below, which removes it.
     let mut temporary = tempfile::NamedTempFile::new_in(folder)
         .with_context(|| format!("Failed to create a file in '{}'", folder.display()))
@@ -34,6 +28,18 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> crate::Result<()> {
         .with_context(|| format!("Failed to replace '{}'", path.display()))
         .fix("check the file is not open elsewhere")?;
     Ok(())
+}
+
+/// Creates the folder `path` goes in, if it does not exist, and returns it.
+pub fn create_parent_folder(path: &Path) -> crate::Result<&Path> {
+    let folder = match path.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() => folder,
+        _ => Path::new("."),
+    };
+    std::fs::create_dir_all(folder)
+        .with_context(|| format!("Failed to create the folder '{}'", folder.display()))
+        .fix("choose another folder")?;
+    Ok(folder)
 }
 
 /// The bytes of the file at `path`; `None` when there is none. Tries again
@@ -109,6 +115,34 @@ pub fn dir_has_entries(path: &Path) -> Result<bool> {
     let mut entries = std::fs::read_dir(path)
         .with_context(|| format!("Failed to read the directory '{}'", path.display()))?;
     Ok(entries.next().is_some())
+}
+
+/// The entries of `folder`, sorted; none when it does not exist.
+pub fn dir_entries(folder: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("Failed to read the directory '{}'", folder.display()));
+        }
+    };
+    let mut paths = entries
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<Vec<_>>>()
+        .with_context(|| format!("Failed to read the directory '{}'", folder.display()))?;
+    paths.sort();
+    Ok(paths)
+}
+
+/// Removes a file, or a directory and everything in it.
+pub fn remove_path(path: &Path) -> Result<()> {
+    if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+    .with_context(|| format!("Failed to remove '{}'", path.display()))
 }
 
 /// Delete every direct entry of `dir` whose file name satisfies `should_remove`.

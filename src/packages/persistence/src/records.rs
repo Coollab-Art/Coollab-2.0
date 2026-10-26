@@ -20,10 +20,10 @@ pub struct Records {
     pub torn_tail: bool,
 }
 
-/// Reads the records in `bytes`, read from `path`. A record that is damaged
+/// Reads the records in `bytes`. A record that is damaged
 /// with others after it is not a write cut short but a damaged file: an
 /// error.
-pub fn parse_records(bytes: &[u8], path: &Path) -> Result<Records> {
+pub fn parse_records(bytes: &[u8]) -> Result<Records> {
     let mut parsed = Records::default();
     let mut rest = bytes;
     while !rest.is_empty() {
@@ -42,8 +42,7 @@ pub fn parse_records(bytes: &[u8], path: &Path) -> Result<Records> {
                 break;
             }
             return Err(user_error!(
-                "'{}' is damaged: its record at byte {} does not match its checksum",
-                path.display(),
+                "the record at byte {} does not match its checksum",
                 bytes.len() - rest.len()
             ));
         }
@@ -77,10 +76,7 @@ pub fn append_record(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     use utils::ResultExt;
     let framed = encode_record(bytes)?;
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)
-            .with_context(|| format!("could not create the folder '{}'", folder.display()))?;
-    }
+    utils::create_parent_folder(path)?;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -94,8 +90,11 @@ pub fn append_record(path: &Path, bytes: &[u8]) -> Result<()> {
 /// The records of the file at `path`; none when there is no file.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_records(path: &Path) -> Result<Records> {
+    use utils::ResultExt;
     match utils::read_file(path)? {
-        Some(bytes) => parse_records(&bytes, path),
+        Some(bytes) => {
+            parse_records(&bytes).with_context(|| format!("'{}' is damaged", path.display()))
+        }
         None => Ok(Records::default()),
     }
 }
@@ -144,7 +143,7 @@ mod tests {
         let whole = file_of(&[b"kept", b"cut short"]);
         let second_starts = HEADER_LENGTH + 4;
         for cut in second_starts + 1..whole.len() {
-            let parsed = parse_records(&whole[..cut], Path::new("segment")).unwrap();
+            let parsed = parse_records(&whole[..cut]).unwrap();
             assert_eq!(parsed.records, vec![b"kept".to_vec()], "cut at {cut}");
             assert!(parsed.torn_tail, "cut at {cut}");
         }
@@ -157,7 +156,7 @@ mod tests {
         let mut file = file_of(&[b"kept", b"garbled"]);
         let last = file.len() - 1;
         file[last] ^= 0xFF;
-        let parsed = parse_records(&file, Path::new("segment")).unwrap();
+        let parsed = parse_records(&file).unwrap();
         assert_eq!(parsed.records, vec![b"kept".to_vec()]);
         assert!(parsed.torn_tail);
     }
@@ -166,7 +165,7 @@ mod tests {
     fn a_record_failing_its_checksum_in_the_middle_is_damage() {
         let mut file = file_of(&[b"damaged", b"after"]);
         file[HEADER_LENGTH] ^= 0xFF;
-        let error = parse_records(&file, Path::new("segment")).unwrap_err();
+        let error = parse_records(&file).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
 }

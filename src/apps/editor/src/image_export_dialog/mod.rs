@@ -27,7 +27,7 @@ pub struct ImageExportDialog {
     pub settings: ExportSettings,
     /// The OS file picker while it is open: the task awaiting it.
     #[cfg(not(target_arch = "wasm32"))]
-    picking_file: Option<TaskHandle<()>>,
+    picking_file: Option<TaskHandle<CommandOutput>>,
     /// Whether the file at `settings.path` exists, while the dialog is open.
     exists: Option<ExistsCheck>,
     /// The exports the dialog started, and where each writes, until each
@@ -115,7 +115,7 @@ impl ImageExportDialog {
         if let Some(end) = self.picking_file.as_ref().and_then(TaskHandle::try_end) {
             self.picking_file = None;
             match end {
-                TaskEnd::Done(()) | TaskEnd::Cancelled => {}
+                TaskEnd::Done(_) | TaskEnd::Cancelled => {}
                 TaskEnd::Failed(error) => errors.report(
                     error.context("picking where to export"),
                     Some(Location::ExportDialog),

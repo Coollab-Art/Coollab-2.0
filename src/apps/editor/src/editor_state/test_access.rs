@@ -77,7 +77,7 @@ impl EditorState {
             || self.image_export_dialog.is_exporting()
             || self.debug_options_saver.is_armed()
             || self.settings.is_saving()
-            || self.opening_project.is_some()
+            || self.projects.current.is_none()
             || self.projects.saver.is_armed()
     }
 

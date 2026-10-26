@@ -45,6 +45,9 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(nodes_menu::Open::default()),
         Box::new(process::Status),
         Box::new(process::Quit),
+        Box::new(project::New),
+        Box::new(project::OpenDialog),
+        Box::new(project::SaveAsDialog),
         Box::new(preview::Recompile),
         Box::new(image_export_dialog::Open),
         Box::new(image_export_dialog::Export),
@@ -63,13 +66,6 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
             }));
         }
     }
-    // Last, so a test running every row has the debug options act on the
-    // document it built, not on a new project's.
-    palette_commands.extend([
-        Box::new(project::New) as Box<dyn Command>,
-        Box::new(project::OpenDialog),
-        Box::new(project::SaveAsDialog),
-    ]);
     palette_commands
 }
 

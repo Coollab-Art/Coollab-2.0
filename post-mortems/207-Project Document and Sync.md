@@ -2,7 +2,7 @@
 
 *2026 October 25*
 
-*Status: decided, not yet implemented; the engine confirmed by a prototype (2026 October 26, below). The plan, phased in the vault's `Serialization.md`: prerequisites, then the persistence core, the project document, scenes, clipboard, assets, shared-folder sync, LAN live editing.*
+*Status: the single-session part implemented (phase 2: `document/store.rs`, `command/history.rs`, `project/`, `persistence::records`); the engine confirmed by a prototype (2026 October 26, below). Still to build, phased in the vault's `Serialization.md`: scenes, clipboard, assets, shared-folder sync, LAN live editing.*
 
 How a project is stored, and how several people edit it. Prompted by a 4-person project that should run on Drive, by autosave (`193-Autosave.md`), and by the fact that the editor saved nothing yet. The design: a project is a folder holding one Loro CRDT document, written as per-session append-only segments that any file sync can carry.
 
@@ -32,7 +32,7 @@ How a project is stored, and how several people edit it. Prompted by a 4-person 
 
 **The format version locked per project, the app version not.** Locking versions (with the Launcher) is what makes migrating a CRDT tractable: nobody edits with an older format at the same time. Locking the app version too would block crash fixes mid-project. A newer format is refused with the version it needs, and the Launcher picks that version; opening it read-only was rejected, since an older build can't be trusted to understand a newer format and a wrong render is worse than a refusal.
 
-**One record per Loro commit, vs. `193`'s 5-30 s autosave, vs. a record per closed undo entry.** `193` timed whole-file rewrites. Appending makes a write tiny, so each command that reaches the document is appended at once and flushed at most once a second: a crash loses about a second. A record per closed undo entry was the first version and is wrong: the editor's coalescing closes an entry only when the next command arrives, so a slider driven over MCP stayed unwritten. Persistence and undo grouping are independent. Records carry one checksum each, never one per segment, which would discard a whole session when its last write is cut off.
+**One record per Loro commit, vs. `193`'s 5-30 s autosave, vs. a record per closed undo entry.** `193` timed whole-file rewrites. Appending makes a write tiny, so each command that reaches the document is appended at once ~~and flushed at most once a second: a crash loses about a second~~ *(built: and flushed with it, since one record per command was cheap enough - a crash loses the command being written)*. A record per closed undo entry was the first version and is wrong: the editor's coalescing closes an entry only when the next command arrives, so a slider driven over MCP stayed unwritten. Persistence and undo grouping are independent. Records carry one checksum each, never one per segment, which would discard a whole session when its last write is cut off.
 
 **The manifest written once, vs. giving a copied project a new uuid.** Rewriting the uuid on copy detection writes a shared file, which two people can do at once. Local data is keyed by path instead, and a moved project (old path gone) adopts its data through the uuid.
 
@@ -51,3 +51,13 @@ A throwaway crate measured the document on Loro before anything was built on it:
 **Our serde translation, vs. `lorosurgeon`.** The derive worked and merges per field, but maps only as `HashMap` (no `BTreeMap`) and has no fixed-size arrays, so our types would bend to it - and it is young, with one maintainer. Our translation round-tripped the whole document with nothing to write per type.
 
 **Child containers created with the node, vs. created on first use, vs. Loro's mergeable children.** Created on first use (`get_or_create_container`, deprecated in Loro for this reason), two peers' first pin values on one node lose one side. Mergeable children (`ensure_mergeable_map`) keep both, but nested in a regular node they take a new identity when an undo recreates the node, and redo came back wrong in 3 states of 5. Created in `AddNode`, both peers' values survive and undo and redo were exact.
+
+## Decided while building phase 2
+
+**The authored model stays in the editor, vs. moving it to `compiler-frontend`.** Moving it was proposed so the Player could load project files. The user kept it in the editor: the Player will read the compiled function, not the project, so nothing outside the editor needs the document yet.
+
+**A wire into an input the shader lost stays in the document, hidden in the view, vs. removed.** `reconcile_with_library` used to delete such wires. In a shared document a library change on one machine would then write deletions for everyone, and the wire would be gone when the input comes back. The projection (`Document::project_wires`) leaves it out of the graph the canvas and the compiler see instead; removing its node removes it from the document too.
+
+**No guard against two editors on one project before phase 6, vs. a lock.** A lock file refusing a second editor was proposed until sessions exist. The user chose the simplest thing: nobody uses Coollab between phases, and phase 6 brings the session protocol that makes two writers safe.
+
+**The recent projects in a file of their own, vs. a field of the machine's settings.** The plan put `recent_projects` in `MachineSettings`. It is not a setting - nobody chooses it, and `machine_settings.set` would have offered it - which is the reason the machine's id left that file (`212-Settings Files and App Folders.md`), so it is `recent_projects.json5` beside it.

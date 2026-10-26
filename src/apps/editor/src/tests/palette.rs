@@ -62,9 +62,28 @@ fn every_palette_command_judges_its_availability() {
     for command in commands::palette_commands() {
         assert!(editor.run_boxed_command(command).is_ok());
     }
-    let faults = all_options()
-        .filter(|option| option.id.starts_with("fault."))
-        .count();
+    // What the `fault.*` rows pretend; `every_fault_surfaces_an_error` counts it.
+    while editor.take_error().is_some() {}
+}
+
+#[test]
+fn every_fault_surfaces_an_error() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    let faults: Vec<&str> = all_options()
+        .map(|option| option.id)
+        .filter(|id| id.starts_with("fault."))
+        .collect();
+    for id in &faults {
+        for value in [true, false] {
+            editor
+                .run_command(commands::debug_options::Set {
+                    id: (*id).to_owned(),
+                    value,
+                })
+                .unwrap();
+        }
+    }
     let surfaced = std::iter::from_fn(|| editor.take_error()).count();
-    assert_eq!(surfaced, faults);
+    assert_eq!(surfaced, faults.len());
 }

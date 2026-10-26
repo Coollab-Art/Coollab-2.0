@@ -9,6 +9,7 @@ mod save;
 pub use save::{SaveSettingsFile, settings_saver};
 
 use crate::directories::Directories;
+use crate::random::random_id;
 use persistence::Migration;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -323,7 +324,5 @@ fn read<T: DeserializeOwned>(
 }
 
 fn new_machine_id() -> Result<String> {
-    let mut bytes = [0u8; 8];
-    getrandom::fill(&mut bytes).context("could not draw a random id for this machine")?;
-    Ok(format!("{:016x}", u64::from_le_bytes(bytes)))
+    random_id().context("could not draw a random id for this machine")
 }

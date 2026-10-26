@@ -80,4 +80,4 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 
 ## Undo and drags
 
-- One undo history per project that switches to the change's scene and frames its nodes, and the drag preview layer: an overlay API in [[egui-noodle]], one `MoveNodes` on release (`209-Undo Scope and Drag Preview.md`).
+- Undo switching to the change's scene, once there are scenes ([[Scene]], `209-Undo Scope and Drag Preview.md`).

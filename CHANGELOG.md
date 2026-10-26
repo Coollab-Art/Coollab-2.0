@@ -28,6 +28,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
   - **Cut**: `Ctrl` + drag a stroke across wires and nodes to remove them all; like `Delete`, removing a node keeps the chain connected around it.
   - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to splice it in (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
   - **Add**: right-click empty space, or press `A`, to place a node there.
+- **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
 - **Scriptable**: tools and AI agents can drive Coollab (over HTTP and MCP).
@@ -35,6 +36,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- ✨ Projects are saved as you work, every change the moment you make it, and the project you had open reopens at the next launch. File > New project, Open project..., Open recent and Save project as... (a new project lives in Coollab's own folder until you save it somewhere)
+- ✨ A change cut short by a crash is the only one lost, and Coollab says so when the project reopens
+- 🤏 Undo and redo select the nodes they changed
 - 🤏 Tools and AI agents can set the value of a node's parameters (`graph.set_pin_value` over HTTP and MCP), undoable like any edit
 - ✨ Errors are shown where you can act on them: a toast for a failed action (stays until dismissed, with what to try), the compile error over the preview goes away with the edit that fixes it, and a broken node gets a badge - "Show me where" selects it and brings it into view. An "Errors" entry in the menu bar lists what is wrong now and everything reported this session
 - ✨ A bug of ours says so, with a "please report this bug" block: one click sends the report, with what you add, this session's log and, if you agree, your project. A report that can't be sent can be saved as a .zip to send by email or on Discord

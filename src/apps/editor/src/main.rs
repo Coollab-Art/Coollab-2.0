@@ -21,6 +21,9 @@ mod editor_state;
 mod editor_window;
 mod errors;
 mod feedback;
+// Native only: a browser has no path to pick.
+#[cfg(not(target_arch = "wasm32"))]
+mod file_picker;
 mod files;
 // No tab hosts it any more: a gradient editor belongs in the Inspector, as the
 // widget for a gradient parameter, which the Inspector does not show yet.
@@ -36,6 +39,7 @@ mod preview_png;
 mod progress_bars;
 mod project;
 mod quit;
+mod random;
 mod settings;
 mod sortable_table;
 mod tabs;
