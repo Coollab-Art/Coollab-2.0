@@ -29,9 +29,11 @@ pub mod user_settings;
 pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
-use crate::document::{AuthoredNode, Edit, LibraryCopy, NodeId, SceneId, SceneNode};
+use crate::document::{AuthoredNode, Edit, LibraryCopy, NodeId, PortableNodes, SceneId, SceneNode};
 use crate::node_graph::SwitcherNode;
 use compiler_frontend::nodeslib::{Catalog, LibraryEntryId, NodeConfig};
+use egui_noodle::{InPin, OutPin, Wire};
+use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
 
 /// Every command the palette offers: the ones that take no arguments, since
@@ -134,4 +136,71 @@ fn placed_node(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
         }),
         NodeConfig::Switcher { .. } => AuthoredNode::Switcher(SwitcherNode::new()),
     })
+}
+
+/// Adds `nodes` to `scene`, moved by `offset`, with their pin values and the
+/// wires between them, under fresh ids - so the same nodes can be added twice -
+/// sharing the library copies the project already holds and adding the
+/// others. Returns each node's new id by its old one.
+fn add_portable_nodes(
+    ctx: &mut CommandContext,
+    nodes: PortableNodes,
+    scene: SceneId,
+    offset: egui::Vec2,
+) -> Result<BTreeMap<NodeId, NodeId>> {
+    let mut copies = BTreeMap::new();
+    for (id, copy) in nodes.copies {
+        let copied = match ctx.document.existing_copy(&copy.origin) {
+            Some(existing) => existing,
+            None => {
+                let definition = copy.parse(ctx.library.roots())?;
+                let copied = SceneId::new()?;
+                ctx.apply(Edit::AddCopy {
+                    id: copied,
+                    copy,
+                    definition,
+                })?;
+                copied
+            }
+        };
+        copies.insert(id, copied);
+    }
+
+    let mut added = BTreeMap::new();
+    for node in nodes.nodes {
+        let id = ctx.node_ids.mint();
+        added.insert(node.id, id);
+        let authored = node
+            .authored
+            .with_scenes_renamed(|old| copies.get(&old).copied().unwrap_or(old));
+        ctx.apply(Edit::AddNode {
+            id,
+            scene,
+            authored,
+            pos: node.pos + offset,
+        })?;
+        for (input, value) in node.pin_values {
+            ctx.apply(Edit::SetPinValue {
+                id,
+                input,
+                value: Some(value),
+            })?;
+        }
+    }
+    for wire in nodes.wires {
+        let (Some(from), Some(to)) = (added.get(&wire.from.node), added.get(&wire.to.node)) else {
+            continue;
+        };
+        ctx.apply(Edit::AddWire(Wire {
+            from: OutPin {
+                node: *from,
+                output: wire.from.output,
+            },
+            to: InPin {
+                node: *to,
+                input: wire.to.input,
+            },
+        }))?;
+    }
+    Ok(added)
 }

@@ -14,12 +14,14 @@ use crate::debug_options::{
 };
 use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
+use crate::node_graph::NodeGraphState;
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
 use crate::tabs::TabViewerImpl;
 use crate::toasts::show_toasts;
+use crate::widgets::{self, Enabled};
 use egui::Button;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -156,6 +158,8 @@ impl EditorState {
                 ui.menu_button("Edit", |ui| {
                     command_button::<commands::history::Undo>(ui, commands, Button::new("Undo"));
                     command_button::<commands::history::Redo>(ui, commands, Button::new("Redo"));
+                    ui.separator();
+                    show_clipboard_menu(ui, node_graph, commands);
                 });
                 ui.menu_button("Help", |ui| show_help_menu(ui, commands));
                 if let Some(project) = &projects.current {
@@ -215,6 +219,7 @@ impl EditorState {
         keymap::issue_shortcut_commands(ui, commands);
         node_graph.issue_nudge_commands(ui, commands);
         node_graph.issue_view_commands(ui, commands);
+        node_graph.issue_clipboard_commands(ui, document, commands);
 
         if palette.is_open() {
             // Each row is judged against the editor as it stands, with
@@ -447,4 +452,31 @@ fn show_file_menu(
         commands,
         Button::new("Export image..."),
     );
+}
+
+/// Cut, copy and paste go through egui, as Ctrl+X/C/V do, so the canvas
+/// handles them in one place - a paste needs the clipboard's text, which only
+/// egui can read.
+fn show_clipboard_menu(
+    ui: &mut egui::Ui,
+    node_graph: &NodeGraphState,
+    commands: &mut CommandQueue,
+) {
+    let selection = &node_graph.canvas.selection().nodes;
+    let has_selection = || Enabled::when(!selection.is_empty(), "Select a node first.");
+    let requests = [
+        ("Cut", has_selection(), egui::ViewportCommand::RequestCut),
+        ("Copy", has_selection(), egui::ViewportCommand::RequestCopy),
+        ("Paste", Enabled::Yes, egui::ViewportCommand::RequestPaste),
+    ];
+    for (label, enabled, request) in requests {
+        if widgets::add_enabled(ui, enabled, Button::new(label)).clicked() {
+            ui.ctx().send_viewport_cmd(request);
+        }
+    }
+    if widgets::add_enabled(ui, has_selection(), Button::new("Duplicate")).clicked() {
+        commands.push(commands::graph::Duplicate {
+            nodes: selection.clone(),
+        });
+    }
 }

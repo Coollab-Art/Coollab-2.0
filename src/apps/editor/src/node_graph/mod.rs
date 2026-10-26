@@ -290,6 +290,56 @@ impl NodeGraphState {
     }
 }
 
+impl NodeGraphState {
+    /// Ctrl+C/X/V - which egui hands over as events, the pasted text with
+    /// them - copy, cut and paste; Ctrl+D duplicates. On the selection of the
+    /// shown scene, and only while the keyboard is free. A paste lands under
+    /// the pointer when it is over the canvas, at the centre of the view
+    /// otherwise.
+    pub fn issue_clipboard_commands(
+        &self,
+        ui: &Ui,
+        document: &Document,
+        commands: &mut CommandQueue,
+    ) {
+        if !keyboard_is_free(ui.ctx()) {
+            return;
+        }
+        let selection = &self.canvas.selection().nodes;
+        let events = ui.input(|input| input.events.clone());
+        for event in events {
+            match event {
+                egui::Event::Copy if !selection.is_empty() => {
+                    commands.push(commands::graph::Copy {
+                        nodes: selection.clone(),
+                    });
+                }
+                egui::Event::Cut if !selection.is_empty() => {
+                    commands.push(commands::graph::Cut {
+                        nodes: selection.clone(),
+                    });
+                }
+                egui::Event::Paste(text) => {
+                    if let Some(scene) = self.shown_scene(document) {
+                        let at = self
+                            .canvas
+                            .hovered()
+                            .pos
+                            .unwrap_or_else(|| self.canvas.layout().viewport.center());
+                        commands.push(commands::graph::Paste { scene, at, text });
+                    }
+                }
+                _ => {}
+            }
+        }
+        if Chord::logical(Modifiers::COMMAND, Key::D).consume(ui) && !selection.is_empty() {
+            commands.push(commands::graph::Duplicate {
+                nodes: selection.clone(),
+            });
+        }
+    }
+}
+
 /// The one element of a set, if it has exactly one.
 fn single<T: Ord>(set: &BTreeSet<T>) -> Option<&T> {
     if set.len() == 1 { set.first() } else { None }

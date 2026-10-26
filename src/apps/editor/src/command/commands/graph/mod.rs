@@ -1,20 +1,30 @@
 pub(in crate::command) mod add_node;
 pub(in crate::command) mod add_node_completing_wire;
 pub(in crate::command) mod connect;
+pub(in crate::command) mod copy;
+pub(in crate::command) mod cut;
 pub(in crate::command) mod delete;
+pub(in crate::command) mod duplicate;
 pub(in crate::command) mod insert_node_into_wire;
 pub(in crate::command) mod move_nodes;
 pub(in crate::command) mod move_nodes_by;
+pub(in crate::command) mod paste;
+pub(in crate::command) mod portable_nodes;
 pub(in crate::command) mod set_pin_value;
 pub(in crate::command) mod splice_node_into_wire;
 
 pub use add_node::AddNode;
 pub use add_node_completing_wire::AddNodeCompletingWire;
 pub use connect::Connect;
+pub use copy::Copy;
+pub use cut::Cut;
 pub use delete::Delete;
+pub use duplicate::Duplicate;
 pub use insert_node_into_wire::InsertNodeIntoWire;
 pub use move_nodes::MoveNodes;
 pub use move_nodes_by::MoveNodesBy;
+pub use paste::Paste;
+pub use portable_nodes::PortableNodes;
 pub use set_pin_value::SetPinValue;
 pub use splice_node_into_wire::SpliceNodeIntoWire;
 
@@ -22,6 +32,7 @@ use super::require_nodes;
 use crate::command::{Availability, CommandContext};
 use crate::document::{Document, Edit, NodeId};
 use egui_noodle::Wire;
+use std::collections::BTreeSet;
 
 /// The edits that put `wire` in place. Every input holds one wire, so the
 /// input's current wire goes first - that is the command's job, not the
@@ -71,6 +82,18 @@ fn delete_edits(
     // wires above just freed.
     edits.extend(bridges.iter().map(|bridge| Edit::AddWire(*bridge)));
     edits
+}
+
+/// Available while any of `nodes` is still in the document: copying,
+/// cutting or duplicating what is left is still what was meant.
+fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availability {
+    if nodes.iter().any(|node| ctx.document.contains(*node)) {
+        Availability::Available
+    } else {
+        Availability::Unavailable {
+            reason: "no node is selected - select one first".to_owned(),
+        }
+    }
 }
 
 /// Available only while the wire is still there.

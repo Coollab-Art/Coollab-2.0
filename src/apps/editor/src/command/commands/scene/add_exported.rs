@@ -1,12 +1,11 @@
+use crate::command::commands::add_portable_nodes;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{Edit, SceneFile, SceneId};
-use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use utils::Result;
 
 /// Add a scene from its exported form - what `scene.import` reads from a
@@ -23,66 +22,12 @@ pub struct AddExported {
 impl Command for AddExported {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let file = self.scene;
-        let mut copies = BTreeMap::new();
-        for (id, copy) in file.copies {
-            let copied = match ctx.document.existing_copy(&copy.origin) {
-                Some(existing) => existing,
-                None => {
-                    let definition = copy.parse(ctx.library.roots())?;
-                    let copied = SceneId::new()?;
-                    ctx.apply(Edit::AddCopy {
-                        id: copied,
-                        copy,
-                        definition,
-                    })?;
-                    copied
-                }
-            };
-            copies.insert(id, copied);
-        }
-
         let scene = SceneId::new()?;
         ctx.apply(Edit::AddScene {
             id: scene,
             name: file.name,
         })?;
-        let mut nodes = BTreeMap::new();
-        for node in file.nodes {
-            let id = ctx.node_ids.mint();
-            nodes.insert(node.id, id);
-            let authored = node
-                .authored
-                .with_scenes_renamed(|old| copies.get(&old).copied().unwrap_or(old));
-            ctx.apply(Edit::AddNode {
-                id,
-                scene,
-                authored,
-                pos: node.pos,
-            })?;
-            for (input, value) in node.pin_values {
-                ctx.apply(Edit::SetPinValue {
-                    id,
-                    input,
-                    value: Some(value),
-                })?;
-            }
-        }
-        for wire in file.wires {
-            let (Some(from), Some(to)) = (nodes.get(&wire.from.node), nodes.get(&wire.to.node))
-            else {
-                continue;
-            };
-            ctx.apply(Edit::AddWire(Wire {
-                from: OutPin {
-                    node: *from,
-                    output: wire.from.output,
-                },
-                to: InPin {
-                    node: *to,
-                    input: wire.to.input,
-                },
-            }))?;
-        }
+        add_portable_nodes(ctx, file.nodes, scene, egui::Vec2::ZERO)?;
         ctx.node_graph.show_scene(scene);
         Ok(CommandOutput::Json(serde_json::json!({ "scene": scene })).into())
     }

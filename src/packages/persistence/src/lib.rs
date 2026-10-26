@@ -68,19 +68,68 @@ pub fn read_versioned<T: DeserializeOwned>(
     if version < current {
         let backup = backup_path(path, version);
         write(&backup, &bytes).context("could not keep the file before migrating it")?;
-        for (from, migration) in migrations.iter().enumerate().skip(version as usize - 1) {
-            data = migration(data).with_context(|| {
-                format!(
-                    "could not migrate '{}' from version {}",
-                    path.display(),
-                    from + 1
-                )
-            })?;
-        }
+        data = migrate(data, version, migrations)
+            .with_context(|| format!("could not migrate '{}'", path.display()))?;
     }
     let read =
         serde_json::from_value(data).map_err(|error| corrupt().context(error.to_string()))?;
     Ok(Some(read))
+}
+
+/// Like [`encode_versioned`], for data with no file name to say what it is -
+/// what an app puts on the clipboard: `format` names it, so reading it back
+/// can tell it from any other text.
+pub fn encode_marked<T: Serialize>(
+    format: &str,
+    migrations: &[Migration],
+    data: &T,
+) -> Result<String> {
+    let envelope = serde_json::json!({
+        "format": format,
+        "version": current_version(migrations),
+        "data": serde_json::to_value(data).internal_context("could not serialize the data")?,
+    });
+    json5::to_string(&envelope).internal_context("could not write JSON5")
+}
+
+/// What [`encode_marked`] wrote as `format`, migrated to the current version.
+/// A user error for any other text, and for a newer version.
+pub fn decode_marked<T: DeserializeOwned>(
+    text: &str,
+    format: &str,
+    migrations: &[Migration],
+) -> Result<T> {
+    let not_ours = || user_error!("the text is not {format} data");
+    let envelope: serde_json::Value = json5::from_str(text).map_err(|_| not_ours())?;
+    if envelope.get("format").and_then(serde_json::Value::as_str) != Some(format) {
+        return Err(not_ours());
+    }
+    let version = envelope
+        .get("version")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(not_ours)?;
+    let current = current_version(migrations);
+    if version > current {
+        return Err(user_error!(
+            "the {format} data was written by a newer version (its version {version}, this one reads up to {current})"
+        )
+        .fix("paste it into that newer version"));
+    }
+    let data = envelope.get("data").cloned().ok_or_else(not_ours)?;
+    let data = migrate(data, version, migrations)?;
+    serde_json::from_value(data).map_err(|error| not_ours().context(error.to_string()))
+}
+
+/// Brings `data` of `version` to the current one.
+fn migrate(
+    mut data: serde_json::Value,
+    version: u64,
+    migrations: &[Migration],
+) -> Result<serde_json::Value> {
+    for (from, migration) in migrations.iter().enumerate().skip(version as usize - 1) {
+        data = migration(data).with_context(|| format!("from version {}", from + 1))?;
+    }
+    Ok(data)
 }
 
 fn current_version(migrations: &[Migration]) -> u64 {
@@ -165,6 +214,28 @@ mod tests {
         .unwrap();
         let read: Option<Current> = read_versioned(&file(&folder), MIGRATIONS).unwrap();
         assert_eq!(read, Some(data));
+    }
+
+    /// Marked data reads back, migrated; any other text - another app's,
+    /// another format's - is refused as the user's.
+    #[test]
+    fn marked_data_reads_back_and_other_text_is_refused() {
+        let data = Current {
+            name: "a".into(),
+            size: 3,
+        };
+        let text = encode_marked("test-things", MIGRATIONS, &data).unwrap();
+        let read: Current = decode_marked(&text, "test-things", MIGRATIONS).unwrap();
+        assert_eq!(read, data);
+
+        let old = "{ format: 'test-things', version: 1, data: { title: 'a' } }";
+        let read: Current = decode_marked(old, "test-things", MIGRATIONS).unwrap();
+        assert_eq!(read.name, "a");
+
+        for other in [text.as_str(), "hello", "{ version: 3, data: {} }"] {
+            let refused = decode_marked::<Current>(other, "other-things", MIGRATIONS);
+            assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
+        }
     }
 
     #[test]

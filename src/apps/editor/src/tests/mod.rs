@@ -5,6 +5,7 @@
 
 mod automation;
 mod canvas;
+mod clipboard;
 mod commands;
 mod debug_options;
 mod errors;
