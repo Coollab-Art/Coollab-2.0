@@ -89,6 +89,7 @@ registry! {
     entry!(graph::splice_node_into_wire::SpliceNodeIntoWire),
     entry!(graph::move_nodes::MoveNodes),
     entry!(graph::move_nodes_by::MoveNodesBy),
+    entry!(graph::set_pin_value::SetPinValue),
     entry!(graph::connect::Connect),
     entry!(graph::delete::Delete),
     entry!(switcher::set_active_card::SetActiveCard),

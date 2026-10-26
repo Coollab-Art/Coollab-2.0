@@ -1,14 +1,13 @@
 //! The error sink as the user meets it: toasts, the preview's status, the
 //! node a compile error points at, and the view that goes there.
 
-use super::place;
+use super::{place, reload_node_file};
 use crate::command::commands;
 use crate::document::test_support::def_id;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
-use std::path::Path;
 use utils::ErrorKind;
 
 /// A bug of ours asks to be reported; a user's mistake does not.
@@ -241,22 +240,11 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
 /// status goes once the file loads cleanly.
 #[test]
 fn a_node_file_that_loads_with_a_warning_keeps_it_as_its_status() {
-    use crate::nodes_library::NodeFileChange;
-    use compiler_frontend::nodeslib::NodeDefinition;
-
     let mut editor = TestEditor::new();
     let id = def_id("future.fs");
-    let load = |content: &str| {
-        let (definition, warnings) =
-            NodeDefinition::parse(Path::new("nodes"), &id, content).unwrap();
-        vec![NodeFileChange::Upsert {
-            definition,
-            warnings,
-        }]
-    };
     let future = r#"/*{ "ISFVSN": "3", "INPUTS": [] }*/
 void main() { gl_FragColor = vec4(1.0); }"#;
-    editor.apply_node_file_changes(load(future), None);
+    reload_node_file(&mut editor, "future.fs", future);
     let status = editor.errors.status(&StatusKey::NodeFile(id.clone()));
     assert_eq!(
         status.map(|report| report.error.kind()),
@@ -265,6 +253,6 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     editor.settle();
     assert!(editor.take_error().is_some());
 
-    editor.apply_node_file_changes(load(&future.replace("\"3\"", "\"2\"")), None);
+    reload_node_file(&mut editor, "future.fs", &future.replace("\"3\"", "\"2\""));
     assert!(editor.errors.status(&StatusKey::NodeFile(id)).is_none());
 }

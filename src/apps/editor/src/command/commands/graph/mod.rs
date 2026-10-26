@@ -5,6 +5,7 @@ pub(in crate::command) mod delete;
 pub(in crate::command) mod insert_node_into_wire;
 pub(in crate::command) mod move_nodes;
 pub(in crate::command) mod move_nodes_by;
+pub(in crate::command) mod set_pin_value;
 pub(in crate::command) mod splice_node_into_wire;
 
 pub use add_node::AddNode;
@@ -14,6 +15,7 @@ pub use delete::Delete;
 pub use insert_node_into_wire::InsertNodeIntoWire;
 pub use move_nodes::MoveNodes;
 pub use move_nodes_by::MoveNodesBy;
+pub use set_pin_value::SetPinValue;
 pub use splice_node_into_wire::SpliceNodeIntoWire;
 
 use super::require_nodes;

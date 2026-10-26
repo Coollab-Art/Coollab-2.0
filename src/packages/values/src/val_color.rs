@@ -1,8 +1,17 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-#[repr(C)]
 /// sRGB Straight Alpha
+#[derive(
+    Serialize,
+    Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    bytemuck::Pod,
+    bytemuck::Zeroable,
+    schemars::JsonSchema,
+)]
+#[repr(C)]
 pub struct ColorValue {
     pub r: f32,
     pub g: f32,

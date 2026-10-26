@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 // TODO(Values) Should we store this as a proper date type (e.g. chrono::NaiveDateTime) and only
 // convert to vec4 when passing to shaders? Or is it handy to keep the same vec4 format
 // on both CPU and GPU?
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct DateValue(pub glam::DVec4);
+#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+pub struct DateValue(#[schemars(with = "[f64; 4]")] pub glam::DVec4);
 
 impl DateValue {
     pub const ZERO: Self = Self(glam::DVec4::ZERO);

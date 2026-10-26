@@ -46,13 +46,25 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
                     }
                     AuthoredNode::Switcher(switcher) => json!({
                         "switcher": {
-                            "active_index": switcher.active_index,
                             "cards": switcher.cards.iter().map(|card| &card.definition).collect::<Vec<_>>(),
                             "transition": switcher.transition,
                         }
                     }),
                 };
-                json!({ "id": id, "pos": node.pos, "payload": payload })
+                // By pin name; a value whose pin is gone shows its input id.
+                let pin_values: serde_json::Map<String, serde_json::Value> = node
+                    .payload
+                    .pin_values()
+                    .iter()
+                    .map(|(input, value)| {
+                        let name = node
+                            .payload
+                            .input_pin(*input)
+                            .map_or_else(|| input.0.to_string(), |pin| pin.name().to_owned());
+                        (name, json!(value))
+                    })
+                    .collect();
+                json!({ "id": id, "pos": node.pos, "payload": payload, "pin_values": pin_values })
             })
             .collect();
     json!({

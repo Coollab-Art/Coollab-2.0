@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct IVec3Value(pub glam::I64Vec3);
+#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+pub struct IVec3Value(#[schemars(with = "[i64; 3]")] pub glam::I64Vec3);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct IVec3Metadata {

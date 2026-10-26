@@ -9,17 +9,16 @@
 use super::EditorState;
 use crate::command::PreviewSource;
 use crate::debug_options::FAULT_COMPILE;
-use crate::document::{NodeId, input_id, instance_label};
+use crate::document::{NodeId, input_id};
 use crate::errors::{Location, StatusKey};
 use crate::nodes_library::{NodeFileChange, apply_node_file_changes};
 use crate::preview::Preview;
 use crate::preview_png::GraphPng;
 use compiler::data_graph::DataGraph;
-use compiler::variable_id_of_unwired_pin;
-use compiler_frontend::nodeslib::switcher_definition_id;
 use compiler_frontend::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
-use runtime::operations::prelude::RtFunctionDesc;
+use runtime::operations::prelude::{DataType, RtFunctionDesc};
+use std::collections::BTreeMap;
 use runtime::{Runtime, register_system_variables};
 use std::time::Duration;
 use tasks::{
@@ -27,11 +26,7 @@ use tasks::{
     UserCancel, Visibility, WhenUnwanted,
 };
 use utils::{Error, Result, user_error};
-use values::prelude::{IntValue, ValueWithMetadata};
 use variables::prelude::{Blackboard, VariableStore};
-
-/// The switcher pin the scene cards drive.
-const ACTIVE_SCENE: &str = "active_scene";
 
 /// The node a build error points at, if it points at one: `AtNode` is only
 /// attached by `build_data_graph`, so any other error answers `None`.
@@ -199,64 +194,75 @@ impl EditorState {
 
         // Seed the blackboard from the freshly declared variables. The desc is
         // not kept: from here the runtime owns the function and the blackboard
-        // owns the variables.
+        // owns the variables, whose values the document then provides.
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
         for (id, variable) in desc.all_variables() {
             blackboard.register(id.clone(), variable.clone());
         }
-        // Carry over what the user had already set, for every variable that
-        // still exists. Only as stable as the ids are - two nodes swapping
-        // labels would swap values - see [[Node Identity]].
-        blackboard.restore_values_from(&self.blackboard);
         self.blackboard = blackboard;
+        self.project_authored_values();
         Ok(())
     }
 
-    /// Push what the document says into the variables the graph reads it as.
+    /// Fills the variables the graph reads its unwired value pins through
+    /// from the document: the value the user set on the pin, or its default.
+    /// The document is the only source, so an undo, a redo and a card click
+    /// all reach the preview the same way. Run every frame - cheap at our
+    /// graph sizes - until the document's change events can drive it
+    /// (`210-Authored and Live Values.md`).
     ///
-    /// A switcher's live scene is authored on the node (a card the user clicks)
-    /// but *read* through its `active_scene` pin, which the frontend plugs with
-    /// a blackboard variable when the user wires nothing into it, so the two
-    /// have to be kept in step. A pin the user *did* wire is the graph's to
-    /// drive, and the cards stop steering it.
-    ///
-    // TODO(Variables) this exists only because variables are not part of the
-    // document. Once they are, a card click edits the variable and there is
-    // nothing to synchronise. See [[Variable]].
-    fn push_authored_values_into_variables(&mut self) {
-        for (id, node) in self.document.graph().nodes() {
-            let Some(switcher) = node.payload.switcher() else {
-                continue;
-            };
-            let pin = InPin {
-                node: id,
-                input: input_id(ACTIVE_SCENE),
-            };
-            if self.document.graph().sources_of(pin).next().is_some() {
-                continue;
+    /// A value that no longer fits its pin - its shader changed the pin's type
+    /// since - is reported on the node, and the pin keeps its default.
+    fn project_authored_values(&mut self) {
+        let graph = self.document.graph();
+        let mut misfits = BTreeMap::new();
+        for (id, node) in graph.nodes() {
+            for pin in node.payload.input_pins() {
+                let Some(metadata) = pin.metadata() else {
+                    continue; // Only a wire can feed it.
+                };
+                let input = input_id(pin.name());
+                if graph.sources_of(InPin { node: id, input }).next().is_some() {
+                    continue; // The wire drives it.
+                }
+                // Not compiled - upstream of nothing the preview shows.
+                let Some(variable) = self
+                    .blackboard
+                    .get_mut(&node.payload.unwired_pin_variable(id, pin))
+                else {
+                    continue;
+                };
+                // A variable id names the pin, not its type: one compiled
+                // before the pin changed type waits for the compile already
+                // under way, which declares it anew.
+                if DataType::of_value(&variable.value.to_value()) != pin.data_type() {
+                    continue;
+                }
+                let (value, misfit) = node.payload.pin_value_or_default(pin, metadata);
+                if let Some(misfit) = misfit {
+                    misfits.insert(id, misfit);
+                }
+                if let Err(error) = variable.value.set_value(&value) {
+                    misfits.insert(id, error);
+                }
             }
-            // The pin's *label* is what the id is derived from, so it is read
-            // off the node rather than assumed to equal the pin's name.
-            let Some(label) = node
-                .payload
-                .input_pins()
-                .iter()
-                .find(|pin| pin.name() == ACTIVE_SCENE)
-                .map(|pin| pin.label().to_owned())
-            else {
-                continue;
-            };
-            let variable = variable_id_of_unwired_pin(
-                &instance_label(&switcher_definition_id(), id),
-                &label,
-                ACTIVE_SCENE,
-            );
-            if let Some(named_variable) = self.blackboard.get_mut(&variable)
-                && let ValueWithMetadata::Int(value, _) = &mut named_variable.value
-            {
-                *value = IntValue(switcher.active_index as i64);
-            }
+        }
+
+        let cleared: Vec<StatusKey> = self
+            .errors
+            .statuses()
+            .filter_map(|(key, _)| match key {
+                StatusKey::PinValue(node) if !misfits.contains_key(node) => Some(key.clone()),
+                _ => None,
+            })
+            .collect();
+        for key in cleared {
+            self.errors.clear_status(&key);
+        }
+        for (node, error) in misfits {
+            self.errors
+                .set_status(StatusKey::PinValue(node), error, Some(Location::Node(node)));
         }
     }
 
@@ -265,7 +271,7 @@ impl EditorState {
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };
-        self.push_authored_values_into_variables();
+        self.project_authored_values();
         self.runtime.update_variables(&mut self.blackboard)?;
         let image = self.runtime.render(&self.blackboard, render_size)?;
         let texture = self.runtime.as_gpu_texture(&image)?;

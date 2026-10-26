@@ -9,7 +9,17 @@ use serde::{Deserialize, Serialize};
 /// `runtime` instead of derived here: `EnumDataType` emits `::runtime::` paths,
 /// and `values` cannot depend on `runtime`.
 #[derive(
-    Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, Default, EnumValueBridge,
+    Serialize,
+    Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    EnumValueBridge,
+    schemars::JsonSchema,
 )]
 pub enum FontUnit {
     #[default]
@@ -18,7 +28,7 @@ pub enum FontUnit {
     Em,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema)]
 pub struct RichChar {
     pub character: char,
     pub bold: bool,
@@ -49,7 +59,7 @@ impl Default for RichChar {
 
 /// One entry per character, not per styled range - see
 /// `165-RichText and Per-Character Animation.md`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, schemars::JsonSchema)]
 pub struct RichTextValue(pub Vec<RichChar>);
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]

@@ -45,6 +45,8 @@ pub enum StatusKey {
     NodeFile(NodeDefinitionId),
     /// Some of the node folder cannot be watched.
     NodeFolder,
+    /// A value set on one of the node's pins no longer fits it.
+    PinValue(NodeId),
     HttpServer,
 }
 

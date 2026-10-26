@@ -22,8 +22,13 @@ use egui_noodle::{Graph, InputId, OutputId, Wire};
 use runtime::operations::prelude::DataType;
 use std::hash::{Hash, Hasher};
 
-use crate::node_graph::SwitcherNode;
-use utils::OptionExt;
+use crate::node_graph::{ACTIVE_SCENE, SwitcherNode};
+use compiler::variable_id_of_unwired_pin;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use utils::{Error, OptionExt};
+use values::prelude::{Value, ValueMetadata};
+use variables::prelude::VariableId;
 use utils::{Result, ResultExt, user_error};
 
 /// Identifies a node for as long as the document exists, across saves and
@@ -112,26 +117,17 @@ impl Document {
     /// nothing about.
     ///
     /// A hash rather than a revision counter because it must cover *less* than
-    /// every payload edit: a switcher's live scene is a blackboard variable the
-    /// runtime reads, so switching scenes must not recompile - that would build
-    /// a fresh `OpSwitcher` and discard the crossfade it had just started,
-    /// making the transition invisible. See [[Variable]] for why the live scene
-    /// sits in the payload at all.
+    /// every node edit: what was authored, not the pin values, which are
+    /// blackboard variables the runtime reads - changing one must not
+    /// recompile, or switching a switcher's scene would build a fresh
+    /// `OpSwitcher` and discard the crossfade it had just started.
     pub fn compilation_payload_key(&self) -> u64 {
         // A within-session comparison, never stored, so a hasher that is not
         // stable across Rust versions is fine here - unlike `VariableId`'s.
         let mut hasher = std::hash::DefaultHasher::new();
         for (id, node) in self.graph.nodes() {
             id.hash(&mut hasher);
-            match node.payload.authored() {
-                AuthoredNode::Classical(classical) => classical.definition.hash(&mut hasher),
-                AuthoredNode::Switcher(switcher) => {
-                    for card in &switcher.cards {
-                        card.definition.hash(&mut hasher);
-                    }
-                    switcher.transition.hash(&mut hasher);
-                }
-            }
+            node.payload.authored().hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -176,11 +172,7 @@ impl Document {
             };
             // A pin's id is the hash of its name, so the wire finds its input
             // whatever position the shader now declares it at.
-            let pins = node.payload.input_pins();
-            let Some(pin) = pins
-                .iter()
-                .find(|pin| input_id(pin.name()) == wire.to.input)
-            else {
+            let Some(pin) = node.payload.input_pin(wire.to.input) else {
                 continue; // The input is gone; `prune_stale_wires` removes the wire.
             };
             connections.push(UiConnection {
@@ -227,12 +219,7 @@ impl Document {
                 let Some(node) = self.graph.node(wire.to.node) else {
                     return false;
                 };
-                node.payload.instance.is_some()
-                    && !node
-                        .payload
-                        .input_pins()
-                        .iter()
-                        .any(|pin| input_id(pin.name()) == wire.to.input)
+                node.payload.instance.is_some() && node.payload.input_pin(wire.to.input).is_none()
             })
             .collect();
         for wire in stale {
@@ -250,6 +237,13 @@ impl Document {
 #[derive(Clone, Debug)]
 pub struct GraphNode {
     authored: AuthoredNode,
+    /// The values the user set on the node's value pins, keyed by input, only
+    /// where they differ from the pin's default. Beside `authored` rather than
+    /// in it: setting one changes nothing the instance is built from, so it
+    /// never rebuilds the node. The blackboard is filled from these, see
+    /// `210-Authored and Live Values.md`. A value whose pin is gone after a
+    /// reload stays, like a wire into a missing input.
+    pin_values: BTreeMap<InputId, Value>,
     /// `authored` instantiated - **the only thing here that has pins**, since
     /// a node's pin set can depend on what was authored on it. Derived, never
     /// edited: rebuilt through the same `instantiate` compilation uses, so the
@@ -260,7 +254,7 @@ pub struct GraphNode {
     instance: Option<Box<dyn ErasedDataNode>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum AuthoredNode {
     /// An ISF node resolved by `NodeDefinitionId` against the `NodesLibrary`.
     Classical(ClassicalNode),
@@ -270,7 +264,7 @@ pub enum AuthoredNode {
     // Future: Gradient, ImagePreview, ScriptBlock, ...
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct ClassicalNode {
     pub definition: NodeDefinitionId,
 }
@@ -281,20 +275,13 @@ impl GraphNode {
     pub fn new(library: &NodesLibrary, authored: AuthoredNode, id: NodeId) -> Self {
         let mut node = Self {
             authored,
+            pin_values: BTreeMap::new(),
             instance: None,
         };
         node.reinstantiate(library, id);
         node
     }
 
-    // TODO(Editor) every payload edit rebuilds, including a card click, which
-    // changes nothing the instance depends on - it re-clones the switcher's
-    // scene units for a value that is not even part of the node. Cheap today
-    // (no GLSL, no naga) and it does not recompile, since
-    // `compilation_payload_key` leaves `active_index` out; it stops being
-    // cheap once a scene is a real subgraph. The fix is to skip the rebuild
-    // when that same key is unchanged - or, better, for the live scene to
-    // leave the payload altogether with the variables rework. See [[Variable]].
     fn reinstantiate(&mut self, library: &NodesLibrary, id: NodeId) {
         let definition = self.definition();
         self.instance = instantiate(
@@ -317,6 +304,75 @@ impl GraphNode {
         }
     }
 
+    /// The value set on `input`; `None` when it is at its default.
+    pub fn pin_value(&self, input: InputId) -> Option<&Value> {
+        self.pin_values.get(&input)
+    }
+
+    pub fn pin_values(&self) -> &BTreeMap<InputId, Value> {
+        &self.pin_values
+    }
+
+    /// Sets the value of `input`, `None` putting it back to its default.
+    /// Returns what it was. For `Edit::SetPinValue` only.
+    fn replace_pin_value(&mut self, input: InputId, value: Option<Value>) -> Option<Value> {
+        match value {
+            Some(value) => self.pin_values.insert(input, value),
+            None => self.pin_values.remove(&input),
+        }
+    }
+
+    /// The value `pin` takes: the one set on it, or its default. A value that
+    /// no longer fits the pin - its shader changed the pin's type since it
+    /// was set - comes back as the error, and the pin takes its default.
+    pub fn pin_value_or_default<'a>(
+        &'a self,
+        pin: &dyn InputPinView,
+        metadata: &ValueMetadata,
+    ) -> (Cow<'a, Value>, Option<Error>) {
+        match self.pin_value(input_id(pin.name())) {
+            Some(value) if DataType::of_value(value) == pin.data_type() => {
+                (Cow::Borrowed(value), None)
+            }
+            Some(value) => (
+                Cow::Owned(metadata.default_value()),
+                Some(
+                    user_error!(
+                        "the value set on pin \"{}\" is a {:?}, but the pin now takes a {:?}",
+                        pin.label(),
+                        DataType::of_value(value),
+                        pin.data_type()
+                    )
+                    .fix("set the value again, or reset it to its default"),
+                ),
+            ),
+            None => (Cow::Owned(metadata.default_value()), None),
+        }
+    }
+
+    /// Which card a switcher shows: the value of its `active_scene` pin. `None`
+    /// for a node that is not a switcher, and for a value naming no card,
+    /// which `graph.set_pin_value` allows.
+    pub fn active_card(&self) -> Option<usize> {
+        self.switcher()?;
+        let pin = self.input_pin(input_id(ACTIVE_SCENE))?;
+        let (value, _) = self.pin_value_or_default(pin, pin.metadata()?);
+        match value.as_ref() {
+            Value::Int(index) => usize::try_from(index.0).ok(),
+            _ => None,
+        }
+    }
+
+    /// The variable the compiled graph reads `pin` through while nothing is
+    /// wired into it - the id `compiler::plug_inputs` declares it under.
+    pub fn unwired_pin_variable(&self, id: NodeId, pin: &dyn InputPinView) -> VariableId {
+        variable_id_of_unwired_pin(
+            &instance_label(&self.definition(), id),
+            pin.label(),
+            pin.name(),
+        )
+    }
+
     /// The library entry this node was placed from - a switcher's is the
     /// builtin's, like any other node's is its own.
     pub fn definition(&self) -> NodeDefinitionId {
@@ -336,6 +392,13 @@ impl GraphNode {
                 transition: switcher.transition.clone(),
             },
         }
+    }
+
+    /// The pin with this id - see [`input_id`].
+    pub fn input_pin(&self, input: InputId) -> Option<&dyn InputPinView> {
+        self.input_pins()
+            .into_iter()
+            .find(|pin| input_id(pin.name()) == input)
     }
 
     /// The pins to draw and wire, in declaration order.

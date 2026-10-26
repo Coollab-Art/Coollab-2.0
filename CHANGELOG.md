@@ -35,6 +35,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- 🤏 Tools and AI agents can set the value of a node's parameters (`graph.set_pin_value` over HTTP and MCP), undoable like any edit
 - ✨ Errors are shown where you can act on them: a toast for a failed action (stays until dismissed, with what to try), the compile error over the preview goes away with the edit that fixes it, and a broken node gets a badge - "Show me where" selects it and brings it into view. An "Errors" entry in the menu bar lists what is wrong now and everything reported this session
 - ✨ A bug of ours says so, with a "please report this bug" block: one click sends the report, with what you add, this session's log and, if you agree, your project. A report that can't be sent can be saved as a .zip to send by email or on Discord
 - ✨ Help menu - About Coollab, Report a bug, Send feedback, Show the log file - and a Feedback button always in the menu bar, to suggest a feature, say what you don't like or report a bug, with an optional email for a reply. What a report holds and how long it is kept: coollab-art.com/Privacy

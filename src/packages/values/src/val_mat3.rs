@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Mat3Value(pub glam::DMat3);
+#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Mat3Value(#[schemars(with = "[f64; 9]")] pub glam::DMat3);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Mat3Metadata {

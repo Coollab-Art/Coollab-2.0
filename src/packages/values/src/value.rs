@@ -69,7 +69,7 @@ macro_rules! define_value_types {
             $($variant($value, $meta),)*
         }
 
-        #[derive(Serialize, Deserialize, Debug, Clone)]
+        #[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema)]
         pub enum Value {
             $($variant($value),)*
         }
@@ -259,7 +259,38 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::hash::DefaultHasher;
+
+    /// The schema describes the glam-backed values as plain arrays (their
+    /// `#[schemars(with = ..)]`), which holds only while glam serializes them
+    /// that way - a promise to every client of `graph.set_pin_value`.
+    #[test]
+    fn glam_backed_values_are_the_arrays_their_schema_declares() {
+        let cases = [
+            (
+                Value::Vec2(Vec2Value(glam::DVec2::new(1.0, 2.0))),
+                json!({ "Vec2": [1.0, 2.0] }),
+            ),
+            (
+                Value::IVec3(IVec3Value(glam::I64Vec3::new(1, 2, 3))),
+                json!({ "IVec3": [1, 2, 3] }),
+            ),
+            (
+                Value::Mat3(Mat3Value(glam::DMat3::IDENTITY)),
+                json!({ "Mat3": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }),
+            ),
+            (
+                Value::Date(DateValue(glam::DVec4::new(1.0, 2.0, 3.0, 4.0))),
+                json!({ "Date": [1.0, 2.0, 3.0, 4.0] }),
+            ),
+        ];
+        for (value, expected) in cases {
+            assert_eq!(serde_json::to_value(&value).unwrap(), expected);
+            let back: Value = serde_json::from_value(expected.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&back).unwrap(), expected);
+        }
+    }
 
     /// `Time` carries a unit, so it must never coerce implicitly - callers have
     /// to pick a component and unit via the time-to-float conversion. It is a

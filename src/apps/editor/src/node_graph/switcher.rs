@@ -19,11 +19,12 @@ const CARD_COLORS: &[Color32] = &[
     Color32::from_rgb(0xd6, 0x30, 0x31),
 ];
 
-#[derive(Clone, Debug, Default)]
+/// The switcher's pin choosing the card it shows - see `DtnSwitcher`. Its
+/// value is authored like any pin's, as `GraphNode::active_card` reads it.
+pub const ACTIVE_SCENE: &str = "active_scene";
+
+#[derive(Clone, Debug, Default, Hash)]
 pub struct SwitcherNode {
-    /// Which card is lit. Authored state, and also what the editor writes into
-    /// the switcher's `active_scene` variable - see `commands::switcher::SetActiveCard`.
-    pub active_index: usize,
     pub cards: Vec<SwitcherCard>,
     /// What the switcher crossfades with. `None` cuts.
     pub transition: Option<NodeDefinitionId>,
@@ -43,16 +44,12 @@ impl SwitcherNode {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Hash)]
 pub struct SwitcherCard {
     /// The scene this card shows. A whole node, because a node is the currency
     /// everything is expressed in: a user-authored graph becomes a node too.
     pub definition: NodeDefinitionId,
     pub accent_color: Color32,
-    /// `None` renders a solid-fill placeholder - real thumbnails will come when
-    /// we hook this node up to the rendering pipeline.
-    // TODO(Editor) render live previews here once the graph is wired to the runtime.
-    pub thumbnail: Option<egui::TextureHandle>,
 }
 
 impl SwitcherCard {
@@ -61,31 +58,17 @@ impl SwitcherCard {
         Self {
             definition,
             accent_color: CARD_COLORS[index % CARD_COLORS.len()],
-            thumbnail: None,
         }
     }
 }
 
-// By hand: `TextureHandle` has no `Debug`, and the id is all a reader wants.
-impl std::fmt::Debug for SwitcherCard {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("SwitcherCard")
-            .field("definition", &self.definition)
-            .field("accent_color", &self.accent_color)
-            .field(
-                "thumbnail",
-                &self.thumbnail.as_ref().map(|texture| texture.id()),
-            )
-            .finish()
-    }
-}
-
-/// Draws the card row. The switcher is read-only here: a click or a pick
-/// pushes a command, which the app runs once the frame is built.
+/// Draws the card row, lighting the `active_card`. The switcher is read-only
+/// here: a click or a pick pushes a command, which the app runs once the frame
+/// is built.
 pub(super) fn draw_switcher_body(
     ui: &mut Ui,
     switcher: &SwitcherNode,
+    active_card: Option<usize>,
     node_id: NodeId,
     library: &NodesLibrary,
     commands: &mut CommandQueue,
@@ -104,7 +87,7 @@ pub(super) fn draw_switcher_body(
     let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
         ui.horizontal(|ui| {
             for (index, card) in switcher.cards.iter().enumerate() {
-                if draw_switcher_card(ui, card, index == switcher.active_index) {
+                if draw_switcher_card(ui, card, active_card == Some(index)) {
                     commands.push(commands::switcher::SetActiveCard {
                         node: node_id,
                         index,
@@ -262,15 +245,9 @@ fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, is_active: bool) -> bool
 
     let thumb_rect =
         egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.min.y + header_height), rect.max);
-    match &card.thumbnail {
-        Some(texture) => {
-            let image = egui::Image::from_texture((texture.id(), texture.size_vec2()));
-            image.paint_at(ui, thumb_rect);
-        }
-        None => {
-            painter.rect_filled(thumb_rect, 0.0, card.accent_color.gamma_multiply(0.25));
-        }
-    }
+    // TODO(Editor) paint the thumbnail of the card's scene definition, from the
+    // thumbnail cache, once thumbnails are generated (`208-Project Assets.md`).
+    painter.rect_filled(thumb_rect, 0.0, card.accent_color.gamma_multiply(0.25));
 
     painter.text(
         rect.center_bottom() - egui::vec2(0.0, 4.0 * scale),

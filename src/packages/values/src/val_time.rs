@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
 pub struct TimeValue {
     /// Current time in nanoseconds. i64 gives ~292 years of range with no precision loss.
     time_in_nanoseconds: i64,

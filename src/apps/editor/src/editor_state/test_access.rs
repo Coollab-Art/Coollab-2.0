@@ -1,6 +1,8 @@
 use super::EditorState;
 use crate::command::{Answer, Command, History, Palette, Reply};
-use crate::document::Document;
+use crate::document::{Document, NodeId, input_id};
+use values::prelude::Value;
+use variables::prelude::VariableStore;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::quit::Quit;
@@ -19,6 +21,15 @@ impl EditorState {
 
     pub fn document(&self) -> &Document {
         &self.document
+    }
+
+    /// The value of the variable the compiled graph reads `node`'s unwired
+    /// `pin` through. `None` while that pin is not compiled.
+    pub fn pin_variable(&self, node: NodeId, pin: &str) -> Option<Value> {
+        let placed = self.document.graph().node(node)?;
+        let pin = placed.payload.input_pin(input_id(pin))?;
+        let variable = placed.payload.unwired_pin_variable(node, pin);
+        Some(self.blackboard.get(&variable)?.value.to_value())
     }
 
     pub fn history(&self) -> &History {

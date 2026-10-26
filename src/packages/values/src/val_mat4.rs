@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Mat4Value(pub glam::DMat4);
+#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Mat4Value(#[schemars(with = "[f64; 16]")] pub glam::DMat4);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Mat4Metadata {

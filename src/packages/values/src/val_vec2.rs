@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Vec2Value(pub glam::DVec2);
+#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Vec2Value(#[schemars(with = "[f64; 2]")] pub glam::DVec2);
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Vec2Metadata {

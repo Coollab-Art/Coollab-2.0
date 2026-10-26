@@ -1,15 +1,11 @@
 //! What lands in the undo history, and what one undo takes back.
 
-use super::{connect, node_pos, nodes, place, undo, wires};
+use super::{connect, node_pos, nodes, place, redo, undo, wires};
 use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::{POST_PROCESS_WITH_AUDIO, def_id, image_output, input, wire};
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, Pos2};
-
-fn redo(editor: &mut TestEditor) {
-    editor.run_command(commands::history::Redo).unwrap();
-}
 
 fn add(editor: &mut TestEditor, name: &str) -> crate::document::NodeId {
     place(editor, name, Pos2::ZERO)

@@ -14,6 +14,7 @@ mod history;
 mod keymap;
 mod nodes_menu;
 mod palette;
+mod pin_values;
 mod preview;
 mod quit;
 
@@ -57,6 +58,46 @@ fn undo(editor: &mut TestEditor) {
     editor
         .run_command(crate::command::commands::history::Undo)
         .unwrap();
+}
+
+fn redo(editor: &mut TestEditor) {
+    editor
+        .run_command(crate::command::commands::history::Redo)
+        .unwrap();
+}
+
+/// A switcher with `cards` cards, each showing the test generator.
+fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
+    let node = editor.node(AddNode {
+        definition: compiler_frontend::nodeslib::switcher_definition_id(),
+        pos: Pos2::ZERO,
+    });
+    for _ in 0..cards {
+        editor
+            .run_command(crate::command::commands::switcher::AddCard {
+                node,
+                definition: def_id("generator.fs"),
+            })
+            .unwrap();
+    }
+    node
+}
+
+/// `content` loaded as the node file `name`, as the watcher hands an edit on.
+fn reload_node_file(editor: &mut TestEditor, name: &str, content: &str) {
+    let (definition, warnings) = compiler_frontend::nodeslib::NodeDefinition::parse(
+        std::path::Path::new("nodes"),
+        &def_id(name),
+        content,
+    )
+    .unwrap();
+    editor.apply_node_file_changes(
+        vec![crate::nodes_library::NodeFileChange::Upsert {
+            definition,
+            warnings,
+        }],
+        None,
+    );
 }
 
 fn preview_root(editor: &TestEditor) -> Option<NodeId> {

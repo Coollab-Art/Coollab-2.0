@@ -6,7 +6,7 @@ use utils::{CanonicalizedPath, Error, Result};
 
 /// A filesystem path variable value that memoizes its canonicalization, so
 /// every consumer shares one `canonicalize` syscall instead of redoing it.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(from = "PathBuf", into = "PathBuf")]
 pub struct PathValue {
     raw: PathBuf,

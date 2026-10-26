@@ -105,4 +105,4 @@
 	- The widget shows both: the live value, with a marker for the authored one. Prior art: Ableton's "automation overridden" plus "Back to Arrangement".
 	- Answers which world the [[Blackboard]] belongs to: it holds the live values and is a [[Runtime]] concept; the document holds the authored initial values. Starting Play copies authored into live, Stop drops the live copy.
 	- Doesn't need two UI technologies (a web-tech editor was considered and set aside): the split is in the data model, and the same Variable widgets edit both.
-- Implement authored pin values in the document, the Blackboard as a projection of document events, and the performed-values layer (`210-Authored and Live Values.md`).
+- Build the performed-values layer above the Blackboard, with [[Perform Mode]] and [[MIDI]] (`210-Authored and Live Values.md`); and move the Blackboard projection from every frame to the document's change events once it has them.

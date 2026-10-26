@@ -5,10 +5,11 @@
 
 use super::{Document, GraphNode, NodeId};
 use egui::Pos2;
-use egui_noodle::{Connected, Wire};
+use egui_noodle::{Connected, InputId, Wire};
 use utils::{Result, internal_error};
+use values::prelude::Value;
 
-/// An atomic, invertible change to the document. Six primitives, kept to six:
+/// An atomic, invertible change to the document. Seven primitives, kept few:
 /// every extra variant is one more inverse to get wrong. Anything a command
 /// wants to do to the model is a sequence of these.
 ///
@@ -36,12 +37,22 @@ pub enum Edit {
         id: NodeId,
         to: Pos2,
     },
-    /// Replaces everything stored in the node besides its position. One
-    /// variant covers every payload field, present and future, at the cost
-    /// of cloning the payload.
+    /// Replaces what the node is - everything stored in it besides its
+    /// position and the values set on its pins, which it keeps: those change
+    /// through `SetPinValue` only. One variant covers every payload field,
+    /// present and future, at the cost of cloning the payload.
     SetPayload {
         id: NodeId,
         payload: GraphNode,
+    },
+    /// The value of one of the node's pins; `None` puts it back to its
+    /// default. Rebuilds nothing: a pin value is not part of what the node is
+    /// instantiated from. Whether the value fits the pin is the command's to
+    /// check - after a reload the pin may be gone while the value stays.
+    SetPinValue {
+        id: NodeId,
+        input: InputId,
+        value: Option<Value>,
     },
 }
 
@@ -109,14 +120,26 @@ impl Edit {
                 })?;
                 Ok(Edit::MoveNode { id, to: previous })
             }
-            Edit::SetPayload { id, payload } => {
+            Edit::SetPayload { id, mut payload } => {
                 let node = graph.node_mut(id).ok_or_else(|| {
                     internal_error!("editing node {id}, which is not in the graph")
                 })?;
+                payload.pin_values = std::mem::take(&mut node.payload.pin_values);
                 let previous = std::mem::replace(&mut node.payload, payload);
                 Ok(Edit::SetPayload {
                     id,
                     payload: previous,
+                })
+            }
+            Edit::SetPinValue { id, input, value } => {
+                let node = graph.node_mut(id).ok_or_else(|| {
+                    internal_error!("setting a pin value on node {id}, which is not in the graph")
+                })?;
+                let previous = node.payload.replace_pin_value(input, value);
+                Ok(Edit::SetPinValue {
+                    id,
+                    input,
+                    value: previous,
                 })
             }
         }
@@ -130,6 +153,10 @@ impl Edit {
         match (self, other) {
             (Edit::MoveNode { id: a, .. }, Edit::MoveNode { id: b, .. }) => a == b,
             (Edit::SetPayload { id: a, .. }, Edit::SetPayload { id: b, .. }) => a == b,
+            (
+                Edit::SetPinValue { id: a, input: input_a, .. },
+                Edit::SetPinValue { id: b, input: input_b, .. },
+            ) => a == b && input_a == input_b,
             _ => false,
         }
     }
@@ -139,12 +166,13 @@ impl Edit {
 mod tests {
     use super::*;
     use crate::document::test_support::*;
-    use crate::document::{AuthoredNode, NodeIdMinter};
+    use crate::document::{AuthoredNode, NodeIdMinter, input_id};
+    use values::prelude::FloatValue;
     use std::collections::BTreeSet;
 
-    /// What the round-trip tests compare: the wires, and where every node is
-    /// and what it is.
-    type Shape = (BTreeSet<Wire<NodeId>>, Vec<(NodeId, Pos2, String)>);
+    /// What the round-trip tests compare: the wires, and where every node is,
+    /// what it is and the values set on its pins.
+    type Shape = (BTreeSet<Wire<NodeId>>, Vec<(NodeId, Pos2, String, String)>);
 
     fn shape(document: &Document) -> Shape {
         (
@@ -157,7 +185,8 @@ mod tests {
                         AuthoredNode::Classical(classical) => classical.definition.name.clone(),
                         AuthoredNode::Switcher(_) => "switcher".to_owned(),
                     };
-                    (id, node.pos, what)
+                    let pin_values = format!("{:?}", node.payload.pin_values());
+                    (id, node.pos, what, pin_values)
                 })
                 .collect(),
         )
@@ -187,6 +216,23 @@ mod tests {
                 id: a,
                 payload: classical("post.fs", a),
             },
+            // From the default to a value, then from one value to another.
+            Edit::SetPinValue {
+                id: b,
+                input: input_id("amount"),
+                value: Some(Value::Float(FloatValue(0.25))),
+            },
+            Edit::SetPinValue {
+                id: b,
+                input: input_id("amount"),
+                value: Some(Value::Float(FloatValue(0.75))),
+            },
+            // And back to the default.
+            Edit::SetPinValue {
+                id: b,
+                input: input_id("amount"),
+                value: None,
+            },
         ];
         for edit in edits {
             let before = shape(&document);
@@ -200,6 +246,22 @@ mod tests {
                 assert_eq!(shape(&document), after, "redoing {edit:?}");
             }
         }
+    }
+
+    /// A coalesced history entry keeps the oldest inverse per pin, so values
+    /// set on two different pins must not stand for each other.
+    #[test]
+    fn a_pin_value_overwrites_only_the_same_pin_of_the_same_node() {
+        let mut minter = NodeIdMinter::new().unwrap();
+        let (a, b) = (minter.mint(), minter.mint());
+        let set = |id, name: &str| Edit::SetPinValue {
+            id,
+            input: input_id(name),
+            value: None,
+        };
+        assert!(set(a, "amount").overwrites(&set(a, "amount")));
+        assert!(!set(a, "amount").overwrites(&set(a, "speed")));
+        assert!(!set(a, "amount").overwrites(&set(b, "amount")));
     }
 
     #[test]

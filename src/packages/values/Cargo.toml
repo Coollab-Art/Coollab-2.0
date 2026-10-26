@@ -7,6 +7,10 @@ publish = false
 [dependencies]
 bytemuck = {workspace = true, features = ["derive"]}
 glam = {workspace = true, features = ["bytemuck", "serde"]}
+schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 utils = {path = "../utils"}
 values_derive = {path = "../values_derive"}
+
+[dev-dependencies]
+serde_json = {workspace = true}

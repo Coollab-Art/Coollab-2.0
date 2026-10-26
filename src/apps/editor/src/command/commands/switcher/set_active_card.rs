@@ -2,12 +2,15 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
+use crate::document::{Edit, NodeId, input_id};
+use crate::node_graph::ACTIVE_SCENE;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::Result;
+use utils::{Result, ResultExt};
+use values::prelude::{IntValue, Value};
 
-/// Make one of a switcher's cards the active one - a click on the card.
+/// Make one of a switcher's cards the active one - a click on the card. Sets
+/// the switcher's `active_scene` pin, the way `graph.set_pin_value` would.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetActiveCard {
     pub node: NodeId,
@@ -16,15 +19,19 @@ pub struct SetActiveCard {
 
 impl Command for SetActiveCard {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let switcher = super::switcher_at(ctx, self.node)?;
-        if switcher.active_index == self.index {
+        let active = ctx
+            .document
+            .graph()
+            .node(self.node)
+            .and_then(|node| node.payload.active_card());
+        if active == Some(self.index) {
             return Ok(CommandOutput::Nothing.into());
         }
-        let mut switcher = switcher.clone();
-        switcher.active_index = self.index;
-        ctx.apply(Edit::SetPayload {
+        let index = i64::try_from(self.index).internal_context("a card index beyond i64")?;
+        ctx.apply(Edit::SetPinValue {
             id: self.node,
-            payload: GraphNode::new(ctx.library, AuthoredNode::Switcher(switcher), self.node),
+            input: input_id(ACTIVE_SCENE),
+            value: Some(Value::Int(IntValue(index))),
         })?;
         Ok(CommandOutput::Nothing.into())
     }

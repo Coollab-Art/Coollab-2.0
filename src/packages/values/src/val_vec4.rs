@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Vec4Value(pub glam::DVec4);
+#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Vec4Value(#[schemars(with = "[f64; 4]")] pub glam::DVec4);
 
 impl Vec4Value {
     pub const ZERO: Self = Self(glam::DVec4::ZERO);

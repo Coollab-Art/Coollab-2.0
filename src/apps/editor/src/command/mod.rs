@@ -358,6 +358,8 @@ pub struct Coalesce {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
+    /// A pin, by its name.
+    PinValue { node: NodeId, pin: String },
 }
 
 /// Everything a command may touch. Built once per command by the app; the

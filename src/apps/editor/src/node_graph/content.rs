@@ -113,9 +113,14 @@ impl NodeContent for GraphContent<'_> {
     fn body(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
         match node.authored() {
             AuthoredNode::Classical(_) => {}
-            AuthoredNode::Switcher(switcher) => {
-                draw_switcher_body(ui, switcher, id, self.library, self.commands)
-            }
+            AuthoredNode::Switcher(switcher) => draw_switcher_body(
+                ui,
+                switcher,
+                node.active_card(),
+                id,
+                self.library,
+                self.commands,
+            ),
         }
     }
 
