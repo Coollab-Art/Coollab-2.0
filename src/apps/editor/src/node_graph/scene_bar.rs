@@ -12,7 +12,7 @@ pub(super) fn show(
     renaming: &mut Option<(SceneId, String)>,
     commands: &mut CommandQueue,
 ) {
-    let can_delete = document.scenes().nth(1).is_some();
+    let can_delete = document.scene_count() > 1;
     ui.horizontal(|ui| {
         for (id, scene) in document.scenes() {
             match renaming {

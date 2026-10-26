@@ -126,7 +126,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
     let library = library();
     let entry = library.find(&def_id(name)).unwrap();
     let copy = LibraryCopy::of(entry).unwrap();
-    if let Some(id) = document.copy_of(&copy.origin) {
+    if let Some(id) = document.existing_copy(&copy.origin) {
         return id;
     }
     let id = SceneId::new().unwrap();

@@ -26,6 +26,7 @@ details = what do we collect?
 
 ### Claude setup
 
+- step in review to consider every name we chose, ask if its clear, follow our guidelines etc
 - keep the auto-loaded context bounded (AGENTS.md plus GENERAL.md is long; measuring its token count once a release would tell you when to split).
 - reorganize structure of the docs folder ?
 - are our Gotchas sections really relevant?

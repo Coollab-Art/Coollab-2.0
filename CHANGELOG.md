@@ -28,6 +28,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
   - **Cut**: `Ctrl` + drag a stroke across wires and nodes to remove them all; like `Delete`, removing a node keeps the chain connected around it.
   - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to splice it in (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
   - **Add**: right-click empty space, or press `A`, to place a node there.
+- **Several scenes per project**, and scenes to share as files.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
@@ -36,6 +37,10 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 ### All changes
 
+- ✨ Several scenes in one project: tabs above the node graph to add, rename (double-click) and delete scenes, each keeping its own view
+- ✨ Your own node files: drop ISF shaders in `Documents/Coollab/Library`, and they appear in the node menu with ours (one with the same name as one of ours replaces it)
+- ✨ A project keeps the nodes it uses: it keeps working when their files are moved or deleted, and a changed node file shows an "Update" button on its nodes rather than changing your project behind your back
+- ✨ Export a scene to a `.coollab-scene` file, and import it into any project (File menu)
 - ✨ Projects are saved as you work, every change the moment you make it, and the project you had open reopens at the next launch. File > New project, Open project..., Open recent and Save project as... (a new project lives in Coollab's own folder until you save it somewhere)
 - ✨ A change cut short by a crash is the only one lost, and Coollab says so when the project reopens
 - 🤏 Undo and redo select the nodes they changed

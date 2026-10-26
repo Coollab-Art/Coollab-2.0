@@ -8,6 +8,7 @@ pub use watch::{StartWatchingNodeFiles, watch_node_files};
 use compiler_frontend::nodeslib::{
     Library, LibraryEntryId, NodeDefinition, NodesLibrary, read_node_content,
 };
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, user_error};
@@ -56,13 +57,13 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 /// first: the user's is created empty, so they can find where to put theirs.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
-pub fn watch_node_folders(roots: &[(Library, PathBuf)]) -> Result<foldwatch::Watcher> {
-    for (_, root) in roots {
+pub fn watch_node_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
+    for root in roots.values() {
         std::fs::create_dir_all(root)
             .with_context(|| format!("could not create the library folder {}", root.display()))
             .fix("check where it goes is writable")?;
     }
-    foldwatch::Watcher::new(roots.iter().map(|(_, root)| root.as_path()), ["fs"])
+    foldwatch::Watcher::new(roots.values().map(PathBuf::as_path), ["fs"])
         .context("could not watch the node files")
         .fix("check the library folders exist and are readable")
 }
@@ -71,7 +72,7 @@ pub fn watch_node_folders(roots: &[(Library, PathBuf)]) -> Result<foldwatch::Wat
 #[cfg(test)]
 fn load_nodes_library() -> NodesLibrary {
     let nodes_root = shipped_nodes_folder().unwrap();
-    let roots = [(Library::Builtin, nodes_root.clone())];
+    let roots = BTreeMap::from([(Library::Builtin, nodes_root.clone())]);
     let watcher = watch_node_folders(&roots).unwrap();
     let mut nodes_lib = NodesLibrary::new(&nodes_root);
     let (changes, watch_failure) = read_node_file_changes(&watcher, &roots);
@@ -104,7 +105,7 @@ pub enum NodeFileChange {
 /// the folder from being watched since the last drain, if anything did.
 pub fn read_node_file_changes(
     watcher: &foldwatch::Watcher,
-    roots: &[(Library, PathBuf)],
+    roots: &BTreeMap<Library, PathBuf>,
 ) -> (Vec<NodeFileChange>, Option<Error>) {
     let (events, watch_errors) = watcher.take_events();
     let watch_failure =
@@ -194,10 +195,10 @@ void main() { gl_FragColor = vec4(1.0); }
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join(name), GENERATOR).unwrap();
         }
-        let roots = [
+        let roots = BTreeMap::from([
             (Library::Builtin, shipped.path().to_owned()),
             (Library::User, user_root.clone()),
-        ];
+        ]);
         let watcher = watch_node_folders(&roots).unwrap();
         let mut nodes_lib = NodesLibrary::new(shipped.path()).with_user_root(&user_root);
         let (changes, failure) = read_node_file_changes(&watcher, &roots);

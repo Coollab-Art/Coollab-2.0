@@ -23,17 +23,12 @@ pub struct AddExported {
 impl Command for AddExported {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let file = self.scene;
-        let roots: Vec<_> = ctx
-            .library
-            .roots()
-            .map(|(library, root)| (library, root.to_owned()))
-            .collect();
         let mut copies = BTreeMap::new();
         for (id, copy) in file.copies {
-            let copied = match ctx.document.copy_of(&copy.origin) {
+            let copied = match ctx.document.existing_copy(&copy.origin) {
                 Some(existing) => existing,
                 None => {
-                    let definition = copy.parse(&roots)?;
+                    let definition = copy.parse(ctx.library.roots())?;
                     let copied = SceneId::new()?;
                     ctx.apply(Edit::AddCopy {
                         id: copied,

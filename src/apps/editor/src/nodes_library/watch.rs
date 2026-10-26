@@ -5,6 +5,7 @@
 use super::{NodeFileChange, read_node_file_changes, watch_node_folders};
 use crate::editor_state::EditorState;
 use compiler_frontend::nodeslib::Library;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -21,7 +22,7 @@ use utils::{Result, foldwatch};
 pub fn watch_node_files(
     tasks: &Tasks,
     watcher: &Arc<foldwatch::Watcher>,
-    roots: Vec<(Library, PathBuf)>,
+    roots: BTreeMap<Library, PathBuf>,
 ) -> Result<()> {
     let reload = Trigger::new(
         tasks,
@@ -65,7 +66,7 @@ pub fn watch_node_files(
 /// up before any file is read.
 #[derive(Debug)]
 pub struct StartWatchingNodeFiles {
-    pub roots: Vec<(Library, PathBuf)>,
+    pub roots: BTreeMap<Library, PathBuf>,
 }
 
 impl Task for StartWatchingNodeFiles {
@@ -142,7 +143,7 @@ impl Task for StartWatchingNodeFiles {
 /// the library and the document are.
 struct ReloadNodeFiles {
     watcher: Weak<foldwatch::Watcher>,
-    roots: Vec<(Library, PathBuf)>,
+    roots: BTreeMap<Library, PathBuf>,
 }
 
 impl std::fmt::Debug for ReloadNodeFiles {

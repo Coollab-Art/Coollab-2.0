@@ -118,9 +118,7 @@ impl GraphNode {
     /// What the node is called: its scene's name, or what it is.
     pub fn name(&self, catalog: &ProjectCatalog) -> String {
         match &self.authored {
-            AuthoredNode::Scene(node) => catalog
-                .copy(node.scene)
-                .map_or_else(|| "(missing)".to_owned(), |copy| copy.name.clone()),
+            AuthoredNode::Scene(node) => catalog.name(node.scene).to_owned(),
             AuthoredNode::Switcher(_) => switcher_definition_id().name,
         }
     }

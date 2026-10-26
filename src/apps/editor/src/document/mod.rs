@@ -9,52 +9,35 @@
 //! complete - nothing can slip past them. See the golden rule in
 //! `guidelines/editor.md`.
 //!
-//! Here, `Document` and how its graph is projected from the Loro document;
-//! the layout of that document in `store`, the edits in `edit`, a node in
-//! `node`, its id in `node_id`.
+//! Here, `Document` and its scenes; how they are projected from the Loro
+//! document in `projection`, the layout of that document in `store`, the
+//! edits in `edit`, what compilation reads in `translation`, a node in
+//! `node`, its id in `node_id`, the library copies in `copy`, a scene on its
+//! own in `scene_file`.
 
 mod copy;
 mod edit;
 mod node;
 mod node_id;
+mod projection;
 mod scene_file;
 mod store;
 #[cfg(test)]
 pub(crate) mod test_support;
+mod translation;
 
-pub use copy::{LibraryCopy, Origin, ProjectCatalog};
+pub use copy::{LibraryCopy, Origin, ProjectCatalog, parse_copies};
 
-/// Every library copy `loro` holds, parsed: what opening a project does off
-/// the UI thread. A copy that does not parse any more is kept as its error,
-/// shown on the nodes using it.
-pub fn parse_copies(
-    loro: &LoroDoc,
-    roots: &[(Library, PathBuf)],
-) -> Result<BTreeMap<u64, Result<NodeDefinition>>> {
-    let (_, copies) = store::scenes(loro)?;
-    Ok(copies
-        .values()
-        .map(|copy| {
-            let parsed = copy
-                .parse(roots)
-                .map_err(|error| copy::unparsable(copy, error));
-            (copy.origin.content_hash, parsed)
-        })
-        .collect())
-}
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{NodeId, NodeIdMinter, SceneId};
 pub use scene_file::*;
 
-use compiler_frontend::nodeslib::{Library, NodeDefinition};
-use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use compiler_frontend::nodeslib::{NodeDefinition, NodesLibrary};
 use egui_noodle::{Graph, Node, Wire};
 use loro::{ExportMode, Frontiers, LoroDoc, VersionVector};
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use utils::{Result, ResultExt};
 
 /// The truth is a Loro document (`store`), which merges with other peers'
 /// and which undo walks back; each scene's `graph` is what it projects to,
@@ -70,8 +53,8 @@ pub struct Document {
     /// The library entries the project owns a copy of, which its nodes run.
     copies: BTreeMap<SceneId, LibraryCopy>,
     /// Each copy's source parsed, by its content hash - derived, never
-    /// stored: from the library when it holds the same content, else parsed
-    /// off the UI thread (`Document::from_loro`).
+    /// stored: the library's own when a command copies an entry, else parsed
+    /// off the UI thread when the project opens (`parse_copies`).
     definitions: BTreeMap<u64, Result<NodeDefinition>>,
 }
 
@@ -142,7 +125,7 @@ impl Document {
 
     /// The copy of a library entry with this content the project already
     /// holds, to share it rather than copy again.
-    pub fn copy_of(&self, origin: &Origin) -> Option<SceneId> {
+    pub fn existing_copy(&self, origin: &Origin) -> Option<SceneId> {
         self.copies
             .iter()
             .find(|(_, copy)| copy.origin == *origin)
@@ -152,6 +135,19 @@ impl Document {
     fn learn_definition(&mut self, copy: &LibraryCopy, definition: NodeDefinition) {
         self.definitions
             .insert(copy.origin.content_hash, Ok(definition));
+    }
+
+    /// The copies the library has another version of.
+    pub fn outdated_copies(&self, library: &NodesLibrary) -> BTreeSet<SceneId> {
+        self.copies
+            .iter()
+            .filter(|(_, copy)| copy.update_in(library).is_some())
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    pub fn scene_count(&self) -> usize {
+        self.scenes.len()
     }
 
     /// The scenes in their order.
@@ -289,274 +285,12 @@ impl Document {
         self.project()
     }
 
-    /// Brings the scenes' graphs in line with the Loro document, changing only
-    /// what differs so their revisions only move for a real change. A node
-    /// whose authored part or copy changed is instantiated again from the
-    /// project's copies.
-    fn project(&mut self) -> Result<Changes> {
-        let mut changes = Changes::default();
-        let (stored, stored_copies) = store::scenes(&self.loro)?;
-        let changed_copies: BTreeSet<SceneId> = stored_copies
-            .iter()
-            .filter(|(id, copy)| self.copies.get(id) != Some(copy))
-            .map(|(id, _)| *id)
-            .chain(
-                self.copies
-                    .keys()
-                    .filter(|id| !stored_copies.contains_key(id))
-                    .copied(),
-            )
-            .collect();
-        self.copies = stored_copies;
-
-        let gone: Vec<SceneId> = self
-            .scenes
-            .keys()
-            .copied()
-            .filter(|id| !stored.contains_key(id))
-            .collect();
-        for id in gone {
-            if let Some(scene) = self.scenes.remove(&id) {
-                for (node, _) in scene.graph.nodes() {
-                    self.forget_node(node, id);
-                }
-            }
-            changes.scenes.insert(id);
-        }
-        // A node now in another scene leaves the one it was in first.
-        for (scene_id, scene) in &stored {
-            for node in scene.nodes.keys() {
-                if let Some(previous) = self.scene_of(*node)
-                    && previous != *scene_id
-                {
-                    if let Some(previous_scene) = self.scenes.get_mut(&previous) {
-                        previous_scene.graph.remove_node(*node);
-                    }
-                    self.forget_node(*node, previous);
-                }
-            }
-        }
-
-        for (id, stored_scene) in stored {
-            let scene = self.scenes.entry(id).or_insert_with(|| {
-                changes.scenes.insert(id);
-                Scene {
-                    name: stored_scene.name.clone(),
-                    order: stored_scene.order,
-                    graph: Graph::new(),
-                    stored_wires: BTreeSet::new(),
-                }
-            });
-            if scene.name != stored_scene.name || scene.order != stored_scene.order {
-                scene.name = stored_scene.name;
-                scene.order = stored_scene.order;
-                changes.scenes.insert(id);
-            }
-            let gone: Vec<NodeId> = scene
-                .graph
-                .nodes()
-                .map(|(node, _)| node)
-                .filter(|node| !stored_scene.nodes.contains_key(node))
-                .collect();
-            for node in gone {
-                scene.graph.remove_node(node);
-                self.projected.remove(&node);
-                self.scene_of.remove(&node);
-            }
-            for (node_id, raw) in stored_scene.nodes {
-                if self.projected.get(&node_id) == Some(&raw) {
-                    continue;
-                }
-                changes.nodes.insert(node_id);
-                let node = store::parse_node(raw.clone())?;
-                self.projected.insert(node_id, raw);
-                self.scene_of.insert(node_id, id);
-                match scene.graph.node_mut(node_id) {
-                    Some(existing) => {
-                        if existing.payload.authored != node.authored {
-                            existing.payload.authored = node.authored;
-                            existing.payload.instance = None;
-                        }
-                        existing.payload.pin_values = node.pin_values;
-                        if existing.pos != node.pos {
-                            scene.graph.set_pos(node_id, node.pos);
-                        }
-                    }
-                    None => {
-                        let payload = GraphNode::uninstantiated(node.authored, node.pin_values);
-                        scene
-                            .graph
-                            .add_node(node_id, payload, node.pos)
-                            .map_err(|_| internal_error!("node {node_id} was projected twice"))?;
-                    }
-                }
-            }
-            // Instantiated from the project's copies: a node the document
-            // brought or changed, and a node whose copy changed - an update
-            // from the library.
-            let catalog = ProjectCatalog {
-                copies: &self.copies,
-                definitions: &self.definitions,
-            };
-            for (id, node) in scene.graph.nodes_mut() {
-                let copy_changed = node
-                    .payload
-                    .scenes()
-                    .iter()
-                    .any(|scene| changed_copies.contains(scene));
-                if node.payload.instance.is_none() || copy_changed {
-                    node.payload.reinstantiate(&catalog, id);
-                    changes.nodes.insert(id);
-                }
-            }
-            scene.stored_wires = stored_scene.wires;
-            changes.nodes.extend(scene.project_wires()?);
-        }
-        Ok(changes)
-    }
-
-    fn forget_node(&mut self, node: NodeId, scene: SceneId) {
-        self.projected.remove(&node);
-        if self.scene_of.get(&node) == Some(&scene) {
-            self.scene_of.remove(&node);
-        }
-    }
-
     /// Where a new scene goes: after every other.
     pub(crate) fn next_scene_order(&self) -> f64 {
         self.scenes
             .values()
             .map(|scene| scene.order + 1.0)
             .fold(0.0, f64::max)
-    }
-
-    /// What the compiled graph depends on in the nodes' *payloads*, which
-    /// `Graph` cannot track for us: it hands out `&mut` to a payload it knows
-    /// nothing about.
-    ///
-    /// A hash rather than a revision counter because it must cover *less* than
-    /// every node edit: what was authored, not the pin values, which are
-    /// blackboard variables the runtime reads - changing one must not
-    /// recompile, or switching a switcher's scene would build a fresh
-    /// `OpSwitcher` and discard the crossfade it had just started.
-    pub fn compilation_payload_key(&self) -> u64 {
-        // A within-session comparison, never stored, so a hasher that is not
-        // stable across Rust versions is fine here - unlike `VariableId`'s.
-        let mut hasher = std::hash::DefaultHasher::new();
-        for (id, node) in self.nodes() {
-            id.hash(&mut hasher);
-            node.payload.authored().hash(&mut hasher);
-        }
-        // What the nodes run.
-        for (id, copy) in &self.copies {
-            id.hash(&mut hasher);
-            copy.origin.content_hash.hash(&mut hasher);
-        }
-        hasher.finish()
-    }
-
-    /// Changes whenever a wire or a node is added or removed in any scene.
-    pub fn topology_key(&self) -> u64 {
-        let mut hasher = std::hash::DefaultHasher::new();
-        for (id, scene) in &self.scenes {
-            id.hash(&mut hasher);
-            scene.graph.topology_revision().hash(&mut hasher);
-        }
-        hasher.finish()
-    }
-
-    /// The graph upstream of `root`, in the UI-agnostic form `compiler-frontend`
-    /// compiles.
-    /// Also the node each `UiNodeIndex` stands for, so an error the build
-    /// attaches to an index (`AtNode`) finds its node again.
-    pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph<SceneId>, Vec<NodeId>)> {
-        let graph = self
-            .graph_of(root)
-            .with_internal_context(|| format!("compiling node {root}, which is in no scene"))?;
-        // Node ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
-        // the node at `UiNodeIndex(index)`, whatever order `nodes()` yields.
-        let ids: Vec<NodeId> = graph.nodes().map(|(id, _)| id).collect();
-        let indices: BTreeMap<NodeId, UiNodeIndex> = ids
-            .iter()
-            .enumerate()
-            .map(|(index, id)| (*id, UiNodeIndex(index)))
-            .collect();
-        let index_of = |id: NodeId| {
-            indices
-                .get(&id)
-                .copied()
-                .internal_context("a wire refers to a node that is not in the graph")
-        };
-
-        let ui_nodes = graph
-            .nodes()
-            .map(|(_, node)| UiNode {
-                instance_label: node.payload.instance_label().to_owned(),
-                config: node.payload.config(),
-            })
-            .collect();
-
-        let mut connections = Vec::new();
-        for wire in graph.wires() {
-            let Some(node) = graph.node(wire.to.node) else {
-                continue;
-            };
-            // A pin's id is the hash of its name, so the wire finds its input
-            // whatever position the shader now declares it at.
-            let Some(pin) = node.payload.input_pin(wire.to.input) else {
-                continue; // Not instantiated: no input is known yet.
-            };
-            connections.push(UiConnection {
-                from: index_of(wire.from.node)?,
-                to: index_of(wire.to.node)?,
-                to_input: pin.name().to_owned(),
-            });
-        }
-
-        Ok((
-            UiGraph {
-                nodes: ui_nodes,
-                connections,
-                root: index_of(root)?,
-            },
-            ids,
-        ))
-    }
-}
-
-impl Scene {
-    /// Shows the wires the document holds, less those whose nodes are gone
-    /// (one deleted by a teammate while another wired it) and those into an
-    /// input the node no longer declares. A node not instantiated yet keeps
-    /// its wires: nothing is known about its inputs. Returns the nodes at the
-    /// ends of the wires that changed.
-    fn project_wires(&mut self) -> Result<BTreeSet<NodeId>> {
-        let shown: BTreeSet<Wire<NodeId>> = self
-            .stored_wires
-            .iter()
-            .copied()
-            .filter(|wire| {
-                let Some(to) = self.graph.node(wire.to.node) else {
-                    return false;
-                };
-                self.graph.contains(wire.from.node)
-                    && (to.payload.instance.is_none()
-                        || to.payload.input_pin(wire.to.input).is_some())
-            })
-            .collect();
-        let current: BTreeSet<Wire<NodeId>> = self.graph.wires().iter().copied().collect();
-        let mut touched = BTreeSet::new();
-        for wire in current.difference(&shown) {
-            self.graph.disconnect(*wire);
-            touched.extend([wire.from.node, wire.to.node]);
-        }
-        for wire in shown.difference(&current) {
-            self.graph
-                .connect(*wire)
-                .map_err(|_| internal_error!("a wire was projected onto a missing node"))?;
-            touched.extend([wire.from.node, wire.to.node]);
-        }
-        Ok(touched)
     }
 }
 

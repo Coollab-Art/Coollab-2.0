@@ -141,6 +141,7 @@ impl NodeGraphState {
             &mut GraphContent::new(
                 library,
                 document.catalog(),
+                document.outdated_copies(library),
                 commands,
                 errors.node_errors(),
                 take_highlighted_node(ui.ctx()),

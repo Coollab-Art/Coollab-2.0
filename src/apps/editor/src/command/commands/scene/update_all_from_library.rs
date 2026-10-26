@@ -5,6 +5,7 @@ use crate::command::{
 use crate::document::SceneId;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use utils::Result;
 
 /// Update every library copy of the project that the library has another
@@ -44,10 +45,6 @@ impl StaticRisk for UpdateAllFromLibrary {
     const RISK: Risk = Risk::Undoable;
 }
 
-fn outdated(ctx: &CommandContext) -> Vec<SceneId> {
-    ctx.document
-        .copies()
-        .filter(|(_, copy)| copy.update_in(ctx.library).is_some())
-        .map(|(id, _)| id)
-        .collect()
+fn outdated(ctx: &CommandContext) -> BTreeSet<SceneId> {
+    ctx.document.outdated_copies(ctx.library)
 }

@@ -22,11 +22,7 @@ fn switch_project(ctx: &CommandContext, switch: Switch) -> Result<CommandComplet
     let handle = ctx.tasks.spawn(SwitchProject {
         switch,
         untitled_folder: ctx.projects.untitled_folder.clone(),
-        library_roots: ctx
-            .library
-            .roots()
-            .map(|(library, root)| (library, root.to_owned()))
-            .collect(),
+        library_roots: ctx.library.roots().clone(),
     })?;
     Ok(CommandCompletion::Pending(handle))
 }

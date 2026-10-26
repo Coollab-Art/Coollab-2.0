@@ -7,6 +7,7 @@
 
 use super::SceneId;
 use compiler_frontend::nodeslib::{Catalog, Library, LibraryEntryId, NodeDefinition, NodesLibrary};
+use loro::LoroDoc;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -57,11 +58,10 @@ impl LibraryCopy {
     /// paths resolve against its entry's library folder.
     // TODO(Assets) the files an ISF reads by a relative path, copied into the
     // project with it (`208-Project Assets.md`).
-    pub fn parse(&self, roots: &[(Library, PathBuf)]) -> Result<NodeDefinition> {
+    pub fn parse(&self, roots: &BTreeMap<Library, PathBuf>) -> Result<NodeDefinition> {
         let root = roots
-            .iter()
-            .find(|(library, _)| *library == self.origin.entry.library)
-            .map_or(Path::new("."), |(_, root)| root.as_path());
+            .get(&self.origin.entry.library)
+            .map_or(Path::new("."), PathBuf::as_path);
         let (definition, _warnings) =
             NodeDefinition::parse(root, &self.origin.entry, &self.source)?;
         Ok(definition)
@@ -98,6 +98,29 @@ impl ProjectCatalog<'_> {
     pub fn copy(&self, scene: SceneId) -> Option<&LibraryCopy> {
         self.copies.get(&scene)
     }
+
+    /// The name of the copy at `scene`, as nodes and cards show it.
+    pub fn name(&self, scene: SceneId) -> &str {
+        self.copy(scene)
+            .map_or("(missing)", |copy| copy.name.as_str())
+    }
+}
+
+/// Every library copy `loro` holds, parsed: what opening a project does off
+/// the UI thread. A copy that does not parse any more is kept as its error,
+/// shown on the nodes using it.
+pub fn parse_copies(
+    loro: &LoroDoc,
+    roots: &BTreeMap<Library, PathBuf>,
+) -> Result<BTreeMap<u64, Result<NodeDefinition>>> {
+    let (_, copies) = super::store::scenes(loro)?;
+    let mut definitions = BTreeMap::new();
+    for copy in copies.values() {
+        definitions
+            .entry(copy.origin.content_hash)
+            .or_insert_with(|| copy.parse(roots).map_err(|error| unparsable(copy, error)));
+    }
+    Ok(definitions)
 }
 
 /// The error a copy that does not parse any more is reported with.

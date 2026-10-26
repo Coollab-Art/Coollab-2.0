@@ -31,8 +31,8 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{AuthoredNode, Edit, LibraryCopy, NodeId, SceneId, SceneNode};
 use crate::node_graph::SwitcherNode;
-use compiler_frontend::nodeslib::{LibraryEntryId, NodeConfig};
-use utils::{OptionExt, Result, user_error};
+use compiler_frontend::nodeslib::{Catalog, LibraryEntryId, NodeConfig};
+use utils::{OptionExt, Result};
 
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `graph::AddNode` is not here -
@@ -105,15 +105,12 @@ fn missing_definition(definition: &LibraryEntryId) -> Availability {
 /// The project's copy of the library entry at `definition`, copied now unless
 /// the project already holds one of the same content: a project runs its own
 /// copies, never the library's files (`211-Scenes and Library Copies.md`).
-fn copy_of(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<SceneId> {
-    let entry = ctx
-        .library
-        .find(definition)
-        .ok_or_else(|| user_error!("no node named {} in the library", definition.name))?;
+fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<SceneId> {
+    let entry = ctx.library.definition(definition)?;
     let copy = LibraryCopy::of(entry).with_internal_context(|| {
         format!("{} is a builtin, which is never copied", definition.name)
     })?;
-    if let Some(existing) = ctx.document.copy_of(&copy.origin) {
+    if let Some(existing) = ctx.document.existing_copy(&copy.origin) {
         return Ok(existing);
     }
     let id = SceneId::new()?;
@@ -130,15 +127,10 @@ fn copy_of(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<Scen
 /// place the mapping lives - a definition whose default needs structural
 /// state authored needs a node that can hold it.
 fn placed_node(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<AuthoredNode> {
-    let config = ctx
-        .library
-        .find(definition)
-        .ok_or_else(|| user_error!("no node named {} in the library", definition.name))?
-        .default_config
-        .clone();
+    let config = ctx.library.definition(definition)?.default_config.clone();
     Ok(match config {
         NodeConfig::Plain(_) => AuthoredNode::Scene(SceneNode {
-            scene: copy_of(ctx, definition)?,
+            scene: ensure_copy(ctx, definition)?,
         }),
         NodeConfig::Switcher { .. } => AuthoredNode::Switcher(SwitcherNode::new()),
     })

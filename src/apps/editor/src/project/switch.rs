@@ -35,7 +35,7 @@ pub struct SwitchProject {
     pub untitled_folder: PathBuf,
     /// Each library's folder, which the relative paths of a project's copies
     /// of its entries resolve against.
-    pub library_roots: Vec<(Library, PathBuf)>,
+    pub library_roots: BTreeMap<Library, PathBuf>,
 }
 
 impl Task for SwitchProject {
@@ -149,7 +149,7 @@ async fn open(
     task: &TaskContext,
     folder: PathBuf,
     untitled_folder: PathBuf,
-    library_roots: Vec<(Library, PathBuf)>,
+    library_roots: BTreeMap<Library, PathBuf>,
 ) -> Result<()> {
     let (opened, definitions) = task
         .blocking({

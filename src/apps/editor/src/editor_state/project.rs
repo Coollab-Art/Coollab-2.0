@@ -29,7 +29,7 @@ impl EditorState {
         // A project always has a scene to place nodes in. Made after
         // `written`, so it is saved, and before the history, so it can't be
         // undone.
-        if document.scenes().next().is_none() {
+        if document.scene_count() == 0 {
             Edit::AddScene {
                 id: SceneId::new()?,
                 name: "Scene 1".to_owned(),

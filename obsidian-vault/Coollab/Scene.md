@@ -55,6 +55,10 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## From [211-Scenes and Library Copies](../../post-mortems/211-Scenes%20and%20Library%20Copies.md)
 
-- Build scene kinds: `Scene { id, name, origin, pinned_thumbnail, content: SceneContent }`, a `SceneKind` trait with `interface()` (computed, never stored) and `to_data_graph()`, and `Edit` split into `Project` plus one group per kind.
-- Promote to library, fork back, export / import a `.coollab-scene` (state only, no history, with the scenes it instances, definitions, assets and a thumbnail), the library update badge.
-- An "auto-update unmodified copies" setting for node authors, so a library ISF they edit hot-reloads in an open project.
+- With the runtime redesign and [[Pin Semantic]]: a scene's interface (computed, never stored), placing a scene as a node in another (a called function), scene kinds beyond graphs (layers, timelines), switcher cards that are graph scenes.
+- Promote a scene to the library and fork it back, once a library scene can be placed; the `.coollab-scene` file then also carries the scenes it instances, its assets and a thumbnail.
+- Per scene, "follow the library": a copy that takes every change of its library entry, for live coding ISFs - copies never update by themselves today, only through the Update badge.
+- The files an ISF copy reads by a relative path are still read from its library folder (`TODO(Assets)` in `document/copy.rs`), until assets are copied into the project.
+- Unused library copies stay in a project forever: a cleanup, as for assets?
+- Reorder the scene tabs: scenes carry an `order`, nothing sets it but adding one.
+- For the runtime redesign's `coollab-scenes` catalog: it starts from what phase 3 built - `compiler_frontend::nodeslib::Catalog` (a translation looks definitions up through it, `NodesLibrary` and the editor's `ProjectCatalog` both implement it) and the project's copies with their origin.

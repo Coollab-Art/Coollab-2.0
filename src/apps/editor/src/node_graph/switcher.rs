@@ -86,8 +86,8 @@ pub(super) fn draw_switcher_body(
     let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
         ui.horizontal(|ui| {
             for (index, card) in switcher.cards.iter().enumerate() {
-                let name = scene_name(catalog, card.scene);
-                if draw_switcher_card(ui, card, &name, active_card == Some(index)) {
+                let name = catalog.name(card.scene);
+                if draw_switcher_card(ui, card, name, active_card == Some(index)) {
                     commands.push(commands::switcher::SetActiveCard {
                         node: node_id,
                         index,
@@ -186,7 +186,7 @@ fn draw_transition_slot(
 ) {
     let scale = egui_noodle::content_scale(ui);
     let label = match switcher.transition {
-        Some(transition) => format!("Transition: {}", scene_name(catalog, transition)),
+        Some(transition) => format!("Transition: {}", catalog.name(transition)),
         None => "Transition: cut".to_owned(),
     };
     let response = ui.add(
@@ -218,13 +218,6 @@ fn draw_transition_slot(
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }
         });
-}
-
-/// A card's or a transition's name, from the project's copy.
-fn scene_name(catalog: &ProjectCatalog, scene: SceneId) -> String {
-    catalog
-        .copy(scene)
-        .map_or_else(|| "(missing)".to_owned(), |copy| copy.name.clone())
 }
 
 /// Draws one card; whether it was clicked.

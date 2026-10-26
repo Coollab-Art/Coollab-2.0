@@ -186,6 +186,7 @@ impl NodeDefinition {
         };
         Ok((definition, warnings))
     }
+
     /// An instance with nothing authored on it - **the only thing here that
     /// has pins**, and so the answer to every question asked *before* a node
     /// exists: what the menus filter by, where a wire dropped on a menu entry
@@ -196,16 +197,16 @@ impl NodeDefinition {
     /// config does nothing but clone and label it, which
     /// `the_prototype_is_the_default_instance` holds it to. See
     /// `181-Pins Belong to the Node.md`.
+    pub fn default_instance(&self) -> &dyn DataNode {
+        self.prototype.as_ref()
+    }
+
     pub fn content_hash(&self) -> Option<u64> {
         self.content_hash
     }
 
     pub fn source(&self) -> Option<&str> {
         self.source.as_deref()
-    }
-
-    pub fn default_instance(&self) -> &dyn DataNode {
-        self.prototype.as_ref()
     }
 
     /// Makes an image out of nothing - what a switcher's scene must be. A
@@ -300,7 +301,8 @@ pub struct LibraryEntryId {
 }
 
 impl LibraryEntryId {
-    /// Where an entry of `library` would shadow this one, or be shadowed by it.
+    /// Whether `other` sits at the same tab, category and name, whichever
+    /// library: one of the two shadows the other.
     fn same_place(&self, other: &LibraryEntryId) -> bool {
         self.tab == other.tab && self.category == other.category && self.name == other.name
     }
@@ -371,10 +373,8 @@ impl NodesLibrary {
     }
 
     /// Each library's folder.
-    pub fn roots(&self) -> impl Iterator<Item = (Library, &Path)> {
-        self.roots
-            .iter()
-            .map(|(library, root)| (*library, root.as_path()))
+    pub fn roots(&self) -> &BTreeMap<Library, PathBuf> {
+        &self.roots
     }
 
     pub fn root(&self, library: Library) -> Option<&Path> {

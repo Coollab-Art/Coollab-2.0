@@ -1,4 +1,4 @@
-use crate::command::commands::copy_of;
+use crate::command::commands::ensure_copy;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -19,7 +19,7 @@ pub struct SetTransition {
 impl Command for SetTransition {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let transition = match &self.definition {
-            Some(definition) => Some(copy_of(ctx, definition)?),
+            Some(definition) => Some(ensure_copy(ctx, definition)?),
             None => None,
         };
         let switcher = super::switcher_at(ctx, self.node)?;

@@ -1,4 +1,4 @@
-use crate::command::commands::copy_of;
+use crate::command::commands::ensure_copy;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -19,7 +19,7 @@ pub struct AddCard {
 
 impl Command for AddCard {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let scene = copy_of(ctx, &self.definition)?;
+        let scene = ensure_copy(ctx, &self.definition)?;
         let mut switcher = super::switcher_at(ctx, self.node)?.clone();
         switcher
             .cards

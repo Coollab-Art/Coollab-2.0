@@ -35,11 +35,11 @@ mod ui_automation;
 
 pub use painting::PaintTarget;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
 
-use compiler_frontend::nodeslib::{Library, NodesLibrary};
+use compiler_frontend::nodeslib::NodesLibrary;
 use runtime::{Runtime, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
@@ -281,7 +281,7 @@ impl EditorState {
         if load_node_files {
             // `WhenUnwanted::Continue`: dropping the handle leaves it running.
             tasks.spawn(StartWatchingNodeFiles {
-                roots: library_roots(&nodes_lib),
+                roots: nodes_lib.roots().clone(),
             })?;
         }
         let mut blackboard = Blackboard::default();
@@ -308,7 +308,7 @@ impl EditorState {
                 None => Switch::New,
             },
             untitled_folder: projects.untitled_folder.clone(),
-            library_roots: library_roots(&nodes_lib),
+            library_roots: nodes_lib.roots().clone(),
         })?;
         Ok(Self {
             nodes_lib,
@@ -394,7 +394,7 @@ impl EditorState {
     /// `StartWatchingNodeFiles` ends with.
     pub fn watch_node_files(&mut self, watcher: foldwatch::Watcher) -> Result<()> {
         let watcher = Arc::new(watcher);
-        watch_node_files(&self.tasks, &watcher, library_roots(&self.nodes_lib))?;
+        watch_node_files(&self.tasks, &watcher, self.nodes_lib.roots().clone())?;
         self.node_watcher = Some(watcher);
         Ok(())
     }
@@ -429,12 +429,4 @@ fn load_debug_options(user_directory: &Path, errors: &mut Errors, toasts: &mut T
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (user_directory, errors, toasts); // A browser saves none.
-}
-
-/// Each library's folder, for the task that watches them.
-fn library_roots(nodes_lib: &NodesLibrary) -> Vec<(Library, PathBuf)> {
-    nodes_lib
-        .roots()
-        .map(|(library, root)| (library, root.to_owned()))
-        .collect()
 }

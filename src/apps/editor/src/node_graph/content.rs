@@ -17,7 +17,7 @@ use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The payload is read-only here, as `NodeContent` insists; a body that wants
 /// to change something pushes a command, like the canvas does with its
@@ -26,6 +26,8 @@ use std::collections::BTreeMap;
 pub struct GraphContent<'a> {
     library: &'a NodesLibrary,
     catalog: ProjectCatalog<'a>,
+    /// The copies the library has another version of, for the Update button.
+    outdated: BTreeSet<SceneId>,
     commands: &'a mut CommandQueue,
     /// What is wrong on each node that has an error, for its badge.
     node_errors: BTreeMap<NodeId, String>,
@@ -37,6 +39,7 @@ impl<'a> GraphContent<'a> {
     pub fn new(
         library: &'a NodesLibrary,
         catalog: ProjectCatalog<'a>,
+        outdated: BTreeSet<SceneId>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
         highlighted: Option<NodeId>,
@@ -44,6 +47,7 @@ impl<'a> GraphContent<'a> {
         Self {
             library,
             catalog,
+            outdated,
             commands,
             node_errors,
             highlighted,
@@ -90,11 +94,7 @@ impl NodeContent for GraphContent<'_> {
         let outdated: Vec<SceneId> = node
             .scenes()
             .into_iter()
-            .filter(|scene| {
-                self.catalog
-                    .copy(*scene)
-                    .is_some_and(|copy| copy.update_in(self.library).is_some())
-            })
+            .filter(|scene| self.outdated.contains(scene))
             .collect();
         ui.horizontal(|ui| {
             ui.add(egui::Label::new(title).selectable(false));
