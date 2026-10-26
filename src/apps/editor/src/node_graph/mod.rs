@@ -130,17 +130,27 @@ impl NodeGraphState {
                         output,
                     });
                 }
-                // One command per frame of the drag; they coalesce into one
-                // undo entry, which the release closes.
-                CanvasEvent::NodesMoved { moves, phase } => {
+                // The drag is written once, where it was dropped: every frame
+                // written would stay in the document's history for good, and
+                // the canvas draws the nodes where they are dragged anyway
+                // (`209-Undo Scope and Drag Preview.md`). The entry is closed
+                // so the next drag of the same nodes is an undo step of its own.
+                // TODO(Multi-User) send the `Ongoing` moves on the live channel,
+                // so peers see the drag.
+                CanvasEvent::NodesMoved {
+                    moves,
+                    phase: MovePhase::Finished,
+                } => {
                     let key = CoalesceKey::NodePositions(
                         moves.iter().map(|node_move| node_move.id).collect(),
                     );
                     commands.push(commands::graph::MoveNodes { moves });
-                    if phase == MovePhase::Finished {
-                        commands.push(commands::history::EndEntry { key });
-                    }
+                    commands.push(commands::history::EndEntry { key });
                 }
+                CanvasEvent::NodesMoved {
+                    phase: MovePhase::Ongoing,
+                    ..
+                } => {}
                 CanvasEvent::DeleteRequested {
                     nodes,
                     wires,

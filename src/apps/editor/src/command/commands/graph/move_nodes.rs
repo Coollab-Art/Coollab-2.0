@@ -10,9 +10,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Put nodes at new positions. Issued every frame of a drag, so consecutive
-/// ones over the same nodes merge into one undo entry; the drag's release
-/// sends `EndEntry` with the same key to close it.
+/// Put nodes at new positions - where a drag dropped them, or every step of a
+/// client moving them. Consecutive ones over the same nodes merge into one
+/// undo entry, until `EndEntry` with the same key closes it.
 #[derive(Deserialize, JsonSchema)]
 pub struct MoveNodes {
     #[schemars(with = "Vec<schema::NodeMove>")]

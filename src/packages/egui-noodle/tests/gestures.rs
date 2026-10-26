@@ -54,6 +54,9 @@ struct App {
     events: Vec<CanvasEvent<u32>>,
     /// What the nodes' bodies edit.
     value: f32,
+    /// Moves the nodes only once a drag is `Finished`, as an application
+    /// recording one change per drag does.
+    only_finished_moves: bool,
 }
 
 const LEFT: u32 = 0;
@@ -129,7 +132,16 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                     &CanvasStyle::default(),
                 );
                 for event in &response.events {
-                    app.graph.apply(event);
+                    let ongoing = matches!(
+                        event,
+                        CanvasEvent::NodesMoved {
+                            phase: MovePhase::Ongoing,
+                            ..
+                        }
+                    );
+                    if !(ongoing && app.only_finished_moves) {
+                        app.graph.apply(event);
+                    }
                 }
                 app.events.extend(response.events);
             },
@@ -138,6 +150,7 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                 canvas: Canvas::new(),
                 events: Vec::new(),
                 value: 0.0,
+                only_finished_moves: false,
             },
         );
     harness.run();
@@ -253,6 +266,63 @@ fn dragging_a_node_by_its_header_moves_it_by_the_drag() {
             ..
         }
     )));
+}
+
+/// An application may write a drag only when it ends: the node still ends up
+/// where it was dropped, and the canvas reports a move only when the pointer
+/// moved - not every frame the graph lags behind.
+#[test]
+fn a_drag_applied_only_on_release_moves_the_node_and_reports_real_moves_only() {
+    let mut harness = harness();
+    harness.state_mut().only_finished_moves = true;
+    let start = harness.state().graph.node(RIGHT).unwrap().pos;
+    let grab = header(&harness, RIGHT);
+    let to = grab + Vec2::new(60.0, 40.0);
+
+    let mut events = vec![
+        Event::PointerMoved(grab),
+        Event::PointerButton {
+            pos: grab,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        },
+        Event::PointerMoved(grab.lerp(to, 0.5)),
+        Event::PointerMoved(to),
+    ];
+    // Held still for a few frames.
+    events.extend([
+        Event::PointerMoved(to),
+        Event::PointerMoved(to),
+        Event::PointerMoved(to),
+    ]);
+    events.push(Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    send(&mut harness, events);
+
+    let ongoing = harness
+        .state()
+        .events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                CanvasEvent::NodesMoved {
+                    phase: MovePhase::Ongoing,
+                    ..
+                }
+            )
+        })
+        .count();
+    assert!(
+        ongoing <= 2,
+        "{ongoing} moves reported for two pointer moves"
+    );
+    assert_ne!(harness.state().graph.node(RIGHT).unwrap().pos, start);
 }
 
 #[test]

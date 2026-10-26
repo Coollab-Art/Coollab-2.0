@@ -179,6 +179,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 handle,
                 grab,
                 targets,
+                reported,
                 guide_x,
                 guide_y,
                 insert_target,
@@ -205,7 +206,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 } else {
                     MovePhase::Ongoing
                 };
-                self.report_moves(graph, targets, phase, *insert_target, events);
+                self.report_moves(graph, targets, reported, phase, *insert_target, events);
                 ended
             }
             Gesture::BoxSelecting {

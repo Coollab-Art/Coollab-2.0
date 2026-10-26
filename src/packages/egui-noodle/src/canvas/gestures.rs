@@ -21,6 +21,9 @@ pub(super) enum Gesture<I> {
         /// Where the nodes are drawn this frame, and what the graph is told
         /// every frame the pointer moves.
         targets: BTreeMap<I, Pos2>,
+        /// What the last `NodesMoved` said, to tell whether they moved since:
+        /// not the graph, which an application may update only on release.
+        reported: BTreeMap<I, Pos2>,
         guide_x: Option<Guide>,
         guide_y: Option<Guide>,
         /// The wire a single dragged node would be spliced into on release.
@@ -232,24 +235,24 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 
     /// One frame of a node drag: a `NodesMoved` naming every dragged node,
-    /// whenever any of them is not where the graph has it, and on release
+    /// whenever any of them moved since the last one, and on release
     /// whatever happened. Always the whole dragged set, so an application
     /// grouping the drag into one undo entry sees the same set each frame.
-    /// The nodes keep being drawn where they are until the graph catches up.
-    /// On `Finished`, the splice follows if the node was dropped on a wire it
-    /// can go into.
+    /// The nodes are drawn where they are dragged to whether or not the
+    /// application applies the `Ongoing` moves; only `Finished` must reach the
+    /// graph by the next frame. On `Finished`, the splice follows if the node
+    /// was dropped on a wire it can go into.
     pub(super) fn report_moves<N>(
         &mut self,
         graph: &Graph<N, I>,
         targets: &BTreeMap<I, Pos2>,
+        reported: &mut BTreeMap<I, Pos2>,
         phase: MovePhase,
         insert_target: Option<InsertTarget<I>>,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
-        let any_moved = targets
-            .iter()
-            .any(|(id, to)| graph.node(*id).is_some_and(|node| node.pos != *to));
-        if any_moved || phase == MovePhase::Finished {
+        if targets != reported || phase == MovePhase::Finished {
+            reported.clone_from(targets);
             let moves: Vec<NodeMove<I>> = targets
                 .iter()
                 .filter(|(id, _)| graph.contains(**id))
@@ -324,6 +327,7 @@ impl<I: NodeIdentifier> Canvas<I> {
             .collect();
         Gesture::DraggingNodes {
             handle,
+            reported: targets.clone(),
             targets,
             grab,
             guide_x: None,

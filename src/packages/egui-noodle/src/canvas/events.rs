@@ -17,7 +17,11 @@ pub enum CanvasEvent<I> {
     /// waits for `MovePhase::Finished`. Every dragged node is listed each
     /// time, whether or not it moved this frame, so the set is the same across
     /// the drag - what an application grouping the drag into one undo entry
-    /// keys on. Why every frame: `200-Application Owns Identity.md`.
+    /// keys on. Applying the `Ongoing` moves is optional: the canvas draws
+    /// the dragged nodes where they are dragged to either way, so an
+    /// application may move them only on `Finished`, which must reach the
+    /// graph by the next frame or the nodes snap back. Why every frame:
+    /// `200-Application Owns Identity.md`.
     NodesMoved {
         moves: Vec<NodeMove<I>>,
         phase: MovePhase,
