@@ -133,7 +133,7 @@ fn a_duplicate_is_fed_like_its_original() {
 
     editor
         .run_command(graph::Duplicate {
-            nodes: [post, after].into(),
+            nodes: Some([post, after].into()),
         })
         .unwrap();
     let copies: BTreeSet<NodeId> = all_nodes(&editor).difference(&before).copied().collect();
@@ -167,4 +167,24 @@ fn a_paste_event_pastes_on_the_canvas() {
     editor.ui().event(egui::Event::Paste(text));
     editor.settle();
     assert_eq!(editor.document().nodes().count(), 4);
+}
+
+/// Ctrl+D duplicates the selection below its drawn box, not overlapping it.
+#[test]
+fn ctrl_d_duplicates_the_selection_below_itself() {
+    let mut editor = TestEditor::new();
+    let original = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let bottom = editor.node_graph().canvas.layout().nodes[&original]
+        .rect
+        .bottom();
+
+    editor
+        .ui()
+        .key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::D);
+    editor.settle();
+    let copies: Vec<NodeId> = selection(&editor).into_iter().collect();
+    assert_eq!(copies.len(), 1);
+    assert_ne!(copies[0], original);
+    assert!(editor.document().node(copies[0]).unwrap().pos.y > bottom);
 }

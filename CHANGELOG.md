@@ -20,7 +20,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Scenes and transitions**: switch between several setups, with a crossfade between them.
 - **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze.
 - **Shortcuts and gestures** (Ctrl is Cmd on macOS):
-  - **Keyboard**: `A` add a node at the mouse, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+Shift+P` command palette, `Ctrl+E` export an image, `Delete`/`Backspace` delete the selection, arrow keys nudge the selected nodes.
+  - **Keyboard**: `A` add a node at the mouse, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+Shift+P` command palette, `Ctrl+E` export an image, `Delete`/`Backspace` delete the selection, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste it (even into another project), `Ctrl+D` duplicate it, arrow keys nudge the selected nodes.
   - **Navigate**: drag with the middle or right button to pan, the wheel (or `Ctrl` + wheel, or a pinch) to zoom around the mouse, `Shift` + wheel and `Alt` + wheel to pan sideways and up and down; dragging anything to the edge of the canvas scrolls it.
   - **Select**: click a node or a wire, `Ctrl` + click to add it to or remove it from the selection, drag on empty space for a box selection (`Shift` to add to the current one), click empty space to deselect.
   - **Move**: drag a node to move it with the rest of the selection; nodes snap into line with their neighbours and make wires straight (hold `Shift` not to snap).
@@ -41,6 +41,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Your own node files: drop ISF shaders in `Documents/Coollab/Library`, and they appear in the node menu with ours (one with the same name as one of ours replaces it)
 - ✨ A project keeps the nodes it uses: it keeps working when their files are moved or deleted, and a changed node file shows an "Update" button on its nodes rather than changing your project behind your back
 - ✨ Export a scene to a `.coollab-scene` file, and import it into any project (File menu)
+- ✨ Copy, cut and paste nodes (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, or the Edit menu), with the wires between them - into another scene, another project, or another Coollab. `Ctrl+D` duplicates the selection below itself, still fed by the same nodes
 - ✨ Projects are saved as you work, every change the moment you make it, and the project you had open reopens at the next launch. File > New project, Open project..., Open recent and Save project as... (a new project lives in Coollab's own folder until you save it somewhere)
 - ✨ A change cut short by a crash is the only one lost, and Coollab says so when the project reopens
 - 🤏 Undo and redo select the nodes they changed

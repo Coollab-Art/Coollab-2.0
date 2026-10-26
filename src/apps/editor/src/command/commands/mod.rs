@@ -31,7 +31,7 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{AuthoredNode, Edit, LibraryCopy, NodeId, PortableNodes, SceneId, SceneNode};
 use crate::node_graph::SwitcherNode;
-use compiler_frontend::nodeslib::{Catalog, LibraryEntryId, NodeConfig};
+use compiler_frontend::nodeslib::{Catalog, LibraryEntryId, NodeConfig, NodeDefinition};
 use egui_noodle::{InPin, OutPin, Wire};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
@@ -94,6 +94,16 @@ fn require_nodes<'a>(
     }
 }
 
+/// Available only while `scene` is in the document.
+fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
+    match ctx.document.scene(scene) {
+        Some(_) => Availability::Available,
+        None => Availability::Unavailable {
+            reason: format!("scene {scene} is no longer in the project"),
+        },
+    }
+}
+
 /// What every command that names a library node answers when it is not there.
 fn missing_definition(definition: &LibraryEntryId) -> Availability {
     Availability::Unavailable {
@@ -112,14 +122,26 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
     let copy = LibraryCopy::of(entry).with_internal_context(|| {
         format!("{} is a builtin, which is never copied", definition.name)
     })?;
+    let entry = entry.clone();
+    adopt_copy(ctx, copy, |_| Ok(entry))
+}
+
+/// The project's copy of the same content as `copy`, else `copy` added with
+/// the definition `parse` gives it, only asked for then.
+fn adopt_copy(
+    ctx: &mut CommandContext,
+    copy: LibraryCopy,
+    parse: impl FnOnce(&CommandContext) -> Result<NodeDefinition>,
+) -> Result<SceneId> {
     if let Some(existing) = ctx.document.existing_copy(&copy.origin) {
         return Ok(existing);
     }
+    let definition = parse(ctx)?;
     let id = SceneId::new()?;
     ctx.apply(Edit::AddCopy {
         id,
         copy,
-        definition: entry.clone(),
+        definition,
     })?;
     Ok(id)
 }
@@ -150,19 +172,16 @@ fn add_portable_nodes(
 ) -> Result<BTreeMap<NodeId, NodeId>> {
     let mut copies = BTreeMap::new();
     for (id, copy) in nodes.copies {
-        let copied = match ctx.document.existing_copy(&copy.origin) {
-            Some(existing) => existing,
-            None => {
-                let definition = copy.parse(ctx.library.roots())?;
-                let copied = SceneId::new()?;
-                ctx.apply(Edit::AddCopy {
-                    id: copied,
-                    copy,
-                    definition,
-                })?;
-                copied
+        let origin = copy.origin.clone();
+        let copied = adopt_copy(ctx, copy.clone(), |ctx| {
+            // The library's entry, already parsed, when it is the same content.
+            match ctx.library.find(&origin.entry) {
+                Some(entry) if entry.content_hash() == Some(origin.content_hash) => {
+                    Ok(entry.clone())
+                }
+                _ => copy.parse(ctx.library.roots()),
             }
-        };
+        })?;
         copies.insert(id, copied);
     }
 
@@ -194,11 +213,11 @@ fn add_portable_nodes(
         ctx.apply(Edit::AddWire(Wire {
             from: OutPin {
                 node: *from,
-                output: wire.from.output,
+                ..wire.from
             },
             to: InPin {
                 node: *to,
-                input: wire.to.input,
+                ..wire.to
             },
         }))?;
     }

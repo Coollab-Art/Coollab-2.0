@@ -2,7 +2,7 @@
 
 *2026 October 25*
 
-*Status: the single-session part implemented (phase 2: `document/store.rs`, `command/history.rs`, `project/`, `persistence::records`); the engine confirmed by a prototype (2026 October 26, below). Still to build, phased in the vault's `Serialization.md`: scenes, clipboard, assets, shared-folder sync, LAN live editing.*
+*Status: the single-session part implemented (phase 2: `document/store.rs`, `command/history.rs`, `project/`, `persistence::records`); the engine confirmed by a prototype (2026 October 26, below). Scenes (phase 3) and the clipboard (phase 4) are built too. Still to build, phased in the vault's `Serialization.md`: assets, shared-folder sync, LAN live editing.*
 
 How a project is stored, and how several people edit it. Prompted by a 4-person project that should run on Drive, by autosave (`193-Autosave.md`), and by the fact that the editor saved nothing yet. The design: a project is a folder holding one Loro CRDT document, written as per-session append-only segments that any file sync can carry.
 
@@ -61,3 +61,13 @@ A throwaway crate measured the document on Loro before anything was built on it:
 **No guard against two editors on one project before phase 6, vs. a lock.** A lock file refusing a second editor was proposed until sessions exist. The user chose the simplest thing: nobody uses Coollab between phases, and phase 6 brings the session protocol that makes two writers safe.
 
 **The recent projects in a file of their own, vs. a field of the machine's settings.** The plan put `recent_projects` in `MachineSettings`. It is not a setting - nobody chooses it, and `machine_settings.set` would have offered it - which is the reason the machine's id left that file (`212-Settings Files and App Folders.md`), so it is `recent_projects.json5` beside it.
+
+## Decided while building phase 4
+
+**Copied nodes carry the library copies they run, vs. naming the library entries.** Naming entries keeps the clipboard small, but a paste into a project or a Coollab without that entry, or with another version of it, would get nodes with no definition or a different one. The text is a `.coollab-scene` file without the name (`PortableNodes`), so it pastes anywhere and survives a trip through chat; identical copies are shared on paste, as on import.
+
+**A paste keeps only the wires between the copied nodes, vs. reconnecting the wires from outside.** Reconnecting works only when the pasted text lands next to the nodes it came from, which the text can't know - another scene, another project, the same project after those nodes were deleted. Dropped, so a paste behaves the same everywhere.
+
+**Duplicate keeps the wires coming in from outside the selection, unlike paste.** Chosen by the user: a duplicated branch should be fed like the original, and duplicate always lands in the scene it came from, so the sources are known to exist. It never touches the clipboard.
+
+**Two commands, `graph.portable_nodes` answering the text and `graph.copy` writing the clipboard, vs. one.** An agent reading nodes through the MCP must not overwrite what the person has copied.

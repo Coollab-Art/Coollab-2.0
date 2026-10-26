@@ -78,7 +78,7 @@ impl Chord {
     /// How a menu item or a button shows it: "Ctrl+Z", or "Cmd+Z" on macOS.
     // TODO(Editor) a positional chord should read as the key at that position
     // in the user's layout - physical `W` is "Z" on AZERTY.
-    fn label(self, ctx: &egui::Context) -> String {
+    pub fn label(self, ctx: &egui::Context) -> String {
         ctx.format_shortcut(&egui::KeyboardShortcut::new(self.modifiers, self.key()))
     }
 
@@ -100,6 +100,7 @@ const REDO: [Chord; 2] = [
 const PALETTE: Chord = Chord::logical(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
 const EXPORT_IMAGE: Chord = Chord::logical(Modifiers::COMMAND, Key::E);
 const ADD_NODE: Chord = Chord::logical(Modifiers::NONE, Key::A);
+const DUPLICATE: Chord = Chord::logical(Modifiers::COMMAND, Key::D);
 
 const BINDINGS: &[Binding] = &[
     Binding::new::<commands::history::Undo>(&[UNDO], WhileTyping::Yields),
@@ -108,6 +109,7 @@ const BINDINGS: &[Binding] = &[
     Binding::new::<commands::palette::Open>(&[PALETTE], WhileTyping::Fires),
     Binding::new::<commands::image_export_dialog::Open>(&[EXPORT_IMAGE], WhileTyping::Yields),
     Binding::new::<commands::nodes_menu::Open>(&[ADD_NODE], WhileTyping::Yields),
+    Binding::new::<commands::graph::Duplicate>(&[DUPLICATE], WhileTyping::Yields),
 ];
 
 /// Chords bound to one command, primary first.

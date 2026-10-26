@@ -22,7 +22,7 @@ use crate::settings::Settings;
 use crate::tabs::TabViewerImpl;
 use crate::toasts::show_toasts;
 use crate::widgets::{self, Enabled};
-use egui::Button;
+use egui::{Button, Key, Modifiers};
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
@@ -464,19 +464,35 @@ fn show_clipboard_menu(
 ) {
     let selection = &node_graph.canvas.selection().nodes;
     let has_selection = || Enabled::when(!selection.is_empty(), "Select a node first.");
+    let ctx = ui.ctx().clone();
+    let shortcut = |key| keymap::Chord::logical(Modifiers::COMMAND, key).label(&ctx);
+    // Requested as the keys would, so the focused text field, if any, is the
+    // one that cuts, copies or pastes - and Paste is how the text arrives.
     let requests = [
-        ("Cut", has_selection(), egui::ViewportCommand::RequestCut),
-        ("Copy", has_selection(), egui::ViewportCommand::RequestCopy),
-        ("Paste", Enabled::Yes, egui::ViewportCommand::RequestPaste),
+        (
+            "Cut",
+            Key::X,
+            has_selection(),
+            egui::ViewportCommand::RequestCut,
+        ),
+        (
+            "Copy",
+            Key::C,
+            has_selection(),
+            egui::ViewportCommand::RequestCopy,
+        ),
+        (
+            "Paste",
+            Key::V,
+            Enabled::Yes,
+            egui::ViewportCommand::RequestPaste,
+        ),
     ];
-    for (label, enabled, request) in requests {
-        if widgets::add_enabled(ui, enabled, Button::new(label)).clicked() {
+    for (label, key, enabled, request) in requests {
+        let button = Button::new(label).shortcut_text(shortcut(key));
+        if widgets::add_enabled(ui, enabled, button).clicked() {
             ui.ctx().send_viewport_cmd(request);
         }
     }
-    if widgets::add_enabled(ui, has_selection(), Button::new("Duplicate")).clicked() {
-        commands.push(commands::graph::Duplicate {
-            nodes: selection.clone(),
-        });
-    }
+    command_button::<commands::graph::Duplicate>(ui, commands, Button::new("Duplicate"));
 }

@@ -2,7 +2,8 @@
 //! that a later version can still read them: each is `{ version, data }` in
 //! JSON5, and a file from an older version goes through the migrations that
 //! bring it to the current one. What a file holds is told by its name, not by
-//! the file. See `207-Project Document and Sync.md`.
+//! the file. Text with no name - the clipboard - says what it holds with a
+//! `format` marker ([`encode_marked`]). See `207-Project Document and Sync.md`.
 //!
 //! The project document is not one of these: it is a CRDT, appended to
 //! records files ([`append_record`]) change by change.
@@ -11,8 +12,8 @@ mod records;
 
 pub use records::*;
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use utils::{Result, ResultExt, user_error};
 
@@ -25,12 +26,7 @@ pub type Migration = fn(serde_json::Value) -> Result<serde_json::Value>;
 /// ready for [`write`]. Apart from the write so that a caller holding `data`
 /// on one thread can write it from another.
 pub fn encode_versioned<T: Serialize>(migrations: &[Migration], data: &T) -> Result<Vec<u8>> {
-    let envelope = serde_json::json!({
-        "version": current_version(migrations),
-        "data": serde_json::to_value(data).internal_context("could not serialize the data to save")?,
-    });
-    let text = json5::to_string(&envelope).internal_context("could not write JSON5")?;
-    Ok(text.into_bytes())
+    Ok(encode(None, migrations, data)?.into_bytes())
 }
 
 /// What `write_versioned` wrote, migrated to the current version if it is
@@ -49,23 +45,18 @@ pub fn read_versioned<T: DeserializeOwned>(
             .fix("fix it, or delete it to start from the defaults")
     };
     let text = std::str::from_utf8(&bytes).map_err(|_| corrupt())?;
-    let envelope: serde_json::Value =
+    let envelope: Envelope =
         json5::from_str(text).map_err(|error| corrupt().context(error.to_string()))?;
-    let version = envelope
-        .get("version")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(corrupt)?;
-    let mut data = envelope.get("data").cloned().ok_or_else(corrupt)?;
-
-    let current = current_version(migrations);
-    if version > current {
-        return Err(user_error!(
-            "'{}' was written by a newer version (its version {version}, this one reads up to {current})",
-            path.display()
-        )
-        .fix("open it with that newer version"));
-    }
-    if version < current {
+    verify_not_newer(
+        &envelope,
+        migrations,
+        &format!("'{}'", path.display()),
+        "open it with that newer version",
+    )?;
+    let Envelope {
+        version, mut data, ..
+    } = envelope;
+    if version < current_version(migrations) {
         let backup = backup_path(path, version);
         write(&backup, &bytes).context("could not keep the file before migrating it")?;
         data = migrate(data, version, migrations)
@@ -84,40 +75,79 @@ pub fn encode_marked<T: Serialize>(
     migrations: &[Migration],
     data: &T,
 ) -> Result<String> {
-    let envelope = serde_json::json!({
-        "format": format,
-        "version": current_version(migrations),
-        "data": serde_json::to_value(data).internal_context("could not serialize the data")?,
-    });
-    json5::to_string(&envelope).internal_context("could not write JSON5")
+    encode(Some(format), migrations, data)
 }
 
-/// What [`encode_marked`] wrote as `format`, migrated to the current version.
-/// A user error for any other text, and for a newer version.
+/// What [`encode_marked`] wrote as `format`, migrated to the current version;
+/// `None` when `text` is anything else. A user error when a newer version
+/// wrote it, or when it is damaged.
 pub fn decode_marked<T: DeserializeOwned>(
     text: &str,
     format: &str,
     migrations: &[Migration],
-) -> Result<T> {
-    let not_ours = || user_error!("the text is not {format} data");
-    let envelope: serde_json::Value = json5::from_str(text).map_err(|_| not_ours())?;
-    if envelope.get("format").and_then(serde_json::Value::as_str) != Some(format) {
-        return Err(not_ours());
+) -> Result<Option<T>> {
+    // Neither JSON5 nor marked: any other text.
+    let Ok(envelope) = json5::from_str::<Envelope>(text) else {
+        return Ok(None);
+    };
+    if envelope.format.as_deref() != Some(format) {
+        return Ok(None);
     }
-    let version = envelope
-        .get("version")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(not_ours)?;
+    let name = format!("the {format} data");
+    verify_not_newer(
+        &envelope,
+        migrations,
+        &name,
+        "paste it into that newer version",
+    )?;
+    let data = migrate(envelope.data, envelope.version, migrations)?;
+    let read = serde_json::from_value(data).map_err(|error| {
+        user_error!("{name} is damaged")
+            .context(error.to_string())
+            .fix("copy it again")
+    })?;
+    Ok(Some(read))
+}
+
+/// The JSON5 both kinds of data are written as.
+#[derive(Serialize, Deserialize)]
+struct Envelope {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    format: Option<String>,
+    version: u64,
+    data: serde_json::Value,
+}
+
+fn encode<T: Serialize>(
+    format: Option<&str>,
+    migrations: &[Migration],
+    data: &T,
+) -> Result<String> {
+    let envelope = Envelope {
+        format: format.map(str::to_owned),
+        version: current_version(migrations),
+        data: serde_json::to_value(data).internal_context("could not serialize the data")?,
+    };
+    json5::to_string(&envelope).internal_context("could not write JSON5")
+}
+
+/// An error naming the data `name` and proposing `fix` when a later version
+/// wrote `envelope`.
+fn verify_not_newer(
+    envelope: &Envelope,
+    migrations: &[Migration],
+    name: &str,
+    fix: &str,
+) -> Result<()> {
     let current = current_version(migrations);
-    if version > current {
+    if envelope.version > current {
         return Err(user_error!(
-            "the {format} data was written by a newer version (its version {version}, this one reads up to {current})"
+            "{name} was written by a newer version (its version {}, this one reads up to {current})",
+            envelope.version
         )
-        .fix("paste it into that newer version"));
+        .fix(fix));
     }
-    let data = envelope.get("data").cloned().ok_or_else(not_ours)?;
-    let data = migrate(data, version, migrations)?;
-    serde_json::from_value(data).map_err(|error| not_ours().context(error.to_string()))
+    Ok(())
 }
 
 /// Brings `data` of `version` to the current one.
@@ -219,23 +249,27 @@ mod tests {
     /// Marked data reads back, migrated; any other text - another app's,
     /// another format's - is refused as the user's.
     #[test]
-    fn marked_data_reads_back_and_other_text_is_refused() {
+    fn marked_data_reads_back_and_other_text_is_none() {
         let data = Current {
             name: "a".into(),
             size: 3,
         };
         let text = encode_marked("test-things", MIGRATIONS, &data).unwrap();
-        let read: Current = decode_marked(&text, "test-things", MIGRATIONS).unwrap();
-        assert_eq!(read, data);
+        let read: Option<Current> = decode_marked(&text, "test-things", MIGRATIONS).unwrap();
+        assert_eq!(read, Some(data));
 
         let old = "{ format: 'test-things', version: 1, data: { title: 'a' } }";
-        let read: Current = decode_marked(old, "test-things", MIGRATIONS).unwrap();
-        assert_eq!(read.name, "a");
+        let read: Option<Current> = decode_marked(old, "test-things", MIGRATIONS).unwrap();
+        assert_eq!(read.unwrap().name, "a");
 
         for other in [text.as_str(), "hello", "{ version: 3, data: {} }"] {
-            let refused = decode_marked::<Current>(other, "other-things", MIGRATIONS);
-            assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
+            let read = decode_marked::<Current>(other, "other-things", MIGRATIONS).unwrap();
+            assert!(read.is_none());
         }
+
+        let newer = "{ format: 'test-things', version: 9, data: {} }";
+        let refused = decode_marked::<Current>(newer, "test-things", MIGRATIONS);
+        assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     }
 
     #[test]

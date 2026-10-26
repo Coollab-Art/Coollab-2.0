@@ -1,4 +1,4 @@
-use crate::command::commands::placed_node;
+use crate::command::commands::{missing_definition, placed_node, require_scene};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -38,20 +38,12 @@ impl Command for AddNode {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.document.scene(self.scene).is_none() {
-            return Availability::Unavailable {
-                reason: format!("scene {} is no longer in the project", self.scene),
-            };
+        if let unavailable @ Availability::Unavailable { .. } = require_scene(ctx, self.scene) {
+            return unavailable;
         }
-        if ctx.library.find(&self.definition).is_some() {
-            Availability::Available
-        } else {
-            Availability::Unavailable {
-                reason: format!(
-                    "no node named {} in the library - check the file exists under res/Nodes",
-                    self.definition.name
-                ),
-            }
+        match ctx.library.find(&self.definition) {
+            Some(_) => Availability::Available,
+            None => missing_definition(&self.definition),
         }
     }
 

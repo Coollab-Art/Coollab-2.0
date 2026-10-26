@@ -6,12 +6,12 @@
 //! node fresh ids, so the same ones can be added twice.
 
 use super::{AuthoredNode, Document, LibraryCopy, NodeId, SceneId};
-use egui::{Pos2, Rect};
+use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, user_error};
 use values::prelude::Value;
 
 pub const SCENE_FILE_EXTENSION: &str = "coollab-scene";
@@ -90,6 +90,8 @@ impl PortableNodes {
         let copies = portable
             .iter()
             .flat_map(|node| node.authored.scenes())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
             .filter_map(|id| Some((id, document.copies.get(&id)?.clone())))
             .collect();
         Self {
@@ -106,10 +108,8 @@ impl PortableNodes {
 
     /// The nodes `text` holds; a user error for any other text.
     pub fn from_clipboard_text(text: &str) -> Result<Self> {
-        persistence::decode_marked(text, CLIPBOARD_FORMAT, CLIPBOARD_MIGRATIONS).map_err(|error| {
-            error
-                .context("the clipboard holds no Coollab nodes")
-                .fix("copy nodes in Coollab first")
+        persistence::decode_marked(text, CLIPBOARD_FORMAT, CLIPBOARD_MIGRATIONS)?.ok_or_else(|| {
+            user_error!("the clipboard holds no Coollab nodes").fix("copy nodes in Coollab first")
         })
     }
 
@@ -119,14 +119,5 @@ impl PortableNodes {
             .iter()
             .map(|node| node.pos)
             .reduce(|a, b| a.min(b))
-    }
-
-    /// The box around their positions, or around their drawn rects where
-    /// `rect_of` knows them.
-    pub fn bounds(&self, rect_of: impl Fn(NodeId) -> Option<Rect>) -> Option<Rect> {
-        self.nodes
-            .iter()
-            .map(|node| rect_of(node.id).unwrap_or(Rect::from_min_size(node.pos, egui::Vec2::ZERO)))
-            .reduce(|a, b| a.union(b))
     }
 }

@@ -22,19 +22,10 @@ pub use show::Show;
 pub use update_all_from_library::UpdateAllFromLibrary;
 pub use update_from_library::UpdateFromLibrary;
 
-use crate::command::{Availability, CommandContext};
+use super::require_scene;
+use crate::command::CommandContext;
 use crate::document::{Edit, LibraryCopy, SceneId};
 use utils::{OptionExt, Result};
-
-/// Available only while `scene` is in the document.
-fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
-    match ctx.document.scene(scene) {
-        Some(_) => Availability::Available,
-        None => Availability::Unavailable {
-            reason: format!("scene {scene} is no longer in the project"),
-        },
-    }
-}
 
 /// Replaces the copy at `scene` with the library's version of its entry.
 fn update_from_library(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
