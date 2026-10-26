@@ -34,7 +34,7 @@ mod ui_automation;
 
 pub use painting::PaintTarget;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
 
@@ -47,6 +47,7 @@ use crate::color_emoji::ColorEmoji;
 use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
+use crate::directories::Directories;
 use crate::document::{Document, NodeIdMinter};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
@@ -59,6 +60,7 @@ use crate::nodes_library::{StartWatchingNodeFiles, watch_node_files};
 use crate::preview::Preview;
 use crate::preview_png::WindowCaptureSender;
 use crate::quit::Quit;
+use crate::settings::{SaveSettingsFile, Settings};
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
 use crate::toasts::Toasts;
@@ -75,8 +77,8 @@ use ui_automation::UiAutomation;
 /// a path, a setting or the environment on its own, which is what lets a test
 /// start from scratch.
 pub struct EditorEnvironment {
-    /// Where every setting the editor persists is read and written.
-    pub user_data_directory: PathBuf,
+    /// Where what the editor remembers between runs is read and written.
+    pub directories: Directories,
     /// Where this session logs; `None` when it only logs to the console.
     pub log: Option<LogSession>,
     /// The error sink, holding what went wrong before the editor existed:
@@ -120,7 +122,8 @@ pub struct EditorState {
     saved_debug_options: Vec<&'static str>,
     /// Writes them, off the UI thread.
     #[cfg(not(target_arch = "wasm32"))]
-    debug_options_saver: Trigger<debug_options::SaveDebugOptions>,
+    debug_options_saver: Trigger<SaveSettingsFile>,
+    settings: Settings,
     /// `None` when it could not start - the editor works without it, and
     /// says so once in the log.
     server: Option<Server>,
@@ -182,6 +185,10 @@ pub struct EditorState {
 }
 
 impl EditorState {
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// `egui_ctx` is the context the host runs frames with, and
     /// `target_format` the format it paints egui into.
     pub fn new(
@@ -191,7 +198,7 @@ impl EditorState {
         environment: EditorEnvironment,
     ) -> Result<Self> {
         let EditorEnvironment {
-            user_data_directory,
+            directories,
             log,
             mut errors,
             feedback_endpoint,
@@ -274,7 +281,15 @@ impl EditorState {
         }
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
-        load_debug_options(&user_data_directory, &mut errors, &mut toasts);
+        load_debug_options(&directories.user, &mut errors, &mut toasts);
+        let mut problems = Vec::new();
+        let settings = Settings::load(&directories, &tasks, &mut problems)?;
+        for problem in problems {
+            errors.report(problem, None);
+        }
+        // The machine's random id, never the person's or the machine's name: a
+        // log goes out with bug reports.
+        tracing::info!(target: "coollab::system", "machine: {}", settings.machine_id);
 
         Ok(Self {
             nodes_lib,
@@ -288,7 +303,8 @@ impl EditorState {
             debug_menu: DebugMenu::default(),
             saved_debug_options: debug_options::options_on(),
             #[cfg(not(target_arch = "wasm32"))]
-            debug_options_saver: debug_options::options_saver(&tasks, user_data_directory),
+            debug_options_saver: debug_options::options_saver(&tasks, &directories.user),
+            settings,
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
@@ -370,13 +386,13 @@ impl EditorState {
     }
 }
 
-/// Switches on the debug options saved in `user_data_directory`, and only
-/// those: every other one is switched off, whatever an earlier editor in
-/// this process left on.
-fn load_debug_options(user_data_directory: &Path, errors: &mut Errors, toasts: &mut Toasts) {
+/// Switches on the debug options saved in `user_directory`, and only those:
+/// every other one is switched off, whatever an earlier editor in this
+/// process left on.
+fn load_debug_options(user_directory: &Path, errors: &mut Errors, toasts: &mut Toasts) {
     debug_options::switch_all_off();
     #[cfg(not(target_arch = "wasm32"))]
-    match debug_options::load_options(user_data_directory) {
+    match debug_options::load_options(user_directory) {
         Ok(unknown) if unknown.is_empty() => {}
         Ok(unknown) => toasts.notice(format!(
             "saved debug options no longer exist, and are ignored: {}",
@@ -392,5 +408,5 @@ fn load_debug_options(user_data_directory: &Path, errors: &mut Errors, toasts: &
         tracing::info!(target: "coollab::system", "debug options on: {}", on.join(", "));
     }
     #[cfg(target_arch = "wasm32")]
-    let _ = (user_data_directory, errors, toasts); // A browser saves none.
+    let _ = (user_directory, errors, toasts); // A browser saves none.
 }

@@ -14,6 +14,7 @@ static-dxc = ["runtime/static-dxc"]
 compiler = {path = "../../packages/compiler"}
 compiler-frontend = {path = "../../packages/compiler-frontend"}
 editor-session = {path = "../../packages/editor-session"}
+persistence = {path = "../../packages/persistence"}
 runtime = {path = "../../packages/runtime"}
 tasks = {path = "../../packages/tasks"}
 # runtime_desc = {path = "../../packages/runtime_desc"}
@@ -37,6 +38,7 @@ base64 = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
+whoami = {workspace = true}
 # `sync` only: the channel a frame answers a command's task through
 # (`FrameAnswer`), which the browser build needs too.
 tokio = {workspace = true, features = ["sync"]}

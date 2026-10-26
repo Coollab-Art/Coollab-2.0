@@ -2,18 +2,18 @@
 //! see `guidelines/editor.md`. Why it is shaped this way:
 //! `185-Debug Options.md`.
 
+mod dummy_task;
 mod menu;
 // Native only: a browser has no file to keep them in.
-mod dummy_task;
 #[cfg(not(target_arch = "wasm32"))]
-mod persistence;
+mod saved;
 mod tasks_monitor;
 mod windows;
 
 pub use dummy_task::DummyTask;
 pub use menu::DebugMenu;
 #[cfg(not(target_arch = "wasm32"))]
-pub use persistence::{SaveDebugOptions, load_options, options_saver};
+pub use saved::{load_options, options_saver};
 pub use windows::show_debug_views;
 
 use utils::{DebugOption, Error, Result, user_error};

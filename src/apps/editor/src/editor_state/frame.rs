@@ -141,6 +141,7 @@ impl EditorState {
         let ui_automation = &mut self.ui_automation;
         let quit = &mut self.quit;
         let feedback = &mut self.feedback;
+        let settings = &mut self.settings;
         let log = self.log.as_ref();
         let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
@@ -227,6 +228,7 @@ impl EditorState {
                 &mut preview_source,
                 quit,
                 feedback,
+                settings,
                 server.map(Server::info),
                 tasks,
                 errors,
@@ -260,6 +262,7 @@ impl EditorState {
             &mut preview_source,
             quit,
             feedback,
+            settings,
             server.map(Server::info),
             tasks,
             errors,

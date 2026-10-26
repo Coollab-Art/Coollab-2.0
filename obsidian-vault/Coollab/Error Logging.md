@@ -1,4 +1,4 @@
 - A shader is validated twice: by naga in the compiler, then by wgpu in `op_shader_module`. wgpu's errors are already caught (`catch_errors`), so nothing panics; skipping the second validation with [create_shader_module_trusted](https://docs.rs/wgpu/latest/wgpu/struct.Device.html#method.create_shader_module_trusted) would only save time, for WGSL we generated ourselves. Worth it, given a shader wgpu rejects is then a bug of ours we would no longer hear about?
 
 - A codegen error names the shader, not the node, so the `Compile` status gets a generic fix instead of a location: mapping it back needs provenance through expand (a `TODO(Compiler)` in `editor_state/graph.rs`). See [[Compiler]].
-- The debug-build log path reads `apps/editor/../../../user-data/logs/...`; normalize it once a path helper exists in `utils`.
+- The debug-build log path reads `apps/editor/../../../user-data/machine/logs/...`; normalize it once a path helper exists in `utils`.

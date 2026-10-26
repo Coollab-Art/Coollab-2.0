@@ -17,6 +17,7 @@ pub struct Status;
 impl Command for Status {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         Ok(CommandOutput::Json(json!({
+            "person": ctx.settings.person(),
             "build": build_identity(ctx.server.and_then(|server| server.executable_built_at_unix_seconds)),
             "server": ctx.server.map(|server| json!({
                 "port": server.port,

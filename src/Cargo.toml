@@ -12,6 +12,7 @@ members = [
   "packages/compiler-frontend",
   "packages/editor-session",
   "packages/egui-noodle",
+  "packages/persistence",
   "packages/ir_derive",
   "packages/runtime",
   "packages/runtime_derive",
@@ -99,6 +100,7 @@ url = "2.5"
 walkdir = "2.5"
 web-time = "1.1"
 wgpu = "30.0"
+whoami = "2.1"
 winit = "0.30"
 winresource = "0.1.31"
 wmidi = "4"

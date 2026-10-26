@@ -35,6 +35,7 @@ use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
 use crate::quit::Quit;
+use crate::settings::Settings;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use compiler_frontend::nodeslib::NodesLibrary;
 use serde::Serialize;
@@ -382,6 +383,8 @@ pub struct CommandContext<'a> {
     pub quit: &'a mut Quit,
     /// The feedback dialog and the About window.
     pub feedback: &'a mut Feedback,
+    /// The user's and the machine's settings, for the `*_settings.*` commands.
+    pub settings: &'a mut Settings,
     /// How the HTTP server can be reached, for `process.status`.
     pub server: Option<ServerInfo>,
     /// The task system, for the `tasks.*` commands and for a command that
@@ -422,6 +425,7 @@ impl<'a> CommandContext<'a> {
         preview: &'a mut dyn PreviewSource,
         quit: &'a mut Quit,
         feedback: &'a mut Feedback,
+        settings: &'a mut Settings,
         server: Option<ServerInfo>,
         tasks: &'a tasks::Tasks,
         errors: &'a mut Errors,
@@ -440,6 +444,7 @@ impl<'a> CommandContext<'a> {
             preview,
             quit,
             feedback,
+            settings,
             server,
             tasks,
             errors,

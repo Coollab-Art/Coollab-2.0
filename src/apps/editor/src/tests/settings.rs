@@ -1,0 +1,99 @@
+//! The user's and the machine's settings: what a command sets is there after a
+//! restart, and the files of the first version still load.
+
+use crate::command::CommandCompletion;
+use crate::command::commands::{machine_settings, user_settings};
+use crate::settings::{MACHINE_ID_MIGRATIONS, MachineSettings, SettingsFile, UserSettings};
+use crate::test_harness::TestEditor;
+use serde_json::json;
+use std::path::Path;
+
+fn set_user(editor: &mut TestEditor, id: &str, value: serde_json::Value) -> CommandCompletion {
+    editor
+        .run_command(user_settings::Set {
+            id: id.to_owned(),
+            value,
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_setting_is_still_set_after_a_restart() {
+    let mut editor = TestEditor::new();
+    set_user(&mut editor, "user_name", json!("Jules"));
+    editor
+        .run_command(machine_settings::Set {
+            id: "name".to_owned(),
+            value: json!("laptop"),
+        })
+        .unwrap();
+
+    let editor = editor.restart();
+    assert_eq!(editor.settings().person(), "Jules (laptop)");
+}
+
+#[test]
+fn null_puts_a_setting_back_to_its_default() {
+    let mut editor = TestEditor::new();
+    let default_name = editor.settings().user_name().to_owned();
+    set_user(&mut editor, "user_name", json!("Jules"));
+    set_user(&mut editor, "user_name", json!(null));
+    assert_eq!(editor.settings().user, UserSettings::default());
+    assert_eq!(editor.settings().user_name(), default_name);
+}
+
+#[test]
+fn a_setting_that_does_not_exist_or_does_not_fit_is_refused() {
+    let mut editor = TestEditor::new();
+    for (id, value) in [("user_nam", json!("Jules")), ("user_name", json!(3))] {
+        assert!(matches!(
+            set_user(&mut editor, id, value),
+            CommandCompletion::Unavailable { .. }
+        ));
+    }
+    // The machine's id is not a setting.
+    assert!(matches!(
+        editor
+            .run_command(machine_settings::Set {
+                id: "id".to_owned(),
+                value: json!("chosen"),
+            })
+            .unwrap(),
+        CommandCompletion::Unavailable { .. }
+    ));
+}
+
+#[test]
+fn the_machine_keeps_the_id_it_drew_the_first_time() {
+    let editor = TestEditor::new();
+    let id = editor.settings().machine_id.clone();
+    assert_eq!(id.len(), 16);
+    let editor = editor.restart();
+    assert_eq!(editor.settings().machine_id, id);
+}
+
+/// The format of the first version, which every later one must read - and
+/// `deny_unknown_fields` makes a field renamed without its migration fail here.
+#[test]
+fn the_first_versions_files_still_load() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let user: UserSettings = persistence::read_versioned(
+        &fixtures.join("user_settings.v1.json5"),
+        UserSettings::MIGRATIONS,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(user.user_name.as_deref(), Some("Jules"));
+    let machine: MachineSettings = persistence::read_versioned(
+        &fixtures.join("machine_settings.v1.json5"),
+        MachineSettings::MIGRATIONS,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(machine.name.as_deref(), Some("laptop"));
+    let id: String =
+        persistence::read_versioned(&fixtures.join("machine_id.v1.json5"), MACHINE_ID_MIGRATIONS)
+            .unwrap()
+            .unwrap();
+    assert_eq!(id, "0123456789abcdef");
+}

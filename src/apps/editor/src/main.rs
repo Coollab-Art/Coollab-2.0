@@ -15,6 +15,7 @@ mod color_emoji;
 mod command;
 mod command_button;
 mod debug_options;
+mod directories;
 mod document;
 mod editor_state;
 mod editor_window;
@@ -34,6 +35,7 @@ mod preview;
 mod preview_png;
 mod progress_bars;
 mod quit;
+mod settings;
 mod sortable_table;
 mod tabs;
 #[cfg(test)]
@@ -46,10 +48,9 @@ mod ui_tree;
 mod widgets;
 
 use egui_winit::accesskit_winit;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{Result, ResultExt};
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -57,6 +58,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::window::{Icon, WindowAttributes, WindowId};
 
 use crate::command::server::DEFAULT_PORT;
+use crate::directories::Directories;
 use crate::editor_state::EditorEnvironment;
 use crate::editor_window::{EditorWindow, WindowMode};
 use crate::errors::Errors;
@@ -74,7 +76,12 @@ fn main() {
     // The error sink right after: what goes wrong before the editor exists
     // is logged as it happens, and shown once the editor is up.
     let mut errors = Errors::default();
-    let mut logging = match log_directory().and_then(|directory| logging::init(Some(&directory))) {
+    let directories = Directories::of_this_build();
+    let log_directory = directories
+        .as_ref()
+        .map_err(Clone::clone)
+        .map(Directories::logs);
+    let mut logging = match log_directory.and_then(|directory| logging::init(Some(&directory))) {
         Ok(logging) => logging,
         Err(error) => {
             // No file: the console is all there is.
@@ -107,6 +114,7 @@ fn main() {
         state: None,
         logging: Some(logging),
         errors: Some(errors),
+        directories,
         port: port_argument(),
         window_mode: window_mode_argument(),
         last_hidden_frame: None,
@@ -125,6 +133,8 @@ struct App {
     /// The error sink until the editor takes it, holding what went wrong
     /// before it existed.
     errors: Option<Errors>,
+    /// Computed once, before the log that lives in them.
+    directories: Result<Directories>,
     /// Where the HTTP server starts looking for a free port; `--port N`.
     port: Option<u16>,
     window_mode: WindowMode,
@@ -151,7 +161,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
         let started = (|| -> Result<EditorWindow> {
             let nodes_lib = NodesLibrary::new(shipped_nodes_folder()?);
             let environment = EditorEnvironment {
-                user_data_directory: user_data_directory()?,
+                directories: self.directories.clone()?,
                 log: self
                     .logging
                     .as_ref()
@@ -328,38 +338,6 @@ fn window_icon() -> Result<Icon> {
         image::load_from_memory(include_bytes!("../app-resources/icons/window.png"))?.into_rgba8();
     let (width, height) = image.dimensions();
     Ok(Icon::from_rgba(image.into_raw(), width, height)?)
-}
-
-/// Where the editor keeps what it remembers between runs. A debug build
-/// keeps it in the repository (`user-data/`, gitignored), so what is
-/// switched on while developing never reaches an installed Coollab, and
-/// two checkouts do not share it.
-fn user_data_directory() -> Result<PathBuf> {
-    if cfg!(debug_assertions) {
-        // `src/apps/editor` -> the repository root.
-        return Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .map(|root| root.join("user-data"))
-            .internal_context("the editor crate is not three folders deep in the repository");
-    }
-    dirs::config_dir()
-        .map(|directory| directory.join(editor_session::APP_FOLDER_NAME))
-        .ok_or_else(|| {
-            user_error!("no user configuration directory to keep the settings in")
-                .fix("set the HOME environment variable")
-        })
-}
-
-/// Where the log files go: beside the other user data in a debug build, in
-/// the local (never roaming) application data of an installed Coollab.
-fn log_directory() -> Result<PathBuf> {
-    if cfg!(debug_assertions) {
-        return Ok(user_data_directory()?.join("logs"));
-    }
-    dirs::data_local_dir()
-        .map(|directory| directory.join(editor_session::APP_FOLDER_NAME).join("logs"))
-        .ok_or_else(|| user_error!("no local application data directory to keep the logs in"))
 }
 
 /// `--hidden`: run without showing the window, for a client driving the

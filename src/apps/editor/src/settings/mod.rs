@@ -1,0 +1,293 @@
+//! What the editor remembers about the person using it and the machine it
+//! runs on, apart from the debug options: settings the user chooses, read as
+//! explicit state, never as globals (`185-Debug Options.md`). Each lives in a
+//! file of its own, versioned (`persistence`), in the folder matching whom it
+//! belongs to (`Directories`). Why: `212-Settings Files and App Folders.md`.
+
+mod save;
+
+pub use save::{SaveSettingsFile, settings_saver};
+
+use crate::directories::Directories;
+use persistence::Migration;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::time::Duration;
+use tasks::{Tasks, Trigger};
+use utils::{Error, Result, ResultExt, internal_error, user_error};
+
+/// One settings file: what it holds, where it lives, how it is reached in
+/// [`Settings`]. Its fields are its settings, each `None` until chosen.
+pub trait SettingsFile: Serialize + DeserializeOwned + Default + Clone + 'static {
+    /// For the task that saves it and its errors: "user settings".
+    const WHAT: &'static str;
+    const FILE: &'static str;
+    const MIGRATIONS: &'static [Migration];
+    fn folder(directories: &Directories) -> &Path;
+    fn of(settings: &Settings) -> &Self;
+    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveSettingsFile>);
+}
+
+/// Follows the person from machine to machine.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+// Unknown keys are an error: a field renamed without its migration fails on
+// the fixtures rather than losing the user's value at the next save.
+#[serde(default, deny_unknown_fields)]
+pub struct UserSettings {
+    /// How collaborators see this person. `None` takes the name the
+    /// operating system knows them by.
+    pub user_name: Option<String>,
+}
+
+impl SettingsFile for UserSettings {
+    const WHAT: &'static str = "user settings";
+    const FILE: &'static str = "user_settings.json5";
+    const MIGRATIONS: &'static [Migration] = &[];
+
+    fn folder(directories: &Directories) -> &Path {
+        &directories.user
+    }
+
+    fn of(settings: &Settings) -> &Self {
+        &settings.user
+    }
+
+    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveSettingsFile>) {
+        (&mut settings.user, &settings.user_saver)
+    }
+}
+
+/// This computer only: never shared, even when the user's settings roam.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct MachineSettings {
+    /// How collaborators see this machine. `None` takes the operating
+    /// system's name for it.
+    pub name: Option<String>,
+}
+
+impl SettingsFile for MachineSettings {
+    const WHAT: &'static str = "machine settings";
+    const FILE: &'static str = "machine_settings.json5";
+    const MIGRATIONS: &'static [Migration] = &[];
+
+    fn folder(directories: &Directories) -> &Path {
+        &directories.machine
+    }
+
+    fn of(settings: &Settings) -> &Self {
+        &settings.machine
+    }
+
+    fn of_mut(settings: &mut Settings) -> (&mut Self, &Trigger<SaveSettingsFile>) {
+        (&mut settings.machine, &settings.machine_saver)
+    }
+}
+
+/// The machine's id: drawn at random the first time Coollab runs here, then
+/// kept - two machines of one person are two places their edits come from.
+/// Not a setting, nobody chooses it, so it has a file of its own.
+const MACHINE_ID_FILE: &str = "machine_id.json5";
+pub const MACHINE_ID_MIGRATIONS: &[Migration] = &[];
+
+/// Both settings files, the machine's id, and what saves each when it
+/// changes.
+pub struct Settings {
+    pub user: UserSettings,
+    pub machine: MachineSettings,
+    pub machine_id: String,
+    /// The operating system's names for the person and the machine, asked
+    /// once: on a machine in a company domain, asking can take a while.
+    os_user_name: String,
+    os_machine_name: String,
+    user_saver: Trigger<SaveSettingsFile>,
+    machine_saver: Trigger<SaveSettingsFile>,
+    machine_id_saver: Trigger<SaveSettingsFile>,
+}
+
+impl Settings {
+    /// Reads the files, on the UI thread: tiny local files the editor needs
+    /// before its first frame, the one exception to "no file I/O on the UI
+    /// thread" (`guidelines/editor.md`) - a migrated file's backup is written
+    /// there too, once. A file that does not read is reported, and its
+    /// defaults apply.
+    pub fn load(
+        directories: &Directories,
+        tasks: &Tasks,
+        problems: &mut Vec<Error>,
+    ) -> Result<Self> {
+        let machine_id_path = directories.machine.join(MACHINE_ID_FILE);
+        let (machine_id, machine_is_new) =
+            match read(&machine_id_path, MACHINE_ID_MIGRATIONS, problems) {
+                Some(id) => (id, false),
+                None => (new_machine_id()?, true),
+            };
+        let settings = Self {
+            user: read_file::<UserSettings>(directories, problems),
+            machine: read_file::<MachineSettings>(directories, problems),
+            machine_id,
+            os_user_name: whoami::realname()
+                .or_else(|_| whoami::username())
+                // Only ever shown, never used to find anything.
+                .unwrap_or_else(|_| "Someone".to_owned()),
+            os_machine_name: whoami::devicename()
+                .or_else(|_| whoami::hostname())
+                .unwrap_or_else(|_| "this machine".to_owned()),
+            user_saver: saver::<UserSettings>(tasks, directories),
+            machine_saver: saver::<MachineSettings>(tasks, directories),
+            machine_id_saver: settings_saver(
+                tasks,
+                "machine id",
+                machine_id_path,
+                Duration::ZERO,
+                |editor| {
+                    persistence::encode_versioned(
+                        MACHINE_ID_MIGRATIONS,
+                        &editor.settings().machine_id,
+                    )
+                },
+            ),
+        };
+        if machine_is_new {
+            // At once: it is what every later session must find.
+            settings
+                .machine_id_saver
+                .arm()
+                .internal_context("the new machine id could not be scheduled for saving")?;
+        }
+        Ok(settings)
+    }
+
+    /// Replaces one settings file's settings, and saves them soon.
+    pub fn set<S: SettingsFile>(&mut self, settings: S) -> Result<()> {
+        let (current, saver) = S::of_mut(self);
+        *current = settings;
+        saver
+            .arm()
+            .with_internal_context(|| format!("the {} could not be scheduled for saving", S::WHAT))
+    }
+
+    /// Whether a change is waiting to be saved.
+    #[cfg(test)]
+    pub fn is_saving(&self) -> bool {
+        self.user_saver.is_armed()
+            || self.machine_saver.is_armed()
+            || self.machine_id_saver.is_armed()
+    }
+
+    pub fn user_name(&self) -> &str {
+        self.user.user_name.as_deref().unwrap_or(&self.os_user_name)
+    }
+
+    pub fn machine_name(&self) -> &str {
+        self.machine
+            .name
+            .as_deref()
+            .unwrap_or(&self.os_machine_name)
+    }
+
+    /// Who is editing, as collaborators see them: "Jules (laptop)".
+    pub fn person(&self) -> String {
+        format!("{} ({})", self.user_name(), self.machine_name())
+    }
+}
+
+/// `settings` with its setting `id` set to `value` - `null` putting back the
+/// default. A user error for a setting that does not exist or a value that
+/// does not fit it.
+pub fn with_setting<S: SettingsFile>(
+    settings: &S,
+    id: &str,
+    value: serde_json::Value,
+) -> Result<S> {
+    let mut fields = fields(settings)?;
+    if !fields.contains_key(id) {
+        return Err(no_such_setting::<S>(id));
+    }
+    let value = match value {
+        serde_json::Value::Null => self::fields(&S::default())?.remove(id).unwrap_or_default(),
+        value => value,
+    };
+    fields.insert(id.to_owned(), value);
+    serde_json::from_value(serde_json::Value::Object(fields)).map_err(|error| {
+        user_error!("{error}")
+            .context(format!("not a value for the setting '{id}'"))
+            .fix(format!("see `{}` for what it takes", list_command::<S>()))
+    })
+}
+
+/// Each setting with its value and its default, for `*.list`.
+pub fn describe<S: SettingsFile>(settings: &S) -> Result<serde_json::Value> {
+    let defaults = fields(&S::default())?;
+    let settings: Vec<serde_json::Value> = fields(settings)?
+        .into_iter()
+        .map(|(id, value)| {
+            let default = defaults
+                .get(&id)
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            serde_json::json!({ "id": id, "value": value, "default": default })
+        })
+        .collect();
+    Ok(serde_json::json!({ "settings": settings }))
+}
+
+fn no_such_setting<S: SettingsFile>(id: &str) -> Error {
+    user_error!("there is no {} setting '{id}'", S::WHAT).fix(format!(
+        "see `{}` for the settings there are",
+        list_command::<S>()
+    ))
+}
+
+fn list_command<S: SettingsFile>() -> String {
+    format!("{}.list", S::WHAT.replace(' ', "_"))
+}
+
+fn fields<T: Serialize>(value: &T) -> Result<serde_json::Map<String, serde_json::Value>> {
+    match serde_json::to_value(value).internal_context("settings do not serialize")? {
+        serde_json::Value::Object(fields) => Ok(fields),
+        _ => Err(internal_error!("settings serialize to an object")),
+    }
+}
+
+fn read_file<S: SettingsFile>(directories: &Directories, problems: &mut Vec<Error>) -> S {
+    read(
+        &S::folder(directories).join(S::FILE),
+        S::MIGRATIONS,
+        problems,
+    )
+    .unwrap_or_default()
+}
+
+fn saver<S: SettingsFile>(tasks: &Tasks, directories: &Directories) -> Trigger<SaveSettingsFile> {
+    settings_saver(
+        tasks,
+        S::WHAT,
+        S::folder(directories).join(S::FILE),
+        Duration::from_millis(100),
+        |editor| persistence::encode_versioned(S::MIGRATIONS, S::of(editor.settings())),
+    )
+}
+
+fn read<T: DeserializeOwned>(
+    path: &Path,
+    migrations: &[Migration],
+    problems: &mut Vec<Error>,
+) -> Option<T> {
+    // TODO(Web) the browser's storage; until then a browser starts from the
+    // defaults every time, without reporting it.
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    persistence::read_versioned(path, migrations).unwrap_or_else(|error| {
+        problems.push(error.context("the settings could not be read, so their defaults apply"));
+        None
+    })
+}
+
+fn new_machine_id() -> Result<String> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).context("could not draw a random id for this machine")?;
+    Ok(format!("{:016x}", u64::from_le_bytes(bytes)))
+}

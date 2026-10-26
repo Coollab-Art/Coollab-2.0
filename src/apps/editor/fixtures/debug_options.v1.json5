@@ -1,0 +1,6 @@
+{
+  version: 1,
+  data: {
+    "log.verbose": true,
+  },
+}

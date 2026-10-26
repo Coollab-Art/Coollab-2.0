@@ -17,6 +17,7 @@ mod palette;
 mod pin_values;
 mod preview;
 mod quit;
+mod settings;
 
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::document::NodeId;

@@ -15,6 +15,7 @@ pub mod help;
 pub mod history;
 pub mod image_export_dialog;
 pub mod log;
+pub mod machine_settings;
 pub mod nodes_menu;
 pub mod palette;
 pub mod preview;
@@ -22,6 +23,7 @@ pub mod process;
 pub mod render;
 pub mod switcher;
 pub mod tasks;
+pub mod user_settings;
 pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};

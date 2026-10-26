@@ -82,7 +82,7 @@ impl TestEditor {
                 None,
             );
         let environment = EditorEnvironment {
-            user_data_directory: user_data.path().to_owned(),
+            directories: crate::directories::Directories::in_folder(user_data.path()),
             log: None,
             errors: Errors::default(),
             feedback_endpoint: None,

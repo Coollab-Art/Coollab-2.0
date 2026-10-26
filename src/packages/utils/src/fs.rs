@@ -30,12 +30,77 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> crate::Result<()> {
         .write_all(bytes)
         .with_context(|| format!("Failed to write '{}'", path.display()))
         .fix("check there is space left on the disk")?;
-    temporary
-        .persist(path)
-        .map_err(|error| error.error)
+    persist_while_locked(temporary, path)
         .with_context(|| format!("Failed to replace '{}'", path.display()))
         .fix("check the file is not open elsewhere")?;
     Ok(())
+}
+
+/// The bytes of the file at `path`; `None` when there is none. Tries again
+/// for a moment while another process holds it, like [`write_atomically`].
+pub fn read_file(path: &Path) -> crate::Result<Option<Vec<u8>>> {
+    match read_while_locked(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error)
+            .with_context(|| format!("Failed to read '{}'", path.display()))
+            .fix("check the file is readable"),
+    }
+}
+
+/// How long to wait between two attempts on a locked file: under a second in
+/// all, so a lock that stays is reported rather than waited on.
+const LOCK_PAUSES_IN_MILLISECONDS: [u64; 4] = [20, 60, 180, 400];
+
+/// Renames `temporary` over `path`, trying again for a moment while `path` is
+/// held by someone else: a sync client (OneDrive, Dropbox) holds a file while
+/// it uploads it, and Windows then refuses to replace it.
+fn persist_while_locked(
+    mut temporary: tempfile::NamedTempFile,
+    path: &Path,
+) -> std::io::Result<()> {
+    for pause in LOCK_PAUSES_IN_MILLISECONDS {
+        match temporary.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(error) if is_locked(&error.error) => {
+                temporary = error.file;
+                std::thread::sleep(std::time::Duration::from_millis(pause));
+            }
+            Err(error) => return Err(error.error),
+        }
+    }
+    temporary
+        .persist(path)
+        .map(|_| ())
+        .map_err(|error| error.error)
+}
+
+fn read_while_locked(path: &Path) -> std::io::Result<Vec<u8>> {
+    for pause in LOCK_PAUSES_IN_MILLISECONDS {
+        match std::fs::read(path) {
+            Err(error) if is_locked(&error) => {
+                std::thread::sleep(std::time::Duration::from_millis(pause));
+            }
+            result => return result,
+        }
+    }
+    std::fs::read(path)
+}
+
+/// Whether `error` is Windows saying another process holds the file, which
+/// goes away. Elsewhere a denied write is a real permission problem, reported
+/// at once.
+fn is_locked(error: &std::io::Error) -> bool {
+    // `ERROR_ACCESS_DENIED` (replacing a file another process has open),
+    // `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`.
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    const LOCK_VIOLATION: i32 = 33;
+    cfg!(windows)
+        && matches!(
+            error.raw_os_error(),
+            Some(ACCESS_DENIED | SHARING_VIOLATION | LOCK_VIOLATION)
+        )
 }
 
 /// `false` when the directory is empty; a directory that is missing or can't
