@@ -1,6 +1,6 @@
 //! What lands in the undo history, and what one undo takes back.
 
-use super::{connect, node_pos, nodes, place, redo, undo, wires};
+use super::{connect, node_pos, nodes, place, redo, reload_node_file, undo, wires};
 use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::{POST_PROCESS_WITH_AUDIO, def_id, image_output, input, wire};
@@ -270,7 +270,7 @@ fn a_batch_refuses_every_step_that_is_not_an_edit() {
 
 /// Redo must not recreate a wire into an input the shader has since lost.
 #[test]
-fn redo_does_not_resurrect_a_wire_into_an_input_the_shader_lost() {
+fn an_update_that_loses_an_input_hides_its_wire_and_undo_brings_it_back() {
     let mut editor = TestEditor::new();
     let a = add(&mut editor, "generator.fs");
     let x = add(&mut editor, "float_then_image.fs");
@@ -281,16 +281,16 @@ fn redo_does_not_resurrect_a_wire_into_an_input_the_shader_lost() {
         editor.take_error().expect("the preview reports it").kind(),
         utils::ErrorKind::Internal
     );
-    undo(&mut editor);
+    let wired = wires(&editor);
     // `amount` is gone from the shader.
+    reload_node_file(&mut editor, "float_then_image.fs", POST_PROCESS_WITH_AUDIO);
     editor
-        .nodes_lib_mut()
-        .add_or_replace_node(
-            &def_id("float_then_image.fs"),
-            POST_PROCESS_WITH_AUDIO.into(),
-        )
+        .run_command(commands::scene::UpdateAllFromLibrary)
         .unwrap();
-
-    redo(&mut editor);
     assert!(wires(&editor).is_empty());
+
+    undo(&mut editor);
+    assert_eq!(wires(&editor), wired);
+    // The image into a float again.
+    while editor.take_error().is_some() {}
 }

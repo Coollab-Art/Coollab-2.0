@@ -13,8 +13,6 @@ pub struct Redo;
 impl Command for Redo {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let changes = ctx.redo()?;
-        // See `Undo`.
-        ctx.document.reconcile_with_library(ctx.library)?;
         super::show_changes(ctx, changes);
         Ok(CommandOutput::Nothing.into())
     }

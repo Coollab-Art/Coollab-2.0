@@ -323,13 +323,14 @@ mod tests {
 
         let c = minter.mint();
         let scene = scene(&mut document);
+        let authored = scene_authored(&mut document, "generator.fs");
         command(
             &mut history,
             &mut document,
             vec![Edit::AddNode {
                 id: c,
                 scene,
-                payload: classical("generator.fs", c),
+                authored,
                 pos: Pos2::ZERO,
             }],
             None,

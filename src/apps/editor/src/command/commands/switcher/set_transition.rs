@@ -1,8 +1,9 @@
+use crate::command::commands::copy_of;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
+use crate::document::{AuthoredNode, Edit, NodeId};
 use compiler_frontend::nodeslib::LibraryEntryId;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -17,15 +18,19 @@ pub struct SetTransition {
 
 impl Command for SetTransition {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let transition = match &self.definition {
+            Some(definition) => Some(copy_of(ctx, definition)?),
+            None => None,
+        };
         let switcher = super::switcher_at(ctx, self.node)?;
-        if switcher.transition == self.definition {
+        if switcher.transition == transition {
             return Ok(CommandOutput::Nothing.into());
         }
         let mut switcher = switcher.clone();
-        switcher.transition = self.definition;
-        ctx.apply(Edit::SetPayload {
+        switcher.transition = transition;
+        ctx.apply(Edit::SetAuthored {
             id: self.node,
-            payload: GraphNode::new(ctx.library, AuthoredNode::Switcher(switcher), self.node),
+            authored: AuthoredNode::Switcher(switcher),
         })?;
         Ok(CommandOutput::Nothing.into())
     }

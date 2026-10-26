@@ -219,6 +219,12 @@ impl<N, I: NodeIdentifier> Graph<N, I> {
         self.nodes.iter().map(|(id, node)| (*id, node))
     }
 
+    /// Like [`Self::node_mut`], for every node: their payloads, which the
+    /// graph knows nothing about, so no revision moves.
+    pub fn nodes_mut(&mut self) -> impl Iterator<Item = (I, &mut Node<N>)> {
+        self.nodes.iter_mut().map(|(id, node)| (*id, node))
+    }
+
     /// In connection order.
     pub fn wires(&self) -> &[Wire<I>] {
         &self.wires

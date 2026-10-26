@@ -13,6 +13,7 @@
 //! the layout of that document in `store`, the edits in `edit`, a node in
 //! `node`, its id in `node_id`.
 
+mod copy;
 mod edit;
 mod node;
 mod node_id;
@@ -20,16 +21,37 @@ mod store;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+pub use copy::{LibraryCopy, Origin, ProjectCatalog};
+
+/// Every library copy `loro` holds, parsed: what opening a project does off
+/// the UI thread. A copy that does not parse any more is kept as its error,
+/// shown on the nodes using it.
+pub fn parse_copies(
+    loro: &LoroDoc,
+    roots: &[(Library, PathBuf)],
+) -> Result<BTreeMap<u64, Result<NodeDefinition>>> {
+    let (_, copies) = store::scenes(loro)?;
+    Ok(copies
+        .values()
+        .map(|copy| {
+            let parsed = copy
+                .parse(roots)
+                .map_err(|error| copy::unparsable(copy, error));
+            (copy.origin.content_hash, parsed)
+        })
+        .collect())
+}
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{NodeId, NodeIdMinter, SceneId};
 
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::nodeslib::{Library, NodeDefinition};
 use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use egui_noodle::{Graph, Node, Wire};
 use loro::{ExportMode, Frontiers, LoroDoc, VersionVector};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// The truth is a Loro document (`store`), which merges with other peers'
@@ -43,12 +65,15 @@ pub struct Document {
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each node as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// The nodes an edit built, instance included, for the projection to
-    /// take rather than leave uninstantiated until the next reconcile.
-    built: BTreeMap<NodeId, GraphNode>,
+    /// The library entries the project owns a copy of, which its nodes run.
+    copies: BTreeMap<SceneId, LibraryCopy>,
+    /// Each copy's source parsed, by its content hash - derived, never
+    /// stored: from the library when it holds the same content, else parsed
+    /// off the UI thread (`Document::from_loro`).
+    definitions: BTreeMap<u64, Result<NodeDefinition>>,
 }
 
-/// A scene of the project, as the canvas shows it.
+/// A scene of the project the user authors, as the canvas shows it.
 pub struct Scene {
     name: String,
     /// Where it sits among the scenes: listed by increasing order.
@@ -96,8 +121,35 @@ impl Document {
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
-            built: BTreeMap::new(),
+            copies: BTreeMap::new(),
+            definitions: BTreeMap::new(),
         }
+    }
+
+    /// What the nodes are instantiated and compiled with.
+    pub fn catalog(&self) -> ProjectCatalog<'_> {
+        ProjectCatalog {
+            copies: &self.copies,
+            definitions: &self.definitions,
+        }
+    }
+
+    pub fn copies(&self) -> impl Iterator<Item = (SceneId, &LibraryCopy)> {
+        self.copies.iter().map(|(id, copy)| (*id, copy))
+    }
+
+    /// The copy of a library entry with this content the project already
+    /// holds, to share it rather than copy again.
+    pub fn copy_of(&self, origin: &Origin) -> Option<SceneId> {
+        self.copies
+            .iter()
+            .find(|(_, copy)| copy.origin == *origin)
+            .map(|(id, _)| *id)
+    }
+
+    fn learn_definition(&mut self, copy: &LibraryCopy, definition: NodeDefinition) {
+        self.definitions
+            .insert(copy.origin.content_hash, Ok(definition));
     }
 
     /// The scenes in their order.
@@ -146,9 +198,14 @@ impl Document {
         &self.loro
     }
 
-    /// The document a project file holds.
-    pub fn from_loro(loro: LoroDoc) -> Result<Self> {
+    /// The document a project file holds, with its library copies parsed off
+    /// the UI thread (`parse_copies`).
+    pub fn from_loro(
+        loro: LoroDoc,
+        definitions: BTreeMap<u64, Result<NodeDefinition>>,
+    ) -> Result<Self> {
         let mut document = Self::of(loro);
+        document.definitions = definitions;
         document.project()?;
         Ok(document)
     }
@@ -232,12 +289,23 @@ impl Document {
 
     /// Brings the scenes' graphs in line with the Loro document, changing only
     /// what differs so their revisions only move for a real change. A node
-    /// whose authored part changed loses its instance, unless an edit built
-    /// it - `reconcile_with_library` instantiates the rest.
+    /// whose authored part or copy changed is instantiated again from the
+    /// project's copies.
     fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
-        let mut built = std::mem::take(&mut self.built);
-        let stored = store::scenes(&self.loro)?;
+        let (stored, stored_copies) = store::scenes(&self.loro)?;
+        let changed_copies: BTreeSet<SceneId> = stored_copies
+            .iter()
+            .filter(|(id, copy)| self.copies.get(id) != Some(copy))
+            .map(|(id, _)| *id)
+            .chain(
+                self.copies
+                    .keys()
+                    .filter(|id| !stored_copies.contains_key(id))
+                    .copied(),
+            )
+            .collect();
+        self.copies = stored_copies;
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -301,15 +369,11 @@ impl Document {
                 let node = store::parse_node(raw.clone())?;
                 self.projected.insert(node_id, raw);
                 self.scene_of.insert(node_id, id);
-                let instance = match built.remove(&node_id) {
-                    Some(built) if built.authored == node.authored => built.instance,
-                    _ => None,
-                };
                 match scene.graph.node_mut(node_id) {
                     Some(existing) => {
                         if existing.payload.authored != node.authored {
                             existing.payload.authored = node.authored;
-                            existing.payload.instance = instance;
+                            existing.payload.instance = None;
                         }
                         existing.payload.pin_values = node.pin_values;
                         if existing.pos != node.pos {
@@ -317,16 +381,30 @@ impl Document {
                         }
                     }
                     None => {
-                        let payload = GraphNode {
-                            authored: node.authored,
-                            pin_values: node.pin_values,
-                            instance,
-                        };
+                        let payload = GraphNode::uninstantiated(node.authored, node.pin_values);
                         scene
                             .graph
                             .add_node(node_id, payload, node.pos)
                             .map_err(|_| internal_error!("node {node_id} was projected twice"))?;
                     }
+                }
+            }
+            // Instantiated from the project's copies: a node the document
+            // brought or changed, and a node whose copy changed - an update
+            // from the library.
+            let catalog = ProjectCatalog {
+                copies: &self.copies,
+                definitions: &self.definitions,
+            };
+            for (id, node) in scene.graph.nodes_mut() {
+                let copy_changed = node
+                    .payload
+                    .scenes()
+                    .iter()
+                    .any(|scene| changed_copies.contains(scene));
+                if node.payload.instance.is_none() || copy_changed {
+                    node.payload.reinstantiate(&catalog, id);
+                    changes.nodes.insert(id);
                 }
             }
             scene.stored_wires = stored_scene.wires;
@@ -367,6 +445,11 @@ impl Document {
             id.hash(&mut hasher);
             node.payload.authored().hash(&mut hasher);
         }
+        // What the nodes run.
+        for (id, copy) in &self.copies {
+            id.hash(&mut hasher);
+            copy.origin.content_hash.hash(&mut hasher);
+        }
         hasher.finish()
     }
 
@@ -384,7 +467,7 @@ impl Document {
     /// compiles.
     /// Also the node each `UiNodeIndex` stands for, so an error the build
     /// attaches to an index (`AtNode`) finds its node again.
-    pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph, Vec<NodeId>)> {
+    pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph<SceneId>, Vec<NodeId>)> {
         let graph = self
             .graph_of(root)
             .with_internal_context(|| format!("compiling node {root}, which is in no scene"))?;
@@ -405,13 +488,9 @@ impl Document {
 
         let ui_nodes = graph
             .nodes()
-            .map(|(id, node)| {
-                let definition = node.payload.definition();
-                UiNode {
-                    instance_label: instance_label(&definition, id),
-                    definition,
-                    config: node.payload.config(),
-                }
+            .map(|(_, node)| UiNode {
+                instance_label: node.payload.instance_label().to_owned(),
+                config: node.payload.config(),
             })
             .collect();
 
@@ -440,29 +519,6 @@ impl Document {
             },
             ids,
         ))
-    }
-
-    /// Rebuilds every node's instance against the library, then shows again
-    /// exactly the wires that have an input to plug into: an input renamed
-    /// or deleted while the graph was open hides its wire, which stays in the
-    /// document and comes back with the input. A node whose definition is
-    /// *missing* altogether keeps them all: that is a shader mid-reload or
-    /// failing to parse.
-    ///
-    /// Writes nothing to the document: a library reload is not something the
-    /// user did. Run it after a reload and after undo/redo alike, since both
-    /// hand back nodes not instantiated yet.
-    pub fn reconcile_with_library(&mut self, library: &NodesLibrary) -> Result<()> {
-        for scene in self.scenes.values_mut() {
-            let ids: Vec<NodeId> = scene.graph.nodes().map(|(id, _)| id).collect();
-            for id in ids {
-                if let Some(node) = scene.graph.node_mut(id) {
-                    node.payload.reinstantiate(library, id);
-                }
-            }
-            scene.project_wires()?;
-        }
-        Ok(())
     }
 }
 
@@ -545,21 +601,21 @@ mod tests {
         let mut switcher = SwitcherNode::new();
         switcher
             .cards
-            .push(SwitcherCard::new(def_id("generator.fs"), 0));
+            .push(SwitcherCard::new(copy(&mut document, "generator.fs"), 0));
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            payload: GraphNode::new(&library(), AuthoredNode::Switcher(switcher.clone()), id),
+            authored: AuthoredNode::Switcher(switcher.clone()),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)
         .unwrap();
         let without = pins_of(&document);
 
-        switcher.transition = Some(def_id("crossfade.fs"));
-        Edit::SetPayload {
+        switcher.transition = Some(copy(&mut document, "crossfade.fs"));
+        Edit::SetAuthored {
             id,
-            payload: GraphNode::new(&library(), AuthoredNode::Switcher(switcher), id),
+            authored: AuthoredNode::Switcher(switcher),
         }
         .apply(&mut document)
         .unwrap();
@@ -588,19 +644,12 @@ mod tests {
     /// change position must leave every wire on the input it was drawn against.
     #[test]
     fn reordering_a_shaders_inputs_leaves_wires_on_their_input() {
-        let mut library = library();
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
-        library
-            .add_or_replace_node(
-                &def_id("float_then_image.fs"),
-                POST_PROCESS_REORDERED.into(),
-            )
-            .unwrap();
-        document.reconcile_with_library(&library).unwrap();
+        update_copy(&mut document, "float_then_image.fs", POST_PROCESS_REORDERED);
 
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
@@ -611,49 +660,41 @@ mod tests {
     /// putting the input back brings the wire back.
     #[test]
     fn a_wire_into_an_input_the_shader_lost_is_hidden_until_it_comes_back() {
-        let mut library = library();
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         add_wire(&mut document, wire(generator, post, "amount"));
 
         // `amount` is gone, `inputImage` sits where it used to be.
-        library
-            .add_or_replace_node(
-                &def_id("float_then_image.fs"),
-                POST_PROCESS_WITH_AUDIO.into(),
-            )
-            .unwrap();
-        document.reconcile_with_library(&library).unwrap();
+        update_copy(
+            &mut document,
+            "float_then_image.fs",
+            POST_PROCESS_WITH_AUDIO,
+        );
 
         assert!(document.graph().wires().is_empty());
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert!(ui_graph.connections.is_empty());
 
-        library
-            .add_or_replace_node(
-                &def_id("float_then_image.fs"),
-                POST_PROCESS_WITH_FLOAT.into(),
-            )
-            .unwrap();
-        document.reconcile_with_library(&library).unwrap();
+        update_copy(
+            &mut document,
+            "float_then_image.fs",
+            POST_PROCESS_WITH_FLOAT,
+        );
         assert_eq!(document.graph().wires().len(), 1);
     }
 
-    /// A shader that fails to parse mid-edit vanishes from the library for a
-    /// moment; the user's wires must not vanish with it.
+    /// A project runs its own copies: its library file gone, the nodes it
+    /// placed keep their pins and their wires.
     #[test]
-    fn wires_survive_a_definition_going_missing() {
+    fn a_node_outlives_its_library_file() {
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
-        document
-            .reconcile_with_library(&NodesLibrary::new("nodes"))
-            .unwrap();
-
         assert_eq!(document.graph().wires().len(), 1);
+        assert!(!document.node(post).unwrap().payload.input_pins().is_empty());
     }
 
     /// Two instances of one definition must not share a variable-ID scope.
@@ -676,15 +717,17 @@ mod tests {
     fn a_switcher_translates_with_its_scenes_and_transition() {
         let (mut document, mut minter) = document();
         let id = minter.mint();
+        let (generator, crossfade) = (
+            copy(&mut document, "generator.fs"),
+            copy(&mut document, "crossfade.fs"),
+        );
         let mut switcher = SwitcherNode::new();
-        switcher
-            .cards
-            .push(SwitcherCard::new(def_id("generator.fs"), 0));
-        switcher.transition = Some(def_id("crossfade.fs"));
+        switcher.cards.push(SwitcherCard::new(generator, 0));
+        switcher.transition = Some(crossfade);
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            payload: GraphNode::new(&library(), AuthoredNode::Switcher(switcher), id),
+            authored: AuthoredNode::Switcher(switcher),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)
@@ -694,8 +737,8 @@ mod tests {
         assert_eq!(
             ui_graph.nodes[0].config,
             NodeConfig::Switcher {
-                scenes: vec![def_id("generator.fs")],
-                transition: Some(def_id("crossfade.fs")),
+                scenes: vec![generator],
+                transition: Some(crossfade),
             }
         );
     }

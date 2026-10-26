@@ -133,9 +133,11 @@ fn a_switchers_cards_and_transition_are_edits_undo_takes_back() {
     // Replacing the switcher for its transition keeps the active card, a
     // value set on its pin rather than part of what it is built from.
     assert_eq!(active_card(&editor, node), Some(1));
+    let transition = switcher_node(&editor, node).transition.unwrap();
+    let catalog = editor.document().catalog();
     assert_eq!(
-        switcher_node(&editor, node).transition,
-        Some(def_id("crossfade.fs"))
+        catalog.copy(transition).unwrap().origin.entry,
+        def_id("crossfade.fs")
     );
 
     undo(&mut editor);

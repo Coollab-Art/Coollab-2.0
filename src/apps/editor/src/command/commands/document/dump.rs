@@ -53,8 +53,13 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
             })
         })
         .collect();
+    let copies: Vec<serde_json::Value> = document
+        .copies()
+        .map(|(id, copy)| json!({ "id": id, "name": copy.name, "origin": copy.origin }))
+        .collect();
     json!({
         "scenes": scenes,
+        "library_copies": copies,
         "shown_scene": node_graph.shown_scene(document),
         "preview_root": node_graph.preview_root(document),
         "selection": node_graph.canvas.selection().nodes,
@@ -63,12 +68,10 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
 
 fn node_json(id: NodeId, node: &Node<GraphNode>) -> serde_json::Value {
     let payload = match node.payload.authored() {
-        AuthoredNode::Classical(classical) => {
-            json!({ "definition": classical.definition })
-        }
+        AuthoredNode::Scene(node) => json!({ "scene": node.scene }),
         AuthoredNode::Switcher(switcher) => json!({
             "switcher": {
-                "cards": switcher.cards.iter().map(|card| &card.definition).collect::<Vec<_>>(),
+                "cards": switcher.scenes(),
                 "transition": switcher.transition,
             }
         }),

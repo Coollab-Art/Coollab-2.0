@@ -1,8 +1,9 @@
+use crate::command::commands::copy_of;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
+use crate::document::{AuthoredNode, Edit, NodeId};
 use crate::node_graph::SwitcherCard;
 use compiler_frontend::nodeslib::LibraryEntryId;
 use schemars::JsonSchema;
@@ -18,13 +19,14 @@ pub struct AddCard {
 
 impl Command for AddCard {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let scene = copy_of(ctx, &self.definition)?;
         let mut switcher = super::switcher_at(ctx, self.node)?.clone();
         switcher
             .cards
-            .push(SwitcherCard::new(self.definition, switcher.cards.len()));
-        ctx.apply(Edit::SetPayload {
+            .push(SwitcherCard::new(scene, switcher.cards.len()));
+        ctx.apply(Edit::SetAuthored {
             id: self.node,
-            payload: GraphNode::new(ctx.library, AuthoredNode::Switcher(switcher), self.node),
+            authored: AuthoredNode::Switcher(switcher),
         })?;
         Ok(CommandOutput::Nothing.into())
     }

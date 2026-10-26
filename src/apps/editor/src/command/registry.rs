@@ -99,6 +99,8 @@ registry! {
     entry!(scene::rename::Rename),
     entry!(scene::delete::Delete),
     entry!(scene::show::Show),
+    entry!(scene::update_from_library::UpdateFromLibrary),
+    entry!(scene::update_all_from_library::UpdateAllFromLibrary),
     entry!(canvas::select::Select),
     entry!(canvas::focus::Focus),
     entry!(history::undo::Undo),

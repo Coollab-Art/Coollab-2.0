@@ -75,20 +75,39 @@ impl NodeIdMinter {
 /// Identifies a scene of the project, for as long as it exists: drawn at
 /// random when the scene is made, never derived from its name, which the
 /// user changes. See `211-Scenes and Library Copies.md`.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
+///
+/// Written as its hex string: a JSON number, or a Loro one, can't hold every
+/// 64-bit value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SceneId(u64);
+
+impl serde::Serialize for SceneId {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for SceneId {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+impl schemars::JsonSchema for SceneId {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "SceneId".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(generator)
+    }
+}
 
 impl SceneId {
     pub fn new() -> Result<Self> {

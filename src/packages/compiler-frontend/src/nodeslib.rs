@@ -82,6 +82,8 @@ pub struct NodeDefinition {
     /// nothing: an editor saving a file it did not change. `None` for a
     /// builtin.
     content_hash: Option<u64>,
+    /// What it was parsed from: what a project copies. `None` for a builtin.
+    source: Option<String>,
 }
 
 /// The structural state a node needs the user to author, beyond wiring its
@@ -95,16 +97,45 @@ pub struct NodeDefinition {
 // *default value* as a type tag, so two builtins that both default to `Plain`
 // while needing different payloads would dispatch wrongly with no compile
 // error. See [[Node Identity]].
+/// `K` names a definition in the catalog the node is instantiated with.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NodeConfig {
-    Plain,
+pub enum NodeConfig<K = LibraryEntryId> {
+    /// The definition at `K`, with nothing authored on it but its pins.
+    Plain(K),
     /// Which scenes a switcher offers, and what it crossfades with. Not *which*
     /// scene is live: that is a blackboard variable, so that a card, the
     /// inspector and OSC all drive the same thing.
     Switcher {
-        scenes: Vec<LibraryEntryId>,
-        transition: Option<LibraryEntryId>,
+        scenes: Vec<K>,
+        transition: Option<K>,
     },
+}
+
+/// Where the definitions a graph names are found: the library, or a project's
+/// own copies of it.
+pub trait Catalog {
+    type Key: Clone + std::fmt::Debug;
+
+    /// The definition at `key`, or an error saying why it is not there and
+    /// what to do.
+    fn definition(&self, key: &Self::Key) -> utils::Result<&NodeDefinition>;
+}
+
+impl Catalog for NodesLibrary {
+    type Key = LibraryEntryId;
+
+    fn definition(&self, id: &LibraryEntryId) -> utils::Result<&NodeDefinition> {
+        self.find(id).ok_or_else(|| {
+            user_error!(
+                "no node named '{}' in category '{}' of tab '{}'",
+                id.name,
+                id.category,
+                id.tab
+            )
+            .fix("restore its file if it was renamed or deleted on disk")
+            .fix("or delete this node")
+        })
+    }
 }
 
 /// The Switcher builtin's identity - what the editor places, and what it looks
@@ -128,6 +159,7 @@ fn builtin_definitions() -> Vec<NodeDefinition> {
             transition: None,
         },
         content_hash: None,
+        source: None,
     }]
 }
 
@@ -148,8 +180,9 @@ impl NodeDefinition {
         let definition = NodeDefinition {
             id: id.clone(),
             prototype: Box::new(prototype),
-            default_config: NodeConfig::Plain,
+            default_config: NodeConfig::Plain(id.clone()),
             content_hash: Some(utils::stable_hash(content)),
+            source: Some(content.to_owned()),
         };
         Ok((definition, warnings))
     }
@@ -163,6 +196,14 @@ impl NodeDefinition {
     /// config does nothing but clone and label it, which
     /// `the_prototype_is_the_default_instance` holds it to. See
     /// `181-Pins Belong to the Node.md`.
+    pub fn content_hash(&self) -> Option<u64> {
+        self.content_hash
+    }
+
+    pub fn source(&self) -> Option<&str> {
+        self.source.as_deref()
+    }
+
     pub fn default_instance(&self) -> &dyn DataNode {
         self.prototype.as_ref()
     }

@@ -168,7 +168,7 @@ pub fn apply_node_file_changes(nodes_lib: &mut NodesLibrary, changes: Vec<NodeFi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_frontend::nodeslib::{NodeConfig, switcher_definition_id};
+    use compiler_frontend::nodeslib::NodeConfig;
     use compiler_frontend::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
 
     const GENERATOR: &str = r#"/*
@@ -240,7 +240,6 @@ void main() { gl_FragColor = vec4(1.0); }
 
         let ui_graph = UiGraph {
             nodes: vec![UiNode {
-                definition: switcher_definition_id(),
                 instance_label: "switcher".to_owned(),
                 config: NodeConfig::Switcher {
                     scenes,
@@ -276,7 +275,6 @@ void main() { gl_FragColor = vec4(1.0); }
             .filter_map(|(definition, config)| {
                 let ui_graph = UiGraph {
                     nodes: vec![UiNode {
-                        definition: definition.clone(),
                         instance_label: definition.name.clone(),
                         config: config.clone(),
                     }],

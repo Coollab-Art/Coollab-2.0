@@ -1,8 +1,11 @@
 use super::folder::{self, Manifest};
 use crate::command::CommandOutput;
+use crate::document::parse_copies;
 use crate::editor_state::EditorState;
 use crate::random::random_id;
+use compiler_frontend::nodeslib::Library;
 use loro::LoroDoc;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
@@ -30,6 +33,9 @@ pub struct SwitchProject {
     pub switch: Switch,
     /// Where a new project goes.
     pub untitled_folder: PathBuf,
+    /// Each library's folder, which the relative paths of a project's copies
+    /// of its entries resolve against.
+    pub library_roots: Vec<(Library, PathBuf)>,
 }
 
 impl Task for SwitchProject {
@@ -86,9 +92,18 @@ impl Task for SwitchProject {
     async fn run(self, task: TaskContext) -> Result<CommandOutput> {
         match self.switch {
             Switch::New => new(&task, self.untitled_folder).await?,
-            Switch::Open(folder) => open(&task, folder, self.untitled_folder).await?,
+            Switch::Open(folder) => {
+                open(&task, folder, self.untitled_folder, self.library_roots).await?
+            }
             Switch::Reopen(folder) => {
-                match open(&task, folder, self.untitled_folder.clone()).await {
+                let opened = open(
+                    &task,
+                    folder,
+                    self.untitled_folder.clone(),
+                    self.library_roots,
+                )
+                .await;
+                match opened {
                     Ok(()) => {}
                     Err(error) if is_cancelled(&error) => return Err(error),
                     Err(error) => {
@@ -118,21 +133,44 @@ async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
     })
     .await??;
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(folder, true, id, LoroDoc::new(), Vec::new())
+        editor.install_project(
+            folder,
+            true,
+            id,
+            LoroDoc::new(),
+            BTreeMap::new(),
+            Vec::new(),
+        )
     })
     .await?
 }
 
-async fn open(task: &TaskContext, folder: PathBuf, untitled_folder: PathBuf) -> Result<()> {
-    let opened = task
+async fn open(
+    task: &TaskContext,
+    folder: PathBuf,
+    untitled_folder: PathBuf,
+    library_roots: Vec<(Library, PathBuf)>,
+) -> Result<()> {
+    let (opened, definitions) = task
         .blocking({
             let folder = folder.clone();
-            move || folder::open(&folder)
+            move || {
+                let opened = folder::open(&folder)?;
+                let definitions = parse_copies(&opened.loro, &library_roots)?;
+                Ok::<_, utils::Error>((opened, definitions))
+            }
         })
         .await??;
     let is_untitled = folder.parent() == Some(untitled_folder.as_path());
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(folder, is_untitled, opened.id, opened.loro, opened.warnings)
+        editor.install_project(
+            folder,
+            is_untitled,
+            opened.id,
+            opened.loro,
+            definitions,
+            opened.warnings,
+        )
     })
     .await?
 }

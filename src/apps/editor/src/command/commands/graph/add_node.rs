@@ -1,9 +1,10 @@
+use crate::command::commands::placed_node;
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneId, new_payload};
+use crate::document::{Edit, SceneId};
 use compiler_frontend::nodeslib::LibraryEntryId;
 use egui::Pos2;
 use schemars::JsonSchema;
@@ -24,11 +25,11 @@ pub struct AddNode {
 impl Command for AddNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let id = ctx.node_ids.mint();
-        let payload = new_payload(ctx.library, &self.definition, id)?;
+        let authored = placed_node(ctx, &self.definition)?;
         ctx.apply(Edit::AddNode {
             id,
             scene: self.scene,
-            payload,
+            authored,
             pos: self.pos,
         })?;
         // What the user just made is what they want to see.

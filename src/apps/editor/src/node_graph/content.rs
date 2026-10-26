@@ -9,8 +9,10 @@
 //! `181-Pins Belong to the Node.md`.
 
 use super::switcher::draw_switcher_body;
-use crate::command::CommandQueue;
-use crate::document::{AuthoredNode, GraphNode, NodeId, input_id, output_id};
+use crate::command::{CommandQueue, commands};
+use crate::document::{
+    AuthoredNode, GraphNode, NodeId, ProjectCatalog, SceneId, input_id, output_id,
+};
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
@@ -23,6 +25,7 @@ use std::collections::BTreeMap;
 /// type rather than asked for.
 pub struct GraphContent<'a> {
     library: &'a NodesLibrary,
+    catalog: ProjectCatalog<'a>,
     commands: &'a mut CommandQueue,
     /// What is wrong on each node that has an error, for its badge.
     node_errors: BTreeMap<NodeId, String>,
@@ -33,12 +36,14 @@ pub struct GraphContent<'a> {
 impl<'a> GraphContent<'a> {
     pub fn new(
         library: &'a NodesLibrary,
+        catalog: ProjectCatalog<'a>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
         highlighted: Option<NodeId>,
     ) -> Self {
         Self {
             library,
+            catalog,
             commands,
             node_errors,
             highlighted,
@@ -74,22 +79,23 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn title(&mut self, node: &GraphNode) -> String {
-        match node.authored() {
-            AuthoredNode::Classical(classical) => {
-                if self.library.find(&classical.definition).is_some() {
-                    classical.definition.name.clone()
-                } else {
-                    format!("{} (missing)", classical.definition.name)
-                }
-            }
-            AuthoredNode::Switcher(_) => "Switcher".to_owned(),
-        }
+        node.name(&self.catalog)
     }
 
-    /// The title, a badge when something is wrong on the node, and an
-    /// outline while an error toast points at it.
+    /// The title, a badge when something is wrong on the node, a button when
+    /// the library has another version of what it runs, and an outline while
+    /// an error toast points at it.
     fn header(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
         let title = self.title(node);
+        let outdated: Vec<SceneId> = node
+            .scenes()
+            .into_iter()
+            .filter(|scene| {
+                self.catalog
+                    .copy(*scene)
+                    .is_some_and(|copy| copy.update_in(self.library).is_some())
+            })
+            .collect();
         ui.horizontal(|ui| {
             ui.add(egui::Label::new(title).selectable(false));
             if let Some(what) = self.node_errors.get(&id) {
@@ -98,6 +104,17 @@ impl NodeContent for GraphContent<'_> {
                         .selectable(false),
                 )
                 .on_hover_text(what.as_str());
+            }
+            if !outdated.is_empty()
+                && ui
+                    .small_button("Update")
+                    .on_hover_text("The library has another version of this node: use it")
+                    .clicked()
+            {
+                for scene in outdated {
+                    self.commands
+                        .push(commands::scene::UpdateFromLibrary { scene });
+                }
             }
         });
         if self.highlighted == Some(id) {
@@ -112,13 +129,14 @@ impl NodeContent for GraphContent<'_> {
 
     fn body(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
         match node.authored() {
-            AuthoredNode::Classical(_) => {}
+            AuthoredNode::Scene(_) => {}
             AuthoredNode::Switcher(switcher) => draw_switcher_body(
                 ui,
                 switcher,
                 node.active_card(),
                 id,
                 self.library,
+                &self.catalog,
                 self.commands,
             ),
         }

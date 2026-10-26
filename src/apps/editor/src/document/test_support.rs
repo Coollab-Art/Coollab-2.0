@@ -2,7 +2,7 @@
 //! command tests.
 
 use super::*;
-use compiler_frontend::nodeslib::{Library, LibraryEntryId};
+use compiler_frontend::nodeslib::{Library, LibraryEntryId, NodesLibrary};
 use egui::Pos2;
 
 /// Declares an audio input *before* the image one, so a translation that
@@ -121,16 +121,49 @@ pub fn library() -> NodesLibrary {
     library
 }
 
-/// A node as a command would build it: instantiated against the library,
-/// under the id it will be placed at.
-pub fn classical(name: &str, id: NodeId) -> GraphNode {
-    GraphNode::new(
-        &library(),
-        AuthoredNode::Classical(ClassicalNode {
-            definition: def_id(name),
-        }),
+/// The document's copy of the test library's `name`, made if it has none.
+pub fn copy(document: &mut Document, name: &str) -> SceneId {
+    let library = library();
+    let entry = library.find(&def_id(name)).unwrap();
+    let copy = LibraryCopy::of(entry).unwrap();
+    if let Some(id) = document.copy_of(&copy.origin) {
+        return id;
+    }
+    let id = SceneId::new().unwrap();
+    Edit::AddCopy {
         id,
-    )
+        copy,
+        definition: entry.clone(),
+    }
+    .apply(document)
+    .unwrap();
+    id
+}
+
+/// Replaces the document's copy of `name` with `source`, as accepting the
+/// library's newer version does.
+pub fn update_copy(document: &mut Document, name: &str, source: &str) {
+    let scene = document
+        .copies()
+        .find(|(_, copy)| copy.origin.entry == def_id(name))
+        .map(|(id, _)| id)
+        .unwrap();
+    let (definition, _) =
+        NodeDefinition::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
+    Edit::UpdateCopy {
+        id: scene,
+        copy: LibraryCopy::of(&definition).unwrap(),
+        definition,
+    }
+    .apply(document)
+    .unwrap();
+}
+
+/// A node running the document's copy of `name`, as a command would place.
+pub fn scene_authored(document: &mut Document, name: &str) -> AuthoredNode {
+    AuthoredNode::Scene(SceneNode {
+        scene: copy(document, name),
+    })
 }
 
 /// Every fixture below is an ISF, and `DtnIsf` names its output "image".
@@ -169,7 +202,7 @@ pub fn place(document: &mut Document, minter: &mut NodeIdMinter, name: &str) -> 
     Edit::AddNode {
         id,
         scene: scene(document),
-        payload: classical(name, id),
+        authored: scene_authored(document, name),
         pos: Pos2::ZERO,
     }
     .apply(document)

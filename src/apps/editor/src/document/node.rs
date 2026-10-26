@@ -1,7 +1,7 @@
 //! A node the user placed - what they authored and the instance it makes -
 //! and the pin ids and helpers the commands place nodes with.
 
-use super::NodeId;
+use super::{NodeId, ProjectCatalog, SceneId};
 use crate::node_graph::{ACTIVE_SCENE, SwitcherNode};
 use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::pin::{InputPinView, OutputPinSpec};
@@ -14,7 +14,7 @@ use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use utils::{Error, Result, user_error};
+use utils::{Error, user_error};
 use values::prelude::{Value, ValueMetadata};
 use variables::prelude::VariableId;
 
@@ -38,12 +38,15 @@ pub struct GraphNode {
     /// rather than "this node takes nothing".
     /// See `181-Pins Belong to the Node.md`.
     pub(super) instance: Option<Box<dyn ErasedDataNode>>,
+    /// What separates this node from the other instances of its definition:
+    /// the variable-ID scope of what it compiles to. Set with `instance`.
+    pub(super) instance_label: String,
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum AuthoredNode {
-    /// An ISF node resolved by `LibraryEntryId` against the `NodesLibrary`.
-    Classical(ClassicalNode),
+    /// Runs a scene of the project: a copy of a library entry, for now.
+    Scene(SceneNode),
     /// A row of scene cards. The user clicks one to make it active, and the
     /// switcher crossfades to it. See [[Image Switcher (Launchpad Node)]].
     Switcher(SwitcherNode),
@@ -51,32 +54,49 @@ pub enum AuthoredNode {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct ClassicalNode {
-    pub definition: LibraryEntryId,
+pub struct SceneNode {
+    pub scene: SceneId,
 }
 
 impl GraphNode {
     /// `id` is what separates two instances of one definition - it becomes the
     /// instance label, which is the variable-ID scope.
-    pub fn new(library: &NodesLibrary, authored: AuthoredNode, id: NodeId) -> Self {
-        let mut node = Self {
-            authored,
-            pin_values: BTreeMap::new(),
-            instance: None,
-        };
-        node.reinstantiate(library, id);
+    pub fn new(catalog: &ProjectCatalog, authored: AuthoredNode, id: NodeId) -> Self {
+        let mut node = Self::uninstantiated(authored, BTreeMap::new());
+        node.reinstantiate(catalog, id);
         node
     }
 
-    pub(super) fn reinstantiate(&mut self, library: &NodesLibrary, id: NodeId) {
-        let definition = self.definition();
-        self.instance = instantiate(
-            library,
-            &definition,
-            &self.config(),
-            &instance_label(&definition, id),
-        )
-        .ok();
+    /// For the projection, which instantiates it later.
+    pub(super) fn uninstantiated(
+        authored: AuthoredNode,
+        pin_values: BTreeMap<InputId, Value>,
+    ) -> Self {
+        Self {
+            authored,
+            pin_values,
+            instance: None,
+            instance_label: String::new(),
+        }
+    }
+
+    pub(super) fn reinstantiate(&mut self, catalog: &ProjectCatalog, id: NodeId) {
+        self.instance_label = format!("{} #{}", self.name(catalog), id);
+        self.instance = instantiate(catalog, &self.config(), &self.instance_label).ok();
+    }
+
+    /// What the node is called: its scene's name, or what it is.
+    pub fn name(&self, catalog: &ProjectCatalog) -> String {
+        match &self.authored {
+            AuthoredNode::Scene(node) => catalog
+                .copy(node.scene)
+                .map_or_else(|| "(missing)".to_owned(), |copy| copy.name.clone()),
+            AuthoredNode::Switcher(_) => switcher_definition_id().name,
+        }
+    }
+
+    pub fn instance_label(&self) -> &str {
+        &self.instance_label
     }
 
     pub fn authored(&self) -> &AuthoredNode {
@@ -85,7 +105,7 @@ impl GraphNode {
 
     pub fn switcher(&self) -> Option<&SwitcherNode> {
         match &self.authored {
-            AuthoredNode::Classical(_) => None,
+            AuthoredNode::Scene(_) => None,
             AuthoredNode::Switcher(switcher) => Some(switcher),
         }
     }
@@ -142,31 +162,30 @@ impl GraphNode {
 
     /// The variable the compiled graph reads `pin` through while nothing is
     /// wired into it - the id `compiler::plug_inputs` declares it under.
-    pub fn unwired_pin_variable(&self, id: NodeId, pin: &dyn InputPinView) -> VariableId {
-        variable_id_of_unwired_pin(
-            &instance_label(&self.definition(), id),
-            pin.label(),
-            pin.name(),
-        )
+    pub fn unwired_pin_variable(&self, pin: &dyn InputPinView) -> VariableId {
+        variable_id_of_unwired_pin(&self.instance_label, pin.label(), pin.name())
     }
 
-    /// The library entry this node was placed from - a switcher's is the
-    /// builtin's, like any other node's is its own.
-    pub fn definition(&self) -> LibraryEntryId {
+    /// The project's scenes it runs: its own, a switcher's cards and
+    /// transition.
+    pub fn scenes(&self) -> Vec<SceneId> {
         match &self.authored {
-            AuthoredNode::Classical(classical) => classical.definition.clone(),
-            AuthoredNode::Switcher(_) => switcher_definition_id(),
+            AuthoredNode::Scene(node) => vec![node.scene],
+            AuthoredNode::Switcher(switcher) => {
+                let mut scenes = switcher.scenes();
+                scenes.extend(switcher.transition);
+                scenes
+            }
         }
     }
 
-    /// What the user authored beyond wiring pins, in the form
-    /// `compiler-frontend` instantiates.
-    pub fn config(&self) -> NodeConfig {
+    /// What the user authored, in the form `compiler-frontend` instantiates.
+    pub fn config(&self) -> NodeConfig<SceneId> {
         match &self.authored {
-            AuthoredNode::Classical(_) => NodeConfig::Plain,
+            AuthoredNode::Scene(node) => NodeConfig::Plain(node.scene),
             AuthoredNode::Switcher(switcher) => NodeConfig::Switcher {
                 scenes: switcher.scenes(),
-                transition: switcher.transition.clone(),
+                transition: switcher.transition,
             },
         }
     }
@@ -218,29 +237,6 @@ pub fn output_id(name: &str) -> OutputId {
     OutputId(utils::stable_hash(name))
 }
 
-/// What placing `definition` puts in the graph. The one place the mapping
-/// lives: a node whose definition says it needs structural state authored
-/// needs a payload that can hold it, and a command that built `Classical`
-/// regardless would give a switcher a payload that can never carry cards.
-pub fn new_payload(
-    library: &NodesLibrary,
-    definition: &LibraryEntryId,
-    id: NodeId,
-) -> Result<GraphNode> {
-    let config = library
-        .find(definition)
-        .ok_or_else(|| user_error!("no node named {} in the library", definition.name))?
-        .default_config
-        .clone();
-    let authored = match config {
-        NodeConfig::Plain => AuthoredNode::Classical(ClassicalNode {
-            definition: definition.clone(),
-        }),
-        NodeConfig::Switcher { .. } => AuthoredNode::Switcher(SwitcherNode::new()),
-    };
-    Ok(GraphNode::new(library, authored, id))
-}
-
 /// Where a wire dropped on a node *about to be placed* would land. A placed
 /// one answers for itself - see [`GraphNode::first_image_input`] - and this is
 /// its counterpart for a definition, which has no pins of its own beyond those
@@ -280,12 +276,4 @@ fn image_output_of_specs(specs: &[OutputPinSpec]) -> Option<OutputId> {
         .iter()
         .find(|spec| spec.data_type == DataType::Image)
         .map(|spec| output_id(&spec.name))
-}
-
-/// Distinguishes two instances of one definition, which would otherwise share
-/// a variable-ID scope and fail to compile together. Node ids are never
-/// recycled, so the label is stable for as long as the node exists - the
-/// wider [[Node Identity]] question is what survives a save and a load.
-pub fn instance_label(definition: &LibraryEntryId, id: NodeId) -> String {
-    format!("{} #{}", definition.name, id)
 }

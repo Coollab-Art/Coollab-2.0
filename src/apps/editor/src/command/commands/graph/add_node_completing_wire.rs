@@ -1,10 +1,11 @@
 use super::connect_edits;
+use crate::command::commands::placed_node;
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, first_image_input, image_output_of, new_payload};
+use crate::document::{Edit, first_image_input, image_output_of};
 use crate::node_graph::DanglingWire;
 use compiler_frontend::nodeslib::LibraryEntryId;
 use egui::Pos2;
@@ -37,10 +38,11 @@ impl Command for AddNodeCompletingWire {
         let image_input = first_image_input(ctx.library, &self.definition);
         let image_output = image_output_of(ctx.library, &self.definition)
             .map(|output| OutPin { node: id, output });
+        let authored = placed_node(ctx, &self.definition)?;
         ctx.apply(Edit::AddNode {
             id,
             scene,
-            payload: new_payload(ctx.library, &self.definition, id)?,
+            authored,
             pos: self.pos,
         })?;
         // A node completing a wire into an existing node's input is upstream

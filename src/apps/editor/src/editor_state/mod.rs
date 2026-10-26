@@ -308,6 +308,7 @@ impl EditorState {
                 None => Switch::New,
             },
             untitled_folder: projects.untitled_folder.clone(),
+            library_roots: library_roots(&nodes_lib),
         })?;
         Ok(Self {
             nodes_lib,

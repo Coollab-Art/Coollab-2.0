@@ -1,10 +1,11 @@
 use super::{require_wire, splice_node_into_wire::splice_edits};
+use crate::command::commands::placed_node;
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
     CommandQueue, Risk, StaticRisk,
 };
-use crate::document::{Edit, NodeId, first_image_input, image_output_of, new_payload};
+use crate::document::{Edit, GraphNode, NodeId, first_image_input, image_output_of};
 use crate::node_graph::GraphContent;
 use compiler_frontend::nodeslib::LibraryEntryId;
 use egui::{Pos2, Rect};
@@ -39,14 +40,20 @@ impl Command for InsertNodeIntoWire {
             ));
         };
         let id = ctx.node_ids.mint();
-        let payload = new_payload(ctx.library, &self.definition, id)?;
+        let authored = placed_node(ctx, &self.definition)?;
+        let payload = GraphNode::new(&ctx.document.catalog(), authored.clone(), id);
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the node is then drawn at.
         let size = {
             let mut scratch = CommandQueue::default();
-            let mut content =
-                GraphContent::new(ctx.library, &mut scratch, Default::default(), None);
+            let mut content = GraphContent::new(
+                ctx.library,
+                ctx.document.catalog(),
+                &mut scratch,
+                Default::default(),
+                None,
+            );
             ctx.node_graph.canvas.measure_node(
                 ctx.ui,
                 &mut content,
@@ -75,7 +82,7 @@ impl Command for InsertNodeIntoWire {
         ctx.apply(Edit::AddNode {
             id,
             scene,
-            payload,
+            authored,
             pos: rect.min,
         })?;
         for edit in splice_edits(ctx.document, self.wire, id, image_input, image_output) {

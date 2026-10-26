@@ -29,8 +29,10 @@ pub mod user_settings;
 pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
-use crate::document::NodeId;
-use compiler_frontend::nodeslib::LibraryEntryId;
+use crate::document::{AuthoredNode, Edit, LibraryCopy, NodeId, SceneId, SceneNode};
+use crate::node_graph::SwitcherNode;
+use compiler_frontend::nodeslib::{LibraryEntryId, NodeConfig};
+use utils::{OptionExt, Result, user_error};
 
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `graph::AddNode` is not here -
@@ -48,6 +50,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(process::Quit),
         Box::new(project::New),
         Box::new(scene::Add),
+        Box::new(scene::UpdateAllFromLibrary),
         Box::new(project::OpenDialog),
         Box::new(project::SaveAsDialog),
         Box::new(preview::Recompile),
@@ -95,4 +98,46 @@ fn missing_definition(definition: &LibraryEntryId) -> Availability {
             definition.name
         ),
     }
+}
+
+/// The project's copy of the library entry at `definition`, copied now unless
+/// the project already holds one of the same content: a project runs its own
+/// copies, never the library's files (`211-Scenes and Library Copies.md`).
+fn copy_of(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<SceneId> {
+    let entry = ctx
+        .library
+        .find(definition)
+        .ok_or_else(|| user_error!("no node named {} in the library", definition.name))?;
+    let copy = LibraryCopy::of(entry).with_internal_context(|| {
+        format!("{} is a builtin, which is never copied", definition.name)
+    })?;
+    if let Some(existing) = ctx.document.copy_of(&copy.origin) {
+        return Ok(existing);
+    }
+    let id = SceneId::new()?;
+    ctx.apply(Edit::AddCopy {
+        id,
+        copy,
+        definition: entry.clone(),
+    })?;
+    Ok(id)
+}
+
+/// What placing the library entry at `definition` puts in the graph: a node
+/// running the project's copy of it, or for a builtin, the builtin. The one
+/// place the mapping lives - a definition whose default needs structural
+/// state authored needs a node that can hold it.
+fn placed_node(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<AuthoredNode> {
+    let config = ctx
+        .library
+        .find(definition)
+        .ok_or_else(|| user_error!("no node named {} in the library", definition.name))?
+        .default_config
+        .clone();
+    Ok(match config {
+        NodeConfig::Plain(_) => AuthoredNode::Scene(SceneNode {
+            scene: copy_of(ctx, definition)?,
+        }),
+        NodeConfig::Switcher { .. } => AuthoredNode::Switcher(SwitcherNode::new()),
+    })
 }

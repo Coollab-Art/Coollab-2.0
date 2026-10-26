@@ -1,7 +1,7 @@
 use crate::command::{CommandQueue, commands};
-use crate::document::NodeId;
+use crate::document::{NodeId, ProjectCatalog, SceneId};
 use crate::nodes_menu::nodes_menu;
-use compiler_frontend::nodeslib::{LibraryEntryId, NodeDefinition, NodesLibrary};
+use compiler_frontend::nodeslib::{NodeDefinition, NodesLibrary};
 use egui::{Color32, Ui};
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
@@ -26,8 +26,8 @@ pub const ACTIVE_SCENE: &str = "active_scene";
 #[derive(Clone, Debug, Default, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SwitcherNode {
     pub cards: Vec<SwitcherCard>,
-    /// What the switcher crossfades with. `None` cuts.
-    pub transition: Option<LibraryEntryId>,
+    /// What the switcher crossfades with: a library copy. `None` cuts.
+    pub transition: Option<SceneId>,
 }
 
 impl SwitcherNode {
@@ -36,27 +36,25 @@ impl SwitcherNode {
     }
 
     /// The scenes, in card order - what `NodeConfig::Switcher` is built from.
-    pub fn scenes(&self) -> Vec<LibraryEntryId> {
-        self.cards
-            .iter()
-            .map(|card| card.definition.clone())
-            .collect()
+    pub fn scenes(&self) -> Vec<SceneId> {
+        self.cards.iter().map(|card| card.scene).collect()
     }
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SwitcherCard {
-    /// The scene this card shows. A whole node, because a node is the currency
-    /// everything is expressed in: a user-authored graph becomes a node too.
-    pub definition: LibraryEntryId,
+    /// The scene this card shows: a library copy, for now. A whole node,
+    /// because a node is the currency everything is expressed in: a
+    /// user-authored graph becomes a node too.
+    pub scene: SceneId,
     pub accent_color: Color32,
 }
 
 impl SwitcherCard {
     /// A card at this position in the row, with the accent the position gets.
-    pub fn new(definition: LibraryEntryId, index: usize) -> Self {
+    pub fn new(scene: SceneId, index: usize) -> Self {
         Self {
-            definition,
+            scene,
             accent_color: CARD_COLORS[index % CARD_COLORS.len()],
         }
     }
@@ -71,6 +69,7 @@ pub(super) fn draw_switcher_body(
     active_card: Option<usize>,
     node_id: NodeId,
     library: &NodesLibrary,
+    catalog: &ProjectCatalog,
     commands: &mut CommandQueue,
 ) {
     // Graph-space sizes; the canvas lays node content out at the zoom when
@@ -87,7 +86,8 @@ pub(super) fn draw_switcher_body(
     let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
         ui.horizontal(|ui| {
             for (index, card) in switcher.cards.iter().enumerate() {
-                if draw_switcher_card(ui, card, active_card == Some(index)) {
+                let name = scene_name(catalog, card.scene);
+                if draw_switcher_card(ui, card, &name, active_card == Some(index)) {
                     commands.push(commands::switcher::SetActiveCard {
                         node: node_id,
                         index,
@@ -170,7 +170,7 @@ pub(super) fn draw_switcher_body(
             }
         });
 
-    draw_transition_slot(ui, switcher, node_id, library, commands);
+    draw_transition_slot(ui, switcher, node_id, library, catalog, commands);
 }
 
 /// The one transition the switcher crossfades every switch with. A slot rather
@@ -181,11 +181,12 @@ fn draw_transition_slot(
     switcher: &SwitcherNode,
     node_id: NodeId,
     library: &NodesLibrary,
+    catalog: &ProjectCatalog,
     commands: &mut CommandQueue,
 ) {
     let scale = egui_noodle::content_scale(ui);
-    let label = match &switcher.transition {
-        Some(transition) => format!("Transition: {}", transition.name),
+    let label = match switcher.transition {
+        Some(transition) => format!("Transition: {}", scene_name(catalog, transition)),
         None => "Transition: cut".to_owned(),
     };
     let response = ui.add(
@@ -219,8 +220,15 @@ fn draw_transition_slot(
         });
 }
 
+/// A card's or a transition's name, from the project's copy.
+fn scene_name(catalog: &ProjectCatalog, scene: SceneId) -> String {
+    catalog
+        .copy(scene)
+        .map_or_else(|| "(missing)".to_owned(), |copy| copy.name.clone())
+}
+
 /// Draws one card; whether it was clicked.
-fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, is_active: bool) -> bool {
+fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, name: &str, is_active: bool) -> bool {
     let scale = egui_noodle::content_scale(ui);
     let card_size = 80.0 * scale;
     let header_height = 14.0 * scale;
@@ -229,12 +237,7 @@ fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, is_active: bool) -> bool
         ui.allocate_exact_size(egui::vec2(card_size, card_size), egui::Sense::click());
     // Painted, so it says what it is itself, as the `+` does.
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::Button,
-            true,
-            is_active,
-            &card.definition.name,
-        )
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, is_active, name)
     });
 
     let painter = ui.painter_at(rect);
@@ -252,7 +255,7 @@ fn draw_switcher_card(ui: &mut Ui, card: &SwitcherCard, is_active: bool) -> bool
     painter.text(
         rect.center_bottom() - egui::vec2(0.0, 4.0 * scale),
         egui::Align2::CENTER_BOTTOM,
-        &card.definition.name,
+        name,
         egui::FontId::proportional(11.0 * scale),
         Color32::WHITE,
     );

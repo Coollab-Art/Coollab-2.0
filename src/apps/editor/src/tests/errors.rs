@@ -1,7 +1,7 @@
 //! The error sink as the user meets it: toasts, the preview's status, the
 //! node a compile error points at, and the view that goes there.
 
-use super::{place, reload_node_file};
+use super::{connect, place, reload_node_file};
 use crate::command::commands;
 use crate::document::test_support::def_id;
 use crate::errors::StatusKey;
@@ -203,15 +203,20 @@ fn details_open_on_one_toast_only() {
 #[test]
 fn a_build_error_shows_its_cause_and_where_it_is() {
     let mut editor = TestEditor::new();
-    let orphan = place(&mut editor, "generator.fs", Pos2::new(5000.0, 5000.0));
-    editor.settle();
-    editor.nodes_lib_mut().remove_node(&def_id("generator.fs"));
+    let image = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let orphan = place(
+        &mut editor,
+        "float_then_image.fs",
+        Pos2::new(5000.0, 5000.0),
+    );
+    // An image into a float: the node can't be built.
+    connect(&mut editor, image, orphan, "amount");
     editor
         .run_command(commands::canvas::Select {
             nodes: [orphan].into(),
         })
         .unwrap();
-    let error = editor.take_error().expect("the node has no definition");
+    let error = editor.take_error().expect("the node can't be built");
     assert!(error.has_context(), "a chain to show: {error:?}");
     assert!(
         editor

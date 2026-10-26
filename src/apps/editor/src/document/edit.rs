@@ -3,7 +3,8 @@
 //! undo and for peers. Commands decompose what the user asked for into edits;
 //! see `command` and `177-Command and Edit.md`.
 
-use super::{Document, GraphNode, NodeId, SceneId, store};
+use super::{AuthoredNode, Document, LibraryCopy, NodeId, SceneId, store};
+use compiler_frontend::nodeslib::NodeDefinition;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use utils::{OptionExt, Result, internal_error};
@@ -30,11 +31,26 @@ pub enum Edit {
         id: SceneId,
         name: String,
     },
-    /// The node arrives isolated: its wires are separate edits.
+    /// A library entry's copy, as a new scene. `definition` is its source
+    /// parsed - the library's own, for the same content - so the nodes using
+    /// it are instantiated without parsing it again.
+    AddCopy {
+        id: SceneId,
+        copy: LibraryCopy,
+        definition: NodeDefinition,
+    },
+    /// The copy's content replaced: the library's newer version.
+    UpdateCopy {
+        id: SceneId,
+        copy: LibraryCopy,
+        definition: NodeDefinition,
+    },
+    /// The node arrives isolated, at its pins' defaults: its wires and its
+    /// pin values are separate edits.
     AddNode {
         id: NodeId,
         scene: SceneId,
-        payload: GraphNode,
+        authored: AuthoredNode,
         pos: Pos2,
     },
     /// With every wire touching it, those the graph hides included - into an
@@ -47,13 +63,13 @@ pub enum Edit {
         id: NodeId,
         to: Pos2,
     },
-    /// Replaces what the node is - everything stored in it besides its
+    /// Replaces what the node is - everything authored on it besides its
     /// position and the values set on its pins, which it keeps: those change
-    /// through `SetPinValue` only. One variant covers every payload field,
+    /// through `SetPinValue` only. One variant covers every authored field,
     /// present and future.
-    SetPayload {
+    SetAuthored {
         id: NodeId,
-        payload: GraphNode,
+        authored: AuthoredNode,
     },
     /// The value of one of the node's pins; `None` puts it back to its
     /// default. Rebuilds nothing: a pin value is not part of what the node is
@@ -94,10 +110,32 @@ impl Edit {
                 verify_scene(id, "renaming")?;
                 store::rename_scene(loro, id, &name)?;
             }
+            Edit::AddCopy {
+                id,
+                copy,
+                definition,
+            } => {
+                if document.scene(id).is_some() || document.copies.contains_key(&id) {
+                    return Err(internal_error!("adding scene {id}, which is already there"));
+                }
+                store::insert_copy(loro, id, &copy)?;
+                document.learn_definition(&copy, definition);
+            }
+            Edit::UpdateCopy {
+                id,
+                copy,
+                definition,
+            } => {
+                if !document.copies.contains_key(&id) {
+                    return Err(internal_error!("updating copy {id}, which is not there"));
+                }
+                store::update_copy(loro, id, &copy)?;
+                document.learn_definition(&copy, definition);
+            }
             Edit::AddNode {
                 id,
                 scene,
-                payload,
+                authored,
                 pos,
             } => {
                 verify_scene(scene, "adding a node to")?;
@@ -106,8 +144,7 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
-                store::insert_node(loro, scene, id, &payload.authored, &payload.pin_values, pos)?;
-                document.built.insert(id, payload);
+                store::insert_node(loro, scene, id, &authored, pos)?;
             }
             Edit::RemoveNode(id) => {
                 let scene = scene_of(id, "removing")?;
@@ -154,9 +191,8 @@ impl Edit {
             Edit::MoveNode { id, to } => {
                 store::set_pos(loro, scene_of(id, "moving")?, id, to)?;
             }
-            Edit::SetPayload { id, payload } => {
-                store::set_authored(loro, scene_of(id, "editing")?, id, &payload.authored)?;
-                document.built.insert(id, payload);
+            Edit::SetAuthored { id, authored } => {
+                store::set_authored(loro, scene_of(id, "editing")?, id, &authored)?;
             }
             Edit::SetPinValue { id, input, value } => {
                 let scene = scene_of(id, "setting a pin value on")?;
@@ -173,7 +209,7 @@ mod tests {
     use super::*;
     use crate::command::History;
     use crate::document::test_support::*;
-    use crate::document::{AuthoredNode, NodeIdMinter, input_id};
+    use crate::document::{NodeIdMinter, input_id};
     use std::collections::BTreeSet;
     use values::prelude::FloatValue;
 
@@ -188,10 +224,7 @@ mod tests {
                 .graph()
                 .nodes()
                 .map(|(id, node)| {
-                    let what = match node.payload.authored() {
-                        AuthoredNode::Classical(classical) => classical.definition.name.clone(),
-                        AuthoredNode::Switcher(_) => "switcher".to_owned(),
-                    };
+                    let what = node.payload.name(&document.catalog());
                     let pin_values = format!("{:?}", node.payload.pin_values());
                     (id, node.pos, what, pin_values)
                 })
@@ -214,7 +247,7 @@ mod tests {
             Edit::AddNode {
                 id: c,
                 scene,
-                payload: classical("generator.fs", c),
+                authored: scene_authored(&mut document, "generator.fs"),
                 pos: Pos2::new(50.0, 60.0),
             },
             Edit::AddWire(wire(a, b, "inputImage")),
@@ -222,9 +255,9 @@ mod tests {
                 id: a,
                 to: Pos2::new(1.0, 2.0),
             },
-            Edit::SetPayload {
+            Edit::SetAuthored {
                 id: a,
-                payload: classical("post.fs", a),
+                authored: scene_authored(&mut document, "post.fs"),
             },
             // From the default to a value, then from one value to another.
             Edit::SetPinValue {
@@ -271,7 +304,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            payload: classical("post.fs", id),
+            authored: scene_authored(&mut document, "post.fs"),
             pos: Pos2::new(7.0, 8.0),
         }
         .apply(&mut document)
@@ -286,10 +319,7 @@ mod tests {
 
         let node = document.node(id).unwrap();
         assert_eq!(node.pos, Pos2::new(7.0, 8.0));
-        assert!(matches!(
-            node.payload.authored(),
-            AuthoredNode::Classical(classical) if classical.definition == def_id("post.fs")
-        ));
+        assert_eq!(node.payload.name(&document.catalog()), "post.fs");
     }
 
     /// The wires go with the node: an edit leaves no wire to a node that is
@@ -333,7 +363,7 @@ mod tests {
         Edit::AddNode {
             id: d,
             scene: other_scene,
-            payload: classical("post.fs", d),
+            authored: scene_authored(&mut document, "post.fs"),
             pos: Pos2::ZERO,
         }
         .apply(&mut document)

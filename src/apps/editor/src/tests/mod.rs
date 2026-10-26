@@ -12,6 +12,7 @@ mod export_dialog;
 mod feedback;
 mod history;
 mod keymap;
+mod library_copies;
 mod nodes_menu;
 mod palette;
 mod pin_values;

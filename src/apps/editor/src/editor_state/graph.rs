@@ -137,7 +137,7 @@ impl EditorState {
                 .fix("turn off Fault: Compile error in the Debug menu");
             return self.fail_to_start_compile(error, Some(Location::Node(root)));
         }
-        let started = build_data_graph(&ui_graph, &self.nodes_lib)
+        let started = build_data_graph(&ui_graph, &self.document.catalog())
             .and_then(|graph| self.tasks.spawn(PreviewCompile { graph }));
         match started {
             Ok(handle) => self.compiling = Some(Compiling { handle }),
@@ -232,7 +232,7 @@ impl EditorState {
                 // Not compiled - upstream of nothing the preview shows.
                 let Some(variable) = self
                     .blackboard
-                    .get_mut(&node.payload.unwired_pin_variable(id, pin))
+                    .get_mut(&node.payload.unwired_pin_variable(pin))
                 else {
                     continue;
                 };
@@ -341,14 +341,9 @@ impl EditorState {
                 None => self.errors.clear_status(&key),
             }
         }
-        // An edited shader may have dropped an input some wire was plugged
-        // into, or brought one back. It reaches the preview through the
-        // library revision in the compile key.
-        if apply_node_file_changes(&mut self.nodes_lib, changes)
-            && let Err(error) = self.document.reconcile_with_library(&self.nodes_lib)
-        {
-            self.errors.report(error, None);
-        }
+        // The project runs its own copies: a node file it copied shows an
+        // update on the nodes using it, which the user accepts or not.
+        apply_node_file_changes(&mut self.nodes_lib, changes);
     }
 
     /// Everything the compiled function depends on. Moving a node is not in
@@ -358,7 +353,6 @@ impl EditorState {
             topology_revision: self.document.topology_key(),
             payload_key: self.document.compilation_payload_key(),
             preview_root: self.node_graph.preview_root(&self.document),
-            library_revision: self.nodes_lib.revision(),
             pretend_failure: FAULT_COMPILE.is_on(),
         }
     }
@@ -399,7 +393,6 @@ pub(super) struct CompileKey {
     /// what compiles just as a wire does.
     payload_key: u64,
     preview_root: Option<NodeId>,
-    library_revision: u64,
     /// `fault.compile_error`: switching it recompiles.
     pretend_failure: bool,
 }
@@ -419,10 +412,6 @@ impl CompileKey {
             (
                 self.preview_root != previous.preview_root,
                 "the previewed node",
-            ),
-            (
-                self.library_revision != previous.library_revision,
-                "the nodes library",
             ),
             (
                 self.pretend_failure != previous.pretend_failure,

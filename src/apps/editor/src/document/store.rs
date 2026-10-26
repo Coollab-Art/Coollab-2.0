@@ -7,14 +7,14 @@
 //! is exported, deleted and undone as one subtree. See `207-Project Document
 //! and Sync.md` and `211-Scenes and Library Copies.md`.
 
-use super::{AuthoredNode, NodeId, SceneId};
+use super::{AuthoredNode, LibraryCopy, NodeId, Origin, SceneId};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use utils::{OptionExt, Result, ResultExt};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 use values::prelude::Value;
 
 const SCENES: &str = "scenes";
@@ -22,6 +22,9 @@ const NAME: &str = "name";
 const ORDER: &str = "order";
 const KIND: &str = "kind";
 const GRAPH: &str = "graph";
+const ISF: &str = "isf";
+const SOURCE: &str = "source";
+const ORIGIN: &str = "origin";
 const NODES: &str = "nodes";
 const WIRES: &str = "wires";
 const AUTHORED: &str = "authored";
@@ -39,14 +42,21 @@ pub(super) struct StoredScene {
     pub wires: BTreeSet<Wire<NodeId>>,
 }
 
+/// Every kind of scene's fields, those of the other kinds left empty.
 #[derive(Deserialize)]
 struct SceneFields {
     name: String,
+    kind: String,
+    #[serde(default)]
     order: f64,
     #[serde(default)]
     nodes: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
     wires: BTreeMap<String, WireSource>,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    origin: Option<Origin>,
 }
 
 /// A node as the document holds it.
@@ -83,6 +93,33 @@ pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -
     Ok(())
 }
 
+/// A library entry's copy, as a scene of its own: its nodes name it.
+pub(super) fn insert_copy(doc: &LoroDoc, id: SceneId, copy: &LibraryCopy) -> Result<()> {
+    let scene = doc
+        .get_map(SCENES)
+        .insert_container(&id.to_string(), LoroMap::new())
+        .internal_context("could not add a library copy to the document")?;
+    scene
+        .insert(NAME, copy.name.as_str())
+        .and_then(|()| scene.insert(KIND, ISF))
+        .internal_context("could not write a library copy")?;
+    write_copy(&scene, copy)
+}
+
+/// Its source and origin, from the library's newer version.
+pub(super) fn update_copy(doc: &LoroDoc, id: SceneId, copy: &LibraryCopy) -> Result<()> {
+    write_copy(&scene(doc, id)?, copy)
+}
+
+fn write_copy(scene: &LoroMap, copy: &LibraryCopy) -> Result<()> {
+    scene
+        .insert(SOURCE, copy.source.as_str())
+        .internal_context("could not write a library copy")?;
+    scene
+        .insert(ORIGIN, to_loro(&copy.origin)?)
+        .internal_context("could not write a library copy")
+}
+
 pub(super) fn remove_scene(doc: &LoroDoc, id: SceneId) -> Result<()> {
     doc.get_map(SCENES)
         .delete(&id.to_string())
@@ -100,7 +137,6 @@ pub(super) fn insert_node(
     scene: SceneId,
     id: NodeId,
     authored: &AuthoredNode,
-    pin_values: &BTreeMap<InputId, Value>,
     pos: Pos2,
 ) -> Result<()> {
     let node = scene_child(doc, scene, NODES)?
@@ -108,12 +144,8 @@ pub(super) fn insert_node(
         .internal_context("could not add a node to the document")?;
     write_authored(&node, authored)?;
     write_pos(&node, pos)?;
-    let values = node
-        .insert_container(PIN_VALUES, LoroMap::new())
+    node.insert_container(PIN_VALUES, LoroMap::new())
         .internal_context("could not write a node's pin values")?;
-    for (input, value) in pin_values {
-        write_pin_value(&values, *input, Some(value))?;
-    }
     Ok(())
 }
 
@@ -164,32 +196,51 @@ pub(super) fn remove_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> 
         .internal_context("could not remove a wire from the document")
 }
 
-pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
+/// The scenes the user authors, and the library copies.
+pub(super) fn scenes(
+    doc: &LoroDoc,
+) -> Result<(
+    BTreeMap<SceneId, StoredScene>,
+    BTreeMap<SceneId, LibraryCopy>,
+)> {
     let scenes: BTreeMap<String, SceneFields> = from_loro(doc.get_map(SCENES).get_deep_value())?;
-    scenes
-        .into_iter()
-        .map(|(id, fields)| {
-            let nodes = fields
-                .nodes
-                .into_iter()
-                .map(|(id, node)| Ok((id.parse()?, node)))
-                .collect::<Result<_>>()?;
-            let wires = fields
-                .wires
-                .into_iter()
-                .map(|(key, source)| parse_wire(&key, source))
-                .collect::<Result<_>>()?;
-            Ok((
-                id.parse()?,
-                StoredScene {
+    let (mut graphs, mut copies) = (BTreeMap::new(), BTreeMap::new());
+    for (id, fields) in scenes {
+        let id: SceneId = id.parse()?;
+        match fields.kind.as_str() {
+            GRAPH => {
+                let nodes = fields
+                    .nodes
+                    .into_iter()
+                    .map(|(id, node)| Ok((id.parse()?, node)))
+                    .collect::<Result<_>>()?;
+                let wires = fields
+                    .wires
+                    .into_iter()
+                    .map(|(key, source)| parse_wire(&key, source))
+                    .collect::<Result<_>>()?;
+                let scene = StoredScene {
                     name: fields.name,
                     order: fields.order,
                     nodes,
                     wires,
-                },
-            ))
-        })
-        .collect()
+                };
+                graphs.insert(id, scene);
+            }
+            ISF => {
+                let copy = LibraryCopy {
+                    name: fields.name,
+                    source: fields.source,
+                    origin: fields
+                        .origin
+                        .with_internal_context(|| format!("library copy {id} has no origin"))?,
+                };
+                copies.insert(id, copy);
+            }
+            kind => return Err(internal_error!("scene {id} is of an unknown kind '{kind}'")),
+        }
+    }
+    Ok((graphs, copies))
 }
 
 pub(super) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
@@ -224,7 +275,7 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
     // A scene or a node the undo deleted loses a teammate's changes to it with
     // it: accepted, see 209.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
-        for field in [NAME, ORDER] {
+        for field in [NAME, ORDER, SOURCE, ORIGIN] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
         if let (Some(old_nodes), Some(nodes)) =

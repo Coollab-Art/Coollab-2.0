@@ -6,7 +6,9 @@ use crate::command::History;
 use crate::document::{Document, Edit, SceneId};
 use crate::node_graph::NodeGraphState;
 use crate::project::{Project, SavingAs, UnsavedChanges};
+use compiler_frontend::nodeslib::NodeDefinition;
 use loro::{LoroDoc, VersionVector};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{Error, Result};
 
@@ -19,10 +21,10 @@ impl EditorState {
         is_untitled: bool,
         id: String,
         loro: LoroDoc,
+        definitions: BTreeMap<u64, Result<NodeDefinition>>,
         warnings: Vec<Error>,
     ) -> Result<()> {
-        let mut document = Document::from_loro(loro)?;
-        document.reconcile_with_library(&self.nodes_lib)?;
+        let mut document = Document::from_loro(loro, definitions)?;
         let written = document.loro().oplog_vv();
         // A project always has a scene to place nodes in. Made after
         // `written`, so it is saved, and before the history, so it can't be

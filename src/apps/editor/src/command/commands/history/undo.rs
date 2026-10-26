@@ -14,8 +14,6 @@ pub struct Undo;
 impl Command for Undo {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let changes = ctx.undo()?;
-        // The nodes it brought back or changed are not instantiated yet.
-        ctx.document.reconcile_with_library(ctx.library)?;
         super::show_changes(ctx, changes);
         Ok(CommandOutput::Nothing.into())
     }
