@@ -147,11 +147,27 @@ pub fn input(node: NodeId, name: &str) -> egui_noodle::InPin<NodeId> {
     }
 }
 
+/// The document's first scene, made if it has none.
+pub fn scene(document: &mut Document) -> SceneId {
+    if let Some((id, _)) = document.scenes().next() {
+        return id;
+    }
+    let id = SceneId::new().unwrap();
+    Edit::AddScene {
+        id,
+        name: "Scene 1".to_owned(),
+    }
+    .apply(document)
+    .unwrap();
+    id
+}
+
 /// Adds a node the way a command would, through an edit.
 pub fn place(document: &mut Document, minter: &mut NodeIdMinter, name: &str) -> NodeId {
     let id = minter.mint();
     Edit::AddNode {
         id,
+        scene: scene(document),
         payload: classical(name, id),
         pos: Pos2::ZERO,
     }

@@ -12,10 +12,10 @@ pub struct Redo;
 
 impl Command for Redo {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let touched = ctx.redo()?;
+        let changes = ctx.redo()?;
         // See `Undo`.
         ctx.document.reconcile_with_library(ctx.library)?;
-        super::show_changed_nodes(ctx, touched);
+        super::show_changes(ctx, changes);
         Ok(CommandOutput::Nothing.into())
     }
 

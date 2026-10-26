@@ -21,7 +21,6 @@ impl Command for SetActiveCard {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let active = ctx
             .document
-            .graph()
             .node(self.node)
             .and_then(|node| node.payload.active_card());
         if active == Some(self.index) {

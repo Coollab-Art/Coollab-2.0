@@ -32,7 +32,12 @@ fn a_preview_holds_what_would_be_sent() {
             .unwrap(),
     );
     assert_eq!(bug["kind"], "bug");
-    assert_eq!(bug["project"]["nodes"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        bug["project"]["scenes"][0]["nodes"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
     assert!(
         bug["version"]
             .as_str()

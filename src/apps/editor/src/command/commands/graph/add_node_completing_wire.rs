@@ -11,7 +11,7 @@ use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Place a node on the loose end of a wire dropped in empty space, and wire
 /// it in: outputs the wire came from feed the node's image input, inputs it
@@ -27,12 +27,19 @@ pub struct AddNodeCompletingWire {
 
 impl Command for AddNodeCompletingWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let scene = match &self.dangling {
+            DanglingWire::FromOutputs(outputs) => outputs.first().map(|pin| pin.node),
+            DanglingWire::ToInputs(inputs) => inputs.first().map(|pin| pin.node),
+        }
+        .and_then(|node| ctx.document.scene_of(node))
+        .internal_context("completing a wire from no node of any scene")?;
         let id = ctx.node_ids.mint();
         let image_input = first_image_input(ctx.library, &self.definition);
         let image_output = image_output_of(ctx.library, &self.definition)
             .map(|output| OutPin { node: id, output });
         ctx.apply(Edit::AddNode {
             id,
+            scene,
             payload: new_payload(ctx.library, &self.definition, id)?,
             pos: self.pos,
         })?;

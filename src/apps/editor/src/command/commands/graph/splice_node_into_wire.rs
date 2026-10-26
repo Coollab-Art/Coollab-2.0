@@ -27,17 +27,15 @@ pub struct SpliceNodeIntoWire {
 impl Command for SpliceNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         // The node has been drawn, so its rect is known.
-        let moves = match ctx.node_graph.canvas.layout().nodes.get(&self.node) {
-            Some(layout) => {
-                let rect = layout.rect;
-                ctx.node_graph.canvas.make_room(
-                    ctx.document.graph(),
-                    self.wire,
-                    rect,
-                    &ctx.node_graph.style,
-                )
-            }
-            None => Vec::new(),
+        let layout = ctx.node_graph.canvas.layout().nodes.get(&self.node);
+        let moves = match (layout, ctx.document.graph_of(self.node)) {
+            (Some(layout), Some(graph)) => ctx.node_graph.canvas.make_room(
+                graph,
+                self.wire,
+                layout.rect,
+                &ctx.node_graph.style,
+            ),
+            _ => Vec::new(),
         };
         for node_move in moves {
             ctx.apply(Edit::MoveNode {

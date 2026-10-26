@@ -34,7 +34,7 @@ impl Command for MoveNodesBy {
             return Ok(CommandOutput::Nothing.into());
         }
         for id in self.nodes {
-            let Some(node) = ctx.document.graph().node(id) else {
+            let Some(node) = ctx.document.node(id) else {
                 continue;
             };
             let to = node.pos + self.delta;

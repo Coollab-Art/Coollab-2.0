@@ -18,11 +18,12 @@ mod pin_values;
 mod preview;
 mod project;
 mod quit;
+mod scenes;
 mod settings;
 
 use crate::command::commands::graph::{AddNode, Connect};
-use crate::document::NodeId;
 use crate::document::test_support::{def_id, image_output, input};
+use crate::document::{NodeId, SceneId};
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
@@ -32,10 +33,20 @@ use std::collections::BTreeSet;
 /// Places a node of the test library, top-left corner at `pos` in graph
 /// space.
 fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
+    let scene = shown_scene(editor);
     editor.node(AddNode {
         definition: def_id(name),
+        scene,
         pos,
     })
+}
+
+/// The scene the Nodes tab shows.
+fn shown_scene(editor: &TestEditor) -> SceneId {
+    editor
+        .node_graph()
+        .shown_scene(editor.document())
+        .expect("the project has a scene")
 }
 
 /// `from`'s image output into `to`'s input named `input_name`.
@@ -70,8 +81,10 @@ fn redo(editor: &mut TestEditor) {
 
 /// A switcher with `cards` cards, each showing the test generator.
 fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
+    let scene = shown_scene(editor);
     let node = editor.node(AddNode {
         definition: compiler_frontend::nodeslib::switcher_definition_id(),
+        scene,
         pos: Pos2::ZERO,
     });
     for _ in 0..cards {
@@ -115,12 +128,17 @@ fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
         .collect()
 }
 
+/// Of every scene.
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
-    editor.document().graph().wires().iter().copied().collect()
+    editor
+        .document()
+        .scenes()
+        .flat_map(|(_, scene)| scene.graph().wires().iter().copied())
+        .collect()
 }
 
 fn node_pos(editor: &TestEditor, node: NodeId) -> Pos2 {
-    editor.document().graph().node(node).unwrap().pos
+    editor.document().node(node).unwrap().pos
 }
 
 /// Graph space to where it is on screen, as the canvas last drew it.

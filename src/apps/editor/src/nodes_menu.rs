@@ -132,7 +132,7 @@ pub fn show_nodes_menu_modal(
     if picked.is_none() && !response.should_close() && !dismissed {
         return;
     }
-    let Some(NodesMenuRequest { context, at }) = request.take() else {
+    let Some(NodesMenuRequest { context, scene, at }) = request.take() else {
         return;
     };
     let Some(definition) = picked else {
@@ -141,6 +141,7 @@ pub fn show_nodes_menu_modal(
     match context {
         NodesMenuContext::Place => commands.push(commands::graph::AddNode {
             definition,
+            scene,
             pos: at,
         }),
         NodesMenuContext::CompleteWire(dangling) => {

@@ -31,7 +31,6 @@ impl Command for MoveNodes {
             // Already there: nothing to record.
             if ctx
                 .document
-                .graph()
                 .node(node_move.id)
                 .is_some_and(|node| node.pos == node_move.to)
             {

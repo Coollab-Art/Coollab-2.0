@@ -22,6 +22,7 @@ pub mod preview;
 pub mod process;
 pub mod project;
 pub mod render;
+pub mod scene;
 pub mod switcher;
 pub mod tasks;
 pub mod user_settings;
@@ -46,6 +47,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(process::Status),
         Box::new(process::Quit),
         Box::new(project::New),
+        Box::new(scene::Add),
         Box::new(project::OpenDialog),
         Box::new(project::SaveAsDialog),
         Box::new(preview::Recompile),
@@ -76,7 +78,7 @@ fn require_nodes<'a>(
 ) -> Availability {
     match nodes
         .into_iter()
-        .find(|node| !ctx.document.graph().contains(**node))
+        .find(|node| !ctx.document.contains(**node))
     {
         Some(missing) => Availability::Unavailable {
             reason: format!("node {missing} is no longer in the graph"),

@@ -71,3 +71,46 @@ impl NodeIdMinter {
         id
     }
 }
+
+/// Identifies a scene of the project, for as long as it exists: drawn at
+/// random when the scene is made, never derived from its name, which the
+/// user changes. See `211-Scenes and Library Copies.md`.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+pub struct SceneId(u64);
+
+impl SceneId {
+    pub fn new() -> Result<Self> {
+        Ok(Self(
+            random_u64().context("could not draw a random id for the scene")?,
+        ))
+    }
+}
+
+impl std::fmt::Display for SceneId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{:016x}", self.0)
+    }
+}
+
+/// The inverse of `Display`, which is how the document keys its scenes.
+impl std::str::FromStr for SceneId {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        u64::from_str_radix(text, 16)
+            .map(Self)
+            .with_internal_context(|| format!("'{text}' is not a scene id"))
+    }
+}

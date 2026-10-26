@@ -18,7 +18,6 @@ fn switcher_at<'a>(
     node: NodeId,
 ) -> Result<&'a crate::node_graph::SwitcherNode> {
     ctx.document
-        .graph()
         .node(node)
         .and_then(|placed| placed.payload.switcher())
         .ok_or_else(|| utils::internal_error!("node {node} is not a switcher"))
@@ -26,12 +25,7 @@ fn switcher_at<'a>(
 
 /// Available only while `node` is a switcher still in the document.
 fn require_switcher(ctx: &CommandContext, node: NodeId) -> Availability {
-    match ctx
-        .document
-        .graph()
-        .node(node)
-        .map(|placed| &placed.payload)
-    {
+    match ctx.document.node(node).map(|placed| &placed.payload) {
         Some(payload) if payload.switcher().is_some() => Availability::Available,
         Some(_) => Availability::Unavailable {
             reason: format!("node {node} is not a switcher"),

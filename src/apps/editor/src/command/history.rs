@@ -5,9 +5,8 @@
 //! and `209-Undo Scope and Drag Preview.md`.
 
 use super::{Coalesce, CoalesceKey};
-use crate::document::{Document, NodeId};
+use crate::document::{Changes, Document};
 use loro::{Frontiers, UndoManager};
-use std::collections::BTreeSet;
 use utils::{Result, ResultExt};
 
 /// The origins of the commits undo must not record - a failed command taken
@@ -127,12 +126,12 @@ impl History {
         }
     }
 
-    /// Returns the nodes the undo touched, to show the user what changed.
-    pub(crate) fn undo(&mut self, document: &mut Document) -> Result<BTreeSet<NodeId>> {
+    /// Returns what the undo changed, to show the user.
+    pub(crate) fn undo(&mut self, document: &mut Document) -> Result<Changes> {
         self.step(document, UndoManager::undo)
     }
 
-    pub(crate) fn redo(&mut self, document: &mut Document) -> Result<BTreeSet<NodeId>> {
+    pub(crate) fn redo(&mut self, document: &mut Document) -> Result<Changes> {
         self.step(document, UndoManager::redo)
     }
 
@@ -140,7 +139,7 @@ impl History {
         &mut self,
         document: &mut Document,
         step: fn(&mut UndoManager) -> loro::LoroResult<bool>,
-    ) -> Result<BTreeSet<NodeId>> {
+    ) -> Result<Changes> {
         self.last_coalesce = None;
         self.manager.group_end();
         let before = document.loro().oplog_frontiers();
@@ -173,8 +172,9 @@ impl History {
 mod tests {
     use super::*;
     use crate::document::test_support::*;
-    use crate::document::{Edit, NodeIdMinter};
+    use crate::document::{Edit, NodeId, NodeIdMinter};
     use egui::Pos2;
+    use std::collections::BTreeSet;
     use std::time::Duration;
 
     fn positions(document: &Document) -> Vec<(NodeId, Pos2)> {
@@ -322,11 +322,13 @@ mod tests {
         assert_eq!(history.entries(), 2);
 
         let c = minter.mint();
+        let scene = scene(&mut document);
         command(
             &mut history,
             &mut document,
             vec![Edit::AddNode {
                 id: c,
+                scene,
                 payload: classical("generator.fs", c),
                 pos: Pos2::ZERO,
             }],

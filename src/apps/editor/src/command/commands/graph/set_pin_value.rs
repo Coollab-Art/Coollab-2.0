@@ -42,7 +42,7 @@ impl Command for SetPinValue {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(node) = ctx.document.graph().node(self.node) else {
+        let Some(node) = ctx.document.node(self.node) else {
             return super::require_nodes(ctx, [&self.node]);
         };
         let Some(pin) = node.payload.input_pin(input_id(&self.pin)) else {

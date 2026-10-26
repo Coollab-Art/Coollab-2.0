@@ -1,10 +1,13 @@
-//! How the document is laid out in its `LoroDoc`: a map of nodes keyed by
-//! id, each a map of what was authored, its position and - created with the
-//! node, so two peers' first values on it can't overwrite each other - a map
-//! of its pin values; and a map of wires keyed by the input they plug into,
-//! which holds one. See `207-Project Document and Sync.md`.
+//! How the document is laid out in its `LoroDoc`: a map of scenes keyed by
+//! id, each holding its name, its place among the others, and - created with
+//! the scene, so two peers' first nodes in it can't overwrite each other - a
+//! map of nodes keyed by id and a map of wires keyed by the input they plug
+//! into, which holds one. A node is a map of what was authored, its position
+//! and, created with it, a map of its pin values. Each scene is contained: it
+//! is exported, deleted and undone as one subtree. See `207-Project Document
+//! and Sync.md` and `211-Scenes and Library Copies.md`.
 
-use super::{AuthoredNode, NodeId};
+use super::{AuthoredNode, NodeId, SceneId};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -14,11 +17,37 @@ use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt};
 use values::prelude::Value;
 
+const SCENES: &str = "scenes";
+const NAME: &str = "name";
+const ORDER: &str = "order";
+const KIND: &str = "kind";
+const GRAPH: &str = "graph";
 const NODES: &str = "nodes";
 const WIRES: &str = "wires";
 const AUTHORED: &str = "authored";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
+
+/// A scene as the document holds it, its nodes unparsed: comparing one with
+/// what was projected last tells whether it changed, without parsing it.
+pub(super) struct StoredScene {
+    pub name: String,
+    /// Where it sits among the scenes: they are listed by increasing order.
+    pub order: f64,
+    pub nodes: BTreeMap<NodeId, serde_json::Value>,
+    /// Those whose nodes are gone included, for the caller to leave out.
+    pub wires: BTreeSet<Wire<NodeId>>,
+}
+
+#[derive(Deserialize)]
+struct SceneFields {
+    name: String,
+    order: f64,
+    #[serde(default)]
+    nodes: BTreeMap<String, serde_json::Value>,
+    #[serde(default)]
+    wires: BTreeMap<String, WireSource>,
+}
 
 /// A node as the document holds it.
 #[derive(Deserialize)]
@@ -36,15 +65,45 @@ struct WireSource {
     output: String,
 }
 
+pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -> Result<()> {
+    let scene = doc
+        .get_map(SCENES)
+        .insert_container(&id.to_string(), LoroMap::new())
+        .internal_context("could not add a scene to the document")?;
+    scene
+        .insert(NAME, name)
+        .and_then(|()| scene.insert(ORDER, order))
+        .and_then(|()| scene.insert(KIND, GRAPH))
+        .internal_context("could not write a scene")?;
+    for child in [NODES, WIRES] {
+        scene
+            .insert_container(child, LoroMap::new())
+            .internal_context("could not write a scene")?;
+    }
+    Ok(())
+}
+
+pub(super) fn remove_scene(doc: &LoroDoc, id: SceneId) -> Result<()> {
+    doc.get_map(SCENES)
+        .delete(&id.to_string())
+        .internal_context("could not remove a scene from the document")
+}
+
+pub(super) fn rename_scene(doc: &LoroDoc, id: SceneId, name: &str) -> Result<()> {
+    scene(doc, id)?
+        .insert(NAME, name)
+        .internal_context("could not rename a scene")
+}
+
 pub(super) fn insert_node(
     doc: &LoroDoc,
+    scene: SceneId,
     id: NodeId,
     authored: &AuthoredNode,
     pin_values: &BTreeMap<InputId, Value>,
     pos: Pos2,
 ) -> Result<()> {
-    let node = doc
-        .get_map(NODES)
+    let node = scene_child(doc, scene, NODES)?
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add a node to the document")?;
     write_authored(&node, authored)?;
@@ -58,55 +117,78 @@ pub(super) fn insert_node(
     Ok(())
 }
 
-pub(super) fn remove_node(doc: &LoroDoc, id: NodeId) -> Result<()> {
-    doc.get_map(NODES)
+pub(super) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
+    scene_child(doc, scene, NODES)?
         .delete(&id.to_string())
         .internal_context("could not remove a node from the document")
 }
 
-pub(super) fn set_pos(doc: &LoroDoc, id: NodeId, pos: Pos2) -> Result<()> {
-    write_pos(&node(doc, id)?, pos)
+pub(super) fn set_pos(doc: &LoroDoc, scene: SceneId, id: NodeId, pos: Pos2) -> Result<()> {
+    write_pos(&node(doc, scene, id)?, pos)
 }
 
-pub(super) fn set_authored(doc: &LoroDoc, id: NodeId, authored: &AuthoredNode) -> Result<()> {
-    write_authored(&node(doc, id)?, authored)
+pub(super) fn set_authored(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    authored: &AuthoredNode,
+) -> Result<()> {
+    write_authored(&node(doc, scene, id)?, authored)
 }
 
 pub(super) fn set_pin_value(
     doc: &LoroDoc,
+    scene: SceneId,
     id: NodeId,
     input: InputId,
     value: Option<&Value>,
 ) -> Result<()> {
-    let values = child_map(&node(doc, id)?, PIN_VALUES)
+    let values = child_map(&node(doc, scene, id)?, PIN_VALUES)
         .internal_context("a node in the document has no pin values")?;
     write_pin_value(&values, input, value)
 }
 
-pub(super) fn add_wire(doc: &LoroDoc, wire: Wire<NodeId>) -> Result<()> {
+pub(super) fn add_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> Result<()> {
     let source = WireSource {
         node: wire.from.node.to_string(),
         output: wire.from.output.0.to_string(),
     };
-    doc.get_map(WIRES)
+    scene_child(doc, scene, WIRES)?
         .insert(&wire_key(wire.to), to_loro(&source)?)
         .internal_context("could not add a wire to the document")
 }
 
-pub(super) fn remove_wire(doc: &LoroDoc, wire: Wire<NodeId>) -> Result<()> {
-    doc.get_map(WIRES)
+pub(super) fn remove_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> Result<()> {
+    scene_child(doc, scene, WIRES)?
         .delete(&wire_key(wire.to))
         .internal_context("could not remove a wire from the document")
 }
 
-/// Every node, unparsed: comparing it with what was projected last tells
-/// whether it changed, without parsing it.
-pub(super) fn nodes(doc: &LoroDoc) -> Result<BTreeMap<NodeId, serde_json::Value>> {
-    let nodes: BTreeMap<String, serde_json::Value> =
-        from_loro(doc.get_map(NODES).get_deep_value())?;
-    nodes
+pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
+    let scenes: BTreeMap<String, SceneFields> = from_loro(doc.get_map(SCENES).get_deep_value())?;
+    scenes
         .into_iter()
-        .map(|(id, node)| Ok((id.parse()?, node)))
+        .map(|(id, fields)| {
+            let nodes = fields
+                .nodes
+                .into_iter()
+                .map(|(id, node)| Ok((id.parse()?, node)))
+                .collect::<Result<_>>()?;
+            let wires = fields
+                .wires
+                .into_iter()
+                .map(|(key, source)| parse_wire(&key, source))
+                .collect::<Result<_>>()?;
+            Ok((
+                id.parse()?,
+                StoredScene {
+                    name: fields.name,
+                    order: fields.order,
+                    nodes,
+                    wires,
+                },
+            ))
+        })
         .collect()
 }
 
@@ -114,28 +196,20 @@ pub(super) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }
 
-/// Every wire, those whose nodes are gone included, for the caller to leave
-/// out.
-pub(super) fn wires(doc: &LoroDoc) -> Result<BTreeSet<Wire<NodeId>>> {
-    let wires: BTreeMap<String, WireSource> = from_loro(doc.get_map(WIRES).get_deep_value())?;
-    wires
-        .into_iter()
-        .map(|(key, source)| {
-            let (to_node, input) = key
-                .split_once('/')
-                .internal_context("a wire in the document is not keyed by its input")?;
-            Ok(Wire {
-                from: OutPin {
-                    node: source.node.parse()?,
-                    output: OutputId(parse_id(&source.output)?),
-                },
-                to: InPin {
-                    node: to_node.parse()?,
-                    input: InputId(parse_id(input)?),
-                },
-            })
-        })
-        .collect()
+fn parse_wire(key: &str, source: WireSource) -> Result<Wire<NodeId>> {
+    let (to_node, input) = key
+        .split_once('/')
+        .internal_context("a wire in the document is not keyed by its input")?;
+    Ok(Wire {
+        from: OutPin {
+            node: source.node.parse()?,
+            output: OutputId(parse_id(&source.output)?),
+        },
+        to: InPin {
+            node: to_node.parse()?,
+            input: InputId(parse_id(input)?),
+        },
+    })
 }
 
 /// After an undo: puts back every field the undo changed although another
@@ -147,25 +221,41 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
         .fork_at(before)
         .internal_context("could not read the document as it was before the undo")?;
     let me = doc.peer_id();
-    let (old_nodes, nodes) = (old.get_map(NODES), doc.get_map(NODES));
-    for id in old_nodes.keys() {
-        // A node the undo deleted loses a teammate's changes to it with it:
-        // accepted, see 209.
-        let (Some(old_node), Some(node)) = (child_map(&old_nodes, &id), child_map(&nodes, &id))
-        else {
-            continue;
-        };
-        for field in [AUTHORED, POS] {
-            keep_other_change(&old_node, &node, field, me)?;
+    // A scene or a node the undo deleted loses a teammate's changes to it with
+    // it: accepted, see 209.
+    for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
+        for field in [NAME, ORDER] {
+            keep_other_change(&old_scene, &scene, field, me)?;
         }
-        if let (Some(old_values), Some(values)) = (
-            child_map(&old_node, PIN_VALUES),
-            child_map(&node, PIN_VALUES),
-        ) {
-            keep_other_changes_in(&old_values, &values, me)?;
+        if let (Some(old_nodes), Some(nodes)) =
+            (child_map(&old_scene, NODES), child_map(&scene, NODES))
+        {
+            for (old_node, node) in common_children(&old_nodes, &nodes) {
+                for field in [AUTHORED, POS] {
+                    keep_other_change(&old_node, &node, field, me)?;
+                }
+                if let (Some(old_values), Some(values)) = (
+                    child_map(&old_node, PIN_VALUES),
+                    child_map(&node, PIN_VALUES),
+                ) {
+                    keep_other_changes_in(&old_values, &values, me)?;
+                }
+            }
+        }
+        if let (Some(old_wires), Some(wires)) =
+            (child_map(&old_scene, WIRES), child_map(&scene, WIRES))
+        {
+            keep_other_changes_in(&old_wires, &wires, me)?;
         }
     }
-    keep_other_changes_in(&old.get_map(WIRES), &doc.get_map(WIRES), me)
+    Ok(())
+}
+
+/// The child maps `old` and `map` both hold under one key, side by side.
+fn common_children(old: &LoroMap, map: &LoroMap) -> Vec<(LoroMap, LoroMap)> {
+    old.keys()
+        .filter_map(|key| Some((child_map(old, &key)?, child_map(map, &key)?)))
+        .collect()
 }
 
 fn keep_other_changes_in(old: &LoroMap, map: &LoroMap, me: PeerID) -> Result<()> {
@@ -199,9 +289,19 @@ fn keep_other_change(old: &LoroMap, map: &LoroMap, key: &str, me: PeerID) -> Res
     .internal_context("could not keep a teammate's change through an undo")
 }
 
-fn node(doc: &LoroDoc, id: NodeId) -> Result<LoroMap> {
-    child_map(&doc.get_map(NODES), &id.to_string())
-        .with_internal_context(|| format!("node {id} is not in the document"))
+fn scene(doc: &LoroDoc, id: SceneId) -> Result<LoroMap> {
+    child_map(&doc.get_map(SCENES), &id.to_string())
+        .with_internal_context(|| format!("scene {id} is not in the document"))
+}
+
+fn scene_child(doc: &LoroDoc, id: SceneId, child: &str) -> Result<LoroMap> {
+    child_map(&scene(doc, id)?, child)
+        .with_internal_context(|| format!("scene {id} in the document has no {child}"))
+}
+
+fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
+    child_map(&scene_child(doc, scene, NODES)?, &id.to_string())
+        .with_internal_context(|| format!("node {id} is not in scene {scene}"))
 }
 
 fn child_map(map: &LoroMap, key: &str) -> Option<LoroMap> {

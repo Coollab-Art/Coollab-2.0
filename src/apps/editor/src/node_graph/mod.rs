@@ -11,6 +11,7 @@
 //! Why the canvas is `egui-noodle` and not `egui-snarl`: `175-Node Graph Canvas.md`.
 
 mod content;
+mod scene_bar;
 mod style;
 mod switcher;
 
@@ -19,16 +20,19 @@ pub use switcher::*;
 
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, NodeId};
+use crate::document::{Document, GraphNode, NodeId, Scene, SceneId};
 use crate::errors::{Errors, take_highlighted_node};
 use crate::theme::Palette;
 use compiler_frontend::nodeslib::NodesLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
-use egui_noodle::{AnyPin, Canvas, CanvasEvent, CanvasStyle, InPin, MovePhase, OutPin, Wire};
-use std::collections::BTreeSet;
+use egui_noodle::{
+    AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,
+};
+use std::collections::{BTreeMap, BTreeSet};
 use style::v1_style;
 
 pub struct NodeGraphState {
+    /// The shown scene's: its pan, zoom and selection.
     pub canvas: Canvas<NodeId>,
     pub style: CanvasStyle,
     /// The last node that was selected on its own. The preview follows it,
@@ -38,6 +42,14 @@ pub struct NodeGraphState {
     /// `173-Editor Graph Preview.md`. A placeholder until the graph has a real
     /// output.
     last_single_selection: Option<NodeId>,
+    /// The scene the canvas shows. `None` until the first frame shows one.
+    shown: Option<SceneId>,
+    /// The other scenes' canvases and last single selections, as they were
+    /// left: switching back finds the view where it was.
+    stashed: BTreeMap<SceneId, (Canvas<NodeId>, Option<NodeId>)>,
+    /// The scene whose name is being typed in the scene bar, and the name so
+    /// far.
+    renaming: Option<(SceneId, String)>,
 }
 
 impl NodeGraphState {
@@ -48,6 +60,40 @@ impl NodeGraphState {
             canvas: Canvas::new(),
             style: v1_style(&Palette::dark()),
             last_single_selection: None,
+            shown: None,
+            stashed: BTreeMap::new(),
+            renaming: None,
+        }
+    }
+
+    /// The scene the canvas shows: the one last shown while it exists, the
+    /// first one otherwise. `None` only while the project has no scene.
+    pub fn shown_scene(&self, document: &Document) -> Option<SceneId> {
+        self.shown
+            .filter(|shown| document.scene(*shown).is_some())
+            .or_else(|| document.scenes().next().map(|(id, _)| id))
+    }
+
+    /// The graph of the scene the canvas shows.
+    pub fn shown_graph<'a>(&self, document: &'a Document) -> Option<&'a Graph<GraphNode, NodeId>> {
+        Some(document.scene(self.shown_scene(document)?)?.graph())
+    }
+
+    /// Shows `scene`, keeping the view of the one shown until now.
+    pub fn show_scene(&mut self, scene: SceneId) {
+        if self.shown == Some(scene) {
+            return;
+        }
+        let (canvas, last_single_selection) = self
+            .stashed
+            .remove(&scene)
+            .unwrap_or_else(|| (Canvas::new(), None));
+        let previous = (
+            std::mem::replace(&mut self.canvas, canvas),
+            std::mem::replace(&mut self.last_single_selection, last_single_selection),
+        );
+        if let Some(shown) = self.shown.replace(scene) {
+            self.stashed.insert(shown, previous);
         }
     }
 
@@ -55,7 +101,7 @@ impl NodeGraphState {
     /// node simply stops being it.
     pub fn preview_root(&self, document: &Document) -> Option<NodeId> {
         self.last_single_selection
-            .filter(|root| document.graph().contains(*root))
+            .filter(|root| document.contains(*root))
     }
 
     pub fn select_only(&mut self, id: NodeId) {
@@ -81,9 +127,17 @@ impl NodeGraphState {
         commands: &mut CommandQueue,
         errors: &Errors,
     ) {
+        let Some(scene) = self.shown_scene(document) else {
+            return;
+        };
+        self.show_scene(scene);
+        scene_bar::show(ui, document, scene, &mut self.renaming, commands);
+        let Some(graph) = document.scene(scene).map(Scene::graph) else {
+            return;
+        };
         let response = self.canvas.show(
             ui,
-            document.graph(),
+            graph,
             &mut GraphContent::new(
                 library,
                 commands,
@@ -242,6 +296,8 @@ fn single<T: Ord>(set: &BTreeSet<T>) -> Option<&T> {
 /// The nodes menu is open, and this is what the node the user picks will do.
 pub struct NodesMenuRequest {
     pub context: NodesMenuContext,
+    /// Where a placed node goes.
+    pub scene: SceneId,
     /// Graph space: where the picked node goes.
     pub at: Pos2,
 }

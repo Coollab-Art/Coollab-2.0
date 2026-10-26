@@ -11,9 +11,10 @@ fn add(editor: &mut TestEditor, name: &str) -> crate::document::NodeId {
     place(editor, name, Pos2::ZERO)
 }
 
-fn add_command(name: &str) -> Box<dyn Command> {
+fn add_command(editor: &TestEditor, name: &str) -> Box<dyn Command> {
     Box::new(commands::graph::AddNode {
         definition: def_id(name),
+        scene: super::shown_scene(editor),
         pos: Pos2::ZERO,
     })
 }
@@ -176,10 +177,13 @@ fn a_batch_of_batches_is_one_undo_entry() {
         .run_command(commands::history::Batch {
             label: "outer".to_owned(),
             commands: vec![
-                add_command("generator.fs"),
+                add_command(&editor, "generator.fs"),
                 Box::new(commands::history::Batch {
                     label: "inner".to_owned(),
-                    commands: vec![add_command("generator.fs"), add_command("post.fs")],
+                    commands: vec![
+                        add_command(&editor, "generator.fs"),
+                        add_command(&editor, "post.fs"),
+                    ],
                 }),
             ],
         })
@@ -200,7 +204,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
     let outcome = editor.run_command(commands::history::Batch {
         label: "broken".to_owned(),
         commands: vec![
-            add_command("generator.fs"),
+            add_command(&editor, "generator.fs"),
             // Connecting a node to itself is refused.
             Box::new(commands::graph::Connect {
                 from: image_output(a),
@@ -226,7 +230,10 @@ fn a_batch_answers_one_output_per_step() {
     let outcome = editor
         .run_command(commands::history::Batch {
             label: "add two".to_owned(),
-            commands: vec![add_command("generator.fs"), add_command("generator.fs")],
+            commands: vec![
+                add_command(&editor, "generator.fs"),
+                add_command(&editor, "generator.fs"),
+            ],
         })
         .unwrap();
     let CommandCompletion::Done(CommandOutput::Batch(outputs)) = outcome else {
@@ -254,7 +261,7 @@ fn a_batch_refuses_every_step_that_is_not_an_edit() {
     ] {
         let outcome = editor.run_command(commands::history::Batch {
             label: "refused".to_owned(),
-            commands: vec![add_command("generator.fs"), refused],
+            commands: vec![add_command(&editor, "generator.fs"), refused],
         });
         assert!(outcome.is_err());
         assert_eq!(nodes(&editor), before);

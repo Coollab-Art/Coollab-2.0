@@ -3,31 +3,42 @@
 //! undo and for peers. Commands decompose what the user asked for into edits;
 //! see `command` and `177-Command and Edit.md`.
 
-use super::{Document, GraphNode, NodeId, store};
+use super::{Document, GraphNode, NodeId, SceneId, store};
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error};
 use values::prelude::Value;
 
-/// An atomic change to the document. Seven primitives, kept few: anything a
-/// command wants to do to the model is a sequence of these.
+/// An atomic change to the document. Kept few: anything a command wants to
+/// do to the model is a sequence of these.
 ///
 /// The preconditions are the command's to meet, and breaking one is a bug in
 /// the command, reported as an internal error rather than silently fixed up:
-/// a node is removed only once its wires are gone, and a wire is added into an
-/// input only once the input is free - every input holds one wire in Coollab,
-/// and the graph itself does not know that, so it is checked here. They are
-/// checked against the graph the user sees.
+/// a wire is added into an input only once the input is free - every input
+/// holds one wire in Coollab, and a second would replace the first - and only
+/// between two nodes of one scene.
 #[derive(Clone, Debug)]
 pub enum Edit {
+    /// Empty, after every other scene.
+    AddScene {
+        id: SceneId,
+        name: String,
+    },
+    /// With everything in it.
+    RemoveScene(SceneId),
+    RenameScene {
+        id: SceneId,
+        name: String,
+    },
     /// The node arrives isolated: its wires are separate edits.
     AddNode {
         id: NodeId,
+        scene: SceneId,
         payload: GraphNode,
         pos: Pos2,
     },
-    /// The node must be isolated. The wires the graph hides - into an input
-    /// it lost - go with it.
+    /// With every wire touching it, those the graph hides included - into an
+    /// input the node lost.
     RemoveNode(NodeId),
     /// The wire's input must be free.
     AddWire(Wire<NodeId>),
@@ -57,78 +68,99 @@ pub enum Edit {
 
 impl Edit {
     pub fn apply(self, document: &mut Document) -> Result<()> {
-        let graph = &document.graph;
         let loro = &document.loro;
-        let verify_exists = |id: NodeId, doing: &str| {
-            if graph.contains(id) {
-                Ok(())
-            } else {
-                Err(internal_error!(
-                    "{doing} node {id}, which is not in the graph"
-                ))
-            }
+        let scene_of = |id: NodeId, doing: &str| {
+            document
+                .scene_of(id)
+                .with_internal_context(|| format!("{doing} node {id}, which is in no scene"))
+        };
+        let verify_scene = |id: SceneId, doing: &str| {
+            document
+                .scene(id)
+                .with_internal_context(|| format!("{doing} scene {id}, which is not there"))
         };
         match self {
-            Edit::AddNode { id, payload, pos } => {
-                if graph.contains(id) {
+            Edit::AddScene { id, name } => {
+                if document.scene(id).is_some() {
+                    return Err(internal_error!("adding scene {id}, which is already there"));
+                }
+                store::insert_scene(loro, id, &name, document.next_scene_order())?;
+            }
+            Edit::RemoveScene(id) => {
+                verify_scene(id, "removing")?;
+                store::remove_scene(loro, id)?;
+            }
+            Edit::RenameScene { id, name } => {
+                verify_scene(id, "renaming")?;
+                store::rename_scene(loro, id, &name)?;
+            }
+            Edit::AddNode {
+                id,
+                scene,
+                payload,
+                pos,
+            } => {
+                verify_scene(scene, "adding a node to")?;
+                if document.contains(id) {
                     return Err(internal_error!(
-                        "adding node {id}, which the graph already holds"
+                        "adding node {id}, which the document already holds"
                     ));
                 }
-                store::insert_node(loro, id, &payload.authored, &payload.pin_values, pos)?;
+                store::insert_node(loro, scene, id, &payload.authored, &payload.pin_values, pos)?;
                 document.built.insert(id, payload);
             }
             Edit::RemoveNode(id) => {
-                verify_exists(id, "removing")?;
-                if graph
-                    .wires()
-                    .iter()
-                    .any(|wire| wire.from.node == id || wire.to.node == id)
-                {
-                    return Err(internal_error!(
-                        "removing node {id} while wires still touch it - the command must remove them first"
-                    ));
-                }
-                for wire in store::wires(loro)? {
+                let scene = scene_of(id, "removing")?;
+                let stored_wires = &verify_scene(scene, "removing a node from")?.stored_wires;
+                for wire in stored_wires {
                     if wire.from.node == id || wire.to.node == id {
-                        store::remove_wire(loro, wire)?;
+                        store::remove_wire(loro, scene, *wire)?;
                     }
                 }
-                store::remove_node(loro, id)?;
+                store::remove_node(loro, scene, id)?;
             }
             Edit::AddWire(wire) => {
-                verify_exists(wire.from.node, "wiring from")?;
-                verify_exists(wire.to.node, "wiring to")?;
-                if graph.sources_of(wire.to).next().is_some() {
+                let scene = scene_of(wire.to.node, "wiring to")?;
+                if scene_of(wire.from.node, "wiring from")? != scene {
+                    return Err(internal_error!(
+                        "wiring node {} to node {}, which are in different scenes",
+                        wire.from.node,
+                        wire.to.node
+                    ));
+                }
+                let stored_wires = &verify_scene(scene, "wiring in")?.stored_wires;
+                if stored_wires.iter().any(|stored| stored.to == wire.to) {
                     return Err(internal_error!(
                         "wiring into an input of node {} that already holds a wire - the command must remove it first",
                         wire.to.node
                     ));
                 }
-                store::add_wire(loro, wire)?;
+                store::add_wire(loro, scene, wire)?;
             }
             Edit::RemoveWire(wire) => {
-                if !graph.wires().contains(&wire) {
+                let scene = scene_of(wire.to.node, "unwiring")?;
+                if !verify_scene(scene, "unwiring in")?
+                    .stored_wires
+                    .contains(&wire)
+                {
                     return Err(internal_error!(
                         "removing a wire from node {} to node {} that is not there",
                         wire.from.node,
                         wire.to.node
                     ));
                 }
-                store::remove_wire(loro, wire)?;
+                store::remove_wire(loro, scene, wire)?;
             }
             Edit::MoveNode { id, to } => {
-                verify_exists(id, "moving")?;
-                store::set_pos(loro, id, to)?;
+                store::set_pos(loro, scene_of(id, "moving")?, id, to)?;
             }
             Edit::SetPayload { id, payload } => {
-                verify_exists(id, "editing")?;
-                store::set_authored(loro, id, &payload.authored)?;
+                store::set_authored(loro, scene_of(id, "editing")?, id, &payload.authored)?;
                 document.built.insert(id, payload);
             }
             Edit::SetPinValue { id, input, value } => {
-                verify_exists(id, "setting a pin value on")?;
-                store::set_pin_value(loro, id, input, value.as_ref())?;
+                let scene = scene_of(id, "setting a pin value on")?;
+                store::set_pin_value(loro, scene, id, input, value.as_ref())?;
             }
         }
         document.project()?;
@@ -177,9 +209,11 @@ mod tests {
         let b = place(&mut document, &mut minter, "post.fs");
         let mut history = History::new(&document);
         let c = minter.mint();
+        let scene = scene(&mut document);
         let edits = [
             Edit::AddNode {
                 id: c,
+                scene,
                 payload: classical("generator.fs", c),
                 pos: Pos2::new(50.0, 60.0),
             },
@@ -236,6 +270,7 @@ mod tests {
         let id = minter.mint();
         Edit::AddNode {
             id,
+            scene: scene(&mut document),
             payload: classical("post.fs", id),
             pos: Pos2::new(7.0, 8.0),
         }
@@ -249,12 +284,28 @@ mod tests {
         assert!(!document.graph().contains(id));
         history.undo(&mut document).unwrap();
 
-        let node = document.graph().node(id).unwrap();
+        let node = document.node(id).unwrap();
         assert_eq!(node.pos, Pos2::new(7.0, 8.0));
         assert!(matches!(
             node.payload.authored(),
             AuthoredNode::Classical(classical) if classical.definition == def_id("post.fs")
         ));
+    }
+
+    /// The wires go with the node: an edit leaves no wire to a node that is
+    /// gone, hidden ones included.
+    #[test]
+    fn removing_a_node_removes_its_wires() {
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut document = Document::new();
+        let a = place(&mut document, &mut minter, "generator.fs");
+        let b = place(&mut document, &mut minter, "post.fs");
+        add_wire(&mut document, wire(a, b, "inputImage"));
+
+        Edit::RemoveNode(a).apply(&mut document).unwrap();
+        let scene = document.scene(document.scene_of(b).unwrap()).unwrap();
+        assert!(scene.graph().wires().is_empty());
+        assert!(scene.stored_wires.is_empty());
     }
 
     /// The preconditions a command owes the edit layer, reported as bugs.
@@ -271,9 +322,24 @@ mod tests {
         assert_eq!(occupied.unwrap_err().kind(), utils::ErrorKind::Internal);
         assert_eq!(document.graph().wires().len(), 1, "nothing was fixed up");
 
-        let wired = Edit::RemoveNode(c).apply(&mut document);
-        assert_eq!(wired.unwrap_err().kind(), utils::ErrorKind::Internal);
-        assert!(document.graph().contains(c));
+        let other_scene = SceneId::new().unwrap();
+        Edit::AddScene {
+            id: other_scene,
+            name: "Other".to_owned(),
+        }
+        .apply(&mut document)
+        .unwrap();
+        let d = minter.mint();
+        Edit::AddNode {
+            id: d,
+            scene: other_scene,
+            payload: classical("post.fs", d),
+            pos: Pos2::ZERO,
+        }
+        .apply(&mut document)
+        .unwrap();
+        let across = Edit::AddWire(wire(a, d, "inputImage")).apply(&mut document);
+        assert_eq!(across.unwrap_err().kind(), utils::ErrorKind::Internal);
 
         let missing = Edit::MoveNode {
             id: minter.mint(),

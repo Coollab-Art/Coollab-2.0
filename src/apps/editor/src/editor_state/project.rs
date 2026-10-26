@@ -3,7 +3,7 @@
 
 use super::EditorState;
 use crate::command::History;
-use crate::document::Document;
+use crate::document::{Document, Edit, SceneId};
 use crate::node_graph::NodeGraphState;
 use crate::project::{Project, SavingAs, UnsavedChanges};
 use loro::{LoroDoc, VersionVector};
@@ -24,6 +24,17 @@ impl EditorState {
         let mut document = Document::from_loro(loro)?;
         document.reconcile_with_library(&self.nodes_lib)?;
         let written = document.loro().oplog_vv();
+        // A project always has a scene to place nodes in. Made after
+        // `written`, so it is saved, and before the history, so it can't be
+        // undone.
+        if document.scenes().next().is_none() {
+            Edit::AddScene {
+                id: SceneId::new()?,
+                name: "Scene 1".to_owned(),
+            }
+            .apply(&mut document)?;
+            document.commit(None);
+        }
         let project = Project::new(folder, is_untitled, id, &document, written);
         self.settings.remember_project(project.folder(), None)?;
         self.history = History::new(&document);

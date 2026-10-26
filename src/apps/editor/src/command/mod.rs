@@ -27,7 +27,7 @@ pub mod server;
 pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
-use crate::document::{Document, Edit, NodeId, NodeIdMinter};
+use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
@@ -540,11 +540,11 @@ impl<'a> CommandContext<'a> {
 
     /// Steps the document back one entry, and returns the nodes it touched.
     /// Not an entry of its own: the entry moves to the redo stack.
-    pub fn undo(&mut self) -> Result<BTreeSet<NodeId>> {
+    pub fn undo(&mut self) -> Result<Changes> {
         self.history.undo(self.document)
     }
 
-    pub fn redo(&mut self) -> Result<BTreeSet<NodeId>> {
+    pub fn redo(&mut self) -> Result<Changes> {
         self.history.redo(self.document)
     }
 

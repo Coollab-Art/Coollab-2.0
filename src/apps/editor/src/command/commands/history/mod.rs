@@ -9,20 +9,36 @@ pub use redo::Redo;
 pub use undo::Undo;
 
 use crate::command::CommandContext;
-use crate::document::NodeId;
+use crate::document::{Changes, NodeId};
 use std::collections::BTreeSet;
 
-/// Selects the nodes an undo or a redo changed, so the user sees what it did:
-/// with teammates, it can be a change they did not just make. Leaves the
-/// selection alone when it only deleted.
+/// Shows the scene an undo or a redo changed and selects the nodes it changed
+/// there, so the user sees what it did: with teammates, it can be a change
+/// they did not just make. Leaves the selection alone when it only deleted.
 // TODO(Multi-User) also bring them into view when they are off-screen
 // (`209-Undo Scope and Drag Preview.md`). Not `canvas.focus` as it is: it
 // frames the layout of the frame before, where a node the undo moved or
 // brought back is not yet, and it moves the view even when they are visible.
-fn show_changed_nodes(ctx: &mut CommandContext, touched: BTreeSet<NodeId>) {
-    let changed: BTreeSet<NodeId> = touched
+fn show_changes(ctx: &mut CommandContext, changes: Changes) {
+    let scene = changes
+        .nodes
+        .iter()
+        .find_map(|node| ctx.document.scene_of(*node))
+        .or_else(|| {
+            changes
+                .scenes
+                .iter()
+                .copied()
+                .find(|scene| ctx.document.scene(*scene).is_some())
+        });
+    let Some(scene) = scene else {
+        return;
+    };
+    ctx.node_graph.show_scene(scene);
+    let changed: BTreeSet<NodeId> = changes
+        .nodes
         .into_iter()
-        .filter(|id| ctx.document.graph().contains(*id))
+        .filter(|node| ctx.document.scene_of(*node) == Some(scene))
         .collect();
     if !changed.is_empty() {
         ctx.node_graph.set_selection(changed);

@@ -2,8 +2,9 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredNode, Document};
+use crate::document::{AuthoredNode, Document, GraphNode, NodeId};
 use crate::node_graph::NodeGraphState;
+use egui_noodle::Node;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -36,43 +37,56 @@ impl Command for Dump {
 /// The whole document as JSON: what `document.dump` answers, and the
 /// project a bug report sends.
 pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
-    let nodes: Vec<serde_json::Value> = document
-            .graph()
-            .nodes()
-            .map(|(id, node)| {
-                let payload = match node.payload.authored() {
-                    AuthoredNode::Classical(classical) => {
-                        json!({ "definition": classical.definition })
-                    }
-                    AuthoredNode::Switcher(switcher) => json!({
-                        "switcher": {
-                            "cards": switcher.cards.iter().map(|card| &card.definition).collect::<Vec<_>>(),
-                            "transition": switcher.transition,
-                        }
-                    }),
-                };
-                // By pin name; a value whose pin is gone shows its input id.
-                let pin_values: serde_json::Map<String, serde_json::Value> = node
-                    .payload
-                    .pin_values()
-                    .iter()
-                    .map(|(input, value)| {
-                        let name = node
-                            .payload
-                            .input_pin(*input)
-                            .map_or_else(|| input.0.to_string(), |pin| pin.name().to_owned());
-                        (name, json!(value))
-                    })
-                    .collect();
-                json!({ "id": id, "pos": node.pos, "payload": payload, "pin_values": pin_values })
+    let scenes: Vec<serde_json::Value> = document
+        .scenes()
+        .map(|(id, scene)| {
+            let nodes: Vec<serde_json::Value> = scene
+                .graph()
+                .nodes()
+                .map(|(id, node)| node_json(id, node))
+                .collect();
+            json!({
+                "id": id,
+                "name": scene.name(),
+                "nodes": nodes,
+                "wires": scene.graph().wires(),
             })
-            .collect();
+        })
+        .collect();
     json!({
-        "nodes": nodes,
-        "wires": document.graph().wires(),
+        "scenes": scenes,
+        "shown_scene": node_graph.shown_scene(document),
         "preview_root": node_graph.preview_root(document),
         "selection": node_graph.canvas.selection().nodes,
     })
+}
+
+fn node_json(id: NodeId, node: &Node<GraphNode>) -> serde_json::Value {
+    let payload = match node.payload.authored() {
+        AuthoredNode::Classical(classical) => {
+            json!({ "definition": classical.definition })
+        }
+        AuthoredNode::Switcher(switcher) => json!({
+            "switcher": {
+                "cards": switcher.cards.iter().map(|card| &card.definition).collect::<Vec<_>>(),
+                "transition": switcher.transition,
+            }
+        }),
+    };
+    // By pin name; a value whose pin is gone shows its input id.
+    let pin_values: serde_json::Map<String, serde_json::Value> = node
+        .payload
+        .pin_values()
+        .iter()
+        .map(|(input, value)| {
+            let name = node
+                .payload
+                .input_pin(*input)
+                .map_or_else(|| input.0.to_string(), |pin| pin.name().to_owned());
+            (name, json!(value))
+        })
+        .collect();
+    json!({ "id": id, "pos": node.pos, "payload": payload, "pin_values": pin_values })
 }
 
 impl StaticRisk for Dump {

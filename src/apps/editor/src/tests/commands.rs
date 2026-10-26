@@ -103,7 +103,6 @@ fn selecting_a_single_node_previews_it_without_an_undo_entry() {
 fn switcher_node(editor: &TestEditor, node: NodeId) -> SwitcherNode {
     editor
         .document()
-        .graph()
         .node(node)
         .unwrap()
         .payload
@@ -113,13 +112,7 @@ fn switcher_node(editor: &TestEditor, node: NodeId) -> SwitcherNode {
 }
 
 fn active_card(editor: &TestEditor, node: NodeId) -> Option<usize> {
-    editor
-        .document()
-        .graph()
-        .node(node)
-        .unwrap()
-        .payload
-        .active_card()
+    editor.document().node(node).unwrap().payload.active_card()
 }
 
 #[test]

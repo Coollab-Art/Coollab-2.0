@@ -215,9 +215,12 @@ impl EditorState {
     /// A value that no longer fits its pin - its shader changed the pin's type
     /// since - is reported on the node, and the pin keeps its default.
     fn project_authored_values(&mut self) {
-        let graph = self.document.graph();
         let mut misfits = BTreeMap::new();
-        for (id, node) in graph.nodes() {
+        let nodes = self
+            .document
+            .scenes()
+            .flat_map(|(_, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
+        for (graph, (id, node)) in nodes {
             for pin in node.payload.input_pins() {
                 let Some(metadata) = pin.metadata() else {
                     continue; // Only a wire can feed it.
@@ -352,7 +355,7 @@ impl EditorState {
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
         CompileKey {
-            topology_revision: self.document.graph().topology_revision(),
+            topology_revision: self.document.topology_key(),
             payload_key: self.document.compilation_payload_key(),
             preview_root: self.node_graph.preview_root(&self.document),
             library_revision: self.nodes_lib.revision(),

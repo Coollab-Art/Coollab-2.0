@@ -1,0 +1,56 @@
+//! The row of scene tabs above the canvas: click to show one, double-click to
+//! rename it, `x` to delete it, `+` to add one.
+
+use crate::command::{CommandQueue, commands};
+use crate::document::{Document, SceneId};
+use egui::{Key, Ui};
+
+pub(super) fn show(
+    ui: &mut Ui,
+    document: &Document,
+    shown: SceneId,
+    renaming: &mut Option<(SceneId, String)>,
+    commands: &mut CommandQueue,
+) {
+    let can_delete = document.scenes().nth(1).is_some();
+    ui.horizontal(|ui| {
+        for (id, scene) in document.scenes() {
+            match renaming {
+                Some((renamed, name)) if *renamed == id => {
+                    let response = ui.add(egui::TextEdit::singleline(name).desired_width(120.0));
+                    response.request_focus();
+                    if ui.input(|input| input.key_pressed(Key::Escape)) {
+                        *renaming = None;
+                    } else if response.lost_focus() {
+                        if !name.trim().is_empty() && name != scene.name() {
+                            commands.push(commands::scene::Rename {
+                                scene: id,
+                                name: name.trim().to_owned(),
+                            });
+                        }
+                        *renaming = None;
+                    }
+                }
+                _ => {
+                    let response = ui.selectable_label(id == shown, scene.name());
+                    if response.double_clicked() {
+                        *renaming = Some((id, scene.name().to_owned()));
+                    } else if response.clicked() {
+                        commands.push(commands::scene::Show { scene: id });
+                    }
+                }
+            }
+            if can_delete
+                && ui
+                    .small_button("x")
+                    .on_hover_text(format!("Delete {}", scene.name()))
+                    .clicked()
+            {
+                commands.push(commands::scene::Delete { scene: id });
+            }
+        }
+        if ui.button("+").on_hover_text("Add a scene").clicked() {
+            commands.push(commands::scene::Add);
+        }
+    });
+}

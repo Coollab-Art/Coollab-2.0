@@ -11,7 +11,7 @@ use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Place a new node in the middle of a wire: the wire's source feeds its
 /// image input, its image feeds the wire's old target, and the nodes on
@@ -56,12 +56,15 @@ impl Command for InsertNodeIntoWire {
             )
         };
         let rect = Rect::from_center_size(self.center, size);
-        let moves = ctx.node_graph.canvas.make_room(
-            ctx.document.graph(),
-            self.wire,
-            rect,
-            &ctx.node_graph.style,
-        );
+        let (scene, graph) = ctx
+            .document
+            .scene_of(self.wire.to.node)
+            .and_then(|scene| Some((scene, ctx.document.scene(scene)?.graph())))
+            .internal_context("inserting into a wire of no scene")?;
+        let moves = ctx
+            .node_graph
+            .canvas
+            .make_room(graph, self.wire, rect, &ctx.node_graph.style);
 
         for node_move in moves {
             ctx.apply(Edit::MoveNode {
@@ -71,6 +74,7 @@ impl Command for InsertNodeIntoWire {
         }
         ctx.apply(Edit::AddNode {
             id,
+            scene,
             payload,
             pos: rect.min,
         })?;

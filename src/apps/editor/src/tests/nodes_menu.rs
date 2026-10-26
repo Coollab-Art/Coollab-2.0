@@ -7,8 +7,10 @@ use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 
 fn switcher(editor: &mut TestEditor) {
+    let scene = super::shown_scene(editor);
     editor.node(crate::command::commands::graph::AddNode {
         definition: switcher_definition_id(),
+        scene,
         pos: Pos2::ZERO,
     });
 }

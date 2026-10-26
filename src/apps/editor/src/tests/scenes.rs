@@ -1,0 +1,103 @@
+//! Several scenes in one project: each keeps its own nodes, and undo knows
+//! which one it changed.
+
+use super::{connect, place, shown_scene, undo, wires};
+use crate::command::commands::scene;
+use crate::command::{CommandCompletion, CommandOutput};
+use crate::document::SceneId;
+use crate::test_harness::TestEditor;
+use egui::Pos2;
+
+fn add_scene(editor: &mut TestEditor) -> SceneId {
+    let completion = editor.run_command(scene::Add).unwrap();
+    let CommandCompletion::Done(CommandOutput::Json(json)) = completion else {
+        panic!("expected the scene's id, got {completion:?}");
+    };
+    serde_json::from_value(json["scene"].clone()).unwrap()
+}
+
+fn node_count(editor: &TestEditor, scene: SceneId) -> usize {
+    editor
+        .document()
+        .scene(scene)
+        .unwrap()
+        .graph()
+        .nodes()
+        .count()
+}
+
+#[test]
+fn a_new_project_has_one_scene() {
+    let editor = TestEditor::new();
+    assert_eq!(editor.document().scenes().count(), 1);
+}
+
+#[test]
+fn each_scene_keeps_its_nodes_across_a_restart() {
+    let mut editor = TestEditor::new();
+    let first = shown_scene(&editor);
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    let second = add_scene(&mut editor);
+    assert_eq!(shown_scene(&editor), second, "a new scene is shown");
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    place(&mut editor, "post.fs", Pos2::ZERO);
+    editor
+        .run_command(scene::Rename {
+            scene: second,
+            name: "Intro".to_owned(),
+        })
+        .unwrap();
+    editor.settle();
+
+    let editor = editor.restart();
+    assert_eq!(node_count(&editor, first), 1);
+    assert_eq!(node_count(&editor, second), 2);
+    assert_eq!(editor.document().scene(second).unwrap().name(), "Intro");
+}
+
+/// Deleting a scene takes everything in it, and undo brings all of it back.
+#[test]
+fn undoing_the_deletion_of_a_scene_brings_back_its_nodes_and_wires() {
+    let mut editor = TestEditor::new();
+    let scene = add_scene(&mut editor);
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    connect(&mut editor, generator, post, "inputImage");
+    let wired = wires(&editor);
+
+    editor.run_command(scene::Delete { scene }).unwrap();
+    assert!(editor.document().scene(scene).is_none());
+    assert!(!editor.document().contains(generator));
+
+    undo(&mut editor);
+    assert_eq!(node_count(&editor, scene), 2);
+    assert_eq!(wires(&editor), wired);
+}
+
+#[test]
+fn the_last_scene_cannot_be_deleted() {
+    let mut editor = TestEditor::new();
+    let scene = shown_scene(&editor);
+    let completion = editor.run_command(scene::Delete { scene }).unwrap();
+    assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
+}
+
+/// Undo shows the scene it changed, so the user sees what it did.
+#[test]
+fn undo_shows_the_scene_it_changed() {
+    let mut editor = TestEditor::new();
+    let first = shown_scene(&editor);
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let second = add_scene(&mut editor);
+    // A client moving a node of a scene the user is not looking at.
+    editor
+        .run_command(crate::command::commands::graph::MoveNodesBy {
+            nodes: [node].into(),
+            delta: egui::Vec2::new(10.0, 0.0),
+        })
+        .unwrap();
+    assert_eq!(shown_scene(&editor), second);
+
+    undo(&mut editor);
+    assert_eq!(shown_scene(&editor), first);
+}

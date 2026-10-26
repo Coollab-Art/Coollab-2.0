@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, new_payload};
+use crate::document::{Edit, SceneId, new_payload};
 use compiler_frontend::nodeslib::NodeDefinitionId;
 use egui::Pos2;
 use schemars::JsonSchema;
@@ -14,6 +14,8 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct AddNode {
     pub definition: NodeDefinitionId,
+    /// The scene it goes in.
+    pub scene: SceneId,
     /// Graph space, the node's top-left corner.
     #[schemars(with = "schema::Xy")]
     pub pos: Pos2,
@@ -25,6 +27,7 @@ impl Command for AddNode {
         let payload = new_payload(ctx.library, &self.definition, id)?;
         ctx.apply(Edit::AddNode {
             id,
+            scene: self.scene,
             payload,
             pos: self.pos,
         })?;
@@ -34,6 +37,11 @@ impl Command for AddNode {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
+        if ctx.document.scene(self.scene).is_none() {
+            return Availability::Unavailable {
+                reason: format!("scene {} is no longer in the project", self.scene),
+            };
+        }
         if ctx.library.find(&self.definition).is_some() {
             Availability::Available
         } else {

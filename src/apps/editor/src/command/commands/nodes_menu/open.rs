@@ -7,7 +7,7 @@ use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use egui::Pos2;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Open the nodes menu. Its own command because opening it is its own user
 /// action - what the picked node then does is `context`'s business, and is a
@@ -37,8 +37,13 @@ impl Default for Open {
 
 impl Command for Open {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let scene = ctx
+            .node_graph
+            .shown_scene(ctx.document)
+            .internal_context("opening the nodes menu with no scene, which availability refuses")?;
         *ctx.nodes_menu_request = Some(NodesMenuRequest {
             context: self.context,
+            scene,
             at: self.at.unwrap_or_else(|| {
                 let canvas = &ctx.node_graph.canvas;
                 canvas
@@ -50,8 +55,13 @@ impl Command for Open {
         Ok(CommandOutput::Nothing.into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
-        Availability::Available
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        match ctx.node_graph.shown_scene(ctx.document) {
+            Some(_) => Availability::Available,
+            None => Availability::Unavailable {
+                reason: "the project has no scene yet".to_owned(),
+            },
+        }
     }
 
     fn display_name(&self) -> String {

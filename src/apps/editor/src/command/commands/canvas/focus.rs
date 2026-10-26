@@ -34,7 +34,11 @@ impl Default for Focus {
 impl Focus {
     fn nodes(&self, ctx: &CommandContext) -> Vec<NodeId> {
         match &self.target {
-            FocusTarget::All => ctx.document.graph().nodes().map(|(id, _)| id).collect(),
+            FocusTarget::All => ctx
+                .node_graph
+                .shown_graph(ctx.document)
+                .map(|graph| graph.nodes().map(|(id, _)| id).collect())
+                .unwrap_or_default(),
             FocusTarget::Selection => ctx
                 .node_graph
                 .canvas
@@ -64,7 +68,10 @@ impl Command for Focus {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         let has_nodes = match &self.target {
-            FocusTarget::All => ctx.document.graph().nodes().next().is_some(),
+            FocusTarget::All => ctx
+                .node_graph
+                .shown_graph(ctx.document)
+                .is_some_and(|graph| graph.nodes().next().is_some()),
             FocusTarget::Selection => !ctx.node_graph.canvas.selection().nodes.is_empty(),
             FocusTarget::Nodes(nodes) => !nodes.is_empty(),
         };

@@ -28,40 +28,43 @@ use egui_noodle::Wire;
 /// graph's (`egui-noodle` allows several) nor the edit's (which refuses).
 /// Empty when the wire is already there.
 fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
-    if document.graph().wires().contains(&wire) {
+    let Some(graph) = document.graph_of(wire.to.node) else {
+        // `AddWire` reports the missing node.
+        return vec![Edit::AddWire(wire)];
+    };
+    if graph.wires().contains(&wire) {
         return Vec::new();
     }
-    document
-        .graph()
+    graph
         .sources_of(wire.to)
         .map(|from| Edit::RemoveWire(Wire { from, to: wire.to }))
         .chain(std::iter::once(Edit::AddWire(wire)))
         .collect()
 }
 
-/// The edits that remove `nodes` with every wire touching them, plus `wires`,
-/// then close the chains they sat in with `bridges`. Wires first, nodes after:
-/// an edit removes only an isolated node.
+/// The edits that remove `nodes` - each with every wire touching it - plus
+/// `wires`, then close the chains they sat in with `bridges`.
 fn delete_edits(
     document: &Document,
     nodes: &[NodeId],
     wires: &[Wire<NodeId>],
     bridges: &[Wire<NodeId>],
 ) -> Vec<Edit> {
-    let mut edits = Vec::new();
-    let mut removed_wires = Vec::new();
-    for wire in document.graph().wires() {
-        let touches_a_removed_node =
-            nodes.contains(&wire.from.node) || nodes.contains(&wire.to.node);
-        if (touches_a_removed_node || wires.contains(wire)) && !removed_wires.contains(wire) {
-            removed_wires.push(*wire);
-            edits.push(Edit::RemoveWire(*wire));
-        }
-    }
+    let mut edits: Vec<Edit> = wires
+        .iter()
+        .filter(|wire| {
+            !nodes.contains(&wire.from.node)
+                && !nodes.contains(&wire.to.node)
+                && document
+                    .graph_of(wire.to.node)
+                    .is_some_and(|graph| graph.wires().contains(wire))
+        })
+        .map(|wire| Edit::RemoveWire(*wire))
+        .collect();
     edits.extend(
         nodes
             .iter()
-            .filter(|node| document.graph().contains(**node))
+            .filter(|node| document.contains(**node))
             .map(|node| Edit::RemoveNode(*node)),
     );
     // A bridge lands on the input the removed node used to feed, which the
@@ -72,7 +75,11 @@ fn delete_edits(
 
 /// Available only while the wire is still there.
 fn require_wire(ctx: &CommandContext, wire: Wire<NodeId>) -> Availability {
-    if ctx.document.graph().wires().contains(&wire) {
+    if ctx
+        .document
+        .graph_of(wire.to.node)
+        .is_some_and(|graph| graph.wires().contains(&wire))
+    {
         Availability::Available
     } else {
         Availability::Unavailable {
