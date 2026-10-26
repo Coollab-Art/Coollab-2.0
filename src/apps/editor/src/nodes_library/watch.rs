@@ -2,8 +2,9 @@
 //! reload a trigger fires on the watcher's native events, and the poll that
 //! catches what the native watcher misses.
 
-use super::{NodeFileChange, read_node_file_changes, watch_node_folder};
+use super::{NodeFileChange, read_node_file_changes, watch_node_folders};
 use crate::editor_state::EditorState;
+use compiler_frontend::nodeslib::Library;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -20,7 +21,7 @@ use utils::{Result, foldwatch};
 pub fn watch_node_files(
     tasks: &Tasks,
     watcher: &Arc<foldwatch::Watcher>,
-    nodes_root: PathBuf,
+    roots: Vec<(Library, PathBuf)>,
 ) -> Result<()> {
     let reload = Trigger::new(
         tasks,
@@ -37,7 +38,7 @@ pub fn watch_node_files(
             let watcher = Arc::downgrade(watcher);
             move || ReloadNodeFiles {
                 watcher: watcher.clone(),
-                nodes_root: nodes_root.clone(),
+                roots: roots.clone(),
             }
         },
     );
@@ -64,7 +65,7 @@ pub fn watch_node_files(
 /// up before any file is read.
 #[derive(Debug)]
 pub struct StartWatchingNodeFiles {
-    pub nodes_root: PathBuf,
+    pub roots: Vec<(Library, PathBuf)>,
 }
 
 impl Task for StartWatchingNodeFiles {
@@ -115,10 +116,8 @@ impl Task for StartWatchingNodeFiles {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let nodes_root = self.nodes_root;
-        let watched = task
-            .blocking(move || watch_node_folder(&nodes_root))
-            .await?;
+        let roots = self.roots;
+        let watched = task.blocking(move || watch_node_folders(&roots)).await?;
         task.main(|editor: &mut EditorState| match watched {
             Ok(watcher) => editor.watch_node_files(watcher),
             // Where the user looks: with no node files, the node menu
@@ -143,7 +142,7 @@ impl Task for StartWatchingNodeFiles {
 /// the library and the document are.
 struct ReloadNodeFiles {
     watcher: Weak<foldwatch::Watcher>,
-    nodes_root: PathBuf,
+    roots: Vec<(Library, PathBuf)>,
 }
 
 impl std::fmt::Debug for ReloadNodeFiles {
@@ -202,16 +201,13 @@ impl Task for ReloadNodeFiles {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let Self {
-            watcher,
-            nodes_root,
-        } = self;
+        let Self { watcher, roots } = self;
         // Gone with the editor: nothing left to reload for.
         let Some(watcher) = watcher.upgrade() else {
             return Ok(());
         };
         let (changes, watch_failure): (Vec<NodeFileChange>, _) = task
-            .blocking(move || read_node_file_changes(&watcher, &nodes_root))
+            .blocking(move || read_node_file_changes(&watcher, &roots))
             .await?;
         task.main(|editor: &mut EditorState| editor.apply_node_file_changes(changes, watch_failure))
             .await

@@ -1,7 +1,7 @@
 use crate::command::{CommandQueue, commands};
 use crate::document::NodeId;
 use crate::nodes_menu::nodes_menu;
-use compiler_frontend::nodeslib::{NodeDefinition, NodeDefinitionId, NodesLibrary};
+use compiler_frontend::nodeslib::{LibraryEntryId, NodeDefinition, NodesLibrary};
 use egui::{Color32, Ui};
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
@@ -27,7 +27,7 @@ pub const ACTIVE_SCENE: &str = "active_scene";
 pub struct SwitcherNode {
     pub cards: Vec<SwitcherCard>,
     /// What the switcher crossfades with. `None` cuts.
-    pub transition: Option<NodeDefinitionId>,
+    pub transition: Option<LibraryEntryId>,
 }
 
 impl SwitcherNode {
@@ -36,7 +36,7 @@ impl SwitcherNode {
     }
 
     /// The scenes, in card order - what `NodeConfig::Switcher` is built from.
-    pub fn scenes(&self) -> Vec<NodeDefinitionId> {
+    pub fn scenes(&self) -> Vec<LibraryEntryId> {
         self.cards
             .iter()
             .map(|card| card.definition.clone())
@@ -48,13 +48,13 @@ impl SwitcherNode {
 pub struct SwitcherCard {
     /// The scene this card shows. A whole node, because a node is the currency
     /// everything is expressed in: a user-authored graph becomes a node too.
-    pub definition: NodeDefinitionId,
+    pub definition: LibraryEntryId,
     pub accent_color: Color32,
 }
 
 impl SwitcherCard {
     /// A card at this position in the row, with the accent the position gets.
-    pub fn new(definition: NodeDefinitionId, index: usize) -> Self {
+    pub fn new(definition: LibraryEntryId, index: usize) -> Self {
         Self {
             definition,
             accent_color: CARD_COLORS[index % CARD_COLORS.len()],

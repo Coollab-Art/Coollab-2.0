@@ -4,7 +4,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, SceneId, new_payload};
-use compiler_frontend::nodeslib::NodeDefinitionId;
+use compiler_frontend::nodeslib::LibraryEntryId;
 use egui::Pos2;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -13,7 +13,7 @@ use utils::Result;
 /// Place a node from the library, unwired, and select it.
 #[derive(Deserialize, JsonSchema)]
 pub struct AddNode {
-    pub definition: NodeDefinitionId,
+    pub definition: LibraryEntryId,
     /// The scene it goes in.
     pub scene: SceneId,
     /// Graph space, the node's top-left corner.

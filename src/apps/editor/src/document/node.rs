@@ -7,7 +7,7 @@ use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler::variable_id_of_unwired_pin;
 use compiler_frontend::nodeslib::{
-    NodeConfig, NodeDefinition, NodeDefinitionId, NodesLibrary, switcher_definition_id,
+    LibraryEntryId, NodeConfig, NodeDefinition, NodesLibrary, switcher_definition_id,
 };
 use compiler_frontend::ui_graph::instantiate;
 use egui_noodle::{InputId, OutputId};
@@ -42,7 +42,7 @@ pub struct GraphNode {
 
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum AuthoredNode {
-    /// An ISF node resolved by `NodeDefinitionId` against the `NodesLibrary`.
+    /// An ISF node resolved by `LibraryEntryId` against the `NodesLibrary`.
     Classical(ClassicalNode),
     /// A row of scene cards. The user clicks one to make it active, and the
     /// switcher crossfades to it. See [[Image Switcher (Launchpad Node)]].
@@ -52,7 +52,7 @@ pub enum AuthoredNode {
 
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClassicalNode {
-    pub definition: NodeDefinitionId,
+    pub definition: LibraryEntryId,
 }
 
 impl GraphNode {
@@ -152,7 +152,7 @@ impl GraphNode {
 
     /// The library entry this node was placed from - a switcher's is the
     /// builtin's, like any other node's is its own.
-    pub fn definition(&self) -> NodeDefinitionId {
+    pub fn definition(&self) -> LibraryEntryId {
         match &self.authored {
             AuthoredNode::Classical(classical) => classical.definition.clone(),
             AuthoredNode::Switcher(_) => switcher_definition_id(),
@@ -224,7 +224,7 @@ pub fn output_id(name: &str) -> OutputId {
 /// regardless would give a switcher a payload that can never carry cards.
 pub fn new_payload(
     library: &NodesLibrary,
-    definition: &NodeDefinitionId,
+    definition: &LibraryEntryId,
     id: NodeId,
 ) -> Result<GraphNode> {
     let config = library
@@ -249,20 +249,20 @@ pub fn new_payload(
 /// The first image input rather than the first input at all: a post-process's
 /// image is what a wire carries, and it is not always declared first. `None`
 /// for a node that takes no image, and for a definition that is not there.
-pub fn first_image_input(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<InputId> {
+pub fn first_image_input(library: &NodesLibrary, definition: &LibraryEntryId) -> Option<InputId> {
     let pins = default_instance(library, definition)?.input_pins();
     first_image_input_of(&pins)
 }
 
 /// The pin an image wire would leave a node placed from `definition` by - see
 /// [`first_image_input`].
-pub fn image_output_of(library: &NodesLibrary, definition: &NodeDefinitionId) -> Option<OutputId> {
+pub fn image_output_of(library: &NodesLibrary, definition: &LibraryEntryId) -> Option<OutputId> {
     image_output_of_specs(&default_instance(library, definition)?.output_pin_specs())
 }
 
 fn default_instance<'a>(
     library: &'a NodesLibrary,
-    definition: &NodeDefinitionId,
+    definition: &LibraryEntryId,
 ) -> Option<&'a dyn DataNode> {
     library
         .find(definition)
@@ -286,6 +286,6 @@ fn image_output_of_specs(specs: &[OutputPinSpec]) -> Option<OutputId> {
 /// a variable-ID scope and fail to compile together. Node ids are never
 /// recycled, so the label is stable for as long as the node exists - the
 /// wider [[Node Identity]] question is what survives a save and a load.
-pub fn instance_label(definition: &NodeDefinitionId, id: NodeId) -> String {
+pub fn instance_label(definition: &LibraryEntryId, id: NodeId) -> String {
     format!("{} #{}", definition.name, id)
 }

@@ -20,12 +20,18 @@ use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::ir::DtnSwitcher;
 use compiler::isf::DtnIsf;
 use runtime::operations::prelude::DataType;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{internal_error, user_error};
+use utils::{OptionExt, internal_error, user_error};
 
 /// Hierarchical catalog of the node definitions discovered on disk
-/// (Tab -> Category -> Node). Hot-reloaded by the editor as files change. Look
-/// up a definition with `find(NodeDefinitionId)`.
+/// (Tab -> Category -> Node), in the libraries' folders: the ones we ship,
+/// and the user's. Hot-reloaded by the editor as files change. Look up a
+/// definition with `find(LibraryEntryId)`.
+///
+/// The tabs merge the libraries, and never say which an entry comes from: an
+/// entry of the user's library shadows a shipped one at the same tab, category
+/// and name, which stays findable by its id.
 ///
 /// One flat list of tabs: how nodes should be grouped for the user (generators,
 /// modifiers, transitions, ...) is a question about pin semantics that is not
@@ -34,9 +40,12 @@ use utils::{internal_error, user_error};
 #[derive(Debug, Clone)]
 pub struct NodesLibrary {
     tabs: Vec<Tab>,
-    /// Where the node files live. Needed to build a prototype, and held here so
-    /// that nothing further down the chain has to be told about it.
-    nodes_root: PathBuf,
+    /// The shipped entries a user entry hides from `tabs`.
+    shadowed: Vec<NodeDefinition>,
+    /// Where each library's node files live. Needed to build a prototype, and
+    /// held here so that nothing further down the chain has to be told about
+    /// it.
+    roots: BTreeMap<Library, PathBuf>,
     /// Bumped by every change to the library, so a consumer can tell a
     /// reload happened by comparing two values rather than being told.
     revision: u64,
@@ -58,7 +67,7 @@ pub struct Category {
 /// on it, and what a freshly placed one starts with.
 #[derive(Debug, Clone)]
 pub struct NodeDefinition {
-    pub id: NodeDefinitionId,
+    pub id: LibraryEntryId,
     /// What `instantiate` clones, and - see [`default_instance`] - the node a
     /// freshly placed instance is. Private: a caller that reached past
     /// `DataNode` into the concrete type would be back to knowing what an ISF
@@ -93,15 +102,16 @@ pub enum NodeConfig {
     /// scene is live: that is a blackboard variable, so that a card, the
     /// inspector and OSC all drive the same thing.
     Switcher {
-        scenes: Vec<NodeDefinitionId>,
-        transition: Option<NodeDefinitionId>,
+        scenes: Vec<LibraryEntryId>,
+        transition: Option<LibraryEntryId>,
     },
 }
 
 /// The Switcher builtin's identity - what the editor places, and what it looks
 /// a placed one's pins up by.
-pub fn switcher_definition_id() -> NodeDefinitionId {
-    NodeDefinitionId {
+pub fn switcher_definition_id() -> LibraryEntryId {
+    LibraryEntryId {
+        library: Library::Builtin,
         tab: "Builtin".to_owned(),
         category: "Control".to_owned(),
         name: "Switcher".to_owned(),
@@ -125,15 +135,15 @@ impl NodeDefinition {
     /// Parses a node file's `content` as ISF, building its prototype - the
     /// slow half of a hot-reload, which needs no library and so runs off the
     /// thread that owns it. A file that no longer parses is rejected here
-    /// rather than reaching the editor half-built. `nodes_root` is the
-    /// library's, which the ISF's relative paths resolve against. Also what
+    /// rather than reaching the editor half-built. `root` is the entry's
+    /// library's folder, which the ISF's relative paths resolve against. Also what
     /// loaded differently from what the file asked for, for the app to show.
     pub fn parse(
-        nodes_root: &Path,
-        id: &NodeDefinitionId,
+        root: &Path,
+        id: &LibraryEntryId,
         content: &str,
     ) -> utils::Result<(NodeDefinition, Vec<utils::Error>)> {
-        let folder = nodes_root.join(&id.tab).join(&id.category);
+        let folder = root.join(&id.tab).join(&id.category);
         let (prototype, warnings) = DtnIsf::new(&folder, content, &id.name)?;
         let definition = NodeDefinition {
             id: id.clone(),
@@ -204,30 +214,67 @@ impl NodeDefinition {
     }
 }
 
-/// Stable identifier for a node definition in the library.
-/// Used to look up the definition from instance-side code (e.g. a node placed in
-/// a graph) without holding a reference or index that would go stale when the library
-/// is mutated (hot-reload, add/remove).
+/// The folders entries are read from.
 #[derive(
-    Debug, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    Hash,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
-pub struct NodeDefinitionId {
+pub enum Library {
+    /// What we ship, and the builtins.
+    Builtin,
+    /// The user's own folder.
+    User,
+}
+
+/// Names an entry of a library: which library, and where in it. Stable for as
+/// long as the file is not moved; a project's copy of the entry keeps working
+/// when it is, only losing the link to it (`211-Scenes and Library
+/// Copies.md`).
+#[derive(
+    Debug,
+    Clone,
+    Hash,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+pub struct LibraryEntryId {
+    pub library: Library,
     pub tab: String,
     pub category: String,
     pub name: String,
 }
 
-impl NodeDefinitionId {
+impl LibraryEntryId {
+    /// Where an entry of `library` would shadow this one, or be shadowed by it.
+    fn same_place(&self, other: &LibraryEntryId) -> bool {
+        self.tab == other.tab && self.category == other.category && self.name == other.name
+    }
+
     /// Expects the layout `<root>/<tab>/<category>/<name>`.
     pub fn from_path(
         path: &std::path::Path,
-        nodes_root_path: &std::path::Path,
+        library: Library,
+        root: &std::path::Path,
     ) -> utils::Result<Self> {
-        let relative = path.strip_prefix(nodes_root_path).map_err(|_| {
+        let relative = path.strip_prefix(root).map_err(|_| {
             internal_error!(
-                "Node path '{}' is not inside nodes root '{}'",
+                "Node path '{}' is not inside the library folder '{}'",
                 path.display(),
-                nodes_root_path.display()
+                root.display()
             )
         })?;
         let components: Vec<&str> = relative
@@ -241,7 +288,8 @@ impl NodeDefinitionId {
             )
             .fix("move it into a category folder, inside a tab folder of the nodes folder"));
         }
-        Ok(NodeDefinitionId {
+        Ok(LibraryEntryId {
+            library,
             tab: components[0].into(),
             category: components[1].into(),
             name: components[2].into(), // TODO(Compiler) do we need to remove the extension?
@@ -256,13 +304,16 @@ pub fn read_node_content(path: &std::path::Path) -> utils::Result<String> {
 }
 
 impl NodesLibrary {
-    pub fn new(nodes_root: impl Into<PathBuf>) -> Self {
+    /// With the shipped nodes in `builtin_root`; the user's library has no
+    /// folder until [`Self::with_user_root`].
+    pub fn new(builtin_root: impl Into<PathBuf>) -> Self {
         let mut library = Self {
             tabs: vec![],
-            nodes_root: nodes_root.into(),
+            shadowed: vec![],
+            roots: BTreeMap::from([(Library::Builtin, builtin_root.into())]),
             revision: 0,
         };
-        // Seeded once: a builtin has no file under `nodes_root`, so nothing a
+        // Seeded once: a builtin has no file under the roots, so nothing a
         // hot-reload does can drop it.
         for definition in builtin_definitions() {
             let id = definition.id.clone();
@@ -273,8 +324,20 @@ impl NodesLibrary {
         library
     }
 
-    pub fn nodes_root(&self) -> &Path {
-        &self.nodes_root
+    pub fn with_user_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.roots.insert(Library::User, root.into());
+        self
+    }
+
+    /// Each library's folder.
+    pub fn roots(&self) -> impl Iterator<Item = (Library, &Path)> {
+        self.roots
+            .iter()
+            .map(|(library, root)| (*library, root.as_path()))
+    }
+
+    pub fn root(&self, library: Library) -> Option<&Path> {
+        self.roots.get(&library).map(PathBuf::as_path)
     }
 
     pub fn tabs(&self) -> &[Tab] {
@@ -287,10 +350,13 @@ impl NodesLibrary {
     /// Returns the definition's warnings.
     pub fn add_or_replace_node(
         &mut self,
-        id: &NodeDefinitionId,
+        id: &LibraryEntryId,
         content: String,
     ) -> utils::Result<Vec<utils::Error>> {
-        let (definition, warnings) = NodeDefinition::parse(&self.nodes_root, id, &content)?;
+        let root = self
+            .root(id.library)
+            .with_internal_context(|| format!("no folder for the {:?} library", id.library))?;
+        let (definition, warnings) = NodeDefinition::parse(root, id, &content)?;
         self.add_or_replace_definition(definition);
         Ok(warnings)
     }
@@ -306,34 +372,62 @@ impl NodesLibrary {
         {
             return;
         }
+        self.revision += 1;
+        if let Some(shadowed) = self
+            .shadowed
+            .iter_mut()
+            .find(|shadowed| shadowed.id == definition.id)
+        {
+            *shadowed = definition;
+            return;
+        }
+        let shown = self.shown_at(&definition.id).map(|shown| shown.id.clone());
+        match shown {
+            // A user entry hides a shipped one; a shipped one stays hidden
+            // behind the user's.
+            Some(shown)
+                if shown.library == Library::User && definition.id.library != Library::User =>
+            {
+                self.shadowed.push(definition);
+                return;
+            }
+            Some(shown) if shown != definition.id => {
+                if let Some(hidden) = self.take_shown(&shown) {
+                    self.shadowed.push(hidden);
+                }
+            }
+            _ => {}
+        }
         get_or_create_tab_mut(&mut self.tabs, &definition.id.tab)
             .get_or_create_category_mut(&definition.id.category)
             .add_or_replace_node(definition);
-        self.revision += 1;
     }
 
-    pub fn remove_node(&mut self, id: &NodeDefinitionId) {
-        for tab in &mut self.tabs {
-            if tab.name == id.tab {
-                for category in &mut tab.categories {
-                    if category.name == id.category {
-                        category.remove_node(&id.name);
-                    }
-                }
-            }
+    /// A shipped entry the removed one hid shows again.
+    pub fn remove_node(&mut self, id: &LibraryEntryId) {
+        self.revision += 1;
+        if let Some(position) = self.shadowed.iter().position(|shadowed| shadowed.id == *id) {
+            self.shadowed.remove(position);
+            return;
         }
-        self.revision += 1;
+        if self.take_shown(id).is_none() {
+            return;
+        }
+        if let Some(position) = self
+            .shadowed
+            .iter()
+            .position(|shadowed| shadowed.id.same_place(id))
+        {
+            let hidden = self.shadowed.remove(position);
+            get_or_create_tab_mut(&mut self.tabs, &hidden.id.tab)
+                .get_or_create_category_mut(&hidden.id.category)
+                .add_or_replace_node(hidden);
+        }
     }
 
-    /// Changes whenever a node is added, replaced or removed.
-    pub fn revision(&self) -> u64 {
-        self.revision
-    }
-
-    /// Resolve a `NodeDefinitionId` to its definition. Returns `None` if no node
-    /// matches (e.g. the library was hot-reloaded and the node was
-    /// removed/renamed).
-    pub fn find(&self, id: &NodeDefinitionId) -> Option<&NodeDefinition> {
+    /// The entry the tabs show at `id`'s tab, category and name, whichever
+    /// library it is from.
+    fn shown_at(&self, id: &LibraryEntryId) -> Option<&NodeDefinition> {
         self.tabs
             .iter()
             .find(|tab| tab.name == id.tab)?
@@ -343,6 +437,32 @@ impl NodesLibrary {
             .nodes
             .iter()
             .find(|node| node.id.name == id.name)
+    }
+
+    fn take_shown(&mut self, id: &LibraryEntryId) -> Option<NodeDefinition> {
+        let category = self
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.name == id.tab)?
+            .categories
+            .iter_mut()
+            .find(|category| category.name == id.category)?;
+        let position = category.nodes.iter().position(|node| node.id == *id)?;
+        Some(category.nodes.remove(position))
+    }
+
+    /// Changes whenever a node is added, replaced or removed.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Resolve a `LibraryEntryId` to its definition, shown or shadowed.
+    /// Returns `None` if no node matches (e.g. the library was hot-reloaded and
+    /// the node was removed/renamed).
+    pub fn find(&self, id: &LibraryEntryId) -> Option<&NodeDefinition> {
+        self.shown_at(id)
+            .filter(|shown| shown.id == *id)
+            .or_else(|| self.shadowed.iter().find(|shadowed| shadowed.id == *id))
     }
 
     /// Every definition, flattened. For a consumer that wants all of them
@@ -414,12 +534,6 @@ impl Category {
             Err(position) => self.nodes.insert(position, definition),
         }
     }
-
-    fn remove_node(&mut self, node_name: &str) {
-        if let Some(pos) = self.nodes.iter().position(|node| node.id.name == node_name) {
-            self.nodes.remove(pos);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -467,8 +581,9 @@ void main() { gl_FragColor = vec4(0.0); }
 void main() { gl_FragColor = vec4(0.0); }
 "#;
 
-    fn def_id(tab: &str, category: &str, name: &str) -> NodeDefinitionId {
-        NodeDefinitionId {
+    fn def_id(tab: &str, category: &str, name: &str) -> LibraryEntryId {
+        LibraryEntryId {
+            library: Library::Builtin,
             tab: tab.into(),
             category: category.into(),
             name: name.into(),
@@ -554,11 +669,14 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
         let revision = lib.revision();
 
-        let (same, _) = NodeDefinition::parse(lib.nodes_root(), &id, GENERATOR_ISF).unwrap();
+        let (same, _) =
+            NodeDefinition::parse(lib.root(Library::Builtin).unwrap(), &id, GENERATOR_ISF).unwrap();
         lib.add_or_replace_definition(same);
         assert_eq!(lib.revision(), revision);
 
-        let (changed, _) = NodeDefinition::parse(lib.nodes_root(), &id, POST_PROCESS_ISF).unwrap();
+        let (changed, _) =
+            NodeDefinition::parse(lib.root(Library::Builtin).unwrap(), &id, POST_PROCESS_ISF)
+                .unwrap();
         lib.add_or_replace_definition(changed);
         assert_ne!(lib.revision(), revision);
         assert_eq!(
@@ -651,11 +769,47 @@ void main() { gl_FragColor = vec4(0.0); }
         assert_eq!(definition.instantiate("second").label(), Some("second"));
     }
 
+    fn shown(lib: &NodesLibrary) -> Vec<LibraryEntryId> {
+        lib.definitions()
+            .map(|definition| definition.id.clone())
+            .collect()
+    }
+
+    /// The user's entry hides the shipped one at the same place, which stays
+    /// findable - a project's copy still names it - and shows again once the
+    /// user's goes, whatever order the two arrive in.
+    #[test]
+    fn a_user_entry_shadows_a_shipped_one_at_the_same_place() {
+        let shipped = def_id("2D", "Test", "node");
+        let user = LibraryEntryId {
+            library: Library::User,
+            ..shipped.clone()
+        };
+        for user_first in [false, true] {
+            let mut lib = library().with_user_root("user");
+            let order = if user_first {
+                [&user, &shipped]
+            } else {
+                [&shipped, &user]
+            };
+            for id in order {
+                lib.add_or_replace_node(id, GENERATOR_ISF.into()).unwrap();
+            }
+            assert!(shown(&lib).contains(&user));
+            assert!(!shown(&lib).contains(&shipped));
+            assert!(lib.find(&shipped).is_some());
+
+            lib.remove_node(&user);
+            assert!(shown(&lib).contains(&shipped));
+            assert!(lib.find(&user).is_none());
+        }
+    }
+
     #[test]
     fn definition_id_from_path_extracts_three_components() {
         let root = PathBuf::from("/tmp/nodes");
         let path = PathBuf::from("/tmp/nodes/2D/Test ISF/coco.fs");
-        let id = NodeDefinitionId::from_path(&path, &root).unwrap();
+        let id = LibraryEntryId::from_path(&path, Library::Builtin, &root).unwrap();
         assert_eq!(id.tab, "2D");
         assert_eq!(id.category, "Test ISF");
         assert_eq!(id.name, "coco.fs");
@@ -665,7 +819,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn definition_id_errors_if_path_not_under_root() {
         let root = PathBuf::from("/tmp/nodes");
         let path = PathBuf::from("/elsewhere/foo.fs");
-        assert!(NodeDefinitionId::from_path(&path, &root).is_err());
+        assert!(LibraryEntryId::from_path(&path, Library::Builtin, &root).is_err());
     }
 
     #[test]
@@ -673,6 +827,6 @@ void main() { gl_FragColor = vec4(0.0); }
         let root = PathBuf::from("/tmp/nodes");
         // Only two components (tab/name) - missing category layer.
         let path = PathBuf::from("/tmp/nodes/2D/coco.fs");
-        assert!(NodeDefinitionId::from_path(&path, &root).is_err());
+        assert!(LibraryEntryId::from_path(&path, Library::Builtin, &root).is_err());
     }
 }

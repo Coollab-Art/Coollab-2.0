@@ -3,7 +3,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
-use compiler_frontend::nodeslib::NodeDefinitionId;
+use compiler_frontend::nodeslib::LibraryEntryId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -12,7 +12,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct SetTransition {
     pub node: NodeId,
-    pub definition: Option<NodeDefinitionId>,
+    pub definition: Option<LibraryEntryId>,
 }
 
 impl Command for SetTransition {

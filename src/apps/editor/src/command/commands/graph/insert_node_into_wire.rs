@@ -6,7 +6,7 @@ use crate::command::{
 };
 use crate::document::{Edit, NodeId, first_image_input, image_output_of, new_payload};
 use crate::node_graph::GraphContent;
-use compiler_frontend::nodeslib::NodeDefinitionId;
+use compiler_frontend::nodeslib::LibraryEntryId;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
@@ -18,7 +18,7 @@ use utils::{OptionExt, Result};
 /// either side slide apart to make room. One undo entry for all of it.
 #[derive(Deserialize, JsonSchema)]
 pub struct InsertNodeIntoWire {
-    pub definition: NodeDefinitionId,
+    pub definition: LibraryEntryId,
     #[schemars(with = "schema::Wire")]
     pub wire: Wire<NodeId>,
     /// Graph space; the node is centred on it - the `+` that was clicked.

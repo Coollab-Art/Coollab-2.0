@@ -1,4 +1,4 @@
-use compiler::gpu_helpers::nodeslib::{NodeDefinitionId, NodesLibrary};
+use compiler::gpu_helpers::nodeslib::{LibraryEntryId, NodesLibrary};
 use dioxus::prelude::*;
 use std::path::Path;
 use std::time::Duration;
@@ -66,7 +66,7 @@ fn get_node_content(path: &Path) -> utils::Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }
 
-fn get_node_definition_id(path: &Path, nodes_root_path: &Path) -> utils::Result<NodeDefinitionId> {
+fn get_node_definition_id(path: &Path, nodes_root_path: &Path) -> utils::Result<LibraryEntryId> {
     // Get relative path
     let relative = path
         .strip_prefix(nodes_root_path)
@@ -82,7 +82,7 @@ fn get_node_definition_id(path: &Path, nodes_root_path: &Path) -> utils::Result<
         return Err("Wrong nb folders".into()); // TODO nicer error
     }
 
-    Ok(NodeDefinitionId {
+    Ok(LibraryEntryId {
         tab: components[0].into(),
         category: components[1].into(),
         name: components[2].into(), // TODO do we need to remove the extension?

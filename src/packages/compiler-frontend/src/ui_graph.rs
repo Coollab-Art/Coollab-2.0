@@ -5,7 +5,7 @@
 //! from there on - resolving definitions, wiring pins, deciding what feeds the
 //! pins the user left alone - happens here, so it is testable without a UI.
 
-use crate::nodeslib::{NodeConfig, NodeDefinition, NodeDefinitionId, NodesLibrary};
+use crate::nodeslib::{LibraryEntryId, NodeConfig, NodeDefinition, NodesLibrary};
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, DtnSwitcher};
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -22,7 +22,7 @@ pub struct UiNodeIndex(pub usize);
 /// One node the user placed on the canvas.
 #[derive(Debug, Clone)]
 pub struct UiNode {
-    pub definition: NodeDefinitionId,
+    pub definition: LibraryEntryId,
     /// Distinguishes two instances of the same definition. It becomes the
     /// node's variable-ID scope, so two nodes sharing one produce colliding
     /// variable IDs - see [[Node Identity]].
@@ -160,7 +160,7 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
 /// `181-Pins Belong to the Node.md`.
 pub fn instantiate(
     library: &NodesLibrary,
-    definition: &NodeDefinitionId,
+    definition: &LibraryEntryId,
     config: &NodeConfig,
     instance_label: &str,
 ) -> Result<Box<dyn ErasedDataNode>> {
@@ -172,7 +172,7 @@ pub fn instantiate(
     }
 }
 
-fn find<'a>(library: &'a NodesLibrary, id: &NodeDefinitionId) -> Result<&'a NodeDefinition> {
+fn find<'a>(library: &'a NodesLibrary, id: &LibraryEntryId) -> Result<&'a NodeDefinition> {
     library.find(id).ok_or_else(|| {
         user_error!(
             "no node named '{}' in category '{}' of tab '{}'",
@@ -191,8 +191,8 @@ fn find<'a>(library: &'a NodesLibrary, id: &NodeDefinitionId) -> Result<&'a Node
 fn build_switcher(
     library: &NodesLibrary,
     instance_label: &str,
-    scenes: &[NodeDefinitionId],
-    transition: Option<&NodeDefinitionId>,
+    scenes: &[LibraryEntryId],
+    transition: Option<&LibraryEntryId>,
 ) -> Result<Box<dyn ErasedDataNode>> {
     let mut switcher = DtnSwitcher::new();
     switcher.label = Some(instance_label.to_owned());
@@ -228,7 +228,7 @@ fn build_switcher(
 /// user left alone.
 fn unit_around(
     library: &NodesLibrary,
-    id: &NodeDefinitionId,
+    id: &LibraryEntryId,
     label: String,
     connect_parameters: impl FnOnce(&mut DataGraph, &mut Box<dyn ErasedDataNode>) -> Result<()>,
 ) -> Result<DataGraph> {
@@ -286,6 +286,7 @@ fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nodeslib::Library;
 
     const GENERATOR: &str = r#"/*
 {
@@ -325,8 +326,9 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endImage), progress); }
 "#;
 
-    fn def_id(name: &str) -> NodeDefinitionId {
-        NodeDefinitionId {
+    fn def_id(name: &str) -> LibraryEntryId {
+        LibraryEntryId {
+            library: Library::Builtin,
             tab: "2D".into(),
             category: "Test".into(),
             name: name.into(),
@@ -505,7 +507,8 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
 
         let ui_graph = UiGraph {
             nodes: vec![UiNode {
-                definition: NodeDefinitionId {
+                definition: LibraryEntryId {
+                    library: Library::Builtin,
                     tab: "Builtin".into(),
                     category: "Control".into(),
                     name: "Switcher".into(),
@@ -531,7 +534,8 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
     fn two_scenes_of_the_same_definition_do_not_collide() {
         let ui_graph = UiGraph {
             nodes: vec![UiNode {
-                definition: NodeDefinitionId {
+                definition: LibraryEntryId {
+                    library: Library::Builtin,
                     tab: "Builtin".into(),
                     category: "Control".into(),
                     name: "Switcher".into(),
@@ -554,7 +558,8 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
     fn a_transition_that_is_not_one_is_an_error() {
         let ui_graph = UiGraph {
             nodes: vec![UiNode {
-                definition: NodeDefinitionId {
+                definition: LibraryEntryId {
+                    library: Library::Builtin,
                     tab: "Builtin".into(),
                     category: "Control".into(),
                     name: "Switcher".into(),

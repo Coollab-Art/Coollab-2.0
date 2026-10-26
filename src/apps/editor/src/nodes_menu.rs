@@ -1,6 +1,6 @@
 use crate::command::{CommandQueue, commands};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use compiler_frontend::nodeslib::{NodeDefinition, NodeDefinitionId, NodesLibrary};
+use compiler_frontend::nodeslib::{LibraryEntryId, NodeDefinition, NodesLibrary};
 
 /// One node of the menu: its thumbnail over its name, clickable as a whole.
 /// One widget rather than a thumbnail and a label in a clickable scope, so no
@@ -51,10 +51,10 @@ pub fn nodes_menu(
     ui: &mut egui::Ui,
     library: &NodesLibrary,
     accepts: impl Fn(&NodeDefinition) -> bool,
-) -> Option<NodeDefinitionId> {
+) -> Option<LibraryEntryId> {
     // Rendered once per frame. Finishing the loop (rather than returning early
     // on click) keeps the layout stable, matching the plan.
-    let mut picked: Option<NodeDefinitionId> = None;
+    let mut picked: Option<LibraryEntryId> = None;
 
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,
     // not a heading in one long scroll - the menu is meant to be the UI view of

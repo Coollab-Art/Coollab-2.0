@@ -30,7 +30,7 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::NodeId;
-use compiler_frontend::nodeslib::NodeDefinitionId;
+use compiler_frontend::nodeslib::LibraryEntryId;
 
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `graph::AddNode` is not here -
@@ -88,7 +88,7 @@ fn require_nodes<'a>(
 }
 
 /// What every command that names a library node answers when it is not there.
-fn missing_definition(definition: &NodeDefinitionId) -> Availability {
+fn missing_definition(definition: &LibraryEntryId) -> Availability {
     Availability::Unavailable {
         reason: format!(
             "no node named {} in the library - check the file exists under res/Nodes",

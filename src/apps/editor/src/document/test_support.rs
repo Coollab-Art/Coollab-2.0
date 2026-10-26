@@ -2,7 +2,7 @@
 //! command tests.
 
 use super::*;
-use compiler_frontend::nodeslib::NodeDefinitionId;
+use compiler_frontend::nodeslib::{Library, LibraryEntryId};
 use egui::Pos2;
 
 /// Declares an audio input *before* the image one, so a translation that
@@ -89,8 +89,9 @@ pub const BROKEN: &str = r#"/*
 void main() { gl_FragColor = not_declared_anywhere; }
 "#;
 
-pub fn def_id(name: &str) -> NodeDefinitionId {
-    NodeDefinitionId {
+pub fn def_id(name: &str) -> LibraryEntryId {
+    LibraryEntryId {
+        library: Library::Builtin,
         tab: "2D".into(),
         category: "Test".into(),
         name: name.into(),

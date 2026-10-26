@@ -12,6 +12,10 @@ pub struct Directories {
     /// This computer only: its own settings (its id among them), the recent
     /// projects, the untitled projects (`projects/`), the logs.
     pub machine: PathBuf,
+    /// The user's library: the node files they add, read next to the ones we
+    /// ship. In their documents, where they can find it and put it in a
+    /// shared folder (`212-Settings Files and App Folders.md`).
+    pub library: PathBuf,
     // TODO(Serialization) a `cache` folder (`cache_dir`), with its first
     // user: compiled shaders, thumbnails.
 }
@@ -45,6 +49,12 @@ impl Directories {
                 dirs::state_dir().or_else(dirs::data_local_dir),
                 "local application data",
             )?,
+            library: dirs::document_dir()
+                .map(|documents| documents.join("Coollab").join("Library"))
+                .ok_or_else(|| {
+                    user_error!("no documents folder to keep the user's library in")
+                        .fix("set the HOME environment variable")
+                })?,
         })
     }
 
@@ -53,6 +63,7 @@ impl Directories {
         Self {
             user: root.join("user"),
             machine: root.join("machine"),
+            library: root.join("library"),
         }
     }
 

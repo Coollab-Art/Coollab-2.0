@@ -4,7 +4,7 @@ use crate::command::{
 };
 use crate::document::{AuthoredNode, Edit, GraphNode, NodeId};
 use crate::node_graph::SwitcherCard;
-use compiler_frontend::nodeslib::NodeDefinitionId;
+use compiler_frontend::nodeslib::LibraryEntryId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -13,7 +13,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct AddCard {
     pub node: NodeId,
-    pub definition: NodeDefinitionId,
+    pub definition: LibraryEntryId,
 }
 
 impl Command for AddCard {

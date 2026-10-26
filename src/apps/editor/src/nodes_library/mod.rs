@@ -6,7 +6,7 @@ mod watch;
 pub use watch::{StartWatchingNodeFiles, watch_node_files};
 
 use compiler_frontend::nodeslib::{
-    NodeDefinition, NodeDefinitionId, NodesLibrary, read_node_content,
+    Library, LibraryEntryId, NodeDefinition, NodesLibrary, read_node_content,
 };
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, foldwatch};
@@ -52,22 +52,29 @@ fn packaged_resources_folder() -> Result<PathBuf> {
     })
 }
 
-/// Watches `nodes_root` for node files. Its first batch of events is every
-/// file there, so taking it loads the whole library. Walks the whole folder:
-/// off the UI thread.
-pub fn watch_node_folder(nodes_root: &Path) -> Result<foldwatch::Watcher> {
-    foldwatch::Watcher::new([nodes_root], ["fs"])
-        .with_context(|| format!("could not watch the node files in {}", nodes_root.display()))
-        .fix("check the folder exists and is readable")
+/// Watches the libraries' folders for node files, making a missing folder
+/// first: the user's is created empty, so they can find where to put theirs.
+/// Its first batch of events is every file there, so taking it loads the
+/// whole library. Walks every folder: off the UI thread.
+pub fn watch_node_folders(roots: &[(Library, PathBuf)]) -> Result<foldwatch::Watcher> {
+    for (_, root) in roots {
+        std::fs::create_dir_all(root)
+            .with_context(|| format!("could not create the library folder {}", root.display()))
+            .fix("check where it goes is writable")?;
+    }
+    foldwatch::Watcher::new(roots.iter().map(|(_, root)| root.as_path()), ["fs"])
+        .context("could not watch the node files")
+        .fix("check the library folders exist and are readable")
 }
 
 /// The shipped library, loaded at once: what the editor loads in a task.
 #[cfg(test)]
 fn load_nodes_library() -> NodesLibrary {
     let nodes_root = shipped_nodes_folder().unwrap();
-    let watcher = watch_node_folder(&nodes_root).unwrap();
+    let roots = [(Library::Builtin, nodes_root.clone())];
+    let watcher = watch_node_folders(&roots).unwrap();
     let mut nodes_lib = NodesLibrary::new(&nodes_root);
-    let (changes, watch_failure) = read_node_file_changes(&watcher, &nodes_root);
+    let (changes, watch_failure) = read_node_file_changes(&watcher, &roots);
     assert!(watch_failure.is_none(), "{watch_failure:?}");
     apply_node_file_changes(&mut nodes_lib, changes);
     nodes_lib
@@ -81,11 +88,11 @@ pub enum NodeFileChange {
         definition: NodeDefinition,
         warnings: Vec<Error>,
     },
-    Remove(NodeDefinitionId),
+    Remove(LibraryEntryId),
     /// The file could not be read or parsed: the library keeps its last
     /// good version, and the editor shows the error on the node.
     Invalid {
-        id: NodeDefinitionId,
+        id: LibraryEntryId,
         error: Error,
     },
 }
@@ -97,28 +104,30 @@ pub enum NodeFileChange {
 /// the folder from being watched since the last drain, if anything did.
 pub fn read_node_file_changes(
     watcher: &foldwatch::Watcher,
-    nodes_root: &Path,
+    roots: &[(Library, PathBuf)],
 ) -> (Vec<NodeFileChange>, Option<Error>) {
     let (events, watch_errors) = watcher.take_events();
-    let watch_failure = Error::merged(
-        format!(
-            "some node files in {} could not be watched",
-            nodes_root.display()
-        ),
-        watch_errors,
-    )
-    .map(|error| {
-        error.fix("check the node folder is readable: changes to those files are not picked up")
-    });
+    let watch_failure =
+        Error::merged("some node files could not be watched", watch_errors).map(|error| {
+            error.fix("check the node folder is readable: changes to those files are not picked up")
+        });
     let mut changes = Vec::new();
     for (path, event) in events {
-        let Ok(id) = NodeDefinitionId::from_path(&path, nodes_root) else {
+        // In whichever folder holds it: the user's may sit inside ours.
+        let Some((id, root)) = roots
+            .iter()
+            .filter(|(_, root)| path.starts_with(root))
+            .max_by_key(|(_, root)| root.components().count())
+            .and_then(|(library, root)| {
+                Some((LibraryEntryId::from_path(&path, *library, root).ok()?, root))
+            })
+        else {
             continue;
         };
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
                 let parsed = read_node_content(&path)
-                    .and_then(|content| NodeDefinition::parse(nodes_root, &id, &content));
+                    .and_then(|content| NodeDefinition::parse(root, &id, &content));
                 match parsed {
                     Ok((definition, warnings)) => {
                         changes.push(NodeFileChange::Upsert {
@@ -162,13 +171,61 @@ mod tests {
     use compiler_frontend::nodeslib::{NodeConfig, switcher_definition_id};
     use compiler_frontend::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
 
+    const GENERATOR: &str = r#"/*
+{ "DESCRIPTION": "generator", "CATEGORIES": [], "INPUTS": [] }
+*/
+void main() { gl_FragColor = vec4(1.0); }
+"#;
+
+    /// The user's library is read next to ours: its own nodes are listed, and
+    /// one at the place of a shipped one replaces it in the menus.
+    #[test]
+    fn the_users_library_is_read_next_to_the_shipped_one() {
+        let shipped = tempfile::tempdir().unwrap();
+        let user = tempfile::tempdir().unwrap();
+        let user_root = user.path().join("Library"); // Made by the watching.
+        for (root, name) in [
+            (shipped.path(), "shared.fs"),
+            (shipped.path(), "shipped.fs"),
+            (user_root.as_path(), "shared.fs"),
+            (user_root.as_path(), "mine.fs"),
+        ] {
+            let folder = root.join("2D").join("Test");
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(name), GENERATOR).unwrap();
+        }
+        let roots = [
+            (Library::Builtin, shipped.path().to_owned()),
+            (Library::User, user_root.clone()),
+        ];
+        let watcher = watch_node_folders(&roots).unwrap();
+        let mut nodes_lib = NodesLibrary::new(shipped.path()).with_user_root(&user_root);
+        let (changes, failure) = read_node_file_changes(&watcher, &roots);
+        assert!(failure.is_none(), "{failure:?}");
+        apply_node_file_changes(&mut nodes_lib, changes);
+
+        let listed: Vec<(Library, String)> = nodes_lib
+            .definitions()
+            .filter(|definition| definition.id.category == "Test")
+            .map(|definition| (definition.id.library, definition.id.name.clone()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (Library::User, "mine.fs".to_owned()),
+                (Library::User, "shared.fs".to_owned()),
+                (Library::Builtin, "shipped.fs".to_owned()),
+            ]
+        );
+    }
+
     /// A switcher filled the way the user fills it - shipped generators as its
     /// scenes, a shipped transition to crossfade with - must compile. Placing
     /// one alone (the test below) only proves the *empty* case.
     #[test]
     fn a_switcher_of_shipped_nodes_compiles() {
         let nodes_lib = load_nodes_library();
-        let scenes: Vec<NodeDefinitionId> = nodes_lib
+        let scenes: Vec<LibraryEntryId> = nodes_lib
             .definitions()
             .filter(|definition| definition.is_scene())
             .take(2)
@@ -204,14 +261,14 @@ mod tests {
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let nodes_lib = load_nodes_library();
-        let definitions: Vec<(NodeDefinitionId, NodeConfig)> = nodes_lib
+        let definitions: Vec<(LibraryEntryId, NodeConfig)> = nodes_lib
             .definitions()
             .map(|definition| (definition.id.clone(), definition.default_config.clone()))
             .collect();
         assert!(
             !definitions.is_empty(),
             "no nodes found under {}",
-            nodes_lib.nodes_root().display()
+            nodes_lib.root(Library::Builtin).unwrap().display()
         );
 
         let failures: Vec<String> = definitions

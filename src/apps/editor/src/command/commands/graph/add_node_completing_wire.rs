@@ -6,7 +6,7 @@ use crate::command::{
 };
 use crate::document::{Edit, first_image_input, image_output_of, new_payload};
 use crate::node_graph::DanglingWire;
-use compiler_frontend::nodeslib::NodeDefinitionId;
+use compiler_frontend::nodeslib::LibraryEntryId;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
@@ -18,7 +18,7 @@ use utils::{OptionExt, Result};
 /// came from are fed by the node's image.
 #[derive(Deserialize, JsonSchema)]
 pub struct AddNodeCompletingWire {
-    pub definition: NodeDefinitionId,
+    pub definition: LibraryEntryId,
     /// Graph space, the node's top-left corner.
     #[schemars(with = "schema::Xy")]
     pub pos: Pos2,
