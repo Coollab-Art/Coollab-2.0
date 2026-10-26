@@ -23,7 +23,7 @@ pub fn pick_path(
     window: Option<&Window>,
     dialog: rfd::AsyncFileDialog,
     pick: impl FnOnce(rfd::AsyncFileDialog) -> Picking,
-    then: fn(PathBuf) -> Box<dyn Command>,
+    then: impl FnOnce(PathBuf) -> Box<dyn Command> + Send + 'static,
     what: &'static str,
 ) -> Result<TaskHandle<CommandOutput>> {
     let dialog = match window {
@@ -32,7 +32,7 @@ pub fn pick_path(
     };
     tasks.spawn(PickPath {
         dialog: pick(dialog),
-        then,
+        then: Box::new(then),
         what,
     })
 }
@@ -47,7 +47,7 @@ pub fn pick_path(
 /// (`191-Command Buttons and Key Bindings.md`, `192-Task System.md`).
 struct PickPath {
     dialog: Picking,
-    then: fn(PathBuf) -> Box<dyn Command>,
+    then: Box<dyn FnOnce(PathBuf) -> Box<dyn Command> + Send>,
     what: &'static str,
 }
 

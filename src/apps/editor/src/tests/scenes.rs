@@ -101,3 +101,41 @@ fn undo_shows_the_scene_it_changed() {
     undo(&mut editor);
     assert_eq!(shown_scene(&editor), first);
 }
+
+/// Exported, then added to another project - twice, independently - the
+/// scene comes back whole, running copies the new project shares.
+#[test]
+fn an_exported_scene_is_imported_into_another_project() {
+    let mut editor = TestEditor::new();
+    let scene = shown_scene(&editor);
+    let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    connect(&mut editor, generator, post, "inputImage");
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("my.coollab-scene");
+    editor
+        .run_command(scene::Export {
+            scene,
+            path: path.clone(),
+        })
+        .unwrap();
+
+    editor
+        .run_command(crate::command::commands::project::New)
+        .unwrap();
+    for _ in 0..2 {
+        editor
+            .run_command(scene::Import { path: path.clone() })
+            .unwrap();
+        editor.settle();
+    }
+    let imported: Vec<SceneId> = editor
+        .document()
+        .scenes()
+        .map(|(id, _)| id)
+        .filter(|id| node_count(&editor, *id) == 2)
+        .collect();
+    assert_eq!(imported.len(), 2);
+    assert_eq!(wires(&editor).len(), 2);
+    assert_eq!(editor.document().copies().count(), 2);
+}

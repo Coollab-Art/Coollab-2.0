@@ -44,7 +44,7 @@ fn require_open_project(ctx: &CommandContext) -> Availability {
 
 /// The file picker is modal to the editor's window: an editor without one -
 /// a test's - has none to show.
-fn require_window(ctx: &CommandContext) -> Availability {
+pub(in crate::command) fn require_window(ctx: &CommandContext) -> Availability {
     match ctx.dialog_parent {
         Some(_) => Availability::Available,
         None => Availability::Unavailable {
@@ -59,7 +59,7 @@ fn pick_path(
     ctx: &CommandContext,
     dialog: rfd::AsyncFileDialog,
     pick: impl FnOnce(rfd::AsyncFileDialog) -> crate::file_picker::Picking,
-    then: fn(std::path::PathBuf) -> Box<dyn Command>,
+    then: impl FnOnce(std::path::PathBuf) -> Box<dyn Command> + Send + 'static,
     what: &'static str,
 ) -> Result<CommandCompletion> {
     let handle =

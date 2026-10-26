@@ -440,6 +440,8 @@ fn show_file_menu(
         Button::new("Save project as..."),
     );
     ui.separator();
+    command_button::<commands::scene::ImportDialog>(ui, commands, Button::new("Import scene..."));
+    command_button::<commands::scene::ExportDialog>(ui, commands, Button::new("Export scene..."));
     command_button::<commands::image_export_dialog::Open>(
         ui,
         commands,

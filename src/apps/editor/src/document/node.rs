@@ -53,6 +53,36 @@ pub enum AuthoredNode {
     // Future: Gradient, ImagePreview, ScriptBlock, ...
 }
 
+impl AuthoredNode {
+    /// The project's scenes it runs: its own, a switcher's cards and
+    /// transition.
+    pub fn scenes(&self) -> Vec<SceneId> {
+        match self {
+            AuthoredNode::Scene(node) => vec![node.scene],
+            AuthoredNode::Switcher(switcher) => {
+                let mut scenes = switcher.scenes();
+                scenes.extend(switcher.transition);
+                scenes
+            }
+        }
+    }
+
+    /// The same node, running the scenes `rename` maps its own to: what
+    /// moving it to another project does, where the scenes have other ids.
+    pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
+        match &mut self {
+            AuthoredNode::Scene(node) => node.scene = rename(node.scene),
+            AuthoredNode::Switcher(switcher) => {
+                for card in &mut switcher.cards {
+                    card.scene = rename(card.scene);
+                }
+                switcher.transition = switcher.transition.map(&rename);
+            }
+        }
+        self
+    }
+}
+
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SceneNode {
     pub scene: SceneId,
@@ -166,17 +196,9 @@ impl GraphNode {
         variable_id_of_unwired_pin(&self.instance_label, pin.label(), pin.name())
     }
 
-    /// The project's scenes it runs: its own, a switcher's cards and
-    /// transition.
+    /// The project's scenes it runs: see [`AuthoredNode::scenes`].
     pub fn scenes(&self) -> Vec<SceneId> {
-        match &self.authored {
-            AuthoredNode::Scene(node) => vec![node.scene],
-            AuthoredNode::Switcher(switcher) => {
-                let mut scenes = switcher.scenes();
-                scenes.extend(switcher.transition);
-                scenes
-            }
-        }
+        self.authored.scenes()
     }
 
     /// What the user authored, in the form `compiler-frontend` instantiates.

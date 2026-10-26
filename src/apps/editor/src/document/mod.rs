@@ -17,6 +17,7 @@ mod copy;
 mod edit;
 mod node;
 mod node_id;
+mod scene_file;
 mod store;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -44,6 +45,7 @@ pub fn parse_copies(
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{NodeId, NodeIdMinter, SceneId};
+pub use scene_file::*;
 
 use compiler_frontend::nodeslib::{Library, NodeDefinition};
 use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
