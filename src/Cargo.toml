@@ -20,6 +20,7 @@ members = [
   "packages/values",
   "packages/values_derive",
   "packages/variables",
+  "prototypes/loro-document",
   "tests",
   "tests/test-pattern-generator",
   "xtask",

@@ -1,12 +1,12 @@
 use super::EditorState;
 use crate::command::{Answer, Command, History, Palette, Reply};
 use crate::document::{Document, NodeId, input_id};
-use values::prelude::Value;
-use variables::prelude::VariableStore;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::quit::Quit;
 use compiler_frontend::nodeslib::NodesLibrary;
+use values::prelude::Value;
+use variables::prelude::VariableStore;
 
 /// What `test_harness` reads and does, which the editor itself never needs.
 #[cfg(test)]

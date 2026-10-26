@@ -2,7 +2,7 @@
 
 *2026 October 25*
 
-*Status: decided, not yet implemented. The plan, phased in the vault's `Serialization.md`: prerequisites, a Loro prototype that confirms the engine, then the persistence core, the project document, scenes, clipboard, assets, shared-folder sync, LAN live editing.*
+*Status: decided, not yet implemented; the engine confirmed by a prototype (2026 October 26, below). The plan, phased in the vault's `Serialization.md`: prerequisites, then the persistence core, the project document, scenes, clipboard, assets, shared-folder sync, LAN live editing.*
 
 How a project is stored, and how several people edit it. Prompted by a 4-person project that should run on Drive, by autosave (`193-Autosave.md`), and by the fact that the editor saved nothing yet. The design: a project is a folder holding one Loro CRDT document, written as per-session append-only segments that any file sync can carry.
 
@@ -41,3 +41,13 @@ How a project is stored, and how several people edit it. Prompted by a 4-person 
 **Merge review shows conflicts, not winners.** "Alice's value won" was the first wording; the winner depends on random session ids, which nobody can predict, so each field both people changed is offered for resolution. Loro has no API for it (`get_last_editor` plus walking the history).
 
 **JSON5 for the files that are not the CRDT** (settings, debug options, clipboard, fixtures, a debug export of the document). JSON5 was first kept for the project files themselves, for trailing commas in git merges; with the CRDT and no git goal, it remains for the human-readable files only.
+
+## Confirmed by the prototype
+
+A throwaway crate measured the document on Loro before anything was built on it: 2000 commands over 30 nodes, one commit each, debug build.
+
+**Loro confirmed, vs. Automerge.** Automerge round-tripped the same model and compacts history smaller (18.8 KiB against Loro's 47 KiB full snapshot), but it has no undo and took 137 s to apply the 2000 commands by reconciling the whole document each time. On Loro a command is a 105 B record (median; 182 B at most), a day of them 226 KiB, consolidated into a 47 KiB snapshot with all history or 3.4 KiB without it, against 3.9 KiB for the state alone as JSON. Opening from records one by one took 0.3-1 s, from one consolidated update 53 ms, from a snapshot 6 ms - so a project consolidates on open. Migrating went as planned: the state as JSON, transformed, written into a fresh document. Detecting "you both changed this" for the merge review is a diff of each side since their common version, intersected - about 40 lines. Loro builds for the browser; the bundle size is not measured.
+
+**Our serde translation, vs. `lorosurgeon`.** The derive worked and merges per field, but maps only as `HashMap` (no `BTreeMap`) and has no fixed-size arrays, so our types would bend to it - and it is young, with one maintainer. Our translation round-tripped the whole document with nothing to write per type.
+
+**Child containers created with the node, vs. created on first use, vs. Loro's mergeable children.** Created on first use (`get_or_create_container`, deprecated in Loro for this reason), two peers' first pin values on one node lose one side. Mergeable children (`ensure_mergeable_map`) keep both, but nested in a regular node they take a new identity when an undo recreates the node, and redo came back wrong in 3 states of 5. Created in `AddNode`, both peers' values survive and undo and redo were exact.

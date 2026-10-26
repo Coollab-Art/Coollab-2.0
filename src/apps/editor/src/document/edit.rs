@@ -154,8 +154,16 @@ impl Edit {
             (Edit::MoveNode { id: a, .. }, Edit::MoveNode { id: b, .. }) => a == b,
             (Edit::SetPayload { id: a, .. }, Edit::SetPayload { id: b, .. }) => a == b,
             (
-                Edit::SetPinValue { id: a, input: input_a, .. },
-                Edit::SetPinValue { id: b, input: input_b, .. },
+                Edit::SetPinValue {
+                    id: a,
+                    input: input_a,
+                    ..
+                },
+                Edit::SetPinValue {
+                    id: b,
+                    input: input_b,
+                    ..
+                },
             ) => a == b && input_a == input_b,
             _ => false,
         }
@@ -167,8 +175,8 @@ mod tests {
     use super::*;
     use crate::document::test_support::*;
     use crate::document::{AuthoredNode, NodeIdMinter, input_id};
-    use values::prelude::FloatValue;
     use std::collections::BTreeSet;
+    use values::prelude::FloatValue;
 
     /// What the round-trip tests compare: the wires, and where every node is,
     /// what it is and the values set on its pins.

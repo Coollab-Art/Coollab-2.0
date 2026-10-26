@@ -27,9 +27,9 @@ use compiler::variable_id_of_unwired_pin;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use utils::{Error, OptionExt};
+use utils::{Result, ResultExt, user_error};
 use values::prelude::{Value, ValueMetadata};
 use variables::prelude::VariableId;
-use utils::{Result, ResultExt, user_error};
 
 /// Identifies a node for as long as the document exists, across saves and
 /// across peers: `site` is drawn at random once per session, `counter` counts

@@ -34,7 +34,11 @@ fn a_pin_value_reaches_the_graph_and_undo_puts_the_default_back() {
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let default = amount_variable(&editor, node);
 
-    set_amount(&mut editor, node, Some(Value::Float(FloatValue(default + 0.25))));
+    set_amount(
+        &mut editor,
+        node,
+        Some(Value::Float(FloatValue(default + 0.25))),
+    );
     assert_eq!(amount_variable(&editor, node), default + 0.25);
 
     undo(&mut editor);
@@ -52,8 +56,16 @@ fn consecutive_values_on_one_pin_are_one_undo_entry() {
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let default = amount_variable(&editor, node);
 
-    set_amount(&mut editor, node, Some(Value::Float(FloatValue(default + 0.1))));
-    set_amount(&mut editor, node, Some(Value::Float(FloatValue(default + 0.2))));
+    set_amount(
+        &mut editor,
+        node,
+        Some(Value::Float(FloatValue(default + 0.1))),
+    );
+    set_amount(
+        &mut editor,
+        node,
+        Some(Value::Float(FloatValue(default + 0.2))),
+    );
     undo(&mut editor);
     assert_eq!(amount_variable(&editor, node), default);
 }

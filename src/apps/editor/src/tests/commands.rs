@@ -113,7 +113,13 @@ fn switcher_node(editor: &TestEditor, node: NodeId) -> SwitcherNode {
 }
 
 fn active_card(editor: &TestEditor, node: NodeId) -> Option<usize> {
-    editor.document().graph().node(node).unwrap().payload.active_card()
+    editor
+        .document()
+        .graph()
+        .node(node)
+        .unwrap()
+        .payload
+        .active_card()
 }
 
 #[test]
