@@ -45,6 +45,7 @@ use runtime::{Runtime, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
+use crate::cleanup_prompt::Cleanup;
 use crate::color_emoji::ColorEmoji;
 use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
@@ -146,6 +147,8 @@ pub struct EditorState {
     origins: Origins,
     /// The copies of the project's files still running.
     copying_asset_files: Vec<tasks::TaskHandle<()>>,
+    /// The cleanup dialog, while it is open.
+    cleanup: Option<Cleanup>,
     /// An import asking the user what to do with its big files.
     large_import: Option<LargeImport>,
     tasks: Tasks,
@@ -343,6 +346,7 @@ impl EditorState {
             last_compiled: None,
             checked_asset_files: BTreeSet::new(),
             large_import: None,
+            cleanup: None,
             copying_asset_files: Vec::new(),
             origins: Origins::default(),
             tasks,

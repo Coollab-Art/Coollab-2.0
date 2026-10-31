@@ -71,6 +71,18 @@ pub struct Document {
     follow_origin: BTreeSet<SceneId>,
 }
 
+/// What the project holds and nothing uses (`Document::unused`): what a
+/// cleanup offers to remove.
+pub struct Unused {
+    /// The scenes the user imported that no node runs.
+    pub imported: Vec<SceneId>,
+    /// The copies of library entries no node runs.
+    pub library: Vec<SceneId>,
+    /// The assets no scene in use names: those of the unused scenes, and those
+    /// nothing names at all.
+    pub assets: Vec<AssetId>,
+}
+
 /// A scene of the project the user authors, as the canvas shows it.
 pub struct Scene {
     name: String,
@@ -150,6 +162,59 @@ impl Document {
             .get(&isf.origin.content_hash())?
             .as_ref()
             .ok()
+    }
+
+    /// What the project holds and nothing uses, for a cleanup.
+    pub fn unused(&self) -> Unused {
+        let used_scenes: BTreeSet<SceneId> = self
+            .nodes()
+            .flat_map(|(_, node)| node.payload.scenes())
+            .collect();
+        let unused = |id: &SceneId| !used_scenes.contains(id);
+        let is_imported_image = |image: &ImageScene| image.origin.is_none();
+        let imported: Vec<SceneId> = self
+            .isfs
+            .iter()
+            .filter(|(_, isf)| isf.origin.entry().is_none())
+            .map(|(id, _)| *id)
+            .chain(
+                self.images
+                    .iter()
+                    .filter(|(_, image)| is_imported_image(image))
+                    .map(|(id, _)| *id),
+            )
+            .filter(unused)
+            .collect();
+        let library: Vec<SceneId> = self
+            .isfs
+            .iter()
+            .filter(|(_, isf)| isf.origin.entry().is_some())
+            .map(|(id, _)| *id)
+            .chain(
+                self.images
+                    .iter()
+                    .filter(|(_, image)| !is_imported_image(image))
+                    .map(|(id, _)| *id),
+            )
+            .filter(unused)
+            .collect();
+        let used_assets: BTreeSet<AssetId> = self
+            .isfs
+            .keys()
+            .chain(self.images.keys())
+            .filter(|id| used_scenes.contains(id))
+            .flat_map(|id| self.assets_of(*id))
+            .collect();
+        Unused {
+            imported,
+            library,
+            assets: self
+                .assets
+                .keys()
+                .filter(|id| !used_assets.contains(id))
+                .copied()
+                .collect(),
+        }
     }
 
     /// Whether `scene` takes the newer version of what it came from at once.

@@ -134,7 +134,10 @@ impl Edit {
                 store::insert_scene(loro, id, &name, document.next_scene_order())?;
             }
             Edit::RemoveScene(id) => {
-                verify_scene(id, "removing")?;
+                // Of any kind: an unused copy or import goes as a graph does.
+                if !document.tags.contains_key(&id) {
+                    return Err(internal_error!("removing scene {id}, which is not there"));
+                }
                 store::remove_scene(loro, id)?;
             }
             Edit::RenameScene { id, name } => {

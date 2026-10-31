@@ -2,6 +2,7 @@
 //! need the editor: what the tasks in `project` call on the Main lane.
 
 use super::EditorState;
+use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
 use crate::command::commands::scene::UpdateFromOrigin;
 use crate::document::AssetId;
@@ -164,6 +165,11 @@ impl EditorState {
                 );
             }
         }
+    }
+
+    /// Opens the cleanup dialog, with the size of each asset's file.
+    pub fn open_cleanup(&mut self, sizes: BTreeMap<AssetId, u64>) {
+        self.cleanup = Some(Cleanup::new(sizes));
     }
 
     /// Compiles the preview again, however unchanged its graph is: the files

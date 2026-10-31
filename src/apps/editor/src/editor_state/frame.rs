@@ -4,6 +4,7 @@
 use super::EditorState;
 use super::dispatch::{answer_server_requests, execute_and_publish};
 use super::graph::{Compiling, RuntimePreview};
+use crate::cleanup_prompt::show_cleanup_prompt;
 use crate::command::server::Server;
 use crate::command::{
     CommandCompletion, CommandContext, CommandQueue, PaletteRow, commands, keymap,
@@ -151,6 +152,7 @@ impl EditorState {
         let quit = &mut self.quit;
         let feedback = &mut self.feedback;
         let large_import = &mut self.large_import;
+        let cleanup = &mut self.cleanup;
         let settings = &mut self.settings;
         let log = self.log.as_ref();
         let command_log = &mut self.command_log;
@@ -224,6 +226,13 @@ impl EditorState {
         );
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
+        show_cleanup_prompt(
+            ui.ctx(),
+            cleanup,
+            document,
+            node_graph.shown_scene(document),
+            commands,
+        );
         show_large_import_prompt(
             ui.ctx(),
             large_import,
@@ -470,6 +479,11 @@ fn show_file_menu(
         ui,
         commands,
         Button::new("Import a folder..."),
+    );
+    command_button::<commands::project::CleanupDialog>(
+        ui,
+        commands,
+        Button::new("Clean up the project..."),
     );
     command_button::<commands::scene::ImportDialog>(ui, commands, Button::new("Import scene..."));
     command_button::<commands::scene::ExportDialog>(ui, commands, Button::new("Export scene..."));

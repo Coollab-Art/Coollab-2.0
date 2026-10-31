@@ -3,6 +3,8 @@
 //! (`project::SwitchProject`).
 
 pub(in crate::command) mod add_imported;
+pub(in crate::command) mod clean_up;
+pub(in crate::command) mod cleanup_dialog;
 pub(in crate::command) mod import;
 pub(in crate::command) mod import_dialog;
 pub(in crate::command) mod import_folder_dialog;
@@ -13,6 +15,8 @@ pub(in crate::command) mod save_as;
 pub(in crate::command) mod save_as_dialog;
 
 pub use add_imported::AddImported;
+pub use clean_up::CleanUp;
+pub use cleanup_dialog::CleanupDialog;
 pub use import::Import;
 pub use import_dialog::ImportDialog;
 pub use import_folder_dialog::ImportFolderDialog;

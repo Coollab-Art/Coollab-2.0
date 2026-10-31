@@ -290,3 +290,36 @@ fn relinking_one_file_finds_its_neighbours() {
     }
     while editor.take_error().is_some() {}
 }
+
+/// Cleanup offers what nothing uses: an image imported and never placed, a
+/// library node whose last node was deleted - and nothing in use.
+#[test]
+fn cleanup_offers_what_nothing_uses() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    red_png(&picked.path().join("unused.png"));
+    import(&mut editor, vec![picked.path().join("unused.png")], None);
+    let used = super::place(&mut editor, "generator.fs", Pos2::ZERO);
+    let deleted = super::place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    editor
+        .run_command(crate::command::commands::graph::Delete {
+            nodes: vec![deleted],
+            wires: vec![],
+            bridges: vec![],
+        })
+        .unwrap();
+
+    let unused = editor.document().unused();
+    assert_eq!(unused.imported.len(), 1);
+    assert_eq!(unused.library.len(), 1);
+    assert_eq!(unused.assets.len(), 1);
+
+    editor
+        .run_command(project::CleanUp {
+            scenes: unused.library.clone(),
+            assets: vec![],
+        })
+        .unwrap();
+    assert_eq!(editor.document().isfs().count(), 1);
+    assert!(editor.document().node(used).is_some());
+}

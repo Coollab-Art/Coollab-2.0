@@ -11,6 +11,7 @@
 // No console window next to a released Coollab. Debug builds keep it, for the logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cleanup_prompt;
 mod color_emoji;
 mod command;
 mod command_button;
