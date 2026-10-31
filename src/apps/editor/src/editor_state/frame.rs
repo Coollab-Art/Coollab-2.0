@@ -115,7 +115,7 @@ impl EditorState {
         self.update_frames_per_second(ui.ctx());
 
         let dock_state = &mut self.dock_state;
-        let nodes_lib = &self.nodes_lib;
+        let scene_library = &self.scene_library;
         let node_graph = &mut self.node_graph;
         let document = &mut self.document;
         let history = &mut self.history;
@@ -190,7 +190,7 @@ impl EditorState {
 
         let style = egui_dock::Style::from_egui(ui.style());
         let mut viewer = TabViewerImpl {
-            nodes_lib,
+            scene_library,
             node_graph,
             document,
             commands,
@@ -210,7 +210,7 @@ impl EditorState {
 
         // Outside the dock, so it is centred on the screen and lives on the
         // top layer rather than inside the canvas's transformed sublayer.
-        show_nodes_menu_modal(ui.ctx(), nodes_lib, nodes_menu_request, commands);
+        show_nodes_menu_modal(ui.ctx(), scene_library, nodes_menu_request, commands);
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
         show_about_window(ui.ctx(), &mut feedback.about);
@@ -227,7 +227,7 @@ impl EditorState {
             let mut judging_ui = ui.new_child(egui::UiBuilder::new().invisible());
             let ctx = CommandContext::new(
                 document,
-                nodes_lib,
+                scene_library,
                 node_graph,
                 nodes_menu_request,
                 palette,
@@ -263,7 +263,7 @@ impl EditorState {
         // before placing it.
         let mut ctx = CommandContext::new(
             document,
-            nodes_lib,
+            scene_library,
             node_graph,
             nodes_menu_request,
             palette,

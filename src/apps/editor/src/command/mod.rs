@@ -38,7 +38,7 @@ use crate::project::Projects;
 use crate::quit::Quit;
 use crate::settings::Settings;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::scene_library::SceneLibrary;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -373,7 +373,7 @@ pub enum CoalesceKey {
 /// bypass the entry being recorded for it.
 pub struct CommandContext<'a> {
     pub document: &'a mut Document,
-    pub library: &'a NodesLibrary,
+    pub library: &'a SceneLibrary,
     pub node_graph: &'a mut NodeGraphState,
     pub nodes_menu_request: &'a mut Option<NodesMenuRequest>,
     pub palette: &'a mut Palette,
@@ -423,7 +423,7 @@ impl<'a> CommandContext<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         document: &'a mut Document,
-        library: &'a NodesLibrary,
+        library: &'a SceneLibrary,
         node_graph: &'a mut NodeGraphState,
         nodes_menu_request: &'a mut Option<NodesMenuRequest>,
         palette: &'a mut Palette,

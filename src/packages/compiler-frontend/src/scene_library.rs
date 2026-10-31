@@ -38,7 +38,7 @@ use utils::{OptionExt, internal_error, user_error};
 /// settled, and a split baked in here would be a second place that can disagree
 /// with the pins. A menu that wants a subset filters on the prototype's pins.
 #[derive(Debug, Clone)]
-pub struct NodesLibrary {
+pub struct SceneLibrary {
     tabs: Vec<Tab>,
     /// The shipped entries a user entry hides from `tabs`.
     shadowed: Vec<NodeDefinition>,
@@ -121,7 +121,7 @@ pub trait Catalog {
     fn definition(&self, key: &Self::Key) -> utils::Result<&NodeDefinition>;
 }
 
-impl Catalog for NodesLibrary {
+impl Catalog for SceneLibrary {
     type Key = LibraryEntryId;
 
     fn definition(&self, id: &LibraryEntryId) -> utils::Result<&NodeDefinition> {
@@ -271,8 +271,10 @@ impl NodeDefinition {
     schemars::JsonSchema,
 )]
 pub enum Library {
-    /// What we ship, and the builtins.
+    /// The nodes made in code, not read off disk: never copied, no folder.
     Builtin,
+    /// The node files we ship.
+    Shipped,
     /// The user's own folder.
     User,
 }
@@ -346,14 +348,14 @@ pub fn read_node_content(path: &std::path::Path) -> utils::Result<String> {
     std::fs::read_to_string(path).map_err(|err| err.into())
 }
 
-impl NodesLibrary {
+impl SceneLibrary {
     /// With the shipped nodes in `builtin_root`; the user's library has no
     /// folder until [`Self::with_user_root`].
     pub fn new(builtin_root: impl Into<PathBuf>) -> Self {
         let mut library = Self {
             tabs: vec![],
             shadowed: vec![],
-            roots: BTreeMap::from([(Library::Builtin, builtin_root.into())]),
+            roots: BTreeMap::from([(Library::Shipped, builtin_root.into())]),
             revision: 0,
         };
         // Seeded once: a builtin has no file under the roots, so nothing a
@@ -624,15 +626,15 @@ void main() { gl_FragColor = vec4(0.0); }
 
     fn def_id(tab: &str, category: &str, name: &str) -> LibraryEntryId {
         LibraryEntryId {
-            library: Library::Builtin,
+            library: Library::Shipped,
             tab: tab.into(),
             category: category.into(),
             name: name.into(),
         }
     }
 
-    fn library() -> NodesLibrary {
-        NodesLibrary::new("nodes")
+    fn library() -> SceneLibrary {
+        SceneLibrary::new("nodes")
     }
 
     /// The prototype's pins *are* the pins the compiler declares, so an input
@@ -711,12 +713,12 @@ void main() { gl_FragColor = vec4(0.0); }
         let revision = lib.revision();
 
         let (same, _) =
-            NodeDefinition::parse(lib.root(Library::Builtin).unwrap(), &id, GENERATOR_ISF).unwrap();
+            NodeDefinition::parse(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
         lib.add_or_replace_definition(same);
         assert_eq!(lib.revision(), revision);
 
         let (changed, _) =
-            NodeDefinition::parse(lib.root(Library::Builtin).unwrap(), &id, POST_PROCESS_ISF)
+            NodeDefinition::parse(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
                 .unwrap();
         lib.add_or_replace_definition(changed);
         assert_ne!(lib.revision(), revision);
@@ -740,7 +742,7 @@ void main() { gl_FragColor = vec4(0.0); }
     /// them.
     #[test]
     fn the_switcher_is_in_every_library() {
-        let switcher = def_id("Builtin", "Control", "Switcher");
+        let switcher = switcher_definition_id();
         let lib = library();
         assert!(lib.find(&switcher).is_some());
         assert_eq!(
@@ -810,7 +812,7 @@ void main() { gl_FragColor = vec4(0.0); }
         assert_eq!(definition.instantiate("second").label(), Some("second"));
     }
 
-    fn shown(lib: &NodesLibrary) -> Vec<LibraryEntryId> {
+    fn shown(lib: &SceneLibrary) -> Vec<LibraryEntryId> {
         lib.definitions()
             .map(|definition| definition.id.clone())
             .collect()
@@ -850,7 +852,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn definition_id_from_path_extracts_three_components() {
         let root = PathBuf::from("/tmp/nodes");
         let path = PathBuf::from("/tmp/nodes/2D/Test ISF/coco.fs");
-        let id = LibraryEntryId::from_path(&path, Library::Builtin, &root).unwrap();
+        let id = LibraryEntryId::from_path(&path, Library::Shipped, &root).unwrap();
         assert_eq!(id.tab, "2D");
         assert_eq!(id.category, "Test ISF");
         assert_eq!(id.name, "coco.fs");
@@ -860,7 +862,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn definition_id_errors_if_path_not_under_root() {
         let root = PathBuf::from("/tmp/nodes");
         let path = PathBuf::from("/elsewhere/foo.fs");
-        assert!(LibraryEntryId::from_path(&path, Library::Builtin, &root).is_err());
+        assert!(LibraryEntryId::from_path(&path, Library::Shipped, &root).is_err());
     }
 
     #[test]
@@ -868,6 +870,6 @@ void main() { gl_FragColor = vec4(0.0); }
         let root = PathBuf::from("/tmp/nodes");
         // Only two components (tab/name) - missing category layer.
         let path = PathBuf::from("/tmp/nodes/2D/coco.fs");
-        assert!(LibraryEntryId::from_path(&path, Library::Builtin, &root).is_err());
+        assert!(LibraryEntryId::from_path(&path, Library::Shipped, &root).is_err());
     }
 }

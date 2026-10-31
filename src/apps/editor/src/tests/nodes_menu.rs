@@ -2,7 +2,7 @@
 
 use super::is_shown;
 use crate::test_harness::TestEditor;
-use compiler_frontend::nodeslib::switcher_definition_id;
+use compiler_frontend::scene_library::switcher_definition_id;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 

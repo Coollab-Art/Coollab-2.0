@@ -1,5 +1,5 @@
 //! Active Coollab editor app: egui + winit, single window. Owns a
-//! `NodesLibrary`, a `Document`, a `NodeGraphState` and a `Runtime`, and renders egui on each
+//! `SceneLibrary`, a `Document`, a `NodeGraphState` and a `Runtime`, and renders egui on each
 //! `RedrawRequested`. What it owns and what one frame does live in
 //! `editor_state/`; the window that hosts it in `editor_window`.
 //!
@@ -32,7 +32,6 @@ mod gradient_editor;
 mod image_export_dialog;
 mod logging;
 mod node_graph;
-mod nodes_library;
 mod nodes_menu;
 mod preview;
 mod preview_png;
@@ -40,6 +39,7 @@ mod progress_bars;
 mod project;
 mod quit;
 mod random;
+mod scene_library;
 mod settings;
 mod sortable_table;
 mod tabs;
@@ -67,8 +67,8 @@ use crate::directories::Directories;
 use crate::editor_state::EditorEnvironment;
 use crate::editor_window::{EditorWindow, WindowMode};
 use crate::errors::Errors;
-use crate::nodes_library::shipped_nodes_folder;
-use compiler_frontend::nodeslib::NodesLibrary;
+use crate::scene_library::shipped_nodes_folder;
+use compiler_frontend::scene_library::SceneLibrary;
 
 /// Must match the names of the `.desktop` file and the icons in `app-resources/`
 /// (and `APP_ID` in `scripts/generate_icons.py`): Linux desktops find our icon
@@ -164,7 +164,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 .expect("Failed to create window"),
         );
         let started = (|| -> Result<EditorWindow> {
-            let nodes_lib = NodesLibrary::new(shipped_nodes_folder()?);
+            let scene_library = SceneLibrary::new(shipped_nodes_folder()?);
             let environment = EditorEnvironment {
                 directories: self.directories.clone()?,
                 log: self
@@ -178,7 +178,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                     .as_ref()
                     .map(|logging| logging.library_events.clone())
                     .unwrap_or_default(),
-                nodes_lib,
+                scene_library,
                 load_node_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
                 dialog_parent: Some(window.clone()),

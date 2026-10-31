@@ -10,6 +10,8 @@ Also thumbnail caches is the same mechanism ?
 
 ### User Settings
 
+- make a setting "size for auto-copy asset into project", above that size we ask what you want to do. And when the popup asks move / copy / leave in place, there is also a way to change the setting from there
+
 ### Error reporting
 
 serialization will be nice to save eg the mail they entered so they don't have to type it all the time (needs to be serialized as user data, not project data)
@@ -190,6 +192,8 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 - Or maybe resizing should be optimized at graph-build time, and runtime doesn't have to worry about it.
 
 ### 3D renderer
+
+- the assimp PR has been merged, now point back to the official repo
 
 - need to support various texture format (rgba8, rgba_float32 etc) for hdr textures
 

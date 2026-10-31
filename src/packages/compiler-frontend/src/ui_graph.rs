@@ -5,7 +5,7 @@
 //! from there on - resolving definitions, wiring pins, deciding what feeds the
 //! pins the user left alone - happens here, so it is testable without a UI.
 
-use crate::nodeslib::{Catalog, NodeConfig};
+use crate::scene_library::{Catalog, NodeConfig};
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, DtnSwitcher};
 use compiler::pin::{OutputPin, TypedAtConstruction};
@@ -269,7 +269,7 @@ fn upstream_of_root<K>(ui_graph: &UiGraph<K>) -> Result<Vec<UiNodeIndex>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::nodeslib::{Library, LibraryEntryId, NodesLibrary};
+    use crate::scene_library::{Library, LibraryEntryId, SceneLibrary};
 
     const GENERATOR: &str = r#"/*
 {
@@ -311,15 +311,15 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
 
     fn def_id(name: &str) -> LibraryEntryId {
         LibraryEntryId {
-            library: Library::Builtin,
+            library: Library::Shipped,
             tab: "2D".into(),
             category: "Test".into(),
             name: name.into(),
         }
     }
 
-    fn library() -> NodesLibrary {
-        let mut library = NodesLibrary::new("nodes");
+    fn library() -> SceneLibrary {
+        let mut library = SceneLibrary::new("nodes");
         library
             .add_or_replace_node(&def_id("generator.fs"), GENERATOR.into())
             .unwrap();

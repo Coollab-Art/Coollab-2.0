@@ -6,7 +6,9 @@
 //! Copies.md`.
 
 use super::SceneId;
-use compiler_frontend::nodeslib::{Catalog, Library, LibraryEntryId, NodeDefinition, NodesLibrary};
+use compiler_frontend::scene_library::{
+    Catalog, Library, LibraryEntryId, NodeDefinition, SceneLibrary,
+};
 use loro::LoroDoc;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -48,7 +50,7 @@ impl LibraryCopy {
     /// The library's version of the entry, when it differs from this copy:
     /// what accepting an update would bring. `None` too when the entry is
     /// gone - the copy keeps working, and there is nothing to update to.
-    pub fn update_in<'a>(&self, library: &'a NodesLibrary) -> Option<&'a NodeDefinition> {
+    pub fn update_in<'a>(&self, library: &'a SceneLibrary) -> Option<&'a NodeDefinition> {
         library
             .find(&self.origin.entry)
             .filter(|entry| entry.content_hash() != Some(self.origin.content_hash))

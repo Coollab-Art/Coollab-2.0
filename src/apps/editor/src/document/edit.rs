@@ -4,7 +4,7 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{AuthoredNode, Document, LibraryCopy, NodeId, SceneId, store};
-use compiler_frontend::nodeslib::NodeDefinition;
+use compiler_frontend::scene_library::NodeDefinition;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use utils::{OptionExt, Result, internal_error};

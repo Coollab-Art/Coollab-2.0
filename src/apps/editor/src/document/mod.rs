@@ -33,7 +33,7 @@ pub use node::*;
 pub use node_id::{NodeId, NodeIdMinter, SceneId};
 pub use scene_file::*;
 
-use compiler_frontend::nodeslib::{NodeDefinition, NodesLibrary};
+use compiler_frontend::scene_library::{NodeDefinition, SceneLibrary};
 use egui_noodle::{Graph, Node, Wire};
 use loro::{ExportMode, Frontiers, LoroDoc, VersionVector};
 use std::collections::{BTreeMap, BTreeSet};
@@ -138,7 +138,7 @@ impl Document {
     }
 
     /// The copies the library has another version of.
-    pub fn outdated_copies(&self, library: &NodesLibrary) -> BTreeSet<SceneId> {
+    pub fn outdated_copies(&self, library: &SceneLibrary) -> BTreeSet<SceneId> {
         self.copies
             .iter()
             .filter(|(_, copy)| copy.update_in(library).is_some())
@@ -299,7 +299,7 @@ mod tests {
     use super::test_support::*;
     use super::*;
     use crate::node_graph::{SwitcherCard, SwitcherNode};
-    use compiler_frontend::nodeslib::NodeConfig;
+    use compiler_frontend::scene_library::NodeConfig;
 
     fn document() -> (Document, NodeIdMinter) {
         (Document::new(), NodeIdMinter::new().unwrap())

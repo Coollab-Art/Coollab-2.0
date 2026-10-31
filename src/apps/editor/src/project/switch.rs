@@ -3,7 +3,7 @@ use crate::command::CommandOutput;
 use crate::document::parse_copies;
 use crate::editor_state::EditorState;
 use crate::random::random_id;
-use compiler_frontend::nodeslib::Library;
+use compiler_frontend::scene_library::Library;
 use loro::LoroDoc;
 use std::collections::BTreeMap;
 use std::path::PathBuf;

@@ -13,7 +13,7 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{
     AuthoredNode, GraphNode, NodeId, ProjectCatalog, SceneId, input_id, output_id,
 };
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::scene_library::SceneLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// events. That is the golden rule (`guidelines/editor.md`) enforced by the
 /// type rather than asked for.
 pub struct GraphContent<'a> {
-    library: &'a NodesLibrary,
+    library: &'a SceneLibrary,
     catalog: ProjectCatalog<'a>,
     /// The copies the library has another version of, for the Update button.
     outdated: BTreeSet<SceneId>,
@@ -37,7 +37,7 @@ pub struct GraphContent<'a> {
 
 impl<'a> GraphContent<'a> {
     pub fn new(
-        library: &'a NodesLibrary,
+        library: &'a SceneLibrary,
         catalog: ProjectCatalog<'a>,
         outdated: BTreeSet<SceneId>,
         commands: &'a mut CommandQueue,

@@ -23,7 +23,7 @@ use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, GraphNode, NodeId, Scene, SceneId};
 use crate::errors::{Errors, take_highlighted_node};
 use crate::theme::Palette;
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::scene_library::SceneLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,
@@ -123,7 +123,7 @@ impl NodeGraphState {
         &mut self,
         ui: &mut Ui,
         document: &Document,
-        library: &NodesLibrary,
+        library: &SceneLibrary,
         commands: &mut CommandQueue,
         errors: &Errors,
     ) {

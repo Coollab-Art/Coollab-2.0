@@ -61,4 +61,4 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - The files an ISF copy reads by a relative path are still read from its library folder (`TODO(Assets)` in `document/copy.rs`), until assets are copied into the project.
 - Unused library copies stay in a project forever: a cleanup, as for assets?
 - Reorder the scene tabs: scenes carry an `order`, nothing sets it but adding one.
-- For the runtime redesign's `coollab-scenes` catalog: it starts from what phase 3 built - `compiler_frontend::nodeslib::Catalog` (a translation looks definitions up through it, `NodesLibrary` and the editor's `ProjectCatalog` both implement it) and the project's copies with their origin.
+- For the runtime redesign's `coollab-scenes` catalog: it starts from what phase 3 built - `compiler_frontend::scene_library::Catalog` (a translation looks definitions up through it, `SceneLibrary` and the editor's `ProjectCatalog` both implement it) and the project's copies with their origin.

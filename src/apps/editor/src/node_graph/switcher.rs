@@ -1,7 +1,7 @@
 use crate::command::{CommandQueue, commands};
 use crate::document::{NodeId, ProjectCatalog, SceneId};
 use crate::nodes_menu::nodes_menu;
-use compiler_frontend::nodeslib::{NodeDefinition, NodesLibrary};
+use compiler_frontend::scene_library::{NodeDefinition, SceneLibrary};
 use egui::{Color32, Ui};
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
@@ -68,7 +68,7 @@ pub(super) fn draw_switcher_body(
     switcher: &SwitcherNode,
     active_card: Option<usize>,
     node_id: NodeId,
-    library: &NodesLibrary,
+    library: &SceneLibrary,
     catalog: &ProjectCatalog,
     commands: &mut CommandQueue,
 ) {
@@ -180,7 +180,7 @@ fn draw_transition_slot(
     ui: &mut Ui,
     switcher: &SwitcherNode,
     node_id: NodeId,
-    library: &NodesLibrary,
+    library: &SceneLibrary,
     catalog: &ProjectCatalog,
     commands: &mut CommandQueue,
 ) {

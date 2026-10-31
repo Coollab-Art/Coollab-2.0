@@ -87,7 +87,7 @@ impl TestEditor {
             errors: Errors::default(),
             feedback_endpoint: None,
             library_events: LibraryEvents::default(),
-            nodes_lib: library(),
+            scene_library: library(),
             load_node_files: false,
             server_port: None,
             dialog_parent: None,

@@ -4,7 +4,7 @@ use crate::document::{Document, NodeId, input_id};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::quit::Quit;
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::scene_library::SceneLibrary;
 use values::prelude::Value;
 use variables::prelude::VariableStore;
 
@@ -61,8 +61,8 @@ impl EditorState {
     }
 
     /// For a test that edits a node's file, as the watcher would.
-    pub fn nodes_lib_mut(&mut self) -> &mut NodesLibrary {
-        &mut self.nodes_lib
+    pub fn scene_library_mut(&mut self) -> &mut SceneLibrary {
+        &mut self.scene_library
     }
 
     /// Whether a compile is in flight, a command's work is still waiting on

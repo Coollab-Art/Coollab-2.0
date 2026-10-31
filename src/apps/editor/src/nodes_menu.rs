@@ -1,6 +1,6 @@
 use crate::command::{CommandQueue, commands};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use compiler_frontend::nodeslib::{LibraryEntryId, NodeDefinition, NodesLibrary};
+use compiler_frontend::scene_library::{LibraryEntryId, NodeDefinition, SceneLibrary};
 
 /// One node of the menu: its thumbnail over its name, clickable as a whole.
 /// One widget rather than a thumbnail and a label in a clickable scope, so no
@@ -49,7 +49,7 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
 /// was filed under, so a node answers it whatever family it comes from.
 pub fn nodes_menu(
     ui: &mut egui::Ui,
-    library: &NodesLibrary,
+    library: &SceneLibrary,
     accepts: impl Fn(&NodeDefinition) -> bool,
 ) -> Option<LibraryEntryId> {
     // Rendered once per frame. Finishing the loop (rather than returning early
@@ -106,7 +106,7 @@ pub fn nodes_menu(
 /// command the menu was opened for; the menu itself changes nothing.
 pub fn show_nodes_menu_modal(
     ctx: &egui::Context,
-    nodes_lib: &NodesLibrary,
+    scene_library: &SceneLibrary,
     request: &mut Option<NodesMenuRequest>,
     commands: &mut CommandQueue,
 ) {
@@ -121,7 +121,7 @@ pub fn show_nodes_menu_modal(
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
-        if let Some(definition) = nodes_menu(ui, nodes_lib, |_| true) {
+        if let Some(definition) = nodes_menu(ui, scene_library, |_| true) {
             picked = Some(definition);
             ui.close();
         }

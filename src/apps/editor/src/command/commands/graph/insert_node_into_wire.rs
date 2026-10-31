@@ -7,7 +7,7 @@ use crate::command::{
 };
 use crate::document::{Edit, GraphNode, NodeId, first_image_input, image_output_of};
 use crate::node_graph::GraphContent;
-use compiler_frontend::nodeslib::LibraryEntryId;
+use compiler_frontend::scene_library::LibraryEntryId;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;

@@ -4,7 +4,7 @@
 
 use super::{NodeFileChange, read_node_file_changes, watch_node_folders};
 use crate::editor_state::EditorState;
-use compiler_frontend::nodeslib::Library;
+use compiler_frontend::scene_library::Library;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};

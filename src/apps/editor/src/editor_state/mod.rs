@@ -39,7 +39,7 @@ use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
 
-use compiler_frontend::nodeslib::NodesLibrary;
+use compiler_frontend::scene_library::SceneLibrary;
 use runtime::{Runtime, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
@@ -57,11 +57,11 @@ use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LibraryEvents;
 use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
-use crate::nodes_library::{StartWatchingNodeFiles, watch_node_files};
 use crate::preview::Preview;
 use crate::preview_png::WindowCaptureSender;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
+use crate::scene_library::{StartWatchingNodeFiles, watch_node_files};
 use crate::settings::{SaveSettingsFile, Settings};
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
@@ -92,8 +92,8 @@ pub struct EditorEnvironment {
     /// filled without a log (a test).
     #[cfg(not(target_arch = "wasm32"))]
     pub library_events: LibraryEvents,
-    pub nodes_lib: NodesLibrary,
-    /// Whether the node files under `nodes_lib`'s folders are loaded, off
+    pub scene_library: SceneLibrary,
+    /// Whether the node files under `scene_library`'s folders are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with
     /// them. `false` for a library that never changes.
     pub load_node_files: bool,
@@ -105,7 +105,7 @@ pub struct EditorEnvironment {
 }
 
 pub struct EditorState {
-    nodes_lib: NodesLibrary,
+    scene_library: SceneLibrary,
     /// `None` for a library that never changes, and until it is watched.
     /// Only held, so the watcher lives as long as the editor: the task that
     /// polls it shares it, and its callback holds the trigger that reloads
@@ -208,12 +208,12 @@ impl EditorState {
             feedback_endpoint,
             #[cfg(not(target_arch = "wasm32"))]
             library_events,
-            nodes_lib,
+            scene_library,
             load_node_files,
             server_port,
             dialog_parent,
         } = environment;
-        let nodes_lib = nodes_lib.with_user_root(&directories.library);
+        let scene_library = scene_library.with_user_root(&directories.library);
         let device = runtime.wgpu().device.clone();
         let queue = runtime.wgpu().queue.clone();
 
@@ -281,7 +281,7 @@ impl EditorState {
         if load_node_files {
             // `WhenUnwanted::Continue`: dropping the handle leaves it running.
             tasks.spawn(StartWatchingNodeFiles {
-                roots: nodes_lib.roots().clone(),
+                roots: scene_library.roots().clone(),
             })?;
         }
         let mut blackboard = Blackboard::default();
@@ -308,10 +308,10 @@ impl EditorState {
                 None => Switch::New,
             },
             untitled_folder: projects.untitled_folder.clone(),
-            library_roots: nodes_lib.roots().clone(),
+            library_roots: scene_library.roots().clone(),
         })?;
         Ok(Self {
-            nodes_lib,
+            scene_library,
             node_watcher: None,
             document,
             history,
@@ -394,7 +394,7 @@ impl EditorState {
     /// `StartWatchingNodeFiles` ends with.
     pub fn watch_node_files(&mut self, watcher: foldwatch::Watcher) -> Result<()> {
         let watcher = Arc::new(watcher);
-        watch_node_files(&self.tasks, &watcher, self.nodes_lib.roots().clone())?;
+        watch_node_files(&self.tasks, &watcher, self.scene_library.roots().clone())?;
         self.node_watcher = Some(watcher);
         Ok(())
     }

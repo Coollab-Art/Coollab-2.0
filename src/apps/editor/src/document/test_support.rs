@@ -2,7 +2,7 @@
 //! command tests.
 
 use super::*;
-use compiler_frontend::nodeslib::{Library, LibraryEntryId, NodesLibrary};
+use compiler_frontend::scene_library::{Library, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 
 /// Declares an audio input *before* the image one, so a translation that
@@ -91,15 +91,15 @@ void main() { gl_FragColor = not_declared_anywhere; }
 
 pub fn def_id(name: &str) -> LibraryEntryId {
     LibraryEntryId {
-        library: Library::Builtin,
+        library: Library::Shipped,
         tab: "2D".into(),
         category: "Test".into(),
         name: name.into(),
     }
 }
 
-pub fn library() -> NodesLibrary {
-    let mut library = NodesLibrary::new("nodes");
+pub fn library() -> SceneLibrary {
+    let mut library = SceneLibrary::new("nodes");
     library
         .add_or_replace_node(&def_id("generator.fs"), GENERATOR.into())
         .unwrap();

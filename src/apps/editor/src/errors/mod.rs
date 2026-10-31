@@ -17,7 +17,7 @@ pub use widget::{highlight_node, show_error_body, show_location_link, take_highl
 pub use window::{show_errors_menu, show_errors_window};
 
 use crate::document::NodeId;
-use compiler_frontend::nodeslib::LibraryEntryId;
+use compiler_frontend::scene_library::LibraryEntryId;
 use std::collections::{BTreeMap, VecDeque};
 use utils::{Error, ErrorKind};
 

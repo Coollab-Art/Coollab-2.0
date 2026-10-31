@@ -5,7 +5,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, SceneId};
-use compiler_frontend::nodeslib::LibraryEntryId;
+use compiler_frontend::scene_library::LibraryEntryId;
 use egui::Pos2;
 use schemars::JsonSchema;
 use serde::Deserialize;

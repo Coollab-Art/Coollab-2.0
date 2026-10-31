@@ -11,9 +11,9 @@ use crate::command::PreviewSource;
 use crate::debug_options::FAULT_COMPILE;
 use crate::document::{NodeId, input_id};
 use crate::errors::{Location, StatusKey};
-use crate::nodes_library::{NodeFileChange, apply_node_file_changes};
 use crate::preview::Preview;
 use crate::preview_png::GraphPng;
+use crate::scene_library::{NodeFileChange, apply_node_file_changes};
 use compiler::data_graph::DataGraph;
 use compiler_frontend::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
@@ -343,7 +343,7 @@ impl EditorState {
         }
         // The project runs its own copies: a node file it copied shows an
         // update on the nodes using it, which the user accepts or not.
-        apply_node_file_changes(&mut self.nodes_lib, changes);
+        apply_node_file_changes(&mut self.scene_library, changes);
     }
 
     /// Everything the compiled function depends on. Moving a node is not in

@@ -7,7 +7,7 @@ use crate::command::{
 };
 use crate::document::{Edit, first_image_input, image_output_of};
 use crate::node_graph::DanglingWire;
-use compiler_frontend::nodeslib::LibraryEntryId;
+use compiler_frontend::scene_library::LibraryEntryId;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;

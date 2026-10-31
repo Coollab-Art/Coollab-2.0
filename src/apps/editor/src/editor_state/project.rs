@@ -6,7 +6,7 @@ use crate::command::History;
 use crate::document::{Document, Edit, SceneId};
 use crate::node_graph::NodeGraphState;
 use crate::project::{Project, SavingAs, UnsavedChanges};
-use compiler_frontend::nodeslib::NodeDefinition;
+use compiler_frontend::scene_library::NodeDefinition;
 use loro::{LoroDoc, VersionVector};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

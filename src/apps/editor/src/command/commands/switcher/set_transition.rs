@@ -4,7 +4,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, NodeId};
-use compiler_frontend::nodeslib::LibraryEntryId;
+use compiler_frontend::scene_library::LibraryEntryId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;

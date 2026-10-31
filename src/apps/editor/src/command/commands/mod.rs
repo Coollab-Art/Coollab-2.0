@@ -31,7 +31,7 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{AuthoredNode, Edit, LibraryCopy, NodeId, PortableNodes, SceneId, SceneNode};
 use crate::node_graph::SwitcherNode;
-use compiler_frontend::nodeslib::{Catalog, LibraryEntryId, NodeConfig, NodeDefinition};
+use compiler_frontend::scene_library::{Catalog, LibraryEntryId, NodeConfig, NodeDefinition};
 use egui_noodle::{InPin, OutPin, Wire};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};

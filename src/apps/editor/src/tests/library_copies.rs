@@ -47,14 +47,14 @@ fn a_node_outlives_its_library_file() {
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
     editor
-        .nodes_lib_mut()
+        .scene_library_mut()
         .remove_node(&def_id("float_then_image.fs"));
     preview(&mut editor, node);
     assert!(editor.take_error().is_none());
 
     let mut editor = editor.restart();
     editor
-        .nodes_lib_mut()
+        .scene_library_mut()
         .remove_node(&def_id("float_then_image.fs"));
     assert!(input_names(&editor, node).contains(&"amount".to_owned()));
     preview(&mut editor, node);
@@ -90,7 +90,9 @@ fn a_switchers_cards_outlive_their_library_files() {
     editor.settle();
 
     let mut editor = editor.restart();
-    editor.nodes_lib_mut().remove_node(&def_id("generator.fs"));
+    editor
+        .scene_library_mut()
+        .remove_node(&def_id("generator.fs"));
     preview(&mut editor, switcher);
     assert!(editor.take_error().is_none());
 }
