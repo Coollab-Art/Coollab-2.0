@@ -1,9 +1,13 @@
 //! How the document's scenes are kept in line with its Loro document: what
 //! every edit, undo and merge ends with.
 
-use super::{Changes, Document, GraphNode, NodeId, ProjectCatalog, Scene, SceneId, store};
+use super::{
+    Changes, Document, GraphNode, ImageScene, NodeId, ProjectCatalog, Scene, SceneId, store,
+};
+use compiler_frontend::scene_library::NodeDefinition;
 use egui_noodle::{Graph, Wire};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use utils::{Result, internal_error};
 
 impl Document {
@@ -17,19 +21,37 @@ impl Document {
     // events.
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
-        let (stored, stored_copies) = store::scenes(&self.loro)?;
-        let changed_copies: BTreeSet<SceneId> = stored_copies
-            .iter()
-            .filter(|(id, copy)| self.copies.get(id) != Some(copy))
-            .map(|(id, _)| *id)
+        let store::StoredScenes {
+            graphs: stored,
+            copies: stored_copies,
+            images: stored_images,
+        } = store::scenes(&self.loro)?;
+        let stored_assets = store::assets(&self.loro)?;
+        // The scenes nodes run whose content changed: their nodes are
+        // instantiated anew.
+        let mut changed_leaves = changed_keys(&self.copies, &stored_copies);
+        let changed_assets = changed_keys(&self.assets, &stored_assets);
+        let changed_images: BTreeSet<SceneId> = changed_keys(&self.images, &stored_images)
+            .into_iter()
             .chain(
-                self.copies
-                    .keys()
-                    .filter(|id| !stored_copies.contains_key(id))
-                    .copied(),
+                stored_images
+                    .iter()
+                    .filter(|(_, image)| changed_assets.contains(&image.asset))
+                    .map(|(id, _)| *id),
             )
             .collect();
         self.copies = stored_copies;
+        self.images = stored_images;
+        self.assets = stored_assets;
+        self.image_definitions
+            .retain(|id, _| self.images.contains_key(id));
+        for id in &changed_images {
+            if let Some(image) = self.images.get(id) {
+                let definition = self.image_definition(image);
+                self.image_definitions.insert(*id, definition);
+            }
+        }
+        changed_leaves.extend(changed_images);
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -113,20 +135,22 @@ impl Document {
                     }
                 }
             }
-            // Instantiated from the project's copies: a node the document
-            // brought or changed, and a node whose copy changed - an update
-            // from the library.
+            // Instantiated from the project's copies and images: a node the
+            // document brought or changed, and a node whose scene changed - an
+            // update from the library, a file updated.
             let catalog = ProjectCatalog {
                 copies: &self.copies,
                 definitions: &self.definitions,
+                images: &self.images,
+                image_definitions: &self.image_definitions,
             };
             for (id, node) in scene.graph.nodes_mut() {
-                let copy_changed = node
+                let scene_changed = node
                     .payload
                     .scenes()
                     .iter()
-                    .any(|scene| changed_copies.contains(scene));
-                if node.payload.instance.is_none() || copy_changed {
+                    .any(|scene| changed_leaves.contains(scene));
+                if node.payload.instance.is_none() || scene_changed {
                     node.payload.reinstantiate(&catalog, id);
                     changes.nodes.insert(id);
                 }
@@ -135,6 +159,17 @@ impl Document {
             changes.nodes.extend(scene.project_wires()?);
         }
         Ok(changes)
+    }
+
+    /// Reads the file its asset names, which a revision bumps when it changes.
+    fn image_definition(&self, image: &ImageScene) -> NodeDefinition {
+        let (path, revision) = match self.assets.get(&image.asset) {
+            Some(asset) => (asset.path(image.asset), asset.revision),
+            // A teammate removed it: the node reads nothing, and says so.
+            None => (PathBuf::new(), 0),
+        };
+        let content_hash = utils::stable_hash(&format!("{} {revision}", path.display()));
+        NodeDefinition::image(&image.name, path, content_hash)
     }
 
     fn forget_node(&mut self, node: NodeId, scene: SceneId) {
@@ -179,4 +214,18 @@ impl Scene {
         }
         Ok(touched)
     }
+}
+
+/// The keys whose value differs between `projected` and `stored`, those in
+/// only one of them included.
+fn changed_keys<K: Ord + Copy, V: PartialEq>(
+    projected: &BTreeMap<K, V>,
+    stored: &BTreeMap<K, V>,
+) -> BTreeSet<K> {
+    projected
+        .keys()
+        .chain(stored.keys())
+        .filter(|key| projected.get(key) != stored.get(key))
+        .copied()
+        .collect()
 }

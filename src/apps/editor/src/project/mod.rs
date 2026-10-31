@@ -3,10 +3,12 @@
 //! saved elsewhere. What the folder holds: `folder`. Why: `207-Project
 //! Document and Sync.md`.
 
+mod asset_files;
 mod folder;
 mod save;
 mod switch;
 
+pub use asset_files::{CopyAssetFiles, files_to_check};
 pub use folder::MANIFEST;
 pub use save::{SaveProject, UnsavedChanges};
 pub use switch::{SavingAs, Switch, SwitchProject};

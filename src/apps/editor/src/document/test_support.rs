@@ -125,9 +125,12 @@ pub fn library() -> SceneLibrary {
 pub fn copy(document: &mut Document, name: &str) -> SceneId {
     let library = library();
     let entry = library.find(&def_id(name)).unwrap();
-    let copy = LibraryCopy::of(entry).unwrap();
-    if let Some(id) = document.existing_copy(&copy.origin) {
+    if let Some(id) = document.existing_copy(&Origin::of(entry).unwrap()) {
         return id;
+    }
+    let (copy, edits) = document.copy_of(entry, None).unwrap().unwrap();
+    for edit in edits {
+        edit.apply(document).unwrap();
     }
     let id = SceneId::new().unwrap();
     Edit::AddCopy {
@@ -150,9 +153,13 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .unwrap();
     let (entry, _) =
         LibraryEntry::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
+    let (copy, edits) = document.copy_of(&entry, Some(scene)).unwrap().unwrap();
+    for edit in edits {
+        edit.apply(document).unwrap();
+    }
     Edit::UpdateCopy {
         id: scene,
-        copy: LibraryCopy::of(&entry).unwrap(),
+        copy,
         definition: entry.definition,
     }
     .apply(document)

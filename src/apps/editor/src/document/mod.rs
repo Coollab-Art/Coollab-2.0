@@ -12,9 +12,10 @@
 //! Here, `Document` and its scenes; how they are projected from the Loro
 //! document in `projection`, the layout of that document in `store`, the
 //! edits in `edit`, what compilation reads in `translation`, a node in
-//! `node`, its id in `node_id`, the library copies in `copy`, a scene on its
-//! own in `scene_file`.
+//! `node`, its id in `node_id`, the library copies in `copy`, the files the
+//! project uses in `asset`, a scene on its own in `scene_file`.
 
+mod asset;
 mod copy;
 mod edit;
 mod node;
@@ -26,11 +27,12 @@ mod store;
 pub(crate) mod test_support;
 mod translation;
 
+pub use asset::{ASSETS_FOLDER, Asset, AssetFile, ImageScene};
 pub use copy::{LibraryCopy, Origin, ProjectCatalog, parse_copies};
 
 pub use edit::Edit;
 pub use node::*;
-pub use node_id::{NodeId, NodeIdMinter, SceneId};
+pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId};
 pub use scene_file::*;
 
 use compiler_frontend::scene_library::{NodeDefinition, SceneLibrary};
@@ -56,6 +58,13 @@ pub struct Document {
     /// stored: the library's own when a command copies an entry, else parsed
     /// off the UI thread when the project opens (`parse_copies`).
     definitions: BTreeMap<u64, Result<NodeDefinition>>,
+    /// The scenes showing an image file.
+    images: BTreeMap<SceneId, ImageScene>,
+    /// Each image's definition - derived, never stored: cheap to build, it
+    /// reads no file.
+    image_definitions: BTreeMap<SceneId, NodeDefinition>,
+    /// The files the project's scenes use.
+    assets: BTreeMap<AssetId, Asset>,
 }
 
 /// A scene of the project the user authors, as the canvas shows it.
@@ -108,6 +117,9 @@ impl Document {
             projected: BTreeMap::new(),
             copies: BTreeMap::new(),
             definitions: BTreeMap::new(),
+            images: BTreeMap::new(),
+            image_definitions: BTreeMap::new(),
+            assets: BTreeMap::new(),
         }
     }
 
@@ -116,7 +128,17 @@ impl Document {
         ProjectCatalog {
             copies: &self.copies,
             definitions: &self.definitions,
+            images: &self.images,
+            image_definitions: &self.image_definitions,
         }
+    }
+
+    pub fn assets(&self) -> &BTreeMap<AssetId, Asset> {
+        &self.assets
+    }
+
+    pub fn asset(&self, id: AssetId) -> Option<&Asset> {
+        self.assets.get(&id)
     }
 
     pub fn copies(&self) -> impl Iterator<Item = (SceneId, &LibraryCopy)> {
@@ -485,5 +507,59 @@ mod tests {
     fn two_minters_never_agree() {
         let (mut first, mut second) = (NodeIdMinter::new().unwrap(), NodeIdMinter::new().unwrap());
         assert_ne!(first.mint(), second.mint());
+    }
+
+    /// An image is a scene a node runs, outputting the image its file holds;
+    /// a new revision of the file recompiles what shows it.
+    #[test]
+    fn a_node_runs_an_image_and_an_updated_file_recompiles_it() {
+        let (mut document, mut minter) = document();
+        let asset_id = AssetId::new().unwrap();
+        let asset = Asset {
+            file: AssetFile::Stored {
+                extension: "png".to_owned(),
+            },
+            origin: None,
+            content_hash: None,
+            revision: 0,
+        };
+        Edit::AddAsset {
+            id: asset_id,
+            asset: asset.clone(),
+        }
+        .apply(&mut document)
+        .unwrap();
+        let image = SceneId::new().unwrap();
+        Edit::AddImage {
+            id: image,
+            scene: ImageScene {
+                name: "sunset.png".to_owned(),
+                asset: asset_id,
+            },
+        }
+        .apply(&mut document)
+        .unwrap();
+        let id = minter.mint();
+        Edit::AddNode {
+            id,
+            scene: scene(&mut document),
+            authored: AuthoredNode::Scene(SceneNode { scene: image }),
+            pos: egui::Pos2::ZERO,
+        }
+        .apply(&mut document)
+        .unwrap();
+        assert!(document.node(id).unwrap().payload.image_output().is_some());
+
+        let key = document.compilation_payload_key();
+        Edit::UpdateAsset {
+            id: asset_id,
+            asset: Asset {
+                revision: 1,
+                ..asset
+            },
+        }
+        .apply(&mut document)
+        .unwrap();
+        assert_ne!(document.compilation_payload_key(), key);
     }
 }

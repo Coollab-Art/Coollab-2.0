@@ -29,7 +29,9 @@ pub mod user_settings;
 pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
-use crate::document::{AuthoredNode, Edit, LibraryCopy, NodeId, PortableNodes, SceneId, SceneNode};
+use crate::document::{
+    AuthoredNode, Edit, LibraryCopy, NodeId, Origin, PortableNodes, SceneId, SceneNode,
+};
 use crate::node_graph::SwitcherNode;
 use compiler_frontend::scene_library::{Catalog, LibraryEntryId, NodeConfig, NodeDefinition};
 use egui_noodle::{InPin, OutPin, Wire};
@@ -121,9 +123,19 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
     let entry = ctx.library.find(definition).with_internal_context(|| {
         format!("copying {}, which the library lacks", definition.name)
     })?;
-    let copy = LibraryCopy::of(entry).with_internal_context(|| {
+    let origin = Origin::of(entry).with_internal_context(|| {
         format!("{} is a builtin, which is never copied", definition.name)
     })?;
+    if let Some(existing) = ctx.document.existing_copy(&origin) {
+        return Ok(existing);
+    }
+    let (copy, edits) = ctx
+        .document
+        .copy_of(entry, None)?
+        .internal_context("a library entry with an origin is not copied")?;
+    for edit in edits {
+        ctx.apply(edit)?;
+    }
     let definition = entry.definition.clone();
     adopt_copy(ctx, copy, |_| Ok(definition))
 }
@@ -181,7 +193,9 @@ fn add_portable_nodes(
                 Some(entry) if entry.definition.content_hash() == Some(origin.content_hash) => {
                     Ok(entry.definition.clone())
                 }
-                _ => copy.parse(ctx.library.roots()),
+                // TODO(Assets) a copy pasted from another project names
+                // assets this one lacks: bring them along.
+                _ => copy.parse(ctx.document.assets()),
             }
         })?;
         copies.insert(id, copied);

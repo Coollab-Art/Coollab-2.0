@@ -4,6 +4,7 @@
 
 use super::{connect, generator_into_post, place, wires};
 use crate::command::commands::project;
+use crate::document::ASSETS_FOLDER;
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -184,4 +185,24 @@ fn saving_as_into_a_folder_that_holds_something_is_refused() {
     });
     assert!(result.is_err());
     assert_eq!(folder(&editor), before);
+}
+
+/// The files an untitled project stores go with it.
+#[test]
+fn saving_an_untitled_project_as_brings_its_files() {
+    let mut editor = TestEditor::new();
+    let untitled = folder(&editor);
+    let assets = untitled.join(ASSETS_FOLDER);
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("0.png"), "image").unwrap();
+    let target = tempfile::tempdir().unwrap();
+    let saved = target.path().join("My project");
+
+    editor
+        .run_command(project::SaveAs {
+            path: saved.clone(),
+        })
+        .unwrap();
+    let read = std::fs::read(saved.join(ASSETS_FOLDER).join("0.png")).unwrap();
+    assert_eq!(read, b"image");
 }

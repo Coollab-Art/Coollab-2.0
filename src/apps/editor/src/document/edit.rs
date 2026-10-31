@@ -3,7 +3,9 @@
 //! undo and for peers. Commands decompose what the user asked for into edits;
 //! see `command` and `177-Command and Edit.md`.
 
-use super::{AuthoredNode, Document, LibraryCopy, NodeId, SceneId, store};
+use super::{
+    Asset, AssetId, AuthoredNode, Document, ImageScene, LibraryCopy, NodeId, SceneId, store,
+};
 use compiler_frontend::scene_library::NodeDefinition;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
@@ -45,6 +47,22 @@ pub enum Edit {
         copy: LibraryCopy,
         definition: NodeDefinition,
     },
+    /// A scene showing the image file `scene.asset`, which must be there.
+    AddImage {
+        id: SceneId,
+        scene: ImageScene,
+    },
+    /// Its file must already be where `asset` says: an edit never touches a
+    /// file, so undoing one leaves the files as they are.
+    AddAsset {
+        id: AssetId,
+        asset: Asset,
+    },
+    UpdateAsset {
+        id: AssetId,
+        asset: Asset,
+    },
+    RemoveAsset(AssetId),
     /// The node arrives isolated, at its pins' defaults: its wires and its
     /// pin values are separate edits.
     AddNode {
@@ -132,6 +150,39 @@ impl Edit {
                 store::update_copy(loro, id, &copy)?;
                 document.learn_definition(&copy, definition);
             }
+            Edit::AddImage { id, scene } => {
+                if document.scene(id).is_some()
+                    || document.copies.contains_key(&id)
+                    || document.images.contains_key(&id)
+                {
+                    return Err(internal_error!("adding scene {id}, which is already there"));
+                }
+                if !document.assets.contains_key(&scene.asset) {
+                    return Err(internal_error!(
+                        "adding an image of asset {}, which is not there",
+                        scene.asset
+                    ));
+                }
+                store::insert_image(loro, id, &scene)?;
+            }
+            Edit::AddAsset { id, asset } => {
+                if document.assets.contains_key(&id) {
+                    return Err(internal_error!("adding asset {id}, which is already there"));
+                }
+                store::insert_asset(loro, id, &asset)?;
+            }
+            Edit::UpdateAsset { id, asset } => {
+                if !document.assets.contains_key(&id) {
+                    return Err(internal_error!("updating asset {id}, which is not there"));
+                }
+                store::update_asset(loro, id, &asset)?;
+            }
+            Edit::RemoveAsset(id) => {
+                if !document.assets.contains_key(&id) {
+                    return Err(internal_error!("removing asset {id}, which is not there"));
+                }
+                store::remove_asset(loro, id)?;
+            }
             Edit::AddNode {
                 id,
                 scene,
@@ -209,7 +260,7 @@ mod tests {
     use super::*;
     use crate::command::History;
     use crate::document::test_support::*;
-    use crate::document::{NodeIdMinter, input_id};
+    use crate::document::{AssetFile, NodeIdMinter, input_id};
     use std::collections::BTreeSet;
     use values::prelude::FloatValue;
 
@@ -377,5 +428,41 @@ mod tests {
         }
         .apply(&mut document);
         assert_eq!(missing.unwrap_err().kind(), utils::ErrorKind::Internal);
+    }
+
+    /// An asset comes and goes with undo like a scene does.
+    #[test]
+    fn asset_edits_are_undone_and_redone() {
+        let mut document = Document::new();
+        let mut history = History::new(&document);
+        let id = AssetId::new().unwrap();
+        let asset = Asset {
+            file: AssetFile::Stored {
+                extension: "png".to_owned(),
+            },
+            origin: None,
+            content_hash: None,
+            revision: 0,
+        };
+        let updated = Asset {
+            revision: 1,
+            ..asset.clone()
+        };
+        for edit in [
+            Edit::AddAsset { id, asset },
+            Edit::UpdateAsset { id, asset: updated },
+            Edit::RemoveAsset(id),
+        ] {
+            let before = document.asset(id).cloned();
+            history.begin_entry(&document);
+            edit.clone().apply(&mut document).unwrap();
+            history.commit_entry(&document, None, 0.0).unwrap();
+            let after = document.asset(id).cloned();
+            assert_ne!(before, after, "{edit:?} changed nothing");
+            history.undo(&mut document).unwrap();
+            assert_eq!(document.asset(id).cloned(), before, "undoing {edit:?}");
+            history.redo(&mut document).unwrap();
+            assert_eq!(document.asset(id).cloned(), after, "redoing {edit:?}");
+        }
     }
 }

@@ -35,6 +35,7 @@ mod ui_automation;
 
 pub use painting::PaintTarget;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
@@ -49,7 +50,7 @@ use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
-use crate::document::{Document, NodeIdMinter};
+use crate::document::{AssetId, Document, NodeIdMinter};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
@@ -136,6 +137,9 @@ pub struct EditorState {
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
+    /// The stored assets whose file was checked this session, at their
+    /// revision (`project::files_to_check`).
+    checked_asset_files: BTreeSet<(AssetId, u64)>,
     tasks: Tasks,
     /// The preview's compile in flight, until the frame that applies it.
     compiling: Option<Compiling>,
@@ -308,7 +312,6 @@ impl EditorState {
                 None => Switch::New,
             },
             untitled_folder: projects.untitled_folder.clone(),
-            library_roots: scene_library.roots().clone(),
         })?;
         Ok(Self {
             scene_library,
@@ -328,6 +331,7 @@ impl EditorState {
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
+            checked_asset_files: BTreeSet::new(),
             tasks,
             compiling: None,
             runtime,

@@ -31,6 +31,11 @@ impl Document {
             id.hash(&mut hasher);
             copy.origin.content_hash.hash(&mut hasher);
         }
+        // An image's path and its file's revision.
+        for (id, definition) in &self.image_definitions {
+            id.hash(&mut hasher);
+            definition.content_hash().hash(&mut hasher);
+        }
         hasher.finish()
     }
 

@@ -3,11 +3,13 @@
 //! user accepts it.
 
 use super::{place, reload_node_file, switcher_with_cards, undo};
-use crate::command::CommandCompletion;
-use crate::command::commands::{canvas, scene};
+use crate::command::commands::{canvas, render, scene};
+use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::document::test_support::{POST_PROCESS_REORDERED, def_id};
+use crate::scene_library::NodeFileChange;
 use crate::test_harness::TestEditor;
+use compiler_frontend::scene_library::LibraryEntry;
 use egui::Pos2;
 
 fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
@@ -95,4 +97,42 @@ fn a_switchers_cards_outlive_their_library_files() {
         .remove_node(&def_id("generator.fs"));
     preview(&mut editor, switcher);
     assert!(editor.take_error().is_none());
+}
+
+/// Reads its texture from next to it, as an IMPORTED image is found.
+const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
+void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
+
+/// An ISF's IMPORTED image is copied into the project with it, so its node
+/// keeps rendering once the library's file is gone.
+#[test]
+fn an_imported_image_is_copied_into_the_project() {
+    let mut editor = TestEditor::new();
+    let library = tempfile::tempdir().unwrap();
+    let id = def_id("textured.fs");
+    let folder = library.path().join(&id.tab).join(&id.category);
+    std::fs::create_dir_all(&folder).unwrap();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
+        .save(folder.join("noise.png"))
+        .unwrap();
+    let (entry, warnings) = LibraryEntry::parse(library.path(), &id, TEXTURED).unwrap();
+    editor.apply_node_file_changes(vec![NodeFileChange::Upsert { entry, warnings }], None);
+
+    let node = place(&mut editor, "textured.fs", Pos2::ZERO);
+    editor.settle();
+    drop(library);
+    preview(&mut editor, node);
+    let CommandCompletion::Done(CommandOutput::Image(png)) = editor
+        .run_command(render::Image {
+            size: render::RequestedSize {
+                width: 4,
+                height: 4,
+            },
+        })
+        .unwrap()
+    else {
+        panic!("a render answers an image");
+    };
+    let pixel = image::load_from_memory(&png).unwrap().to_rgba8()[(2, 2)];
+    assert_eq!(pixel, image::Rgba([255, 0, 0, 255]));
 }

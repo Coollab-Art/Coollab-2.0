@@ -16,13 +16,16 @@
 //!
 //! See `179-Nodes Library Prototypes.md`.
 
-use compiler::data_graph::{DataNode, ErasedDataNode};
-use compiler::ir::DtnSwitcher;
-use compiler::isf::{DtnIsf, IsfFiles};
+use crate::isf_source::IsfSource;
+use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use compiler::image::DtnLoadImage;
+use compiler::ir::{DtnConstant, DtnSwitcher};
+use compiler::isf::DtnIsf;
 use runtime::operations::prelude::DataType;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{OptionExt, ResultExt, internal_error, user_error};
+use utils::{OptionExt, internal_error, user_error};
+use values::prelude::PathValue;
 
 /// Hierarchical catalog of the node definitions discovered on disk
 /// (Tab -> Category -> Node), in the libraries' folders: the ones we ship,
@@ -85,8 +88,9 @@ pub struct NodeDefinition {
     /// nothing: an editor saving a file it did not change. `None` for a
     /// builtin.
     content_hash: Option<u64>,
-    /// What it was parsed from: what a project copies. `None` for a builtin.
-    source: Option<String>,
+    /// What it was parsed from: what a project copies. `None` for what was
+    /// not parsed: a builtin, an image.
+    source: Option<IsfSource>,
 }
 
 /// The structural state a node needs the user to author, beyond wiring its
@@ -134,8 +138,8 @@ impl LibraryEntry {
         content: &str,
     ) -> utils::Result<(Self, Vec<utils::Error>)> {
         let folder = root.join(&id.tab).join(&id.category);
-        let files = IsfFiles::read_beside(&folder, &id.name, content)?;
-        let (definition, warnings) = NodeDefinition::isf(&id.name, content, files)?;
+        let source = IsfSource::read_beside(&folder, &id.name, content)?;
+        let (definition, warnings) = NodeDefinition::isf(&id.name, source)?;
         let entry = Self {
             id: id.clone(),
             definition,
@@ -222,23 +226,41 @@ fn builtin_entries() -> Vec<LibraryEntry> {
 }
 
 impl NodeDefinition {
-    /// The ISF `content`, named `name`, reading `files`. Also what loaded
-    /// differently from what the file asked for, for the app to show.
+    /// The ISF `source`, named `name`. Also what loaded differently from what
+    /// the file asked for, for the app to show.
     pub fn isf(
         name: &str,
-        content: &str,
-        files: IsfFiles,
+        source: IsfSource,
     ) -> utils::Result<(NodeDefinition, Vec<utils::Error>)> {
-        let content_hash = content_hash(content, &files)?;
-        let (prototype, warnings) = DtnIsf::new(content, name, files)?;
+        let (prototype, warnings) = DtnIsf::new(&source.text, name, source.files())?;
         let definition = NodeDefinition {
             name: name.to_owned(),
             prototype: Box::new(prototype),
             default_config: NodeConfig::Plain(()),
-            content_hash: Some(content_hash),
-            source: Some(content.to_owned()),
+            content_hash: Some(source.content_hash()),
+            source: Some(source),
         };
         Ok((definition, warnings))
+    }
+
+    /// The image file at `path`, relative to where the runtime reads files
+    /// from. A new `content_hash` - what the file's last update folds in -
+    /// makes a project instantiate its nodes anew, which reads the file again.
+    pub fn image(name: &str, path: PathBuf, content_hash: u64) -> Self {
+        let mut graph = DataGraph::new();
+        let path = graph.add_node(DtnConstant::new(PathValue::new(path)));
+        let mut load = DtnLoadImage::new();
+        load.label = Some(name.to_owned());
+        load.path.connect(path);
+        let image = graph.add_node(load);
+        graph.set_output(image);
+        NodeDefinition {
+            name: name.to_owned(),
+            prototype: Box::new(graph),
+            default_config: NodeConfig::Plain(()),
+            content_hash: Some(content_hash),
+            source: None,
+        }
     }
 
     /// An instance with nothing authored on it - **the only thing here that
@@ -259,8 +281,8 @@ impl NodeDefinition {
         self.content_hash
     }
 
-    pub fn source(&self) -> Option<&str> {
-        self.source.as_deref()
+    pub fn source(&self) -> Option<&IsfSource> {
+        self.source.as_ref()
     }
 
     /// Makes an image out of nothing - what a switcher's scene must be. A
@@ -628,27 +650,6 @@ impl Category {
             Err(position) => self.nodes.insert(position, entry),
         }
     }
-}
-
-/// Of an ISF's source and the files it reads, so editing its vertex shader or
-/// one of its images is a change too. An ISF reading no file hashes as its
-/// source alone.
-// TODO(Web) reads the images, which a browser build gets elsewhere.
-#[allow(clippy::disallowed_methods)]
-fn content_hash(source: &str, files: &IsfFiles) -> utils::Result<u64> {
-    if files.vertex_shader.is_none() && files.imported.is_empty() {
-        return Ok(utils::stable_hash(source));
-    }
-    let mut hashes = vec![utils::stable_hash(source).to_string()];
-    if let Some(vertex_shader) = &files.vertex_shader {
-        hashes.push(format!("vs={}", utils::stable_hash(vertex_shader)));
-    }
-    for (name, path) in &files.imported {
-        let bytes = std::fs::read(path)
-            .with_context(|| format!("could not read the IMPORTED image '{}'", path.display()))?;
-        hashes.push(format!("{name}={}", utils::stable_hash_of_bytes(&bytes)));
-    }
-    Ok(utils::stable_hash(&hashes.join("\n")))
 }
 
 #[cfg(test)]

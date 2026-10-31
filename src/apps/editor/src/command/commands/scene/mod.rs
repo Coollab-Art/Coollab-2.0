@@ -24,7 +24,7 @@ pub use update_from_library::UpdateFromLibrary;
 
 use super::require_scene;
 use crate::command::CommandContext;
-use crate::document::{Edit, LibraryCopy, SceneId};
+use crate::document::{Edit, SceneId};
 use utils::{OptionExt, Result};
 
 /// Replaces the copy at `scene` with the library's version of its entry.
@@ -36,8 +36,13 @@ fn update_from_library(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
     let entry = copy
         .update_in(ctx.library)
         .with_internal_context(|| format!("updating {}, which is up to date", copy.name))?;
-    let copy = LibraryCopy::of(entry)
+    let (copy, edits) = ctx
+        .document
+        .copy_of(entry, Some(scene))?
         .with_internal_context(|| format!("the library's {} has no source", copy.name))?;
+    for edit in edits {
+        ctx.apply(edit)?;
+    }
     let definition = entry.definition.clone();
     ctx.apply(Edit::UpdateCopy {
         id: scene,

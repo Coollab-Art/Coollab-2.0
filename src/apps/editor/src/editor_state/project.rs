@@ -5,7 +5,7 @@ use super::EditorState;
 use crate::command::History;
 use crate::document::{Document, Edit, SceneId};
 use crate::node_graph::NodeGraphState;
-use crate::project::{Project, SavingAs, UnsavedChanges};
+use crate::project::{CopyAssetFiles, Project, SavingAs, UnsavedChanges, files_to_check};
 use compiler_frontend::scene_library::NodeDefinition;
 use loro::{LoroDoc, VersionVector};
 use std::collections::BTreeMap;
@@ -43,11 +43,37 @@ impl EditorState {
         self.document = document;
         // What it showed was the other project's.
         self.node_graph = NodeGraphState::new();
+        self.checked_asset_files.clear();
         self.projects.current = Some(project);
         for warning in warnings {
             self.errors.report(warning, None);
         }
         Ok(())
+    }
+
+    /// Copies into the project the files its stored assets name, those not
+    /// checked yet: what an edit that adds or updates one leaves to do.
+    pub(super) fn copy_asset_files(&mut self) {
+        let Some(project) = &self.projects.current else {
+            return;
+        };
+        let files = files_to_check(
+            &self.document,
+            project.folder(),
+            &mut self.checked_asset_files,
+        );
+        if files.is_empty() {
+            return;
+        }
+        if let Err(error) = self.tasks.spawn(CopyAssetFiles { files }) {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// Compiles the preview again, however unchanged its graph is: the files
+    /// it reads changed.
+    pub fn recompile(&mut self) {
+        self.last_compiled = None;
     }
 
     pub fn take_unsaved_changes(&mut self) -> Result<Option<UnsavedChanges>> {

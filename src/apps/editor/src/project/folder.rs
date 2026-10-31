@@ -4,17 +4,20 @@
 //! - `.coollab/sync/<session>/0.segment`: each session's changes, one record
 //!   per command (`persistence::append_record`);
 //! - `.coollab/snapshots/<session>.loro`: the whole document as one session
-//!   found it.
+//!   found it;
+//! - `assets/<id>.<extension>`: the files the project stores, which its
+//!   assets name (`208-Project Assets.md`).
 //!
 //! Opening merges every snapshot and every record - merging is idempotent, so
 //! overlap is harmless - then folds them into one snapshot. See
 //! `207-Project Document and Sync.md`.
 
+use crate::document::ASSETS_FOLDER;
 use loro::{ExportMode, LoroDoc};
 use persistence::Migration;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use utils::{Error, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 pub const MANIFEST: &str = "project.coollab";
 const MANIFEST_MIGRATIONS: &[Migration] = &[];
@@ -60,6 +63,25 @@ pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<&[u8]>) -> Re
         &folder.join(MANIFEST),
         &persistence::encode_versioned(MANIFEST_MIGRATIONS, manifest)?,
     )
+}
+
+/// Gives the project at `to` the files the one at `from` stores: moved when
+/// `from` is going away, which is quick on one drive, copied otherwise.
+pub fn bring_assets(from: &Path, to: &Path, moving: bool) -> Result<()> {
+    let (source, target) = (from.join(ASSETS_FOLDER), to.join(ASSETS_FOLDER));
+    if !source.is_dir() || (moving && std::fs::rename(&source, &target).is_ok()) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&target)
+        .with_context(|| format!("could not create '{}'", target.display()))?;
+    for file in utils::dir_entries(&source)? {
+        let name = file
+            .file_name()
+            .with_internal_context(|| format!("'{}' has no name", file.display()))?;
+        std::fs::copy(&file, target.join(name))
+            .with_context(|| format!("could not copy '{}'", file.display()))?;
+    }
+    Ok(())
 }
 
 /// A project as opening it found it.

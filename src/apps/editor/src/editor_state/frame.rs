@@ -54,6 +54,7 @@ impl EditorState {
             );
         }
 
+        self.copy_asset_files();
         // A device loss or a reset emptied the runtime: the graph has to be
         // compiled and handed to it again, however unchanged it is.
         if self.runtime.take_function_dropped() {

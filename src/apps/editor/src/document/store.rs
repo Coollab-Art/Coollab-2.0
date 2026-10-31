@@ -4,10 +4,12 @@
 //! map of nodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A node is a map of what was authored, its position
 //! and, created with it, a map of its pin values. Each scene is contained: it
-//! is exported, deleted and undone as one subtree. See `207-Project Document
-//! and Sync.md` and `211-Scenes and Library Copies.md`.
+//! is exported, deleted and undone as one subtree. Next to the scenes, a map
+//! of the assets - the files they use - keyed by id. See `207-Project
+//! Document and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
+//! Copies.md`.
 
-use super::{AuthoredNode, LibraryCopy, NodeId, Origin, SceneId};
+use super::{Asset, AssetId, AuthoredNode, ImageScene, LibraryCopy, NodeId, Origin, SceneId};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -30,6 +32,14 @@ const WIRES: &str = "wires";
 const AUTHORED: &str = "authored";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
+const IMAGE: &str = "image";
+const ASSET: &str = "asset";
+const ASSETS: &str = "assets";
+const FILE: &str = "file";
+const REVISION: &str = "revision";
+const CONTENT_HASH: &str = "content_hash";
+const VERTEX_SHADER: &str = "vertex_shader";
+const IMPORTED: &str = "imported";
 
 /// A scene as the document holds it, its nodes unparsed: comparing one with
 /// what was projected last tells whether it changed, without parsing it.
@@ -57,6 +67,20 @@ struct SceneFields {
     source: String,
     #[serde(default)]
     origin: Option<Origin>,
+    #[serde(default)]
+    asset: Option<AssetId>,
+    #[serde(default)]
+    vertex_shader: Option<String>,
+    #[serde(default)]
+    imported: BTreeMap<String, AssetId>,
+}
+
+/// Every scene the document holds, by kind.
+pub(super) struct StoredScenes {
+    /// Those the user authors.
+    pub graphs: BTreeMap<SceneId, StoredScene>,
+    pub copies: BTreeMap<SceneId, LibraryCopy>,
+    pub images: BTreeMap<SceneId, ImageScene>,
 }
 
 /// A node as the document holds it.
@@ -112,12 +136,73 @@ pub(super) fn update_copy(doc: &LoroDoc, id: SceneId, copy: &LibraryCopy) -> Res
 }
 
 fn write_copy(scene: &LoroMap, copy: &LibraryCopy) -> Result<()> {
+    let (vertex_shader, imported, origin) = (
+        to_loro(&copy.vertex_shader)?,
+        to_loro(&copy.imported)?,
+        to_loro(&copy.origin)?,
+    );
     scene
         .insert(SOURCE, copy.source.as_str())
-        .internal_context("could not write a library copy")?;
-    scene
-        .insert(ORIGIN, to_loro(&copy.origin)?)
+        .and_then(|()| scene.insert(VERTEX_SHADER, vertex_shader))
+        .and_then(|()| scene.insert(IMPORTED, imported))
+        .and_then(|()| scene.insert(ORIGIN, origin))
         .internal_context("could not write a library copy")
+}
+
+/// A scene showing the image file `scene.asset`.
+pub(super) fn insert_image(doc: &LoroDoc, id: SceneId, scene: &ImageScene) -> Result<()> {
+    let map = doc
+        .get_map(SCENES)
+        .insert_container(&id.to_string(), LoroMap::new())
+        .internal_context("could not add an image to the document")?;
+    map.insert(NAME, scene.name.as_str())
+        .and_then(|()| map.insert(KIND, IMAGE))
+        .and_then(|()| map.insert(ASSET, scene.asset.to_string()))
+        .internal_context("could not write an image")
+}
+
+pub(super) fn insert_asset(doc: &LoroDoc, id: AssetId, asset: &Asset) -> Result<()> {
+    let map = doc
+        .get_map(ASSETS)
+        .insert_container(&id.to_string(), LoroMap::new())
+        .internal_context("could not add an asset to the document")?;
+    write_asset(&map, asset)
+}
+
+pub(super) fn update_asset(doc: &LoroDoc, id: AssetId, asset: &Asset) -> Result<()> {
+    let map = child_map(&doc.get_map(ASSETS), &id.to_string())
+        .with_internal_context(|| format!("asset {id} is not in the document"))?;
+    write_asset(&map, asset)
+}
+
+pub(super) fn remove_asset(doc: &LoroDoc, id: AssetId) -> Result<()> {
+    doc.get_map(ASSETS)
+        .delete(&id.to_string())
+        .internal_context("could not remove an asset from the document")
+}
+
+/// Each field under its own key, so two peers changing different ones both
+/// keep theirs.
+fn write_asset(map: &LoroMap, asset: &Asset) -> Result<()> {
+    let serde_json::Value::Object(fields) =
+        serde_json::to_value(asset).internal_context("could not serialize an asset")?
+    else {
+        return Err(internal_error!("an asset does not serialize as a map"));
+    };
+    for (key, value) in fields {
+        map.insert(&key, to_loro(&value)?)
+            .internal_context("could not write an asset")?;
+    }
+    Ok(())
+}
+
+/// Every asset the document holds.
+pub(super) fn assets(doc: &LoroDoc) -> Result<BTreeMap<AssetId, Asset>> {
+    let assets: BTreeMap<String, Asset> = from_loro(doc.get_map(ASSETS).get_deep_value())?;
+    assets
+        .into_iter()
+        .map(|(id, asset)| Ok((id.parse()?, asset)))
+        .collect()
 }
 
 pub(super) fn remove_scene(doc: &LoroDoc, id: SceneId) -> Result<()> {
@@ -196,15 +281,13 @@ pub(super) fn remove_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> 
         .internal_context("could not remove a wire from the document")
 }
 
-/// The scenes the user authors, and the library copies.
-pub(super) fn scenes(
-    doc: &LoroDoc,
-) -> Result<(
-    BTreeMap<SceneId, StoredScene>,
-    BTreeMap<SceneId, LibraryCopy>,
-)> {
+pub(super) fn scenes(doc: &LoroDoc) -> Result<StoredScenes> {
     let scenes: BTreeMap<String, SceneFields> = from_loro(doc.get_map(SCENES).get_deep_value())?;
-    let (mut graphs, mut copies) = (BTreeMap::new(), BTreeMap::new());
+    let mut stored = StoredScenes {
+        graphs: BTreeMap::new(),
+        copies: BTreeMap::new(),
+        images: BTreeMap::new(),
+    };
     for (id, fields) in scenes {
         let id: SceneId = id.parse()?;
         match fields.kind.as_str() {
@@ -225,22 +308,33 @@ pub(super) fn scenes(
                     nodes,
                     wires,
                 };
-                graphs.insert(id, scene);
+                stored.graphs.insert(id, scene);
             }
             ISF => {
                 let copy = LibraryCopy {
                     name: fields.name,
                     source: fields.source,
+                    vertex_shader: fields.vertex_shader,
+                    imported: fields.imported,
                     origin: fields
                         .origin
                         .with_internal_context(|| format!("library copy {id} has no origin"))?,
                 };
-                copies.insert(id, copy);
+                stored.copies.insert(id, copy);
+            }
+            IMAGE => {
+                let image = ImageScene {
+                    name: fields.name,
+                    asset: fields
+                        .asset
+                        .with_internal_context(|| format!("image {id} names no asset"))?,
+                };
+                stored.images.insert(id, image);
             }
             kind => return Err(internal_error!("scene {id} is of an unknown kind '{kind}'")),
         }
     }
-    Ok((graphs, copies))
+    Ok(stored)
 }
 
 pub(super) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
@@ -275,7 +369,7 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
     // A scene or a node the undo deleted loses a teammate's changes to it with
     // it: accepted, see 209.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
-        for field in [NAME, ORDER, SOURCE, ORIGIN] {
+        for field in [NAME, ORDER, SOURCE, VERTEX_SHADER, IMPORTED, ORIGIN, ASSET] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
         if let (Some(old_nodes), Some(nodes)) =
@@ -297,6 +391,11 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
             (child_map(&old_scene, WIRES), child_map(&scene, WIRES))
         {
             keep_other_changes_in(&old_wires, &wires, me)?;
+        }
+    }
+    for (old_asset, asset) in common_children(&old.get_map(ASSETS), &doc.get_map(ASSETS)) {
+        for field in [FILE, ORIGIN, CONTENT_HASH, REVISION] {
+            keep_other_change(&old_asset, &asset, field, me)?;
         }
     }
     Ok(())
