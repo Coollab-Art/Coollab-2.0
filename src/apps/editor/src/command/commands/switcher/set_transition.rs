@@ -1,10 +1,9 @@
-use crate::command::commands::ensure_copy;
+use crate::command::commands::Placing;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, NodeId};
-use compiler_frontend::scene_library::LibraryEntryId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -13,13 +12,13 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct SetTransition {
     pub node: NodeId,
-    pub definition: Option<LibraryEntryId>,
+    pub definition: Option<Placing>,
 }
 
 impl Command for SetTransition {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let transition = match &self.definition {
-            Some(definition) => Some(ensure_copy(ctx, definition)?),
+            Some(definition) => Some(definition.scene(ctx)?),
             None => None,
         };
         let switcher = super::switcher_at(ctx, self.node)?;
@@ -36,15 +35,15 @@ impl Command for SetTransition {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let Some(id) = &self.definition {
-            let Some(entry) = ctx.library.find(id) else {
-                return super::missing_definition(id);
+        if let Some(placing) = &self.definition {
+            let Some(definition) = placing.definition(ctx) else {
+                return placing.require(ctx);
             };
-            if !entry.definition.is_transition() {
+            if !definition.is_transition() {
                 return Availability::Unavailable {
                     reason: format!(
                         "{} is not a transition - one takes a startImage, an endImage and a progress",
-                        id.name
+                        placing.name()
                     ),
                 };
             }
@@ -54,7 +53,7 @@ impl Command for SetTransition {
 
     fn display_name(&self) -> String {
         match &self.definition {
-            Some(definition) => format!("Set transition to {}", definition.name),
+            Some(definition) => format!("Set transition to {}", definition.name()),
             None => "Remove the transition".to_owned(),
         }
     }

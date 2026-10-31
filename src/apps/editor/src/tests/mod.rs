@@ -38,7 +38,7 @@ use std::collections::BTreeSet;
 fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
     let scene = shown_scene(editor);
     editor.node(AddNode {
-        definition: def_id(name),
+        definition: def_id(name).into(),
         scene,
         pos,
     })
@@ -86,7 +86,7 @@ fn redo(editor: &mut TestEditor) {
 fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
     let scene = shown_scene(editor);
     let node = editor.node(AddNode {
-        definition: compiler_frontend::scene_library::switcher_definition_id(),
+        definition: compiler_frontend::scene_library::switcher_definition_id().into(),
         scene,
         pos: Pos2::ZERO,
     });
@@ -94,7 +94,7 @@ fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
         editor
             .run_command(crate::command::commands::switcher::AddCard {
                 node,
-                definition: def_id("generator.fs"),
+                definition: def_id("generator.fs").into(),
             })
             .unwrap();
     }

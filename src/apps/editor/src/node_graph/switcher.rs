@@ -161,7 +161,7 @@ pub(super) fn draw_switcher_body(
         .id(popup_id)
         .anchor(to_global * plus_rect)
         .show(|ui| {
-            if let Some(definition) = nodes_menu(ui, library, NodeDefinition::is_scene) {
+            if let Some(definition) = nodes_menu(ui, library, catalog, NodeDefinition::is_scene) {
                 commands.push(commands::switcher::AddCard {
                     node: node_id,
                     definition,
@@ -210,7 +210,9 @@ fn draw_transition_slot(
                 });
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }
-            if let Some(definition) = nodes_menu(ui, library, NodeDefinition::is_transition) {
+            if let Some(definition) =
+                nodes_menu(ui, library, catalog, NodeDefinition::is_transition)
+            {
                 commands.push(commands::switcher::SetTransition {
                     node: node_id,
                     definition: Some(definition),

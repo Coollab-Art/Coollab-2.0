@@ -1,5 +1,5 @@
 use super::connect_edits;
-use crate::command::commands::placed_node;
+use crate::command::commands::{Placing, placed_node};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -7,7 +7,6 @@ use crate::command::{
 };
 use crate::document::{Edit, first_image_input, image_output_of};
 use crate::node_graph::DanglingWire;
-use compiler_frontend::scene_library::LibraryEntryId;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
@@ -19,7 +18,7 @@ use utils::{OptionExt, Result};
 /// came from are fed by the node's image.
 #[derive(Deserialize, JsonSchema)]
 pub struct AddNodeCompletingWire {
-    pub definition: LibraryEntryId,
+    pub definition: Placing,
     /// Graph space, the node's top-left corner.
     #[schemars(with = "schema::Xy")]
     pub pos: Pos2,
@@ -35,9 +34,12 @@ impl Command for AddNodeCompletingWire {
         .and_then(|node| ctx.document.scene_of(node))
         .internal_context("completing a wire from no node of any scene")?;
         let id = ctx.node_ids.mint();
-        let image_input = first_image_input(ctx.library, &self.definition);
-        let image_output = image_output_of(ctx.library, &self.definition)
-            .map(|output| OutPin { node: id, output });
+        let definition = self
+            .definition
+            .definition(ctx)
+            .with_context(|| format!("{} is gone", self.definition.name()))?;
+        let image_input = first_image_input(definition);
+        let image_output = image_output_of(definition).map(|output| OutPin { node: id, output });
         let authored = placed_node(ctx, &self.definition)?;
         ctx.apply(Edit::AddNode {
             id,
@@ -86,13 +88,8 @@ impl Command for AddNodeCompletingWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.library.find(&self.definition).is_none() {
-            return Availability::Unavailable {
-                reason: format!(
-                    "no node named {} in the library - check the file exists under res/Nodes",
-                    self.definition.name
-                ),
-            };
+        if let unavailable @ Availability::Unavailable { .. } = self.definition.require(ctx) {
+            return unavailable;
         }
         let ends: Vec<_> = match &self.dangling {
             DanglingWire::FromOutputs(outputs) => outputs.iter().map(|pin| pin.node).collect(),
@@ -102,7 +99,7 @@ impl Command for AddNodeCompletingWire {
     }
 
     fn display_name(&self) -> String {
-        format!("Add node {} on the wire", self.definition.name)
+        format!("Add node {} on the wire", self.definition.name())
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

@@ -1,5 +1,5 @@
 use super::{require_wire, splice_node_into_wire::splice_edits};
-use crate::command::commands::placed_node;
+use crate::command::commands::{Placing, placed_node};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
@@ -7,7 +7,6 @@ use crate::command::{
 };
 use crate::document::{Edit, GraphNode, NodeId, first_image_input, image_output_of};
 use crate::node_graph::GraphContent;
-use compiler_frontend::scene_library::LibraryEntryId;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
@@ -19,7 +18,7 @@ use utils::{OptionExt, Result};
 /// either side slide apart to make room. One undo entry for all of it.
 #[derive(Deserialize, JsonSchema)]
 pub struct InsertNodeIntoWire {
-    pub definition: LibraryEntryId,
+    pub definition: Placing,
     #[schemars(with = "schema::Wire")]
     pub wire: Wire<NodeId>,
     /// Graph space; the node is centred on it - the `+` that was clicked.
@@ -29,14 +28,15 @@ pub struct InsertNodeIntoWire {
 
 impl Command for InsertNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let (Some(image_input), Some(image_output)) = (
-            first_image_input(ctx.library, &self.definition),
-            image_output_of(ctx.library, &self.definition),
-        ) else {
+        let pins = self
+            .definition
+            .definition(ctx)
+            .map(|definition| (first_image_input(definition), image_output_of(definition)));
+        let Some((Some(image_input), Some(image_output))) = pins else {
             // `availability` refuses this; reaching it means it was skipped.
             return Err(utils::internal_error!(
-                "splicing {} into a wire, but it has no image input or no image output",
-                self.definition.name
+                "splicing {} into a wire, but it is gone or has no image input or no image output",
+                self.definition.name()
             ));
         };
         let id = ctx.node_ids.mint();
@@ -94,21 +94,14 @@ impl Command for InsertNodeIntoWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.library.find(&self.definition).is_none() {
-            return Availability::Unavailable {
-                reason: format!(
-                    "no node named {} in the library - check the file exists under res/Nodes",
-                    self.definition.name
-                ),
-            };
-        }
-        if first_image_input(ctx.library, &self.definition).is_none()
-            || image_output_of(ctx.library, &self.definition).is_none()
-        {
+        let Some(definition) = self.definition.definition(ctx) else {
+            return self.definition.require(ctx);
+        };
+        if first_image_input(definition).is_none() || image_output_of(definition).is_none() {
             return Availability::Unavailable {
                 reason: format!(
                     "{} does not take an image and hand one on, so it cannot sit on a wire - place it beside the wire instead",
-                    self.definition.name
+                    self.definition.name()
                 ),
             };
         }
@@ -116,7 +109,7 @@ impl Command for InsertNodeIntoWire {
     }
 
     fn display_name(&self) -> String {
-        format!("Insert node {} into the wire", self.definition.name)
+        format!("Insert node {} into the wire", self.definition.name())
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

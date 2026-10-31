@@ -213,7 +213,13 @@ impl EditorState {
 
         // Outside the dock, so it is centred on the screen and lives on the
         // top layer rather than inside the canvas's transformed sublayer.
-        show_nodes_menu_modal(ui.ctx(), scene_library, nodes_menu_request, commands);
+        show_nodes_menu_modal(
+            ui.ctx(),
+            scene_library,
+            &document.catalog(),
+            nodes_menu_request,
+            commands,
+        );
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
         show_large_import_prompt(

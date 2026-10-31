@@ -1,11 +1,10 @@
-use crate::command::commands::ensure_copy;
+use crate::command::commands::Placing;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, NodeId};
 use crate::node_graph::SwitcherCard;
-use compiler_frontend::scene_library::LibraryEntryId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -14,12 +13,12 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct AddCard {
     pub node: NodeId,
-    pub definition: LibraryEntryId,
+    pub definition: Placing,
 }
 
 impl Command for AddCard {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let scene = ensure_copy(ctx, &self.definition)?;
+        let scene = self.definition.scene(ctx)?;
         let mut switcher = super::switcher_at(ctx, self.node)?.clone();
         switcher
             .cards
@@ -32,14 +31,14 @@ impl Command for AddCard {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(entry) = ctx.library.find(&self.definition) else {
-            return super::missing_definition(&self.definition);
+        let Some(definition) = self.definition.definition(ctx) else {
+            return self.definition.require(ctx);
         };
-        if !entry.definition.is_scene() {
+        if !definition.is_scene() {
             return Availability::Unavailable {
                 reason: format!(
                     "{} takes an image, so it modifies a scene rather than being one - put it after the switcher instead",
-                    self.definition.name
+                    self.definition.name()
                 ),
             };
         }
@@ -47,7 +46,7 @@ impl Command for AddCard {
     }
 
     fn display_name(&self) -> String {
-        format!("Add card {}", self.definition.name)
+        format!("Add card {}", self.definition.name())
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

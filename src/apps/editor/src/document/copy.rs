@@ -288,6 +288,29 @@ impl ProjectCatalog<'_> {
         self.isfs.get(&scene)
     }
 
+    /// The scenes the user brought into the project, not those placed from a
+    /// library: what the Project lists. Each with what a node running it
+    /// runs, sorted by name.
+    pub fn imported(&self) -> Vec<(SceneId, &str, &NodeDefinition)> {
+        let isfs = self.isfs.iter().filter_map(|(id, isf)| {
+            let Origin::File { content_hash, .. } = &isf.origin else {
+                return None;
+            };
+            let definition = self.definitions.get(content_hash)?.as_ref().ok()?;
+            Some((*id, isf.name.as_str(), definition))
+        });
+        let images = self
+            .images
+            .iter()
+            .filter(|(_, image)| image.origin.is_none())
+            .filter_map(|(id, image)| {
+                Some((*id, image.name.as_str(), self.image_definitions.get(id)?))
+            });
+        let mut imported: Vec<_> = isfs.chain(images).collect();
+        imported.sort_by(|(_, a, _), (_, b, _)| a.cmp(b));
+        imported
+    }
+
     /// The name of the scene a node runs, as nodes and cards show it.
     pub fn name(&self, scene: SceneId) -> &str {
         match (self.copy(scene), self.images.get(&scene)) {

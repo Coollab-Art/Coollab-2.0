@@ -1,20 +1,20 @@
-use crate::command::commands::{missing_definition, placed_node, require_scene};
+use crate::command::commands::{Placing, placed_node, require_scene};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{Edit, SceneId};
-use compiler_frontend::scene_library::LibraryEntryId;
 use egui::Pos2;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Place a node from the library, unwired, and select it.
+/// Place a node - from the library, or a scene of the project - unwired,
+/// and select it.
 #[derive(Deserialize, JsonSchema)]
 pub struct AddNode {
-    pub definition: LibraryEntryId,
+    pub definition: Placing,
     /// The scene it goes in.
     pub scene: SceneId,
     /// Graph space, the node's top-left corner.
@@ -41,14 +41,11 @@ impl Command for AddNode {
         if let unavailable @ Availability::Unavailable { .. } = require_scene(ctx, self.scene) {
             return unavailable;
         }
-        match ctx.library.find(&self.definition) {
-            Some(_) => Availability::Available,
-            None => missing_definition(&self.definition),
-        }
+        self.definition.require(ctx)
     }
 
     fn display_name(&self) -> String {
-        format!("Add node {}", self.definition.name)
+        format!("Add node {}", self.definition.name())
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

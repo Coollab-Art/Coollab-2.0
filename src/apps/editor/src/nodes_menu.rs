@@ -1,8 +1,18 @@
+use crate::command::commands::Placing;
 use crate::command::{CommandQueue, commands};
+use crate::document::ProjectCatalog;
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use compiler_frontend::scene_library::{
-    LibraryEntry, LibraryEntryId, NodeDefinition, SceneLibrary,
-};
+use compiler_frontend::scene_library::{LibraryEntry, NodeDefinition, SceneLibrary};
+
+/// The menu's two places nodes come from.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Source {
+    /// What can be brought into the project: ours and the user's.
+    #[default]
+    Library,
+    /// What the user brought in.
+    Project,
+}
 
 /// One node of the menu: its thumbnail over its name, clickable as a whole.
 /// One widget rather than a thumbnail and a label in a clickable scope, so no
@@ -42,7 +52,8 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
     response
 }
 
-/// The grid of every node the caller accepts. Returns the node the user picked,
+/// The grid of every node the caller accepts, from the library or the
+/// project, as the user picks at the top. Returns the node the user picked,
 /// if any.
 ///
 /// `accepts` is how a menu is constrained to a role: the canvas menu takes
@@ -52,11 +63,66 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
 pub fn nodes_menu(
     ui: &mut egui::Ui,
     library: &SceneLibrary,
+    catalog: &ProjectCatalog,
     accepts: impl Fn(&NodeDefinition) -> bool,
-) -> Option<LibraryEntryId> {
+) -> Option<Placing> {
+    // The menu's choice, kept while it is closed: per menu (a switcher's
+    // card menu and the canvas's are distinct).
+    let source_id = ui.id().with("nodes_menu_source");
+    let mut source: Source = ui.data(|data| data.get_temp(source_id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut source, Source::Library, "Library");
+        ui.selectable_value(&mut source, Source::Project, "Project");
+    });
+    ui.data_mut(|data| data.insert_temp(source_id, source));
+    ui.separator();
+    match source {
+        Source::Library => library_menu(ui, library, accepts),
+        Source::Project => project_menu(ui, catalog, accepts),
+    }
+}
+
+/// The scenes the user brought into the project.
+fn project_menu(
+    ui: &mut egui::Ui,
+    catalog: &ProjectCatalog,
+    accepts: impl Fn(&NodeDefinition) -> bool,
+) -> Option<Placing> {
+    let imported: Vec<_> = catalog
+        .imported()
+        .into_iter()
+        .filter(|(_, _, definition)| accepts(definition))
+        .collect();
+    if imported.is_empty() {
+        ui.weak("Nothing imported yet: File > Import files..., or drop files on the canvas.");
+        return None;
+    }
+    let mut picked = None;
+    egui::ScrollArea::vertical()
+        .id_salt("nodes_menu_project_scroll")
+        .show(ui, |ui| {
+            egui::Grid::new("nodes_menu_project_grid").show(ui, |ui| {
+                for (i, (scene, name, _)) in imported.iter().enumerate() {
+                    if i % 3 == 0 && i != 0 {
+                        ui.end_row();
+                    }
+                    if node_ui(ui, name).clicked() && picked.is_none() {
+                        picked = Some(Placing::Project { scene: *scene });
+                    }
+                }
+            });
+        });
+    picked
+}
+
+fn library_menu(
+    ui: &mut egui::Ui,
+    library: &SceneLibrary,
+    accepts: impl Fn(&NodeDefinition) -> bool,
+) -> Option<Placing> {
     // Rendered once per frame. Finishing the loop (rather than returning early
     // on click) keeps the layout stable, matching the plan.
-    let mut picked: Option<LibraryEntryId> = None;
+    let mut picked: Option<Placing> = None;
 
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,
     // not a heading in one long scroll - the menu is meant to be the UI view of
@@ -94,7 +160,7 @@ pub fn nodes_menu(
                                 }
                                 let response = node_ui(ui, &node.id.name);
                                 if response.clicked() && picked.is_none() {
-                                    picked = Some(node.id.clone());
+                                    picked = Some(node.id.clone().into());
                                 }
                             }
                         });
@@ -112,6 +178,7 @@ pub fn nodes_menu(
 pub fn show_nodes_menu_modal(
     ctx: &egui::Context,
     scene_library: &SceneLibrary,
+    catalog: &ProjectCatalog,
     request: &mut Option<NodesMenuRequest>,
     commands: &mut CommandQueue,
 ) {
@@ -126,7 +193,7 @@ pub fn show_nodes_menu_modal(
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
-        if let Some(definition) = nodes_menu(ui, scene_library, |_| true) {
+        if let Some(definition) = nodes_menu(ui, scene_library, catalog, |_| true) {
             picked = Some(definition);
             ui.close();
         }

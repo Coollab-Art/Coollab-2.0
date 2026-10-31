@@ -6,7 +6,6 @@ pub use add_card::AddCard;
 pub use set_active_card::SetActiveCard;
 pub use set_transition::SetTransition;
 
-use super::missing_definition;
 use crate::command::{Availability, CommandContext};
 use crate::document::NodeId;
 use utils::Result;

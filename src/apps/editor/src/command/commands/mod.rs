@@ -33,8 +33,9 @@ use crate::document::{
     AuthoredNode, Edit, IsfScene, NodeId, Origin, PortableNodes, SceneId, SceneNode,
 };
 use crate::node_graph::SwitcherNode;
-use compiler_frontend::scene_library::{Catalog, LibraryEntryId, NodeConfig, NodeDefinition};
+use compiler_frontend::scene_library::{LibraryEntryId, NodeConfig, NodeDefinition};
 use egui_noodle::{InPin, OutPin, Wire};
+use schemars::JsonSchema;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
 
@@ -106,6 +107,60 @@ fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
     }
 }
 
+/// What a node is placed from: an entry of the library, which the project
+/// copies first, or a scene the project holds - one the user imported.
+/// Written as the entry's id, or as `{ "scene": id }`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Placing {
+    Library(LibraryEntryId),
+    Project { scene: SceneId },
+}
+
+impl From<LibraryEntryId> for Placing {
+    fn from(entry: LibraryEntryId) -> Self {
+        Placing::Library(entry)
+    }
+}
+
+impl Placing {
+    /// What a command's name calls it.
+    fn name(&self) -> String {
+        match self {
+            Placing::Library(entry) => entry.name.clone(),
+            Placing::Project { scene } => format!("scene {scene}"),
+        }
+    }
+
+    /// What a node placed from it runs; `None` when it is gone.
+    fn definition<'a>(&self, ctx: &'a CommandContext) -> Option<&'a NodeDefinition> {
+        match self {
+            Placing::Library(entry) => ctx.library.find(entry).map(|entry| &entry.definition),
+            Placing::Project { scene } => ctx.document.definition(*scene),
+        }
+    }
+
+    /// Unavailable when it is gone.
+    fn require(&self, ctx: &CommandContext) -> Availability {
+        match (self, self.definition(ctx)) {
+            (_, Some(_)) => Availability::Available,
+            (Placing::Library(entry), None) => missing_definition(entry),
+            (Placing::Project { scene }, None) => Availability::Unavailable {
+                reason: format!("scene {scene} is no longer in the project"),
+            },
+        }
+    }
+
+    /// The scene a node placed from it runs: the project's copy of a library
+    /// entry, copied now if it has none, or the project's own scene.
+    fn scene(&self, ctx: &mut CommandContext) -> Result<SceneId> {
+        match self {
+            Placing::Library(entry) => ensure_copy(ctx, entry),
+            Placing::Project { scene } => Ok(*scene),
+        }
+    }
+}
+
 /// What every command that names a library node answers when it is not there.
 fn missing_definition(definition: &LibraryEntryId) -> Availability {
     Availability::Unavailable {
@@ -172,11 +227,15 @@ fn adopt_copy(
 /// running the project's copy of it, or for a builtin, the builtin. The one
 /// place the mapping lives - a definition whose default needs structural
 /// state authored needs a node that can hold it.
-fn placed_node(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<AuthoredNode> {
-    let config = ctx.library.definition(definition)?.default_config.clone();
+fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNode> {
+    let config = placing
+        .definition(ctx)
+        .with_context(|| format!("{} is gone", placing.name()))?
+        .default_config
+        .clone();
     Ok(match config {
-        NodeConfig::Plain(_) => AuthoredNode::Scene(SceneNode {
-            scene: ensure_copy(ctx, definition)?,
+        NodeConfig::Plain(()) => AuthoredNode::Scene(SceneNode {
+            scene: placing.scene(ctx)?,
         }),
         NodeConfig::Switcher { .. } => AuthoredNode::Switcher(SwitcherNode::new()),
     })

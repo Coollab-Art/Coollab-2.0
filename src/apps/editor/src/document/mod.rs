@@ -136,6 +136,19 @@ impl Document {
         }
     }
 
+    /// What a node running `scene` runs; `None` when it is not there, or
+    /// does not load.
+    pub fn definition(&self, scene: SceneId) -> Option<&NodeDefinition> {
+        if let Some(definition) = self.image_definitions.get(&scene) {
+            return Some(definition);
+        }
+        let isf = self.isfs.get(&scene)?;
+        self.definitions
+            .get(&isf.origin.content_hash())?
+            .as_ref()
+            .ok()
+    }
+
     /// What `scene` is filed under; none for a scene that is not there.
     pub fn tags(&self, scene: SceneId) -> Option<&BTreeSet<String>> {
         self.tags.get(&scene)

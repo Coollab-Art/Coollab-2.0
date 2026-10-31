@@ -6,9 +6,7 @@ use crate::node_graph::{ACTIVE_SCENE, SwitcherNode};
 use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler::variable_id_of_unwired_pin;
-use compiler_frontend::scene_library::{
-    LibraryEntryId, NodeConfig, SceneLibrary, switcher_definition_id,
-};
+use compiler_frontend::scene_library::{NodeConfig, NodeDefinition, switcher_definition_id};
 use compiler_frontend::ui_graph::instantiate;
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
@@ -265,24 +263,14 @@ pub fn output_id(name: &str) -> OutputId {
 /// The first image input rather than the first input at all: a post-process's
 /// image is what a wire carries, and it is not always declared first. `None`
 /// for a node that takes no image, and for a definition that is not there.
-pub fn first_image_input(library: &SceneLibrary, definition: &LibraryEntryId) -> Option<InputId> {
-    let pins = default_instance(library, definition)?.input_pins();
-    first_image_input_of(&pins)
+pub fn first_image_input(definition: &NodeDefinition) -> Option<InputId> {
+    first_image_input_of(&definition.default_instance().input_pins())
 }
 
 /// The pin an image wire would leave a node placed from `definition` by - see
 /// [`first_image_input`].
-pub fn image_output_of(library: &SceneLibrary, definition: &LibraryEntryId) -> Option<OutputId> {
-    image_output_of_specs(&default_instance(library, definition)?.output_pin_specs())
-}
-
-fn default_instance<'a>(
-    library: &'a SceneLibrary,
-    definition: &LibraryEntryId,
-) -> Option<&'a dyn DataNode> {
-    library
-        .find(definition)
-        .map(|entry| entry.definition.default_instance())
+pub fn image_output_of(definition: &NodeDefinition) -> Option<OutputId> {
+    image_output_of_specs(&definition.default_instance().output_pin_specs())
 }
 
 fn first_image_input_of(pins: &[&dyn InputPinView]) -> Option<InputId> {
