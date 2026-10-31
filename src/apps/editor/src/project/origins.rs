@@ -36,6 +36,19 @@ pub enum OriginUpdate {
     Image { content_hash: u64 },
 }
 
+/// A file found for an asset, and what it holds.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FoundFile {
+    pub asset: AssetId,
+    pub path: PathBuf,
+    /// Of its bytes.
+    #[schemars(with = "String")]
+    pub content_hash: u64,
+    /// For a linked asset: `path` relative to the project's folder.
+    pub relative: Option<PathBuf>,
+}
+
 /// What one check looks at, gathered from the document on the UI thread.
 pub struct Check {
     origins: Vec<(SceneId, Watched)>,

@@ -83,6 +83,9 @@ macro_rules! registry {
 }
 
 registry! {
+    entry!(asset::relink::Relink),
+    entry!(asset::relinked::Relinked),
+    entry!(asset::locate_dialog::LocateDialog),
     entry!(graph::add_node::AddNode),
     entry!(graph::add_node_completing_wire::AddNodeCompletingWire),
     entry!(graph::insert_node_into_wire::InsertNodeIntoWire),

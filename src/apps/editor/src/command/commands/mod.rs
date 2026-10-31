@@ -4,6 +4,7 @@
 //! and an edit, and the path is what tells them apart. See
 //! `184-Command Ids and Groups.md`.
 
+pub mod asset;
 pub mod canvas;
 pub mod commands_registry;
 pub mod debug_options;

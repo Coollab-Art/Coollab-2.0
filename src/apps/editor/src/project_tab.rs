@@ -4,9 +4,9 @@
 //! design is still to come (`208-Project Assets.md`).
 
 use crate::command::CommandQueue;
-use crate::command::commands::{Placing, project, scene};
+use crate::command::commands::{Placing, asset, project, scene};
 use crate::command_button::command_button;
-use crate::document::{Document, SceneId};
+use crate::document::{AssetId, Document, SceneId};
 use crate::project::Origins;
 use egui::{Button, Ui};
 use std::collections::BTreeMap;
@@ -94,13 +94,17 @@ fn show_entry(
         ui.dnd_drag_source(id, Placing::Project { scene }, |ui| ui.label(name))
             .response
             .on_hover_text("Drag it onto the canvas to place it");
-        let missing = document
+        let missing: Vec<AssetId> = document
             .assets_of(scene)
             .into_iter()
-            .any(|asset| origins.missing.contains(&asset));
-        if missing {
+            .filter(|asset| origins.missing.contains(asset))
+            .collect();
+        if let Some(asset) = missing.first() {
             ui.colored_label(ui.visuals().error_fg_color, "missing")
-                .on_hover_text("Its file is nowhere: put it back where it was");
+                .on_hover_text("Its file is nowhere: show where it went");
+            if ui.small_button("Locate...").clicked() {
+                commands.push(asset::LocateDialog { asset: *asset });
+            }
         }
         if origins.updates.contains_key(&scene)
             && ui

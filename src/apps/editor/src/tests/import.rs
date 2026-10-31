@@ -248,3 +248,45 @@ fn a_missing_file_is_reported_on_its_node() {
     assert_eq!(error.kind(), utils::ErrorKind::User);
     while editor.take_error().is_some() {}
 }
+
+/// Locating one missing file brings back the others found next to it, as
+/// when a folder of clips moved.
+#[test]
+fn relinking_one_file_finds_its_neighbours() {
+    let mut editor = TestEditor::new();
+    let before = tempfile::tempdir().unwrap();
+    for name in ["a.png", "b.png"] {
+        red_png(&before.path().join("Clips").join(name));
+    }
+    import(&mut editor, vec![before.path().join("Clips")], None);
+    std::fs::remove_dir_all(project_folder(&editor).join(ASSETS_FOLDER)).unwrap();
+    let after = tempfile::tempdir().unwrap();
+    for name in ["a.png", "b.png"] {
+        std::fs::rename(
+            before.path().join("Clips").join(name),
+            after.path().join(name),
+        )
+        .unwrap();
+    }
+    editor.step_until("both files are missed", |editor| {
+        editor.origins().missing.len() == 2
+    });
+    while editor.take_error().is_some() {}
+
+    let asset = *editor.origins().missing.iter().next().unwrap();
+    let name = editor.document().assets()[&asset].origin.clone().unwrap();
+    editor
+        .run_command(crate::command::commands::asset::Relink {
+            asset,
+            path: after.path().join(name.file_name().unwrap()),
+        })
+        .unwrap();
+    editor.settle();
+    editor.step_until("no file is missed", |editor| {
+        editor.origins().missing.is_empty()
+    });
+    for asset in editor.document().assets().values() {
+        assert!(asset.origin.as_ref().unwrap().starts_with(after.path()));
+    }
+    while editor.take_error().is_some() {}
+}
