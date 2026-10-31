@@ -141,6 +141,8 @@ pub struct EditorState {
     /// The stored assets whose file was checked this session, at their
     /// revision (`project::files_to_check`).
     checked_asset_files: BTreeSet<(AssetId, u64)>,
+    /// The copies of the project's files still running.
+    copying_asset_files: Vec<tasks::TaskHandle<()>>,
     /// An import asking the user what to do with its big files.
     large_import: Option<LargeImport>,
     tasks: Tasks,
@@ -336,6 +338,7 @@ impl EditorState {
             last_compiled: None,
             checked_asset_files: BTreeSet::new(),
             large_import: None,
+            copying_asset_files: Vec::new(),
             tasks,
             compiling: None,
             runtime,

@@ -56,6 +56,8 @@ impl EditorState {
     /// Copies into the project the files its stored assets name, those not
     /// checked yet: what an edit that adds or updates one leaves to do.
     pub(super) fn copy_asset_files(&mut self) {
+        self.copying_asset_files
+            .retain(|copying| !copying.is_finished());
         let Some(project) = &self.projects.current else {
             return;
         };
@@ -67,8 +69,9 @@ impl EditorState {
         if files.is_empty() {
             return;
         }
-        if let Err(error) = self.tasks.spawn(CopyAssetFiles { files }) {
-            self.errors.report(error, None);
+        match self.tasks.spawn(CopyAssetFiles { files }) {
+            Ok(copying) => self.copying_asset_files.push(copying),
+            Err(error) => self.errors.report(error, None),
         }
     }
 
