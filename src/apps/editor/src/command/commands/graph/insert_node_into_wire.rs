@@ -49,7 +49,7 @@ impl Command for InsertNodeIntoWire {
             let mut scratch = CommandQueue::default();
             let mut content = GraphContent::new(
                 ctx.library,
-                ctx.document.catalog(),
+                ctx.document,
                 Default::default(),
                 &mut scratch,
                 Default::default(),

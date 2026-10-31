@@ -70,6 +70,12 @@ pub enum Edit {
         scene: SceneId,
         tags: BTreeSet<String>,
     },
+    /// Whether the scene takes the newer version of what it came from as
+    /// soon as there is one, rather than offering it.
+    SetFollowsOrigin {
+        scene: SceneId,
+        follows: bool,
+    },
     /// The node arrives isolated, at its pins' defaults: its wires and its
     /// pin values are separate edits.
     AddNode {
@@ -199,6 +205,14 @@ impl Edit {
                     return Err(internal_error!("tagging scene {scene}, which is not there"));
                 }
                 store::set_tags(loro, scene, &tags)?;
+            }
+            Edit::SetFollowsOrigin { scene, follows } => {
+                if !document.tags.contains_key(&scene) {
+                    return Err(internal_error!(
+                        "setting whether scene {scene} follows its origin, which is not there"
+                    ));
+                }
+                store::set_follows_origin(loro, scene, follows)?;
             }
             Edit::AddNode {
                 id,

@@ -122,6 +122,7 @@ impl EditorState {
         let document = &mut self.document;
         let history = &mut self.history;
         let projects = &self.projects;
+        let origins = &self.origins;
         let commands = &mut self.commands;
         let node_ids = &mut self.node_ids;
         let palette = &mut self.palette;
@@ -200,6 +201,7 @@ impl EditorState {
             preview,
             preview_size,
             errors,
+            origins,
             frames_per_second,
             compiling_for,
         };
@@ -259,6 +261,7 @@ impl EditorState {
                 log,
                 &mut judging_ui,
                 projects,
+                origins,
                 dialog_parent,
                 history,
             );
@@ -295,6 +298,7 @@ impl EditorState {
             log,
             ui,
             projects,
+            origins,
             dialog_parent,
             history,
         );

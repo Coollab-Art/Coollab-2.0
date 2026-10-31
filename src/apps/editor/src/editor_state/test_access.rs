@@ -90,6 +90,11 @@ impl EditorState {
         &self.projects
     }
 
+    /// What the last check of the project's files found.
+    pub fn origins(&self) -> &crate::project::Origins {
+        &self.origins
+    }
+
     /// The import waiting for the user to say what to do with its big files.
     pub fn large_import(&self) -> Option<&crate::import_prompt::LargeImport> {
         self.large_import.as_ref()

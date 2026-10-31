@@ -2,9 +2,10 @@
 //! an ISF an ISF scene, a folder brings its files under tags named after its
 //! folders, and a big file is moved, copied or linked as the user says.
 
+use super::library_copies::render;
 use super::{shown_scene, undo};
-use crate::command::commands::{project, user_settings};
-use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode};
+use crate::command::commands::{project, scene, user_settings};
+use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode, NodeId};
 use crate::project::LargeFiles;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -142,4 +143,108 @@ fn a_dropped_file_is_placed_where_it_lands() {
         })
         .unwrap();
     assert_eq!(placed.1.pos, Pos2::new(100.0, 50.0));
+}
+
+fn solid_png(path: &Path, rgba: [u8; 4]) {
+    image::RgbaImage::from_pixel(2, 2, image::Rgba(rgba))
+        .save(path)
+        .unwrap();
+}
+
+/// Imports the image at `path` and places it, answering its node.
+fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
+    let scene = shown_scene(editor);
+    editor
+        .run_command(project::Import {
+            paths: vec![path.to_owned()],
+            large_files: None,
+            place_at: Some(crate::project::PlaceAt {
+                scene,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    editor.document().nodes().next().unwrap().0
+}
+
+/// The file an image came from changing offers its update; the update
+/// brings the new pixels.
+#[test]
+fn a_changed_file_offers_its_update() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("painting.png");
+    red_png(&path);
+    let node = import_and_place(&mut editor, &path);
+    let (scene, _) = editor.document().images().next().unwrap();
+
+    solid_png(&path, [0, 0, 255, 255]);
+    editor.step_until("the change is noticed", |editor| {
+        editor.origins().updates.contains_key(&scene)
+    });
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([255, 0, 0, 255])
+    );
+    editor
+        .run_command(scene::UpdateFromOrigin { scene })
+        .unwrap();
+    editor.settle();
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([0, 0, 255, 255])
+    );
+}
+
+/// A scene that follows its file takes each new version at once.
+#[test]
+fn a_scene_following_its_file_updates_by_itself() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("painting.png");
+    red_png(&path);
+    let node = import_and_place(&mut editor, &path);
+    let (scene, image) = editor.document().images().next().unwrap();
+    let asset = image.asset;
+    editor
+        .run_command(scene::SetFollowsOrigin {
+            scene,
+            follows: true,
+        })
+        .unwrap();
+
+    solid_png(&path, [0, 255, 0, 255]);
+    let before = editor.document().assets()[&asset].revision;
+    editor.step_until("the new version is taken", |editor| {
+        editor.document().assets()[&asset].revision > before
+    });
+    editor.settle();
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([0, 255, 0, 255])
+    );
+}
+
+/// A file gone from the project and from where it came from is a status on
+/// the nodes using it.
+#[test]
+fn a_missing_file_is_reported_on_its_node() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("painting.png");
+    red_png(&path);
+    import_and_place(&mut editor, &path);
+    std::fs::remove_dir_all(project_folder(&editor).join(ASSETS_FOLDER)).unwrap();
+    std::fs::remove_file(&path).unwrap();
+
+    editor.step_until("the file is missed", |editor| {
+        !editor.origins().missing.is_empty()
+    });
+    editor.settle();
+    let error = editor
+        .take_error()
+        .expect("the node says its file is missing");
+    assert_eq!(error.kind(), utils::ErrorKind::User);
+    while editor.take_error().is_some() {}
 }

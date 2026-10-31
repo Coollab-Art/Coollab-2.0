@@ -23,7 +23,7 @@ use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, GraphNode, NodeId, Scene, SceneId};
 use crate::errors::{Errors, take_highlighted_node};
-use crate::project::PlaceAt;
+use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
 use compiler_frontend::scene_library::SceneLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
@@ -127,6 +127,7 @@ impl NodeGraphState {
         ui: &mut Ui,
         document: &Document,
         library: &SceneLibrary,
+        origins: &Origins,
         commands: &mut CommandQueue,
         errors: &Errors,
     ) {
@@ -143,8 +144,12 @@ impl NodeGraphState {
             graph,
             &mut GraphContent::new(
                 library,
-                document.catalog(),
-                document.outdated_copies(library),
+                document,
+                document
+                    .outdated_copies(library)
+                    .into_iter()
+                    .chain(origins.updates.keys().copied())
+                    .collect(),
                 commands,
                 errors.node_errors(),
                 take_highlighted_node(ui.ctx()),

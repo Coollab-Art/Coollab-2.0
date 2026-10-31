@@ -116,7 +116,7 @@ fn a_value_that_no_longer_fits_its_pin_is_reported_on_the_node() {
     let as_bool = POST_PROCESS_WITH_FLOAT.replace(r#""TYPE": "float""#, r#""TYPE": "bool""#);
     reload_node_file(&mut editor, "float_then_image.fs", &as_bool);
     editor
-        .run_command(crate::command::commands::scene::UpdateAllFromLibrary)
+        .run_command(crate::command::commands::scene::UpdateAllFromOrigin)
         .unwrap();
     editor.settle();
     assert!(editor.errors.status(&StatusKey::PinValue(node)).is_some());

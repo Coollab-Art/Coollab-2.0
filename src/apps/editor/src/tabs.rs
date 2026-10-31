@@ -9,6 +9,7 @@ use crate::document::Document;
 use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
 use crate::preview::{Preview, show_preview};
+use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 
 pub enum Tab {
@@ -28,6 +29,8 @@ pub struct TabViewerImpl<'a> {
     pub preview: Option<&'a Preview>,
     pub preview_size: &'a mut Option<ImageSize>,
     pub errors: &'a Errors,
+    /// What the files the project's scenes came from hold now.
+    pub origins: &'a Origins,
     pub frames_per_second: f32,
     /// How long the preview's compile has been running, while one is.
     pub compiling_for: Option<Duration>,
@@ -63,6 +66,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     ui,
                     self.document,
                     self.scene_library,
+                    self.origins,
                     self.commands,
                     self.errors,
                 );
@@ -70,7 +74,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::Inspector => {
                 ui.label("Select a node to see its properties.");
             }
-            Tab::Project => show_project_tab(ui, self.document, self.commands),
+            Tab::Project => show_project_tab(ui, self.document, self.origins, self.commands),
         }
     }
 

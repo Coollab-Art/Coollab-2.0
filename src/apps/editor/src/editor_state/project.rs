@@ -3,16 +3,21 @@
 
 use super::EditorState;
 use crate::command::History;
+use crate::command::commands::scene::UpdateFromOrigin;
+use crate::document::AssetId;
 use crate::document::{Document, Edit, SceneId};
+use crate::errors::{Location, StatusKey};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::PlaceAt;
-use crate::project::{CopyAssetFiles, Project, SavingAs, UnsavedChanges, files_to_check};
+use crate::project::{
+    Check, CopyAssetFiles, Origins, Project, SavingAs, UnsavedChanges, files_to_check, gather,
+};
 use compiler_frontend::scene_library::NodeDefinition;
 use loro::{LoroDoc, VersionVector};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use utils::{Error, Result};
+use utils::{Error, Result, user_error};
 
 impl EditorState {
     /// Replaces the document with the project in `folder`, which holds
@@ -88,6 +93,77 @@ impl EditorState {
             large,
             place_at,
         });
+    }
+
+    /// What the next check of the project's files looks at; `None` with no
+    /// project open.
+    pub fn origins_to_check(&self) -> Option<Check> {
+        let project = self.projects.current.as_ref()?;
+        Some(gather(&self.document, project.folder()))
+    }
+
+    /// Takes what a check of the project's files found: the updates to offer
+    /// - taken at once for a scene that follows its origin - and the files
+    /// gone. A linked file that changed is read again.
+    pub fn origins_checked(&mut self, found: Origins, links_changed: bool) {
+        if links_changed {
+            self.recompile();
+        }
+        let library_updates = self.document.outdated_copies(&self.scene_library);
+        let following: Vec<SceneId> = found
+            .updates
+            .keys()
+            .chain(&library_updates)
+            .filter(|scene| self.document.follows_origin(**scene))
+            .copied()
+            .collect();
+        for scene in following {
+            self.push_command(UpdateFromOrigin { scene });
+        }
+        self.report_missing_files(&found.missing);
+        self.origins = found;
+    }
+
+    /// A status on each node whose file is nowhere, and none on the others.
+    fn report_missing_files(&mut self, missing: &BTreeSet<AssetId>) {
+        let mut missing_nodes = BTreeMap::new();
+        for (node, graph_node) in self.document.nodes() {
+            for scene in graph_node.payload.scenes() {
+                let gone = self
+                    .document
+                    .assets_of(scene)
+                    .into_iter()
+                    .any(|asset| missing.contains(&asset));
+                if gone {
+                    let name = self.document.catalog().name(scene).to_owned();
+                    missing_nodes.insert(node, name);
+                }
+            }
+        }
+        let cleared: Vec<StatusKey> = self
+            .errors
+            .statuses()
+            .filter_map(|(key, _)| match key {
+                StatusKey::MissingFile(node) if !missing_nodes.contains_key(node) => {
+                    Some(key.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        for key in cleared {
+            self.errors.clear_status(&key);
+        }
+        for (node, name) in missing_nodes {
+            let key = StatusKey::MissingFile(node);
+            if self.errors.status(&key).is_none() {
+                self.errors.set_status(
+                    key,
+                    user_error!("the file '{name}' uses is missing")
+                        .fix("put it back, or find where it went: Locate... in the Project tab"),
+                    Some(Location::Node(node)),
+                );
+            }
+        }
     }
 
     /// Compiles the preview again, however unchanged its graph is: the files

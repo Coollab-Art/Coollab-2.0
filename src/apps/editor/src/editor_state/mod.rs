@@ -61,6 +61,7 @@ use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview::Preview;
 use crate::preview_png::WindowCaptureSender;
+use crate::project::{Origins, WatchOrigins};
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::scene_library::{StartWatchingNodeFiles, watch_node_files};
@@ -141,6 +142,8 @@ pub struct EditorState {
     /// The stored assets whose file was checked this session, at their
     /// revision (`project::files_to_check`).
     checked_asset_files: BTreeSet<(AssetId, u64)>,
+    /// What the files the project's scenes came from hold, last checked.
+    origins: Origins,
     /// The copies of the project's files still running.
     copying_asset_files: Vec<tasks::TaskHandle<()>>,
     /// An import asking the user what to do with its big files.
@@ -305,6 +308,8 @@ impl EditorState {
         // log goes out with bug reports.
         tracing::info!(target: "coollab::system", "machine: {}", settings.machine_id);
 
+        // `WhenUnwanted::Continue`: dropping the handle leaves it running.
+        tasks.spawn(WatchOrigins)?;
         // Empty until the project the editor starts with is open.
         let document = Document::new();
         let history = History::new(&document);
@@ -339,6 +344,7 @@ impl EditorState {
             checked_asset_files: BTreeSet::new(),
             large_import: None,
             copying_asset_files: Vec::new(),
+            origins: Origins::default(),
             tasks,
             compiling: None,
             runtime,

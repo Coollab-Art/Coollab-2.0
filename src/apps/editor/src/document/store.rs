@@ -41,6 +41,7 @@ const CONTENT_HASH: &str = "content_hash";
 const VERTEX_SHADER: &str = "vertex_shader";
 const IMPORTED: &str = "imported";
 const TAGS: &str = "tags";
+const FOLLOWS_ORIGIN: &str = "follows_origin";
 
 /// A scene as the document holds it, its nodes unparsed: comparing one with
 /// what was projected last tells whether it changed, without parsing it.
@@ -76,6 +77,8 @@ struct SceneFields {
     imported: BTreeMap<String, AssetId>,
     #[serde(default)]
     tags: BTreeMap<String, bool>,
+    #[serde(default)]
+    follows_origin: bool,
 }
 
 /// Every scene the document holds, by kind.
@@ -86,6 +89,8 @@ pub(super) struct StoredScenes {
     pub images: BTreeMap<SceneId, ImageScene>,
     /// Of every kind.
     pub tags: BTreeMap<SceneId, BTreeSet<String>>,
+    /// Those updated as soon as what they came from changes.
+    pub follow_origin: BTreeSet<SceneId>,
 }
 
 /// A node as the document holds it.
@@ -137,6 +142,12 @@ fn new_scene(doc: &LoroDoc, id: SceneId, name: &str, kind: &str) -> Result<LoroM
         .insert_container(TAGS, LoroMap::new())
         .internal_context("could not write a scene")?;
     Ok(scene)
+}
+
+pub(super) fn set_follows_origin(doc: &LoroDoc, id: SceneId, follows: bool) -> Result<()> {
+    scene(doc, id)?
+        .insert(FOLLOWS_ORIGIN, follows)
+        .internal_context("could not write whether a scene follows its origin")
 }
 
 /// Puts the scene under exactly `tags`.
@@ -324,12 +335,16 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<StoredScenes> {
         isfs: BTreeMap::new(),
         images: BTreeMap::new(),
         tags: BTreeMap::new(),
+        follow_origin: BTreeSet::new(),
     };
     for (id, fields) in scenes {
         let id: SceneId = id.parse()?;
         stored
             .tags
             .insert(id, fields.tags.keys().cloned().collect());
+        if fields.follows_origin {
+            stored.follow_origin.insert(id);
+        }
         match fields.kind.as_str() {
             GRAPH => {
                 let nodes = fields
@@ -410,7 +425,16 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
     // A scene or a node the undo deleted loses a teammate's changes to it with
     // it: accepted, see 209.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
-        for field in [NAME, ORDER, SOURCE, VERTEX_SHADER, IMPORTED, ORIGIN, ASSET] {
+        for field in [
+            NAME,
+            ORDER,
+            SOURCE,
+            VERTEX_SHADER,
+            IMPORTED,
+            ORIGIN,
+            ASSET,
+            FOLLOWS_ORIGIN,
+        ] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
         if let (Some(old_nodes), Some(nodes)) =

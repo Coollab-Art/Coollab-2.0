@@ -275,6 +275,58 @@ impl Document {
         Ok(edits)
     }
 
+    /// The edits that bring the ISF imported at `scene` to `source`, what its
+    /// file holds now.
+    pub fn isf_file_update_edits(&self, scene: SceneId, source: &IsfSource) -> Result<Vec<Edit>> {
+        let isf = self
+            .isfs
+            .get(&scene)
+            .with_internal_context(|| format!("updating ISF {scene}, which is not there"))?;
+        let Origin::File { path, .. } = &isf.origin else {
+            return Err(internal_error!(
+                "updating {} from a file, but it came from a library",
+                isf.name
+            ));
+        };
+        let origin = Origin::File {
+            path: path.clone(),
+            content_hash: source.content_hash(),
+        };
+        let (copy, mut edits) = self.isf_scene_of(&isf.name, source, origin, Some(scene))?;
+        edits.push(Edit::UpdateIsf { id: scene, copy });
+        Ok(edits)
+    }
+
+    /// The edits that bring the image imported at `scene` to what its file
+    /// holds now, `content_hash`: its asset overwritten, or a new one when
+    /// another scene uses it.
+    pub fn image_file_update_edits(&self, scene: SceneId, content_hash: u64) -> Result<Vec<Edit>> {
+        let image = self
+            .images
+            .get(&scene)
+            .with_internal_context(|| format!("updating image {scene}, which is not there"))?;
+        let path = self
+            .assets
+            .get(&image.asset)
+            .and_then(|asset| asset.origin.clone())
+            .with_internal_context(|| {
+                format!("updating {}, which came from no file", image.name)
+            })?;
+        let file = ImportedFile { path, content_hash };
+        let mut edits = Vec::new();
+        let asset = self.asset_for(&file, Some(image.asset), Some(scene), &mut edits)?;
+        if asset != image.asset {
+            edits.push(Edit::UpdateImage {
+                id: scene,
+                scene: ImageScene {
+                    asset,
+                    ..image.clone()
+                },
+            });
+        }
+        Ok(edits)
+    }
+
     /// A stored asset whose file holds `content_hash`, to share it.
     pub fn asset_holding(&self, content_hash: u64) -> Option<AssetId> {
         self.assets

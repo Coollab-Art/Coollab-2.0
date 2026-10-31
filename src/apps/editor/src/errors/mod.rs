@@ -47,6 +47,8 @@ pub enum StatusKey {
     NodeFolder,
     /// A value set on one of the node's pins no longer fits it.
     PinValue(NodeId),
+    /// A file the node uses is nowhere.
+    MissingFile(NodeId),
     HttpServer,
 }
 

@@ -55,7 +55,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(process::Quit),
         Box::new(project::New),
         Box::new(scene::Add),
-        Box::new(scene::UpdateAllFromLibrary),
+        Box::new(scene::UpdateAllFromOrigin),
         Box::new(scene::ExportDialog),
         Box::new(scene::ImportDialog),
         Box::new(project::OpenDialog),

@@ -67,6 +67,8 @@ pub struct Document {
     assets: BTreeMap<AssetId, Asset>,
     /// What each scene, of any kind, is filed under.
     tags: BTreeMap<SceneId, BTreeSet<String>>,
+    /// The scenes updated as soon as what they came from changes.
+    follow_origin: BTreeSet<SceneId>,
 }
 
 /// A scene of the project the user authors, as the canvas shows it.
@@ -123,6 +125,7 @@ impl Document {
             image_definitions: BTreeMap::new(),
             assets: BTreeMap::new(),
             tags: BTreeMap::new(),
+            follow_origin: BTreeSet::new(),
         }
     }
 
@@ -147,6 +150,20 @@ impl Document {
             .get(&isf.origin.content_hash())?
             .as_ref()
             .ok()
+    }
+
+    /// Whether `scene` takes the newer version of what it came from at once.
+    pub fn follows_origin(&self, scene: SceneId) -> bool {
+        self.follow_origin.contains(&scene)
+    }
+
+    /// The files a node running `scene` reads.
+    pub fn assets_of(&self, scene: SceneId) -> Vec<AssetId> {
+        match (self.images.get(&scene), self.isfs.get(&scene)) {
+            (Some(image), _) => vec![image.asset],
+            (None, Some(isf)) => isf.imported.values().copied().collect(),
+            (None, None) => Vec::new(),
+        }
     }
 
     /// What `scene` is filed under; none for a scene that is not there.

@@ -285,7 +285,7 @@ fn an_update_that_loses_an_input_hides_its_wire_and_undo_brings_it_back() {
     // `amount` is gone from the shader.
     reload_node_file(&mut editor, "float_then_image.fs", POST_PROCESS_WITH_AUDIO);
     editor
-        .run_command(commands::scene::UpdateAllFromLibrary)
+        .run_command(commands::scene::UpdateAllFromOrigin)
         .unwrap();
     assert!(wires(&editor).is_empty());
 

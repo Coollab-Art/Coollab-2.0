@@ -74,10 +74,10 @@ fn a_library_change_applies_only_once_accepted() {
     reload_node_file(&mut editor, "float_then_image.fs", POST_PROCESS_REORDERED);
     assert_eq!(input_names(&editor, node), before);
 
-    editor.run_command(scene::UpdateAllFromLibrary).unwrap();
+    editor.run_command(scene::UpdateAllFromOrigin).unwrap();
     assert!(input_names(&editor, node).contains(&"strength".to_owned()));
     assert!(matches!(
-        editor.run_command(scene::UpdateAllFromLibrary).unwrap(),
+        editor.run_command(scene::UpdateAllFromOrigin).unwrap(),
         CommandCompletion::Unavailable { .. }
     ));
 
@@ -100,7 +100,7 @@ fn a_switchers_cards_outlive_their_library_files() {
 }
 
 /// The 4x4 render of what `node` shows: what the preview would.
-fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage {
+pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage {
     preview(editor, node);
     let CommandCompletion::Done(CommandOutput::Image(png)) = editor
         .run_command(render::Image {
@@ -186,7 +186,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
 
     let (scene, _) = editor.document().images().next().unwrap();
     editor
-        .run_command(scene::UpdateFromLibrary { scene })
+        .run_command(scene::UpdateFromOrigin { scene })
         .unwrap();
     editor.settle();
     assert_eq!(

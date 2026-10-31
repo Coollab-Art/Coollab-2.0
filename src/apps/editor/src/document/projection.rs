@@ -26,8 +26,10 @@ impl Document {
             isfs: stored_isfs,
             images: stored_images,
             tags: stored_tags,
+            follow_origin: stored_follow_origin,
         } = store::scenes(&self.loro)?;
         self.tags = stored_tags;
+        self.follow_origin = stored_follow_origin;
         let stored_assets = store::assets(&self.loro)?;
         // The scenes nodes run whose content changed: their nodes are
         // instantiated anew.

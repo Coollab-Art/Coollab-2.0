@@ -6,6 +6,7 @@
 mod asset_files;
 mod folder;
 mod import;
+mod origins;
 mod save;
 mod switch;
 
@@ -14,6 +15,7 @@ pub use folder::MANIFEST;
 pub use import::{Imported, LargeFiles, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
+pub use origins::{Check, OriginUpdate, Origins, WatchOrigins, gather};
 pub use save::{SaveProject, UnsavedChanges};
 pub use switch::{SavingAs, Switch, SwitchProject};
 

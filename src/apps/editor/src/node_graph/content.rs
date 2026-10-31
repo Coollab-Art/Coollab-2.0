@@ -11,7 +11,7 @@
 use super::switcher::draw_switcher_body;
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    AuthoredNode, GraphNode, NodeId, ProjectCatalog, SceneId, input_id, output_id,
+    AuthoredNode, Document, GraphNode, NodeId, ProjectCatalog, SceneId, input_id, output_id,
 };
 use compiler_frontend::scene_library::SceneLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// type rather than asked for.
 pub struct GraphContent<'a> {
     library: &'a SceneLibrary,
+    document: &'a Document,
     catalog: ProjectCatalog<'a>,
     /// The copies the library has another version of, for the Update button.
     outdated: BTreeSet<SceneId>,
@@ -38,7 +39,7 @@ pub struct GraphContent<'a> {
 impl<'a> GraphContent<'a> {
     pub fn new(
         library: &'a SceneLibrary,
-        catalog: ProjectCatalog<'a>,
+        document: &'a Document,
         outdated: BTreeSet<SceneId>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
@@ -46,7 +47,8 @@ impl<'a> GraphContent<'a> {
     ) -> Self {
         Self {
             library,
-            catalog,
+            document,
+            catalog: document.catalog(),
             outdated,
             commands,
             node_errors,
@@ -97,7 +99,30 @@ impl NodeContent for GraphContent<'_> {
             .filter(|scene| self.outdated.contains(scene))
             .collect();
         ui.horizontal(|ui| {
-            ui.add(egui::Label::new(title).selectable(false));
+            let title = ui.add(
+                egui::Label::new(title)
+                    .selectable(false)
+                    .sense(egui::Sense::click()),
+            );
+            let scenes = node.scenes();
+            if !scenes.is_empty() {
+                title.context_menu(|ui| {
+                    for scene in scenes {
+                        let mut follows = self.document.follows_origin(scene);
+                        if ui
+                            .checkbox(&mut follows, "Follow what it came from")
+                            .on_hover_text(
+                                "Take each newer version of its file or library entry at once",
+                            )
+                            .changed()
+                        {
+                            self.commands
+                                .push(commands::scene::SetFollowsOrigin { scene, follows });
+                            ui.close();
+                        }
+                    }
+                });
+            }
             if let Some(what) = self.node_errors.get(&id) {
                 ui.add(
                     egui::Label::new(RichText::new("⚠").color(ui.visuals().error_fg_color))
@@ -108,12 +133,12 @@ impl NodeContent for GraphContent<'_> {
             if !outdated.is_empty()
                 && ui
                     .small_button("Update")
-                    .on_hover_text("The library has another version of this node: use it")
+                    .on_hover_text("What this node came from has a newer version: use it")
                     .clicked()
             {
                 for scene in outdated {
                     self.commands
-                        .push(commands::scene::UpdateFromLibrary { scene });
+                        .push(commands::scene::UpdateFromOrigin { scene });
                 }
             }
         });

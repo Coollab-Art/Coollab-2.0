@@ -34,7 +34,7 @@ use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
-use crate::project::Projects;
+use crate::project::{Origins, Projects};
 use crate::quit::Quit;
 use crate::settings::Settings;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
@@ -413,6 +413,9 @@ pub struct CommandContext<'a> {
     /// The open project. Switching to another is a task's, once it has read
     /// the folder.
     pub projects: &'a Projects,
+    /// What the files the project's scenes came from hold now: the updates
+    /// they offer.
+    pub origins: &'a Origins,
     /// What the OS file picker is modal to. `None` without a window.
     pub dialog_parent: Option<&'a Window>,
     history: &'a mut History,
@@ -439,6 +442,7 @@ impl<'a> CommandContext<'a> {
         log: Option<&'a LogSession>,
         ui: &'a mut egui::Ui,
         projects: &'a Projects,
+        origins: &'a Origins,
         dialog_parent: Option<&'a Window>,
         history: &'a mut History,
     ) -> Self {
@@ -463,6 +467,7 @@ impl<'a> CommandContext<'a> {
             ui_tree_requests: Vec::new(),
             ui,
             projects,
+            origins,
             dialog_parent,
             history,
         }
