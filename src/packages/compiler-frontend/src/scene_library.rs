@@ -41,7 +41,7 @@ use utils::{OptionExt, ResultExt, internal_error, user_error};
 pub struct SceneLibrary {
     tabs: Vec<Tab>,
     /// The shipped entries a user entry hides from `tabs`.
-    shadowed: Vec<NodeDefinition>,
+    shadowed: Vec<LibraryEntry>,
     /// Where each library's node files live. Needed to build a prototype, and
     /// held here so that nothing further down the chain has to be told about
     /// it.
@@ -60,14 +60,16 @@ pub struct Tab {
 #[derive(Debug, Clone)]
 pub struct Category {
     pub name: String,
-    pub nodes: Vec<NodeDefinition>,
+    pub nodes: Vec<LibraryEntry>,
 }
 
-/// One placeable node: its identity, an instance of it with nothing authored
-/// on it, and what a freshly placed one starts with.
+/// What a node runs: an instance of it with nothing authored on it, and what
+/// a freshly placed one starts with. Where it comes from - a library, a
+/// project - is its holder's business ([`LibraryEntry`]).
 #[derive(Debug, Clone)]
 pub struct NodeDefinition {
-    pub id: LibraryEntryId,
+    /// What the nodes running it are called.
+    pub name: String,
     /// What `instantiate` clones, and - see [`default_instance`] - the node a
     /// freshly placed instance is. Private: a caller that reached past
     /// `DataNode` into the concrete type would be back to knowing what an ISF
@@ -76,8 +78,9 @@ pub struct NodeDefinition {
     /// [`default_instance`]: NodeDefinition::default_instance
     prototype: Box<dyn ErasedDataNode>,
     /// Also what tells the editor which kind of node this is: a node whose pins
-    /// are all there is to it gets `Plain`.
-    pub default_config: NodeConfig,
+    /// are all there is to it gets `Plain`. Without its keys: the one a plain
+    /// node names is the definition itself, which only its holder can name.
+    pub default_config: NodeConfig<()>,
     /// Of the file it was parsed from, so a reload of the same content changes
     /// nothing: an editor saving a file it did not change. `None` for a
     /// builtin.
@@ -111,6 +114,56 @@ pub enum NodeConfig<K = LibraryEntryId> {
     },
 }
 
+/// A definition at its place in a library.
+#[derive(Debug, Clone)]
+pub struct LibraryEntry {
+    pub id: LibraryEntryId,
+    pub definition: NodeDefinition,
+}
+
+impl LibraryEntry {
+    /// Parses the node file `content` of the entry at `id`, in the library
+    /// whose folder is `root`, with the files beside it it reads - the slow
+    /// half of a hot-reload, which needs no library and so runs off the thread
+    /// that owns it. A file that no longer parses is rejected here rather than
+    /// reaching the editor half-built. Also what loaded differently from what
+    /// the file asked for, for the app to show.
+    pub fn parse(
+        root: &Path,
+        id: &LibraryEntryId,
+        content: &str,
+    ) -> utils::Result<(Self, Vec<utils::Error>)> {
+        let folder = root.join(&id.tab).join(&id.category);
+        let files = IsfFiles::read_beside(&folder, &id.name, content)?;
+        let (definition, warnings) = NodeDefinition::isf(&id.name, content, files)?;
+        let entry = Self {
+            id: id.clone(),
+            definition,
+        };
+        Ok((entry, warnings))
+    }
+
+    /// What a node placed from it starts with.
+    pub fn default_config(&self) -> NodeConfig {
+        self.definition
+            .default_config
+            .map_keys(|()| self.id.clone())
+    }
+}
+
+impl<K> NodeConfig<K> {
+    /// The same config, naming each definition through `key_of`.
+    pub fn map_keys<L>(&self, mut key_of: impl FnMut(&K) -> L) -> NodeConfig<L> {
+        match self {
+            NodeConfig::Plain(key) => NodeConfig::Plain(key_of(key)),
+            NodeConfig::Switcher { scenes, transition } => NodeConfig::Switcher {
+                scenes: scenes.iter().map(&mut key_of).collect(),
+                transition: transition.as_ref().map(key_of),
+            },
+        }
+    }
+}
+
 /// Where the definitions a graph names are found: the library, or a project's
 /// own copies of it.
 pub trait Catalog {
@@ -125,7 +178,7 @@ impl Catalog for SceneLibrary {
     type Key = LibraryEntryId;
 
     fn definition(&self, id: &LibraryEntryId) -> utils::Result<&NodeDefinition> {
-        self.find(id).ok_or_else(|| {
+        let entry = self.find(id).ok_or_else(|| {
             user_error!(
                 "no node named '{}' in category '{}' of tab '{}'",
                 id.name,
@@ -134,7 +187,8 @@ impl Catalog for SceneLibrary {
             )
             .fix("restore its file if it was renamed or deleted on disk")
             .fix("or delete this node")
-        })
+        })?;
+        Ok(&entry.definition)
     }
 }
 
@@ -150,39 +204,37 @@ pub fn switcher_definition_id() -> LibraryEntryId {
 }
 
 /// The nodes that are not read off disk. Seeded into every library.
-fn builtin_definitions() -> Vec<NodeDefinition> {
-    vec![NodeDefinition {
-        id: switcher_definition_id(),
-        prototype: Box::new(DtnSwitcher::new()),
-        default_config: NodeConfig::Switcher {
-            scenes: vec![],
-            transition: None,
+fn builtin_entries() -> Vec<LibraryEntry> {
+    let switcher = switcher_definition_id();
+    vec![LibraryEntry {
+        definition: NodeDefinition {
+            name: switcher.name.clone(),
+            prototype: Box::new(DtnSwitcher::new()),
+            default_config: NodeConfig::Switcher {
+                scenes: vec![],
+                transition: None,
+            },
+            content_hash: None,
+            source: None,
         },
-        content_hash: None,
-        source: None,
+        id: switcher,
     }]
 }
 
 impl NodeDefinition {
-    /// Parses a node file's `content` as ISF, building its prototype - the
-    /// slow half of a hot-reload, which needs no library and so runs off the
-    /// thread that owns it. A file that no longer parses is rejected here
-    /// rather than reaching the editor half-built. `root` is the entry's
-    /// library's folder, which the ISF's relative paths resolve against. Also what
-    /// loaded differently from what the file asked for, for the app to show.
-    pub fn parse(
-        root: &Path,
-        id: &LibraryEntryId,
+    /// The ISF `content`, named `name`, reading `files`. Also what loaded
+    /// differently from what the file asked for, for the app to show.
+    pub fn isf(
+        name: &str,
         content: &str,
+        files: IsfFiles,
     ) -> utils::Result<(NodeDefinition, Vec<utils::Error>)> {
-        let folder = root.join(&id.tab).join(&id.category);
-        let files = IsfFiles::read_beside(&folder, &id.name, content)?;
         let content_hash = content_hash(content, &files)?;
-        let (prototype, warnings) = DtnIsf::new(content, &id.name, files)?;
+        let (prototype, warnings) = DtnIsf::new(content, name, files)?;
         let definition = NodeDefinition {
-            id: id.clone(),
+            name: name.to_owned(),
             prototype: Box::new(prototype),
-            default_config: NodeConfig::Plain(id.clone()),
+            default_config: NodeConfig::Plain(()),
             content_hash: Some(content_hash),
             source: Some(content.to_owned()),
         };
@@ -362,11 +414,10 @@ impl SceneLibrary {
         };
         // Seeded once: a builtin has no file under the roots, so nothing a
         // hot-reload does can drop it.
-        for definition in builtin_definitions() {
-            let id = definition.id.clone();
-            get_or_create_tab_mut(&mut library.tabs, &id.tab)
-                .get_or_create_category_mut(&id.category)
-                .add_or_replace_node(definition);
+        for entry in builtin_entries() {
+            get_or_create_tab_mut(&mut library.tabs, &entry.id.tab)
+                .get_or_create_category_mut(&entry.id.category)
+                .add_or_replace_entry(entry);
         }
         library
     }
@@ -390,7 +441,7 @@ impl SceneLibrary {
     }
 
     /// Parse `content` as ISF and insert/update the node at `id`: what
-    /// [`NodeDefinition::parse`] then [`Self::add_or_replace_definition`] do,
+    /// [`LibraryEntry::parse`] then [`Self::add_or_replace_entry`] do,
     /// for a caller with nothing to keep off the thread that owns the library.
     /// Returns the definition's warnings.
     pub fn add_or_replace_node(
@@ -401,19 +452,19 @@ impl SceneLibrary {
         let root = self
             .root(id.library)
             .with_internal_context(|| format!("no folder for the {:?} library", id.library))?;
-        let (definition, warnings) = NodeDefinition::parse(root, id, &content)?;
-        self.add_or_replace_definition(definition);
+        let (entry, warnings) = LibraryEntry::parse(root, id, &content)?;
+        self.add_or_replace_entry(entry);
         Ok(warnings)
     }
 
-    /// Inserts or replaces the node at `definition.id`. A definition of the
-    /// content the library already has changes nothing, not even the
-    /// revision.
-    pub fn add_or_replace_definition(&mut self, definition: NodeDefinition) {
-        if definition.content_hash.is_some()
+    /// Inserts or replaces the node at `entry.id`. An entry of the content
+    /// the library already has changes nothing, not even the revision.
+    pub fn add_or_replace_entry(&mut self, entry: LibraryEntry) {
+        let content_hash = entry.definition.content_hash;
+        if content_hash.is_some()
             && self
-                .find(&definition.id)
-                .is_some_and(|known| known.content_hash == definition.content_hash)
+                .find(&entry.id)
+                .is_some_and(|known| known.definition.content_hash == content_hash)
         {
             return;
         }
@@ -421,31 +472,29 @@ impl SceneLibrary {
         if let Some(shadowed) = self
             .shadowed
             .iter_mut()
-            .find(|shadowed| shadowed.id == definition.id)
+            .find(|shadowed| shadowed.id == entry.id)
         {
-            *shadowed = definition;
+            *shadowed = entry;
             return;
         }
-        let shown = self.shown_at(&definition.id).map(|shown| shown.id.clone());
+        let shown = self.shown_at(&entry.id).map(|shown| shown.id.clone());
         match shown {
             // A user entry hides a shipped one; a shipped one stays hidden
             // behind the user's.
-            Some(shown)
-                if shown.library == Library::User && definition.id.library != Library::User =>
-            {
-                self.shadowed.push(definition);
+            Some(shown) if shown.library == Library::User && entry.id.library != Library::User => {
+                self.shadowed.push(entry);
                 return;
             }
-            Some(shown) if shown != definition.id => {
+            Some(shown) if shown != entry.id => {
                 if let Some(hidden) = self.take_shown(&shown) {
                     self.shadowed.push(hidden);
                 }
             }
             _ => {}
         }
-        get_or_create_tab_mut(&mut self.tabs, &definition.id.tab)
-            .get_or_create_category_mut(&definition.id.category)
-            .add_or_replace_node(definition);
+        get_or_create_tab_mut(&mut self.tabs, &entry.id.tab)
+            .get_or_create_category_mut(&entry.id.category)
+            .add_or_replace_entry(entry);
     }
 
     /// A shipped entry the removed one hid shows again.
@@ -466,13 +515,13 @@ impl SceneLibrary {
             let hidden = self.shadowed.remove(position);
             get_or_create_tab_mut(&mut self.tabs, &hidden.id.tab)
                 .get_or_create_category_mut(&hidden.id.category)
-                .add_or_replace_node(hidden);
+                .add_or_replace_entry(hidden);
         }
     }
 
     /// The entry the tabs show at `id`'s tab, category and name, whichever
     /// library it is from.
-    fn shown_at(&self, id: &LibraryEntryId) -> Option<&NodeDefinition> {
+    fn shown_at(&self, id: &LibraryEntryId) -> Option<&LibraryEntry> {
         self.tabs
             .iter()
             .find(|tab| tab.name == id.tab)?
@@ -484,7 +533,7 @@ impl SceneLibrary {
             .find(|node| node.id.name == id.name)
     }
 
-    fn take_shown(&mut self, id: &LibraryEntryId) -> Option<NodeDefinition> {
+    fn take_shown(&mut self, id: &LibraryEntryId) -> Option<LibraryEntry> {
         let category = self
             .tabs
             .iter_mut()
@@ -501,18 +550,18 @@ impl SceneLibrary {
         self.revision
     }
 
-    /// Resolve a `LibraryEntryId` to its definition, shown or shadowed.
+    /// Resolve a `LibraryEntryId` to its entry, shown or shadowed.
     /// Returns `None` if no node matches (e.g. the library was hot-reloaded and
     /// the node was removed/renamed).
-    pub fn find(&self, id: &LibraryEntryId) -> Option<&NodeDefinition> {
+    pub fn find(&self, id: &LibraryEntryId) -> Option<&LibraryEntry> {
         self.shown_at(id)
             .filter(|shown| shown.id == *id)
             .or_else(|| self.shadowed.iter().find(|shadowed| shadowed.id == *id))
     }
 
-    /// Every definition, flattened. For a consumer that wants all of them
+    /// Every entry, flattened. For a consumer that wants all of them
     /// whatever tab they sit in - the compile-everything test, a search box.
-    pub fn definitions(&self) -> impl Iterator<Item = &NodeDefinition> {
+    pub fn entries(&self) -> impl Iterator<Item = &LibraryEntry> {
         self.tabs
             .iter()
             .flat_map(|tab| tab.categories.iter())
@@ -570,13 +619,13 @@ impl Category {
     }
 
     // TODO(Compiler) add a "priority" to nodes and sort according to that?
-    fn add_or_replace_node(&mut self, definition: NodeDefinition) {
+    fn add_or_replace_entry(&mut self, entry: LibraryEntry) {
         match self
             .nodes
-            .binary_search_by(|node| node.id.name.cmp(&definition.id.name))
+            .binary_search_by(|node| node.id.name.cmp(&entry.id.name))
         {
-            Ok(position) => self.nodes[position] = definition,
-            Err(position) => self.nodes.insert(position, definition),
+            Ok(position) => self.nodes[position] = entry,
+            Err(position) => self.nodes.insert(position, entry),
         }
     }
 }
@@ -599,10 +648,7 @@ fn content_hash(source: &str, files: &IsfFiles) -> utils::Result<u64> {
             .with_context(|| format!("could not read the IMPORTED image '{}'", path.display()))?;
         hashes.push(format!("{name}={}", utils::stable_hash_of_bytes(&bytes)));
     }
-    Ok(utils::stable_hash(&hashes.join(
-        "
-",
-    )))
+    Ok(utils::stable_hash(&hashes.join("\n")))
 }
 
 #[cfg(test)]
@@ -673,7 +719,12 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
             .unwrap();
 
-        let pins = lib.find(&id).unwrap().default_instance().input_pins();
+        let pins = lib
+            .find(&id)
+            .unwrap()
+            .definition
+            .default_instance()
+            .input_pins();
         let names: Vec<&str> = pins.iter().map(|pin| pin.name()).collect();
         assert_eq!(names, vec!["inputImage"]);
         assert_eq!(pins[0].data_type(), DataType::Image);
@@ -686,7 +737,7 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
         assert_eq!(lib.find(&id).unwrap().id, id);
         assert_eq!(
-            lib.definitions().filter(|node| node.id == id).count(),
+            lib.entries().filter(|node| node.id == id).count(),
             1,
             "listed once, alongside the builtins every library is seeded with"
         );
@@ -700,6 +751,7 @@ void main() { gl_FragColor = vec4(0.0); }
         assert!(
             lib.find(&id)
                 .unwrap()
+                .definition
                 .default_instance()
                 .input_pins()
                 .is_empty()
@@ -708,11 +760,16 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
             .unwrap();
         assert_eq!(
-            lib.find(&id).unwrap().default_instance().input_pins().len(),
+            lib.find(&id)
+                .unwrap()
+                .definition
+                .default_instance()
+                .input_pins()
+                .len(),
             1
         );
         assert_eq!(
-            lib.definitions().filter(|node| node.id == id).count(),
+            lib.entries().filter(|node| node.id == id).count(),
             1,
             "replaced, not duplicated"
         );
@@ -739,17 +796,22 @@ void main() { gl_FragColor = vec4(0.0); }
         let revision = lib.revision();
 
         let (same, _) =
-            NodeDefinition::parse(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
-        lib.add_or_replace_definition(same);
+            LibraryEntry::parse(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
+        lib.add_or_replace_entry(same);
         assert_eq!(lib.revision(), revision);
 
         let (changed, _) =
-            NodeDefinition::parse(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
+            LibraryEntry::parse(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
                 .unwrap();
-        lib.add_or_replace_definition(changed);
+        lib.add_or_replace_entry(changed);
         assert_ne!(lib.revision(), revision);
         assert_eq!(
-            lib.find(&id).unwrap().default_instance().input_pins().len(),
+            lib.find(&id)
+                .unwrap()
+                .definition
+                .default_instance()
+                .input_pins()
+                .len(),
             1
         );
     }
@@ -772,7 +834,7 @@ void main() { gl_FragColor = vec4(0.0); }
         let lib = library();
         assert!(lib.find(&switcher).is_some());
         assert_eq!(
-            lib.find(&switcher).unwrap().default_config,
+            lib.find(&switcher).unwrap().default_config(),
             NodeConfig::Switcher {
                 scenes: vec![],
                 transition: None
@@ -795,12 +857,15 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_node(&crossfade, TRANSITION_ISF.into())
             .unwrap();
 
-        assert!(lib.find(&generator).unwrap().is_scene());
-        assert!(!lib.find(&post).unwrap().is_scene(), "it takes an image");
-        assert!(!lib.find(&generator).unwrap().is_transition());
-        assert!(lib.find(&crossfade).unwrap().is_transition());
+        assert!(lib.find(&generator).unwrap().definition.is_scene());
         assert!(
-            !lib.find(&crossfade).unwrap().is_scene(),
+            !lib.find(&post).unwrap().definition.is_scene(),
+            "it takes an image"
+        );
+        assert!(!lib.find(&generator).unwrap().definition.is_transition());
+        assert!(lib.find(&crossfade).unwrap().definition.is_transition());
+        assert!(
+            !lib.find(&crossfade).unwrap().definition.is_scene(),
             "a transition takes images, so it cannot be a scene"
         );
     }
@@ -833,13 +898,13 @@ void main() { gl_FragColor = vec4(0.0); }
         let id = def_id("2D", "Test", "generator");
         lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
 
-        let definition = lib.find(&id).unwrap();
+        let definition = &lib.find(&id).unwrap().definition;
         assert_eq!(definition.instantiate("first").label(), Some("first"));
         assert_eq!(definition.instantiate("second").label(), Some("second"));
     }
 
     fn shown(lib: &SceneLibrary) -> Vec<LibraryEntryId> {
-        lib.definitions()
+        lib.entries()
             .map(|definition| definition.id.clone())
             .collect()
     }
@@ -908,8 +973,8 @@ void main() { gl_FragColor = vec4(0.0); }
         std::fs::create_dir_all(&folder).unwrap();
         let id = def_id("2D", "Test", "a.fs");
         let hash = || {
-            let (definition, _) = NodeDefinition::parse(root.path(), &id, GENERATOR_ISF).unwrap();
-            definition.content_hash().unwrap()
+            let (entry, _) = LibraryEntry::parse(root.path(), &id, GENERATOR_ISF).unwrap();
+            entry.definition.content_hash().unwrap()
         };
         let without = hash();
         assert_eq!(without, utils::stable_hash(GENERATOR_ISF));

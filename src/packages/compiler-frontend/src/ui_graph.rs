@@ -564,13 +564,13 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
         };
 
         let library = library();
-        for definition in library.definitions() {
-            let instance = instantiate(&library, &definition.default_config, "instance").unwrap();
+        for entry in library.entries() {
+            let instance = instantiate(&library, &entry.default_config(), "instance").unwrap();
             assert_eq!(
-                pins_of(definition.default_instance()),
+                pins_of(entry.definition.default_instance()),
                 pins_of(instance.as_ref()),
                 "{}",
-                definition.id.name
+                entry.id.name
             );
         }
     }

@@ -1,6 +1,8 @@
 use crate::command::{CommandQueue, commands};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use compiler_frontend::scene_library::{LibraryEntryId, NodeDefinition, SceneLibrary};
+use compiler_frontend::scene_library::{
+    LibraryEntry, LibraryEntryId, NodeDefinition, SceneLibrary,
+};
 
 /// One node of the menu: its thumbnail over its name, clickable as a whole.
 /// One widget rather than a thumbnail and a label in a clickable scope, so no
@@ -64,12 +66,15 @@ pub fn nodes_menu(
         .id_salt("nodes_menu_scroll")
         .show(ui, |ui| {
             for tab in library.tabs() {
-                let categories: Vec<(&str, Vec<&NodeDefinition>)> = tab
+                let categories: Vec<(&str, Vec<&LibraryEntry>)> = tab
                     .categories
                     .iter()
                     .map(|category| {
-                        let nodes: Vec<&NodeDefinition> =
-                            category.nodes.iter().filter(|node| accepts(node)).collect();
+                        let nodes: Vec<&LibraryEntry> = category
+                            .nodes
+                            .iter()
+                            .filter(|node| accepts(&node.definition))
+                            .collect();
                         (category.name.as_str(), nodes)
                     })
                     .filter(|(_, nodes)| !nodes.is_empty())

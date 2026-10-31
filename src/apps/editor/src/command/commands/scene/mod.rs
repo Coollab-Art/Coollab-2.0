@@ -38,7 +38,7 @@ fn update_from_library(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
         .with_internal_context(|| format!("updating {}, which is up to date", copy.name))?;
     let copy = LibraryCopy::of(entry)
         .with_internal_context(|| format!("the library's {} has no source", copy.name))?;
-    let definition = entry.clone();
+    let definition = entry.definition.clone();
     ctx.apply(Edit::UpdateCopy {
         id: scene,
         copy,

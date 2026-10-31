@@ -325,13 +325,10 @@ impl EditorState {
         // that does not load keeps its error.
         for change in &changes {
             let (id, problem) = match change {
-                NodeFileChange::Upsert {
-                    definition,
-                    warnings,
-                } => (
-                    &definition.id,
+                NodeFileChange::Upsert { entry, warnings } => (
+                    &entry.id,
                     Error::merged(
-                        format!("the node '{}' loaded with warnings", definition.id.name),
+                        format!("the node '{}' loaded with warnings", entry.id.name),
                         warnings.clone(),
                     ),
                 ),

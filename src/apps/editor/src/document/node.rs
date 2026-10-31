@@ -7,7 +7,7 @@ use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler::variable_id_of_unwired_pin;
 use compiler_frontend::scene_library::{
-    LibraryEntryId, NodeConfig, NodeDefinition, SceneLibrary, switcher_definition_id,
+    LibraryEntryId, NodeConfig, SceneLibrary, switcher_definition_id,
 };
 use compiler_frontend::ui_graph::instantiate;
 use egui_noodle::{InputId, OutputId};
@@ -282,7 +282,7 @@ fn default_instance<'a>(
 ) -> Option<&'a dyn DataNode> {
     library
         .find(definition)
-        .map(NodeDefinition::default_instance)
+        .map(|entry| entry.definition.default_instance())
 }
 
 fn first_image_input_of(pins: &[&dyn InputPinView]) -> Option<InputId> {

@@ -7,7 +7,7 @@
 
 use super::SceneId;
 use compiler_frontend::scene_library::{
-    Catalog, Library, LibraryEntryId, NodeDefinition, SceneLibrary,
+    Catalog, Library, LibraryEntry, LibraryEntryId, NodeDefinition, SceneLibrary,
 };
 use loro::LoroDoc;
 use serde::{Deserialize, Serialize};
@@ -36,13 +36,13 @@ pub struct Origin {
 
 impl LibraryCopy {
     /// `None` for a builtin, which is no file to copy.
-    pub fn of(definition: &NodeDefinition) -> Option<Self> {
+    pub fn of(entry: &LibraryEntry) -> Option<Self> {
         Some(Self {
-            name: definition.id.name.clone(),
-            source: definition.source()?.to_owned(),
+            name: entry.definition.name.clone(),
+            source: entry.definition.source()?.to_owned(),
             origin: Origin {
-                entry: definition.id.clone(),
-                content_hash: definition.content_hash()?,
+                entry: entry.id.clone(),
+                content_hash: entry.definition.content_hash()?,
             },
         })
     }
@@ -50,10 +50,10 @@ impl LibraryCopy {
     /// The library's version of the entry, when it differs from this copy:
     /// what accepting an update would bring. `None` too when the entry is
     /// gone - the copy keeps working, and there is nothing to update to.
-    pub fn update_in<'a>(&self, library: &'a SceneLibrary) -> Option<&'a NodeDefinition> {
+    pub fn update_in<'a>(&self, library: &'a SceneLibrary) -> Option<&'a LibraryEntry> {
         library
             .find(&self.origin.entry)
-            .filter(|entry| entry.content_hash() != Some(self.origin.content_hash))
+            .filter(|entry| entry.definition.content_hash() != Some(self.origin.content_hash))
     }
 
     /// Parses the copy's source, as the library would its file. Its relative
@@ -64,9 +64,8 @@ impl LibraryCopy {
         let root = roots
             .get(&self.origin.entry.library)
             .map_or(Path::new("."), PathBuf::as_path);
-        let (definition, _warnings) =
-            NodeDefinition::parse(root, &self.origin.entry, &self.source)?;
-        Ok(definition)
+        let (entry, _warnings) = LibraryEntry::parse(root, &self.origin.entry, &self.source)?;
+        Ok(entry.definition)
     }
 }
 

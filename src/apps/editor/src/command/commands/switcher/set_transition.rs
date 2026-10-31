@@ -37,10 +37,10 @@ impl Command for SetTransition {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if let Some(id) = &self.definition {
-            let Some(definition) = ctx.library.find(id) else {
+            let Some(entry) = ctx.library.find(id) else {
                 return super::missing_definition(id);
             };
-            if !definition.is_transition() {
+            if !entry.definition.is_transition() {
                 return Availability::Unavailable {
                     reason: format!(
                         "{} is not a transition - one takes a startImage, an endImage and a progress",

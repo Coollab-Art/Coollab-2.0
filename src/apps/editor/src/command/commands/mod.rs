@@ -118,12 +118,14 @@ fn missing_definition(definition: &LibraryEntryId) -> Availability {
 /// the project already holds one of the same content: a project runs its own
 /// copies, never the library's files (`211-Scenes and Library Copies.md`).
 fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<SceneId> {
-    let entry = ctx.library.definition(definition)?;
+    let entry = ctx.library.find(definition).with_internal_context(|| {
+        format!("copying {}, which the library lacks", definition.name)
+    })?;
     let copy = LibraryCopy::of(entry).with_internal_context(|| {
         format!("{} is a builtin, which is never copied", definition.name)
     })?;
-    let entry = entry.clone();
-    adopt_copy(ctx, copy, |_| Ok(entry))
+    let definition = entry.definition.clone();
+    adopt_copy(ctx, copy, |_| Ok(definition))
 }
 
 /// The project's copy of the same content as `copy`, else `copy` added with
@@ -176,8 +178,8 @@ fn add_portable_nodes(
         let copied = adopt_copy(ctx, copy.clone(), |ctx| {
             // The library's entry, already parsed, when it is the same content.
             match ctx.library.find(&origin.entry) {
-                Some(entry) if entry.content_hash() == Some(origin.content_hash) => {
-                    Ok(entry.clone())
+                Some(entry) if entry.definition.content_hash() == Some(origin.content_hash) => {
+                    Ok(entry.definition.clone())
                 }
                 _ => copy.parse(ctx.library.roots()),
             }

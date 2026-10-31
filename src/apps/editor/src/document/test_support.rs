@@ -2,7 +2,7 @@
 //! command tests.
 
 use super::*;
-use compiler_frontend::scene_library::{Library, LibraryEntryId, SceneLibrary};
+use compiler_frontend::scene_library::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 
 /// Declares an audio input *before* the image one, so a translation that
@@ -133,7 +133,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
     Edit::AddCopy {
         id,
         copy,
-        definition: entry.clone(),
+        definition: entry.definition.clone(),
     }
     .apply(document)
     .unwrap();
@@ -148,12 +148,12 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .find(|(_, copy)| copy.origin.entry == def_id(name))
         .map(|(id, _)| id)
         .unwrap();
-    let (definition, _) =
-        NodeDefinition::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
+    let (entry, _) =
+        LibraryEntry::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
     Edit::UpdateCopy {
         id: scene,
-        copy: LibraryCopy::of(&definition).unwrap(),
-        definition,
+        copy: LibraryCopy::of(&entry).unwrap(),
+        definition: entry.definition,
     }
     .apply(document)
     .unwrap();

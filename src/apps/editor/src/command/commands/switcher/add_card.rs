@@ -32,10 +32,10 @@ impl Command for AddCard {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(definition) = ctx.library.find(&self.definition) else {
+        let Some(entry) = ctx.library.find(&self.definition) else {
             return super::missing_definition(&self.definition);
         };
-        if !definition.is_scene() {
+        if !entry.definition.is_scene() {
             return Availability::Unavailable {
                 reason: format!(
                     "{} takes an image, so it modifies a scene rather than being one - put it after the switcher instead",

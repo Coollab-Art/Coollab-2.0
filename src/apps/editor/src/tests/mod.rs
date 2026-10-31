@@ -102,17 +102,14 @@ fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
 
 /// `content` loaded as the node file `name`, as the watcher hands an edit on.
 fn reload_node_file(editor: &mut TestEditor, name: &str, content: &str) {
-    let (definition, warnings) = compiler_frontend::scene_library::NodeDefinition::parse(
+    let (entry, warnings) = compiler_frontend::scene_library::LibraryEntry::parse(
         std::path::Path::new("nodes"),
         &def_id(name),
         content,
     )
     .unwrap();
     editor.apply_node_file_changes(
-        vec![crate::scene_library::NodeFileChange::Upsert {
-            definition,
-            warnings,
-        }],
+        vec![crate::scene_library::NodeFileChange::Upsert { entry, warnings }],
         None,
     );
 }

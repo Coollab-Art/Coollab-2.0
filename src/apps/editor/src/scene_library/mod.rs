@@ -6,7 +6,7 @@ mod watch;
 pub use watch::{StartWatchingNodeFiles, watch_node_files};
 
 use compiler_frontend::scene_library::{
-    Library, LibraryEntryId, NodeDefinition, SceneLibrary, read_node_content,
+    Library, LibraryEntry, LibraryEntryId, SceneLibrary, read_node_content,
 };
 use runtime::operations::image_file_extensions;
 use std::collections::BTreeMap;
@@ -90,7 +90,7 @@ fn load_scene_library() -> SceneLibrary {
 pub enum NodeFileChange {
     /// With what loaded differently from what the file asked for.
     Upsert {
-        definition: NodeDefinition,
+        entry: LibraryEntry,
         warnings: Vec<Error>,
     },
     Remove(LibraryEntryId),
@@ -132,13 +132,10 @@ pub fn read_node_file_changes(
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
                 let parsed = read_node_content(&path)
-                    .and_then(|content| NodeDefinition::parse(root, &id, &content));
+                    .and_then(|content| LibraryEntry::parse(root, &id, &content));
                 match parsed {
-                    Ok((definition, warnings)) => {
-                        changes.push(NodeFileChange::Upsert {
-                            definition,
-                            warnings,
-                        });
+                    Ok((entry, warnings)) => {
+                        changes.push(NodeFileChange::Upsert { entry, warnings });
                     }
                     Err(error) => changes.push(NodeFileChange::Invalid {
                         id: id.clone(),
@@ -216,8 +213,8 @@ pub fn apply_node_file_changes(
     let revision_before = scene_library.revision();
     for change in changes {
         match change {
-            NodeFileChange::Upsert { definition, .. } => {
-                scene_library.add_or_replace_definition(definition);
+            NodeFileChange::Upsert { entry, .. } => {
+                scene_library.add_or_replace_entry(entry);
             }
             NodeFileChange::Remove(id) => scene_library.remove_node(&id),
             NodeFileChange::Invalid { .. } => {}
@@ -266,9 +263,9 @@ void main() { gl_FragColor = vec4(1.0); }
         apply_node_file_changes(&mut scene_library, changes);
 
         let listed: Vec<(Library, String)> = scene_library
-            .definitions()
-            .filter(|definition| definition.id.category == "Test")
-            .map(|definition| (definition.id.library, definition.id.name.clone()))
+            .entries()
+            .filter(|entry| entry.id.category == "Test")
+            .map(|entry| (entry.id.library, entry.id.name.clone()))
             .collect();
         assert_eq!(
             listed,
@@ -287,16 +284,16 @@ void main() { gl_FragColor = vec4(1.0); }
     fn a_switcher_of_shipped_nodes_compiles() {
         let scene_library = load_scene_library();
         let scenes: Vec<LibraryEntryId> = scene_library
-            .definitions()
-            .filter(|definition| definition.is_scene())
+            .entries()
+            .filter(|entry| entry.definition.is_scene())
             .take(2)
-            .map(|definition| definition.id.clone())
+            .map(|entry| entry.id.clone())
             .collect();
         assert_eq!(scenes.len(), 2, "we ship at least two generators");
         let transition = scene_library
-            .definitions()
-            .find(|definition| definition.is_transition())
-            .map(|definition| definition.id.clone())
+            .entries()
+            .find(|entry| entry.definition.is_transition())
+            .map(|entry| entry.id.clone())
             .expect("we ship at least one transition");
 
         let ui_graph = UiGraph {
@@ -322,8 +319,8 @@ void main() { gl_FragColor = vec4(1.0); }
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
         let definitions: Vec<(LibraryEntryId, NodeConfig)> = scene_library
-            .definitions()
-            .map(|definition| (definition.id.clone(), definition.default_config.clone()))
+            .entries()
+            .map(|entry| (entry.id.clone(), entry.default_config()))
             .collect();
         assert!(
             !definitions.is_empty(),
