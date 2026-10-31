@@ -54,7 +54,7 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
         })
         .collect();
     let copies: Vec<serde_json::Value> = document
-        .copies()
+        .isfs()
         .map(|(id, copy)| json!({ "id": id, "name": copy.name, "origin": copy.origin }))
         .collect();
     json!({

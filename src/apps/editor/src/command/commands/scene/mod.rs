@@ -44,7 +44,7 @@ fn update_from_library(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
         ctx.apply(edit)?;
     }
     let definition = entry.definition.clone();
-    ctx.apply(Edit::UpdateCopy {
+    ctx.apply(Edit::UpdateIsf {
         id: scene,
         copy,
         definition,

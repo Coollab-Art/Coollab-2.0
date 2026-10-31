@@ -28,7 +28,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile, ImageScene};
-pub use copy::{LibraryCopy, Origin, ProjectCatalog, parse_copies};
+pub use copy::{IsfScene, Origin, ProjectCatalog, parse_isfs};
 
 pub use edit::Edit;
 pub use node::*;
@@ -53,10 +53,10 @@ pub struct Document {
     /// Each node as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
     /// The library entries the project owns a copy of, which its nodes run.
-    copies: BTreeMap<SceneId, LibraryCopy>,
+    isfs: BTreeMap<SceneId, IsfScene>,
     /// Each copy's source parsed, by its content hash - derived, never
     /// stored: the library's own when a command copies an entry, else parsed
-    /// off the UI thread when the project opens (`parse_copies`).
+    /// off the UI thread when the project opens (`parse_isfs`).
     definitions: BTreeMap<u64, Result<NodeDefinition>>,
     /// The scenes showing an image file.
     images: BTreeMap<SceneId, ImageScene>,
@@ -65,6 +65,8 @@ pub struct Document {
     image_definitions: BTreeMap<SceneId, NodeDefinition>,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
+    /// What each scene, of any kind, is filed under.
+    tags: BTreeMap<SceneId, BTreeSet<String>>,
 }
 
 /// A scene of the project the user authors, as the canvas shows it.
@@ -115,22 +117,32 @@ impl Document {
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
-            copies: BTreeMap::new(),
+            isfs: BTreeMap::new(),
             definitions: BTreeMap::new(),
             images: BTreeMap::new(),
             image_definitions: BTreeMap::new(),
             assets: BTreeMap::new(),
+            tags: BTreeMap::new(),
         }
     }
 
     /// What the nodes are instantiated and compiled with.
     pub fn catalog(&self) -> ProjectCatalog<'_> {
         ProjectCatalog {
-            copies: &self.copies,
+            isfs: &self.isfs,
             definitions: &self.definitions,
             images: &self.images,
             image_definitions: &self.image_definitions,
         }
+    }
+
+    /// What `scene` is filed under; none for a scene that is not there.
+    pub fn tags(&self, scene: SceneId) -> Option<&BTreeSet<String>> {
+        self.tags.get(&scene)
+    }
+
+    pub fn images(&self) -> impl Iterator<Item = (SceneId, &ImageScene)> {
+        self.images.iter().map(|(id, image)| (*id, image))
     }
 
     pub fn assets(&self) -> &BTreeMap<AssetId, Asset> {
@@ -141,27 +153,35 @@ impl Document {
         self.assets.get(&id)
     }
 
-    pub fn copies(&self) -> impl Iterator<Item = (SceneId, &LibraryCopy)> {
-        self.copies.iter().map(|(id, copy)| (*id, copy))
+    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &IsfScene)> {
+        self.isfs.iter().map(|(id, copy)| (*id, copy))
     }
 
     /// The copy of a library entry with this content the project already
     /// holds, to share it rather than copy again.
     pub fn existing_copy(&self, origin: &Origin) -> Option<SceneId> {
-        self.copies
+        let isf = self
+            .isfs
             .iter()
             .find(|(_, copy)| copy.origin == *origin)
-            .map(|(id, _)| *id)
+            .map(|(id, _)| *id);
+        let image = || {
+            self.images
+                .iter()
+                .find(|(_, image)| image.origin.as_ref() == Some(origin))
+                .map(|(id, _)| *id)
+        };
+        isf.or_else(image)
     }
 
-    fn learn_definition(&mut self, copy: &LibraryCopy, definition: NodeDefinition) {
+    fn learn_definition(&mut self, copy: &IsfScene, definition: NodeDefinition) {
         self.definitions
-            .insert(copy.origin.content_hash, Ok(definition));
+            .insert(copy.origin.content_hash(), Ok(definition));
     }
 
     /// The copies the library has another version of.
     pub fn outdated_copies(&self, library: &SceneLibrary) -> BTreeSet<SceneId> {
-        self.copies
+        self.isfs
             .iter()
             .filter(|(_, copy)| copy.update_in(library).is_some())
             .map(|(id, _)| *id)
@@ -219,7 +239,7 @@ impl Document {
     }
 
     /// The document a project file holds, with its library copies parsed off
-    /// the UI thread (`parse_copies`).
+    /// the UI thread (`parse_isfs`).
     pub fn from_loro(
         loro: LoroDoc,
         definitions: BTreeMap<u64, Result<NodeDefinition>>,
@@ -535,6 +555,7 @@ mod tests {
             scene: ImageScene {
                 name: "sunset.png".to_owned(),
                 asset: asset_id,
+                origin: None,
             },
         }
         .apply(&mut document)

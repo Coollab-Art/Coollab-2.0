@@ -137,5 +137,5 @@ fn an_exported_scene_is_imported_into_another_project() {
         .collect();
     assert_eq!(imported.len(), 2);
     assert_eq!(wires(&editor).len(), 2);
-    assert_eq!(editor.document().copies().count(), 2);
+    assert_eq!(editor.document().isfs().count(), 2);
 }

@@ -10,15 +10,16 @@
 use super::{Asset, AssetFile, AssetId, Document, Edit, ImageScene, SceneId};
 use compiler_frontend::isf_source::{ImportedFile, IsfSource};
 use compiler_frontend::scene_library::{
-    Catalog, LibraryEntry, LibraryEntryId, NodeDefinition, SceneLibrary,
+    Catalog, DefinitionSource, LibraryEntry, LibraryEntryId, NodeDefinition, SceneLibrary,
 };
 use loro::LoroDoc;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use utils::{Error, OptionExt, Result, internal_error};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct LibraryCopy {
+pub struct IsfScene {
     /// The entry's name when it was copied.
     pub name: String,
     pub source: String,
@@ -28,35 +29,64 @@ pub struct LibraryCopy {
     pub origin: Origin,
 }
 
-/// Where a copy comes from.
+/// Where a scene that was not authored comes from, and what it held then:
+/// its origin holding something else is an update to offer.
+///
+/// The hashes are strings in the document, which holds no unsigned 64-bit
+/// number. Told apart by their fields: a document written before files could
+/// be imported holds the library form alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Origin {
-    pub entry: LibraryEntryId,
-    /// Of `source`, which was the entry's when it was copied: the entry's own
-    /// hash differing means the library has another version. A string in the
-    /// document, which holds no unsigned 64-bit number.
-    #[serde(with = "hash_as_string")]
-    pub content_hash: u64,
+#[serde(untagged)]
+pub enum Origin {
+    /// Placed from a library: one of the copies no list shows.
+    Library {
+        entry: LibraryEntryId,
+        #[serde(with = "hash_as_string")]
+        content_hash: u64,
+    },
+    /// Imported from a file of the user's.
+    File {
+        path: PathBuf,
+        #[serde(with = "hash_as_string")]
+        content_hash: u64,
+    },
 }
 
 impl Origin {
     /// `None` for a builtin, which is never copied.
     pub fn of(entry: &LibraryEntry) -> Option<Self> {
-        Some(Self {
+        Some(Self::Library {
             entry: entry.id.clone(),
             content_hash: entry.definition.content_hash()?,
         })
     }
+
+    /// Of what the scene held when it came in.
+    pub fn content_hash(&self) -> u64 {
+        match self {
+            Origin::Library { content_hash, .. } | Origin::File { content_hash, .. } => {
+                *content_hash
+            }
+        }
+    }
+
+    /// The library entry it was placed from, if it was.
+    pub fn entry(&self) -> Option<&LibraryEntryId> {
+        match self {
+            Origin::Library { entry, .. } => Some(entry),
+            Origin::File { .. } => None,
+        }
+    }
 }
 
-impl LibraryCopy {
+impl IsfScene {
     /// The library's version of the entry, when it differs from this copy:
     /// what accepting an update would bring. `None` too when the entry is
     /// gone - the copy keeps working, and there is nothing to update to.
     pub fn update_in<'a>(&self, library: &'a SceneLibrary) -> Option<&'a LibraryEntry> {
         library
-            .find(&self.origin.entry)
-            .filter(|entry| entry.definition.content_hash() != Some(self.origin.content_hash))
+            .find(self.origin.entry()?)
+            .filter(|entry| entry.definition.content_hash() != Some(self.origin.content_hash()))
     }
 
     /// Parses the copy as the library would its file, its images read from
@@ -98,17 +128,19 @@ impl Document {
     /// changed overwrites the asset it had when no other scene uses that one,
     /// and gets one of its own otherwise. Edits never touch files: the
     /// asset's file is copied from the library's afterwards
-    /// (`asset_files::copy_missing`). `None` for a builtin.
+    /// (`project::CopyAssetFiles`). `None` for what is no ISF.
     pub fn copy_of(
         &self,
         entry: &LibraryEntry,
         previous: Option<SceneId>,
-    ) -> Result<Option<(LibraryCopy, Vec<Edit>)>> {
-        let (Some(origin), Some(source)) = (Origin::of(entry), entry.definition.source()) else {
+    ) -> Result<Option<(IsfScene, Vec<Edit>)>> {
+        let (Some(origin), Some(DefinitionSource::Isf(source))) =
+            (Origin::of(entry), entry.definition.source())
+        else {
             return Ok(None);
         };
         let previous_imported = previous
-            .and_then(|scene| self.copies.get(&scene))
+            .and_then(|scene| self.isfs.get(&scene))
             .map(|copy| &copy.imported);
         let mut edits = Vec::new();
         let mut imported = BTreeMap::new();
@@ -142,7 +174,7 @@ impl Document {
             };
             imported.insert(name.clone(), id);
         }
-        let copy = LibraryCopy {
+        let copy = IsfScene {
             name: entry.definition.name.clone(),
             source: source.text.clone(),
             vertex_shader: source.vertex_shader.clone(),
@@ -150,6 +182,35 @@ impl Document {
             origin,
         };
         Ok(Some((copy, edits)))
+    }
+
+    /// The project's copy of the image `entry`, and the edit its asset needs
+    /// before it is added - none when the project already stores its bytes.
+    /// `None` for what is no image.
+    pub fn image_copy_of(&self, entry: &LibraryEntry) -> Result<Option<(ImageScene, Vec<Edit>)>> {
+        let (Some(origin), Some(DefinitionSource::Image(file))) =
+            (Origin::of(entry), entry.definition.source())
+        else {
+            return Ok(None);
+        };
+        let mut edits = Vec::new();
+        let asset = match self.asset_holding(file.content_hash) {
+            Some(id) => id,
+            None => {
+                let id = AssetId::new()?;
+                edits.push(Edit::AddAsset {
+                    id,
+                    asset: stored_copy_of(file),
+                });
+                id
+            }
+        };
+        let scene = ImageScene {
+            name: entry.definition.name.clone(),
+            asset,
+            origin: Some(origin),
+        };
+        Ok(Some((scene, edits)))
     }
 
     /// A stored asset whose file holds `content_hash`, to share it.
@@ -165,7 +226,7 @@ impl Document {
 
     /// Whether a scene other than `scene` uses the asset.
     fn asset_used_elsewhere(&self, asset: AssetId, scene: Option<SceneId>) -> bool {
-        let by_copy = self.copies.iter().any(|(id, copy)| {
+        let by_copy = self.isfs.iter().any(|(id, copy)| {
             Some(*id) != scene && copy.imported.values().any(|used| *used == asset)
         });
         let by_image = self.images.values().any(|image| image.asset == asset);
@@ -192,7 +253,7 @@ fn stored_copy_of(file: &ImportedFile) -> Asset {
 /// The definitions a project's nodes name, through its copies and its
 /// images: what its graphs are instantiated and compiled with.
 pub struct ProjectCatalog<'a> {
-    pub(super) copies: &'a BTreeMap<SceneId, LibraryCopy>,
+    pub(super) isfs: &'a BTreeMap<SceneId, IsfScene>,
     /// By content hash: copies of one source share one.
     pub(super) definitions: &'a BTreeMap<u64, Result<NodeDefinition>>,
     pub(super) images: &'a BTreeMap<SceneId, ImageScene>,
@@ -206,10 +267,10 @@ impl Catalog for ProjectCatalog<'_> {
         if let Some(definition) = self.image_definitions.get(scene) {
             return Ok(definition);
         }
-        let copy = self.copies.get(scene).with_internal_context(|| {
+        let copy = self.isfs.get(scene).with_internal_context(|| {
             format!("a node runs scene {scene}, which the project lacks")
         })?;
-        match self.definitions.get(&copy.origin.content_hash) {
+        match self.definitions.get(&copy.origin.content_hash()) {
             Some(Ok(definition)) => Ok(definition),
             Some(Err(error)) => Err(error.clone()),
             None => Err(internal_error!(
@@ -221,8 +282,8 @@ impl Catalog for ProjectCatalog<'_> {
 }
 
 impl ProjectCatalog<'_> {
-    pub fn copy(&self, scene: SceneId) -> Option<&LibraryCopy> {
-        self.copies.get(&scene)
+    pub fn copy(&self, scene: SceneId) -> Option<&IsfScene> {
+        self.isfs.get(&scene)
     }
 
     /// The name of the scene a node runs, as nodes and cards show it.
@@ -238,20 +299,20 @@ impl ProjectCatalog<'_> {
 /// Every library copy `loro` holds, parsed: what opening a project does off
 /// the UI thread. A copy that does not parse any more is kept as its error,
 /// shown on the nodes using it.
-pub fn parse_copies(loro: &LoroDoc) -> Result<BTreeMap<u64, Result<NodeDefinition>>> {
-    let copies = super::store::scenes(loro)?.copies;
+pub fn parse_isfs(loro: &LoroDoc) -> Result<BTreeMap<u64, Result<NodeDefinition>>> {
+    let isfs = super::store::scenes(loro)?.isfs;
     let assets = super::store::assets(loro)?;
     let mut definitions = BTreeMap::new();
-    for copy in copies.values() {
+    for copy in isfs.values() {
         definitions
-            .entry(copy.origin.content_hash)
+            .entry(copy.origin.content_hash())
             .or_insert_with(|| copy.parse(&assets).map_err(|error| unparsable(copy, error)));
     }
     Ok(definitions)
 }
 
 /// The error a copy that does not parse any more is reported with.
-pub(super) fn unparsable(copy: &LibraryCopy, error: Error) -> Error {
+pub(super) fn unparsable(copy: &IsfScene, error: Error) -> Error {
     error
         .context(format!(
             "the project's copy of '{}' does not load",
@@ -321,12 +382,12 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
         let id = previous.unwrap_or_else(|| SceneId::new().unwrap());
         let definition = entry.definition.clone();
         match previous {
-            Some(_) => Edit::UpdateCopy {
+            Some(_) => Edit::UpdateIsf {
                 id,
                 copy,
                 definition,
             },
-            None => Edit::AddCopy {
+            None => Edit::AddIsf {
                 id,
                 copy,
                 definition,
@@ -338,7 +399,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
     }
 
     fn imported(document: &Document, scene: SceneId) -> AssetId {
-        document.copies[&scene].imported["noise.png"]
+        document.isfs[&scene].imported["noise.png"]
     }
 
     /// Updating one of two ISFs sharing an image to a new version of it

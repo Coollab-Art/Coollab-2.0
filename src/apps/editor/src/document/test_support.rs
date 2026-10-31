@@ -133,7 +133,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
         edit.apply(document).unwrap();
     }
     let id = SceneId::new().unwrap();
-    Edit::AddCopy {
+    Edit::AddIsf {
         id,
         copy,
         definition: entry.definition.clone(),
@@ -147,8 +147,8 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
 /// library's newer version does.
 pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     let scene = document
-        .copies()
-        .find(|(_, copy)| copy.origin.entry == def_id(name))
+        .isfs()
+        .find(|(_, copy)| copy.origin.entry() == Some(&def_id(name)))
         .map(|(id, _)| id)
         .unwrap();
     let (entry, _) =
@@ -157,7 +157,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     for edit in edits {
         edit.apply(document).unwrap();
     }
-    Edit::UpdateCopy {
+    Edit::UpdateIsf {
         id: scene,
         copy,
         definition: entry.definition,

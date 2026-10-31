@@ -1,6 +1,6 @@
 use super::folder::{self, Manifest};
 use crate::command::CommandOutput;
-use crate::document::parse_copies;
+use crate::document::parse_isfs;
 use crate::editor_state::EditorState;
 use crate::random::random_id;
 use loro::LoroDoc;
@@ -139,7 +139,7 @@ async fn open(task: &TaskContext, folder: PathBuf, untitled_folder: PathBuf) -> 
             let folder = folder.clone();
             move || {
                 let opened = folder::open(&folder)?;
-                let definitions = parse_copies(&opened.loro)?;
+                let definitions = parse_isfs(&opened.loro)?;
                 Ok::<_, utils::Error>((opened, definitions))
             }
         })

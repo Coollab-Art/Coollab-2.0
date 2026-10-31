@@ -27,9 +27,9 @@ impl Document {
             node.payload.authored().hash(&mut hasher);
         }
         // What the nodes run.
-        for (id, copy) in &self.copies {
+        for (id, copy) in &self.isfs {
             id.hash(&mut hasher);
-            copy.origin.content_hash.hash(&mut hasher);
+            copy.origin.content_hash().hash(&mut hasher);
         }
         // An image's path and its file's revision.
         for (id, definition) in &self.image_definitions {

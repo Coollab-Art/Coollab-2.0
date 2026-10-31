@@ -23,13 +23,15 @@ impl Document {
         let mut changes = Changes::default();
         let store::StoredScenes {
             graphs: stored,
-            copies: stored_copies,
+            isfs: stored_isfs,
             images: stored_images,
+            tags: stored_tags,
         } = store::scenes(&self.loro)?;
+        self.tags = stored_tags;
         let stored_assets = store::assets(&self.loro)?;
         // The scenes nodes run whose content changed: their nodes are
         // instantiated anew.
-        let mut changed_leaves = changed_keys(&self.copies, &stored_copies);
+        let mut changed_leaves = changed_keys(&self.isfs, &stored_isfs);
         let changed_assets = changed_keys(&self.assets, &stored_assets);
         let changed_images: BTreeSet<SceneId> = changed_keys(&self.images, &stored_images)
             .into_iter()
@@ -40,7 +42,7 @@ impl Document {
                     .map(|(id, _)| *id),
             )
             .collect();
-        self.copies = stored_copies;
+        self.isfs = stored_isfs;
         self.images = stored_images;
         self.assets = stored_assets;
         self.image_definitions
@@ -139,7 +141,7 @@ impl Document {
             // document brought or changed, and a node whose scene changed - an
             // update from the library, a file updated.
             let catalog = ProjectCatalog {
-                copies: &self.copies,
+                isfs: &self.isfs,
                 definitions: &self.definitions,
                 images: &self.images,
                 image_definitions: &self.image_definitions,

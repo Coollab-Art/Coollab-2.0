@@ -129,10 +129,15 @@ pub fn read_node_file_changes(
         else {
             continue;
         };
+        let is_node_file = path.extension().is_some_and(|extension| extension == "fs");
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
-                let parsed = read_node_content(&path)
-                    .and_then(|content| LibraryEntry::parse(root, &id, &content));
+                let parsed = if is_node_file {
+                    read_node_content(&path)
+                        .and_then(|content| LibraryEntry::parse(root, &id, &content))
+                } else {
+                    LibraryEntry::image(root, &id).map(|entry| (entry, Vec::new()))
+                };
                 match parsed {
                     Ok((entry, warnings)) => {
                         changes.push(NodeFileChange::Upsert { entry, warnings });
@@ -151,10 +156,10 @@ pub fn read_node_file_changes(
     (changes, watch_failure)
 }
 
-/// The node files `events` change: an event on a node file itself, and a
-/// change to a vertex shader or an image as one to the node files reading it:
-/// the `.fs` beside a `.vs`, and for an image every node file of its library,
-/// since an IMPORTED path may climb out of the node's folder.
+/// The entries `events` change: a node file or an image - itself an entry -
+/// and the node files reading a file that changed: the `.fs` beside a `.vs`,
+/// and for an image every node file of its library, since an IMPORTED path
+/// may climb out of the node's folder.
 fn node_file_events(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Library, PathBuf>,
@@ -174,6 +179,7 @@ fn node_file_events(
                 }
             }
             _ => {
+                node_events.insert(path.clone(), event);
                 for root in roots.values().filter(|root| path.starts_with(root)) {
                     for node_file in node_files_in(root) {
                         node_events
@@ -354,8 +360,9 @@ void main() { gl_FragColor = vec4(1.0); }
         );
     }
 
-    /// A changed vertex shader reloads the node beside it; a changed image,
-    /// every node of its library, any of which may import it.
+    /// A changed vertex shader reloads the node beside it; a changed image
+    /// reloads itself and every node of its library, any of which may import
+    /// it.
     #[test]
     fn a_changed_sibling_file_reloads_the_nodes_reading_it() {
         let root = tempfile::tempdir().unwrap();
@@ -372,7 +379,11 @@ void main() { gl_FragColor = vec4(1.0); }
         assert_eq!(reloaded("a.vs"), [folder.join("a.fs")]);
         assert_eq!(
             reloaded("noise.png"),
-            [folder.join("a.fs"), folder.join("b.fs")]
+            [
+                folder.join("a.fs"),
+                folder.join("b.fs"),
+                folder.join("noise.png")
+            ]
         );
     }
 }

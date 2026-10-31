@@ -5,7 +5,7 @@
 //! (`211-Scenes and Library Copies.md`). Adding them to a project gives every
 //! node fresh ids, so the same ones can be added twice.
 
-use super::{AuthoredNode, Document, LibraryCopy, NodeId, SceneId};
+use super::{AuthoredNode, Document, IsfScene, NodeId, SceneId};
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
@@ -35,7 +35,7 @@ pub struct PortableNodes {
     /// Between the nodes only.
     pub wires: Vec<Wire<NodeId>>,
     /// The ones the nodes run, by the ids they name them by.
-    pub copies: BTreeMap<SceneId, LibraryCopy>,
+    pub isfs: BTreeMap<SceneId, IsfScene>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -87,17 +87,17 @@ impl PortableNodes {
             .flat_map(|scene| scene.stored_wires.iter().copied())
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .collect();
-        let copies = portable
+        let isfs = portable
             .iter()
             .flat_map(|node| node.authored.scenes())
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .filter_map(|id| Some((id, document.copies.get(&id)?.clone())))
+            .filter_map(|id| Some((id, document.isfs.get(&id)?.clone())))
             .collect();
         Self {
             nodes: portable,
             wires,
-            copies,
+            isfs,
         }
     }
 

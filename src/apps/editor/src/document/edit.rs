@@ -3,12 +3,11 @@
 //! undo and for peers. Commands decompose what the user asked for into edits;
 //! see `command` and `177-Command and Edit.md`.
 
-use super::{
-    Asset, AssetId, AuthoredNode, Document, ImageScene, LibraryCopy, NodeId, SceneId, store,
-};
+use super::{Asset, AssetId, AuthoredNode, Document, ImageScene, IsfScene, NodeId, SceneId, store};
 use compiler_frontend::scene_library::NodeDefinition;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
+use std::collections::BTreeSet;
 use utils::{OptionExt, Result, internal_error};
 use values::prelude::Value;
 
@@ -36,15 +35,15 @@ pub enum Edit {
     /// A library entry's copy, as a new scene. `definition` is its source
     /// parsed - the library's own, for the same content - so the nodes using
     /// it are instantiated without parsing it again.
-    AddCopy {
+    AddIsf {
         id: SceneId,
-        copy: LibraryCopy,
+        copy: IsfScene,
         definition: NodeDefinition,
     },
     /// The copy's content replaced: the library's newer version.
-    UpdateCopy {
+    UpdateIsf {
         id: SceneId,
-        copy: LibraryCopy,
+        copy: IsfScene,
         definition: NodeDefinition,
     },
     /// A scene showing the image file `scene.asset`, which must be there.
@@ -63,6 +62,12 @@ pub enum Edit {
         asset: Asset,
     },
     RemoveAsset(AssetId),
+    /// Files the scene, of any kind, under exactly `tags`: what folders are
+    /// for the user - `"Clips/Day 1"`.
+    SetTags {
+        scene: SceneId,
+        tags: BTreeSet<String>,
+    },
     /// The node arrives isolated, at its pins' defaults: its wires and its
     /// pin values are separate edits.
     AddNode {
@@ -128,31 +133,31 @@ impl Edit {
                 verify_scene(id, "renaming")?;
                 store::rename_scene(loro, id, &name)?;
             }
-            Edit::AddCopy {
+            Edit::AddIsf {
                 id,
                 copy,
                 definition,
             } => {
-                if document.scene(id).is_some() || document.copies.contains_key(&id) {
+                if document.scene(id).is_some() || document.isfs.contains_key(&id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                store::insert_copy(loro, id, &copy)?;
+                store::insert_isf(loro, id, &copy)?;
                 document.learn_definition(&copy, definition);
             }
-            Edit::UpdateCopy {
+            Edit::UpdateIsf {
                 id,
                 copy,
                 definition,
             } => {
-                if !document.copies.contains_key(&id) {
+                if !document.isfs.contains_key(&id) {
                     return Err(internal_error!("updating copy {id}, which is not there"));
                 }
-                store::update_copy(loro, id, &copy)?;
+                store::update_isf(loro, id, &copy)?;
                 document.learn_definition(&copy, definition);
             }
             Edit::AddImage { id, scene } => {
                 if document.scene(id).is_some()
-                    || document.copies.contains_key(&id)
+                    || document.isfs.contains_key(&id)
                     || document.images.contains_key(&id)
                 {
                     return Err(internal_error!("adding scene {id}, which is already there"));
@@ -182,6 +187,12 @@ impl Edit {
                     return Err(internal_error!("removing asset {id}, which is not there"));
                 }
                 store::remove_asset(loro, id)?;
+            }
+            Edit::SetTags { scene, tags } => {
+                if !document.tags.contains_key(&scene) {
+                    return Err(internal_error!("tagging scene {scene}, which is not there"));
+                }
+                store::set_tags(loro, scene, &tags)?;
             }
             Edit::AddNode {
                 id,
@@ -463,6 +474,33 @@ mod tests {
             assert_eq!(document.asset(id).cloned(), before, "undoing {edit:?}");
             history.redo(&mut document).unwrap();
             assert_eq!(document.asset(id).cloned(), after, "redoing {edit:?}");
+        }
+    }
+
+    /// Tags change as a set: a tag dropped is gone, and undo brings it back.
+    #[test]
+    fn tags_are_set_and_undone() {
+        let mut document = Document::new();
+        let scene = scene(&mut document);
+        document.commit(None);
+        let mut history = History::new(&document);
+        let tags = |names: &[&str]| -> BTreeSet<String> {
+            names.iter().map(|name| (*name).to_owned()).collect()
+        };
+        for set in [tags(&["Clips", "Clips/Day 1"]), tags(&["Clips"])] {
+            let before = document.tags(scene).cloned();
+            history.begin_entry(&document);
+            Edit::SetTags {
+                scene,
+                tags: set.clone(),
+            }
+            .apply(&mut document)
+            .unwrap();
+            history.commit_entry(&document, None, 0.0).unwrap();
+            assert_eq!(document.tags(scene), Some(&set));
+            history.undo(&mut document).unwrap();
+            assert_eq!(document.tags(scene).cloned(), before);
+            history.redo(&mut document).unwrap();
         }
     }
 }

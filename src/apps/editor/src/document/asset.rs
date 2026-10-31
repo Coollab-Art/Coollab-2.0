@@ -1,5 +1,5 @@
-use super::AssetId;
 use super::copy::optional_hash_as_string;
+use super::{AssetId, Origin};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -59,4 +59,7 @@ impl Asset {
 pub struct ImageScene {
     pub name: String,
     pub asset: AssetId,
+    /// The library entry it was placed from; `None` for an image the user
+    /// imported, whose asset knows the file it came from.
+    pub origin: Option<Origin>,
 }

@@ -136,8 +136,8 @@ fn a_switchers_cards_and_transition_are_edits_undo_takes_back() {
     let transition = switcher_node(&editor, node).transition.unwrap();
     let catalog = editor.document().catalog();
     assert_eq!(
-        catalog.copy(transition).unwrap().origin.entry,
-        def_id("crossfade.fs")
+        catalog.copy(transition).unwrap().origin.entry().cloned(),
+        Some(def_id("crossfade.fs"))
     );
 
     undo(&mut editor);

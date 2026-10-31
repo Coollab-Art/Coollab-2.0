@@ -83,7 +83,7 @@ fn nodes_paste_into_another_project() {
     editor.run_command(project::New).unwrap();
     paste(&mut editor, &text, Pos2::ZERO);
     assert_eq!(editor.document().nodes().count(), 2);
-    assert_eq!(editor.document().copies().count(), 2);
+    assert_eq!(editor.document().isfs().count(), 2);
     assert!(
         editor
             .document()

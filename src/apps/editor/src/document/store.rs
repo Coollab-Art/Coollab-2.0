@@ -9,7 +9,7 @@
 //! Document and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
 //! Copies.md`.
 
-use super::{Asset, AssetId, AuthoredNode, ImageScene, LibraryCopy, NodeId, Origin, SceneId};
+use super::{Asset, AssetId, AuthoredNode, ImageScene, IsfScene, NodeId, Origin, SceneId};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -40,6 +40,7 @@ const REVISION: &str = "revision";
 const CONTENT_HASH: &str = "content_hash";
 const VERTEX_SHADER: &str = "vertex_shader";
 const IMPORTED: &str = "imported";
+const TAGS: &str = "tags";
 
 /// A scene as the document holds it, its nodes unparsed: comparing one with
 /// what was projected last tells whether it changed, without parsing it.
@@ -73,14 +74,18 @@ struct SceneFields {
     vertex_shader: Option<String>,
     #[serde(default)]
     imported: BTreeMap<String, AssetId>,
+    #[serde(default)]
+    tags: BTreeMap<String, bool>,
 }
 
 /// Every scene the document holds, by kind.
 pub(super) struct StoredScenes {
     /// Those the user authors.
     pub graphs: BTreeMap<SceneId, StoredScene>,
-    pub copies: BTreeMap<SceneId, LibraryCopy>,
+    pub isfs: BTreeMap<SceneId, IsfScene>,
     pub images: BTreeMap<SceneId, ImageScene>,
+    /// Of every kind.
+    pub tags: BTreeMap<SceneId, BTreeSet<String>>,
 }
 
 /// A node as the document holds it.
@@ -100,14 +105,9 @@ struct WireSource {
 }
 
 pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -> Result<()> {
-    let scene = doc
-        .get_map(SCENES)
-        .insert_container(&id.to_string(), LoroMap::new())
-        .internal_context("could not add a scene to the document")?;
+    let scene = new_scene(doc, id, name, GRAPH)?;
     scene
-        .insert(NAME, name)
-        .and_then(|()| scene.insert(ORDER, order))
-        .and_then(|()| scene.insert(KIND, GRAPH))
+        .insert(ORDER, order)
         .internal_context("could not write a scene")?;
     for child in [NODES, WIRES] {
         scene
@@ -118,24 +118,55 @@ pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -
 }
 
 /// A library entry's copy, as a scene of its own: its nodes name it.
-pub(super) fn insert_copy(doc: &LoroDoc, id: SceneId, copy: &LibraryCopy) -> Result<()> {
+pub(super) fn insert_isf(doc: &LoroDoc, id: SceneId, isf: &IsfScene) -> Result<()> {
+    write_isf(&new_scene(doc, id, &isf.name, ISF)?, isf)
+}
+
+/// A scene of `kind`, its tags made with it, so two peers' first tags on it
+/// can't overwrite each other.
+fn new_scene(doc: &LoroDoc, id: SceneId, name: &str, kind: &str) -> Result<LoroMap> {
     let scene = doc
         .get_map(SCENES)
         .insert_container(&id.to_string(), LoroMap::new())
-        .internal_context("could not add a library copy to the document")?;
+        .internal_context("could not add a scene to the document")?;
     scene
-        .insert(NAME, copy.name.as_str())
-        .and_then(|()| scene.insert(KIND, ISF))
-        .internal_context("could not write a library copy")?;
-    write_copy(&scene, copy)
+        .insert(NAME, name)
+        .and_then(|()| scene.insert(KIND, kind))
+        .internal_context("could not write a scene")?;
+    scene
+        .insert_container(TAGS, LoroMap::new())
+        .internal_context("could not write a scene")?;
+    Ok(scene)
+}
+
+/// Puts the scene under exactly `tags`.
+pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> Result<()> {
+    let scene = scene(doc, id)?;
+    // A scene from before tags existed has none yet.
+    let map = match child_map(&scene, TAGS) {
+        Some(map) => map,
+        None => scene
+            .insert_container(TAGS, LoroMap::new())
+            .internal_context("could not tag a scene")?,
+    };
+    for key in map.keys().map(|key| key.to_string()).collect::<Vec<_>>() {
+        if !tags.contains(&key) {
+            map.delete(&key).internal_context("could not tag a scene")?;
+        }
+    }
+    for tag in tags {
+        map.insert(tag, true)
+            .internal_context("could not tag a scene")?;
+    }
+    Ok(())
 }
 
 /// Its source and origin, from the library's newer version.
-pub(super) fn update_copy(doc: &LoroDoc, id: SceneId, copy: &LibraryCopy) -> Result<()> {
-    write_copy(&scene(doc, id)?, copy)
+pub(super) fn update_isf(doc: &LoroDoc, id: SceneId, isf: &IsfScene) -> Result<()> {
+    write_isf(&scene(doc, id)?, isf)
 }
 
-fn write_copy(scene: &LoroMap, copy: &LibraryCopy) -> Result<()> {
+fn write_isf(scene: &LoroMap, copy: &IsfScene) -> Result<()> {
     let (vertex_shader, imported, origin) = (
         to_loro(&copy.vertex_shader)?,
         to_loro(&copy.imported)?,
@@ -151,13 +182,10 @@ fn write_copy(scene: &LoroMap, copy: &LibraryCopy) -> Result<()> {
 
 /// A scene showing the image file `scene.asset`.
 pub(super) fn insert_image(doc: &LoroDoc, id: SceneId, scene: &ImageScene) -> Result<()> {
-    let map = doc
-        .get_map(SCENES)
-        .insert_container(&id.to_string(), LoroMap::new())
-        .internal_context("could not add an image to the document")?;
-    map.insert(NAME, scene.name.as_str())
-        .and_then(|()| map.insert(KIND, IMAGE))
-        .and_then(|()| map.insert(ASSET, scene.asset.to_string()))
+    let map = new_scene(doc, id, &scene.name, IMAGE)?;
+    let origin = to_loro(&scene.origin)?;
+    map.insert(ASSET, scene.asset.to_string())
+        .and_then(|()| map.insert(ORIGIN, origin))
         .internal_context("could not write an image")
 }
 
@@ -285,11 +313,15 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<StoredScenes> {
     let scenes: BTreeMap<String, SceneFields> = from_loro(doc.get_map(SCENES).get_deep_value())?;
     let mut stored = StoredScenes {
         graphs: BTreeMap::new(),
-        copies: BTreeMap::new(),
+        isfs: BTreeMap::new(),
         images: BTreeMap::new(),
+        tags: BTreeMap::new(),
     };
     for (id, fields) in scenes {
         let id: SceneId = id.parse()?;
+        stored
+            .tags
+            .insert(id, fields.tags.keys().cloned().collect());
         match fields.kind.as_str() {
             GRAPH => {
                 let nodes = fields
@@ -311,7 +343,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<StoredScenes> {
                 stored.graphs.insert(id, scene);
             }
             ISF => {
-                let copy = LibraryCopy {
+                let copy = IsfScene {
                     name: fields.name,
                     source: fields.source,
                     vertex_shader: fields.vertex_shader,
@@ -320,7 +352,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<StoredScenes> {
                         .origin
                         .with_internal_context(|| format!("library copy {id} has no origin"))?,
                 };
-                stored.copies.insert(id, copy);
+                stored.isfs.insert(id, copy);
             }
             IMAGE => {
                 let image = ImageScene {
@@ -328,6 +360,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<StoredScenes> {
                     asset: fields
                         .asset
                         .with_internal_context(|| format!("image {id} names no asset"))?,
+                    origin: fields.origin,
                 };
                 stored.images.insert(id, image);
             }
@@ -387,10 +420,12 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
                 }
             }
         }
-        if let (Some(old_wires), Some(wires)) =
-            (child_map(&old_scene, WIRES), child_map(&scene, WIRES))
-        {
-            keep_other_changes_in(&old_wires, &wires, me)?;
+        for child in [WIRES, TAGS] {
+            if let (Some(old_child), Some(child)) =
+                (child_map(&old_scene, child), child_map(&scene, child))
+            {
+                keep_other_changes_in(&old_child, &child, me)?;
+            }
         }
     }
     for (old_asset, asset) in common_children(&old.get_map(ASSETS), &doc.get_map(ASSETS)) {

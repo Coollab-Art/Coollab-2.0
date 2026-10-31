@@ -16,7 +16,7 @@
 //!
 //! See `179-Nodes Library Prototypes.md`.
 
-use crate::isf_source::IsfSource;
+use crate::isf_source::{ImportedFile, IsfSource};
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::{DtnConstant, DtnSwitcher};
@@ -24,7 +24,7 @@ use compiler::isf::DtnIsf;
 use runtime::operations::prelude::DataType;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{OptionExt, internal_error, user_error};
+use utils::{OptionExt, ResultExt, internal_error, user_error};
 use values::prelude::PathValue;
 
 /// Hierarchical catalog of the node definitions discovered on disk
@@ -88,9 +88,8 @@ pub struct NodeDefinition {
     /// nothing: an editor saving a file it did not change. `None` for a
     /// builtin.
     content_hash: Option<u64>,
-    /// What it was parsed from: what a project copies. `None` for what was
-    /// not parsed: a builtin, an image.
-    source: Option<IsfSource>,
+    /// What it was read from: what a project copies. `None` for a builtin.
+    source: Option<DefinitionSource>,
 }
 
 /// The structural state a node needs the user to author, beyond wiring its
@@ -116,6 +115,13 @@ pub enum NodeConfig<K = LibraryEntryId> {
         scenes: Vec<K>,
         transition: Option<K>,
     },
+}
+
+/// What a definition was read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefinitionSource {
+    Isf(IsfSource),
+    Image(ImportedFile),
 }
 
 /// A definition at its place in a library.
@@ -145,6 +151,28 @@ impl LibraryEntry {
             definition,
         };
         Ok((entry, warnings))
+    }
+
+    /// The image file at `id`, in the library whose folder is `root` - read
+    /// once, to hash it.
+    // TODO(Web) a browser build gets the library's images elsewhere.
+    #[allow(clippy::disallowed_methods)]
+    pub fn image(root: &Path, id: &LibraryEntryId) -> utils::Result<Self> {
+        let path = root.join(&id.tab).join(&id.category).join(&id.name);
+        let bytes = std::fs::read(&path)
+            .with_context(|| format!("could not read the image '{}'", path.display()))?;
+        let file = ImportedFile {
+            path,
+            content_hash: utils::stable_hash_of_bytes(&bytes),
+        };
+        let definition = NodeDefinition::image(&id.name, file.path.clone(), file.content_hash);
+        Ok(Self {
+            id: id.clone(),
+            definition: NodeDefinition {
+                source: Some(DefinitionSource::Image(file)),
+                ..definition
+            },
+        })
     }
 
     /// What a node placed from it starts with.
@@ -238,7 +266,7 @@ impl NodeDefinition {
             prototype: Box::new(prototype),
             default_config: NodeConfig::Plain(()),
             content_hash: Some(source.content_hash()),
-            source: Some(source),
+            source: Some(DefinitionSource::Isf(source)),
         };
         Ok((definition, warnings))
     }
@@ -281,7 +309,7 @@ impl NodeDefinition {
         self.content_hash
     }
 
-    pub fn source(&self) -> Option<&IsfSource> {
+    pub fn source(&self) -> Option<&DefinitionSource> {
         self.source.as_ref()
     }
 

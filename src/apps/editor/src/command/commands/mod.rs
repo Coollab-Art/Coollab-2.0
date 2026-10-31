@@ -30,7 +30,7 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AuthoredNode, Edit, LibraryCopy, NodeId, Origin, PortableNodes, SceneId, SceneNode,
+    AuthoredNode, Edit, IsfScene, NodeId, Origin, PortableNodes, SceneId, SceneNode,
 };
 use crate::node_graph::SwitcherNode;
 use compiler_frontend::scene_library::{Catalog, LibraryEntryId, NodeConfig, NodeDefinition};
@@ -129,10 +129,18 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
     if let Some(existing) = ctx.document.existing_copy(&origin) {
         return Ok(existing);
     }
+    if let Some((image, edits)) = ctx.document.image_copy_of(entry)? {
+        for edit in edits {
+            ctx.apply(edit)?;
+        }
+        let id = SceneId::new()?;
+        ctx.apply(Edit::AddImage { id, scene: image })?;
+        return Ok(id);
+    }
     let (copy, edits) = ctx
         .document
         .copy_of(entry, None)?
-        .internal_context("a library entry with an origin is not copied")?;
+        .internal_context("a library entry with an origin is neither an image nor an ISF")?;
     for edit in edits {
         ctx.apply(edit)?;
     }
@@ -144,7 +152,7 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
 /// the definition `parse` gives it, only asked for then.
 fn adopt_copy(
     ctx: &mut CommandContext,
-    copy: LibraryCopy,
+    copy: IsfScene,
     parse: impl FnOnce(&CommandContext) -> Result<NodeDefinition>,
 ) -> Result<SceneId> {
     if let Some(existing) = ctx.document.existing_copy(&copy.origin) {
@@ -152,7 +160,7 @@ fn adopt_copy(
     }
     let definition = parse(ctx)?;
     let id = SceneId::new()?;
-    ctx.apply(Edit::AddCopy {
+    ctx.apply(Edit::AddIsf {
         id,
         copy,
         definition,
@@ -184,13 +192,13 @@ fn add_portable_nodes(
     scene: SceneId,
     offset: egui::Vec2,
 ) -> Result<BTreeMap<NodeId, NodeId>> {
-    let mut copies = BTreeMap::new();
-    for (id, copy) in nodes.copies {
+    let mut isfs = BTreeMap::new();
+    for (id, copy) in nodes.isfs {
         let origin = copy.origin.clone();
         let copied = adopt_copy(ctx, copy.clone(), |ctx| {
             // The library's entry, already parsed, when it is the same content.
-            match ctx.library.find(&origin.entry) {
-                Some(entry) if entry.definition.content_hash() == Some(origin.content_hash) => {
+            match origin.entry().and_then(|entry| ctx.library.find(entry)) {
+                Some(entry) if entry.definition.content_hash() == Some(origin.content_hash()) => {
                     Ok(entry.definition.clone())
                 }
                 // TODO(Assets) a copy pasted from another project names
@@ -198,7 +206,7 @@ fn add_portable_nodes(
                 _ => copy.parse(ctx.document.assets()),
             }
         })?;
-        copies.insert(id, copied);
+        isfs.insert(id, copied);
     }
 
     let mut added = BTreeMap::new();
@@ -207,7 +215,7 @@ fn add_portable_nodes(
         added.insert(node.id, id);
         let authored = node
             .authored
-            .with_scenes_renamed(|old| copies.get(&old).copied().unwrap_or(old));
+            .with_scenes_renamed(|old| isfs.get(&old).copied().unwrap_or(old));
         ctx.apply(Edit::AddNode {
             id,
             scene,
