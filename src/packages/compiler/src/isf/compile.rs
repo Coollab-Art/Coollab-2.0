@@ -2,6 +2,7 @@
 //! (+ optional vertex shader) through the stages declared below, expanding into
 //! the caller's graph.
 
+use super::files::IsfFiles;
 use super::glsl_transforms::{apply_image_passes, isf_v1_to_v2, rename_vertex_main};
 use super::inputs::{
     add_builtin_isf_uniforms, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
@@ -19,7 +20,6 @@ use crate::pin::*;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use std::collections::HashMap;
-use std::path::Path;
 use tracing::instrument;
 use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 
@@ -50,7 +50,7 @@ pub(super) fn size_field_name(image: &str) -> String {
 /// linker derives from the image pin names.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnIsf {
-    folder: std::path::PathBuf,
+    files: IsfFiles,
     content: String,
     isf_name: String,
     /// The variable-ID scope the pluggers derive from `label()`, so it must be
@@ -66,11 +66,7 @@ impl DtnIsf {
     /// Parses the ISF JSON header to declare the pins; the shader itself
     /// compiles in `expand_into`. Also what loaded differently from what the
     /// file asked for (`Isf::warnings`), for the app to show.
-    pub fn new(
-        path_to_folder_containing_node: &Path,
-        node_content: &str,
-        isf_name: &str,
-    ) -> Result<(Self, Vec<Error>)> {
+    pub fn new(node_content: &str, isf_name: &str, files: IsfFiles) -> Result<(Self, Vec<Error>)> {
         let isf = isf::parse_isf(node_content)?;
         let base_name = base_name_of(isf_name);
         let inputs = isf
@@ -80,7 +76,7 @@ impl DtnIsf {
             .filter_map(|input| input_pin_of_isf_input(input).transpose())
             .collect::<Result<Vec<_>>>()?;
         let node = Self {
-            folder: path_to_folder_containing_node.to_owned(),
+            files,
             content: node_content.to_owned(),
             isf_name: isf_name.to_owned(),
             label: base_name.to_owned(),
@@ -101,24 +97,6 @@ impl DtnIsf {
 /// named after, and the default `DtnIsf::label`.
 fn base_name_of(isf_name: &str) -> &str {
     isf_name.strip_suffix(".fs").unwrap_or(isf_name)
-}
-
-/// The vertex shader is the `<base_name>.vs` file sitting next to the ISF file. `Ok(None)` if absent.
-fn load_custom_vertex_shader(
-    path_to_folder_containing_node: &Path,
-    base_name: &str,
-) -> Result<Option<String>> {
-    let vertex_shader_path = path_to_folder_containing_node.join(format!("{base_name}.vs"));
-    // TODO(Web) see the same TODO in `inputs.rs`.
-    #[allow(clippy::disallowed_methods)]
-    match std::fs::read_to_string(&vertex_shader_path) {
-        Ok(content) => Ok(Some(content)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(Error::from(error).context(format!(
-            "could not read the vertex shader '{}'",
-            vertex_shader_path.display()
-        ))),
-    }
 }
 
 /// Applies only the fixes that don't need the image names. The image-call expansion
@@ -263,7 +241,7 @@ struct ShaderCodeBuildOutput {
 fn build_shader_code(
     isf: &isf::Isf,
     combined_code: &str,
-    path_to_folder_containing_node: &Path,
+    files: &IsfFiles,
     named_buffers: &[NamedBuffer],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph_desc: &mut IrGraph,
@@ -304,7 +282,7 @@ fn build_shader_code(
     )?;
     add_imported_images(
         isf,
-        path_to_folder_containing_node,
+        files,
         &mut code_builder,
         &mut shared_image_entries,
         graph_desc,
@@ -740,13 +718,13 @@ impl TypedDataNode for DtnIsf {
             .filter_map(|pin| Some((pin.name.clone(), pin.producer()?)))
             .collect();
 
-        let raw_custom_vertex_code = load_custom_vertex_shader(&self.folder, base_name)?;
-
         // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
         // image-dependent passes (image-call expansion, sampler aliasing) run later in
         // `ShaderCodeBuilder::build`, once the image names are known.
         let fragment_tu = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
-        let custom_vertex_tu = raw_custom_vertex_code
+        let custom_vertex_tu = self
+            .files
+            .vertex_shader
             .as_deref()
             .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
             .transpose()?;
@@ -789,7 +767,7 @@ impl TypedDataNode for DtnIsf {
         } = build_shader_code(
             &isf,
             &combined_code,
-            &self.folder,
+            &self.files,
             &named_buffers,
             &input_producers,
             graph,

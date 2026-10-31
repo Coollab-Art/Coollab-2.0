@@ -8,6 +8,7 @@ pub use watch::{StartWatchingNodeFiles, watch_node_files};
 use compiler_frontend::scene_library::{
     Library, LibraryEntryId, NodeDefinition, SceneLibrary, read_node_content,
 };
+use runtime::operations::image_file_extensions;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, foldwatch};
@@ -63,7 +64,10 @@ pub fn watch_node_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatc
             .with_context(|| format!("could not create the library folder {}", root.display()))
             .fix("check where it goes is writable")?;
     }
-    foldwatch::Watcher::new(roots.values().map(PathBuf::as_path), ["fs"])
+    let mut extensions = vec!["fs", "vs"];
+    // What an ISF IMPORTs.
+    extensions.extend(image_file_extensions());
+    foldwatch::Watcher::new(roots.values().map(PathBuf::as_path), extensions)
         .context("could not watch the node files")
         .fix("check the library folders exist and are readable")
 }
@@ -113,7 +117,7 @@ pub fn read_node_file_changes(
             error.fix("check the node folder is readable: changes to those files are not picked up")
         });
     let mut changes = Vec::new();
-    for (path, event) in events {
+    for (path, event) in node_file_events(events, roots) {
         // In whichever folder holds it: the user's may sit inside ours.
         let Some((id, root)) = roots
             .iter()
@@ -148,6 +152,59 @@ pub fn read_node_file_changes(
         }
     }
     (changes, watch_failure)
+}
+
+/// The node files `events` change: an event on a node file itself, and a
+/// change to a vertex shader or an image as one to the node files reading it:
+/// the `.fs` beside a `.vs`, and for an image every node file of its library,
+/// since an IMPORTED path may climb out of the node's folder.
+fn node_file_events(
+    events: Vec<(PathBuf, foldwatch::Event)>,
+    roots: &BTreeMap<Library, PathBuf>,
+) -> BTreeMap<PathBuf, foldwatch::Event> {
+    let mut node_events = BTreeMap::new();
+    for (path, event) in events {
+        match path.extension().and_then(|extension| extension.to_str()) {
+            Some("fs") => {
+                node_events.insert(path, event);
+            }
+            Some("vs") => {
+                let node_file = path.with_extension("fs");
+                if node_file.is_file() {
+                    node_events
+                        .entry(node_file)
+                        .or_insert(foldwatch::Event::Changed);
+                }
+            }
+            _ => {
+                for root in roots.values().filter(|root| path.starts_with(root)) {
+                    for node_file in node_files_in(root) {
+                        node_events
+                            .entry(node_file)
+                            .or_insert(foldwatch::Event::Changed);
+                    }
+                }
+            }
+        }
+    }
+    node_events
+}
+
+/// The `<tab>/<category>/<name>.fs` files of the library at `root`.
+fn node_files_in(root: &Path) -> Vec<PathBuf> {
+    let children = |folder: &Path| -> Vec<PathBuf> {
+        std::fs::read_dir(folder)
+            .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+            .unwrap_or_default()
+    };
+    children(root)
+        .iter()
+        .filter(|tab| tab.is_dir())
+        .flat_map(|tab| children(tab))
+        .filter(|category| category.is_dir())
+        .flat_map(|category| children(&category))
+        .filter(|file| file.extension().is_some_and(|extension| extension == "fs"))
+        .collect()
 }
 
 /// `true` if the library changed: a file whose content it already has (a
@@ -297,6 +354,28 @@ void main() { gl_FragColor = vec4(1.0); }
             "{} node(s) failed to compile:\n{}",
             failures.len(),
             failures.join("\n")
+        );
+    }
+
+    /// A changed vertex shader reloads the node beside it; a changed image,
+    /// every node of its library, any of which may import it.
+    #[test]
+    fn a_changed_sibling_file_reloads_the_nodes_reading_it() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("2D").join("Test");
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["a.fs", "a.vs", "b.fs"] {
+            std::fs::write(folder.join(name), GENERATOR).unwrap();
+        }
+        let roots = BTreeMap::from([(Library::Shipped, root.path().to_owned())]);
+        let reloaded = |changed: &str| -> Vec<PathBuf> {
+            let events = vec![(folder.join(changed), foldwatch::Event::Changed)];
+            node_file_events(events, &roots).into_keys().collect()
+        };
+        assert_eq!(reloaded("a.vs"), [folder.join("a.fs")]);
+        assert_eq!(
+            reloaded("noise.png"),
+            [folder.join("a.fs"), folder.join("b.fs")]
         );
     }
 }

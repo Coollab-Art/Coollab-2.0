@@ -15,7 +15,7 @@ Alternatives considered:
 
 ## Decision: `Path` is its own variable type, owning canonicalization
 
-`Variable::Path(PathData, PathMetadata)`, where `PathData` is a newtype (in `variables`) holding the raw path plus an `OnceLock`-memoized `CanonicalizedPath`. `LoadImage` resolves through `PathData::canonical()`, so the canonicalization is computed once and shared; the node no longer keeps its own canonical-path cache.
+`Variable::Path(PathData, PathMetadata)`, where `PathData` is a newtype (in `variables`) holding the raw path ~~plus an `OnceLock`-memoized `CanonicalizedPath`. `LoadImage` resolves through `PathData::canonical()`, so the canonicalization is computed once and shared; the node no longer keeps its own canonical-path cache.~~ *(2026 October 31: nothing canonicalizes any more - a relative path is joined to the root the runtime is given, the project's folder (`208-Project Assets.md`), so the cache and `CanonicalizedPath` are gone.)*
 
 Alternatives considered:
 - **`String` + `StringKind { FreeText, FilePath }`** (a path is just a string the UI shows a file-picker for - the "type-as-metadata" idea). Shipped first, then abandoned: a path has *behavior* (canonicalize, memoize, invalidate) that a bare string can't justify, so it earns a distinct type. `String` stays as a genuine free-text type (the `kind` was dropped).

@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use std::path::Path;
 #[cfg(target_arch = "wasm32")]
 use utils::desktop_only;
 use values::prelude::PathValue;
@@ -34,7 +35,8 @@ impl Operation for OpLoadFileDesc {
         if path.raw().as_os_str().is_empty() {
             return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
         }
-        Ok(vec![Data::Bytes(BytesData(Arc::new(read_file(&path)?)))])
+        let bytes = read_file(ctx.files_root, &path)?;
+        Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
     }
 
     fn kind(&self) -> OpKind {
@@ -47,17 +49,39 @@ impl Operation for OpLoadFileDesc {
 }
 
 // TODO(Runtime) Runs on the UI thread, inside the render: a Blocking-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
+/// A relative `path` is relative to `root`.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_file(path: &PathValue) -> Result<Vec<u8>> {
-    let canonical_path = path.canonical()?;
-    std::fs::read(canonical_path)
-        .with_context(|| format!("Failed to read '{}'", canonical_path.display()))
+fn read_file(root: Option<&Path>, path: &PathValue) -> Result<Vec<u8>> {
+    let path = match root {
+        Some(root) if path.raw().is_relative() => root.join(path.raw()),
+        _ => path.raw().to_owned(),
+    };
+    std::fs::read(&path)
+        .with_context(|| format!("Failed to read '{}'", path.display()))
         .fix("check the path exists and is readable")
 }
 
 // TODO(Web) a file the user picked, or one fetched from the page's server: a
 // different feature with its own node, since a browser has no path to read.
 #[cfg(target_arch = "wasm32")]
-fn read_file(_path: &PathValue) -> Result<Vec<u8>> {
+fn read_file(_root: Option<&Path>, _path: &PathValue) -> Result<Vec<u8>> {
     Err(desktop_only!("Loading a file by its path"))
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relative_path_reads_from_the_root_and_an_absolute_one_ignores_it() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("a.txt"), b"a").unwrap();
+        let read = read_file(Some(root.path()), &PathValue::new("a.txt")).unwrap();
+        assert_eq!(read, b"a");
+
+        let elsewhere = tempfile::tempdir().unwrap();
+        let absolute = root.path().join("a.txt");
+        let read = read_file(Some(elsewhere.path()), &PathValue::new(absolute)).unwrap();
+        assert_eq!(read, b"a");
+    }
 }

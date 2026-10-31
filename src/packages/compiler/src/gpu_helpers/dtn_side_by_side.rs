@@ -1,9 +1,8 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::IrGraph;
-use crate::isf::DtnIsf;
+use crate::isf::{DtnIsf, IsfFiles};
 use crate::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage};
-use std::path::Path;
 use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
@@ -78,7 +77,8 @@ void main() {{
 "#
         );
 
-        let (mut isf_node, warnings) = DtnIsf::new(Path::new("."), &shader, "side_by_side.fs")?;
+        let (mut isf_node, warnings) =
+            DtnIsf::new(&shader, "side_by_side.fs", IsfFiles::default())?;
         if !warnings.is_empty() {
             return Err(Error::with_children(
                 "the side-by-side shader we generate loads with warnings",

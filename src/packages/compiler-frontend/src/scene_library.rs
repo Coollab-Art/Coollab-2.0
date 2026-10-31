@@ -18,11 +18,11 @@
 
 use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::ir::DtnSwitcher;
-use compiler::isf::DtnIsf;
+use compiler::isf::{DtnIsf, IsfFiles};
 use runtime::operations::prelude::DataType;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{OptionExt, internal_error, user_error};
+use utils::{OptionExt, ResultExt, internal_error, user_error};
 
 /// Hierarchical catalog of the node definitions discovered on disk
 /// (Tab -> Category -> Node), in the libraries' folders: the ones we ship,
@@ -176,12 +176,14 @@ impl NodeDefinition {
         content: &str,
     ) -> utils::Result<(NodeDefinition, Vec<utils::Error>)> {
         let folder = root.join(&id.tab).join(&id.category);
-        let (prototype, warnings) = DtnIsf::new(&folder, content, &id.name)?;
+        let files = IsfFiles::read_beside(&folder, &id.name, content)?;
+        let content_hash = content_hash(content, &files)?;
+        let (prototype, warnings) = DtnIsf::new(content, &id.name, files)?;
         let definition = NodeDefinition {
             id: id.clone(),
             prototype: Box::new(prototype),
             default_config: NodeConfig::Plain(id.clone()),
-            content_hash: Some(utils::stable_hash(content)),
+            content_hash: Some(content_hash),
             source: Some(content.to_owned()),
         };
         Ok((definition, warnings))
@@ -579,6 +581,30 @@ impl Category {
     }
 }
 
+/// Of an ISF's source and the files it reads, so editing its vertex shader or
+/// one of its images is a change too. An ISF reading no file hashes as its
+/// source alone.
+// TODO(Web) reads the images, which a browser build gets elsewhere.
+#[allow(clippy::disallowed_methods)]
+fn content_hash(source: &str, files: &IsfFiles) -> utils::Result<u64> {
+    if files.vertex_shader.is_none() && files.imported.is_empty() {
+        return Ok(utils::stable_hash(source));
+    }
+    let mut hashes = vec![utils::stable_hash(source).to_string()];
+    if let Some(vertex_shader) = &files.vertex_shader {
+        hashes.push(format!("vs={}", utils::stable_hash(vertex_shader)));
+    }
+    for (name, path) in &files.imported {
+        let bytes = std::fs::read(path)
+            .with_context(|| format!("could not read the IMPORTED image '{}'", path.display()))?;
+        hashes.push(format!("{name}={}", utils::stable_hash_of_bytes(&bytes)));
+    }
+    Ok(utils::stable_hash(&hashes.join(
+        "
+",
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -871,5 +897,26 @@ void main() { gl_FragColor = vec4(0.0); }
         // Only two components (tab/name) - missing category layer.
         let path = PathBuf::from("/tmp/nodes/2D/coco.fs");
         assert!(LibraryEntryId::from_path(&path, Library::Shipped, &root).is_err());
+    }
+
+    /// An edited vertex shader is a new version of its node, so a project's
+    /// copy of it offers the update.
+    #[test]
+    fn the_content_hash_covers_the_vertex_shader() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("2D").join("Test");
+        std::fs::create_dir_all(&folder).unwrap();
+        let id = def_id("2D", "Test", "a.fs");
+        let hash = || {
+            let (definition, _) = NodeDefinition::parse(root.path(), &id, GENERATOR_ISF).unwrap();
+            definition.content_hash().unwrap()
+        };
+        let without = hash();
+        assert_eq!(without, utils::stable_hash(GENERATOR_ISF));
+        std::fs::write(folder.join("a.vs"), "void main() {}").unwrap();
+        let with = hash();
+        std::fs::write(folder.join("a.vs"), "void main() { }").unwrap();
+        assert_ne!(with, without);
+        assert_ne!(hash(), with);
     }
 }

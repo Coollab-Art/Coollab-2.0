@@ -275,6 +275,9 @@ impl EditorState {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };
         self.project_authored_values();
+        if let Some(project) = &self.projects.current {
+            self.runtime.set_files_root(project.folder());
+        }
         self.runtime.update_variables(&mut self.blackboard)?;
         let image = self.runtime.render(&self.blackboard, render_size)?;
         let texture = self.runtime.as_gpu_texture(&image)?;

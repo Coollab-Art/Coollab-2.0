@@ -14,6 +14,15 @@ impl OpDecodeImageDesc {
 
 pub type OpDecodeImage = OpDecodeImageDesc;
 
+/// The extensions of the image files `OpDecodeImage` can decode, lowercase
+/// and without the dot.
+pub fn image_file_extensions() -> Vec<&'static str> {
+    image::ImageFormat::all()
+        .filter(|format| format.reading_enabled())
+        .flat_map(|format| format.extensions_str().iter().copied())
+        .collect()
+}
+
 impl Operation for OpDecodeImageDesc {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("DecodeImage")

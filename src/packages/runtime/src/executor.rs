@@ -10,6 +10,7 @@ use crate::output::*;
 use crate::prelude::*;
 use derivative::Derivative;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use utils::ImageSize;
 use values::prelude::*;
@@ -36,6 +37,9 @@ pub struct Runtime {
     /// Set when `sequence` was emptied behind its owner's back, until
     /// `take_function_dropped` reads it.
     function_dropped: bool,
+    /// What a relative file path resolves against. `None`: the working
+    /// directory.
+    files_root: Option<PathBuf>,
 }
 
 impl Runtime {
@@ -86,6 +90,16 @@ impl Runtime {
             audio_duration: None,
             last_update_instant: None,
             function_dropped: false,
+            files_root: None,
+        }
+    }
+
+    /// What the files a graph reads by a relative path are relative to: the
+    /// project's folder in the editor, the package's in the Player. Cheap
+    /// when it doesn't change.
+    pub fn set_files_root(&mut self, root: &Path) {
+        if self.files_root.as_deref() != Some(root) {
+            self.files_root = Some(root.to_owned());
         }
     }
 
@@ -391,6 +405,7 @@ impl Runtime {
             mipmap_generator: &mut self.mipmap_generator,
             blitter_cache: &mut self.blitter_cache,
             audio_capture: self.audio_capture.as_ref(),
+            files_root: self.files_root.as_deref(),
         };
 
         self.sequence.execute(&[], &mut shared)?;

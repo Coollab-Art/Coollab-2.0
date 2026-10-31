@@ -11,10 +11,9 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::flat_color_fallback;
 use compiler::ir::*;
-use compiler::isf::DtnIsf;
+use compiler::isf::{DtnIsf, IsfFiles};
 use compiler::shadertoy::DtnShadertoy;
 use runtime::operations::prelude::FrameHistoryId;
-use std::path::Path;
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -53,7 +52,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let difference = {
         let (mut difference, _) = DtnIsf::new(
-            Path::new(env!("CARGO_MANIFEST_DIR")),
             r#"
 /*{
 "INPUTS": [
@@ -68,6 +66,7 @@ void main() {
 }
 "#,
             "difference.fs",
+            IsfFiles::default(),
         )?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;

@@ -31,3 +31,6 @@ asset-importer-sys = {workspace = true}
 [package.metadata.cargo-machete]
 # Depended on for the `DEP_ASSIMP_INCLUDE` its build script exports, not for a Rust API.
 ignored = ["asset-importer-sys"]
+
+[dev-dependencies]
+tempfile = {workspace = true}

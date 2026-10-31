@@ -2,6 +2,7 @@
 //! ShaderCodeBuilder declarations.
 
 use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
+use super::files::IsfFiles;
 use super::parse as isf;
 use crate::convert::convert_to_if_needed;
 use crate::data_graph::*;
@@ -11,9 +12,8 @@ use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::*;
 use std::collections::HashMap;
-use std::path::Path;
 use std::time::Duration;
-use utils::{Result, ResultExt, contains_keyword, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, contains_keyword, internal_error, user_error};
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -224,7 +224,7 @@ pub(super) fn add_isf_audio_inputs(
 
 pub(super) fn add_imported_images(
     isf: &isf::Isf,
-    path_to_folder_containing_node: &Path,
+    files: &IsfFiles,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
     graph_desc: &mut IrGraph,
@@ -232,26 +232,20 @@ pub(super) fn add_imported_images(
     let Some(imported) = &isf.meta.IMPORTED else {
         return Ok(());
     };
-    for kv in imported {
-        // TODO(Web) the node's sibling files come from wherever a browser build
-        // gets the node library from, not from disk.
-        #[allow(clippy::disallowed_methods)]
-        let abs_path = path_to_folder_containing_node
-            .join(Path::new(&kv.1.PATH))
-            .canonicalize()
-            .with_context(|| {
-                format!(
-                    "IMPORTED image '{}': file '{}' not found relative to '{}'",
-                    kv.0,
-                    kv.1.PATH,
-                    path_to_folder_containing_node.display()
-                )
-            })?;
+    for (name, image) in imported {
+        // Every file `read_beside` or a project's copy found: one missing is
+        // ours to have dropped.
+        let path = files.imported.get(&image.PATH).with_internal_context(|| {
+            format!(
+                "IMPORTED image '{name}': no file was given for '{}'",
+                image.PATH
+            )
+        })?;
         add_image_node(
             code_builder,
-            kv.0,
-            format!("IMPORTED image '{}'", kv.0),
-            abs_path,
+            name,
+            format!("IMPORTED image '{name}'"),
+            path.clone(),
             shared_image_entries,
             graph_desc,
         )?;

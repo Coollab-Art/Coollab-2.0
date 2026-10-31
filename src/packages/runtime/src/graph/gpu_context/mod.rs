@@ -7,6 +7,7 @@ use crate::audio::AudioCapture;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::prelude::*;
+use std::path::Path;
 use variables::prelude::VariableStore;
 
 /// GPU resources for texture-oriented `ImageData` operations (upload, resize, readback).
@@ -30,6 +31,9 @@ pub struct SharedContext<'a> {
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub blitter_cache: &'a mut BlitterCache,
     pub audio_capture: Option<&'a AudioCapture>,
+    /// What a relative file path resolves against; `None`: the working
+    /// directory.
+    pub files_root: Option<&'a Path>,
 }
 
 impl<'a> SharedContext<'a> {
@@ -45,6 +49,7 @@ impl<'a> SharedContext<'a> {
             mipmap_generator: self.mipmap_generator,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
+            files_root: self.files_root,
         }
     }
 }
@@ -68,6 +73,7 @@ pub struct GpuContext<'a> {
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub blitter_cache: &'a mut BlitterCache,
     pub audio_capture: Option<&'a AudioCapture>,
+    pub files_root: Option<&'a Path>,
     pub inputs: OpInputs<'a>,
 }
 
@@ -88,6 +94,7 @@ impl<'a> GpuContext<'a> {
             blitter_cache: shared.blitter_cache,
             frame_histories,
             audio_capture: shared.audio_capture,
+            files_root: shared.files_root,
             inputs,
         }
     }
@@ -142,6 +149,7 @@ impl<'a> GpuContext<'a> {
             mipmap_generator: self.mipmap_generator,
             blitter_cache: self.blitter_cache,
             audio_capture: self.audio_capture,
+            files_root: self.files_root,
         }
     }
 }

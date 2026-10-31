@@ -1,8 +1,6 @@
-use crate::Result;
-use crate::ResultExt;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::IsTerminal;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use url::Url;
 
@@ -42,42 +40,6 @@ pub fn file_uri(path: &Path) -> Option<String> {
     Url::from_file_path(&absolute).ok().map(String::from)
 }
 
-/// A path resolved through `std::fs::canonicalize`: absolute, existed at the
-/// time of construction, and symlink-resolved. Use as a cache key when two
-/// different spellings of the same file must share one entry.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CanonicalizedPath(PathBuf);
-
-impl CanonicalizedPath {
-    /// Errors if the file does not exist or the OS cannot resolve the path
-    /// through symlinks.
-    // TODO(Web) always errors in a browser. Paths there would name a file the
-    // user picked or one the page fetched, not a place on disk.
-    #[allow(clippy::disallowed_methods)]
-    pub fn new(path: &Path) -> Result<Self> {
-        std::fs::canonicalize(path)
-            .map(Self)
-            .with_context(|| format!("Failed to canonicalize path '{}'", path.display()))
-    }
-
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl std::ops::Deref for CanonicalizedPath {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl AsRef<Path> for CanonicalizedPath {
-    fn as_ref(&self) -> &Path {
-        &self.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,23 +62,5 @@ mod tests {
         let path = PathBuf::from("..");
         // No file_name() component, fall back to the full display.
         assert_eq!(display_filename(&path), "..");
-    }
-
-    #[test]
-    fn canonicalized_path_errors_on_missing_file() {
-        let result =
-            CanonicalizedPath::new(Path::new("this/path/definitely/does/not/exist_xyzzy_8462"));
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn canonicalized_path_succeeds_on_existing_dir() {
-        // The current dir always exists.
-        let here = std::env::current_dir().expect("current dir should exist");
-        let canon =
-            CanonicalizedPath::new(&here).expect("canonicalizing current dir should succeed");
-        // Deref + AsRef both expose &Path
-        let _: &Path = canon.as_path();
-        let _: &Path = canon.as_ref();
     }
 }

@@ -13,3 +13,6 @@ values = {path = "../values"}
 # External
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
+
+[dev-dependencies]
+tempfile = {workspace = true}

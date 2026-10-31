@@ -9,7 +9,7 @@ use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
-use compiler::isf::DtnIsf;
+use compiler::isf::{DtnIsf, IsfFiles};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, ResultExt};
@@ -52,8 +52,10 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
 
     // A version the reference may run differently is the test's to show,
     // not a reason not to render it.
-    let (mut node, _warnings) = DtnIsf::new(isf_folder, &isf_content, &format!("{isf_stem}.fs"))
-        .context("Compilation failed")?;
+    let isf_name = format!("{isf_stem}.fs");
+    let files = IsfFiles::read_beside(isf_folder, &isf_name, &isf_content)?;
+    let (mut node, _warnings) =
+        DtnIsf::new(&isf_content, &isf_name, files).context("Compilation failed")?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
         let mut load = DtnLoadImage::new();
