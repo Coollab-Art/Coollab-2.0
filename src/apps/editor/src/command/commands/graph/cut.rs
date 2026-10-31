@@ -1,4 +1,5 @@
 use super::delete_edits;
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -19,7 +20,8 @@ pub struct Cut {
 
 impl Command for Cut {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let text = PortableNodes::of(ctx.document, &self.nodes).to_clipboard_text()?;
+        let text = PortableNodes::of(ctx.document, &self.nodes, project_folder(ctx))
+            .to_clipboard_text()?;
         let nodes: Vec<NodeId> = self.nodes.into_iter().collect();
         for edit in delete_edits(ctx.document, &nodes, &[], &[]) {
             ctx.apply(edit)?;

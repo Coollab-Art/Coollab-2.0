@@ -31,7 +31,8 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AuthoredNode, Edit, IsfScene, NodeId, Origin, PortableNodes, SceneId, SceneNode,
+    AssetFile, AssetId, AuthoredNode, Edit, IsfScene, NodeId, Origin, PortableNodes, SceneId,
+    SceneNode,
 };
 use crate::node_graph::SwitcherNode;
 use compiler_frontend::scene_library::{LibraryEntryId, NodeConfig, NodeDefinition};
@@ -96,6 +97,14 @@ fn require_nodes<'a>(
         },
         None => Availability::Available,
     }
+}
+
+/// The open project's folder: where its files are.
+fn project_folder<'a>(ctx: &'a CommandContext) -> Option<&'a std::path::Path> {
+    ctx.projects
+        .current
+        .as_ref()
+        .map(|project| project.folder())
 }
 
 /// Available only while `scene` is in the document.
@@ -241,12 +250,68 @@ fn add_portable_nodes(
     scene: SceneId,
     offset: egui::Vec2,
 ) -> Result<BTreeMap<NodeId, NodeId>> {
+    // The files first: the scenes name them.
+    let mut assets = BTreeMap::new();
+    for (id, portable) in nodes.assets {
+        let shared = portable
+            .asset
+            .content_hash
+            .and_then(|content_hash| ctx.document.asset_holding(content_hash));
+        let kept = match (ctx.document.asset(id), shared) {
+            // From this project.
+            (Some(_), _) => id,
+            (None, Some(shared)) => shared,
+            (None, None) => {
+                let mut asset = portable.asset;
+                match &mut asset.file {
+                    // Copied in from the project it comes from
+                    // (`project::CopyAssetFiles`).
+                    // TODO(Assets) that project's file becomes its origin,
+                    // what its updates are then read from: remember the
+                    // file's own origin apart from where to copy it from.
+                    AssetFile::Stored { .. } => {
+                        if let Some(file) = portable.file {
+                            asset.origin = Some(file);
+                        }
+                    }
+                    // Relative to the other project's folder.
+                    AssetFile::Linked { relative, absolute } => *relative = absolute.clone(),
+                }
+                ctx.apply(Edit::AddAsset { id, asset })?;
+                id
+            }
+        };
+        assets.insert(id, kept);
+    }
+    let rename_asset = |id: AssetId| assets.get(&id).copied().unwrap_or(id);
+
     let mut isfs = BTreeMap::new();
-    for (id, copy) in nodes.isfs {
-        // TODO(Assets) a copy pasted from another project names assets this
-        // one lacks: bring them along.
+    for (id, mut copy) in nodes.isfs {
+        for asset in copy.imported.values_mut() {
+            *asset = rename_asset(*asset);
+        }
         let copied = adopt_copy(ctx, copy)?;
         isfs.insert(id, copied);
+    }
+    for (id, mut image) in nodes.images {
+        image.asset = rename_asset(image.asset);
+        let existing = match &image.origin {
+            _ if ctx.document.definition(id).is_some() => Some(id),
+            Some(origin) => ctx.document.existing_copy(origin),
+            None => None,
+        };
+        let kept = match existing {
+            Some(existing) => existing,
+            None => {
+                let new_id = SceneId::new()?;
+                ctx.apply(Edit::AddImage {
+                    id: new_id,
+                    scene: image,
+                })?;
+                new_id
+            }
+        };
+        isfs.insert(id, kept);
     }
 
     let mut added = BTreeMap::new();

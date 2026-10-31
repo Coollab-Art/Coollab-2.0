@@ -1,3 +1,4 @@
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -26,7 +27,7 @@ pub struct Export {
 
 impl Command for Export {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let file = SceneFile::of(ctx.document, self.scene)?;
+        let file = SceneFile::of(ctx.document, self.scene, project_folder(ctx))?;
         let bytes = persistence::encode_versioned(SCENE_FILE_MIGRATIONS, &file)?;
         let handle = ctx.tasks.spawn(WriteSceneFile {
             path: self.path,

@@ -1,16 +1,19 @@
 //! Nodes made to leave their project: some nodes of a scene with the wires
-//! between them and the library copies they run, as they are now, with no
-//! history, so they carry nothing that was deleted. What the clipboard holds,
+//! between them, the scenes they run and the files those use, as they are
+//! now, with no history, so they carry nothing that was deleted. What the clipboard holds,
 //! and with a name, what a `.coollab-scene` file holds
 //! (`211-Scenes and Library Copies.md`). Adding them to a project gives every
 //! node fresh ids, so the same ones can be added twice.
 
-use super::{AuthoredNode, Document, IsfScene, NodeId, SceneId};
+use super::{
+    Asset, AssetFile, AssetId, AuthoredNode, Document, ImageScene, IsfScene, NodeId, SceneId,
+};
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use utils::{OptionExt, Result, user_error};
 use values::prelude::Value;
 
@@ -36,6 +39,22 @@ pub struct PortableNodes {
     pub wires: Vec<Wire<NodeId>>,
     /// The ones the nodes run, by the ids they name them by.
     pub isfs: BTreeMap<SceneId, IsfScene>,
+    #[serde(default)]
+    pub images: BTreeMap<SceneId, ImageScene>,
+    /// The files those scenes use.
+    #[serde(default)]
+    pub assets: BTreeMap<AssetId, PortableAsset>,
+}
+
+/// A file the scenes use, and where it is in the project it comes from: a
+/// project they are added to copies it in from there.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortableAsset {
+    pub asset: Asset,
+    /// `None` once the file is in the project already - unpacked from a
+    /// `.coollab-scene` - or for a link.
+    pub file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,8 +67,9 @@ pub struct PortableNode {
 }
 
 impl SceneFile {
-    /// The scene `scene` of `document`, its hidden wires included.
-    pub fn of(document: &Document, scene: SceneId) -> Result<Self> {
+    /// The scene `scene` of `document`, its hidden wires included. Its files
+    /// are in the project at `folder`.
+    pub fn of(document: &Document, scene: SceneId, folder: Option<&Path>) -> Result<Self> {
         let projected = document
             .scenes
             .get(&scene)
@@ -57,15 +77,16 @@ impl SceneFile {
         let nodes: BTreeSet<NodeId> = projected.graph.nodes().map(|(id, _)| id).collect();
         Ok(Self {
             name: projected.name.clone(),
-            nodes: PortableNodes::of(document, &nodes),
+            nodes: PortableNodes::of(document, &nodes, folder),
         })
     }
 }
 
 impl PortableNodes {
     /// `nodes` of `document` - those still in it - with the wires between
-    /// them, hidden ones included.
-    pub fn of(document: &Document, nodes: &BTreeSet<NodeId>) -> Self {
+    /// them, hidden ones included. The files they use are in the project at
+    /// `folder`.
+    pub fn of(document: &Document, nodes: &BTreeSet<NodeId>, folder: Option<&Path>) -> Self {
         let portable: Vec<PortableNode> = nodes
             .iter()
             .filter_map(|id| {
@@ -87,17 +108,36 @@ impl PortableNodes {
             .flat_map(|scene| scene.stored_wires.iter().copied())
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .collect();
-        let isfs = portable
+        let scenes: BTreeSet<SceneId> = portable
             .iter()
             .flat_map(|node| node.authored.scenes())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .filter_map(|id| Some((id, document.isfs.get(&id)?.clone())))
+            .collect();
+        let isfs = scenes
+            .iter()
+            .filter_map(|id| Some((*id, document.isfs.get(id)?.clone())))
+            .collect();
+        let images = scenes
+            .iter()
+            .filter_map(|id| Some((*id, document.images.get(id)?.clone())))
+            .collect();
+        let assets = scenes
+            .iter()
+            .flat_map(|scene| document.assets_of(*scene))
+            .filter_map(|id| {
+                let asset = document.assets.get(&id)?.clone();
+                let file = match asset.file {
+                    AssetFile::Stored { .. } => folder.map(|folder| folder.join(asset.path(id))),
+                    AssetFile::Linked { .. } => None,
+                };
+                Some((id, PortableAsset { asset, file }))
+            })
             .collect();
         Self {
             nodes: portable,
             wires,
             isfs,
+            images,
+            assets,
         }
     }
 

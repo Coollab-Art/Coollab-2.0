@@ -1,5 +1,6 @@
 use super::connect_edits;
 use crate::command::commands::add_portable_nodes;
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -47,7 +48,7 @@ impl Command for Duplicate {
             .iter()
             .find_map(|node| ctx.document.scene_of(*node))
             .internal_context("duplicating nodes of no scene, which availability refuses")?;
-        let portable = PortableNodes::of(ctx.document, &nodes);
+        let portable = PortableNodes::of(ctx.document, &nodes, project_folder(ctx));
         let height = height(ctx, &portable);
         let added = add_portable_nodes(ctx, portable, scene, egui::vec2(0.0, height + GAP))?;
 

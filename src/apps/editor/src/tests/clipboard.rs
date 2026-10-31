@@ -188,3 +188,38 @@ fn ctrl_d_duplicates_the_selection_below_itself() {
     assert_ne!(copies[0], original);
     assert!(editor.document().node(copies[0]).unwrap().pos.y > bottom);
 }
+
+/// A pasted image comes with its file, into another project too.
+#[test]
+fn an_image_pasted_into_another_project_brings_its_file() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("red.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
+        .save(&path)
+        .unwrap();
+    let scene = shown_scene(&editor);
+    editor
+        .run_command(project::Import {
+            paths: vec![path.clone()],
+            large_files: None,
+            place_at: Some(crate::project::PlaceAt {
+                scene,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    let node = all_nodes(&editor).into_iter().next().unwrap();
+    let text = text_of(&mut editor, &[node]);
+    drop(picked);
+
+    editor.run_command(project::New).unwrap();
+    paste(&mut editor, &text, Pos2::ZERO);
+    editor.settle();
+    let pasted = all_nodes(&editor).into_iter().next().unwrap();
+    assert_eq!(
+        super::library_copies::render(&mut editor, pasted)[(2, 2)],
+        image::Rgba([255, 0, 0, 255])
+    );
+}

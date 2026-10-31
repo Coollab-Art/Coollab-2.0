@@ -1,3 +1,4 @@
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -19,7 +20,8 @@ pub struct Copy {
 
 impl Command for Copy {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let text = PortableNodes::of(ctx.document, &self.nodes).to_clipboard_text()?;
+        let text = PortableNodes::of(ctx.document, &self.nodes, project_folder(ctx))
+            .to_clipboard_text()?;
         ctx.ui.ctx().copy_text(text);
         Ok(CommandOutput::Nothing.into())
     }

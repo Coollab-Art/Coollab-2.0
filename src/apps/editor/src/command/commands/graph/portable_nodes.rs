@@ -1,3 +1,4 @@
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -19,7 +20,7 @@ pub struct PortableNodes {
 
 impl Command for PortableNodes {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let text = Nodes::of(ctx.document, &self.nodes).to_clipboard_text()?;
+        let text = Nodes::of(ctx.document, &self.nodes, project_folder(ctx)).to_clipboard_text()?;
         Ok(CommandOutput::Json(serde_json::Value::String(text)).into())
     }
 
