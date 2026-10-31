@@ -4,7 +4,6 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{Asset, AssetId, AuthoredNode, Document, ImageScene, IsfScene, NodeId, SceneId, store};
-use compiler_frontend::scene_library::NodeDefinition;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use std::collections::BTreeSet;
@@ -32,19 +31,17 @@ pub enum Edit {
         id: SceneId,
         name: String,
     },
-    /// A library entry's copy, as a new scene. `definition` is its source
-    /// parsed - the library's own, for the same content - so the nodes using
-    /// it are instantiated without parsing it again.
+    /// An ISF, as a new scene: a library entry's copy, or a file imported.
+    /// Its images must be there: what it runs is parsed against them - with
+    /// no file read, so it is cheap.
     AddIsf {
         id: SceneId,
         copy: IsfScene,
-        definition: NodeDefinition,
     },
-    /// The copy's content replaced: the library's newer version.
+    /// The ISF's content replaced: the newer version of what it came from.
     UpdateIsf {
         id: SceneId,
         copy: IsfScene,
-        definition: NodeDefinition,
     },
     /// A scene showing the image file `scene.asset`, which must be there.
     AddImage {
@@ -138,27 +135,19 @@ impl Edit {
                 verify_scene(id, "renaming")?;
                 store::rename_scene(loro, id, &name)?;
             }
-            Edit::AddIsf {
-                id,
-                copy,
-                definition,
-            } => {
+            Edit::AddIsf { id, copy } => {
                 if document.scene(id).is_some() || document.isfs.contains_key(&id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
                 store::insert_isf(loro, id, &copy)?;
-                document.learn_definition(&copy, definition);
+                document.parse_definition(&copy);
             }
-            Edit::UpdateIsf {
-                id,
-                copy,
-                definition,
-            } => {
+            Edit::UpdateIsf { id, copy } => {
                 if !document.isfs.contains_key(&id) {
                     return Err(internal_error!("updating copy {id}, which is not there"));
                 }
                 store::update_isf(loro, id, &copy)?;
-                document.learn_definition(&copy, definition);
+                document.parse_definition(&copy);
             }
             Edit::AddImage { id, scene } => {
                 if document.scene(id).is_some()

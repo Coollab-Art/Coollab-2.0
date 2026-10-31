@@ -199,27 +199,16 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
     for edit in edits {
         ctx.apply(edit)?;
     }
-    let definition = entry.definition.clone();
-    adopt_copy(ctx, copy, |_| Ok(definition))
+    adopt_copy(ctx, copy)
 }
 
-/// The project's copy of the same content as `copy`, else `copy` added with
-/// the definition `parse` gives it, only asked for then.
-fn adopt_copy(
-    ctx: &mut CommandContext,
-    copy: IsfScene,
-    parse: impl FnOnce(&CommandContext) -> Result<NodeDefinition>,
-) -> Result<SceneId> {
+/// The project's copy of the same content as `copy`, else `copy` added.
+fn adopt_copy(ctx: &mut CommandContext, copy: IsfScene) -> Result<SceneId> {
     if let Some(existing) = ctx.document.existing_copy(&copy.origin) {
         return Ok(existing);
     }
-    let definition = parse(ctx)?;
     let id = SceneId::new()?;
-    ctx.apply(Edit::AddIsf {
-        id,
-        copy,
-        definition,
-    })?;
+    ctx.apply(Edit::AddIsf { id, copy })?;
     Ok(id)
 }
 
@@ -253,18 +242,9 @@ fn add_portable_nodes(
 ) -> Result<BTreeMap<NodeId, NodeId>> {
     let mut isfs = BTreeMap::new();
     for (id, copy) in nodes.isfs {
-        let origin = copy.origin.clone();
-        let copied = adopt_copy(ctx, copy.clone(), |ctx| {
-            // The library's entry, already parsed, when it is the same content.
-            match origin.entry().and_then(|entry| ctx.library.find(entry)) {
-                Some(entry) if entry.definition.content_hash() == Some(origin.content_hash()) => {
-                    Ok(entry.definition.clone())
-                }
-                // TODO(Assets) a copy pasted from another project names
-                // assets this one lacks: bring them along.
-                _ => copy.parse(ctx.document.assets()),
-            }
-        })?;
+        // TODO(Assets) a copy pasted from another project names assets this
+        // one lacks: bring them along.
+        let copied = adopt_copy(ctx, copy)?;
         isfs.insert(id, copied);
     }
 

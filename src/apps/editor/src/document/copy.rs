@@ -132,49 +132,77 @@ impl Document {
         else {
             return Ok(None);
         };
+        let (copy, edits) = self.isf_scene_of(&entry.definition.name, source, origin, previous)?;
+        Ok(Some((copy, edits)))
+    }
+
+    /// The scene of the ISF `source`, named `name`, and the edits its IMPORTED
+    /// images need before it is added - each held as [`Self::asset_for`]
+    /// says, replacing the one the scene at `previous` held for its `PATH`.
+    pub fn isf_scene_of(
+        &self,
+        name: &str,
+        source: &IsfSource,
+        origin: Origin,
+        previous: Option<SceneId>,
+    ) -> Result<(IsfScene, Vec<Edit>)> {
         let previous_imported = previous
             .and_then(|scene| self.isfs.get(&scene))
             .map(|copy| &copy.imported);
         let mut edits = Vec::new();
         let mut imported = BTreeMap::new();
-        for (name, file) in &source.imported {
-            let previous_asset = previous_imported.and_then(|imported| imported.get(name));
-            let id = match previous_asset.and_then(|id| Some((*id, self.assets.get(id)?))) {
-                Some((id, asset)) if asset.content_hash == Some(file.content_hash) => id,
-                Some((id, asset)) if !self.asset_used_elsewhere(id, previous) => {
-                    edits.push(Edit::UpdateAsset {
-                        id,
-                        asset: Asset {
-                            origin: Some(file.path.clone()),
-                            content_hash: Some(file.content_hash),
-                            revision: asset.revision + 1,
-                            ..asset.clone()
-                        },
-                    });
-                    id
-                }
-                _ => match self.asset_holding(file.content_hash) {
-                    Some(id) => id,
-                    None => {
-                        let id = AssetId::new()?;
-                        edits.push(Edit::AddAsset {
-                            id,
-                            asset: stored_copy_of(file),
-                        });
-                        id
-                    }
-                },
-            };
-            imported.insert(name.clone(), id);
+        for (path, file) in &source.imported {
+            let previous_asset = previous_imported.and_then(|imported| imported.get(path).copied());
+            let id = self.asset_for(file, previous_asset, previous, &mut edits)?;
+            imported.insert(path.clone(), id);
         }
-        let copy = IsfScene {
-            name: entry.definition.name.clone(),
+        let scene = IsfScene {
+            name: name.to_owned(),
             source: source.text.clone(),
             vertex_shader: source.vertex_shader.clone(),
             imported,
             origin,
         };
-        Ok(Some((copy, edits)))
+        Ok((scene, edits))
+    }
+
+    /// The asset that holds `file` for the scene at `scene`, where it held
+    /// `previous`: kept when it holds the same bytes, overwritten when no
+    /// other scene uses it, otherwise the project's asset of the same bytes,
+    /// or a new one. Pushes the edits that needs.
+    fn asset_for(
+        &self,
+        file: &ImportedFile,
+        previous: Option<AssetId>,
+        scene: Option<SceneId>,
+        edits: &mut Vec<Edit>,
+    ) -> Result<AssetId> {
+        let previous = previous.and_then(|id| Some((id, self.assets.get(&id)?)));
+        match previous {
+            Some((id, asset)) if asset.content_hash == Some(file.content_hash) => return Ok(id),
+            Some((id, asset)) if !self.asset_used_elsewhere(id, scene) => {
+                edits.push(Edit::UpdateAsset {
+                    id,
+                    asset: Asset {
+                        origin: Some(file.path.clone()),
+                        content_hash: Some(file.content_hash),
+                        revision: asset.revision + 1,
+                        ..asset.clone()
+                    },
+                });
+                return Ok(id);
+            }
+            _ => {}
+        }
+        if let Some(id) = self.asset_holding(file.content_hash) {
+            return Ok(id);
+        }
+        let id = AssetId::new()?;
+        edits.push(Edit::AddAsset {
+            id,
+            asset: stored_copy_of(file),
+        });
+        Ok(id)
     }
 
     /// The project's copy of the image `entry`, and the edit its asset needs
@@ -187,17 +215,7 @@ impl Document {
             return Ok(None);
         };
         let mut edits = Vec::new();
-        let asset = match self.asset_holding(file.content_hash) {
-            Some(id) => id,
-            None => {
-                let id = AssetId::new()?;
-                edits.push(Edit::AddAsset {
-                    id,
-                    asset: stored_copy_of(file),
-                });
-                id
-            }
-        };
+        let asset = self.asset_for(file, None, None, &mut edits)?;
         let scene = ImageScene {
             name: entry.definition.name.clone(),
             asset,
@@ -239,31 +257,7 @@ impl Document {
                 ));
             };
             let mut edits = Vec::new();
-            let asset = match self.assets.get(&image.asset) {
-                Some(asset) if !self.asset_used_elsewhere(image.asset, Some(scene)) => {
-                    edits.push(Edit::UpdateAsset {
-                        id: image.asset,
-                        asset: Asset {
-                            origin: Some(file.path.clone()),
-                            content_hash: Some(file.content_hash),
-                            revision: asset.revision + 1,
-                            ..asset.clone()
-                        },
-                    });
-                    image.asset
-                }
-                _ => match self.asset_holding(file.content_hash) {
-                    Some(id) => id,
-                    None => {
-                        let id = AssetId::new()?;
-                        edits.push(Edit::AddAsset {
-                            id,
-                            asset: stored_copy_of(file),
-                        });
-                        id
-                    }
-                },
-            };
+            let asset = self.asset_for(file, Some(image.asset), Some(scene), &mut edits)?;
             edits.push(Edit::UpdateImage {
                 id: scene,
                 scene: ImageScene {
@@ -277,11 +271,7 @@ impl Document {
         let (copy, mut edits) = self
             .copy_of(entry, Some(scene))?
             .with_internal_context(|| format!("the library's {} has no source", entry.id.name))?;
-        edits.push(Edit::UpdateIsf {
-            id: scene,
-            copy,
-            definition: entry.definition.clone(),
-        });
+        edits.push(Edit::UpdateIsf { id: scene, copy });
         Ok(edits)
     }
 
@@ -478,18 +468,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
             edit.apply(document).unwrap();
         }
         let id = previous.unwrap_or_else(|| SceneId::new().unwrap());
-        let definition = entry.definition.clone();
         match previous {
-            Some(_) => Edit::UpdateIsf {
-                id,
-                copy,
-                definition,
-            },
-            None => Edit::AddIsf {
-                id,
-                copy,
-                definition,
-            },
+            Some(_) => Edit::UpdateIsf { id, copy },
+            None => Edit::AddIsf { id, copy },
         }
         .apply(document)
         .unwrap();

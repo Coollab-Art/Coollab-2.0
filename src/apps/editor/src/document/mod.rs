@@ -187,9 +187,14 @@ impl Document {
         isf.or_else(image)
     }
 
-    fn learn_definition(&mut self, copy: &IsfScene, definition: NodeDefinition) {
+    /// What the nodes running `copy` run, parsed against the project's
+    /// assets - as opening the project does (`parse_isfs`).
+    fn parse_definition(&mut self, copy: &IsfScene) {
+        let definition = copy
+            .parse(&self.assets)
+            .map_err(|error| copy::unparsable(copy, error));
         self.definitions
-            .insert(copy.origin.content_hash(), Ok(definition));
+            .insert(copy.origin.content_hash(), definition);
     }
 
     /// The copies the library has another version of.

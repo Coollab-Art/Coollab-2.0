@@ -115,12 +115,7 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
             for asset in scene.imported.values_mut() {
                 *asset = renamed.get(asset).copied().unwrap_or(*asset);
             }
-            let definition = scene.parse(ctx.document.assets())?;
-            ctx.apply(Edit::AddIsf {
-                id,
-                copy: scene,
-                definition,
-            })?;
+            ctx.apply(Edit::AddIsf { id, copy: scene })?;
             tags
         }
     };

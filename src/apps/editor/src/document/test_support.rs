@@ -133,13 +133,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
         edit.apply(document).unwrap();
     }
     let id = SceneId::new().unwrap();
-    Edit::AddIsf {
-        id,
-        copy,
-        definition: entry.definition.clone(),
-    }
-    .apply(document)
-    .unwrap();
+    Edit::AddIsf { id, copy }.apply(document).unwrap();
     id
 }
 
@@ -157,13 +151,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     for edit in edits {
         edit.apply(document).unwrap();
     }
-    Edit::UpdateIsf {
-        id: scene,
-        copy,
-        definition: entry.definition,
-    }
-    .apply(document)
-    .unwrap();
+    Edit::UpdateIsf { id: scene, copy }.apply(document).unwrap();
 }
 
 /// A node running the document's copy of `name`, as a command would place.
