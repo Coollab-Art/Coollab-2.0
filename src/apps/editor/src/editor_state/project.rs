@@ -103,9 +103,9 @@ impl EditorState {
         Some(gather(&self.document, project.folder()))
     }
 
-    /// Takes what a check of the project's files found: the updates to offer
-    /// - taken at once for a scene that follows its origin - and the files
-    /// gone. A linked file that changed is read again.
+    /// Takes what a check of the project's files found: the updates to offer,
+    /// taken at once for a scene that follows its origin, and the files gone.
+    /// A linked file that changed is read again.
     pub fn origins_checked(&mut self, found: Origins, links_changed: bool) {
         if links_changed {
             self.recompile();

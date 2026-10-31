@@ -67,6 +67,29 @@ pub fn read_versioned<T: DeserializeOwned>(
     Ok(Some(read))
 }
 
+/// What [`encode_versioned`] wrote, read from `text` rather than a file -
+/// one inside an archive - and migrated to the current version. `name` says
+/// what it is in an error.
+pub fn decode_versioned<T: DeserializeOwned>(
+    text: &str,
+    migrations: &[Migration],
+    name: &str,
+) -> Result<T> {
+    let unreadable = || {
+        user_error!("{name} is not something this version can read").fix("check it is not damaged")
+    };
+    let envelope: Envelope =
+        json5::from_str(text).map_err(|error| unreadable().context(error.to_string()))?;
+    verify_not_newer(
+        &envelope,
+        migrations,
+        name,
+        "open it with that newer version",
+    )?;
+    let data = migrate(envelope.data, envelope.version, migrations)?;
+    serde_json::from_value(data).map_err(|error| unreadable().context(error.to_string()))
+}
+
 /// Like [`encode_versioned`], for data with no file name to say what it is -
 /// what an app puts on the clipboard: `format` names it, so reading it back
 /// can tell it from any other text.
@@ -246,8 +269,18 @@ mod tests {
         assert_eq!(read, Some(data));
     }
 
+    /// Read from text - inside an archive - an older version is migrated
+    /// as from a file.
+    #[test]
+    fn versioned_text_reads_back_migrated() {
+        let old = "{ version: 1, data: { title: 'a' } }";
+        let read: Current = decode_versioned(old, MIGRATIONS, "the test data").unwrap();
+        assert_eq!(read.name, "a");
+        assert!(decode_versioned::<Current>("hello", MIGRATIONS, "the test data").is_err());
+    }
+
     /// Marked data reads back, migrated; any other text - another app's,
-    /// another format's - is refused as the user's.
+    /// another format's - is not it, and only a newer version is an error.
     #[test]
     fn marked_data_reads_back_and_other_text_is_none() {
         let data = Current {

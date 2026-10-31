@@ -139,3 +139,55 @@ fn an_exported_scene_is_imported_into_another_project() {
     assert_eq!(wires(&editor).len(), 2);
     assert_eq!(editor.document().isfs().count(), 2);
 }
+
+/// A scene file holds the files its scene uses: imported into a project on
+/// another machine - the original project gone - its image still shows.
+#[test]
+fn an_exported_scene_carries_its_files() {
+    let mut editor = TestEditor::new();
+    let scene = shown_scene(&editor);
+    let picked = tempfile::tempdir().unwrap();
+    let image = picked.path().join("red.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
+        .save(&image)
+        .unwrap();
+    editor
+        .run_command(crate::command::commands::project::Import {
+            paths: vec![image],
+            large_files: None,
+            place_at: Some(crate::project::PlaceAt {
+                scene,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("my.coollab-scene");
+    editor
+        .run_command(scene::Export {
+            scene,
+            path: path.clone(),
+        })
+        .unwrap();
+    let old_project = editor
+        .projects()
+        .current
+        .as_ref()
+        .unwrap()
+        .folder()
+        .to_owned();
+    drop(picked);
+
+    editor
+        .run_command(crate::command::commands::project::New)
+        .unwrap();
+    std::fs::remove_dir_all(old_project).unwrap();
+    editor.run_command(scene::Import { path }).unwrap();
+    editor.settle();
+    let node = editor.document().nodes().next().unwrap().0;
+    assert_eq!(
+        super::library_copies::render(&mut editor, node)[(2, 2)],
+        image::Rgba([255, 0, 0, 255])
+    );
+}

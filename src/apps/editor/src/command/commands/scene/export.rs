@@ -3,8 +3,9 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{SCENE_FILE_MIGRATIONS, SceneFile, SceneId};
-use crate::files;
+use crate::document::{SceneFile, SceneId};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::project::write_scene_package;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -16,7 +17,8 @@ use tasks::{
 use utils::Result;
 
 /// Write a scene to a `.coollab-scene` file, with the library copies its
-/// nodes run: to share it, or add it to another project with `scene.import`.
+/// nodes run and the files they use: to share it, or add it to another
+/// project with `scene.import`.
 /// Replaces a file at `path`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -27,11 +29,10 @@ pub struct Export {
 
 impl Command for Export {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let file = SceneFile::of(ctx.document, self.scene, project_folder(ctx))?;
-        let bytes = persistence::encode_versioned(SCENE_FILE_MIGRATIONS, &file)?;
+        let scene = SceneFile::of(ctx.document, self.scene, project_folder(ctx))?;
         let handle = ctx.tasks.spawn(WriteSceneFile {
             path: self.path,
-            bytes,
+            scene,
         })?;
         Ok(CommandCompletion::Pending(handle))
     }
@@ -57,7 +58,7 @@ impl StaticRisk for Export {
 #[derive(Debug)]
 struct WriteSceneFile {
     path: PathBuf,
-    bytes: Vec<u8>,
+    scene: SceneFile,
 }
 
 impl Task for WriteSceneFile {
@@ -107,8 +108,14 @@ impl Task for WriteSceneFile {
         None
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     async fn run(self, _task: TaskContext) -> Result<CommandOutput> {
-        files::write_file(&self.path, &self.bytes)?;
+        write_scene_package(&self.path, &self.scene)?;
         Ok(CommandOutput::Nothing)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    async fn run(self, _task: TaskContext) -> Result<CommandOutput> {
+        Err(utils::unsupported_in_browser!("Exporting a scene"))
     }
 }

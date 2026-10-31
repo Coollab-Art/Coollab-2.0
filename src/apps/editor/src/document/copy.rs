@@ -422,7 +422,7 @@ impl ProjectCatalog<'_> {
                 Some((*id, image.name.as_str(), self.image_definitions.get(id)?))
             });
         let mut imported: Vec<_> = isfs.chain(images).collect();
-        imported.sort_by(|(_, a, _), (_, b, _)| a.cmp(b));
+        imported.sort_by_key(|(_, name, _)| *name);
         imported
     }
 
