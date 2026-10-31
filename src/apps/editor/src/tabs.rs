@@ -9,11 +9,13 @@ use crate::document::Document;
 use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
 use crate::preview::{Preview, show_preview};
+use crate::project_tab::show_project_tab;
 
 pub enum Tab {
     Preview,
     NodeGraph,
     Inspector,
+    Project,
 }
 
 pub struct TabViewerImpl<'a> {
@@ -39,6 +41,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::Preview => "Preview".into(),
             Tab::NodeGraph => "Nodes".into(),
             Tab::Inspector => "Inspector".into(),
+            Tab::Project => "Project".into(),
         }
     }
 
@@ -67,6 +70,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::Inspector => {
                 ui.label("Select a node to see its properties.");
             }
+            Tab::Project => show_project_tab(ui, self.document, self.commands),
         }
     }
 
@@ -79,6 +83,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::Preview => "preview",
             Tab::NodeGraph => "node_graph",
             Tab::Inspector => "inspector",
+            Tab::Project => "project",
         })
     }
 
@@ -87,14 +92,17 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
     }
 }
 
-/// Layout: the graph across most of the width, and beside it the Inspector over
-/// the Preview.
+/// Layout: the graph across most of the width, and beside it the Inspector -
+/// the Project tab behind it - over the Preview.
 pub fn create_dock_state() -> egui_dock::DockState<Tab> {
     let mut dock_state = egui_dock::DockState::new(vec![Tab::NodeGraph]);
     let surface = dock_state.main_surface_mut();
 
-    let [_graph, right] =
-        surface.split_right(egui_dock::NodeIndex::root(), 0.65, vec![Tab::Inspector]);
+    let [_graph, right] = surface.split_right(
+        egui_dock::NodeIndex::root(),
+        0.65,
+        vec![Tab::Inspector, Tab::Project],
+    );
     surface.split_below(right, 0.58, vec![Tab::Preview]);
 
     dock_state

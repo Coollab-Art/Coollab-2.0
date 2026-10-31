@@ -38,6 +38,7 @@ mod preview;
 mod preview_png;
 mod progress_bars;
 mod project;
+mod project_tab;
 mod quit;
 mod random;
 mod scene_library;

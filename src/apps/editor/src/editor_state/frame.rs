@@ -235,6 +235,7 @@ impl EditorState {
         node_graph.issue_nudge_commands(ui, commands);
         node_graph.issue_view_commands(ui, commands);
         node_graph.issue_clipboard_commands(ui, document, commands);
+        node_graph.issue_drop_commands(ui, document, commands);
 
         if palette.is_open() {
             // Each row is judged against the editor as it stands, with

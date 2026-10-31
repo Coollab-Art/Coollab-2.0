@@ -18,10 +18,12 @@ mod switcher;
 pub use content::GraphContent;
 pub use switcher::*;
 
+use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, GraphNode, NodeId, Scene, SceneId};
 use crate::errors::{Errors, take_highlighted_node};
+use crate::project::PlaceAt;
 use crate::theme::Palette;
 use compiler_frontend::scene_library::SceneLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
@@ -29,6 +31,7 @@ use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use style::v1_style;
 
 pub struct NodeGraphState {
@@ -337,6 +340,45 @@ impl NodeGraphState {
                 }
             }
         });
+    }
+}
+
+impl NodeGraphState {
+    /// What is dropped on the editor: a scene dragged from the Project tab
+    /// is placed where it lands on the canvas, and files from the operating
+    /// system are imported - placed where they land when that is the canvas.
+    pub fn issue_drop_commands(&self, ui: &Ui, document: &Document, commands: &mut CommandQueue) {
+        let Some(scene) = self.shown_scene(document) else {
+            return;
+        };
+        let at = self.canvas.hovered().pos;
+        if let Some(at) = at
+            && ui.input(|input| input.pointer.any_released())
+            && let Some(placing) = egui::DragAndDrop::take_payload::<Placing>(ui.ctx())
+        {
+            commands.push(commands::graph::AddNode {
+                definition: (*placing).clone(),
+                scene,
+                pos: at,
+            });
+        }
+        let files: Vec<PathBuf> = ui.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .map(|file| file.path().to_owned())
+                // A browser's file has no path.
+                .filter(|path| !path.as_os_str().is_empty())
+                .collect()
+        });
+        if !files.is_empty() {
+            commands.push(commands::project::Import {
+                paths: files,
+                large_files: None,
+                place_at: at.map(|at| PlaceAt { scene, at }),
+            });
+        }
     }
 }
 
