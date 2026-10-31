@@ -51,6 +51,11 @@ pub enum Edit {
         id: SceneId,
         scene: ImageScene,
     },
+    /// The image's file or origin replaced: the library's newer version.
+    UpdateImage {
+        id: SceneId,
+        scene: ImageScene,
+    },
     /// Its file must already be where `asset` says: an edit never touches a
     /// file, so undoing one leaves the files as they are.
     AddAsset {
@@ -169,6 +174,18 @@ impl Edit {
                     ));
                 }
                 store::insert_image(loro, id, &scene)?;
+            }
+            Edit::UpdateImage { id, scene } => {
+                if !document.images.contains_key(&id) {
+                    return Err(internal_error!("updating image {id}, which is not there"));
+                }
+                if !document.assets.contains_key(&scene.asset) {
+                    return Err(internal_error!(
+                        "updating an image to asset {}, which is not there",
+                        scene.asset
+                    ));
+                }
+                store::update_image(loro, id, &scene)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {

@@ -153,6 +153,48 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     );
 }
 
+/// A changed image of the library offers its update, and the update brings
+/// the new pixels.
+#[test]
+fn a_changed_image_of_the_library_is_updated_on_request() {
+    let mut editor = TestEditor::new();
+    let library = tempfile::tempdir().unwrap();
+    let load = |editor: &mut TestEditor| {
+        let entry = LibraryEntry::image(library.path(), &def_id("logo.png")).unwrap();
+        editor.apply_node_file_changes(
+            vec![NodeFileChange::Upsert {
+                entry,
+                warnings: Vec::new(),
+            }],
+            None,
+        );
+    };
+    red_image(library.path(), "logo.png");
+    load(&mut editor);
+    let node = place(&mut editor, "logo.png", Pos2::ZERO);
+    editor.settle();
+
+    let folder = library.path().join("2D").join("Test");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 255, 255]))
+        .save(folder.join("logo.png"))
+        .unwrap();
+    load(&mut editor);
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([255, 0, 0, 255])
+    );
+
+    let (scene, _) = editor.document().images().next().unwrap();
+    editor
+        .run_command(scene::UpdateFromLibrary { scene })
+        .unwrap();
+    editor.settle();
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([0, 0, 255, 255])
+    );
+}
+
 /// Reads its texture from next to it, as an IMPORTED image is found.
 const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;

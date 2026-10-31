@@ -24,14 +24,10 @@ impl Command for UpdateFromLibrary {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let catalog = ctx.document.catalog();
-        match catalog.copy(self.scene) {
-            Some(copy) if copy.update_in(ctx.library).is_some() => Availability::Available,
-            Some(copy) => Availability::Unavailable {
-                reason: format!("the library has no other version of {}", copy.name),
-            },
+        match ctx.document.update_in(self.scene, ctx.library) {
+            Some(_) => Availability::Available,
             None => Availability::Unavailable {
-                reason: format!("scene {} is not a library copy of the project", self.scene),
+                reason: format!("the library has no other version of scene {}", self.scene),
             },
         }
     }

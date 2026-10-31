@@ -195,9 +195,10 @@ impl Document {
     /// The copies the library has another version of.
     pub fn outdated_copies(&self, library: &SceneLibrary) -> BTreeSet<SceneId> {
         self.isfs
-            .iter()
-            .filter(|(_, copy)| copy.update_in(library).is_some())
-            .map(|(id, _)| *id)
+            .keys()
+            .chain(self.images.keys())
+            .filter(|id| self.update_in(**id, library).is_some())
+            .copied()
             .collect()
     }
 

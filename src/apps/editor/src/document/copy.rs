@@ -82,15 +82,6 @@ impl Origin {
 }
 
 impl IsfScene {
-    /// The library's version of the entry, when it differs from this copy:
-    /// what accepting an update would bring. `None` too when the entry is
-    /// gone - the copy keeps working, and there is nothing to update to.
-    pub fn update_in<'a>(&self, library: &'a SceneLibrary) -> Option<&'a LibraryEntry> {
-        library
-            .find(self.origin.entry()?)
-            .filter(|entry| entry.definition.content_hash() != Some(self.origin.content_hash()))
-    }
-
     /// Parses the copy as the library would its file, its images read from
     /// the project's `assets`.
     pub fn parse(&self, assets: &BTreeMap<AssetId, Asset>) -> Result<NodeDefinition> {
@@ -215,6 +206,85 @@ impl Document {
         Ok(Some((scene, edits)))
     }
 
+    /// The library's version of what the scene at `scene` was placed from,
+    /// when it differs from the scene's: what accepting an update brings.
+    pub fn update_in<'a>(
+        &self,
+        scene: SceneId,
+        library: &'a SceneLibrary,
+    ) -> Option<&'a LibraryEntry> {
+        let origin = match (self.isfs.get(&scene), self.images.get(&scene)) {
+            (Some(isf), _) => &isf.origin,
+            (None, Some(image)) => image.origin.as_ref()?,
+            (None, None) => return None,
+        };
+        library
+            .find(origin.entry()?)
+            .filter(|entry| entry.definition.content_hash() != Some(origin.content_hash()))
+    }
+
+    /// The edits that bring the scene at `scene` to `entry`, the library's
+    /// newer version of it. An image overwrites its asset when no other scene
+    /// uses it, and gets its own otherwise; an ISF's images do the same
+    /// ([`Self::copy_of`]).
+    pub fn update_edits(&self, scene: SceneId, entry: &LibraryEntry) -> Result<Vec<Edit>> {
+        if let Some(image) = self.images.get(&scene) {
+            let (Some(origin), Some(DefinitionSource::Image(file))) =
+                (Origin::of(entry), entry.definition.source())
+            else {
+                return Err(internal_error!(
+                    "updating the image {} to {}, which is no image",
+                    image.name,
+                    entry.id.name
+                ));
+            };
+            let mut edits = Vec::new();
+            let asset = match self.assets.get(&image.asset) {
+                Some(asset) if !self.asset_used_elsewhere(image.asset, Some(scene)) => {
+                    edits.push(Edit::UpdateAsset {
+                        id: image.asset,
+                        asset: Asset {
+                            origin: Some(file.path.clone()),
+                            content_hash: Some(file.content_hash),
+                            revision: asset.revision + 1,
+                            ..asset.clone()
+                        },
+                    });
+                    image.asset
+                }
+                _ => match self.asset_holding(file.content_hash) {
+                    Some(id) => id,
+                    None => {
+                        let id = AssetId::new()?;
+                        edits.push(Edit::AddAsset {
+                            id,
+                            asset: stored_copy_of(file),
+                        });
+                        id
+                    }
+                },
+            };
+            edits.push(Edit::UpdateImage {
+                id: scene,
+                scene: ImageScene {
+                    asset,
+                    origin: Some(origin),
+                    ..image.clone()
+                },
+            });
+            return Ok(edits);
+        }
+        let (copy, mut edits) = self
+            .copy_of(entry, Some(scene))?
+            .with_internal_context(|| format!("the library's {} has no source", entry.id.name))?;
+        edits.push(Edit::UpdateIsf {
+            id: scene,
+            copy,
+            definition: entry.definition.clone(),
+        });
+        Ok(edits)
+    }
+
     /// A stored asset whose file holds `content_hash`, to share it.
     pub fn asset_holding(&self, content_hash: u64) -> Option<AssetId> {
         self.assets
@@ -231,7 +301,10 @@ impl Document {
         let by_copy = self.isfs.iter().any(|(id, copy)| {
             Some(*id) != scene && copy.imported.values().any(|used| *used == asset)
         });
-        let by_image = self.images.values().any(|image| image.asset == asset);
+        let by_image = self
+            .images
+            .iter()
+            .any(|(id, image)| Some(*id) != scene && image.asset == asset);
         by_copy || by_image
     }
 }

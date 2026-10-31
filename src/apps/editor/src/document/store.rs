@@ -182,7 +182,15 @@ fn write_isf(scene: &LoroMap, copy: &IsfScene) -> Result<()> {
 
 /// A scene showing the image file `scene.asset`.
 pub(super) fn insert_image(doc: &LoroDoc, id: SceneId, scene: &ImageScene) -> Result<()> {
-    let map = new_scene(doc, id, &scene.name, IMAGE)?;
+    write_image(&new_scene(doc, id, &scene.name, IMAGE)?, scene)
+}
+
+/// Its asset and origin, from the library's newer version.
+pub(super) fn update_image(doc: &LoroDoc, id: SceneId, scene: &ImageScene) -> Result<()> {
+    write_image(&self::scene(doc, id)?, scene)
+}
+
+fn write_image(map: &LoroMap, scene: &ImageScene) -> Result<()> {
     let origin = to_loro(&scene.origin)?;
     map.insert(ASSET, scene.asset.to_string())
         .and_then(|()| map.insert(ORIGIN, origin))
