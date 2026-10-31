@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use utils::{Error, OptionExt, Result, internal_error};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct IsfScene {
     /// The entry's name when it was copied.
     pub name: String,
@@ -35,19 +35,21 @@ pub struct IsfScene {
 /// The hashes are strings in the document, which holds no unsigned 64-bit
 /// number. Told apart by their fields: a document written before files could
 /// be imported holds the library form alone.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum Origin {
     /// Placed from a library: one of the copies no list shows.
     Library {
         entry: LibraryEntryId,
         #[serde(with = "hash_as_string")]
+        #[schemars(with = "String")]
         content_hash: u64,
     },
     /// Imported from a file of the user's.
     File {
         path: PathBuf,
         #[serde(with = "hash_as_string")]
+        #[schemars(with = "String")]
         content_hash: u64,
     },
 }
@@ -214,7 +216,7 @@ impl Document {
     }
 
     /// A stored asset whose file holds `content_hash`, to share it.
-    fn asset_holding(&self, content_hash: u64) -> Option<AssetId> {
+    pub fn asset_holding(&self, content_hash: u64) -> Option<AssetId> {
         self.assets
             .iter()
             .find(|(_, asset)| {

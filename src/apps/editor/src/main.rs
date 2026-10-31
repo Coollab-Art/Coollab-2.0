@@ -30,6 +30,7 @@ mod files;
 #[allow(dead_code)]
 mod gradient_editor;
 mod image_export_dialog;
+mod import_prompt;
 mod logging;
 mod node_graph;
 mod nodes_menu;

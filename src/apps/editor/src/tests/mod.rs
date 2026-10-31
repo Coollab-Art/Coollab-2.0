@@ -12,6 +12,7 @@ mod errors;
 mod export_dialog;
 mod feedback;
 mod history;
+mod import;
 mod keymap;
 mod library_copies;
 mod nodes_menu;

@@ -84,4 +84,9 @@ impl EditorState {
     pub fn projects(&self) -> &crate::project::Projects {
         &self.projects
     }
+
+    /// The import waiting for the user to say what to do with its big files.
+    pub fn large_import(&self) -> Option<&crate::import_prompt::LargeImport> {
+        self.large_import.as_ref()
+    }
 }

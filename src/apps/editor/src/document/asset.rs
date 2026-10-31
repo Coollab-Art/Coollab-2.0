@@ -9,7 +9,7 @@ pub const ASSETS_FOLDER: &str = "assets";
 
 /// A file the project stores or links, used by its scenes and never placed
 /// itself. See `208-Project Assets.md`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Asset {
     pub file: AssetFile,
     /// The file it was copied from, what an update reads again. `None` once
@@ -19,13 +19,14 @@ pub struct Asset {
     /// a file that is not the one the project expects. `None` for a link,
     /// which changes under the project.
     #[serde(with = "optional_hash_as_string")]
+    #[schemars(with = "Option<String>")]
     pub content_hash: Option<u64>,
     /// Bumped every time its file changes: what makes the nodes using it read
     /// it again.
     pub revision: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetFile {
     /// In the project's [`ASSETS_FOLDER`], named after its id.
@@ -55,7 +56,7 @@ impl Asset {
 }
 
 /// A scene showing an image file: no input, the image as its output.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ImageScene {
     pub name: String,
     pub asset: AssetId,

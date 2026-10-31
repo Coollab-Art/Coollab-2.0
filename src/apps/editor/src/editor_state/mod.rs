@@ -54,6 +54,7 @@ use crate::document::{AssetId, Document, NodeIdMinter};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
+use crate::import_prompt::LargeImport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::logging::LibraryEvents;
 use crate::logging::{CommandLog, LogSession, log_task_event};
@@ -140,6 +141,8 @@ pub struct EditorState {
     /// The stored assets whose file was checked this session, at their
     /// revision (`project::files_to_check`).
     checked_asset_files: BTreeSet<(AssetId, u64)>,
+    /// An import asking the user what to do with its big files.
+    large_import: Option<LargeImport>,
     tasks: Tasks,
     /// The preview's compile in flight, until the frame that applies it.
     compiling: Option<Compiling>,
@@ -332,6 +335,7 @@ impl EditorState {
             node_graph: NodeGraphState::new(),
             last_compiled: None,
             checked_asset_files: BTreeSet::new(),
+            large_import: None,
             tasks,
             compiling: None,
             runtime,

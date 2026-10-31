@@ -4,7 +4,9 @@
 use super::EditorState;
 use crate::command::History;
 use crate::document::{Document, Edit, SceneId};
+use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
+use crate::project::PlaceAt;
 use crate::project::{CopyAssetFiles, Project, SavingAs, UnsavedChanges, files_to_check};
 use compiler_frontend::scene_library::NodeDefinition;
 use loro::{LoroDoc, VersionVector};
@@ -68,6 +70,21 @@ impl EditorState {
         if let Err(error) = self.tasks.spawn(CopyAssetFiles { files }) {
             self.errors.report(error, None);
         }
+    }
+
+    /// Asks the user what to do with the `large` files of an import of
+    /// `paths`, which the answer resumes.
+    pub fn ask_about_large_files(
+        &mut self,
+        paths: Vec<PathBuf>,
+        large: Vec<PathBuf>,
+        place_at: Option<PlaceAt>,
+    ) {
+        self.large_import = Some(LargeImport {
+            paths,
+            large,
+            place_at,
+        });
     }
 
     /// Compiles the preview again, however unchanged its graph is: the files

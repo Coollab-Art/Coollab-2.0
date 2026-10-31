@@ -73,6 +73,9 @@ ureq = {workspace = true, features = ["rustls-no-provider", "platform-verifier",
 rustls = {workspace = true, features = ["ring", "std"]}
 flate2 = {workspace = true}
 zip = {workspace = true, features = ["deflate-flate2"]}
+pathdiff = {workspace = true}
+trash = {workspace = true}
+walkdir = {workspace = true}
 
 # Writes the log out on a hard crash (`logging/fatal.rs`).
 [target.'cfg(windows)'.dependencies]

@@ -39,6 +39,9 @@ pub struct UserSettings {
     /// How collaborators see this person. `None` takes the name the
     /// operating system knows them by.
     pub user_name: Option<String>,
+    /// Files bigger than this are not copied into a project without asking:
+    /// move, copy, or leave them where they are. `None` takes 50.
+    pub import_ask_above_in_megabytes: Option<u64>,
 }
 
 impl SettingsFile for UserSettings {
@@ -215,6 +218,11 @@ impl Settings {
 
     pub fn user_name(&self) -> &str {
         self.user.user_name.as_deref().unwrap_or(&self.os_user_name)
+    }
+
+    /// See [`UserSettings::import_ask_above_in_megabytes`].
+    pub fn import_ask_above_in_bytes(&self) -> u64 {
+        self.user.import_ask_above_in_megabytes.unwrap_or(50) * 1_000_000
     }
 
     pub fn machine_name(&self) -> &str {

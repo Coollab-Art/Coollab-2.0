@@ -1,0 +1,188 @@
+use super::add_imported::AddImported;
+use crate::command::{
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
+};
+use crate::project::LargeFiles;
+use crate::project::PlaceAt;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use std::path::PathBuf;
+use utils::Result;
+
+/// Bring files into the project: each image becomes an image scene, each ISF
+/// (`.fs`) an ISF scene, and a folder brings the ones it holds, filed under
+/// tags named after its folders. A file is copied into the project's
+/// `assets`, except one bigger than the user's limit
+/// (`import_ask_above_in_megabytes`): that one follows `large_files`, and
+/// without it the user is asked. With `place_at`, a node is placed for each.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Import {
+    pub paths: Vec<PathBuf>,
+    #[serde(default)]
+    pub large_files: Option<LargeFiles>,
+    #[serde(default)]
+    pub place_at: Option<PlaceAt>,
+}
+
+impl Command for Import {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        use utils::OptionExt;
+        let folder = ctx
+            .projects
+            .current
+            .as_ref()
+            .internal_context("importing with no project open, which availability refuses")?
+            .folder()
+            .to_owned();
+        let handle = ctx.tasks.spawn(task::ImportFiles {
+            paths: self.paths,
+            large_files: self.large_files,
+            place_at: self.place_at,
+            folder,
+            limit_in_bytes: ctx.settings.import_ask_above_in_bytes(),
+        })?;
+        Ok(CommandCompletion::Pending(handle))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        Err(utils::unsupported_in_browser!("Importing files"))
+    }
+
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        match &ctx.projects.current {
+            Some(_) => Availability::Available,
+            None => Availability::Unavailable {
+                reason: "no project is open yet".to_owned(),
+            },
+        }
+    }
+
+    fn display_name(&self) -> String {
+        match self.paths.len() {
+            1 => "Import a file".to_owned(),
+            count => format!("Import {count} files"),
+        }
+    }
+
+    fn coalesce(&self) -> Option<Coalesce> {
+        None
+    }
+}
+
+/// Moving a file takes the user's original away, to the recycle bin.
+impl StaticRisk for Import {
+    const RISK: Risk = Risk::Destructive;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod task {
+    use super::*;
+    use crate::editor_state::EditorState;
+    use crate::project::{Imported, find_candidates, import, large};
+    use std::time::Duration;
+    use tasks::{
+        Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
+        Visibility, WhenUnwanted,
+    };
+
+    /// Reads and copies the files off the UI thread, then adds what they make
+    /// through `project.add_imported`, one undo step - or asks the user what
+    /// to do with the big ones first.
+    #[derive(Debug)]
+    pub struct ImportFiles {
+        pub paths: Vec<PathBuf>,
+        pub large_files: Option<LargeFiles>,
+        pub place_at: Option<PlaceAt>,
+        /// The project's.
+        pub folder: PathBuf,
+        pub limit_in_bytes: u64,
+    }
+
+    impl Task for ImportFiles {
+        type Output = CommandOutput;
+
+        fn name(&self) -> String {
+            "Import files".to_owned()
+        }
+
+        fn family(&self) -> Family {
+            Family::Awaited
+        }
+
+        fn lane(&self) -> Lane {
+            Lane::Blocking
+        }
+
+        fn deadline(&self) -> Option<Duration> {
+            None
+        }
+
+        fn when_unwanted(&self) -> WhenUnwanted {
+            WhenUnwanted::Continue
+        }
+
+        fn visibility(&self) -> Visibility {
+            Visibility::ProgressBar
+        }
+
+        fn in_perform(&self) -> InPerform {
+            InPerform::Continue
+        }
+
+        fn on_app_quit(&self) -> OnQuit {
+            OnQuit::Cancel
+        }
+
+        fn user_cancel(&self) -> UserCancel {
+            UserCancel::Allowed
+        }
+
+        fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+            None
+        }
+
+        async fn run(self, task: TaskContext) -> Result<CommandOutput> {
+            let Self {
+                paths,
+                large_files,
+                place_at,
+                folder,
+                limit_in_bytes,
+            } = self;
+            let found = task
+                .blocking({
+                    let paths = paths.clone();
+                    move || find_candidates(&paths)
+                })
+                .await??;
+            let (candidates, _skipped) = found;
+            let large_files = match large_files {
+                Some(large_files) => large_files,
+                None => {
+                    let large = large(&candidates, limit_in_bytes);
+                    if !large.is_empty() {
+                        task.main(move |editor: &mut EditorState| {
+                            editor.ask_about_large_files(paths, large, place_at);
+                        })
+                        .await?;
+                        return Ok(CommandOutput::Nothing);
+                    }
+                    // Nothing is big: what to do with big files never comes up.
+                    LargeFiles::Copy
+                }
+            };
+            let scenes: Vec<Imported> = task
+                .blocking(move || import(candidates, &folder, limit_in_bytes, large_files))
+                .await??;
+            task.main(move |editor: &mut EditorState| {
+                editor.push_command(AddImported { scenes, place_at });
+            })
+            .await?;
+            Ok(CommandOutput::Nothing)
+        }
+    }
+}

@@ -14,6 +14,7 @@ use crate::debug_options::{
 };
 use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
+use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::NodeGraphState;
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::progress_bars::show_progress_bars;
@@ -148,6 +149,7 @@ impl EditorState {
         let ui_automation = &mut self.ui_automation;
         let quit = &mut self.quit;
         let feedback = &mut self.feedback;
+        let large_import = &mut self.large_import;
         let settings = &mut self.settings;
         let log = self.log.as_ref();
         let command_log = &mut self.command_log;
@@ -214,6 +216,12 @@ impl EditorState {
         show_nodes_menu_modal(ui.ctx(), scene_library, nodes_menu_request, commands);
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
+        show_large_import_prompt(
+            ui.ctx(),
+            large_import,
+            settings.import_ask_above_in_bytes() / 1_000_000,
+            commands,
+        );
         show_about_window(ui.ctx(), &mut feedback.about);
         quit.update(tasks);
         quit.show_dialog(ui.ctx(), tasks, commands);
@@ -446,6 +454,12 @@ fn show_file_menu(
         Button::new("Save project as..."),
     );
     ui.separator();
+    command_button::<commands::project::ImportDialog>(ui, commands, Button::new("Import files..."));
+    command_button::<commands::project::ImportFolderDialog>(
+        ui,
+        commands,
+        Button::new("Import a folder..."),
+    );
     command_button::<commands::scene::ImportDialog>(ui, commands, Button::new("Import scene..."));
     command_button::<commands::scene::ExportDialog>(ui, commands, Button::new("Export scene..."));
     command_button::<commands::image_export_dialog::Open>(

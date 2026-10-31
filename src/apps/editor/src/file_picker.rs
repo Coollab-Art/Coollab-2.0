@@ -15,6 +15,9 @@ use winit::window::Window;
 
 pub type Picking = Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>;
 
+/// What picking several paths awaits.
+pub type PickingSeveral = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
+
 /// Opens `dialog`, modal to `window` when there is one, through `pick`
 /// (`pick_file`, `save_file`, ...), then runs the command `then` makes of
 /// the path picked. `what` names the task: "where to export the image".
@@ -24,6 +27,27 @@ pub fn pick_path(
     dialog: rfd::AsyncFileDialog,
     pick: impl FnOnce(rfd::AsyncFileDialog) -> Picking,
     then: impl FnOnce(PathBuf) -> Box<dyn Command> + Send + 'static,
+    what: &'static str,
+) -> Result<TaskHandle<CommandOutput>> {
+    let dialog = match window {
+        Some(window) => dialog.set_parent(window),
+        None => dialog,
+    };
+    let picking = pick(dialog);
+    tasks.spawn(PickPath {
+        dialog: Box::pin(async move { picking.await.map(|file| vec![file]) }),
+        then: Box::new(move |mut paths: Vec<PathBuf>| then(paths.remove(0))),
+        what,
+    })
+}
+
+/// [`pick_path`] for several paths at once (`pick_files`, `pick_folders`).
+pub fn pick_paths(
+    tasks: &Tasks,
+    window: Option<&Window>,
+    dialog: rfd::AsyncFileDialog,
+    pick: impl FnOnce(rfd::AsyncFileDialog) -> PickingSeveral,
+    then: impl FnOnce(Vec<PathBuf>) -> Box<dyn Command> + Send + 'static,
     what: &'static str,
 ) -> Result<TaskHandle<CommandOutput>> {
     let dialog = match window {
@@ -46,8 +70,9 @@ pub fn pick_path(
 /// editor's never is - it stayed invisible and froze the editor
 /// (`191-Command Buttons and Key Bindings.md`, `192-Task System.md`).
 struct PickPath {
-    dialog: Picking,
-    then: Box<dyn FnOnce(PathBuf) -> Box<dyn Command> + Send>,
+    /// Never empty when it answers.
+    dialog: PickingSeveral,
+    then: Box<dyn FnOnce(Vec<PathBuf>) -> Box<dyn Command> + Send>,
     what: &'static str,
 }
 
@@ -106,12 +131,13 @@ impl Task for PickPath {
     }
 
     async fn run(self, task: TaskContext) -> Result<CommandOutput> {
-        let Some(file) = self.dialog.await else {
+        let Some(files) = self.dialog.await.filter(|files| !files.is_empty()) else {
             return Ok(CommandOutput::Nothing);
         };
-        let (path, then) = (file.path().to_owned(), self.then);
+        let paths = files.iter().map(|file| file.path().to_owned()).collect();
+        let then = self.then;
         // Through a command, so the change is seen like any other.
-        task.main(move |editor: &mut EditorState| editor.push_boxed_command(then(path)))
+        task.main(move |editor: &mut EditorState| editor.push_boxed_command(then(paths)))
             .await?;
         Ok(CommandOutput::Nothing)
     }
