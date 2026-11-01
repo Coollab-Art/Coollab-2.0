@@ -67,8 +67,7 @@ pub fn read_scene_package(path: &Path, project_folder: &Path) -> Result<SceneFil
         user_error!("'{}' is not a scene file", path.display())
             .fix("choose a file exported from Coollab")
     };
-    let file =
-        File::open(path).with_context(|| format!("could not open '{}'", path.display()))?;
+    let file = File::open(path).with_context(|| format!("could not open '{}'", path.display()))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|_| not_ours())?;
     let mut text = String::new();
     zip.by_name(SCENE_ENTRY)

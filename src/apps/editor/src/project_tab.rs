@@ -56,7 +56,14 @@ fn show_imported(ui: &mut Ui, document: &Document, origins: &Origins, commands: 
     for (tag, scenes) in by_tag.iter() {
         let mut show_scenes = |ui: &mut Ui| {
             for (scene, name) in scenes {
-                show_entry(ui, document, origins, commands, (*scene, name), tag.as_deref());
+                show_entry(
+                    ui,
+                    document,
+                    origins,
+                    commands,
+                    (*scene, name),
+                    tag.as_deref(),
+                );
             }
         };
         match tag {
@@ -83,7 +90,10 @@ fn imported_by_tag(ui: &Ui, document: &Document) -> Arc<ByTag> {
     for (scene, scene_data, _) in document.imported_scenes() {
         let entry = (scene, scene_data.name().to_owned());
         for tag in scene_data.tags() {
-            by_tag.entry(Some(tag.clone())).or_default().push(entry.clone());
+            by_tag
+                .entry(Some(tag.clone()))
+                .or_default()
+                .push(entry.clone());
         }
         if scene_data.tags().is_empty() {
             by_tag.entry(None).or_default().push(entry);

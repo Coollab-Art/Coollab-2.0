@@ -1,4 +1,3 @@
-use std::path::Path;
 use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -7,6 +6,7 @@ use crate::command::{
 use crate::document::{AssetFile, AssetId, Edit, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::path::Path;
 use utils::Result;
 
 /// Remove scenes and assets from the project - what `project.cleanup_dialog`

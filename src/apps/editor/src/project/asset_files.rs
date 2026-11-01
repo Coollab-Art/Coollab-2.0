@@ -126,8 +126,8 @@ fn copy(files: Vec<AssetFileCopy>) -> (bool, Option<(Vec<AssetId>, Error)>) {
     let mut failed = Vec::new();
     let mut errors = Vec::new();
     for file in files {
-        let up_to_date = utils::hash_file(&file.target)
-            .is_ok_and(|hash| hash == Some(file.content_hash));
+        let up_to_date =
+            utils::hash_file(&file.target).is_ok_and(|hash| hash == Some(file.content_hash));
         if up_to_date {
             continue;
         }
@@ -139,7 +139,12 @@ fn copy(files: Vec<AssetFileCopy>) -> (bool, Option<(Vec<AssetId>, Error)>) {
             }
         }
     }
-    let failure = Error::merged("some files could not be copied into the project", errors)
-        .map(|error| (failed, error.fix("check the files they come from are still there")));
+    let failure =
+        Error::merged("some files could not be copied into the project", errors).map(|error| {
+            (
+                failed,
+                error.fix("check the files they come from are still there"),
+            )
+        });
     (copied, failure)
 }

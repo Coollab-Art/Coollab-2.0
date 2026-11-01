@@ -1,3 +1,4 @@
+use crate::command::commands::require_scene;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -6,7 +7,6 @@ use crate::document::{
     AuthoredNode, Edit, ImageLeaf, Leaf, LeafScene, NewVersion, NodeId, SceneId, SceneNode,
 };
 use crate::project::{Imported, ImportedContent, PlaceAt};
-use crate::command::commands::require_scene;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;

@@ -151,7 +151,10 @@ pub struct EditorState {
     /// project misses.
     origins: Origins,
     /// The project's files being watched, and their watcher once built.
-    project_watch: Option<(BTreeSet<std::path::PathBuf>, Option<Arc<foldwatch::Watcher>>)>,
+    project_watch: Option<(
+        BTreeSet<std::path::PathBuf>,
+        Option<Arc<foldwatch::Watcher>>,
+    )>,
     /// The project and document revision the files to watch were last looked
     /// for at.
     watch_looked_for_at: Option<(std::path::PathBuf, u64)>,

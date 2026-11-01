@@ -174,7 +174,11 @@ pub fn import(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn import_content(candidate: &Candidate, folder: &Path, mode: ImportMode) -> Result<ImportedContent> {
+fn import_content(
+    candidate: &Candidate,
+    folder: &Path,
+    mode: ImportMode,
+) -> Result<ImportedContent> {
     let path = &candidate.path;
     if candidate.is_isf {
         let source = DefinitionSource::Isf(IsfSource::read_file(path)?);

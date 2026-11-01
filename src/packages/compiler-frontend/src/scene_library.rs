@@ -115,7 +115,9 @@ pub enum NodeConfig<K = LibraryEntryId> {
 }
 
 /// What a definition was read from.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DefinitionSource {
     Isf(IsfSource),

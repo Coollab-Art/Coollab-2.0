@@ -10,9 +10,7 @@
 //! and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
 //! Copies.md`.
 
-use super::{
-    Asset, AssetId, AuthoredNode, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, SceneId,
-};
+use super::{Asset, AssetId, AuthoredNode, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, SceneId};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -238,7 +236,9 @@ fn write_fields<T: Serialize>(map: &LoroMap, value: &T) -> Result<()> {
     let serde_json::Value::Object(fields) =
         serde_json::to_value(value).internal_context("could not serialize for the document")?
     else {
-        return Err(internal_error!("a record of the document does not serialize as a map"));
+        return Err(internal_error!(
+            "a record of the document does not serialize as a map"
+        ));
     };
     for (key, value) in fields {
         map.insert(&key, to_loro(&value)?)

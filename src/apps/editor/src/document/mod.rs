@@ -225,19 +225,21 @@ impl Document {
     /// The ISF scenes, for a test.
     #[cfg(test)]
     pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &Scene, &IsfLeaf)> {
-        self.leaf_scenes().filter_map(|(id, scene, leaf)| match leaf {
-            Leaf::Isf(isf) => Some((id, scene, isf)),
-            Leaf::Image(_) => None,
-        })
+        self.leaf_scenes()
+            .filter_map(|(id, scene, leaf)| match leaf {
+                Leaf::Isf(isf) => Some((id, scene, isf)),
+                Leaf::Image(_) => None,
+            })
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
     pub fn images(&self) -> impl Iterator<Item = (SceneId, &Scene, &ImageLeaf)> {
-        self.leaf_scenes().filter_map(|(id, scene, leaf)| match leaf {
-            Leaf::Image(image) => Some((id, scene, image)),
-            Leaf::Isf(_) => None,
-        })
+        self.leaf_scenes()
+            .filter_map(|(id, scene, leaf)| match leaf {
+                Leaf::Image(image) => Some((id, scene, image)),
+                Leaf::Isf(_) => None,
+            })
     }
 
     /// The graph of the document's one graph scene, for a test that made one.

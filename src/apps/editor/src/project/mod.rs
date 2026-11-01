@@ -18,7 +18,7 @@ pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
 pub use origins::{
-    Check, CheckProjectFiles, FoundFile, Found, Origins, StartWatchingProjectFiles, files_to_watch,
+    Check, CheckProjectFiles, Found, FoundFile, Origins, StartWatchingProjectFiles, files_to_watch,
     gather,
 };
 pub use save::{SaveProject, UnsavedChanges};

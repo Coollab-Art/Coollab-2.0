@@ -561,9 +561,11 @@ mod tests {
     fn a_watched_file_is_reported_and_its_neighbours_are_not() {
         let folder = Folder::new();
         std::fs::write(folder.path("b.fs"), "first").unwrap();
-        let watcher =
-            Watcher::files_with_native_watcher([folder.path("a.fs")], false).unwrap();
-        assert_eq!(watcher.take_events().0, [(folder.path("a.fs"), Event::Added)]);
+        let watcher = Watcher::files_with_native_watcher([folder.path("a.fs")], false).unwrap();
+        assert_eq!(
+            watcher.take_events().0,
+            [(folder.path("a.fs"), Event::Added)]
+        );
         write_later(&folder.path("a.fs"), "second");
         write_later(&folder.path("b.fs"), "second");
         assert_eq!(

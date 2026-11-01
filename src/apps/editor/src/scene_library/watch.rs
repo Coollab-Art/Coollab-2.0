@@ -3,12 +3,12 @@
 
 use super::{NodeFileChange, read_node_file_changes, watch_node_folders};
 use crate::editor_state::EditorState;
+use crate::watching::keep_watching;
 use compiler_frontend::scene_library::Library;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use crate::watching::keep_watching;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks, UserCancel,
     Visibility, WhenUnwanted,
@@ -24,9 +24,11 @@ pub fn watch_node_files(
     roots: BTreeMap<Library, PathBuf>,
 ) -> Result<()> {
     // The first batch, every file already there, is the library's load.
-    keep_watching(tasks, watcher, "the node files", move |watcher| ReloadNodeFiles {
-        watcher,
-        roots: roots.clone(),
+    keep_watching(tasks, watcher, "the node files", move |watcher| {
+        ReloadNodeFiles {
+            watcher,
+            roots: roots.clone(),
+        }
     })
 }
 

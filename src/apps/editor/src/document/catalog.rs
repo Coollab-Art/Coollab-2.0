@@ -49,11 +49,7 @@ impl ProjectCatalog<'_> {
 /// the assets it reads - a revision bumped by a new file, a relink. Compared
 /// within a session only, so a hasher that is not stable across Rust
 /// versions is fine.
-pub(super) fn definition_key(
-    name: &str,
-    leaf: &Leaf,
-    assets: &BTreeMap<AssetId, Asset>,
-) -> u64 {
+pub(super) fn definition_key(name: &str, leaf: &Leaf, assets: &BTreeMap<AssetId, Asset>) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     name.hash(&mut hasher);
     leaf.hash(&mut hasher);
@@ -72,9 +68,9 @@ pub(super) fn derive_definition(
     assets: &BTreeMap<AssetId, Asset>,
 ) -> Result<NodeDefinition> {
     let path_of = |id: AssetId, what: &str| {
-        let asset = assets.get(&id).ok_or_else(|| {
-            internal_error!("{what} of '{name}' is not in the project")
-        })?;
+        let asset = assets
+            .get(&id)
+            .ok_or_else(|| internal_error!("{what} of '{name}' is not in the project"))?;
         Ok::<_, Error>(asset.path(id))
     };
     let definition = match leaf {

@@ -1,5 +1,5 @@
-use crate::command::commands::project_folder;
 use super::add_imported::AddImported;
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,

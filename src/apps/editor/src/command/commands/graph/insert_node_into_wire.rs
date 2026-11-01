@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use super::{require_wire, splice_node_into_wire::splice_edits};
 use crate::command::commands::{Placing, placed_node};
 use crate::command::schema;
@@ -12,6 +11,7 @@ use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
 
 /// Place a new node in the middle of a wire: the wire's source feeds its

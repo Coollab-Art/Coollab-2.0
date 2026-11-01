@@ -98,7 +98,12 @@ impl EditorState {
     /// project open.
     pub fn project_files_to_check(&self, changed: BTreeSet<PathBuf>) -> Option<Check> {
         let project = self.projects.current.as_ref()?;
-        Some(gather(&self.document, &self.origins, project.folder(), changed))
+        Some(gather(
+            &self.document,
+            &self.origins,
+            project.folder(),
+            changed,
+        ))
     }
 
     /// Takes what a check of the project's files found: the newer versions of
@@ -183,7 +188,9 @@ impl EditorState {
         let statuses = self.origins.missing.iter().filter_map(|asset| {
             let file = self.document.asset(*asset)?;
             let path = match &file.file {
-                AssetFile::Stored { .. } => file.copy_from.clone().unwrap_or_else(|| file.path(*asset)),
+                AssetFile::Stored { .. } => {
+                    file.copy_from.clone().unwrap_or_else(|| file.path(*asset))
+                }
                 AssetFile::Linked { absolute, .. } => absolute.clone(),
             };
             let users: Vec<SceneId> = self
@@ -195,12 +202,21 @@ impl EditorState {
             let nodes = self
                 .document
                 .nodes()
-                .filter(|(_, node)| node.payload.scenes().iter().any(|scene| users.contains(scene)))
+                .filter(|(_, node)| {
+                    node.payload
+                        .scenes()
+                        .iter()
+                        .any(|scene| users.contains(scene))
+                })
                 .map(|(id, _)| id)
                 .collect();
             let error = user_error!("the file '{}' is missing", utils::display_filename(&path))
                 .fix("put it back, or find where it went: Locate... in the Project tab");
-            Some((StatusKey::MissingFile(*asset), error, Some(Location::Nodes(nodes))))
+            Some((
+                StatusKey::MissingFile(*asset),
+                error,
+                Some(Location::Nodes(nodes)),
+            ))
         });
         let statuses: Vec<_> = statuses.collect();
         self.errors

@@ -4,8 +4,8 @@
 use super::catalog::{definition_key, scene_definition};
 use super::store::{StoredContent, StoredGraph};
 use super::{
-    Changes, Document, GraphNode, GraphScene, NodeId, ProjectCatalog, Scene, SceneContent,
-    SceneId, store,
+    Changes, Document, GraphNode, GraphScene, NodeId, ProjectCatalog, Scene, SceneContent, SceneId,
+    store,
 };
 use egui_noodle::{Graph, Wire};
 use std::collections::BTreeSet;
@@ -73,8 +73,10 @@ impl Document {
                 if let Some(previous) = self.scene_of(*node)
                     && previous != *scene_id
                 {
-                    if let Some(SceneContent::Graph(previous_scene)) =
-                        self.scenes.get_mut(&previous).map(|scene| &mut scene.content)
+                    if let Some(SceneContent::Graph(previous_scene)) = self
+                        .scenes
+                        .get_mut(&previous)
+                        .map(|scene| &mut scene.content)
                     {
                         previous_scene.graph.remove_node(*node);
                     }

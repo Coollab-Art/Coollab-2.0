@@ -1,8 +1,8 @@
+use crate::command::commands::require_assets;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
 use crate::document::{AssetFile, AssetId};
-use crate::command::commands::require_assets;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::path::PathBuf;

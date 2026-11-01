@@ -340,7 +340,10 @@ fn relinking_one_file_finds_its_neighbours() {
     while editor.take_error().is_some() {}
 
     let asset = *editor.origins().missing.iter().next().unwrap();
-    let name = editor.document().assets()[&asset].copy_from.clone().unwrap();
+    let name = editor.document().assets()[&asset]
+        .copy_from
+        .clone()
+        .unwrap();
     editor
         .run_command(crate::command::commands::asset::Relink {
             asset,

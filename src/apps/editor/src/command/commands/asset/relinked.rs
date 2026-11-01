@@ -1,10 +1,10 @@
+use crate::command::commands::{project_folder, require_assets};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{AssetFile, Edit};
 use crate::project::FoundFile;
-use crate::command::commands::{project_folder, require_assets};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result};
@@ -31,7 +31,8 @@ impl Command for Relinked {
                     asset.content_hash = Some(found.content_hash);
                 }
                 AssetFile::Linked { .. } => {
-                    let folder = project_folder(ctx).internal_context("relinking with no project open")?;
+                    let folder =
+                        project_folder(ctx).internal_context("relinking with no project open")?;
                     asset.file = AssetFile::linked(&found.path, folder)?;
                 }
             }

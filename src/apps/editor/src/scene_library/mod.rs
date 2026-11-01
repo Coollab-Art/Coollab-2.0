@@ -5,10 +5,10 @@ mod watch;
 
 pub use watch::{StartWatchingNodeFiles, watch_node_files};
 
+use compiler_frontend::isf_source::is_isf_file;
 use compiler_frontend::scene_library::{
     Library, LibraryEntry, LibraryEntryId, SceneLibrary, read_node_content,
 };
-use compiler_frontend::isf_source::is_isf_file;
 use runtime::operations::image_file_extensions;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
