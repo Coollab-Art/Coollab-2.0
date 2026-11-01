@@ -66,9 +66,9 @@ impl EditorState {
     }
 
     /// Whether a compile is in flight, a command's work is still waiting on
-    /// a frame, a job the UI started (an export) is still running, a check
-    /// or a save is still on its way to the disk, or the project's files are
-    /// being copied in.
+    /// a frame, a job the UI started (an export) is still running, or a check
+    /// or a save is still on its way to the disk - what is owed and not yet a
+    /// running task. The test harness waits for every task besides.
     pub fn is_busy(&self) -> bool {
         self.compiling.is_some()
             || self.wants_accesskit()
@@ -80,10 +80,9 @@ impl EditorState {
             || self.settings.is_saving()
             || self.projects.current.is_none()
             || self.projects.saver.is_armed()
-            || self
-                .copying_asset_files
-                .iter()
-                .any(|copying| !copying.is_finished())
+            // The files an edit left to copy in, spawned next frame.
+            || (self.projects.current.is_some()
+                && self.copies_looked_for_at != Some(self.document.revision()))
     }
 
     pub fn projects(&self) -> &crate::project::Projects {

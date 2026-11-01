@@ -23,8 +23,6 @@ impl EditorState {
     /// leaves to do. Looks again only once the document changed, or a file
     /// went missing.
     pub(super) fn copy_asset_files(&mut self) {
-        self.copying_asset_files
-            .retain(|copying| !copying.is_finished());
         let Some(project) = &self.projects.current else {
             return;
         };
@@ -37,9 +35,9 @@ impl EditorState {
         if files.is_empty() {
             return;
         }
-        match self.tasks.spawn(CopyAssetFiles { files }) {
-            Ok(copying) => self.copying_asset_files.push(copying),
-            Err(error) => self.errors.report(error, None),
+        // `WhenUnwanted::Continue`: dropping the handle leaves it running.
+        if let Err(error) = self.tasks.spawn(CopyAssetFiles { files }) {
+            self.errors.report(error, None);
         }
     }
 

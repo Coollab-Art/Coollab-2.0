@@ -158,8 +158,6 @@ pub struct EditorState {
     /// The automatic updates of scenes that follow their origin that failed,
     /// by scene and version: each reported once, not tried again.
     failed_follows: BTreeSet<(SceneId, u64)>,
-    /// The copies of the project's files still running.
-    copying_asset_files: Vec<tasks::TaskHandle<()>>,
     /// The cleanup dialog, while it is open.
     cleanup: Option<Cleanup>,
     /// An import asking the user what to do with its big files.
@@ -360,7 +358,6 @@ impl EditorState {
             copies_looked_for_at: None,
             large_import: None,
             cleanup: None,
-            copying_asset_files: Vec::new(),
             origins: Origins::default(),
             failed_follows: BTreeSet::new(),
             project_watch: None,

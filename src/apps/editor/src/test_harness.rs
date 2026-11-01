@@ -20,7 +20,7 @@ use runtime::{Runtime, request_gpu};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use tasks::TaskEnd;
+use tasks::{Family, TaskEnd};
 use tempfile::TempDir;
 use utils::{Error, Result, user_error};
 
@@ -186,8 +186,20 @@ impl TestEditor {
     /// window that just opened takes a few frames to find its size.
     pub fn settle(&mut self) {
         self.step_until("the editor settled", |editor| {
-            !editor.is_busy() && !editor.wants_another_frame()
+            !editor.is_busy() && !editor.has_unfinished_tasks() && !editor.wants_another_frame()
         });
+    }
+
+    /// Whether a task something waits on is still live: any but a
+    /// `Family::Background` one - a poll that never ends, an autosave, a
+    /// dummy task a test started. What the editor started by itself - copying
+    /// a project's files in - is waited for with the rest, without `is_busy`
+    /// having to name it.
+    fn has_unfinished_tasks(&self) -> bool {
+        self.tasks()
+            .live_snapshot()
+            .iter()
+            .any(|task| task.effective_family != Family::Background)
     }
 
     /// Steps until `done` holds, failing the test after `PATIENCE`.

@@ -15,10 +15,10 @@ use tasks::{
 };
 use utils::{Error, Result};
 
-/// The stored assets of `document` to copy in: those whose revision `copied`
-/// - the revision each was last brought in at - does not hold. `copied`
-/// takes them; a copy that fails forgets them again (`copies_failed`), so the
-/// next check tries again.
+/// The stored assets of `document` to copy in: those whose revision is not
+/// the one `copied` says each was last brought in at. `copied` takes them; a
+/// copy that fails forgets them again (`copies_failed`), so the next look
+/// tries again.
 pub fn files_to_copy(
     document: &Document,
     folder: &Path,
