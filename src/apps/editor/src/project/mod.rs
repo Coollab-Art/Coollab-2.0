@@ -11,6 +11,8 @@ mod save;
 #[cfg(not(target_arch = "wasm32"))]
 mod scene_package;
 mod switch;
+#[cfg(not(target_arch = "wasm32"))]
+mod sync_probe;
 
 pub use asset_files::{CopyAssetFiles, files_to_copy};
 pub use folder::MANIFEST;
@@ -25,6 +27,8 @@ pub use save::{SaveProject, UnsavedChanges};
 #[cfg(not(target_arch = "wasm32"))]
 pub use scene_package::{read_scene_package, write_scene_package};
 pub use switch::{SavingAs, Switch, SwitchProject};
+#[cfg(not(target_arch = "wasm32"))]
+pub use sync_probe::ProbeSync;
 
 use crate::document::Document;
 use loro::VersionVector;
