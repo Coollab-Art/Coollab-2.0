@@ -207,6 +207,8 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 
 ### Text
 
+- consider using Slug or Tesselation techniques? https://alphapixeldev.com/sdf-vs-msdf-vs-slug-vs-rive-gpu-text-rendering/ https://github.com/AlphaPixel/slughorn
+
 - embed the test font in the repo instead of using a globally installed one
 - make a test "text" group
 - in text test, don't use var, use constant when possible

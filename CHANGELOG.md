@@ -18,6 +18,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **A node editor**: place nodes from a menu, wire them together, and see the result live in the preview.
 - **28 effects to play with**: generators, feedback trails, glitches, blurs... All of them are ISF shaders, the open format of VDMX and other VJ tools.
 - **Scenes and transitions**: switch between several setups, with a crossfade between them.
+- **Your own images and shaders**: drop images and ISF shaders on the canvas; they are copied into the project, which keeps working wherever you take it.
 - **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze.
 - **Shortcuts and gestures** (Ctrl is Cmd on macOS):
   - **Keyboard**: `A` add a node at the mouse, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+Shift+P` command palette, `Ctrl+E` export an image, `Delete`/`Backspace` delete the selection, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste it (even into another project), `Ctrl+D` duplicate it, arrow keys nudge the selected nodes.
@@ -42,6 +43,14 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ A project keeps the nodes it uses: it keeps working when their files are moved or deleted, and a changed node file shows an "Update" button on its nodes rather than changing your project behind your back
 - ✨ Export a scene to a `.coollab-scene` file, and import it into any project (File menu)
 - ✨ Copy, cut and paste nodes (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, or the Edit menu), with the wires between them - into another scene, another project, or another Coollab. `Ctrl+D` duplicates the selection below itself, still fed by the same nodes
+- ✨ Bring your own images and ISF shaders into a project: File > Import files... or Import a folder... (its folders become tags), or drop them on the canvas, where they are placed. A file bigger than 50 MB asks whether to move it into the project, copy it, or leave it where it is - and the 50 is yours to change there. The same image imported twice is stored once
+- ✨ A Project tab lists what you imported, filed under its tags, and the scenes you made: drag one onto the canvas to place it. The node menu has a Project tab too, next to the Library
+- ✨ Images in your library folder are nodes too, like ISF shaders
+- ✨ An image or an ISF whose file changed shows an Update button, as library nodes do; right-click a node's title, or tick "Follow" in the Project tab, to take every new version at once - paint in your image editor and see it live, without each save becoming an undo step
+- ✨ A file gone missing is shown once, on all the nodes using it, and in the Project tab: Locate... it, and the others missing from the same folder come back with it
+- ✨ File > Clean up the project... removes what nothing uses - files you imported, scenes you made, library nodes - and moves their files to the recycle bin
+- 🤏 An ISF's images and vertex shader are copied into the project with it, so it keeps working when the library's files move
+- 🤏 Copied nodes and exported scenes bring the images they use, into another project or on another computer
 - ✨ Projects are saved as you work, every change the moment you make it, and the project you had open reopens at the next launch. File > New project, Open project..., Open recent and Save project as... (a new project lives in Coollab's own folder until you save it somewhere)
 - ✨ A change cut short by a crash is the only one lost, and Coollab says so when the project reopens
 - 🤏 Undo and redo select the nodes they changed

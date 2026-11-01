@@ -10,7 +10,7 @@
 - Untitled projects pile up in the machine folder's `projects/`: nothing removes one that was left without being saved as. A cleanup, or reuse of an empty one?
 - Edits made in the moment before the startup project has opened are dropped when it replaces the empty document. Block commands until then, or open on the UI thread?
 - "Save as" from an untitled project removes its folder while a save already started may still append to it, recreating a stray `untitled-*` folder.
-- 5, assets ([[Embedded Assets Library]], `208-Project Assets.md`). 6, shared-folder sync, starting with a Drive spike that measures delay and partial syncs ([[Multi-User collaboration]]). 7, LAN live editing.
+- 6, shared-folder sync, starting with a Drive spike that measures delay and partial syncs ([[Multi-User collaboration]]). 7, LAN live editing.
 - Persisted undo across restarts, kept as an idea: a journal of operation-id spans plus navigation data, reversed with Loro's own logic (a public API if there is one, else an upstream PR, a fork only as a last resort). Never by reusing the peer id, which corrupts a copied project.
 - Recover a late peer's work after a format upgrade instead of dropping it: diff their old-epoch state against the epoch base, migrate the diff, re-apply it?
 - "Is everything on this computer?": a per-file check for files that live only in the cloud (Windows `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`, macOS dataless files), shown as a status and checked again when entering [[Perform Mode]], with a "download everything" action.

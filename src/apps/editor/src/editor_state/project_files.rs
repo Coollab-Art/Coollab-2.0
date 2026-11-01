@@ -1,0 +1,211 @@
+//! The files the open project uses: copying in what its stored assets name,
+//! watching them and the files its scenes came from, taking the updates of
+//! the scenes that follow their origin, and reporting the files it misses.
+//! What `project`'s file tasks call on the Main lane.
+
+use super::EditorState;
+use crate::command::FOLLOWED_ORIGIN;
+use crate::document::{AssetFile, AssetId, NewVersion, Scene, SceneId};
+use crate::errors::{Location, StatusKey};
+use crate::project::{
+    Check, CheckProjectFiles, CopyAssetFiles, Found, StartWatchingProjectFiles, files_to_copy,
+    files_to_watch, gather,
+};
+use crate::watching::keep_watching;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use utils::{Error, foldwatch, user_error};
+
+impl EditorState {
+    /// Copies into the project the files its stored assets name, those added
+    /// or updated since the last look: what an edit that adds or updates one
+    /// leaves to do. Looks again only once the document changed, or a file
+    /// went missing.
+    pub(super) fn copy_asset_files(&mut self) {
+        self.copying_asset_files
+            .retain(|copying| !copying.is_finished());
+        let Some(project) = &self.projects.current else {
+            return;
+        };
+        let revision = self.document.revision();
+        if self.copies_looked_for_at == Some(revision) {
+            return;
+        }
+        self.copies_looked_for_at = Some(revision);
+        let files = files_to_copy(&self.document, project.folder(), &mut self.copied_assets);
+        if files.is_empty() {
+            return;
+        }
+        match self.tasks.spawn(CopyAssetFiles { files }) {
+            Ok(copying) => self.copying_asset_files.push(copying),
+            Err(error) => self.errors.report(error, None),
+        }
+    }
+
+    /// Forgets that `assets` were copied in, so the next look tries again.
+    pub fn copies_failed(&mut self, assets: Vec<AssetId>) {
+        for asset in assets {
+            self.copied_assets.remove(&asset);
+        }
+    }
+
+    /// Watches the files the project uses, anew when they are other files:
+    /// looked for once the document changed.
+    pub(super) fn refresh_project_watch(&mut self) {
+        let Some(project) = &self.projects.current else {
+            self.project_watch = None;
+            return;
+        };
+        let looked_for_at = (project.folder().to_owned(), self.document.revision());
+        if self.watch_looked_for_at.as_ref() == Some(&looked_for_at) {
+            return;
+        }
+        let files = files_to_watch(&self.document, project.folder());
+        self.watch_looked_for_at = Some(looked_for_at);
+        if self
+            .project_watch
+            .as_ref()
+            .is_some_and(|(watched, _)| *watched == files)
+        {
+            return;
+        }
+        // The previous watcher stops with its last owner.
+        self.project_watch = Some((files.clone(), None));
+        if let Err(error) = self.tasks.spawn(StartWatchingProjectFiles { files }) {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// Starts watching `files` with `watcher`, unless the project uses other
+    /// files by now.
+    pub fn watch_project_files(&mut self, files: BTreeSet<PathBuf>, watcher: foldwatch::Watcher) {
+        let Some((wanted, installed)) = &mut self.project_watch else {
+            return;
+        };
+        if *wanted != files {
+            return;
+        }
+        let watcher = Arc::new(watcher);
+        let watching = keep_watching(&self.tasks, &watcher, "the project's files", |watcher| {
+            CheckProjectFiles { watcher }
+        });
+        match watching {
+            Ok(()) => *installed = Some(watcher),
+            Err(error) => self.errors.report(error, None),
+        }
+    }
+
+    /// What a check of the project's `changed` files looks at; `None` with no
+    /// project open.
+    pub fn project_files_to_check(&self, changed: BTreeSet<PathBuf>) -> Option<Check> {
+        let project = self.projects.current.as_ref()?;
+        Some(gather(&self.document, &self.origins, project.folder(), changed))
+    }
+
+    /// Takes what a check of the project's files found: the newer versions of
+    /// the files scenes came from, the files gone - copied in again when they
+    /// can be - and the linked files that changed, read again.
+    pub fn project_files_checked(&mut self, found: Found, watch_failure: Option<Error>) {
+        let (lost, links_changed) = self.origins.checked(found);
+        if links_changed {
+            self.recompile();
+        }
+        if !lost.is_empty() {
+            self.copies_failed(lost);
+            self.copies_looked_for_at = None;
+        }
+        self.report_missing_files();
+        if let Some(error) = watch_failure {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// Brings the updates on offer in line with the document, the library and
+    /// the files, and takes those of the scenes that follow their origin.
+    pub(super) fn refresh_origins(&mut self) {
+        if self.origins.refresh(&self.document, &self.scene_library) {
+            self.follow_origins();
+        }
+    }
+
+    /// Updates each scene that follows its origin to the newer version on
+    /// offer, off the undo history: undo never steps through each save of
+    /// an image being painted. One that fails is reported once per version.
+    fn follow_origins(&mut self) {
+        let following: Vec<(SceneId, NewVersion)> = self
+            .origins
+            .updates
+            .iter()
+            .filter(|(scene, version)| {
+                self.document
+                    .scene(**scene)
+                    .is_some_and(Scene::follows_origin)
+                    && !self
+                        .failed_follows
+                        .contains(&(**scene, version.origin.content_hash()))
+            })
+            .map(|(scene, version)| (*scene, version.clone()))
+            .collect();
+        for (scene, version) in following {
+            let content_hash = version.origin.content_hash();
+            let before = self.document.loro().oplog_frontiers();
+            let applied = self
+                .document
+                .update_edits(scene, version)
+                .and_then(|edits| {
+                    edits
+                        .into_iter()
+                        .try_for_each(|edit| edit.apply(&mut self.document))
+                });
+            match applied {
+                Ok(()) => self.document.commit(Some(FOLLOWED_ORIGIN)),
+                Err(error) => {
+                    self.failed_follows.insert((scene, content_hash));
+                    let name = self
+                        .document
+                        .scene(scene)
+                        .map_or_else(String::new, |scene| scene.name().to_owned());
+                    let error = match self.document.revert_to(&before, FOLLOWED_ORIGIN) {
+                        Ok(()) => error,
+                        Err(revert_error) => revert_error,
+                    };
+                    self.errors.report(
+                        error.context(format!("could not follow the newer version of '{name}'")),
+                        None,
+                    );
+                }
+            }
+        }
+    }
+
+    /// One status per file the project misses, on the nodes using it, and
+    /// none for the others.
+    fn report_missing_files(&mut self) {
+        let statuses = self.origins.missing.iter().filter_map(|asset| {
+            let file = self.document.asset(*asset)?;
+            let path = match &file.file {
+                AssetFile::Stored { .. } => file.copy_from.clone().unwrap_or_else(|| file.path(*asset)),
+                AssetFile::Linked { absolute, .. } => absolute.clone(),
+            };
+            let users: Vec<SceneId> = self
+                .document
+                .leaf_scenes()
+                .filter(|(_, _, leaf)| leaf.assets().contains(asset))
+                .map(|(id, _, _)| id)
+                .collect();
+            let nodes = self
+                .document
+                .nodes()
+                .filter(|(_, node)| node.payload.scenes().iter().any(|scene| users.contains(scene)))
+                .map(|(id, _)| id)
+                .collect();
+            let error = user_error!("the file '{}' is missing", utils::display_filename(&path))
+                .fix("put it back, or find where it went: Locate... in the Project tab");
+            Some((StatusKey::MissingFile(*asset), error, Some(Location::Nodes(nodes))))
+        });
+        let statuses: Vec<_> = statuses.collect();
+        self.errors
+            .replace_statuses(|key| matches!(key, StatusKey::MissingFile(_)), statuses);
+    }
+}
