@@ -43,8 +43,14 @@ pub fn sync_folder(folder: &Path) -> PathBuf {
     folder.join(".coollab").join("sync")
 }
 
-/// The session whose segment `path` is.
-pub fn session_of_segment(path: &Path) -> Option<String> {
+/// Whether `path` is a segment, rather than another file of its session.
+pub fn is_segment(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension == "segment")
+}
+
+/// The session whose file - a segment, a heartbeat - `path` is.
+pub fn session_of_file(path: &Path) -> Option<String> {
     Some(path.parent()?.file_name()?.to_string_lossy().into_owned())
 }
 
@@ -131,6 +137,8 @@ pub fn open(folder: &Path) -> Result<Opened> {
         .collect::<Result<Vec<_>>>()?
         .iter()
         .flatten()
+        // Their heartbeats sit beside them.
+        .filter(|file| is_segment(file))
     {
         let records =
             persistence::read_records(segment).fix("restore the project from a backup")?;

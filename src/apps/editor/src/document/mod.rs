@@ -21,6 +21,7 @@ mod copy;
 mod edit;
 mod node;
 mod node_id;
+mod person;
 mod projection;
 mod scene;
 mod scene_file;
@@ -34,6 +35,7 @@ pub use catalog::{ProjectCatalog, SceneDefinition, derive_definitions};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId};
+pub use person::Person;
 pub use scene::*;
 pub use scene_file::*;
 
@@ -60,6 +62,8 @@ pub struct Document {
     definitions: BTreeMap<SceneId, SceneDefinition>,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
+    /// Who each session that wrote to the document is, by session.
+    sessions: BTreeMap<String, Person>,
     /// Bumped by every projection: what tells a cache of something derived
     /// from the document to derive it again.
     revision: u64,
@@ -104,6 +108,7 @@ impl Document {
             projected: BTreeMap::new(),
             definitions: BTreeMap::new(),
             assets: BTreeMap::new(),
+            sessions: BTreeMap::new(),
             revision: 0,
         }
     }
@@ -171,6 +176,11 @@ impl Document {
 
     pub fn asset(&self, id: AssetId) -> Option<&Asset> {
         self.assets.get(&id)
+    }
+
+    /// Who the session `session` is, if it recorded it.
+    pub fn person(&self, session: &str) -> Option<&Person> {
+        self.sessions.get(session)
     }
 
     /// The scenes nodes run, which hold no graph.

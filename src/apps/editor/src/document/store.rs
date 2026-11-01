@@ -6,11 +6,14 @@
 //! and, created with it, a map of its pin values. A leaf scene holds what it
 //! runs, each field under its own key. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
-//! the assets - the files they use - keyed by id. See `207-Project Document
+//! the assets - the files they use - keyed by id, and one of the sessions
+//! that wrote to the document - who each is - keyed by session. See `207-Project Document
 //! and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
 //! Copies.md`.
 
-use super::{Asset, AssetId, AuthoredNode, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, SceneId};
+use super::{
+    Asset, AssetId, AuthoredNode, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, Person, SceneId,
+};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -34,6 +37,7 @@ const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
 const ASSET: &str = "asset";
 const ASSETS: &str = "assets";
+const SESSIONS: &str = "sessions";
 const FILE: &str = "file";
 const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
@@ -245,6 +249,18 @@ fn write_fields<T: Serialize>(map: &LoroMap, value: &T) -> Result<()> {
             .internal_context("could not write to the document")?;
     }
     Ok(())
+}
+
+/// Who the session `session` is. Written once per session, by it alone.
+pub(super) fn insert_session(doc: &LoroDoc, session: &str, person: &Person) -> Result<()> {
+    doc.get_map(SESSIONS)
+        .insert(session, to_loro(person)?)
+        .internal_context("could not record who the session is")
+}
+
+/// Who each session that wrote to the document is.
+pub(super) fn sessions(doc: &LoroDoc) -> Result<BTreeMap<String, Person>> {
+    from_loro(doc.get_map(SESSIONS).get_deep_value())
 }
 
 /// Every asset the document holds.

@@ -25,6 +25,7 @@ impl Document {
         self.revision += 1;
         let stored = store::scenes(&self.loro)?;
         self.assets = store::assets(&self.loro)?;
+        self.sessions = store::sessions(&self.loro)?;
 
         // The leaves whose definition changed, gone ones included: the nodes
         // running them are instantiated anew.

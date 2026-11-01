@@ -54,6 +54,7 @@ mod theme;
 mod toasts;
 mod ui_tree;
 mod watching;
+mod whos_here;
 mod widgets;
 
 use egui_winit::accesskit_winit;

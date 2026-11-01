@@ -5,9 +5,10 @@
 
 use super::{connect, generator_into_post, place, undo, wires};
 use crate::command::commands::{graph, project};
-use crate::document::{ASSETS_FOLDER, Document, Edit, NodeId, derive_definitions};
-use crate::project::MANIFEST;
+use crate::document::{ASSETS_FOLDER, Document, Edit, NodeId, Person, derive_definitions};
+use crate::project::{MANIFEST, now_unix_seconds};
 use crate::test_harness::TestEditor;
+use crate::whos_here::live_persons;
 use egui::{Pos2, Vec2};
 use loro::{LoroDoc, VersionVector};
 use std::collections::BTreeSet;
@@ -42,7 +43,13 @@ fn files_under(folder: &Path) -> Vec<PathBuf> {
 
 /// The one segment this session wrote to.
 fn segment(editor: &TestEditor) -> PathBuf {
-    let segments: Vec<PathBuf> = files_under(&folder(editor).join(".coollab").join("sync"));
+    let segments: Vec<PathBuf> = files_under(&folder(editor).join(".coollab").join("sync"))
+        .into_iter()
+        .filter(|file| {
+            file.extension()
+                .is_some_and(|extension| extension == "segment")
+        })
+        .collect();
     assert_eq!(segments.len(), 1);
     segments[0].clone()
 }
@@ -122,6 +129,31 @@ impl Teammate {
         }
     }
 
+    fn session(&self) -> String {
+        format!("{:016x}", self.document.loro().peer_id())
+    }
+
+    /// Records who the teammate is, as a session does when it starts.
+    fn introduce(&mut self, name: &str) {
+        self.apply(Edit::RecordSession {
+            session: self.session(),
+            person: Person {
+                name: name.to_owned(),
+                machine_id: "the teammate's machine".to_owned(),
+            },
+        });
+    }
+
+    /// Says the teammate was here `seconds_ago`.
+    fn beat(&self, seconds_ago: u64) {
+        let heartbeat = format!(
+            r#"{{"written_at_unix_seconds":{}}}"#,
+            now_unix_seconds() - seconds_ago
+        );
+        let path = self.segment.with_file_name("heartbeat-0.json5");
+        utils::write_atomically(&path, heartbeat.as_bytes()).unwrap();
+    }
+
     /// Makes `edit` and appends it to the teammate's segment.
     fn apply(&mut self, edit: Edit) {
         edit.apply(&mut self.document).unwrap();
@@ -178,6 +210,66 @@ fn undo_takes_back_my_change_and_never_a_teammates() {
     undo(&mut editor);
     assert_eq!(node_pos(&editor, mine), Pos2::ZERO);
     assert_eq!(node_pos(&editor, theirs), moved);
+}
+
+/// A session says who it is, in the document, for the others to show.
+#[test]
+fn a_session_records_who_it_is() {
+    let editor = TestEditor::new();
+    let session = editor
+        .projects()
+        .current
+        .as_ref()
+        .unwrap()
+        .session()
+        .to_owned();
+    let person = editor.document().person(&session).unwrap();
+    assert!(!person.name.is_empty());
+}
+
+/// Who else is here: a teammate whose heartbeat is fresh, and not one whose
+/// last heartbeat is old.
+#[test]
+fn a_teammate_is_here_while_their_heartbeat_is_fresh() {
+    let mut editor = TestEditor::new();
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.introduce("Bob (laptop)");
+    teammate.beat(0);
+    let names = |editor: &TestEditor| -> Vec<String> {
+        let project = editor.projects().current.as_ref().unwrap();
+        live_persons(project, editor.document())
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    };
+    editor.step_until("Bob is here", |editor| names(editor) == ["Bob (laptop)"]);
+
+    let mut away = Teammate::join(&folder(&editor));
+    away.introduce("Alice (desktop)");
+    away.beat(3600);
+    editor.step_until("Alice's session is read", |editor| {
+        editor.document().person(&away.session()).is_some()
+    });
+    assert_eq!(names(&editor), ["Bob (laptop)"]);
+}
+
+/// A session says it is here with a file of its own, never one rewritten.
+#[test]
+fn a_session_writes_its_heartbeat() {
+    let mut editor = TestEditor::new();
+    let session = editor
+        .projects()
+        .current
+        .as_ref()
+        .unwrap()
+        .session()
+        .to_owned();
+    let own = folder(&editor).join(".coollab").join("sync").join(session);
+    editor.step_until("a heartbeat is written", |_| {
+        files_under(&own)
+            .iter()
+            .any(|file| utils::display_filename(file).starts_with("heartbeat-"))
+    });
 }
 
 /// Each session writes only its own changes: one merged in from another is

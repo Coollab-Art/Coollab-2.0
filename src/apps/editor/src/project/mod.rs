@@ -16,7 +16,7 @@ mod switch;
 mod sync_probe;
 
 pub use asset_files::{CopyAssetFiles, files_to_copy};
-pub use folder::MANIFEST;
+pub use folder::{MANIFEST, session};
 pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
@@ -27,13 +27,17 @@ pub use origins::{
 pub use save::{SaveProject, UnsavedChanges};
 #[cfg(not(target_arch = "wasm32"))]
 pub use scene_package::{read_scene_package, write_scene_package};
-pub use sessions::{ReadSessions, StartWatchingSessions};
+pub use sessions::{
+    GONE_AFTER, ReadFromOthers, ReadSessions, StartWatchingSessions, WriteHeartbeats,
+    now_unix_seconds,
+};
 pub use switch::{SavingAs, Switch, SwitchProject};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sync_probe::ProbeSync;
 
 use crate::document::Document;
 use loro::VersionVector;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tasks::{Coalesce, Tasks, Trigger};
@@ -166,6 +170,9 @@ pub struct Project {
     /// What the folder holds of the document, so a save appends only what
     /// is new.
     written: VersionVector,
+    /// When each other session last said it is here, by session: the time
+    /// its newest heartbeat was written.
+    heard_from: BTreeMap<String, u64>,
 }
 
 impl Project {
@@ -185,7 +192,24 @@ impl Project {
             segment_index: 0,
             segment_started: Instant::now(),
             written,
+            heard_from: BTreeMap::new(),
         }
+    }
+
+    /// The other session `session` said it is here at `unix_seconds`.
+    pub fn heard_from(&mut self, session: String, unix_seconds: u64) {
+        let last = self.heard_from.entry(session).or_default();
+        *last = (*last).max(unix_seconds);
+    }
+
+    /// The other sessions still here at `now_unix_seconds`, each with how
+    /// long ago it last said so, in seconds.
+    pub fn live_sessions(&self, now_unix_seconds: u64) -> Vec<(&str, u64)> {
+        self.heard_from
+            .iter()
+            .map(|(session, at)| (session.as_str(), now_unix_seconds.saturating_sub(*at)))
+            .filter(|(_, ago)| *ago < GONE_AFTER.as_secs())
+            .collect()
     }
 
     pub fn folder(&self) -> &Path {

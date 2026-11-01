@@ -4,7 +4,7 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Document, Leaf, LeafScene, NodeId, Origin, SceneId, store,
+    Asset, AssetId, AuthoredNode, Document, Leaf, LeafScene, NodeId, Origin, Person, SceneId, store,
 };
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
@@ -58,6 +58,11 @@ pub enum Edit {
         asset: Asset,
     },
     RemoveAsset(AssetId),
+    /// Who the session `session` is: what its first commit says.
+    RecordSession {
+        session: String,
+        person: Person,
+    },
     /// Files the scene, of any kind, under exactly `tags`: what folders are
     /// for the user - `"Clips/Day 1"`.
     SetTags {
@@ -181,6 +186,9 @@ impl Edit {
                     return Err(internal_error!("removing asset {id}, which is not there"));
                 }
                 store::remove_asset(loro, id)?;
+            }
+            Edit::RecordSession { session, person } => {
+                store::insert_session(loro, &session, &person)?;
             }
             Edit::SetTags { scene, tags } => {
                 verify_scene(scene, "tagging")?;

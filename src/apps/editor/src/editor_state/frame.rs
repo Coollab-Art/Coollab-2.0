@@ -23,6 +23,7 @@ use crate::project::{Project, Projects};
 use crate::settings::Settings;
 use crate::tabs::TabViewerImpl;
 use crate::toasts::show_toasts;
+use crate::whos_here::show_whos_here;
 use crate::widgets::{self, Enabled};
 use egui::{Button, Key, Modifiers};
 use std::path::PathBuf;
@@ -177,6 +178,9 @@ impl EditorState {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     debug_menu.show(ui, commands);
                     show_errors_menu(ui, errors);
+                    if let Some(project) = &projects.current {
+                        show_whos_here(ui, project, document);
+                    }
                     // Always in sight, for whatever the user wants to tell us.
                     if ui.button("💬 Feedback").clicked() {
                         commands.push(open_feedback(FeedbackKind::Feedback));

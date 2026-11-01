@@ -4,10 +4,10 @@
 use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
-use crate::document::{AssetId, Document, Edit, SceneDefinition, SceneId};
+use crate::document::{AssetId, Document, Edit, Person, SceneDefinition, SceneId};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
-use crate::project::{Origins, PlaceAt, Project, SavingAs, UnsavedChanges};
+use crate::project::{Origins, PlaceAt, Project, SavingAs, UnsavedChanges, session};
 use loro::{LoroDoc, VersionVector};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,17 +27,25 @@ impl EditorState {
     ) -> Result<()> {
         let mut document = Document::from_loro(loro, definitions)?;
         let written = document.loro().oplog_vv();
-        // A project always has a scene to place nodes in. Made after
-        // `written`, so it is saved, and before the history, so it can't be
-        // undone.
+        // Who this session is, for the others; and a scene to place nodes
+        // in, which a project always has. Made after `written`, so they are
+        // saved, and before the history, so they can't be undone.
+        Edit::RecordSession {
+            session: session(document.loro()),
+            person: Person {
+                name: self.settings.person(),
+                machine_id: self.settings.machine_id.clone(),
+            },
+        }
+        .apply(&mut document)?;
         if document.graph_scene_count() == 0 {
             Edit::AddScene {
                 id: SceneId::new()?,
                 name: "Scene 1".to_owned(),
             }
             .apply(&mut document)?;
-            document.commit(None);
         }
+        document.commit(None);
         let project = Project::new(folder, is_untitled, id, &document, written);
         self.settings.remember_project(project.folder(), None)?;
         self.history = History::new(&document);

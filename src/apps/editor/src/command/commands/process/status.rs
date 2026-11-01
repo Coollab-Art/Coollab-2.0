@@ -2,6 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use crate::whos_here::live_persons;
 use editor_session::BuildIdentity;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -18,6 +19,12 @@ impl Command for Status {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         Ok(CommandOutput::Json(json!({
             "person": ctx.settings.person(),
+            "others_here": ctx.projects.current.as_ref().map(|project| {
+                live_persons(project, ctx.document)
+                    .into_iter()
+                    .map(|(person, seen_seconds_ago)| json!({ "person": person, "seen_seconds_ago": seen_seconds_ago }))
+                    .collect::<Vec<_>>()
+            }),
             "build": build_identity(ctx.server.and_then(|server| server.executable_built_at_unix_seconds)),
             "server": ctx.server.map(|server| json!({
                 "port": server.port,
