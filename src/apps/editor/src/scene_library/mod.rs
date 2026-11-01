@@ -8,8 +8,9 @@ pub use watch::{StartWatchingNodeFiles, watch_node_files};
 use compiler_frontend::scene_library::{
     Library, LibraryEntry, LibraryEntryId, SceneLibrary, read_node_content,
 };
+use compiler_frontend::isf_source::is_isf_file;
 use runtime::operations::image_file_extensions;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, user_error};
@@ -129,7 +130,7 @@ pub fn read_node_file_changes(
         else {
             continue;
         };
-        let is_node_file = path.extension().is_some_and(|extension| extension == "fs");
+        let is_node_file = is_isf_file(&path);
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
                 let parsed = if is_node_file {
@@ -165,6 +166,9 @@ fn node_file_events(
     roots: &BTreeMap<Library, PathBuf>,
 ) -> BTreeMap<PathBuf, foldwatch::Event> {
     let mut node_events = BTreeMap::new();
+    // The libraries an image changed in: each walked once, however many of
+    // its images changed.
+    let mut images_changed_in = BTreeSet::new();
     for (path, event) in events {
         match path.extension().and_then(|extension| extension.to_str()) {
             Some("fs") => {
@@ -179,34 +183,33 @@ fn node_file_events(
                 }
             }
             _ => {
-                node_events.insert(path.clone(), event);
-                for root in roots.values().filter(|root| path.starts_with(root)) {
-                    for node_file in node_files_in(root) {
-                        node_events
-                            .entry(node_file)
-                            .or_insert(foldwatch::Event::Changed);
-                    }
-                }
+                images_changed_in.extend(roots.values().filter(|root| path.starts_with(root)));
+                node_events.insert(path, event);
             }
+        }
+    }
+    for root in images_changed_in {
+        for node_file in node_files_in(root) {
+            node_events
+                .entry(node_file)
+                .or_insert(foldwatch::Event::Changed);
         }
     }
     node_events
 }
 
-/// The `<tab>/<category>/<name>.fs` files of the library at `root`.
+/// The `<tab>/<category>/<name>.fs` files of the library at `root`. A folder
+/// that can't be read holds none: the watcher reports what kept it from
+/// being watched.
 fn node_files_in(root: &Path) -> Vec<PathBuf> {
-    let children = |folder: &Path| -> Vec<PathBuf> {
-        std::fs::read_dir(folder)
-            .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
-            .unwrap_or_default()
-    };
+    let children = |folder: &Path| utils::dir_entries(folder).unwrap_or_default();
     children(root)
         .iter()
         .filter(|tab| tab.is_dir())
         .flat_map(|tab| children(tab))
         .filter(|category| category.is_dir())
         .flat_map(|category| children(&category))
-        .filter(|file| file.extension().is_some_and(|extension| extension == "fs"))
+        .filter(|file| is_isf_file(file))
         .collect()
 }
 

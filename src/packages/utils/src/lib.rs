@@ -36,3 +36,9 @@ pub use running_lock::*;
 pub use similarity::*;
 pub use string::*;
 pub use sync::*;
+
+/// [`fs::hash_file`] in a browser, which has no file to read by its path.
+#[cfg(target_arch = "wasm32")]
+pub fn hash_file(_path: &std::path::Path) -> Result<Option<u64>> {
+    Err(desktop_only!("Reading a file by its path"))
+}

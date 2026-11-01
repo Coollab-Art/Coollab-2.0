@@ -1,50 +1,63 @@
 //! A `.coollab-scene` file: a zip of the scene, as versioned JSON5, and of
 //! the files it uses, so it opens on any machine. Read and written off the UI
-//! thread.
+//! thread, the files streamed through rather than held in memory.
 
-use crate::document::{ASSETS_FOLDER, SCENE_FILE_MIGRATIONS, SceneFile};
-use crate::files::write_file;
+use crate::document::{SCENE_FILE_MIGRATIONS, SceneFile};
+use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{Result, ResultExt, user_error};
+use zip::CompressionMethod;
+use zip::write::SimpleFileOptions;
 
-/// The scene, inside the zip.
+/// The scene, inside the zip; the files sit next to it at the paths a
+/// project's `assets` gives them.
 const SCENE_ENTRY: &str = "scene.json5";
-/// The files, inside the zip: named as in a project's `assets`.
-const ASSETS_ENTRY: &str = "assets";
 
-/// Writes `scene` to `path`, with the files its assets name.
+/// Writes `scene` to `path`, with the files its assets name. Written next to
+/// it first, so a write that fails leaves the file that was there.
 pub fn write_scene_package(path: &Path, scene: &SceneFile) -> Result<()> {
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    let fail = "could not write the scene file";
-    zip.start_file(SCENE_ENTRY, options)
-        .internal_context(fail)?;
+    let partial = path.with_extension("coollab-scene.part");
+    let written = write_zip(&partial, scene).and_then(|()| {
+        std::fs::rename(&partial, path)
+            .with_context(|| format!("could not write '{}'", path.display()))
+    });
+    if written.is_err() {
+        // Nothing to keep of a write that failed; nothing to say if it is
+        // already gone.
+        let _ = std::fs::remove_file(&partial);
+    }
+    written
+}
+
+fn write_zip(path: &Path, scene: &SceneFile) -> Result<()> {
+    let fail = || format!("could not write '{}'", path.display());
+    let file = File::create(path).with_context(fail)?;
+    let mut zip = zip::ZipWriter::new(file);
+    zip.start_file(SCENE_ENTRY, SimpleFileOptions::default())
+        .with_internal_context(fail)?;
     zip.write_all(&persistence::encode_versioned(
         SCENE_FILE_MIGRATIONS,
         scene,
     )?)
-    .internal_context(fail)?;
+    .with_context(fail)?;
+    // Images and videos are compressed already.
+    let stored = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Stored)
+        .large_file(true);
     for (id, portable) in &scene.nodes.assets {
-        let Some(file) = &portable.file else {
+        let Some(source) = &portable.file else {
             continue;
         };
-        let bytes = std::fs::read(file)
-            .with_context(|| format!("could not read '{}'", file.display()))
+        let mut source = File::open(source)
+            .with_context(|| format!("could not read '{}'", source.display()))
             .fix("check the scene's files are all there")?;
-        let name = portable.asset.path(*id);
-        let name = name
-            .file_name()
-            .with_internal_context(|| format!("asset {id} has no file name"))?;
-        zip.start_file(
-            format!("{ASSETS_ENTRY}/{}", name.to_string_lossy()),
-            options,
-        )
-        .internal_context(fail)?;
-        zip.write_all(&bytes).internal_context(fail)?;
+        zip.start_file(entry_name(&portable.asset.path(*id)), stored)
+            .with_internal_context(fail)?;
+        std::io::copy(&mut source, &mut zip).with_context(fail)?;
     }
-    let bytes = zip.finish().internal_context(fail)?.into_inner();
-    write_file(path, &bytes)
+    zip.finish().with_internal_context(fail)?;
+    Ok(())
 }
 
 /// The scene the file at `path` holds, its files unpacked into the project at
@@ -54,8 +67,8 @@ pub fn read_scene_package(path: &Path, project_folder: &Path) -> Result<SceneFil
         user_error!("'{}' is not a scene file", path.display())
             .fix("choose a file exported from Coollab")
     };
-    let file = std::fs::File::open(path)
-        .with_context(|| format!("could not open '{}'", path.display()))?;
+    let file =
+        File::open(path).with_context(|| format!("could not open '{}'", path.display()))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|_| not_ours())?;
     let mut text = String::new();
     zip.by_name(SCENE_ENTRY)
@@ -67,27 +80,32 @@ pub fn read_scene_package(path: &Path, project_folder: &Path) -> Result<SceneFil
         SCENE_FILE_MIGRATIONS,
         &format!("'{}'", path.display()),
     )?;
-    let assets_folder = project_folder.join(ASSETS_FOLDER);
     for (id, portable) in &mut scene.nodes.assets {
-        let target = project_folder.join(portable.asset.path(*id));
-        let Some(name) = target.file_name() else {
+        let relative = portable.asset.path(*id);
+        let Ok(mut packed) = zip.by_name(&entry_name(&relative)) else {
             continue;
         };
-        let entry = format!("{ASSETS_ENTRY}/{}", name.to_string_lossy());
-        let Ok(mut packed) = zip.by_name(&entry) else {
-            continue;
-        };
+        let target = project_folder.join(&relative);
         if !target.exists() {
-            let mut bytes = Vec::new();
-            packed
-                .read_to_end(&mut bytes)
-                .with_context(|| format!("could not read '{entry}' in '{}'", path.display()))?;
-            std::fs::create_dir_all(&assets_folder)
-                .with_context(|| format!("could not create '{}'", assets_folder.display()))?;
-            persistence::write(&target, &bytes)?;
+            // Next to it first, so an unpacking cut short leaves no half file
+            // the project would take for the whole.
+            let partial = target.with_extension("part");
+            utils::create_parent_folder(&target)?;
+            let mut unpacked = File::create(&partial)
+                .with_context(|| format!("could not write '{}'", partial.display()))?;
+            std::io::copy(&mut packed, &mut unpacked)
+                .with_context(|| format!("could not unpack '{}'", relative.display()))?;
+            drop(unpacked);
+            std::fs::rename(&partial, &target)
+                .with_context(|| format!("could not write '{}'", target.display()))?;
         }
         // In the project now: nothing to copy in.
         portable.file = None;
     }
     Ok(scene)
+}
+
+/// A zip names its entries with forward slashes.
+fn entry_name(relative: &Path) -> String {
+    relative.to_string_lossy().replace('\\', "/")
 }

@@ -95,7 +95,7 @@ impl DtnIsf {
 
 /// The ISF file's name without its `.fs` extension - what its sibling files are
 /// named after, and the default `DtnIsf::label`.
-fn base_name_of(isf_name: &str) -> &str {
+pub(super) fn base_name_of(isf_name: &str) -> &str {
     isf_name.strip_suffix(".fs").unwrap_or(isf_name)
 }
 

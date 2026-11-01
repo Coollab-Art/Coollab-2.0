@@ -204,6 +204,6 @@ fn toggle(ticked: &mut BTreeSet<SceneId>, scene: SceneId, on: bool) {
     }
 }
 
-pub fn megabytes(bytes: u64) -> String {
+fn megabytes(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_000_000.0)
 }

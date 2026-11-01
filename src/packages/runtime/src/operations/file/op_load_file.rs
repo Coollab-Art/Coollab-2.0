@@ -52,10 +52,8 @@ impl Operation for OpLoadFileDesc {
 /// A relative `path` is relative to `root`.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_file(root: Option<&Path>, path: &PathValue) -> Result<Vec<u8>> {
-    let path = match root {
-        Some(root) if path.raw().is_relative() => root.join(path.raw()),
-        _ => path.raw().to_owned(),
-    };
+    // Joining an absolute path gives it back as it is.
+    let path = root.map_or_else(|| path.raw().to_owned(), |root| root.join(path.raw()));
     std::fs::read(&path)
         .with_context(|| format!("Failed to read '{}'", path.display()))
         .fix("check the path exists and is readable")

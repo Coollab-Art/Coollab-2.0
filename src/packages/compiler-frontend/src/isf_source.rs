@@ -39,7 +39,6 @@ impl IsfSource {
     /// it reads - the images read once, to hash them.
     // TODO(Web) a browser build gets an ISF's images from wherever it gets the
     // library from, not from disk.
-    #[allow(clippy::disallowed_methods)]
     pub fn read_beside(folder: &Path, name: &str, text: &str) -> Result<Self> {
         let files = IsfFiles::read_beside(folder, name, text)?;
         let imported = files
@@ -60,6 +59,8 @@ impl IsfSource {
     }
 
     /// The ISF file at `path`, with the files next to it it reads.
+    // TODO(Web) a file the user picked reaches a browser build as bytes, not
+    // a path.
     #[allow(clippy::disallowed_methods)]
     pub fn read_file(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path)

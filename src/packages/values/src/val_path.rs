@@ -5,13 +5,8 @@ use std::path::{Path, PathBuf};
 /// the runtime is given (`Runtime::set_files_root`), never to the working
 /// directory.
 ///
-/// WARNING: equality is by the *as-entered* path, NOT "points to the same
-/// file". Two spellings of one file (`foo.png` vs `./foo.png` vs a symlink)
-/// compare UNEQUAL here. That's deliberate: `Eq`/`Hash` must be pure, cheap,
-/// total, and stable, but resolving a path is filesystem I/O - fallible (the
-/// file may not exist) and time-varying (it can appear/vanish), so basing
-/// equality on it would make `==`/`hash()` do a syscall and flip over time,
-/// corrupting any HashMap key or the `version()` cache that hashes a `Source`.
+/// Equal by its spelling, not by the file it points to: resolving it would be
+/// I/O that fails and changes over time, which `Eq` and `Hash` must not do.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(from = "PathBuf", into = "PathBuf")]
 pub struct PathValue {

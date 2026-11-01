@@ -1,3 +1,4 @@
+use super::compile::base_name_of;
 use super::parse::parse_isf;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ impl IsfFiles {
     #[allow(clippy::disallowed_methods)]
     pub fn read_beside(folder: &Path, isf_name: &str, content: &str) -> Result<Self> {
         let isf = parse_isf(content)?;
-        let base_name = isf_name.strip_suffix(".fs").unwrap_or(isf_name);
+        let base_name = base_name_of(isf_name);
         let vertex_shader_path = folder.join(format!("{base_name}.vs"));
         let vertex_shader = match std::fs::read_to_string(&vertex_shader_path) {
             Ok(content) => Some(content),

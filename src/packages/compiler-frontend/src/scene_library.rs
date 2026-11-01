@@ -164,7 +164,6 @@ impl LibraryEntry {
     /// The image file at `id`, in the library whose folder is `root` - read
     /// once, to hash it.
     // TODO(Web) a browser build gets the library's images elsewhere.
-    #[allow(clippy::disallowed_methods)]
     pub fn image(root: &Path, id: &LibraryEntryId) -> utils::Result<Self> {
         let path = root.join(&id.tab).join(&id.category).join(&id.name);
         let content_hash = utils::hash_file(&path)?
