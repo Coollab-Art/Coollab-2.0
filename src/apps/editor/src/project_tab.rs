@@ -6,10 +6,11 @@
 use crate::command::CommandQueue;
 use crate::command::commands::{Placing, asset, project, scene};
 use crate::command_button::command_button;
-use crate::document::{AssetId, Document, SceneId};
+use crate::document::{Document, Scene, SceneId};
 use crate::project::Origins;
 use egui::{Button, Ui};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub fn show_project_tab(
     ui: &mut Ui,
@@ -32,7 +33,7 @@ pub fn show_project_tab(
             show_imported(ui, document, origins, commands);
             ui.add_space(8.0);
             ui.strong("Scenes you made");
-            for (id, authored) in document.scenes() {
+            for (id, authored, _) in document.graph_scenes() {
                 if ui.button(authored.name()).clicked() {
                     commands.push(scene::Show { scene: id });
                 }
@@ -40,42 +41,57 @@ pub fn show_project_tab(
         });
 }
 
+/// The imported scenes by tag - `None` first, for those with none - each
+/// with its name: a scene under several tags is under each.
+type ByTag = BTreeMap<Option<String>, Vec<(SceneId, String)>>;
+
 /// Filed under their tags - a scene under several shows in each - those with
 /// none first.
 fn show_imported(ui: &mut Ui, document: &Document, origins: &Origins, commands: &mut CommandQueue) {
-    let catalog = document.catalog();
-    let imported = catalog.imported();
-    if imported.is_empty() {
+    let by_tag = imported_by_tag(ui, document);
+    if by_tag.is_empty() {
         ui.weak("Nothing imported yet: import files, or drop them on the canvas.");
         return;
     }
-    let mut by_tag: BTreeMap<&str, Vec<(SceneId, &str)>> = BTreeMap::new();
-    for (scene, name, _) in &imported {
-        let tags = document.tags(*scene).into_iter().flatten();
-        let mut tagged = false;
-        for tag in tags {
-            by_tag.entry(tag.as_str()).or_default().push((*scene, name));
-            tagged = true;
-        }
-        if !tagged {
-            by_tag.entry("").or_default().push((*scene, name));
-        }
-    }
-    for (tag, scenes) in by_tag {
-        if tag.is_empty() {
+    for (tag, scenes) in by_tag.iter() {
+        let mut show_scenes = |ui: &mut Ui| {
             for (scene, name) in scenes {
-                show_entry(ui, document, origins, commands, (scene, name), tag);
+                show_entry(ui, document, origins, commands, (*scene, name), tag.as_deref());
             }
-        } else {
-            egui::CollapsingHeader::new(tag)
-                .default_open(true)
-                .show(ui, |ui| {
-                    for (scene, name) in scenes {
-                        show_entry(ui, document, origins, commands, (scene, name), tag);
-                    }
-                });
+        };
+        match tag {
+            None => show_scenes(ui),
+            Some(tag) => {
+                egui::CollapsingHeader::new(tag)
+                    .default_open(true)
+                    .show(ui, show_scenes);
+            }
         }
     }
+}
+
+/// [`ByTag`] of `document`, filed again only when it changed.
+fn imported_by_tag(ui: &Ui, document: &Document) -> Arc<ByTag> {
+    let id = ui.id().with("project_tab_by_tag");
+    let revision = document.revision();
+    if let Some((filed_at, by_tag)) = ui.data(|data| data.get_temp::<(u64, Arc<ByTag>)>(id))
+        && filed_at == revision
+    {
+        return by_tag;
+    }
+    let mut by_tag = ByTag::new();
+    for (scene, scene_data, _) in document.imported_scenes() {
+        let entry = (scene, scene_data.name().to_owned());
+        for tag in scene_data.tags() {
+            by_tag.entry(Some(tag.clone())).or_default().push(entry.clone());
+        }
+        if scene_data.tags().is_empty() {
+            by_tag.entry(None).or_default().push(entry);
+        }
+    }
+    let by_tag = Arc::new(by_tag);
+    ui.data_mut(|data| data.insert_temp(id, (revision, by_tag.clone())));
+    by_tag
 }
 
 /// One scene: dragged onto the canvas to place it, with what it needs - its
@@ -87,23 +103,22 @@ fn show_entry(
     origins: &Origins,
     commands: &mut CommandQueue,
     (scene, name): (SceneId, &str),
-    tag: &str,
+    tag: Option<&str>,
 ) {
     ui.horizontal(|ui| {
         let id = egui::Id::new(("project_tab_entry", scene, tag));
-        ui.dnd_drag_source(id, Placing::Project { scene }, |ui| ui.label(name))
+        ui.dnd_drag_source(id, Placing::Scene(scene), |ui| ui.label(name))
             .response
             .on_hover_text("Drag it onto the canvas to place it");
-        let missing: Vec<AssetId> = document
+        let missing = document
             .assets_of(scene)
             .into_iter()
-            .filter(|asset| origins.missing.contains(asset))
-            .collect();
-        if let Some(asset) = missing.first() {
+            .find(|asset| origins.missing.contains(asset));
+        if let Some(asset) = missing {
             ui.colored_label(ui.visuals().error_fg_color, "missing")
                 .on_hover_text("Its file is nowhere: show where it went");
             if ui.small_button("Locate...").clicked() {
-                commands.push(asset::LocateDialog { asset: *asset });
+                commands.push(asset::LocateDialog { asset });
             }
         }
         if origins.updates.contains_key(&scene)
@@ -114,7 +129,7 @@ fn show_entry(
         {
             commands.push(scene::UpdateFromOrigin { scene });
         }
-        let mut follows = document.follows_origin(scene);
+        let mut follows = document.scene(scene).is_some_and(Scene::follows_origin);
         if ui
             .checkbox(&mut follows, "Follow")
             .on_hover_text("Take each new version of its file at once")

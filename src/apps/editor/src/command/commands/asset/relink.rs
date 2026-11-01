@@ -2,6 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
 use crate::document::{AssetFile, AssetId};
+use crate::command::commands::require_assets;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -31,28 +32,14 @@ impl Command for Relink {
                 let file = ctx.document.asset(*asset)?;
                 let previous = match &file.file {
                     AssetFile::Linked { absolute, .. } => absolute.clone(),
-                    AssetFile::Stored { .. } => file.origin.clone()?,
+                    AssetFile::Stored { .. } => file.copy_from.clone()?,
                 };
-                Some((
-                    *asset,
-                    previous.file_name()?.to_owned(),
-                    is_link(&file.file),
-                ))
+                Some((*asset, previous.file_name()?.to_owned()))
             })
             .collect();
-        let is_linked = ctx
-            .document
-            .asset(self.asset)
-            .is_some_and(|asset| is_link(&asset.file));
-        let folder = ctx
-            .projects
-            .current
-            .as_ref()
-            .map(|project| project.folder().to_owned());
         let handle = ctx.tasks.spawn(task::FindFiles {
-            asset: (self.asset, self.path, is_linked),
+            asset: (self.asset, self.path),
             others,
-            project_folder: folder,
         })?;
         Ok(CommandCompletion::Pending(handle))
     }
@@ -63,12 +50,7 @@ impl Command for Relink {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match ctx.document.asset(self.asset) {
-            Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: format!("asset {} is no longer in the project", self.asset),
-            },
-        }
+        require_assets(ctx, [&self.asset])
     }
 
     fn display_name(&self) -> String {
@@ -85,10 +67,6 @@ impl StaticRisk for Relink {
     const RISK: Risk = Risk::NonDestructive;
 }
 
-fn is_link(file: &AssetFile) -> bool {
-    matches!(file, AssetFile::Linked { .. })
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 mod task {
     use super::super::Relinked;
@@ -103,16 +81,15 @@ mod task {
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
         Visibility, WhenUnwanted,
     };
-    use utils::{Result, ResultExt};
+    use utils::{OptionExt, Result};
 
     /// Reads the file found, and looks next to it for the other missing ones.
     #[derive(Debug)]
     pub struct FindFiles {
-        /// The asset relinked, where to, and whether it is a link.
-        pub asset: (AssetId, PathBuf, bool),
+        /// The asset relinked, and where to.
+        pub asset: (AssetId, PathBuf),
         /// The other missing assets, by the name their file had.
-        pub others: Vec<(AssetId, OsString, bool)>,
-        pub project_folder: Option<PathBuf>,
+        pub others: Vec<(AssetId, OsString)>,
     }
 
     impl Task for FindFiles {
@@ -167,36 +144,26 @@ mod task {
     }
 
     fn find(files: FindFiles) -> Result<Vec<FoundFile>> {
-        let (asset, path, is_linked) = files.asset;
-        let folder = files.project_folder.as_deref();
-        let mut found = vec![found_file(asset, &path, is_linked, folder)?];
+        let (asset, path) = files.asset;
+        let mut found = vec![found_file(asset, &path)?];
         if let Some(beside) = path.parent() {
-            for (other, name, is_linked) in files.others {
+            for (other, name) in files.others {
                 let candidate = beside.join(name);
                 if candidate.is_file() {
-                    found.push(found_file(other, &candidate, is_linked, folder)?);
+                    found.push(found_file(other, &candidate)?);
                 }
             }
         }
         Ok(found)
     }
 
-    fn found_file(
-        asset: AssetId,
-        path: &Path,
-        is_linked: bool,
-        project_folder: Option<&Path>,
-    ) -> Result<FoundFile> {
-        let bytes =
-            std::fs::read(path).with_context(|| format!("could not read '{}'", path.display()))?;
-        let relative = is_linked
-            .then(|| project_folder.and_then(|folder| pathdiff::diff_paths(path, folder)))
-            .flatten();
+    fn found_file(asset: AssetId, path: &Path) -> Result<FoundFile> {
+        let content_hash =
+            utils::hash_file(path)?.with_context(|| format!("'{}' is gone", path.display()))?;
         Ok(FoundFile {
             asset,
             path: path.to_owned(),
-            content_hash: utils::stable_hash_of_bytes(&bytes),
-            relative,
+            content_hash,
         })
     }
 }

@@ -184,7 +184,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
         image::Rgba([255, 0, 0, 255])
     );
 
-    let (scene, _) = editor.document().images().next().unwrap();
+    let (scene, _, _) = editor.document().images().next().unwrap();
     editor
         .run_command(scene::UpdateFromOrigin { scene })
         .unwrap();

@@ -27,40 +27,19 @@ pub use update_from_origin::UpdateFromOrigin;
 use super::require_scene;
 use crate::command::CommandContext;
 use crate::document::SceneId;
-use crate::project::OriginUpdate;
-use std::collections::BTreeSet;
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result};
 
 /// Brings the scene at `scene` to the newer version of what it came from:
 /// the library's, or its file's as the last check read it.
 fn update_from_origin(ctx: &mut CommandContext, scene: SceneId) -> Result<()> {
-    let edits = match (
-        ctx.document.update_in(scene, ctx.library),
-        ctx.origins.updates.get(&scene),
-    ) {
-        (Some(entry), _) => ctx.document.update_edits(scene, entry)?,
-        (None, Some(OriginUpdate::Isf(source))) => {
-            ctx.document.isf_file_update_edits(scene, source)?
-        }
-        (None, Some(OriginUpdate::Image { content_hash })) => {
-            ctx.document.image_file_update_edits(scene, *content_hash)?
-        }
-        (None, None) => {
-            return Err(internal_error!(
-                "updating scene {scene}, which is up to date"
-            ));
-        }
-    };
-    for edit in edits {
+    let version = ctx
+        .origins
+        .updates
+        .get(&scene)
+        .with_internal_context(|| format!("updating scene {scene}, which is up to date"))?
+        .clone();
+    for edit in ctx.document.update_edits(scene, version)? {
         ctx.apply(edit)?;
     }
     Ok(())
-}
-
-/// The scenes whose origin holds something newer: the library, or the file
-/// they came from.
-fn outdated(ctx: &CommandContext) -> BTreeSet<SceneId> {
-    let mut outdated = ctx.document.outdated_copies(ctx.library);
-    outdated.extend(ctx.origins.updates.keys());
-    outdated
 }

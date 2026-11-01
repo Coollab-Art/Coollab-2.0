@@ -3,18 +3,17 @@
 
 use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
-use crate::command::History;
-use crate::command::commands::scene::UpdateFromOrigin;
-use crate::document::AssetId;
-use crate::document::{Document, Edit, SceneId};
+use crate::command::{FOLLOWED_ORIGIN, History};
+use crate::document::{
+    AssetId, Document, Edit, NewVersion, Scene, SceneDefinition, SceneId,
+};
 use crate::errors::{Location, StatusKey};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::PlaceAt;
 use crate::project::{
-    Check, CopyAssetFiles, Origins, Project, SavingAs, UnsavedChanges, files_to_check, gather,
+    Check, CopyAssetFiles, Project, SavingAs, UnsavedChanges, files_to_copy, gather,
 };
-use compiler_frontend::scene_library::NodeDefinition;
 use loro::{LoroDoc, VersionVector};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -29,7 +28,7 @@ impl EditorState {
         is_untitled: bool,
         id: String,
         loro: LoroDoc,
-        definitions: BTreeMap<u64, Result<NodeDefinition>>,
+        definitions: BTreeMap<SceneId, SceneDefinition>,
         warnings: Vec<Error>,
     ) -> Result<()> {
         let mut document = Document::from_loro(loro, definitions)?;
@@ -37,7 +36,7 @@ impl EditorState {
         // A project always has a scene to place nodes in. Made after
         // `written`, so it is saved, and before the history, so it can't be
         // undone.
-        if document.scene_count() == 0 {
+        if document.graph_scene_count() == 0 {
             Edit::AddScene {
                 id: SceneId::new()?,
                 name: "Scene 1".to_owned(),
@@ -51,7 +50,8 @@ impl EditorState {
         self.document = document;
         // What it showed was the other project's.
         self.node_graph = NodeGraphState::new();
-        self.checked_asset_files.clear();
+        self.copied_assets.clear();
+        self.copies_looked_for_at = None;
         self.projects.current = Some(project);
         for warning in warnings {
             self.errors.report(warning, None);
@@ -59,25 +59,35 @@ impl EditorState {
         Ok(())
     }
 
-    /// Copies into the project the files its stored assets name, those not
-    /// checked yet: what an edit that adds or updates one leaves to do.
+    /// Copies into the project the files its stored assets name, those added
+    /// or updated since the last look: what an edit that adds or updates one
+    /// leaves to do. Looks again only once the document changed, or a file
+    /// went missing.
     pub(super) fn copy_asset_files(&mut self) {
         self.copying_asset_files
             .retain(|copying| !copying.is_finished());
         let Some(project) = &self.projects.current else {
             return;
         };
-        let files = files_to_check(
-            &self.document,
-            project.folder(),
-            &mut self.checked_asset_files,
-        );
+        let revision = self.document.revision();
+        if self.copies_looked_for_at == Some(revision) {
+            return;
+        }
+        self.copies_looked_for_at = Some(revision);
+        let files = files_to_copy(&self.document, project.folder(), &mut self.copied_assets);
         if files.is_empty() {
             return;
         }
         match self.tasks.spawn(CopyAssetFiles { files }) {
             Ok(copying) => self.copying_asset_files.push(copying),
             Err(error) => self.errors.report(error, None),
+        }
+    }
+
+    /// Forgets that `assets` were copied in, so the next look tries again.
+    pub fn copies_failed(&mut self, assets: Vec<AssetId>) {
+        for asset in assets {
+            self.copied_assets.remove(&asset);
         }
     }
 
@@ -103,26 +113,77 @@ impl EditorState {
         Some(gather(&self.document, project.folder()))
     }
 
-    /// Takes what a check of the project's files found: the updates to offer,
-    /// taken at once for a scene that follows its origin, and the files gone.
-    /// A linked file that changed is read again.
-    pub fn origins_checked(&mut self, found: Origins, links_changed: bool) {
+    /// Takes what a check of the project's files found: the newer versions of
+    /// the files scenes came from, and the files gone. A linked file that
+    /// changed is read again.
+    pub fn origins_checked(
+        &mut self,
+        (file_updates, missing): (BTreeMap<SceneId, NewVersion>, BTreeSet<AssetId>),
+        links_changed: bool,
+    ) {
         if links_changed {
             self.recompile();
         }
-        let library_updates = self.document.outdated_copies(&self.scene_library);
-        let following: Vec<SceneId> = found
-            .updates
-            .keys()
-            .chain(&library_updates)
-            .filter(|scene| self.document.follows_origin(**scene))
-            .copied()
-            .collect();
-        for scene in following {
-            self.push_command(UpdateFromOrigin { scene });
+        self.report_missing_files(&missing);
+        self.origins.files_checked(file_updates, missing);
+    }
+
+    /// Brings the updates on offer in line with the document, the library and
+    /// the files, and takes those of the scenes that follow their origin.
+    pub(super) fn refresh_origins(&mut self) {
+        if self.origins.refresh(&self.document, &self.scene_library) {
+            self.follow_origins();
         }
-        self.report_missing_files(&found.missing);
-        self.origins = found;
+    }
+
+    /// Updates each scene that follows its origin to the newer version on
+    /// offer, off the undo history: undo never steps through each save of
+    /// an image being painted. One that fails is reported once per version.
+    fn follow_origins(&mut self) {
+        let following: Vec<(SceneId, NewVersion)> = self
+            .origins
+            .updates
+            .iter()
+            .filter(|(scene, version)| {
+                self.document
+                    .scene(**scene)
+                    .is_some_and(Scene::follows_origin)
+                    && !self
+                        .failed_follows
+                        .contains(&(**scene, version.origin.content_hash()))
+            })
+            .map(|(scene, version)| (*scene, version.clone()))
+            .collect();
+        for (scene, version) in following {
+            let content_hash = version.origin.content_hash();
+            let before = self.document.loro().oplog_frontiers();
+            let applied = self
+                .document
+                .update_edits(scene, version)
+                .and_then(|edits| {
+                    edits
+                        .into_iter()
+                        .try_for_each(|edit| edit.apply(&mut self.document))
+                });
+            match applied {
+                Ok(()) => self.document.commit(Some(FOLLOWED_ORIGIN)),
+                Err(error) => {
+                    self.failed_follows.insert((scene, content_hash));
+                    let name = self
+                        .document
+                        .scene(scene)
+                        .map_or_else(String::new, |scene| scene.name().to_owned());
+                    let error = match self.document.revert_to(&before, FOLLOWED_ORIGIN) {
+                        Ok(()) => error,
+                        Err(revert_error) => revert_error,
+                    };
+                    self.errors.report(
+                        error.context(format!("could not follow the newer version of '{name}'")),
+                        None,
+                    );
+                }
+            }
+        }
     }
 
     /// A status on each node whose file is nowhere, and none on the others.

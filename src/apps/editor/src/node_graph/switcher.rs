@@ -1,5 +1,5 @@
 use crate::command::{CommandQueue, commands};
-use crate::document::{NodeId, ProjectCatalog, SceneId};
+use crate::document::{Document, NodeId, SceneId};
 use crate::nodes_menu::nodes_menu;
 use compiler_frontend::scene_library::{NodeDefinition, SceneLibrary};
 use egui::{Color32, Ui};
@@ -69,7 +69,7 @@ pub(super) fn draw_switcher_body(
     active_card: Option<usize>,
     node_id: NodeId,
     library: &SceneLibrary,
-    catalog: &ProjectCatalog,
+    document: &Document,
     commands: &mut CommandQueue,
 ) {
     // Graph-space sizes; the canvas lays node content out at the zoom when
@@ -85,6 +85,7 @@ pub(super) fn draw_switcher_body(
     // `ui.rect_contains_pointer` on the canvas's transformed sublayer is not).
     let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
         ui.horizontal(|ui| {
+            let catalog = document.catalog();
             for (index, card) in switcher.cards.iter().enumerate() {
                 let name = catalog.name(card.scene);
                 if draw_switcher_card(ui, card, name, active_card == Some(index)) {
@@ -161,16 +162,16 @@ pub(super) fn draw_switcher_body(
         .id(popup_id)
         .anchor(to_global * plus_rect)
         .show(|ui| {
-            if let Some(definition) = nodes_menu(ui, library, catalog, NodeDefinition::is_scene) {
+            if let Some(placing) = nodes_menu(ui, library, document, NodeDefinition::is_scene) {
                 commands.push(commands::switcher::AddCard {
                     node: node_id,
-                    definition,
+                    placing,
                 });
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }
         });
 
-    draw_transition_slot(ui, switcher, node_id, library, catalog, commands);
+    draw_transition_slot(ui, switcher, node_id, library, document, commands);
 }
 
 /// The one transition the switcher crossfades every switch with. A slot rather
@@ -181,12 +182,12 @@ fn draw_transition_slot(
     switcher: &SwitcherNode,
     node_id: NodeId,
     library: &SceneLibrary,
-    catalog: &ProjectCatalog,
+    document: &Document,
     commands: &mut CommandQueue,
 ) {
     let scale = egui_noodle::content_scale(ui);
     let label = match switcher.transition {
-        Some(transition) => format!("Transition: {}", catalog.name(transition)),
+        Some(transition) => format!("Transition: {}", document.catalog().name(transition)),
         None => "Transition: cut".to_owned(),
     };
     let response = ui.add(
@@ -206,16 +207,15 @@ fn draw_transition_slot(
             if ui.button("Cut (no transition)").clicked() {
                 commands.push(commands::switcher::SetTransition {
                     node: node_id,
-                    definition: None,
+                    placing: None,
                 });
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }
-            if let Some(definition) =
-                nodes_menu(ui, library, catalog, NodeDefinition::is_transition)
+            if let Some(placing) = nodes_menu(ui, library, document, NodeDefinition::is_transition)
             {
                 commands.push(commands::switcher::SetTransition {
                     node: node_id,
-                    definition: Some(definition),
+                    placing: Some(placing),
                 });
                 egui::Popup::close_id(ui.ctx(), popup_id);
             }

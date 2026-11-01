@@ -2,11 +2,14 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AssetId, AuthoredNode, Edit, NodeId, SceneId, SceneNode};
-use crate::project::{Imported, PlaceAt};
+use crate::document::{
+    AuthoredNode, Edit, ImageLeaf, Leaf, LeafScene, NewVersion, NodeId, SceneId, SceneNode,
+};
+use crate::project::{Imported, ImportedContent, PlaceAt};
+use crate::command::commands::require_scene;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use utils::Result;
 
 /// Between the nodes of the scenes `place_at` places, side by side.
@@ -14,8 +17,8 @@ const SPACING: f32 = 250.0;
 
 /// Add the scenes `project.import` made of the user's files, with the assets
 /// they need, under their tags - one undo step - and, with `place_at`, a node
-/// for each. An ISF's image the project already stores is shared. Answers
-/// with the new scenes' ids.
+/// for each. A file the project already stores is shared. Answers with the
+/// new scenes' ids.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddImported {
@@ -43,18 +46,15 @@ impl Command for AddImported {
                 nodes.push(id);
             }
             ctx.node_graph.show_scene(place_at.scene);
-            ctx.node_graph.set_selection(
-                nodes
-                    .into_iter()
-                    .collect::<std::collections::BTreeSet<NodeId>>(),
-            );
+            ctx.node_graph
+                .set_selection(nodes.into_iter().collect::<BTreeSet<NodeId>>());
         }
         Ok(CommandOutput::Json(serde_json::json!({ "scenes": added })).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match self.place_at {
-            Some(place_at) => super::super::require_scene(ctx, place_at.scene),
+            Some(place_at) => require_scene(ctx, place_at.scene),
             None => Availability::Available,
         }
     }
@@ -77,48 +77,31 @@ impl StaticRisk for AddImported {
 
 /// Adds one imported scene with its assets, and answers its id.
 fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
-    let id = SceneId::new()?;
-    let tags = match imported {
-        Imported::Image {
-            scene,
-            asset: (asset_id, asset),
-            tags,
-        } => {
-            ctx.apply(Edit::AddAsset {
-                id: asset_id,
-                asset,
-            })?;
-            ctx.apply(Edit::AddImage { id, scene })?;
-            tags
+    let Imported {
+        name,
+        tags,
+        content,
+    } = imported;
+    let scene = match content {
+        ImportedContent::Copied { path, source } => {
+            let version = NewVersion::of_file(path, source);
+            let (scene, edits) = ctx.document.leaf_of(&name, version, None)?;
+            for edit in edits {
+                ctx.apply(edit)?;
+            }
+            scene
         }
-        Imported::Isf {
-            mut scene,
-            assets,
-            tags,
-        } => {
-            // An image the project stores already is shared.
-            let mut renamed = BTreeMap::<AssetId, AssetId>::new();
-            for (asset_id, asset) in assets {
-                let shared = asset
-                    .content_hash
-                    .and_then(|content_hash| ctx.document.asset_holding(content_hash));
-                match shared {
-                    Some(shared) => {
-                        renamed.insert(asset_id, shared);
-                    }
-                    None => ctx.apply(Edit::AddAsset {
-                        id: asset_id,
-                        asset,
-                    })?,
-                }
+        ImportedContent::Placed { asset: (id, asset) } => {
+            ctx.apply(Edit::AddAsset { id, asset })?;
+            LeafScene {
+                name,
+                origin: None,
+                leaf: Leaf::Image(ImageLeaf { asset: id }),
             }
-            for asset in scene.imported.values_mut() {
-                *asset = renamed.get(asset).copied().unwrap_or(*asset);
-            }
-            ctx.apply(Edit::AddIsf { id, copy: scene })?;
-            tags
         }
     };
+    let id = SceneId::new()?;
+    ctx.apply(Edit::AddLeaf { id, scene })?;
     if !tags.is_empty() {
         ctx.apply(Edit::SetTags { scene: id, tags })?;
     }

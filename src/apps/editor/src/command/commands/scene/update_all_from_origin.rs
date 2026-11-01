@@ -15,14 +15,15 @@ pub struct UpdateAllFromOrigin;
 
 impl Command for UpdateAllFromOrigin {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        for scene in super::outdated(ctx) {
+        let outdated: Vec<_> = ctx.origins.updates.keys().copied().collect();
+        for scene in outdated {
             super::update_from_origin(ctx, scene)?;
         }
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if super::outdated(ctx).is_empty() {
+        if ctx.origins.updates.is_empty() {
             Availability::Unavailable {
                 reason: "every scene is the newest version of what it came from".to_owned(),
             }

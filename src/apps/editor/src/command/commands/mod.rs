@@ -31,14 +31,16 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AuthoredNode, Edit, IsfScene, NodeId, Origin, PortableNodes, SceneId,
-    SceneNode,
+    AssetFile, AssetId, AuthoredNode, Edit, LeafScene, NewVersion, NodeId, PortableAsset,
+    PortableNodes, SceneId, SceneNode,
 };
 use crate::node_graph::SwitcherNode;
+use compiler_frontend::isf_source::ImportedFile;
 use compiler_frontend::scene_library::{LibraryEntryId, NodeConfig, NodeDefinition};
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
 use std::collections::BTreeMap;
+use std::path::Path;
 use utils::{OptionExt, Result};
 
 /// Every command the palette offers: the ones that take no arguments, since
@@ -99,8 +101,24 @@ fn require_nodes<'a>(
     }
 }
 
+/// Available only while every asset named is in the document.
+fn require_assets<'a>(
+    ctx: &CommandContext,
+    assets: impl IntoIterator<Item = &'a AssetId>,
+) -> Availability {
+    match assets
+        .into_iter()
+        .find(|asset| ctx.document.asset(**asset).is_none())
+    {
+        Some(missing) => Availability::Unavailable {
+            reason: format!("asset {missing} is no longer in the project"),
+        },
+        None => Availability::Available,
+    }
+}
+
 /// The open project's folder: where its files are.
-fn project_folder<'a>(ctx: &'a CommandContext) -> Option<&'a std::path::Path> {
+fn project_folder<'a>(ctx: &'a CommandContext) -> Option<&'a Path> {
     ctx.projects
         .current
         .as_ref()
@@ -109,9 +127,9 @@ fn project_folder<'a>(ctx: &'a CommandContext) -> Option<&'a std::path::Path> {
 
 /// Available only while `scene` is in the document.
 fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
-    match ctx.document.scene(scene) {
-        Some(_) => Availability::Available,
-        None => Availability::Unavailable {
+    match ctx.document.contains_scene(scene) {
+        true => Availability::Available,
+        false => Availability::Unavailable {
             reason: format!("scene {scene} is no longer in the project"),
         },
     }
@@ -119,12 +137,12 @@ fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
 
 /// What a node is placed from: an entry of the library, which the project
 /// copies first, or a scene the project holds - one the user imported.
-/// Written as the entry's id, or as `{ "scene": id }`.
+/// Written `{ "library": <entry> }` or `{ "scene": "<id>" }`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
-#[serde(untagged)]
+#[serde(rename_all = "snake_case")]
 pub enum Placing {
     Library(LibraryEntryId),
-    Project { scene: SceneId },
+    Scene(SceneId),
 }
 
 impl From<LibraryEntryId> for Placing {
@@ -138,7 +156,7 @@ impl Placing {
     fn name(&self) -> String {
         match self {
             Placing::Library(entry) => entry.name.clone(),
-            Placing::Project { scene } => format!("scene {scene}"),
+            Placing::Scene(scene) => format!("scene {scene}"),
         }
     }
 
@@ -146,7 +164,7 @@ impl Placing {
     fn definition<'a>(&self, ctx: &'a CommandContext) -> Option<&'a NodeDefinition> {
         match self {
             Placing::Library(entry) => ctx.library.find(entry).map(|entry| &entry.definition),
-            Placing::Project { scene } => ctx.document.definition(*scene),
+            Placing::Scene(scene) => ctx.document.definition(*scene),
         }
     }
 
@@ -155,7 +173,7 @@ impl Placing {
         match (self, self.definition(ctx)) {
             (_, Some(_)) => Availability::Available,
             (Placing::Library(entry), None) => missing_definition(entry),
-            (Placing::Project { scene }, None) => Availability::Unavailable {
+            (Placing::Scene(scene), None) => Availability::Unavailable {
                 reason: format!("scene {scene} is no longer in the project"),
             },
         }
@@ -166,7 +184,7 @@ impl Placing {
     fn scene(&self, ctx: &mut CommandContext) -> Result<SceneId> {
         match self {
             Placing::Library(entry) => ensure_copy(ctx, entry),
-            Placing::Project { scene } => Ok(*scene),
+            Placing::Scene(scene) => Ok(*scene),
         }
     }
 }
@@ -188,37 +206,23 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
     let entry = ctx.library.find(definition).with_internal_context(|| {
         format!("copying {}, which the library lacks", definition.name)
     })?;
-    let origin = Origin::of(entry).with_internal_context(|| {
+    let version = NewVersion::of_entry(entry).with_internal_context(|| {
         format!("{} is a builtin, which is never copied", definition.name)
     })?;
-    if let Some(existing) = ctx.document.existing_copy(&origin) {
+    if let Some(existing) = ctx.document.existing_copy(&version.origin) {
         return Ok(existing);
     }
-    if let Some((image, edits)) = ctx.document.image_copy_of(entry)? {
-        for edit in edits {
-            ctx.apply(edit)?;
-        }
-        let id = SceneId::new()?;
-        ctx.apply(Edit::AddImage { id, scene: image })?;
-        return Ok(id);
-    }
-    let (copy, edits) = ctx
-        .document
-        .copy_of(entry, None)?
-        .internal_context("a library entry with an origin is neither an image nor an ISF")?;
+    let (scene, edits) = ctx.document.leaf_of(&entry.id.name, version, None)?;
     for edit in edits {
         ctx.apply(edit)?;
     }
-    adopt_copy(ctx, copy)
+    add_leaf(ctx, scene)
 }
 
-/// The project's copy of the same content as `copy`, else `copy` added.
-fn adopt_copy(ctx: &mut CommandContext, copy: IsfScene) -> Result<SceneId> {
-    if let Some(existing) = ctx.document.existing_copy(&copy.origin) {
-        return Ok(existing);
-    }
+/// Adds `scene`, answering its new id.
+fn add_leaf(ctx: &mut CommandContext, scene: LeafScene) -> Result<SceneId> {
     let id = SceneId::new()?;
-    ctx.apply(Edit::AddIsf { id, copy })?;
+    ctx.apply(Edit::AddLeaf { id, scene })?;
     Ok(id)
 }
 
@@ -242,7 +246,7 @@ fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNo
 
 /// Adds `nodes` to `scene`, moved by `offset`, with their pin values and the
 /// wires between them, under fresh ids - so the same nodes can be added twice -
-/// sharing the library copies the project already holds and adding the
+/// sharing the scenes and files the project already holds and adding the
 /// others. Returns each node's new id by its old one.
 fn add_portable_nodes(
     ctx: &mut CommandContext,
@@ -253,65 +257,28 @@ fn add_portable_nodes(
     // The files first: the scenes name them.
     let mut assets = BTreeMap::new();
     for (id, portable) in nodes.assets {
-        let shared = portable
-            .asset
-            .content_hash
-            .and_then(|content_hash| ctx.document.asset_holding(content_hash));
-        let kept = match (ctx.document.asset(id), shared) {
-            // From this project.
-            (Some(_), _) => id,
-            (None, Some(shared)) => shared,
-            (None, None) => {
-                let mut asset = portable.asset;
-                match &mut asset.file {
-                    // Copied in from the project it comes from
-                    // (`project::CopyAssetFiles`).
-                    // TODO(Assets) that project's file becomes its origin,
-                    // what its updates are then read from: remember the
-                    // file's own origin apart from where to copy it from.
-                    AssetFile::Stored { .. } => {
-                        if let Some(file) = portable.file {
-                            asset.origin = Some(file);
-                        }
-                    }
-                    // Relative to the other project's folder.
-                    AssetFile::Linked { relative, absolute } => *relative = absolute.clone(),
-                }
-                ctx.apply(Edit::AddAsset { id, asset })?;
-                id
-            }
-        };
+        let kept = add_portable_asset(ctx, id, portable)?;
         assets.insert(id, kept);
     }
-    let rename_asset = |id: AssetId| assets.get(&id).copied().unwrap_or(id);
-
-    let mut isfs = BTreeMap::new();
-    for (id, mut copy) in nodes.isfs {
-        for asset in copy.imported.values_mut() {
-            *asset = rename_asset(*asset);
-        }
-        let copied = adopt_copy(ctx, copy)?;
-        isfs.insert(id, copied);
-    }
-    for (id, mut image) in nodes.images {
-        image.asset = rename_asset(image.asset);
-        let existing = match &image.origin {
-            _ if ctx.document.definition(id).is_some() => Some(id),
-            Some(origin) => ctx.document.existing_copy(origin),
-            None => None,
+    let mut scenes = BTreeMap::new();
+    for (id, mut leaf) in nodes.scenes {
+        leaf.leaf = leaf
+            .leaf
+            .with_assets_renamed(|asset| assets.get(&asset).copied().unwrap_or(asset));
+        let same_here = ctx
+            .document
+            .scene(id)
+            .is_some_and(|here| here.leaf() == Some(&leaf.leaf));
+        let shared = leaf
+            .origin
+            .as_ref()
+            .and_then(|origin| ctx.document.existing_copy(origin));
+        let kept = match (same_here, shared) {
+            (true, _) => id,
+            (false, Some(shared)) => shared,
+            (false, None) => add_leaf(ctx, leaf)?,
         };
-        let kept = match existing {
-            Some(existing) => existing,
-            None => {
-                let new_id = SceneId::new()?;
-                ctx.apply(Edit::AddImage {
-                    id: new_id,
-                    scene: image,
-                })?;
-                new_id
-            }
-        };
-        isfs.insert(id, kept);
+        scenes.insert(id, kept);
     }
 
     let mut added = BTreeMap::new();
@@ -320,7 +287,7 @@ fn add_portable_nodes(
         added.insert(node.id, id);
         let authored = node
             .authored
-            .with_scenes_renamed(|old| isfs.get(&old).copied().unwrap_or(old));
+            .with_scenes_renamed(|old| scenes.get(&old).copied().unwrap_or(old));
         ctx.apply(Edit::AddNode {
             id,
             scene,
@@ -351,4 +318,36 @@ fn add_portable_nodes(
         }))?;
     }
     Ok(added)
+}
+
+/// The asset `portable` is in this project, answered by id: the same when it
+/// comes from this project or its file was unpacked into it already, the
+/// project's asset of the same bytes, or one added - copied in from the
+/// project it comes from, or linked where that one linked it.
+fn add_portable_asset(
+    ctx: &mut CommandContext,
+    id: AssetId,
+    portable: PortableAsset,
+) -> Result<AssetId> {
+    if ctx.document.asset(id).is_some() {
+        return Ok(id);
+    }
+    let PortableAsset { mut asset, file } = portable;
+    match (&mut asset.file, file, asset.content_hash) {
+        (AssetFile::Stored { .. }, Some(path), Some(content_hash)) => {
+            let mut edits = Vec::new();
+            let file = ImportedFile { path, content_hash };
+            let kept = ctx.document.asset_for(&file, None, None, &mut edits)?;
+            for edit in edits {
+                ctx.apply(edit)?;
+            }
+            return Ok(kept);
+        }
+        // Relative to the other project's folder.
+        (AssetFile::Linked { relative, absolute }, _, _) => *relative = absolute.clone(),
+        // Unpacked into the project already.
+        (AssetFile::Stored { .. }, _, _) => asset.copy_from = None,
+    }
+    ctx.apply(Edit::AddAsset { id, asset })?;
+    Ok(id)
 }

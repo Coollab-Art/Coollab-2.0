@@ -18,7 +18,7 @@ use utils::{OptionExt, Result};
 /// came from are fed by the node's image.
 #[derive(Deserialize, JsonSchema)]
 pub struct AddNodeCompletingWire {
-    pub definition: Placing,
+    pub placing: Placing,
     /// Graph space, the node's top-left corner.
     #[schemars(with = "schema::Xy")]
     pub pos: Pos2,
@@ -35,12 +35,12 @@ impl Command for AddNodeCompletingWire {
         .internal_context("completing a wire from no node of any scene")?;
         let id = ctx.node_ids.mint();
         let definition = self
-            .definition
+            .placing
             .definition(ctx)
-            .with_context(|| format!("{} is gone", self.definition.name()))?;
+            .with_context(|| format!("{} is gone", self.placing.name()))?;
         let image_input = first_image_input(definition);
         let image_output = image_output_of(definition).map(|output| OutPin { node: id, output });
-        let authored = placed_node(ctx, &self.definition)?;
+        let authored = placed_node(ctx, &self.placing)?;
         ctx.apply(Edit::AddNode {
             id,
             scene,
@@ -88,7 +88,7 @@ impl Command for AddNodeCompletingWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let unavailable @ Availability::Unavailable { .. } = self.definition.require(ctx) {
+        if let unavailable @ Availability::Unavailable { .. } = self.placing.require(ctx) {
             return unavailable;
         }
         let ends: Vec<_> = match &self.dangling {
@@ -99,7 +99,7 @@ impl Command for AddNodeCompletingWire {
     }
 
     fn display_name(&self) -> String {
-        format!("Add node {} on the wire", self.definition.name())
+        format!("Add node {} on the wire", self.placing.name())
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

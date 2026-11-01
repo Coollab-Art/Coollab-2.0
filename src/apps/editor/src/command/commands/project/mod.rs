@@ -38,8 +38,8 @@ fn switch_project(ctx: &CommandContext, switch: Switch) -> Result<CommandComplet
     Ok(CommandCompletion::Pending(handle))
 }
 
-/// Saving as needs a project to save - there is none until the first one
-/// has opened, at startup.
+/// Saving as, importing, cleaning up need a project - there is none until the
+/// first one has opened, at startup.
 fn require_open_project(ctx: &CommandContext) -> Availability {
     match ctx.projects.current {
         Some(_) => Availability::Available,

@@ -46,7 +46,7 @@ fn a_node_added_on_a_dangling_wire_is_wired_to_it() {
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
 
     let added = editor.node(graph::AddNodeCompletingWire {
-        definition: def_id("post.fs").into(),
+        placing: def_id("post.fs").into(),
         pos: Pos2::new(300.0, 0.0),
         dangling: DanglingWire::FromOutputs(vec![image_output(generator)]),
     });
@@ -127,16 +127,16 @@ fn a_switchers_cards_and_transition_are_edits_undo_takes_back() {
     editor
         .run_command(switcher::SetTransition {
             node,
-            definition: Some(def_id("crossfade.fs").into()),
+            placing: Some(def_id("crossfade.fs").into()),
         })
         .unwrap();
     // Replacing the switcher for its transition keeps the active card, a
     // value set on its pin rather than part of what it is built from.
     assert_eq!(active_card(&editor, node), Some(1));
     let transition = switcher_node(&editor, node).transition.unwrap();
-    let catalog = editor.document().catalog();
+    let origin = editor.document().scene(transition).unwrap().origin();
     assert_eq!(
-        catalog.copy(transition).unwrap().origin.entry().cloned(),
+        origin.and_then(|origin| origin.entry()).cloned(),
         Some(def_id("crossfade.fs"))
     );
 

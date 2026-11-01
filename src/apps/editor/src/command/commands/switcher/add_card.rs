@@ -13,12 +13,12 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct AddCard {
     pub node: NodeId,
-    pub definition: Placing,
+    pub placing: Placing,
 }
 
 impl Command for AddCard {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let scene = self.definition.scene(ctx)?;
+        let scene = self.placing.scene(ctx)?;
         let mut switcher = super::switcher_at(ctx, self.node)?.clone();
         switcher
             .cards
@@ -31,14 +31,14 @@ impl Command for AddCard {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(definition) = self.definition.definition(ctx) else {
-            return self.definition.require(ctx);
+        let Some(definition) = self.placing.definition(ctx) else {
+            return self.placing.require(ctx);
         };
         if !definition.is_scene() {
             return Availability::Unavailable {
                 reason: format!(
                     "{} takes an image, so it modifies a scene rather than being one - put it after the switcher instead",
-                    self.definition.name()
+                    self.placing.name()
                 ),
             };
         }
@@ -46,7 +46,7 @@ impl Command for AddCard {
     }
 
     fn display_name(&self) -> String {
-        format!("Add card {}", self.definition.name())
+        format!("Add card {}", self.placing.name())
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

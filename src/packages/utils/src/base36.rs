@@ -17,14 +17,49 @@ pub fn stable_hash_of_bytes(bytes: &[u8]) -> u64 {
 }
 
 fn fnv1a(bytes: impl Iterator<Item = u8>) -> u64 {
-    const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
-    const FNV_PRIME: u64 = 0x100000001b3;
-    let mut hash = FNV_OFFSET_BASIS;
+    let mut hasher = StableHasher::new();
     for byte in bytes {
-        hash ^= byte as u64;
-        hash = hash.wrapping_mul(FNV_PRIME);
+        hasher.write_byte(byte);
     }
-    hash
+    hasher.finish()
+}
+
+/// [`stable_hash_of_bytes`] fed piece by piece: a file hashed chunk by chunk
+/// hashes as it would whole, without being held in memory.
+#[derive(Clone, Copy, Debug)]
+pub struct StableHasher {
+    hash: u64,
+}
+
+impl Default for StableHasher {
+    fn default() -> Self {
+        const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
+        Self {
+            hash: FNV_OFFSET_BASIS,
+        }
+    }
+}
+
+impl StableHasher {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_byte(*byte);
+        }
+    }
+
+    fn write_byte(&mut self, byte: u8) {
+        const FNV_PRIME: u64 = 0x100000001b3;
+        self.hash ^= byte as u64;
+        self.hash = self.hash.wrapping_mul(FNV_PRIME);
+    }
+
+    pub fn finish(&self) -> u64 {
+        self.hash
+    }
 }
 
 pub fn format_base36(value: u64) -> String {
@@ -45,6 +80,17 @@ pub fn format_base36(value: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What lets a stored hash be checked against a file read in chunks.
+    #[test]
+    fn hashing_in_pieces_hashes_as_hashing_whole() {
+        let bytes = b"a file read in pieces of any size";
+        let mut hasher = StableHasher::new();
+        for piece in bytes.chunks(5) {
+            hasher.write(piece);
+        }
+        assert_eq!(hasher.finish(), stable_hash_of_bytes(bytes));
+    }
 
     #[test]
     fn format_base36_zero() {

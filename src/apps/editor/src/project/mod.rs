@@ -12,12 +12,12 @@ mod save;
 mod scene_package;
 mod switch;
 
-pub use asset_files::{CopyAssetFiles, files_to_check};
+pub use asset_files::{CopyAssetFiles, files_to_copy};
 pub use folder::MANIFEST;
-pub use import::{Imported, LargeFiles, PlaceAt};
+pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
-pub use origins::{Check, FoundFile, OriginUpdate, Origins, WatchOrigins, gather};
+pub use origins::{Check, FoundFile, Origins, WatchOrigins, gather};
 pub use save::{SaveProject, UnsavedChanges};
 #[cfg(not(target_arch = "wasm32"))]
 pub use scene_package::{read_scene_package, write_scene_package};

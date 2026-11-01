@@ -13,7 +13,7 @@ fn add(editor: &mut TestEditor, name: &str) -> crate::document::NodeId {
 
 fn add_command(editor: &TestEditor, name: &str) -> Box<dyn Command> {
     Box::new(commands::graph::AddNode {
-        definition: def_id(name).into(),
+        placing: def_id(name).into(),
         scene: super::shown_scene(editor),
         pos: Pos2::ZERO,
     })
@@ -123,7 +123,7 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
     let before = (nodes(&editor), wires(&editor));
 
     let b = editor.node(commands::graph::InsertNodeIntoWire {
-        definition: def_id("float_then_image.fs").into(),
+        placing: def_id("float_then_image.fs").into(),
         wire: wire(a, c, "inputImage"),
         center: Pos2::new(100.0, 0.0),
     });

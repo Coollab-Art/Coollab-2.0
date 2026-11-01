@@ -35,7 +35,7 @@ mod ui_automation;
 
 pub use painting::PaintTarget;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
@@ -51,7 +51,7 @@ use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
-use crate::document::{AssetId, Document, NodeIdMinter};
+use crate::document::{AssetId, Document, NodeIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
@@ -140,11 +140,17 @@ pub struct EditorState {
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
-    /// The stored assets whose file was checked this session, at their
-    /// revision (`project::files_to_check`).
-    checked_asset_files: BTreeSet<(AssetId, u64)>,
-    /// What the files the project's scenes came from hold, last checked.
+    /// The revision each stored asset's file was last brought in at
+    /// (`project::files_to_copy`).
+    copied_assets: BTreeMap<AssetId, u64>,
+    /// The document's revision the assets to copy were last looked for at.
+    copies_looked_for_at: Option<u64>,
+    /// Which scenes' origins hold a newer version, and which files the
+    /// project misses.
     origins: Origins,
+    /// The automatic updates of scenes that follow their origin that failed,
+    /// by scene and version: each reported once, not tried again.
+    failed_follows: BTreeSet<(SceneId, u64)>,
     /// The copies of the project's files still running.
     copying_asset_files: Vec<tasks::TaskHandle<()>>,
     /// The cleanup dialog, while it is open.
@@ -344,11 +350,13 @@ impl EditorState {
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
-            checked_asset_files: BTreeSet::new(),
+            copied_assets: BTreeMap::new(),
+            copies_looked_for_at: None,
             large_import: None,
             cleanup: None,
             copying_asset_files: Vec::new(),
             origins: Origins::default(),
+            failed_follows: BTreeSet::new(),
             tasks,
             compiling: None,
             runtime,

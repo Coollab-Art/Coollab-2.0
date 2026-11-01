@@ -4,6 +4,12 @@ use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use url::Url;
 
+/// Its extension, lowercased - what tells a file's kind whatever the case it
+/// was saved with; `None` without one.
+pub fn extension_lowercase(path: &Path) -> Option<String> {
+    Some(path.extension()?.to_string_lossy().to_lowercase())
+}
+
 /// Falls back to the full path's display string when `path` has no filename
 /// component (e.g. `..` or a root).
 pub fn display_filename(path: &Path) -> String {

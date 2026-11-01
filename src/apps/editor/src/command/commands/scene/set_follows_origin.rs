@@ -28,12 +28,7 @@ impl Command for SetFollowsOrigin {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match ctx.document.tags(self.scene) {
-            Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: format!("scene {} is no longer in the project", self.scene),
-            },
-        }
+        super::require_scene(ctx, self.scene)
     }
 
     fn display_name(&self) -> String {

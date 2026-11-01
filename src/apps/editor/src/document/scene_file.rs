@@ -1,13 +1,11 @@
 //! Nodes made to leave their project: some nodes of a scene with the wires
 //! between them, the scenes they run and the files those use, as they are
-//! now, with no history, so they carry nothing that was deleted. What the clipboard holds,
-//! and with a name, what a `.coollab-scene` file holds
+//! now, with no history, so they carry nothing that was deleted. What the
+//! clipboard holds, and with a name, what a `.coollab-scene` file holds
 //! (`211-Scenes and Library Copies.md`). Adding them to a project gives every
 //! node fresh ids, so the same ones can be added twice.
 
-use super::{
-    Asset, AssetFile, AssetId, AuthoredNode, Document, ImageScene, IsfScene, NodeId, SceneId,
-};
+use super::{Asset, AssetFile, AssetId, AuthoredNode, Document, LeafScene, NodeId, SceneId};
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
@@ -38,11 +36,8 @@ pub struct PortableNodes {
     /// Between the nodes only.
     pub wires: Vec<Wire<NodeId>>,
     /// The ones the nodes run, by the ids they name them by.
-    pub isfs: BTreeMap<SceneId, IsfScene>,
-    #[serde(default)]
-    pub images: BTreeMap<SceneId, ImageScene>,
+    pub scenes: BTreeMap<SceneId, LeafScene>,
     /// The files those scenes use.
-    #[serde(default)]
     pub assets: BTreeMap<AssetId, PortableAsset>,
 }
 
@@ -71,10 +66,12 @@ impl SceneFile {
     /// are in the project at `folder`.
     pub fn of(document: &Document, scene: SceneId, folder: Option<&Path>) -> Result<Self> {
         let projected = document
-            .scenes
-            .get(&scene)
+            .scene(scene)
             .with_internal_context(|| format!("exporting scene {scene}, which is not there"))?;
-        let nodes: BTreeSet<NodeId> = projected.graph.nodes().map(|(id, _)| id).collect();
+        let graph = projected
+            .graph_scene()
+            .with_internal_context(|| format!("exporting scene {scene}, which is no graph"))?;
+        let nodes: BTreeSet<NodeId> = graph.graph.nodes().map(|(id, _)| id).collect();
         Ok(Self {
             name: projected.name.clone(),
             nodes: PortableNodes::of(document, &nodes, folder),
@@ -104,7 +101,7 @@ impl PortableNodes {
             .filter_map(|node| document.scene_of(node.id))
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .filter_map(|scene| document.scenes.get(&scene))
+            .filter_map(|scene| document.scene(scene)?.graph_scene())
             .flat_map(|scene| scene.stored_wires.iter().copied())
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .collect();
@@ -112,13 +109,17 @@ impl PortableNodes {
             .iter()
             .flat_map(|node| node.authored.scenes())
             .collect();
-        let isfs = scenes
+        let leaves = scenes
             .iter()
-            .filter_map(|id| Some((*id, document.isfs.get(id)?.clone())))
-            .collect();
-        let images = scenes
-            .iter()
-            .filter_map(|id| Some((*id, document.images.get(id)?.clone())))
+            .filter_map(|id| {
+                let scene = document.scene(*id)?;
+                let leaf = LeafScene {
+                    name: scene.name.clone(),
+                    origin: scene.origin.clone(),
+                    leaf: scene.leaf()?.clone(),
+                };
+                Some((*id, leaf))
+            })
             .collect();
         let assets = scenes
             .iter()
@@ -135,8 +136,7 @@ impl PortableNodes {
         Self {
             nodes: portable,
             wires,
-            isfs,
-            images,
+            scenes: leaves,
             assets,
         }
     }

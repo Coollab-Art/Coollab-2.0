@@ -14,6 +14,7 @@ mod image_size;
 mod math;
 mod path;
 mod rect;
+mod serde_hash;
 #[cfg(not(target_arch = "wasm32"))]
 mod running_lock;
 mod similarity;
@@ -29,6 +30,7 @@ pub use image_size::*;
 pub use math::*;
 pub use path::*;
 pub use rect::*;
+pub use serde_hash::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use running_lock::*;
 pub use similarity::*;

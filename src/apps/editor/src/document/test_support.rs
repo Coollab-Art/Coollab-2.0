@@ -4,6 +4,7 @@
 use super::*;
 use compiler_frontend::scene_library::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
+use egui_noodle::Wire;
 
 /// Declares an audio input *before* the image one, so a translation that
 /// used positions in `meta.INPUTS` would wire the image to the wrong pin:
@@ -125,15 +126,16 @@ pub fn library() -> SceneLibrary {
 pub fn copy(document: &mut Document, name: &str) -> SceneId {
     let library = library();
     let entry = library.find(&def_id(name)).unwrap();
-    if let Some(id) = document.existing_copy(&Origin::of(entry).unwrap()) {
+    let version = NewVersion::of_entry(entry).unwrap();
+    if let Some(id) = document.existing_copy(&version.origin) {
         return id;
     }
-    let (copy, edits) = document.copy_of(entry, None).unwrap().unwrap();
+    let (scene, edits) = document.leaf_of(name, version, None).unwrap();
     for edit in edits {
         edit.apply(document).unwrap();
     }
     let id = SceneId::new().unwrap();
-    Edit::AddIsf { id, copy }.apply(document).unwrap();
+    Edit::AddLeaf { id, scene }.apply(document).unwrap();
     id
 }
 
@@ -141,17 +143,16 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
 /// library's newer version does.
 pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     let scene = document
-        .isfs()
-        .find(|(_, copy)| copy.origin.entry() == Some(&def_id(name)))
-        .map(|(id, _)| id)
+        .leaf_scenes()
+        .find(|(_, scene, _)| scene.origin().and_then(Origin::entry) == Some(&def_id(name)))
+        .map(|(id, _, _)| id)
         .unwrap();
     let (entry, _) =
         LibraryEntry::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
-    let (copy, edits) = document.copy_of(&entry, Some(scene)).unwrap().unwrap();
-    for edit in edits {
+    let version = NewVersion::of_entry(&entry).unwrap();
+    for edit in document.update_edits(scene, version).unwrap() {
         edit.apply(document).unwrap();
     }
-    Edit::UpdateIsf { id: scene, copy }.apply(document).unwrap();
 }
 
 /// A node running the document's copy of `name`, as a command would place.
@@ -178,7 +179,7 @@ pub fn input(node: NodeId, name: &str) -> egui_noodle::InPin<NodeId> {
 
 /// The document's first scene, made if it has none.
 pub fn scene(document: &mut Document) -> SceneId {
-    if let Some((id, _)) = document.scenes().next() {
+    if let Some((id, _, _)) = document.graph_scenes().next() {
         return id;
     }
     let id = SceneId::new().unwrap();

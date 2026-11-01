@@ -56,6 +56,7 @@ impl EditorState {
             );
         }
 
+        self.refresh_origins();
         self.copy_asset_files();
         // A device loss or a reset emptied the runtime: the graph has to be
         // compiled and handed to it again, however unchanged it is.
@@ -220,7 +221,7 @@ impl EditorState {
         show_nodes_menu_modal(
             ui.ctx(),
             scene_library,
-            &document.catalog(),
+            document,
             nodes_menu_request,
             commands,
         );
@@ -236,7 +237,7 @@ impl EditorState {
         show_large_import_prompt(
             ui.ctx(),
             large_import,
-            settings.import_ask_above_in_bytes() / 1_000_000,
+            settings.import_ask_above_in_megabytes(),
             commands,
         );
         show_about_window(ui.ctx(), &mut feedback.about);

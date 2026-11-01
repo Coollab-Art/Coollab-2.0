@@ -12,13 +12,13 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct SetTransition {
     pub node: NodeId,
-    pub definition: Option<Placing>,
+    pub placing: Option<Placing>,
 }
 
 impl Command for SetTransition {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let transition = match &self.definition {
-            Some(definition) => Some(definition.scene(ctx)?),
+        let transition = match &self.placing {
+            Some(placing) => Some(placing.scene(ctx)?),
             None => None,
         };
         let switcher = super::switcher_at(ctx, self.node)?;
@@ -35,7 +35,7 @@ impl Command for SetTransition {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let Some(placing) = &self.definition {
+        if let Some(placing) = &self.placing {
             let Some(definition) = placing.definition(ctx) else {
                 return placing.require(ctx);
             };
@@ -52,8 +52,8 @@ impl Command for SetTransition {
     }
 
     fn display_name(&self) -> String {
-        match &self.definition {
-            Some(definition) => format!("Set transition to {}", definition.name()),
+        match &self.placing {
+            Some(placing) => format!("Set transition to {}", placing.name()),
             None => "Remove the transition".to_owned(),
         }
     }

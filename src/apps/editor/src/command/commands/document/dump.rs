@@ -38,9 +38,9 @@ impl Command for Dump {
 /// project a bug report sends.
 pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
     let scenes: Vec<serde_json::Value> = document
-        .scenes()
-        .map(|(id, scene)| {
-            let nodes: Vec<serde_json::Value> = scene
+        .graph_scenes()
+        .map(|(id, scene, graph)| {
+            let nodes: Vec<serde_json::Value> = graph
                 .graph()
                 .nodes()
                 .map(|(id, node)| node_json(id, node))
@@ -49,17 +49,24 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
                 "id": id,
                 "name": scene.name(),
                 "nodes": nodes,
-                "wires": scene.graph().wires(),
+                "wires": graph.graph().wires(),
             })
         })
         .collect();
-    let copies: Vec<serde_json::Value> = document
-        .isfs()
-        .map(|(id, copy)| json!({ "id": id, "name": copy.name, "origin": copy.origin }))
+    let leaves: Vec<serde_json::Value> = document
+        .leaf_scenes()
+        .map(|(id, scene, leaf)| {
+            json!({
+                "id": id,
+                "name": scene.name(),
+                "origin": scene.origin(),
+                "leaf": leaf,
+            })
+        })
         .collect();
     json!({
         "scenes": scenes,
-        "library_copies": copies,
+        "leaves": leaves,
         "shown_scene": node_graph.shown_scene(document),
         "preview_root": node_graph.preview_root(document),
         "selection": node_graph.canvas.selection().nodes,

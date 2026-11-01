@@ -20,11 +20,11 @@ use crate::isf_source::{ImportedFile, IsfSource};
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::{DtnConstant, DtnSwitcher};
-use compiler::isf::DtnIsf;
+use compiler::isf::{DtnIsf, IsfFiles};
 use runtime::operations::prelude::DataType;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{OptionExt, ResultExt, internal_error, user_error};
+use utils::{OptionExt, internal_error, user_error};
 use values::prelude::PathValue;
 
 /// Hierarchical catalog of the node definitions discovered on disk
@@ -84,11 +84,8 @@ pub struct NodeDefinition {
     /// are all there is to it gets `Plain`. Without its keys: the one a plain
     /// node names is the definition itself, which only its holder can name.
     pub default_config: NodeConfig<()>,
-    /// Of the file it was parsed from, so a reload of the same content changes
-    /// nothing: an editor saving a file it did not change. `None` for a
-    /// builtin.
-    content_hash: Option<u64>,
-    /// What it was read from: what a project copies. `None` for a builtin.
+    /// What a library read it from: what a project copies. `None` for a
+    /// builtin, and for what a project parsed from its own copy.
     source: Option<DefinitionSource>,
 }
 
@@ -118,10 +115,21 @@ pub enum NodeConfig<K = LibraryEntryId> {
 }
 
 /// What a definition was read from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum DefinitionSource {
     Isf(IsfSource),
     Image(ImportedFile),
+}
+
+impl DefinitionSource {
+    /// Of everything it reads: what tells a version from another.
+    pub fn content_hash(&self) -> u64 {
+        match self {
+            DefinitionSource::Isf(source) => source.content_hash(),
+            DefinitionSource::Image(file) => file.content_hash,
+        }
+    }
 }
 
 /// A definition at its place in a library.
@@ -159,13 +167,10 @@ impl LibraryEntry {
     #[allow(clippy::disallowed_methods)]
     pub fn image(root: &Path, id: &LibraryEntryId) -> utils::Result<Self> {
         let path = root.join(&id.tab).join(&id.category).join(&id.name);
-        let bytes = std::fs::read(&path)
-            .with_context(|| format!("could not read the image '{}'", path.display()))?;
-        let file = ImportedFile {
-            path,
-            content_hash: utils::stable_hash_of_bytes(&bytes),
-        };
-        let definition = NodeDefinition::image(&id.name, file.path.clone(), file.content_hash);
+        let content_hash = utils::hash_file(&path)?
+            .with_context(|| format!("the image '{}' is not there", path.display()))?;
+        let file = ImportedFile { path, content_hash };
+        let definition = NodeDefinition::image(&id.name, file.path.clone());
         Ok(Self {
             id: id.clone(),
             definition: NodeDefinition {
@@ -246,7 +251,6 @@ fn builtin_entries() -> Vec<LibraryEntry> {
                 scenes: vec![],
                 transition: None,
             },
-            content_hash: None,
             source: None,
         },
         id: switcher,
@@ -260,21 +264,34 @@ impl NodeDefinition {
         name: &str,
         source: IsfSource,
     ) -> utils::Result<(NodeDefinition, Vec<utils::Error>)> {
-        let (prototype, warnings) = DtnIsf::new(&source.text, name, source.files())?;
+        let (definition, warnings) = Self::isf_text(name, &source.text, source.files())?;
+        let definition = NodeDefinition {
+            source: Some(DefinitionSource::Isf(source)),
+            ..definition
+        };
+        Ok((definition, warnings))
+    }
+
+    /// The ISF `text`, named `name`, reading `files`: what a project parses
+    /// its own copy into, with no source to copy.
+    pub fn isf_text(
+        name: &str,
+        text: &str,
+        files: IsfFiles,
+    ) -> utils::Result<(NodeDefinition, Vec<utils::Error>)> {
+        let (prototype, warnings) = DtnIsf::new(text, name, files)?;
         let definition = NodeDefinition {
             name: name.to_owned(),
             prototype: Box::new(prototype),
             default_config: NodeConfig::Plain(()),
-            content_hash: Some(source.content_hash()),
-            source: Some(DefinitionSource::Isf(source)),
+            source: None,
         };
         Ok((definition, warnings))
     }
 
     /// The image file at `path`, relative to where the runtime reads files
-    /// from. A new `content_hash` - what the file's last update folds in -
-    /// makes a project instantiate its nodes anew, which reads the file again.
-    pub fn image(name: &str, path: PathBuf, content_hash: u64) -> Self {
+    /// from.
+    pub fn image(name: &str, path: PathBuf) -> Self {
         let mut graph = DataGraph::new();
         let path = graph.add_node(DtnConstant::new(PathValue::new(path)));
         let mut load = DtnLoadImage::new();
@@ -286,7 +303,6 @@ impl NodeDefinition {
             name: name.to_owned(),
             prototype: Box::new(graph),
             default_config: NodeConfig::Plain(()),
-            content_hash: Some(content_hash),
             source: None,
         }
     }
@@ -305,8 +321,11 @@ impl NodeDefinition {
         self.prototype.as_ref()
     }
 
+    /// Of what it was read from, so a reload of the same content changes
+    /// nothing: an editor saving a file it did not change. `None` without a
+    /// source.
     pub fn content_hash(&self) -> Option<u64> {
-        self.content_hash
+        self.source.as_ref().map(DefinitionSource::content_hash)
     }
 
     pub fn source(&self) -> Option<&DefinitionSource> {
@@ -510,11 +529,11 @@ impl SceneLibrary {
     /// Inserts or replaces the node at `entry.id`. An entry of the content
     /// the library already has changes nothing, not even the revision.
     pub fn add_or_replace_entry(&mut self, entry: LibraryEntry) {
-        let content_hash = entry.definition.content_hash;
+        let content_hash = entry.definition.content_hash();
         if content_hash.is_some()
             && self
                 .find(&entry.id)
-                .is_some_and(|known| known.definition.content_hash == content_hash)
+                .is_some_and(|known| known.definition.content_hash() == content_hash)
         {
             return;
         }

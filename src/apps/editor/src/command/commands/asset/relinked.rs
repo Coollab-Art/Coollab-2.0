@@ -4,6 +4,7 @@ use crate::command::{
 };
 use crate::document::{AssetFile, Edit};
 use crate::project::FoundFile;
+use crate::command::commands::{project_folder, require_assets};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result};
@@ -24,14 +25,14 @@ impl Command for Relinked {
                 format!("relinking asset {}, which is not there", found.asset)
             })?;
             let mut asset = asset.clone();
-            match &mut asset.file {
+            match &asset.file {
                 AssetFile::Stored { .. } => {
-                    asset.origin = Some(found.path);
+                    asset.copy_from = Some(found.path);
                     asset.content_hash = Some(found.content_hash);
                 }
-                AssetFile::Linked { relative, absolute } => {
-                    *relative = found.relative.unwrap_or_else(|| found.path.clone());
-                    *absolute = found.path;
+                AssetFile::Linked { .. } => {
+                    let folder = project_folder(ctx).internal_context("relinking with no project open")?;
+                    asset.file = AssetFile::linked(&found.path, folder)?;
                 }
             }
             asset.revision += 1;
@@ -44,16 +45,7 @@ impl Command for Relinked {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match self
-            .found
-            .iter()
-            .find(|found| ctx.document.asset(found.asset).is_none())
-        {
-            Some(gone) => Availability::Unavailable {
-                reason: format!("asset {} is no longer in the project", gone.asset),
-            },
-            None => Availability::Available,
-        }
+        require_assets(ctx, self.found.iter().map(|found| &found.asset))
     }
 
     fn display_name(&self) -> String {

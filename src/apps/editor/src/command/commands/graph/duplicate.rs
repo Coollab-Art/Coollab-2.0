@@ -55,9 +55,8 @@ impl Command for Duplicate {
         // What fed the originals from outside them feeds their copies.
         let incoming: Vec<Wire<NodeId>> = ctx
             .document
-            .scene(scene)
+            .scene_graph(scene)
             .internal_context("duplicated into a scene that is gone")?
-            .graph()
             .wires()
             .iter()
             .filter(|wire| !added.contains_key(&wire.from.node))

@@ -1,3 +1,5 @@
+use std::path::Path;
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -21,11 +23,7 @@ pub struct CleanUp {
 
 impl Command for CleanUp {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let folder = ctx
-            .projects
-            .current
-            .as_ref()
-            .map(|project| project.folder().to_owned());
+        let folder = project_folder(ctx).map(Path::to_owned);
         let mut files = Vec::new();
         for scene in self.scenes {
             ctx.apply(Edit::RemoveScene(scene))?;
@@ -49,7 +47,7 @@ impl Command for CleanUp {
         if let Some(scene) = self
             .scenes
             .iter()
-            .find(|scene| ctx.document.tags(**scene).is_none())
+            .find(|scene| !ctx.document.contains_scene(**scene))
         {
             return Availability::Unavailable {
                 reason: format!("scene {scene} is no longer in the project"),

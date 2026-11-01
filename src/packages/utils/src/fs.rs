@@ -30,6 +30,23 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> crate::Result<()> {
     Ok(())
 }
 
+/// Copies the file at `from` over `path`, like [`write_atomically`]: a copy
+/// cut short leaves the file that was there, never half of the new one. The
+/// file is copied by the OS, never held in memory.
+pub fn copy_atomically(from: &Path, path: &Path) -> crate::Result<()> {
+    let folder = create_parent_folder(path)?;
+    let temporary = tempfile::NamedTempFile::new_in(folder)
+        .with_context(|| format!("Failed to create a file in '{}'", folder.display()))
+        .fix("check the folder is writable, or choose another one")?;
+    std::fs::copy(from, temporary.path())
+        .with_context(|| format!("Failed to copy '{}'", from.display()))
+        .fix("check the file is still there and the disk has space left")?;
+    persist_while_locked(temporary, path)
+        .with_context(|| format!("Failed to replace '{}'", path.display()))
+        .fix("check the file is not open elsewhere")?;
+    Ok(())
+}
+
 /// Creates the folder `path` goes in, if it does not exist, and returns it.
 pub fn create_parent_folder(path: &Path) -> crate::Result<&Path> {
     let folder = match path.parent() {
@@ -82,15 +99,47 @@ fn persist_while_locked(
 }
 
 fn read_while_locked(path: &Path) -> std::io::Result<Vec<u8>> {
+    while_locked(|| std::fs::read(path))
+}
+
+/// [`crate::stable_hash_of_bytes`] of the file at `path`, read a piece at a
+/// time so a big video is never held in memory; `None` when there is none.
+/// Tries again for a moment while another process holds it, like
+/// [`read_file`].
+pub fn hash_file(path: &Path) -> crate::Result<Option<u64>> {
+    use std::io::Read;
+    let hash = || -> std::io::Result<u64> {
+        let mut file = while_locked(|| std::fs::File::open(path))?;
+        let mut hasher = crate::StableHasher::new();
+        let mut buffer = vec![0; 1 << 16];
+        loop {
+            match file.read(&mut buffer)? {
+                0 => return Ok(hasher.finish()),
+                read => hasher.write(&buffer[..read]),
+            }
+        }
+    };
+    match hash() {
+        Ok(hash) => Ok(Some(hash)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error)
+            .with_context(|| format!("Failed to read '{}'", path.display()))
+            .fix("check the file is readable"),
+    }
+}
+
+/// `attempt`, tried again for a moment while the file it opens is held by
+/// another process.
+fn while_locked<T>(mut attempt: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     for pause in LOCK_PAUSES_IN_MILLISECONDS {
-        match std::fs::read(path) {
+        match attempt() {
             Err(error) if is_locked(&error) => {
                 std::thread::sleep(std::time::Duration::from_millis(pause));
             }
             result => return result,
         }
     }
-    std::fs::read(path)
+    attempt()
 }
 
 /// Whether `error` is Windows saying another process holds the file, which

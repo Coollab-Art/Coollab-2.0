@@ -4,7 +4,7 @@
 
 use crate::command::CommandQueue;
 use crate::command::commands::{project, user_settings};
-use crate::project::LargeFiles;
+use crate::project::ImportMode;
 use std::path::PathBuf;
 
 /// An import waiting for the user's answer.
@@ -42,17 +42,17 @@ pub fn show_large_import_prompt(
                 .on_hover_text("The original goes to the recycle bin")
                 .clicked()
             {
-                answer = Some(LargeFiles::Move);
+                answer = Some(ImportMode::Move);
             }
             if ui.button("Copy into the project").clicked() {
-                answer = Some(LargeFiles::Copy);
+                answer = Some(ImportMode::Copy);
             }
             if ui
                 .button("Leave in place")
                 .on_hover_text("The project links to the file where it is")
                 .clicked()
             {
-                answer = Some(LargeFiles::Link);
+                answer = Some(ImportMode::Link);
             }
         });
         ui.add_space(6.0);

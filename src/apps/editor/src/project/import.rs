@@ -1,17 +1,18 @@
 //! Bringing the user's files into a project: an image becomes an image scene,
 //! an ISF an ISF scene, and a folder brings its files filed under tags named
-//! after its folders. Reading and copying run off the UI thread; what they
+//! after its folders. Reading and moving run off the UI thread; what they
 //! produce is added by `project.add_imported`, in one undo step. See
 //! `208-Project Assets.md`.
 
 use crate::command::schema;
-use crate::document::{Asset, AssetFile, AssetId, ImageScene, IsfScene, Origin, SceneId};
-use compiler_frontend::isf_source::IsfSource;
+use crate::document::{Asset, AssetFile, AssetId, SceneId};
+use compiler_frontend::isf_source::{ImportedFile, IsfSource, is_isf_file};
+use compiler_frontend::scene_library::DefinitionSource;
 use egui::Pos2;
-use runtime::operations::image_file_extensions;
+use runtime::operations::is_image_file;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, ResultExt};
 
@@ -20,7 +21,7 @@ use utils::{Error, OptionExt, Result, ResultExt};
 /// importing one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum LargeFiles {
+pub enum ImportMode {
     /// Into the project, the original to the recycle bin: for a video just
     /// downloaded.
     Move,
@@ -40,21 +41,28 @@ pub struct PlaceAt {
     pub at: Pos2,
 }
 
-/// A scene made from a file, with the assets it needs.
+/// A scene made from a file, filed under `tags`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Imported {
+    pub name: String,
+    pub tags: BTreeSet<String>,
+    pub content: ImportedContent,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum Imported {
-    Image {
-        scene: ImageScene,
-        asset: (AssetId, Asset),
-        tags: BTreeSet<String>,
+pub enum ImportedContent {
+    /// What the file at `path` holds, copied in afterwards as a library
+    /// entry's files are - an image, an ISF with what it reads - and offering
+    /// its updates.
+    Copied {
+        path: PathBuf,
+        source: DefinitionSource,
     },
-    Isf {
-        scene: IsfScene,
-        /// Its IMPORTED images.
-        assets: BTreeMap<AssetId, Asset>,
-        tags: BTreeSet<String>,
-    },
+    /// An image already where the project reads it: moved into its assets,
+    /// or linked. Nothing to update it from.
+    Placed { asset: (AssetId, Asset) },
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -71,7 +79,6 @@ pub struct Candidate {
 /// The files of `paths` that can be imported - images and ISFs, folders
 /// walked - and those that can't.
 pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf>)> {
-    let images = image_file_extensions();
     let (mut candidates, mut skipped) = (Vec::new(), Vec::new());
     for picked in paths {
         let files: Vec<PathBuf> = if picked.is_dir() {
@@ -87,15 +94,8 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
         // Named after the folders from the one picked down, that one included.
         let base = picked.parent().unwrap_or(picked);
         for path in files {
-            let extension = path
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .map(str::to_lowercase);
-            let is_isf = extension.as_deref() == Some("fs");
-            let is_image = extension
-                .as_deref()
-                .is_some_and(|extension| images.contains(&extension));
-            if !is_isf && !is_image {
+            let is_isf = is_isf_file(&path);
+            if !is_isf && !is_image_file(&path) {
                 skipped.push(path);
                 continue;
             }
@@ -132,30 +132,33 @@ pub fn large(candidates: &[Candidate], limit_in_bytes: u64) -> Vec<PathBuf> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// Brings each candidate into the project in `folder`: an image copied into
-/// its `assets` - or moved, or linked, when bigger than `limit_in_bytes` - and
-/// an ISF read with the files it reads, which are copied in afterwards like a
-/// library ISF's (`CopyAssetFiles`). An error for each that could not be,
-/// once all were tried.
+/// Brings each candidate into the project in `folder`: an ISF read with the
+/// files it reads, an image hashed, both copied in afterwards like a library
+/// entry's files (`CopyAssetFiles`) - or for an image bigger than
+/// `limit_in_bytes`, moved in now or linked, as `large_files` says. An error
+/// for each that could not be, once all were tried.
 pub fn import(
     candidates: Vec<Candidate>,
     folder: &Path,
     limit_in_bytes: u64,
-    large_files: LargeFiles,
+    large_files: ImportMode,
 ) -> Result<Vec<Imported>> {
     let mut imported = Vec::new();
     let mut errors = Vec::new();
     for candidate in candidates {
-        let result = if candidate.is_isf {
-            import_isf(&candidate)
+        let mode = if candidate.size_in_bytes > limit_in_bytes {
+            large_files
         } else {
-            let mode = if candidate.size_in_bytes > limit_in_bytes {
-                large_files
-            } else {
-                LargeFiles::Copy
-            };
-            import_image(&candidate, folder, mode)
+            ImportMode::Copy
         };
+        let result = file_name(&candidate.path).and_then(|name| {
+            let content = import_content(&candidate, folder, mode)?;
+            Ok(Imported {
+                name,
+                tags: candidate.tags.clone(),
+                content,
+            })
+        });
         match result {
             Ok(scene) => imported.push(scene),
             Err(error) => errors
@@ -171,107 +174,59 @@ pub fn import(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn import_image(candidate: &Candidate, folder: &Path, mode: LargeFiles) -> Result<Imported> {
-    let id = AssetId::new()?;
-    let extension = candidate
-        .path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_lowercase();
+fn import_content(candidate: &Candidate, folder: &Path, mode: ImportMode) -> Result<ImportedContent> {
+    let path = &candidate.path;
+    if candidate.is_isf {
+        let source = DefinitionSource::Isf(IsfSource::read_file(path)?);
+        return Ok(ImportedContent::Copied {
+            path: path.clone(),
+            source,
+        });
+    }
+    let content_hash =
+        utils::hash_file(path)?.with_context(|| format!("'{}' is gone", path.display()))?;
     let file = match mode {
-        LargeFiles::Link => AssetFile::Linked {
-            relative: pathdiff::diff_paths(&candidate.path, folder)
-                .unwrap_or_else(|| candidate.path.clone()),
-            absolute: std::path::absolute(&candidate.path)
-                .with_context(|| format!("could not resolve '{}'", candidate.path.display()))?,
-        },
-        LargeFiles::Copy | LargeFiles::Move => AssetFile::Stored { extension },
+        ImportMode::Copy => {
+            let source = DefinitionSource::Image(ImportedFile {
+                path: path.clone(),
+                content_hash,
+            });
+            return Ok(ImportedContent::Copied {
+                path: path.clone(),
+                source,
+            });
+        }
+        ImportMode::Link => AssetFile::linked(path, folder)?,
+        ImportMode::Move => AssetFile::stored_like(path),
     };
+    let id = AssetId::new()?;
     let asset = Asset {
         file,
-        origin: (mode == LargeFiles::Copy).then(|| candidate.path.clone()),
-        content_hash: None,
+        copy_from: None,
+        content_hash: (mode == ImportMode::Move).then_some(content_hash),
         revision: 0,
     };
-    let asset = match mode {
-        LargeFiles::Link => asset,
-        LargeFiles::Copy | LargeFiles::Move => {
-            let target = folder.join(asset.path(id));
-            let bytes = std::fs::read(&candidate.path)
-                .with_context(|| format!("could not read '{}'", candidate.path.display()))?;
-            persistence::write(&target, &bytes)?;
-            if mode == LargeFiles::Move {
-                trash::delete(&candidate.path).with_context(|| {
-                    format!(
-                        "copied '{}' into the project, but could not move the original to the recycle bin",
-                        candidate.path.display()
-                    )
-                })?;
-            }
-            Asset {
-                content_hash: Some(utils::stable_hash_of_bytes(&bytes)),
-                ..asset
-            }
-        }
-    };
-    let name = file_name(&candidate.path)?;
-    Ok(Imported::Image {
-        scene: ImageScene {
-            name,
-            asset: id,
-            origin: None,
-        },
-        asset: (id, asset),
-        tags: candidate.tags.clone(),
-    })
+    if mode == ImportMode::Move {
+        move_file(path, &folder.join(asset.path(id)))?;
+    }
+    Ok(ImportedContent::Placed { asset: (id, asset) })
 }
 
+/// Moves the file at `from` to `to`: renamed on one volume, else copied and
+/// the original sent to the recycle bin.
 #[cfg(not(target_arch = "wasm32"))]
-fn import_isf(candidate: &Candidate) -> Result<Imported> {
-    let name = file_name(&candidate.path)?;
-    let text = std::fs::read_to_string(&candidate.path)
-        .with_context(|| format!("could not read '{}'", candidate.path.display()))?;
-    let folder = candidate
-        .path
-        .parent()
-        .with_internal_context(|| format!("'{}' is in no folder", candidate.path.display()))?;
-    let source = IsfSource::read_beside(folder, &name, &text)?;
-    let mut assets = BTreeMap::new();
-    let mut imported = BTreeMap::new();
-    for (path, file) in &source.imported {
-        let id = AssetId::new()?;
-        let extension = file
-            .path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .unwrap_or_default()
-            .to_owned();
-        assets.insert(
-            id,
-            Asset {
-                file: AssetFile::Stored { extension },
-                origin: Some(file.path.clone()),
-                content_hash: Some(file.content_hash),
-                revision: 0,
-            },
-        );
-        imported.insert(path.clone(), id);
+fn move_file(from: &Path, to: &Path) -> Result<()> {
+    utils::create_parent_folder(to)?;
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
     }
-    let scene = IsfScene {
-        name,
-        source: source.text.clone(),
-        vertex_shader: source.vertex_shader.clone(),
-        imported,
-        origin: Origin::File {
-            path: candidate.path.clone(),
-            content_hash: source.content_hash(),
-        },
-    };
-    Ok(Imported::Isf {
-        scene,
-        assets,
-        tags: candidate.tags.clone(),
+    std::fs::copy(from, to)
+        .with_context(|| format!("could not copy '{}' into the project", from.display()))?;
+    trash::delete(from).with_context(|| {
+        format!(
+            "copied '{}' into the project, but could not move the original to the recycle bin",
+            from.display()
+        )
     })
 }
 

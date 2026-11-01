@@ -3,11 +3,12 @@
 //! (`208-Project Assets.md`).
 
 use compiler::isf::IsfFiles;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{Result, ResultExt};
+use utils::{OptionExt, Result, ResultExt};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct IsfSource {
     pub text: String,
     pub vertex_shader: Option<String>,
@@ -15,15 +16,22 @@ pub struct IsfSource {
     pub imported: BTreeMap<String, ImportedFile>,
 }
 
-/// An image an ISF IMPORTs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A file a scene reads: an image an ISF IMPORTs, an image file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ImportedFile {
     /// Where it loads from: relative to where the runtime reads files from,
     /// or absolute.
     pub path: PathBuf,
     /// Of its bytes: what tells a changed image, and two ISFs importing the
     /// same one, apart without reading it again.
+    #[serde(with = "utils::hash_as_string")]
+    #[schemars(with = "String")]
     pub content_hash: u64,
+}
+
+/// Whether the file at `path` is an ISF, by its extension.
+pub fn is_isf_file(path: &Path) -> bool {
+    utils::extension_lowercase(path).as_deref() == Some("fs")
 }
 
 impl IsfSource {
@@ -38,14 +46,10 @@ impl IsfSource {
             .imported
             .into_iter()
             .map(|(name, path)| {
-                let bytes = std::fs::read(&path).with_context(|| {
-                    format!("could not read the IMPORTED image '{}'", path.display())
+                let content_hash = utils::hash_file(&path)?.with_context(|| {
+                    format!("the IMPORTED image '{}' is not there", path.display())
                 })?;
-                let file = ImportedFile {
-                    path,
-                    content_hash: utils::stable_hash_of_bytes(&bytes),
-                };
-                Ok((name, file))
+                Ok((name, ImportedFile { path, content_hash }))
             })
             .collect::<Result<_>>()?;
         Ok(Self {
@@ -53,6 +57,21 @@ impl IsfSource {
             vertex_shader: files.vertex_shader,
             imported,
         })
+    }
+
+    /// The ISF file at `path`, with the files next to it it reads.
+    #[allow(clippy::disallowed_methods)]
+    pub fn read_file(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("could not read '{}'", path.display()))?;
+        let name = path
+            .file_name()
+            .with_internal_context(|| format!("'{}' has no name", path.display()))?
+            .to_string_lossy();
+        let folder = path
+            .parent()
+            .with_internal_context(|| format!("'{}' is in no folder", path.display()))?;
+        Self::read_beside(folder, &name, &text)
     }
 
     /// Of everything it reads, so editing its vertex shader or one of its

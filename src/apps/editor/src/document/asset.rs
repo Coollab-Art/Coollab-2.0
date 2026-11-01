@@ -1,7 +1,7 @@
-use super::copy::optional_hash_as_string;
-use super::{AssetId, Origin};
+use super::AssetId;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use utils::{Result, ResultExt};
 
 /// The folder of a project that holds the files it stores, each named after
 /// its asset's id.
@@ -9,16 +9,18 @@ pub const ASSETS_FOLDER: &str = "assets";
 
 /// A file the project stores or links, used by its scenes and never placed
 /// itself. See `208-Project Assets.md`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Asset {
     pub file: AssetFile,
-    /// The file it was copied from, what an update reads again. `None` once
-    /// moved in, or for a link.
-    pub origin: Option<PathBuf>,
+    /// Where its bytes are copied in from while the project lacks them
+    /// (`project::CopyAssetFiles`): the user's file, the library's, the
+    /// project it was pasted from. `None` once moved in, or for a link. What
+    /// the scene came from - and updates from - is its scene's origin.
+    pub copy_from: Option<PathBuf>,
     /// Of the bytes a stored file holds: what tells an asset it can share, and
     /// a file that is not the one the project expects. `None` for a link,
     /// which changes under the project.
-    #[serde(with = "optional_hash_as_string")]
+    #[serde(with = "utils::optional_hash_as_string")]
     #[schemars(with = "Option<String>")]
     pub content_hash: Option<u64>,
     /// Bumped every time its file changes: what makes the nodes using it read
@@ -26,7 +28,7 @@ pub struct Asset {
     pub revision: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetFile {
     /// In the project's [`ASSETS_FOLDER`], named after its id.
@@ -55,12 +57,22 @@ impl Asset {
     }
 }
 
-/// A scene showing an image file: no input, the image as its output.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ImageScene {
-    pub name: String,
-    pub asset: AssetId,
-    /// The library entry it was placed from; `None` for an image the user
-    /// imported, whose asset knows the file it came from.
-    pub origin: Option<Origin>,
+impl AssetFile {
+    /// The file at `path` left where it is, linked from the project in
+    /// `project_folder`.
+    pub fn linked(path: &Path, project_folder: &Path) -> Result<Self> {
+        Ok(AssetFile::Linked {
+            relative: pathdiff::diff_paths(path, project_folder).unwrap_or_else(|| path.to_owned()),
+            absolute: std::path::absolute(path)
+                .with_context(|| format!("could not resolve '{}'", path.display()))?,
+        })
+    }
+
+    /// A file stored in the project, copied from `path`: of the same
+    /// extension, lowercased.
+    pub fn stored_like(path: &Path) -> Self {
+        AssetFile::Stored {
+            extension: utils::extension_lowercase(path).unwrap_or_default(),
+        }
+    }
 }

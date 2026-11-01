@@ -1,3 +1,4 @@
+use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
@@ -15,12 +16,8 @@ impl Command for CleanupDialog {
     #[cfg(not(target_arch = "wasm32"))]
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         use utils::OptionExt;
-        let folder = ctx
-            .projects
-            .current
-            .as_ref()
+        let folder = project_folder(ctx)
             .internal_context("cleaning up with no project open, which availability refuses")?
-            .folder()
             .to_owned();
         let files = ctx
             .document
@@ -38,12 +35,7 @@ impl Command for CleanupDialog {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match &ctx.projects.current {
-            Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "no project is open yet".to_owned(),
-            },
-        }
+        super::require_open_project(ctx)
     }
 
     fn display_name(&self) -> String {

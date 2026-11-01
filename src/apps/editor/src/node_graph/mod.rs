@@ -21,7 +21,7 @@ pub use switcher::*;
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, GraphNode, NodeId, Scene, SceneId};
+use crate::document::{Document, GraphNode, NodeId, SceneId};
 use crate::errors::{Errors, take_highlighted_node};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
@@ -73,13 +73,13 @@ impl NodeGraphState {
     /// first one otherwise. `None` only while the project has no scene.
     pub fn shown_scene(&self, document: &Document) -> Option<SceneId> {
         self.shown
-            .filter(|shown| document.scene(*shown).is_some())
-            .or_else(|| document.scenes().next().map(|(id, _)| id))
+            .filter(|shown| document.scene_graph(*shown).is_some())
+            .or_else(|| document.graph_scenes().next().map(|(id, _, _)| id))
     }
 
     /// The graph of the scene the canvas shows.
     pub fn shown_graph<'a>(&self, document: &'a Document) -> Option<&'a Graph<GraphNode, NodeId>> {
-        Some(document.scene(self.shown_scene(document)?)?.graph())
+        document.scene_graph(self.shown_scene(document)?)
     }
 
     /// Shows `scene`, keeping the view of the one shown until now.
@@ -136,7 +136,7 @@ impl NodeGraphState {
         };
         self.show_scene(scene);
         scene_bar::show(ui, document, scene, &mut self.renaming, commands);
-        let Some(graph) = document.scene(scene).map(Scene::graph) else {
+        let Some(graph) = document.scene_graph(scene) else {
             return;
         };
         let response = self.canvas.show(
@@ -145,11 +145,7 @@ impl NodeGraphState {
             &mut GraphContent::new(
                 library,
                 document,
-                document
-                    .outdated_copies(library)
-                    .into_iter()
-                    .chain(origins.updates.keys().copied())
-                    .collect(),
+                &origins.updates,
                 commands,
                 errors.node_errors(),
                 take_highlighted_node(ui.ctx()),
@@ -362,7 +358,7 @@ impl NodeGraphState {
             && let Some(placing) = egui::DragAndDrop::take_payload::<Placing>(ui.ctx())
         {
             commands.push(commands::graph::AddNode {
-                definition: (*placing).clone(),
+                placing: (*placing).clone(),
                 scene,
                 pos: at,
             });

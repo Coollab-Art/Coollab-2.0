@@ -3,7 +3,9 @@
 //! undo and for peers. Commands decompose what the user asked for into edits;
 //! see `command` and `177-Command and Edit.md`.
 
-use super::{Asset, AssetId, AuthoredNode, Document, ImageScene, IsfScene, NodeId, SceneId, store};
+use super::{
+    Asset, AssetId, AuthoredNode, Document, Leaf, LeafScene, NodeId, Origin, SceneId, store,
+};
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use std::collections::BTreeSet;
@@ -20,38 +22,30 @@ use values::prelude::Value;
 /// between two nodes of one scene.
 #[derive(Clone, Debug)]
 pub enum Edit {
-    /// Empty, after every other scene.
+    /// An empty node graph, after every other.
     AddScene {
         id: SceneId,
         name: String,
     },
-    /// With everything in it.
+    /// Of any kind, with everything in it.
     RemoveScene(SceneId),
     RenameScene {
         id: SceneId,
         name: String,
     },
-    /// An ISF, as a new scene: a library entry's copy, or a file imported.
-    /// Its images must be there: what it runs is parsed against them - with
-    /// no file read, so it is cheap.
-    AddIsf {
+    /// A scene nodes run: a library entry's copy, a file imported. The assets
+    /// it reads must be there: what it runs is derived from them - with no
+    /// file read, so it is cheap.
+    AddLeaf {
         id: SceneId,
-        copy: IsfScene,
+        scene: LeafScene,
     },
-    /// The ISF's content replaced: the newer version of what it came from.
-    UpdateIsf {
+    /// What the leaf runs and where it came from replaced, its name and tags
+    /// kept: the newer version of its origin.
+    UpdateLeaf {
         id: SceneId,
-        copy: IsfScene,
-    },
-    /// A scene showing the image file `scene.asset`, which must be there.
-    AddImage {
-        id: SceneId,
-        scene: ImageScene,
-    },
-    /// The image's file or origin replaced: the library's newer version.
-    UpdateImage {
-        id: SceneId,
-        scene: ImageScene,
+        origin: Option<Origin>,
+        leaf: Leaf,
     },
     /// Its file must already be where `asset` says: an edit never touches a
     /// file, so undoing one leaves the files as they are.
@@ -126,64 +120,49 @@ impl Edit {
                 .scene(id)
                 .with_internal_context(|| format!("{doing} scene {id}, which is not there"))
         };
+        let verify_graph = |id: SceneId, doing: &str| {
+            verify_scene(id, doing)?
+                .graph_scene()
+                .with_internal_context(|| format!("{doing} scene {id}, which is no graph"))
+        };
+        let verify_assets = |leaf: &Leaf, doing: &str| match leaf
+            .assets()
+            .into_iter()
+            .find(|asset| !document.assets.contains_key(asset))
+        {
+            Some(missing) => Err(internal_error!(
+                "{doing} a scene reading asset {missing}, which is not there"
+            )),
+            None => Ok(()),
+        };
         match self {
             Edit::AddScene { id, name } => {
-                if document.scene(id).is_some() {
+                if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
                 store::insert_scene(loro, id, &name, document.next_scene_order())?;
             }
             Edit::RemoveScene(id) => {
-                // Of any kind: an unused copy or import goes as a graph does.
-                if !document.tags.contains_key(&id) {
-                    return Err(internal_error!("removing scene {id}, which is not there"));
-                }
+                verify_scene(id, "removing")?;
                 store::remove_scene(loro, id)?;
             }
             Edit::RenameScene { id, name } => {
                 verify_scene(id, "renaming")?;
                 store::rename_scene(loro, id, &name)?;
             }
-            Edit::AddIsf { id, copy } => {
-                if document.scene(id).is_some() || document.isfs.contains_key(&id) {
+            Edit::AddLeaf { id, scene } => {
+                if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                store::insert_isf(loro, id, &copy)?;
-                document.parse_definition(&copy);
+                verify_assets(&scene.leaf, "adding")?;
+                store::insert_leaf(loro, id, &scene.name, scene.origin.as_ref(), &scene.leaf)?;
             }
-            Edit::UpdateIsf { id, copy } => {
-                if !document.isfs.contains_key(&id) {
-                    return Err(internal_error!("updating copy {id}, which is not there"));
-                }
-                store::update_isf(loro, id, &copy)?;
-                document.parse_definition(&copy);
-            }
-            Edit::AddImage { id, scene } => {
-                if document.scene(id).is_some()
-                    || document.isfs.contains_key(&id)
-                    || document.images.contains_key(&id)
-                {
-                    return Err(internal_error!("adding scene {id}, which is already there"));
-                }
-                if !document.assets.contains_key(&scene.asset) {
-                    return Err(internal_error!(
-                        "adding an image of asset {}, which is not there",
-                        scene.asset
-                    ));
-                }
-                store::insert_image(loro, id, &scene)?;
-            }
-            Edit::UpdateImage { id, scene } => {
-                if !document.images.contains_key(&id) {
-                    return Err(internal_error!("updating image {id}, which is not there"));
-                }
-                if !document.assets.contains_key(&scene.asset) {
-                    return Err(internal_error!(
-                        "updating an image to asset {}, which is not there",
-                        scene.asset
-                    ));
-                }
-                store::update_image(loro, id, &scene)?;
+            Edit::UpdateLeaf { id, origin, leaf } => {
+                verify_scene(id, "updating")?
+                    .leaf()
+                    .with_internal_context(|| format!("updating scene {id}, which is no leaf"))?;
+                verify_assets(&leaf, "updating")?;
+                store::update_leaf(loro, id, origin.as_ref(), &leaf)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {
@@ -204,17 +183,11 @@ impl Edit {
                 store::remove_asset(loro, id)?;
             }
             Edit::SetTags { scene, tags } => {
-                if !document.tags.contains_key(&scene) {
-                    return Err(internal_error!("tagging scene {scene}, which is not there"));
-                }
+                verify_scene(scene, "tagging")?;
                 store::set_tags(loro, scene, &tags)?;
             }
             Edit::SetFollowsOrigin { scene, follows } => {
-                if !document.tags.contains_key(&scene) {
-                    return Err(internal_error!(
-                        "setting whether scene {scene} follows its origin, which is not there"
-                    ));
-                }
+                verify_scene(scene, "setting whether it follows its origin")?;
                 store::set_follows_origin(loro, scene, follows)?;
             }
             Edit::AddNode {
@@ -223,7 +196,7 @@ impl Edit {
                 authored,
                 pos,
             } => {
-                verify_scene(scene, "adding a node to")?;
+                verify_graph(scene, "adding a node to")?;
                 if document.contains(id) {
                     return Err(internal_error!(
                         "adding node {id}, which the document already holds"
@@ -233,7 +206,7 @@ impl Edit {
             }
             Edit::RemoveNode(id) => {
                 let scene = scene_of(id, "removing")?;
-                let stored_wires = &verify_scene(scene, "removing a node from")?.stored_wires;
+                let stored_wires = &verify_graph(scene, "removing a node from")?.stored_wires;
                 for wire in stored_wires {
                     if wire.from.node == id || wire.to.node == id {
                         store::remove_wire(loro, scene, *wire)?;
@@ -250,7 +223,7 @@ impl Edit {
                         wire.to.node
                     ));
                 }
-                let stored_wires = &verify_scene(scene, "wiring in")?.stored_wires;
+                let stored_wires = &verify_graph(scene, "wiring in")?.stored_wires;
                 if stored_wires.iter().any(|stored| stored.to == wire.to) {
                     return Err(internal_error!(
                         "wiring into an input of node {} that already holds a wire - the command must remove it first",
@@ -261,7 +234,7 @@ impl Edit {
             }
             Edit::RemoveWire(wire) => {
                 let scene = scene_of(wire.to.node, "unwiring")?;
-                if !verify_scene(scene, "unwiring in")?
+                if !verify_graph(scene, "unwiring in")?
                     .stored_wires
                     .contains(&wire)
                 {
@@ -419,6 +392,7 @@ mod tests {
 
         Edit::RemoveNode(a).apply(&mut document).unwrap();
         let scene = document.scene(document.scene_of(b).unwrap()).unwrap();
+        let scene = scene.graph_scene().unwrap();
         assert!(scene.graph().wires().is_empty());
         assert!(scene.stored_wires.is_empty());
     }
@@ -474,7 +448,7 @@ mod tests {
             file: AssetFile::Stored {
                 extension: "png".to_owned(),
             },
-            origin: None,
+            copy_from: None,
             content_hash: None,
             revision: 0,
         };
@@ -511,7 +485,8 @@ mod tests {
             names.iter().map(|name| (*name).to_owned()).collect()
         };
         for set in [tags(&["Clips", "Clips/Day 1"]), tags(&["Clips"])] {
-            let before = document.tags(scene).cloned();
+            let tags_of = |document: &Document| document.scene(scene).unwrap().tags().clone();
+            let before = tags_of(&document);
             history.begin_entry(&document);
             Edit::SetTags {
                 scene,
@@ -520,9 +495,9 @@ mod tests {
             .apply(&mut document)
             .unwrap();
             history.commit_entry(&document, None, 0.0).unwrap();
-            assert_eq!(document.tags(scene), Some(&set));
+            assert_eq!(tags_of(&document), set);
             history.undo(&mut document).unwrap();
-            assert_eq!(document.tags(scene).cloned(), before);
+            assert_eq!(tags_of(&document), before);
             history.redo(&mut document).unwrap();
         }
     }

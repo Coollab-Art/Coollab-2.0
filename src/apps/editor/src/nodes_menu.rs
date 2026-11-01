@@ -1,6 +1,6 @@
 use crate::command::commands::Placing;
 use crate::command::{CommandQueue, commands};
-use crate::document::ProjectCatalog;
+use crate::document::Document;
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use compiler_frontend::scene_library::{LibraryEntry, NodeDefinition, SceneLibrary};
 
@@ -63,7 +63,7 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
 pub fn nodes_menu(
     ui: &mut egui::Ui,
     library: &SceneLibrary,
-    catalog: &ProjectCatalog,
+    document: &Document,
     accepts: impl Fn(&NodeDefinition) -> bool,
 ) -> Option<Placing> {
     // The menu's choice, kept while it is closed: per menu (a switcher's
@@ -78,20 +78,21 @@ pub fn nodes_menu(
     ui.separator();
     match source {
         Source::Library => library_menu(ui, library, accepts),
-        Source::Project => project_menu(ui, catalog, accepts),
+        Source::Project => project_menu(ui, document, accepts),
     }
 }
 
 /// The scenes the user brought into the project.
 fn project_menu(
     ui: &mut egui::Ui,
-    catalog: &ProjectCatalog,
+    document: &Document,
     accepts: impl Fn(&NodeDefinition) -> bool,
 ) -> Option<Placing> {
-    let imported: Vec<_> = catalog
-        .imported()
+    let imported: Vec<(&str, Placing)> = document
+        .imported_scenes()
         .into_iter()
         .filter(|(_, _, definition)| accepts(definition))
+        .map(|(id, scene, _)| (scene.name(), Placing::Scene(id)))
         .collect();
     if imported.is_empty() {
         ui.weak("Nothing imported yet: File > Import files..., or drop files on the canvas.");
@@ -101,17 +102,30 @@ fn project_menu(
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_project_scroll")
         .show(ui, |ui| {
-            egui::Grid::new("nodes_menu_project_grid").show(ui, |ui| {
-                for (i, (scene, name, _)) in imported.iter().enumerate() {
-                    if i % 3 == 0 && i != 0 {
-                        ui.end_row();
-                    }
-                    if node_ui(ui, name).clicked() && picked.is_none() {
-                        picked = Some(Placing::Project { scene: *scene });
-                    }
-                }
-            });
+            picked = node_grid(ui, egui::Id::new("nodes_menu_project_grid"), imported);
         });
+    picked
+}
+
+/// `nodes` as a grid, three a row; the one clicked, if any.
+fn node_grid<'a>(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    nodes: impl IntoIterator<Item = (&'a str, Placing)>,
+) -> Option<Placing> {
+    let mut picked = None;
+    egui::Grid::new(id).striped(false).show(ui, |ui| {
+        for (i, (name, placing)) in nodes.into_iter().enumerate() {
+            if i % 3 == 0 && i != 0 {
+                ui.end_row();
+            }
+            // Laid out to the end even once one is clicked, so the layout
+            // stays stable.
+            if node_ui(ui, name).clicked() && picked.is_none() {
+                picked = Some(placing);
+            }
+        }
+    });
     picked
 }
 
@@ -120,8 +134,6 @@ fn library_menu(
     library: &SceneLibrary,
     accepts: impl Fn(&NodeDefinition) -> bool,
 ) -> Option<Placing> {
-    // Rendered once per frame. Finishing the loop (rather than returning early
-    // on click) keeps the layout stable, matching the plan.
     let mut picked: Option<Placing> = None;
 
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,
@@ -151,19 +163,14 @@ fn library_menu(
                 ui.heading(&tab.name);
                 for (category_name, nodes) in categories {
                     ui.colored_label(egui::Color32::RED, category_name);
-                    egui::Grid::new(("nodes_menu_grid", &tab.name, category_name))
-                        .striped(false)
-                        .show(ui, |ui| {
-                            for (i, node) in nodes.iter().enumerate() {
-                                if i % 3 == 0 && i != 0 {
-                                    ui.end_row();
-                                }
-                                let response = node_ui(ui, &node.id.name);
-                                if response.clicked() && picked.is_none() {
-                                    picked = Some(node.id.clone().into());
-                                }
-                            }
-                        });
+                    let nodes = nodes
+                        .into_iter()
+                        .map(|node| (node.id.name.as_str(), Placing::Library(node.id.clone())));
+                    let id = egui::Id::new(("nodes_menu_grid", &tab.name, category_name));
+                    let clicked = node_grid(ui, id, nodes);
+                    if picked.is_none() {
+                        picked = clicked;
+                    }
                 }
             }
         });
@@ -178,7 +185,7 @@ fn library_menu(
 pub fn show_nodes_menu_modal(
     ctx: &egui::Context,
     scene_library: &SceneLibrary,
-    catalog: &ProjectCatalog,
+    document: &Document,
     request: &mut Option<NodesMenuRequest>,
     commands: &mut CommandQueue,
 ) {
@@ -193,8 +200,8 @@ pub fn show_nodes_menu_modal(
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
-        if let Some(definition) = nodes_menu(ui, scene_library, catalog, |_| true) {
-            picked = Some(definition);
+        if let Some(placing) = nodes_menu(ui, scene_library, document, |_| true) {
+            picked = Some(placing);
             ui.close();
         }
     });
@@ -207,25 +214,25 @@ pub fn show_nodes_menu_modal(
     let Some(NodesMenuRequest { context, scene, at }) = request.take() else {
         return;
     };
-    let Some(definition) = picked else {
+    let Some(placing) = picked else {
         return;
     };
     match context {
         NodesMenuContext::Place => commands.push(commands::graph::AddNode {
-            definition,
+            placing,
             scene,
             pos: at,
         }),
         NodesMenuContext::CompleteWire(dangling) => {
             commands.push(commands::graph::AddNodeCompletingWire {
-                definition,
+                placing,
                 pos: at,
                 dangling,
             })
         }
         NodesMenuContext::InsertIntoWire(wire) => {
             commands.push(commands::graph::InsertNodeIntoWire {
-                definition,
+                placing,
                 wire,
                 center: at,
             })

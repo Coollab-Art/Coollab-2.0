@@ -221,8 +221,12 @@ impl Settings {
     }
 
     /// See [`UserSettings::import_ask_above_in_megabytes`].
+    pub fn import_ask_above_in_megabytes(&self) -> u64 {
+        self.user.import_ask_above_in_megabytes.unwrap_or(50)
+    }
+
     pub fn import_ask_above_in_bytes(&self) -> u64 {
-        self.user.import_ask_above_in_megabytes.unwrap_or(50) * 1_000_000
+        self.import_ask_above_in_megabytes() * 1_000_000
     }
 
     pub fn machine_name(&self) -> &str {

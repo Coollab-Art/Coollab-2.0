@@ -6,19 +6,16 @@ use super::library_copies::render;
 use super::{shown_scene, undo};
 use crate::command::commands::{project, scene, user_settings};
 use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode, NodeId};
-use crate::project::LargeFiles;
+use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use std::path::{Path, PathBuf};
 
 fn red_png(path: &Path) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
-        .save(path)
-        .unwrap();
+    solid_png(path, [255, 0, 0, 255]);
 }
 
-fn import(editor: &mut TestEditor, paths: Vec<PathBuf>, large_files: Option<LargeFiles>) {
+fn import(editor: &mut TestEditor, paths: Vec<PathBuf>, large_files: Option<ImportMode>) {
     editor
         .run_command(project::Import {
             paths,
@@ -53,9 +50,9 @@ fn a_folder_comes_in_under_tags() {
     .unwrap();
 
     import(&mut editor, vec![picked.path().join("Clips")], None);
-    let images: Vec<_> = editor.document().images().map(|(id, _)| id).collect();
+    let images: Vec<_> = editor.document().images().map(|(id, _, _)| id).collect();
     assert_eq!(images.len(), 1);
-    let tags = editor.document().tags(images[0]).unwrap();
+    let tags = editor.document().scene(images[0]).unwrap().tags();
     assert!(tags.contains("Clips/Day 1"));
     let stored = std::fs::read_dir(project_folder(&editor).join(ASSETS_FOLDER))
         .unwrap()
@@ -68,6 +65,20 @@ fn a_folder_comes_in_under_tags() {
         .unwrap()
         .count();
     assert_eq!(stored, 1);
+}
+
+/// The same bytes imported twice are one file of the project, under two
+/// scenes.
+#[test]
+fn identical_images_share_one_file() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    red_png(&picked.path().join("a.png"));
+    red_png(&picked.path().join("b.png"));
+
+    import(&mut editor, vec![picked.path().to_owned()], None);
+    assert_eq!(editor.document().images().count(), 2);
+    assert_eq!(editor.document().assets().len(), 1);
 }
 
 /// Above the user's limit, the import asks first; the answer resumes it, and
@@ -89,8 +100,8 @@ fn a_big_file_waits_for_the_users_answer() {
     assert!(editor.large_import().is_some());
     assert_eq!(editor.document().images().count(), 0);
 
-    import(&mut editor, vec![path], Some(LargeFiles::Link));
-    let (_, image) = editor.document().images().next().unwrap();
+    import(&mut editor, vec![path], Some(ImportMode::Link));
+    let (_, _, image) = editor.document().images().next().unwrap();
     let asset = editor.document().assets()[&image.asset].clone();
     assert!(matches!(asset.file, AssetFile::Linked { .. }));
 }
@@ -109,8 +120,8 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
     .unwrap();
 
     import(&mut editor, vec![picked.path().join("textured.fs")], None);
-    let (_, isf) = editor.document().isfs().next().unwrap();
-    assert!(isf.origin.entry().is_none());
+    let (_, scene, isf) = editor.document().isfs().next().unwrap();
+    assert!(scene.is_imported());
     assert_eq!(isf.imported.len(), 1);
 }
 
@@ -134,7 +145,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
         })
         .unwrap();
     editor.settle();
-    let (image, _) = editor.document().images().next().unwrap();
+    let (image, _, _) = editor.document().images().next().unwrap();
     let placed = editor
         .document()
         .nodes()
@@ -146,6 +157,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
 }
 
 fn solid_png(path: &Path, rgba: [u8; 4]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba(rgba))
         .save(path)
         .unwrap();
@@ -177,7 +189,7 @@ fn a_changed_file_offers_its_update() {
     let path = picked.path().join("painting.png");
     red_png(&path);
     let node = import_and_place(&mut editor, &path);
-    let (scene, _) = editor.document().images().next().unwrap();
+    let (scene, _, _) = editor.document().images().next().unwrap();
 
     solid_png(&path, [0, 0, 255, 255]);
     editor.step_until("the change is noticed", |editor| {
@@ -205,7 +217,7 @@ fn a_scene_following_its_file_updates_by_itself() {
     let path = picked.path().join("painting.png");
     red_png(&path);
     let node = import_and_place(&mut editor, &path);
-    let (scene, image) = editor.document().images().next().unwrap();
+    let (scene, _, image) = editor.document().images().next().unwrap();
     let asset = image.asset;
     editor
         .run_command(scene::SetFollowsOrigin {
@@ -223,6 +235,47 @@ fn a_scene_following_its_file_updates_by_itself() {
     assert_eq!(
         render(&mut editor, node)[(2, 2)],
         image::Rgba([0, 255, 0, 255])
+    );
+
+    // Off the undo history: undo takes back the toggle, not the new version.
+    undo(&mut editor);
+    assert!(!editor.document().scene(scene).unwrap().follows_origin());
+    assert!(editor.document().assets()[&asset].revision > before);
+}
+
+/// An ISF's image found again somewhere else is what the ISF reads from then
+/// on, though the ISF itself did not change.
+#[test]
+fn a_relinked_image_of_an_isf_is_read_anew() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    red_png(&picked.path().join("noise.png"));
+    let isf = picked.path().join("textured.fs");
+    std::fs::write(
+        &isf,
+        r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
+void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
+    )
+    .unwrap();
+    let node = import_and_place(&mut editor, &isf);
+    editor.settle();
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([255, 0, 0, 255])
+    );
+
+    let (_, _, leaf) = editor.document().isfs().next().unwrap();
+    let asset = leaf.imported["noise.png"];
+    let elsewhere = tempfile::tempdir().unwrap();
+    let found = elsewhere.path().join("noise.png");
+    solid_png(&found, [0, 0, 255, 255]);
+    editor
+        .run_command(crate::command::commands::asset::Relink { asset, path: found })
+        .unwrap();
+    editor.settle();
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([0, 0, 255, 255])
     );
 }
 
@@ -255,9 +308,9 @@ fn a_missing_file_is_reported_on_its_node() {
 fn relinking_one_file_finds_its_neighbours() {
     let mut editor = TestEditor::new();
     let before = tempfile::tempdir().unwrap();
-    for name in ["a.png", "b.png"] {
-        red_png(&before.path().join("Clips").join(name));
-    }
+    // Two images, not the same bytes twice, which would share one file.
+    solid_png(&before.path().join("Clips").join("a.png"), [255, 0, 0, 255]);
+    solid_png(&before.path().join("Clips").join("b.png"), [0, 0, 255, 255]);
     import(&mut editor, vec![before.path().join("Clips")], None);
     std::fs::remove_dir_all(project_folder(&editor).join(ASSETS_FOLDER)).unwrap();
     let after = tempfile::tempdir().unwrap();
@@ -274,7 +327,7 @@ fn relinking_one_file_finds_its_neighbours() {
     while editor.take_error().is_some() {}
 
     let asset = *editor.origins().missing.iter().next().unwrap();
-    let name = editor.document().assets()[&asset].origin.clone().unwrap();
+    let name = editor.document().assets()[&asset].copy_from.clone().unwrap();
     editor
         .run_command(crate::command::commands::asset::Relink {
             asset,
@@ -286,7 +339,7 @@ fn relinking_one_file_finds_its_neighbours() {
         editor.origins().missing.is_empty()
     });
     for asset in editor.document().assets().values() {
-        assert!(asset.origin.as_ref().unwrap().starts_with(after.path()));
+        assert!(asset.copy_from.as_ref().unwrap().starts_with(after.path()));
     }
     while editor.take_error().is_some() {}
 }

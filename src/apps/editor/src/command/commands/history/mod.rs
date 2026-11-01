@@ -29,7 +29,7 @@ fn show_changes(ctx: &mut CommandContext, changes: Changes) {
                 .scenes
                 .iter()
                 .copied()
-                .find(|scene| ctx.document.scene(*scene).is_some())
+                .find(|scene| ctx.document.scene_graph(*scene).is_some())
         });
     let Some(scene) = scene else {
         return;

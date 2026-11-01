@@ -17,8 +17,8 @@ impl Command for Add {
         let id = SceneId::new()?;
         let taken: Vec<&str> = ctx
             .document
-            .scenes()
-            .map(|(_, scene)| scene.name())
+            .graph_scenes()
+            .map(|(_, scene, _)| scene.name())
             .collect();
         let name = (1..)
             .map(|number| format!("Scene {number}"))

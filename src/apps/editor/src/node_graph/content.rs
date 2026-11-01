@@ -11,13 +11,13 @@
 use super::switcher::draw_switcher_body;
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    AuthoredNode, Document, GraphNode, NodeId, ProjectCatalog, SceneId, input_id, output_id,
+    AuthoredNode, Document, GraphNode, NewVersion, NodeId, Scene, SceneId, input_id, output_id,
 };
 use compiler_frontend::scene_library::SceneLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The payload is read-only here, as `NodeContent` insists; a body that wants
 /// to change something pushes a command, like the canvas does with its
@@ -26,9 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct GraphContent<'a> {
     library: &'a SceneLibrary,
     document: &'a Document,
-    catalog: ProjectCatalog<'a>,
-    /// The copies the library has another version of, for the Update button.
-    outdated: BTreeSet<SceneId>,
+    /// The scenes whose origin holds a newer version, for the Update button.
+    outdated: &'a BTreeMap<SceneId, NewVersion>,
     commands: &'a mut CommandQueue,
     /// What is wrong on each node that has an error, for its badge.
     node_errors: BTreeMap<NodeId, String>,
@@ -40,7 +39,7 @@ impl<'a> GraphContent<'a> {
     pub fn new(
         library: &'a SceneLibrary,
         document: &'a Document,
-        outdated: BTreeSet<SceneId>,
+        outdated: &'a BTreeMap<SceneId, NewVersion>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
         highlighted: Option<NodeId>,
@@ -48,7 +47,6 @@ impl<'a> GraphContent<'a> {
         Self {
             library,
             document,
-            catalog: document.catalog(),
             outdated,
             commands,
             node_errors,
@@ -85,7 +83,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn title(&mut self, node: &GraphNode) -> String {
-        node.name(&self.catalog)
+        node.name(&self.document.catalog())
     }
 
     /// The title, a badge when something is wrong on the node, a button when
@@ -96,7 +94,7 @@ impl NodeContent for GraphContent<'_> {
         let outdated: Vec<SceneId> = node
             .scenes()
             .into_iter()
-            .filter(|scene| self.outdated.contains(scene))
+            .filter(|scene| self.outdated.contains_key(scene))
             .collect();
         ui.horizontal(|ui| {
             let title = ui.add(
@@ -108,7 +106,10 @@ impl NodeContent for GraphContent<'_> {
             if !scenes.is_empty() {
                 title.context_menu(|ui| {
                     for scene in scenes {
-                        let mut follows = self.document.follows_origin(scene);
+                        let mut follows = self
+                            .document
+                            .scene(scene)
+                            .is_some_and(Scene::follows_origin);
                         if ui
                             .checkbox(&mut follows, "Follow what it came from")
                             .on_hover_text(
@@ -161,7 +162,7 @@ impl NodeContent for GraphContent<'_> {
                 node.active_card(),
                 id,
                 self.library,
-                &self.catalog,
+                self.document,
                 self.commands,
             ),
         }

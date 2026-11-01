@@ -13,6 +13,9 @@ use utils::{Result, ResultExt};
 /// back, what undo keeps of others' changes - all starting with this.
 const NOT_UNDOABLE: &str = "not-undoable";
 const ROLLED_BACK: &str = "not-undoable:rolled-back";
+/// A scene updated to the newer version of its origin by itself, because it
+/// follows it.
+pub const FOLLOWED_ORIGIN: &str = "not-undoable:followed-origin";
 const KEPT_THROUGH_UNDO: &str = "not-undoable:kept-through-undo";
 
 pub struct History {

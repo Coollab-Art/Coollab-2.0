@@ -4,9 +4,10 @@
 //! relink. Library entries are the library watcher's; these are the user's
 //! own files. See `208-Project Assets.md`.
 
-use crate::document::{AssetId, Document, Origin, SceneId};
+use crate::document::{AssetId, Document, Leaf, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
-use compiler_frontend::isf_source::IsfSource;
+use compiler_frontend::isf_source::{ImportedFile, IsfSource};
+use compiler_frontend::scene_library::{DefinitionSource, SceneLibrary};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -16,24 +17,60 @@ use tasks::{
 };
 use utils::Result;
 
-/// What the last check found.
+/// Where the scenes' origins stand: which hold a newer version, and which
+/// files the project misses.
 #[derive(Default)]
 pub struct Origins {
-    /// What an update brings each scene whose file holds something else
-    /// than it does.
-    pub updates: BTreeMap<SceneId, OriginUpdate>,
+    /// Every scene whose origin - the library, or the user's file - holds a
+    /// version other than its own, with that version: what an update brings.
+    pub updates: BTreeMap<SceneId, NewVersion>,
     /// The assets whose file is nowhere: a stored one gone from `assets` and
-    /// from where it came from, a linked one moved or deleted.
+    /// from where it is copied from, a linked one moved or deleted.
     pub missing: BTreeSet<AssetId>,
+    /// The part of `updates` the last check of the user's files found.
+    file_updates: BTreeMap<SceneId, NewVersion>,
+    /// The document's and the library's revisions `updates` was computed
+    /// at; `None` once a check changed `file_updates`.
+    computed_at: Option<(u64, u64)>,
 }
 
-/// What a scene's file holds now.
-#[derive(Clone, Debug)]
-pub enum OriginUpdate {
-    /// An ISF imported from a file, with what it reads.
-    Isf(IsfSource),
-    /// An image imported from a file: the bytes it holds now.
-    Image { content_hash: u64 },
+impl Origins {
+    /// Computes `updates` again when the document, the library or the files
+    /// changed since. Whether it did.
+    pub fn refresh(&mut self, document: &Document, library: &SceneLibrary) -> bool {
+        let now = (document.revision(), library.revision());
+        if self.computed_at == Some(now) {
+            return false;
+        }
+        self.computed_at = Some(now);
+        self.updates = document
+            .leaf_scenes()
+            .filter_map(|(id, _, _)| Some((id, document.library_update(id, library)?)))
+            .chain(
+                self.file_updates
+                    .iter()
+                    .filter(|(id, version)| {
+                        document
+                            .scene(**id)
+                            .and_then(|scene| scene.origin())
+                            .is_some_and(|origin| *origin != version.origin)
+                    })
+                    .map(|(id, version)| (*id, version.clone())),
+            )
+            .collect();
+        true
+    }
+
+    /// What a check of the user's files found.
+    pub fn files_checked(
+        &mut self,
+        file_updates: BTreeMap<SceneId, NewVersion>,
+        missing: BTreeSet<AssetId>,
+    ) {
+        self.file_updates = file_updates;
+        self.missing = missing;
+        self.computed_at = None;
+    }
 }
 
 /// A file found for an asset, and what it holds.
@@ -43,61 +80,48 @@ pub struct FoundFile {
     pub asset: AssetId,
     pub path: PathBuf,
     /// Of its bytes.
+    #[serde(with = "utils::hash_as_string")]
     #[schemars(with = "String")]
     pub content_hash: u64,
-    /// For a linked asset: `path` relative to the project's folder.
-    pub relative: Option<PathBuf>,
 }
 
 /// What one check looks at, gathered from the document on the UI thread.
 pub struct Check {
     origins: Vec<(SceneId, Watched)>,
-    /// Each asset's file, where the project reads it, and the file it was
+    /// Each asset's file, where the project reads it, and the file it is
     /// copied from, which brings it back if it goes.
     asset_files: Vec<(AssetId, PathBuf, Option<PathBuf>)>,
 }
 
-enum Watched {
-    Isf { path: PathBuf, content_hash: u64 },
-    Image { path: PathBuf, content_hash: u64 },
+/// A user's file a scene came from, what kind of scene it made, and what it
+/// held then.
+struct Watched {
+    path: PathBuf,
+    is_isf: bool,
+    content_hash: u64,
 }
 
 /// What the files of the project in `folder` are, for a check.
 pub fn gather(document: &Document, folder: &Path) -> Check {
-    let mut origins = Vec::new();
-    for (id, isf) in document.isfs() {
-        if let Origin::File { path, content_hash } = &isf.origin {
-            origins.push((
-                id,
-                Watched::Isf {
-                    path: path.clone(),
-                    content_hash: *content_hash,
-                },
-            ));
-        }
-    }
-    for (id, image) in document.images() {
-        // From the library: the library watcher's.
-        if image.origin.is_some() {
-            continue;
-        }
-        let Some(asset) = document.asset(image.asset) else {
-            continue;
-        };
-        if let (Some(path), Some(content_hash)) = (&asset.origin, asset.content_hash) {
-            origins.push((
-                id,
-                Watched::Image {
-                    path: path.clone(),
-                    content_hash,
-                },
-            ));
-        }
-    }
+    let origins = document
+        .leaf_scenes()
+        .filter_map(|(id, scene, leaf)| {
+            // From the library: the library watcher's.
+            let Some(Origin::File { path, content_hash }) = scene.origin() else {
+                return None;
+            };
+            let watched = Watched {
+                path: path.clone(),
+                is_isf: matches!(leaf, Leaf::Isf(_)),
+                content_hash: *content_hash,
+            };
+            Some((id, watched))
+        })
+        .collect();
     let asset_files = document
         .assets()
         .iter()
-        .map(|(id, asset)| (*id, folder.join(asset.path(*id)), asset.origin.clone()))
+        .map(|(id, asset)| (*id, folder.join(asset.path(*id)), asset.copy_from.clone()))
         .collect();
     Check {
         origins,
@@ -114,50 +138,45 @@ fn stamp(path: &Path) -> Option<Stamp> {
     Some((metadata.modified().ok()?, metadata.len()))
 }
 
+/// What a check found: the newer version of each scene whose file holds
+/// one, and the assets whose file is nowhere.
+type Found = (BTreeMap<SceneId, NewVersion>, BTreeSet<AssetId>);
+
 /// What the files hold now; `seen` keeps each one's stamp and what it held
 /// then, so an unchanged file is not read again. Also the linked files that
 /// changed since the last check, which their nodes read again.
 fn check(
     check: Check,
-    seen: &mut BTreeMap<PathBuf, (Stamp, Option<OriginUpdate>)>,
-) -> (Origins, bool) {
-    let mut origins = Origins::default();
+    seen: &mut BTreeMap<PathBuf, (Stamp, Option<NewVersion>)>,
+) -> (Found, bool) {
+    let mut updates = BTreeMap::new();
     for (scene, watched) in check.origins {
-        let (path, expected) = match &watched {
-            Watched::Isf { path, content_hash } | Watched::Image { path, content_hash } => {
-                (path.clone(), *content_hash)
-            }
-        };
-        let Some(now) = stamp(&path) else {
+        let Some(now) = stamp(&watched.path) else {
             // Gone: nothing to update to; the scene keeps working.
             continue;
         };
-        let update = match seen.get(&path) {
-            Some((stamp, update)) if *stamp == now => update.clone(),
+        let version = match seen.get(&watched.path) {
+            Some((stamp, version)) if *stamp == now => version.clone(),
             _ => {
-                let update = read(&watched, &path);
-                seen.insert(path.clone(), (now, update.clone()));
-                update
+                let version = read(&watched);
+                seen.insert(watched.path.clone(), (now, version.clone()));
+                version
             }
         };
-        let content_hash = match &update {
-            Some(OriginUpdate::Isf(source)) => source.content_hash(),
-            Some(OriginUpdate::Image { content_hash }) => *content_hash,
-            None => continue,
-        };
-        if content_hash != expected
-            && let Some(update) = update
+        if let Some(version) = version
+            && version.origin.content_hash() != watched.content_hash
         {
-            origins.updates.insert(scene, update);
+            updates.insert(scene, version);
         }
     }
+    let mut missing = BTreeSet::new();
     let mut links_changed = false;
-    for (asset, path, origin) in check.asset_files {
+    for (asset, path, copy_from) in check.asset_files {
         match stamp(&path) {
-            // Copied in again from where it came from (`CopyAssetFiles`).
-            None if origin.as_deref().is_some_and(Path::is_file) => {}
+            // Copied in again (`CopyAssetFiles`).
+            None if copy_from.as_deref().is_some_and(Path::is_file) => {}
             None => {
-                origins.missing.insert(asset);
+                missing.insert(asset);
             }
             Some(now) => {
                 let before = seen.insert(path, (now, None)).map(|(stamp, _)| stamp);
@@ -165,25 +184,21 @@ fn check(
             }
         }
     }
-    (origins, links_changed)
+    ((updates, missing), links_changed)
 }
 
 /// What the file holds, read; `None` when it can't be - mid-save, say.
-fn read(watched: &Watched, path: &Path) -> Option<OriginUpdate> {
-    match watched {
-        Watched::Isf { .. } => {
-            let text = std::fs::read_to_string(path).ok()?;
-            let name = path.file_name()?.to_string_lossy().into_owned();
-            let source = IsfSource::read_beside(path.parent()?, &name, &text).ok()?;
-            Some(OriginUpdate::Isf(source))
-        }
-        Watched::Image { .. } => {
-            let bytes = std::fs::read(path).ok()?;
-            Some(OriginUpdate::Image {
-                content_hash: utils::stable_hash_of_bytes(&bytes),
-            })
-        }
-    }
+fn read(watched: &Watched) -> Option<NewVersion> {
+    let path = &watched.path;
+    let source = if watched.is_isf {
+        DefinitionSource::Isf(IsfSource::read_file(path).ok()?)
+    } else {
+        DefinitionSource::Image(ImportedFile {
+            path: path.clone(),
+            content_hash: utils::hash_file(path).ok()??,
+        })
+    };
+    Some(NewVersion::of_file(path.clone(), source))
 }
 
 /// Checks the files every second, for as long as the editor runs.

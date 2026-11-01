@@ -3,13 +3,16 @@
 //! the scene, so two peers' first nodes in it can't overwrite each other - a
 //! map of nodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A node is a map of what was authored, its position
-//! and, created with it, a map of its pin values. Each scene is contained: it
-//! is exported, deleted and undone as one subtree. Next to the scenes, a map
-//! of the assets - the files they use - keyed by id. See `207-Project
-//! Document and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
+//! and, created with it, a map of its pin values. A leaf scene holds what it
+//! runs, each field under its own key. Each scene is contained: it is
+//! exported, deleted and undone as one subtree. Next to the scenes, a map of
+//! the assets - the files they use - keyed by id. See `207-Project Document
+//! and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
 //! Copies.md`.
 
-use super::{Asset, AssetId, AuthoredNode, ImageScene, IsfScene, NodeId, Origin, SceneId};
+use super::{
+    Asset, AssetId, AuthoredNode, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, SceneId,
+};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -24,7 +27,6 @@ const NAME: &str = "name";
 const ORDER: &str = "order";
 const KIND: &str = "kind";
 const GRAPH: &str = "graph";
-const ISF: &str = "isf";
 const SOURCE: &str = "source";
 const ORIGIN: &str = "origin";
 const NODES: &str = "nodes";
@@ -32,10 +34,10 @@ const WIRES: &str = "wires";
 const AUTHORED: &str = "authored";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
-const IMAGE: &str = "image";
 const ASSET: &str = "asset";
 const ASSETS: &str = "assets";
 const FILE: &str = "file";
+const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
 const CONTENT_HASH: &str = "content_hash";
 const VERTEX_SHADER: &str = "vertex_shader";
@@ -43,54 +45,68 @@ const IMPORTED: &str = "imported";
 const TAGS: &str = "tags";
 const FOLLOWS_ORIGIN: &str = "follows_origin";
 
-/// A scene as the document holds it, its nodes unparsed: comparing one with
-/// what was projected last tells whether it changed, without parsing it.
+/// A scene as the document holds it, a graph's nodes unparsed: comparing one
+/// with what was projected last tells whether it changed, without parsing
+/// it.
 pub(super) struct StoredScene {
     pub name: String,
-    /// Where it sits among the scenes: they are listed by increasing order.
+    pub tags: BTreeSet<String>,
+    pub follows_origin: bool,
+    pub origin: Option<Origin>,
+    pub content: StoredContent,
+}
+
+pub(super) enum StoredContent {
+    Graph(StoredGraph),
+    Leaf(Leaf),
+}
+
+pub(super) struct StoredGraph {
+    /// Where it sits among the graphs: they are listed by increasing order.
     pub order: f64,
     pub nodes: BTreeMap<NodeId, serde_json::Value>,
     /// Those whose nodes are gone included, for the caller to leave out.
     pub wires: BTreeSet<Wire<NodeId>>,
 }
 
-/// Every kind of scene's fields, those of the other kinds left empty.
+impl StoredScene {
+    pub fn leaf(&self) -> Option<&Leaf> {
+        match &self.content {
+            StoredContent::Leaf(leaf) => Some(leaf),
+            StoredContent::Graph(_) => None,
+        }
+    }
+}
+
+/// A scene's fields, as the Loro map holds them.
 #[derive(Deserialize)]
 struct SceneFields {
     name: String,
-    kind: String,
-    #[serde(default)]
-    order: f64,
-    #[serde(default)]
-    nodes: BTreeMap<String, serde_json::Value>,
-    #[serde(default)]
-    wires: BTreeMap<String, WireSource>,
-    #[serde(default)]
-    source: String,
-    #[serde(default)]
-    origin: Option<Origin>,
-    #[serde(default)]
-    asset: Option<AssetId>,
-    #[serde(default)]
-    vertex_shader: Option<String>,
-    #[serde(default)]
-    imported: BTreeMap<String, AssetId>,
     #[serde(default)]
     tags: BTreeMap<String, bool>,
     #[serde(default)]
     follows_origin: bool,
+    #[serde(default)]
+    origin: Option<Origin>,
+    #[serde(flatten)]
+    content: ContentFields,
 }
 
-/// Every scene the document holds, by kind.
-pub(super) struct StoredScenes {
-    /// Those the user authors.
-    pub graphs: BTreeMap<SceneId, StoredScene>,
-    pub isfs: BTreeMap<SceneId, IsfScene>,
-    pub images: BTreeMap<SceneId, ImageScene>,
-    /// Of every kind.
-    pub tags: BTreeMap<SceneId, BTreeSet<String>>,
-    /// Those updated as soon as what they came from changes.
-    pub follow_origin: BTreeSet<SceneId>,
+/// The fields of each kind, told apart by `kind`: [`Leaf`]'s tag, and
+/// `graph`.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum ContentFields {
+    Graph {
+        #[serde(default)]
+        order: f64,
+        #[serde(default)]
+        nodes: BTreeMap<String, serde_json::Value>,
+        #[serde(default)]
+        wires: BTreeMap<String, WireSource>,
+    },
+    Isf(IsfLeaf),
+    Image(ImageLeaf),
 }
 
 /// A node as the document holds it.
@@ -110,9 +126,10 @@ struct WireSource {
 }
 
 pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -> Result<()> {
-    let scene = new_scene(doc, id, name, GRAPH)?;
+    let scene = new_scene(doc, id, name)?;
     scene
-        .insert(ORDER, order)
+        .insert(KIND, GRAPH)
+        .and_then(|()| scene.insert(ORDER, order))
         .internal_context("could not write a scene")?;
     for child in [NODES, WIRES] {
         scene
@@ -122,21 +139,26 @@ pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -
     Ok(())
 }
 
-/// A library entry's copy, as a scene of its own: its nodes name it.
-pub(super) fn insert_isf(doc: &LoroDoc, id: SceneId, isf: &IsfScene) -> Result<()> {
-    write_isf(&new_scene(doc, id, &isf.name, ISF)?, isf)
+/// A leaf scene: its nodes name it.
+pub(super) fn insert_leaf(
+    doc: &LoroDoc,
+    id: SceneId,
+    name: &str,
+    origin: Option<&Origin>,
+    leaf: &Leaf,
+) -> Result<()> {
+    write_leaf(&new_scene(doc, id, name)?, origin, leaf)
 }
 
-/// A scene of `kind`, its tags made with it, so two peers' first tags on it
-/// can't overwrite each other.
-fn new_scene(doc: &LoroDoc, id: SceneId, name: &str, kind: &str) -> Result<LoroMap> {
+/// A scene, its tags made with it, so two peers' first tags on it can't
+/// overwrite each other.
+fn new_scene(doc: &LoroDoc, id: SceneId, name: &str) -> Result<LoroMap> {
     let scene = doc
         .get_map(SCENES)
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add a scene to the document")?;
     scene
         .insert(NAME, name)
-        .and_then(|()| scene.insert(KIND, kind))
         .internal_context("could not write a scene")?;
     scene
         .insert_container(TAGS, LoroMap::new())
@@ -172,40 +194,22 @@ pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> R
     Ok(())
 }
 
-/// Its source and origin, from the library's newer version.
-pub(super) fn update_isf(doc: &LoroDoc, id: SceneId, isf: &IsfScene) -> Result<()> {
-    write_isf(&scene(doc, id)?, isf)
+/// What the leaf at `id` runs and where it came from, replaced: the newer
+/// version of its origin.
+pub(super) fn update_leaf(
+    doc: &LoroDoc,
+    id: SceneId,
+    origin: Option<&Origin>,
+    leaf: &Leaf,
+) -> Result<()> {
+    write_leaf(&scene(doc, id)?, origin, leaf)
 }
 
-fn write_isf(scene: &LoroMap, copy: &IsfScene) -> Result<()> {
-    let (vertex_shader, imported, origin) = (
-        to_loro(&copy.vertex_shader)?,
-        to_loro(&copy.imported)?,
-        to_loro(&copy.origin)?,
-    );
+fn write_leaf(scene: &LoroMap, origin: Option<&Origin>, leaf: &Leaf) -> Result<()> {
     scene
-        .insert(SOURCE, copy.source.as_str())
-        .and_then(|()| scene.insert(VERTEX_SHADER, vertex_shader))
-        .and_then(|()| scene.insert(IMPORTED, imported))
-        .and_then(|()| scene.insert(ORIGIN, origin))
-        .internal_context("could not write a library copy")
-}
-
-/// A scene showing the image file `scene.asset`.
-pub(super) fn insert_image(doc: &LoroDoc, id: SceneId, scene: &ImageScene) -> Result<()> {
-    write_image(&new_scene(doc, id, &scene.name, IMAGE)?, scene)
-}
-
-/// Its asset and origin, from the library's newer version.
-pub(super) fn update_image(doc: &LoroDoc, id: SceneId, scene: &ImageScene) -> Result<()> {
-    write_image(&self::scene(doc, id)?, scene)
-}
-
-fn write_image(map: &LoroMap, scene: &ImageScene) -> Result<()> {
-    let origin = to_loro(&scene.origin)?;
-    map.insert(ASSET, scene.asset.to_string())
-        .and_then(|()| map.insert(ORIGIN, origin))
-        .internal_context("could not write an image")
+        .insert(ORIGIN, to_loro(&origin)?)
+        .internal_context("could not write a scene")?;
+    write_fields(scene, leaf)
 }
 
 pub(super) fn insert_asset(doc: &LoroDoc, id: AssetId, asset: &Asset) -> Result<()> {
@@ -213,13 +217,13 @@ pub(super) fn insert_asset(doc: &LoroDoc, id: AssetId, asset: &Asset) -> Result<
         .get_map(ASSETS)
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add an asset to the document")?;
-    write_asset(&map, asset)
+    write_fields(&map, asset)
 }
 
 pub(super) fn update_asset(doc: &LoroDoc, id: AssetId, asset: &Asset) -> Result<()> {
     let map = child_map(&doc.get_map(ASSETS), &id.to_string())
         .with_internal_context(|| format!("asset {id} is not in the document"))?;
-    write_asset(&map, asset)
+    write_fields(&map, asset)
 }
 
 pub(super) fn remove_asset(doc: &LoroDoc, id: AssetId) -> Result<()> {
@@ -228,17 +232,17 @@ pub(super) fn remove_asset(doc: &LoroDoc, id: AssetId) -> Result<()> {
         .internal_context("could not remove an asset from the document")
 }
 
-/// Each field under its own key, so two peers changing different ones both
-/// keep theirs.
-fn write_asset(map: &LoroMap, asset: &Asset) -> Result<()> {
+/// Each field of `value` under its own key, so two peers changing different
+/// ones both keep theirs.
+fn write_fields<T: Serialize>(map: &LoroMap, value: &T) -> Result<()> {
     let serde_json::Value::Object(fields) =
-        serde_json::to_value(asset).internal_context("could not serialize an asset")?
+        serde_json::to_value(value).internal_context("could not serialize for the document")?
     else {
-        return Err(internal_error!("an asset does not serialize as a map"));
+        return Err(internal_error!("a record of the document does not serialize as a map"));
     };
     for (key, value) in fields {
         map.insert(&key, to_loro(&value)?)
-            .internal_context("could not write an asset")?;
+            .internal_context("could not write to the document")?;
     }
     Ok(())
 }
@@ -328,69 +332,41 @@ pub(super) fn remove_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> 
         .internal_context("could not remove a wire from the document")
 }
 
-pub(super) fn scenes(doc: &LoroDoc) -> Result<StoredScenes> {
+/// Every scene the document holds, of every kind.
+pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
     let scenes: BTreeMap<String, SceneFields> = from_loro(doc.get_map(SCENES).get_deep_value())?;
-    let mut stored = StoredScenes {
-        graphs: BTreeMap::new(),
-        isfs: BTreeMap::new(),
-        images: BTreeMap::new(),
-        tags: BTreeMap::new(),
-        follow_origin: BTreeSet::new(),
-    };
-    for (id, fields) in scenes {
-        let id: SceneId = id.parse()?;
-        stored
-            .tags
-            .insert(id, fields.tags.keys().cloned().collect());
-        if fields.follows_origin {
-            stored.follow_origin.insert(id);
-        }
-        match fields.kind.as_str() {
-            GRAPH => {
-                let nodes = fields
-                    .nodes
-                    .into_iter()
-                    .map(|(id, node)| Ok((id.parse()?, node)))
-                    .collect::<Result<_>>()?;
-                let wires = fields
-                    .wires
-                    .into_iter()
-                    .map(|(key, source)| parse_wire(&key, source))
-                    .collect::<Result<_>>()?;
-                let scene = StoredScene {
-                    name: fields.name,
-                    order: fields.order,
+    scenes
+        .into_iter()
+        .map(|(id, fields)| {
+            let content = match fields.content {
+                ContentFields::Graph {
+                    order,
                     nodes,
                     wires,
-                };
-                stored.graphs.insert(id, scene);
-            }
-            ISF => {
-                let copy = IsfScene {
-                    name: fields.name,
-                    source: fields.source,
-                    vertex_shader: fields.vertex_shader,
-                    imported: fields.imported,
-                    origin: fields
-                        .origin
-                        .with_internal_context(|| format!("library copy {id} has no origin"))?,
-                };
-                stored.isfs.insert(id, copy);
-            }
-            IMAGE => {
-                let image = ImageScene {
-                    name: fields.name,
-                    asset: fields
-                        .asset
-                        .with_internal_context(|| format!("image {id} names no asset"))?,
-                    origin: fields.origin,
-                };
-                stored.images.insert(id, image);
-            }
-            kind => return Err(internal_error!("scene {id} is of an unknown kind '{kind}'")),
-        }
-    }
-    Ok(stored)
+                } => StoredContent::Graph(StoredGraph {
+                    order,
+                    nodes: nodes
+                        .into_iter()
+                        .map(|(id, node)| Ok((id.parse()?, node)))
+                        .collect::<Result<_>>()?,
+                    wires: wires
+                        .into_iter()
+                        .map(|(key, source)| parse_wire(&key, source))
+                        .collect::<Result<_>>()?,
+                }),
+                ContentFields::Isf(isf) => StoredContent::Leaf(Leaf::Isf(isf)),
+                ContentFields::Image(image) => StoredContent::Leaf(Leaf::Image(image)),
+            };
+            let scene = StoredScene {
+                name: fields.name,
+                tags: fields.tags.into_keys().collect(),
+                follows_origin: fields.follows_origin,
+                origin: fields.origin,
+                content,
+            };
+            Ok((id.parse()?, scene))
+        })
+        .collect()
 }
 
 pub(super) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
@@ -461,7 +437,7 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
         }
     }
     for (old_asset, asset) in common_children(&old.get_map(ASSETS), &doc.get_map(ASSETS)) {
-        for field in [FILE, ORIGIN, CONTENT_HASH, REVISION] {
+        for field in [FILE, COPY_FROM, CONTENT_HASH, REVISION] {
             keep_other_change(&old_asset, &asset, field, me)?;
         }
     }

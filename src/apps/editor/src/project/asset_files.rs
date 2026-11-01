@@ -1,38 +1,41 @@
 //! Bringing into the project's `assets` folder the files its stored assets
 //! name: an asset an edit added, or one an update overwrote, names a file the
-//! folder does not hold yet. Edits never touch files, so this is what does,
-//! off the UI thread (`208-Project Assets.md`).
+//! folder does not hold yet, and a file deleted from the folder comes back
+//! from where it was copied from. Edits never touch files, so this is what
+//! does, off the UI thread (`208-Project Assets.md`).
 
 use crate::document::{AssetFile, AssetId, Document};
 use crate::editor_state::EditorState;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
     WhenUnwanted,
 };
-use utils::{Error, Result, ResultExt};
+use utils::{Error, Result};
 
-/// The stored assets of `document` not checked yet this session, at their
-/// revision: what [`CopyAssetFiles`] brings in. `checked` remembers them, so
-/// each is checked once.
-pub fn files_to_check(
+/// The stored assets of `document` to copy in: those whose revision `copied`
+/// - the revision each was last brought in at - does not hold. `copied`
+/// takes them; a copy that fails forgets them again (`copies_failed`), so the
+/// next check tries again.
+pub fn files_to_copy(
     document: &Document,
     folder: &Path,
-    checked: &mut BTreeSet<(AssetId, u64)>,
+    copied: &mut BTreeMap<AssetId, u64>,
 ) -> Vec<AssetFileCopy> {
     let mut files = Vec::new();
     for (id, asset) in document.assets() {
-        let (AssetFile::Stored { .. }, Some(origin), Some(content_hash)) =
-            (&asset.file, &asset.origin, asset.content_hash)
+        let (AssetFile::Stored { .. }, Some(copy_from), Some(content_hash)) =
+            (&asset.file, &asset.copy_from, asset.content_hash)
         else {
             continue;
         };
-        if checked.insert((*id, asset.revision)) {
+        if copied.insert(*id, asset.revision) != Some(asset.revision) {
             files.push(AssetFileCopy {
+                asset: *id,
                 target: folder.join(asset.path(*id)),
-                origin: origin.clone(),
+                copy_from: copy_from.clone(),
                 content_hash,
             });
         }
@@ -40,11 +43,12 @@ pub fn files_to_check(
     files
 }
 
-/// The file of an asset the project stores, and where it comes from.
+/// The file of an asset the project stores, and where it is copied from.
 #[derive(Debug)]
 pub struct AssetFileCopy {
+    asset: AssetId,
     target: PathBuf,
-    origin: PathBuf,
+    copy_from: PathBuf,
     /// What `target` holds when it is up to date.
     content_hash: u64,
 }
@@ -99,37 +103,43 @@ impl Task for CopyAssetFiles {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let copied = task.blocking(move || copy(&self.files)).await??;
-        if copied {
-            // The nodes read their files when the preview compiles.
-            task.main(|editor: &mut EditorState| editor.recompile())
-                .await?;
-        }
-        Ok(())
+        let (copied, failed) = task.blocking(move || copy(self.files)).await?;
+        let failure = failed.as_ref().map(|(_, error)| error.clone());
+        task.main(move |editor: &mut EditorState| {
+            if copied {
+                // The nodes read their files when the preview compiles.
+                editor.recompile();
+            }
+            if let Some((assets, _)) = failed {
+                editor.copies_failed(assets);
+            }
+        })
+        .await?;
+        failure.map_or(Ok(()), Err)
     }
 }
 
 /// Copies each file whose target does not hold its content yet. Whether one
-/// was copied; an error for each that could not be, once all were tried.
-fn copy(files: &[AssetFileCopy]) -> Result<bool> {
+/// was copied, and those that could not be, with why, once all were tried.
+fn copy(files: Vec<AssetFileCopy>) -> (bool, Option<(Vec<AssetId>, Error)>) {
     let mut copied = false;
+    let mut failed = Vec::new();
     let mut errors = Vec::new();
     for file in files {
-        let up_to_date = std::fs::read(&file.target)
-            .is_ok_and(|bytes| utils::stable_hash_of_bytes(&bytes) == file.content_hash);
+        let up_to_date = utils::hash_file(&file.target)
+            .is_ok_and(|hash| hash == Some(file.content_hash));
         if up_to_date {
             continue;
         }
-        let result = std::fs::read(&file.origin)
-            .with_context(|| format!("could not read '{}'", file.origin.display()))
-            .and_then(|bytes| persistence::write(&file.target, &bytes));
-        match result {
+        match utils::copy_atomically(&file.copy_from, &file.target) {
             Ok(()) => copied = true,
-            Err(error) => errors.push(error),
+            Err(error) => {
+                failed.push(file.asset);
+                errors.push(error);
+            }
         }
     }
-    match Error::merged("some files could not be copied into the project", errors) {
-        Some(error) => Err(error.fix("check the files they come from are still there")),
-        None => Ok(copied),
-    }
+    let failure = Error::merged("some files could not be copied into the project", errors)
+        .map(|error| (failed, error.fix("check the files they come from are still there")));
+    (copied, failure)
 }

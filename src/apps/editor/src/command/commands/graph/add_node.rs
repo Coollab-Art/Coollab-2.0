@@ -14,7 +14,7 @@ use utils::Result;
 /// and select it.
 #[derive(Deserialize, JsonSchema)]
 pub struct AddNode {
-    pub definition: Placing,
+    pub placing: Placing,
     /// The scene it goes in.
     pub scene: SceneId,
     /// Graph space, the node's top-left corner.
@@ -25,7 +25,7 @@ pub struct AddNode {
 impl Command for AddNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let id = ctx.node_ids.mint();
-        let authored = placed_node(ctx, &self.definition)?;
+        let authored = placed_node(ctx, &self.placing)?;
         ctx.apply(Edit::AddNode {
             id,
             scene: self.scene,
@@ -41,11 +41,11 @@ impl Command for AddNode {
         if let unavailable @ Availability::Unavailable { .. } = require_scene(ctx, self.scene) {
             return unavailable;
         }
-        self.definition.require(ctx)
+        self.placing.require(ctx)
     }
 
     fn display_name(&self) -> String {
-        format!("Add node {}", self.definition.name())
+        format!("Add node {}", self.placing.name())
     }
 
     fn coalesce(&self) -> Option<Coalesce> {

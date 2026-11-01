@@ -1,9 +1,10 @@
+use crate::command::commands::project_folder;
 use super::add_imported::AddImported;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::project::LargeFiles;
+use crate::project::ImportMode;
 use crate::project::PlaceAt;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -21,7 +22,7 @@ use utils::Result;
 pub struct Import {
     pub paths: Vec<PathBuf>,
     #[serde(default)]
-    pub large_files: Option<LargeFiles>,
+    pub large_files: Option<ImportMode>,
     #[serde(default)]
     pub place_at: Option<PlaceAt>,
 }
@@ -30,12 +31,8 @@ impl Command for Import {
     #[cfg(not(target_arch = "wasm32"))]
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         use utils::OptionExt;
-        let folder = ctx
-            .projects
-            .current
-            .as_ref()
+        let folder = project_folder(ctx)
             .internal_context("importing with no project open, which availability refuses")?
-            .folder()
             .to_owned();
         let handle = ctx.tasks.spawn(task::ImportFiles {
             paths: self.paths,
@@ -53,12 +50,7 @@ impl Command for Import {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match &ctx.projects.current {
-            Some(_) => Availability::Available,
-            None => Availability::Unavailable {
-                reason: "no project is open yet".to_owned(),
-            },
-        }
+        super::require_open_project(ctx)
     }
 
     fn display_name(&self) -> String {
@@ -95,7 +87,7 @@ mod task {
     #[derive(Debug)]
     pub struct ImportFiles {
         pub paths: Vec<PathBuf>,
-        pub large_files: Option<LargeFiles>,
+        pub large_files: Option<ImportMode>,
         pub place_at: Option<PlaceAt>,
         /// The project's.
         pub folder: PathBuf,
@@ -172,7 +164,7 @@ mod task {
                         return Ok(CommandOutput::Nothing);
                     }
                     // Nothing is big: what to do with big files never comes up.
-                    LargeFiles::Copy
+                    ImportMode::Copy
                 }
             };
             let scenes: Vec<Imported> = task

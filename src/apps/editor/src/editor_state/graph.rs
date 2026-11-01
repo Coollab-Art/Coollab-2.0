@@ -218,8 +218,8 @@ impl EditorState {
         let mut misfits = BTreeMap::new();
         let nodes = self
             .document
-            .scenes()
-            .flat_map(|(_, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
+            .graph_scenes()
+            .flat_map(|(_, _, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
         for (graph, (id, node)) in nodes {
             for pin in node.payload.input_pins() {
                 let Some(metadata) = pin.metadata() else {

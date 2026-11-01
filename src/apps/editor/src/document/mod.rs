@@ -1,49 +1,51 @@
-//! The document the user authors: its scenes, each a node graph, and their
-//! translation into the UI-agnostic `UiGraph` that `compiler-frontend`
-//! compiles. View state -
-//! pan, zoom, selection, what the preview shows - lives in `node_graph`, not
-//! here.
+//! The document the user authors: its scenes - node graphs, and the leaves
+//! their nodes run - and their translation into the UI-agnostic `UiGraph`
+//! that `compiler-frontend` compiles. View state - pan, zoom, selection, what
+//! the preview shows - lives in `node_graph`, not here.
 //!
 //! The graph is private: the only way to change it is an [`Edit`], applied
 //! by a command. That is what makes undo, scripting and remote control
 //! complete - nothing can slip past them. See the golden rule in
 //! `guidelines/editor.md`.
 //!
-//! Here, `Document` and its scenes; how they are projected from the Loro
-//! document in `projection`, the layout of that document in `store`, the
-//! edits in `edit`, what compilation reads in `translation`, a node in
-//! `node`, its id in `node_id`, the library copies in `copy`, the files the
-//! project uses in `asset`, a scene on its own in `scene_file`.
+//! Here, `Document`; a scene of any kind in `scene`; how they are projected
+//! from the Loro document in `projection`, the layout of that document in
+//! `store`, the edits in `edit`, what compilation reads in `translation`, a
+//! node in `node`, its id in `node_id`, what a leaf runs in `catalog`, leaves
+//! brought in from elsewhere in `copy`, the files the project uses in
+//! `asset`, a scene on its own in `scene_file`.
 
 mod asset;
+mod catalog;
 mod copy;
 mod edit;
 mod node;
 mod node_id;
 mod projection;
+mod scene;
 mod scene_file;
 mod store;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod translation;
 
-pub use asset::{ASSETS_FOLDER, Asset, AssetFile, ImageScene};
-pub use copy::{IsfScene, Origin, ProjectCatalog, parse_isfs};
-
+pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
+pub use catalog::{ProjectCatalog, SceneDefinition, derive_definitions};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId};
+pub use scene::*;
 pub use scene_file::*;
 
-use compiler_frontend::scene_library::{NodeDefinition, SceneLibrary};
-use egui_noodle::{Graph, Node, Wire};
+use compiler_frontend::scene_library::NodeDefinition;
+use egui_noodle::{Graph, Node};
 use loro::{ExportMode, Frontiers, LoroDoc, VersionVector};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Result, ResultExt};
 
 /// The truth is a Loro document (`store`), which merges with other peers'
-/// and which undo walks back; each scene's `graph` is what it projects to,
-/// in the form the canvas draws and compilation reads, with each node's
+/// and which undo walks back; each scene is what it projects to, a graph in
+/// the form the canvas draws and compilation reads, with each node's
 /// instance.
 pub struct Document {
     loro: LoroDoc,
@@ -52,23 +54,15 @@ pub struct Document {
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each node as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// The library entries the project owns a copy of, which its nodes run.
-    isfs: BTreeMap<SceneId, IsfScene>,
-    /// Each copy's source parsed, by its content hash - derived, never
-    /// stored: the library's own when a command copies an entry, else parsed
-    /// off the UI thread when the project opens (`parse_isfs`).
-    definitions: BTreeMap<u64, Result<NodeDefinition>>,
-    /// The scenes showing an image file.
-    images: BTreeMap<SceneId, ImageScene>,
-    /// Each image's definition - derived, never stored: cheap to build, it
-    /// reads no file.
-    image_definitions: BTreeMap<SceneId, NodeDefinition>,
+    /// What each leaf scene runs - derived, never stored: when its scene or
+    /// one of its assets changes, or off the UI thread when the project
+    /// opens (`derive_definitions`).
+    definitions: BTreeMap<SceneId, SceneDefinition>,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
-    /// What each scene, of any kind, is filed under.
-    tags: BTreeMap<SceneId, BTreeSet<String>>,
-    /// The scenes updated as soon as what they came from changes.
-    follow_origin: BTreeSet<SceneId>,
+    /// Bumped by every projection: what tells a cache of something derived
+    /// from the document to derive it again.
+    revision: u64,
 }
 
 /// What the project holds and nothing uses (`Document::unused`): what a
@@ -83,31 +77,8 @@ pub struct Unused {
     pub assets: Vec<AssetId>,
 }
 
-/// A scene of the project the user authors, as the canvas shows it.
-pub struct Scene {
-    name: String,
-    /// Where it sits among the scenes: listed by increasing order.
-    order: f64,
-    graph: Graph<GraphNode, NodeId>,
-    /// Every wire the document holds in the scene, those the graph hides
-    /// included - into an input its node no longer declares - so they come
-    /// back with their input.
-    stored_wires: BTreeSet<Wire<NodeId>>,
-}
-
-impl Scene {
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Read-only. Every change goes through an [`Edit`].
-    pub fn graph(&self) -> &Graph<GraphNode, NodeId> {
-        &self.graph
-    }
-}
-
 /// What a projection changed: the nodes whose state or wires changed, and the
-/// scenes added, removed, renamed or reordered.
+/// graph scenes added, removed, renamed or reordered.
 #[derive(Default)]
 pub struct Changes {
     pub nodes: BTreeSet<NodeId>,
@@ -131,37 +102,28 @@ impl Document {
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
-            isfs: BTreeMap::new(),
             definitions: BTreeMap::new(),
-            images: BTreeMap::new(),
-            image_definitions: BTreeMap::new(),
             assets: BTreeMap::new(),
-            tags: BTreeMap::new(),
-            follow_origin: BTreeSet::new(),
+            revision: 0,
         }
+    }
+
+    /// Moves whenever the document might have changed.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// What the nodes are instantiated and compiled with.
     pub fn catalog(&self) -> ProjectCatalog<'_> {
         ProjectCatalog {
-            isfs: &self.isfs,
             definitions: &self.definitions,
-            images: &self.images,
-            image_definitions: &self.image_definitions,
         }
     }
 
     /// What a node running `scene` runs; `None` when it is not there, or
     /// does not load.
     pub fn definition(&self, scene: SceneId) -> Option<&NodeDefinition> {
-        if let Some(definition) = self.image_definitions.get(&scene) {
-            return Some(definition);
-        }
-        let isf = self.isfs.get(&scene)?;
-        self.definitions
-            .get(&isf.origin.content_hash())?
-            .as_ref()
-            .ok()
+        self.definitions.get(&scene)?.definition.as_ref().ok()
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -170,74 +132,37 @@ impl Document {
             .nodes()
             .flat_map(|(_, node)| node.payload.scenes())
             .collect();
-        let unused = |id: &SceneId| !used_scenes.contains(id);
-        let is_imported_image = |image: &ImageScene| image.origin.is_none();
-        let imported: Vec<SceneId> = self
-            .isfs
-            .iter()
-            .filter(|(_, isf)| isf.origin.entry().is_none())
-            .map(|(id, _)| *id)
-            .chain(
-                self.images
-                    .iter()
-                    .filter(|(_, image)| is_imported_image(image))
-                    .map(|(id, _)| *id),
-            )
-            .filter(unused)
-            .collect();
-        let library: Vec<SceneId> = self
-            .isfs
-            .iter()
-            .filter(|(_, isf)| isf.origin.entry().is_some())
-            .map(|(id, _)| *id)
-            .chain(
-                self.images
-                    .iter()
-                    .filter(|(_, image)| !is_imported_image(image))
-                    .map(|(id, _)| *id),
-            )
-            .filter(unused)
-            .collect();
-        let used_assets: BTreeSet<AssetId> = self
-            .isfs
-            .keys()
-            .chain(self.images.keys())
-            .filter(|id| used_scenes.contains(id))
-            .flat_map(|id| self.assets_of(*id))
-            .collect();
-        Unused {
-            imported,
-            library,
-            assets: self
-                .assets
-                .keys()
-                .filter(|id| !used_assets.contains(id))
-                .copied()
-                .collect(),
+        let mut unused = Unused {
+            imported: Vec::new(),
+            library: Vec::new(),
+            assets: Vec::new(),
+        };
+        let mut used_assets = BTreeSet::new();
+        for (id, scene, leaf) in self.leaf_scenes() {
+            if used_scenes.contains(&id) {
+                used_assets.extend(leaf.assets());
+            } else if scene.is_imported() {
+                unused.imported.push(id);
+            } else {
+                unused.library.push(id);
+            }
         }
-    }
-
-    /// Whether `scene` takes the newer version of what it came from at once.
-    pub fn follows_origin(&self, scene: SceneId) -> bool {
-        self.follow_origin.contains(&scene)
+        unused.assets = self
+            .assets
+            .keys()
+            .filter(|id| !used_assets.contains(id))
+            .copied()
+            .collect();
+        unused
     }
 
     /// The files a node running `scene` reads.
     pub fn assets_of(&self, scene: SceneId) -> Vec<AssetId> {
-        match (self.images.get(&scene), self.isfs.get(&scene)) {
-            (Some(image), _) => vec![image.asset],
-            (None, Some(isf)) => isf.imported.values().copied().collect(),
-            (None, None) => Vec::new(),
-        }
-    }
-
-    /// What `scene` is filed under; none for a scene that is not there.
-    pub fn tags(&self, scene: SceneId) -> Option<&BTreeSet<String>> {
-        self.tags.get(&scene)
-    }
-
-    pub fn images(&self) -> impl Iterator<Item = (SceneId, &ImageScene)> {
-        self.images.iter().map(|(id, image)| (*id, image))
+        self.scenes
+            .get(&scene)
+            .and_then(Scene::leaf)
+            .map(Leaf::assets)
+            .unwrap_or_default()
     }
 
     pub fn assets(&self) -> &BTreeMap<AssetId, Asset> {
@@ -248,68 +173,80 @@ impl Document {
         self.assets.get(&id)
     }
 
-    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &IsfScene)> {
-        self.isfs.iter().map(|(id, copy)| (*id, copy))
-    }
-
-    /// The copy of a library entry with this content the project already
-    /// holds, to share it rather than copy again.
-    pub fn existing_copy(&self, origin: &Origin) -> Option<SceneId> {
-        let isf = self
-            .isfs
+    /// The scenes nodes run, which hold no graph.
+    pub fn leaf_scenes(&self) -> impl Iterator<Item = (SceneId, &Scene, &Leaf)> {
+        self.scenes
             .iter()
-            .find(|(_, copy)| copy.origin == *origin)
-            .map(|(id, _)| *id);
-        let image = || {
-            self.images
-                .iter()
-                .find(|(_, image)| image.origin.as_ref() == Some(origin))
-                .map(|(id, _)| *id)
-        };
-        isf.or_else(image)
+            .filter_map(|(id, scene)| Some((*id, scene, scene.leaf()?)))
     }
 
-    /// What the nodes running `copy` run, parsed against the project's
-    /// assets - as opening the project does (`parse_isfs`).
-    fn parse_definition(&mut self, copy: &IsfScene) {
-        let definition = copy
-            .parse(&self.assets)
-            .map_err(|error| copy::unparsable(copy, error));
-        self.definitions
-            .insert(copy.origin.content_hash(), definition);
+    /// The scenes the user brought into the project, not those placed from a
+    /// library: what the Project lists. Each with what a node running it
+    /// runs, sorted by name.
+    pub fn imported_scenes(&self) -> Vec<(SceneId, &Scene, &NodeDefinition)> {
+        let mut imported: Vec<_> = self
+            .leaf_scenes()
+            .filter(|(_, scene, _)| scene.is_imported())
+            .filter_map(|(id, scene, _)| Some((id, scene, self.definition(id)?)))
+            .collect();
+        imported.sort_by_key(|(_, scene, _)| scene.name());
+        imported
     }
 
-    /// The copies the library has another version of.
-    pub fn outdated_copies(&self, library: &SceneLibrary) -> BTreeSet<SceneId> {
-        self.isfs
-            .keys()
-            .chain(self.images.keys())
-            .filter(|id| self.update_in(**id, library).is_some())
-            .copied()
-            .collect()
+    pub fn graph_scene_count(&self) -> usize {
+        self.graph_scenes().count()
     }
 
-    pub fn scene_count(&self) -> usize {
-        self.scenes.len()
-    }
-
-    /// The scenes in their order.
-    pub fn scenes(&self) -> impl Iterator<Item = (SceneId, &Scene)> {
-        let mut scenes: Vec<(SceneId, &Scene)> =
-            self.scenes.iter().map(|(id, scene)| (*id, scene)).collect();
-        scenes.sort_by(|(_, a), (_, b)| a.order.total_cmp(&b.order));
+    /// The node graphs, in their order.
+    pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &Scene, &GraphScene)> {
+        let mut scenes: Vec<_> = self
+            .scenes
+            .iter()
+            .filter_map(|(id, scene)| Some((*id, scene, scene.graph_scene()?)))
+            .collect();
+        scenes.sort_by(|(_, _, a), (_, _, b)| a.order.total_cmp(&b.order));
         scenes.into_iter()
     }
 
+    /// Of any kind.
     pub fn scene(&self, id: SceneId) -> Option<&Scene> {
         self.scenes.get(&id)
     }
 
-    /// The graph of the document's one scene, for a test that made one.
+    pub fn contains_scene(&self, id: SceneId) -> bool {
+        self.scenes.contains_key(&id)
+    }
+
+    /// The graph of `scene`; `None` for a leaf, or a scene that is not there.
+    pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<GraphNode, NodeId>> {
+        Some(self.scenes.get(&scene)?.graph_scene()?.graph())
+    }
+
+    /// The ISF scenes, for a test.
+    #[cfg(test)]
+    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &Scene, &IsfLeaf)> {
+        self.leaf_scenes().filter_map(|(id, scene, leaf)| match leaf {
+            Leaf::Isf(isf) => Some((id, scene, isf)),
+            Leaf::Image(_) => None,
+        })
+    }
+
+    /// The image scenes, for a test.
+    #[cfg(test)]
+    pub fn images(&self) -> impl Iterator<Item = (SceneId, &Scene, &ImageLeaf)> {
+        self.leaf_scenes().filter_map(|(id, scene, leaf)| match leaf {
+            Leaf::Image(image) => Some((id, scene, image)),
+            Leaf::Isf(_) => None,
+        })
+    }
+
+    /// The graph of the document's one graph scene, for a test that made one.
     #[cfg(test)]
     pub fn graph(&self) -> &Graph<GraphNode, NodeId> {
-        assert_eq!(self.scenes.len(), 1, "the test expects one scene");
-        &self.scenes.values().next().unwrap().graph
+        let mut graphs = self.graph_scenes();
+        let (_, _, graph) = graphs.next().expect("the test expects one graph scene");
+        assert!(graphs.next().is_none(), "the test expects one graph scene");
+        graph.graph()
     }
 
     /// The scene `node` is in.
@@ -319,7 +256,7 @@ impl Document {
 
     /// The graph `node` is in.
     pub fn graph_of(&self, node: NodeId) -> Option<&Graph<GraphNode, NodeId>> {
-        Some(&self.scene(self.scene_of(node)?)?.graph)
+        self.scene_graph(self.scene_of(node)?)
     }
 
     pub fn node(&self, id: NodeId) -> Option<&Node<GraphNode>> {
@@ -332,18 +269,21 @@ impl Document {
 
     /// Every node, of every scene.
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<GraphNode>)> {
-        self.scenes.values().flat_map(|scene| scene.graph.nodes())
+        self.scenes
+            .values()
+            .filter_map(Scene::graph_scene)
+            .flat_map(|scene| scene.graph.nodes())
     }
 
     pub(crate) fn loro(&self) -> &LoroDoc {
         &self.loro
     }
 
-    /// The document a project file holds, with its library copies parsed off
-    /// the UI thread (`parse_isfs`).
+    /// The document a project file holds, with its leaves derived off the UI
+    /// thread (`derive_definitions`).
     pub fn from_loro(
         loro: LoroDoc,
-        definitions: BTreeMap<u64, Result<NodeDefinition>>,
+        definitions: BTreeMap<SceneId, SceneDefinition>,
     ) -> Result<Self> {
         let mut document = Self::of(loro);
         document.definitions = definitions;
@@ -428,11 +368,10 @@ impl Document {
         self.project()
     }
 
-    /// Where a new scene goes: after every other.
+    /// Where a new graph goes: after every other.
     pub(crate) fn next_scene_order(&self) -> f64 {
-        self.scenes
-            .values()
-            .map(|scene| scene.order + 1.0)
+        self.graph_scenes()
+            .map(|(_, _, scene)| scene.order + 1.0)
             .fold(0.0, f64::max)
     }
 }
@@ -640,7 +579,7 @@ mod tests {
             file: AssetFile::Stored {
                 extension: "png".to_owned(),
             },
-            origin: None,
+            copy_from: None,
             content_hash: None,
             revision: 0,
         };
@@ -651,12 +590,12 @@ mod tests {
         .apply(&mut document)
         .unwrap();
         let image = SceneId::new().unwrap();
-        Edit::AddImage {
+        Edit::AddLeaf {
             id: image,
-            scene: ImageScene {
+            scene: LeafScene {
                 name: "sunset.png".to_owned(),
-                asset: asset_id,
                 origin: None,
+                leaf: Leaf::Image(ImageLeaf { asset: asset_id }),
             },
         }
         .apply(&mut document)

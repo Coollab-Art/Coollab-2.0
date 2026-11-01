@@ -19,9 +19,8 @@ fn add_scene(editor: &mut TestEditor) -> SceneId {
 fn node_count(editor: &TestEditor, scene: SceneId) -> usize {
     editor
         .document()
-        .scene(scene)
+        .scene_graph(scene)
         .unwrap()
-        .graph()
         .nodes()
         .count()
 }
@@ -29,7 +28,7 @@ fn node_count(editor: &TestEditor, scene: SceneId) -> usize {
 #[test]
 fn a_new_project_has_one_scene() {
     let editor = TestEditor::new();
-    assert_eq!(editor.document().scenes().count(), 1);
+    assert_eq!(editor.document().graph_scene_count(), 1);
 }
 
 #[test]
@@ -131,8 +130,8 @@ fn an_exported_scene_is_imported_into_another_project() {
     }
     let imported: Vec<SceneId> = editor
         .document()
-        .scenes()
-        .map(|(id, _)| id)
+        .graph_scenes()
+        .map(|(id, _, _)| id)
         .filter(|id| node_count(&editor, *id) == 2)
         .collect();
     assert_eq!(imported.len(), 2);

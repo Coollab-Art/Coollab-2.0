@@ -12,9 +12,9 @@ pub(super) fn show(
     renaming: &mut Option<(SceneId, String)>,
     commands: &mut CommandQueue,
 ) {
-    let can_delete = document.scene_count() > 1;
+    let can_delete = document.graph_scene_count() > 1;
     ui.horizontal(|ui| {
-        for (id, scene) in document.scenes() {
+        for (id, scene, _) in document.graph_scenes() {
             match renaming {
                 Some((renamed, name)) if *renamed == id => {
                     let response = ui.add(egui::TextEdit::singleline(name).desired_width(120.0));

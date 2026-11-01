@@ -26,15 +26,10 @@ impl Document {
             id.hash(&mut hasher);
             node.payload.authored().hash(&mut hasher);
         }
-        // What the nodes run.
-        for (id, copy) in &self.isfs {
+        // What the nodes run: each leaf, and the revisions of its files.
+        for (id, derived) in &self.definitions {
             id.hash(&mut hasher);
-            copy.origin.content_hash().hash(&mut hasher);
-        }
-        // An image's path and its file's revision.
-        for (id, definition) in &self.image_definitions {
-            id.hash(&mut hasher);
-            definition.content_hash().hash(&mut hasher);
+            derived.key.hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -42,7 +37,7 @@ impl Document {
     /// Changes whenever a wire or a node is added or removed in any scene.
     pub fn topology_key(&self) -> u64 {
         let mut hasher = std::hash::DefaultHasher::new();
-        for (id, scene) in &self.scenes {
+        for (id, _, scene) in self.graph_scenes() {
             id.hash(&mut hasher);
             scene.graph.topology_revision().hash(&mut hasher);
         }

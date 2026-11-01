@@ -25,7 +25,7 @@ impl Command for UpdateFromOrigin {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if super::outdated(ctx).contains(&self.scene) {
+        if ctx.origins.updates.contains_key(&self.scene) {
             Availability::Available
         } else {
             Availability::Unavailable {

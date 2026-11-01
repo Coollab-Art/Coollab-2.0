@@ -22,7 +22,7 @@ impl Command for Delete {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.document.scene_count() < 2 {
+        if ctx.document.graph_scene_count() < 2 {
             return Availability::Unavailable {
                 reason: "a project keeps at least one scene".to_owned(),
             };
