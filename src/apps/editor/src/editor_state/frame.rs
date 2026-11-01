@@ -56,6 +56,7 @@ impl EditorState {
             );
         }
 
+        self.refresh_project_watch();
         self.refresh_origins();
         self.copy_asset_files();
         // A device loss or a reset emptied the runtime: the graph has to be

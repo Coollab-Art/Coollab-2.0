@@ -16,8 +16,8 @@ use tasks::{
 };
 use utils::Result;
 
-/// Write a scene to a `.coollab-scene` file, with the library copies its
-/// nodes run and the files they use: to share it, or add it to another
+/// Write a scene to a `.coollab-scene` file, with the scenes its nodes run
+/// and the files they use: to share it, or add it to another
 /// project with `scene.import`.
 /// Replaces a file at `path`.
 #[derive(Deserialize, JsonSchema)]

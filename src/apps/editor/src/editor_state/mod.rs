@@ -62,7 +62,7 @@ use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview::Preview;
 use crate::preview_png::WindowCaptureSender;
-use crate::project::{Origins, WatchOrigins};
+use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::scene_library::{StartWatchingNodeFiles, watch_node_files};
@@ -148,6 +148,11 @@ pub struct EditorState {
     /// Which scenes' origins hold a newer version, and which files the
     /// project misses.
     origins: Origins,
+    /// The project's files being watched, and their watcher once built.
+    project_watch: Option<(BTreeSet<std::path::PathBuf>, Option<Arc<foldwatch::Watcher>>)>,
+    /// The project and document revision the files to watch were last looked
+    /// for at.
+    watch_looked_for_at: Option<(std::path::PathBuf, u64)>,
     /// The automatic updates of scenes that follow their origin that failed,
     /// by scene and version: each reported once, not tried again.
     failed_follows: BTreeSet<(SceneId, u64)>,
@@ -318,7 +323,6 @@ impl EditorState {
         tracing::info!(target: "coollab::system", "machine: {}", settings.machine_id);
 
         // `WhenUnwanted::Continue`: dropping the handle leaves it running.
-        tasks.spawn(WatchOrigins)?;
         // Empty until the project the editor starts with is open.
         let document = Document::new();
         let history = History::new(&document);
@@ -357,6 +361,8 @@ impl EditorState {
             copying_asset_files: Vec::new(),
             origins: Origins::default(),
             failed_follows: BTreeSet::new(),
+            project_watch: None,
+            watch_looked_for_at: None,
             tasks,
             compiling: None,
             runtime,

@@ -1,21 +1,23 @@
 //! Keeping an eye on the files the project's scenes came from, and on the
-//! files its assets are: what changed is an update to offer - or to take at
-//! once, for a scene that follows its origin - and what is gone is a file to
-//! relink. Library entries are the library watcher's; these are the user's
+//! files its assets are, watched as the library's are (`watching`): what
+//! changed is an update to offer - or to take at once, for a scene that
+//! follows its origin - and what is gone is a file to relink, or to copy in
+//! again. Library entries are the library watcher's; these are the user's
 //! own files. See `208-Project Assets.md`.
 
-use crate::document::{AssetId, Document, Leaf, NewVersion, Origin, SceneId};
+use crate::document::{AssetFile, AssetId, Document, Leaf, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
 use compiler_frontend::isf_source::{ImportedFile, IsfSource};
 use compiler_frontend::scene_library::{DefinitionSource, SceneLibrary};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Weak;
 use std::time::{Duration, SystemTime};
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
     WhenUnwanted,
 };
-use utils::Result;
+use utils::{Error, Result, foldwatch};
 
 /// Where the scenes' origins stand: which hold a newer version, and which
 /// files the project misses.
@@ -27,8 +29,12 @@ pub struct Origins {
     /// The assets whose file is nowhere: a stored one gone from `assets` and
     /// from where it is copied from, a linked one moved or deleted.
     pub missing: BTreeSet<AssetId>,
-    /// The part of `updates` the last check of the user's files found.
+    /// The part of `updates` the checks of the user's files found.
     file_updates: BTreeMap<SceneId, NewVersion>,
+    /// When each origin file was read last, and how big it was then: one the
+    /// watcher reports again unchanged - every file, when it starts watching
+    /// anew - is not read again.
+    read: BTreeMap<PathBuf, Stamp>,
     /// The document's and the library's revisions `updates` was computed
     /// at; `None` once a check changed `file_updates`.
     computed_at: Option<(u64, u64)>,
@@ -61,15 +67,27 @@ impl Origins {
         true
     }
 
-    /// What a check of the user's files found.
-    pub fn files_checked(
-        &mut self,
-        file_updates: BTreeMap<SceneId, NewVersion>,
-        missing: BTreeSet<AssetId>,
-    ) {
-        self.file_updates = file_updates;
+    /// Takes what a check of the user's files found. Returns the stored
+    /// assets whose file is gone and can be copied in again, and whether a
+    /// linked file changed.
+    pub fn checked(&mut self, found: Found) -> (Vec<AssetId>, bool) {
+        let Found {
+            read,
+            mut stamps,
+            missing,
+            lost,
+            links_changed,
+        } = found;
+        for (scene, version) in read {
+            match version {
+                Some(version) => self.file_updates.insert(scene, version),
+                None => self.file_updates.remove(&scene),
+            };
+        }
+        self.read.append(&mut stamps);
         self.missing = missing;
         self.computed_at = None;
+        (lost, links_changed)
     }
 }
 
@@ -85,12 +103,32 @@ pub struct FoundFile {
     pub content_hash: u64,
 }
 
-/// What one check looks at, gathered from the document on the UI thread.
+/// The files of the project at `folder` to watch: those its scenes came from,
+/// and those its assets are.
+pub fn files_to_watch(document: &Document, folder: &Path) -> BTreeSet<PathBuf> {
+    let origins = document
+        .leaf_scenes()
+        .filter_map(|(_, scene, _)| match scene.origin()? {
+            Origin::File { path, .. } => Some(path.clone()),
+            // The library watcher's.
+            Origin::Library { .. } => None,
+        });
+    let assets = document
+        .assets()
+        .iter()
+        .map(|(id, asset)| folder.join(asset.path(*id)));
+    origins.chain(assets).collect()
+}
+
+/// What a check of the files that changed looks at, gathered from the
+/// document on the UI thread.
 pub struct Check {
+    /// The scenes whose origin file changed.
     origins: Vec<(SceneId, Watched)>,
-    /// Each asset's file, where the project reads it, and the file it is
-    /// copied from, which brings it back if it goes.
-    asset_files: Vec<(AssetId, PathBuf, Option<PathBuf>)>,
+    /// Every asset: whether its file is there is checked each time, a stat
+    /// apiece.
+    assets: Vec<WatchedAsset>,
+    changed: BTreeSet<PathBuf>,
 }
 
 /// A user's file a scene came from, what kind of scene it made, and what it
@@ -99,38 +137,78 @@ struct Watched {
     path: PathBuf,
     is_isf: bool,
     content_hash: u64,
+    /// When it was read last.
+    read: Option<Stamp>,
 }
 
-/// What the files of the project in `folder` are, for a check.
-pub fn gather(document: &Document, folder: &Path) -> Check {
-    let origins = document
+struct WatchedAsset {
+    id: AssetId,
+    /// Where the project reads it.
+    path: PathBuf,
+    /// Where a stored one is copied in from, which brings it back if it goes.
+    copy_from: Option<PathBuf>,
+    is_linked: bool,
+}
+
+/// What the files of the project in `folder` are, for a check of those of
+/// `changed`.
+pub fn gather(
+    document: &Document,
+    origins: &Origins,
+    folder: &Path,
+    changed: BTreeSet<PathBuf>,
+) -> Check {
+    let watched_origins = document
         .leaf_scenes()
         .filter_map(|(id, scene, leaf)| {
-            // From the library: the library watcher's.
             let Some(Origin::File { path, content_hash }) = scene.origin() else {
                 return None;
             };
-            let watched = Watched {
-                path: path.clone(),
-                is_isf: matches!(leaf, Leaf::Isf(_)),
-                content_hash: *content_hash,
-            };
-            Some((id, watched))
+            changed.contains(path).then(|| {
+                let watched = Watched {
+                    path: path.clone(),
+                    is_isf: matches!(leaf, Leaf::Isf(_)),
+                    content_hash: *content_hash,
+                    read: origins.read.get(path).copied(),
+                };
+                (id, watched)
+            })
         })
         .collect();
-    let asset_files = document
+    let assets = document
         .assets()
         .iter()
-        .map(|(id, asset)| (*id, folder.join(asset.path(*id)), asset.copy_from.clone()))
+        .map(|(id, asset)| WatchedAsset {
+            id: *id,
+            path: folder.join(asset.path(*id)),
+            copy_from: asset.copy_from.clone(),
+            is_linked: matches!(asset.file, AssetFile::Linked { .. }),
+        })
         .collect();
     Check {
-        origins,
-        asset_files,
+        origins: watched_origins,
+        assets,
+        changed,
     }
 }
 
-/// When a file was last seen changed, and how big: reading it again is only
-/// worth it when one of the two moved.
+/// What a check found.
+pub struct Found {
+    /// The newer version of each scene whose file was read, `None` when it
+    /// holds the scene's own.
+    read: BTreeMap<SceneId, Option<NewVersion>>,
+    /// The origin files read, by when.
+    stamps: BTreeMap<PathBuf, Stamp>,
+    /// The assets whose file is nowhere.
+    missing: BTreeSet<AssetId>,
+    /// The stored assets whose file is gone, which can be copied in again.
+    lost: Vec<AssetId>,
+    /// Whether a linked file changed: the nodes reading it read it again.
+    links_changed: bool,
+}
+
+/// When a file was last changed, and how big: reading it again is only worth
+/// it when one of the two moved.
 type Stamp = (SystemTime, u64);
 
 fn stamp(path: &Path) -> Option<Stamp> {
@@ -138,56 +216,47 @@ fn stamp(path: &Path) -> Option<Stamp> {
     Some((metadata.modified().ok()?, metadata.len()))
 }
 
-/// What a check found: the newer version of each scene whose file holds
-/// one, and the assets whose file is nowhere.
-type Found = (BTreeMap<SceneId, NewVersion>, BTreeSet<AssetId>);
-
-/// What the files hold now; `seen` keeps each one's stamp and what it held
-/// then, so an unchanged file is not read again. Also the linked files that
-/// changed since the last check, which their nodes read again.
-fn check(
-    check: Check,
-    seen: &mut BTreeMap<PathBuf, (Stamp, Option<NewVersion>)>,
-) -> (Found, bool) {
-    let mut updates = BTreeMap::new();
+/// What the files hold now.
+fn check(check: Check) -> Found {
+    let mut found = Found {
+        read: BTreeMap::new(),
+        stamps: BTreeMap::new(),
+        missing: BTreeSet::new(),
+        lost: Vec::new(),
+        links_changed: false,
+    };
     for (scene, watched) in check.origins {
         let Some(now) = stamp(&watched.path) else {
             // Gone: nothing to update to; the scene keeps working.
             continue;
         };
-        let version = match seen.get(&watched.path) {
-            Some((stamp, version)) if *stamp == now => version.clone(),
-            _ => {
-                let version = read(&watched);
-                seen.insert(watched.path.clone(), (now, version.clone()));
-                version
-            }
+        if watched.read == Some(now) {
+            continue;
+        }
+        // Mid-save, say: read again on the next change.
+        let Some(version) = read(&watched) else {
+            continue;
         };
-        if let Some(version) = version
-            && version.origin.content_hash() != watched.content_hash
-        {
-            updates.insert(scene, version);
-        }
+        found.stamps.insert(watched.path, now);
+        let is_newer = version.origin.content_hash() != watched.content_hash;
+        found.read.insert(scene, is_newer.then_some(version));
     }
-    let mut missing = BTreeSet::new();
-    let mut links_changed = false;
-    for (asset, path, copy_from) in check.asset_files {
-        match stamp(&path) {
-            // Copied in again (`CopyAssetFiles`).
-            None if copy_from.as_deref().is_some_and(Path::is_file) => {}
-            None => {
-                missing.insert(asset);
-            }
-            Some(now) => {
-                let before = seen.insert(path, (now, None)).map(|(stamp, _)| stamp);
-                links_changed |= before.is_some_and(|before| before != now);
+    for asset in check.assets {
+        if asset.path.is_file() {
+            found.links_changed |= asset.is_linked && check.changed.contains(&asset.path);
+            continue;
+        }
+        match asset.copy_from {
+            Some(copy_from) if copy_from.is_file() => found.lost.push(asset.id),
+            _ => {
+                found.missing.insert(asset.id);
             }
         }
     }
-    ((updates, missing), links_changed)
+    found
 }
 
-/// What the file holds, read; `None` when it can't be - mid-save, say.
+/// What the file holds, read; `None` when it can't be.
 fn read(watched: &Watched) -> Option<NewVersion> {
     let path = &watched.path;
     let source = if watched.is_isf {
@@ -201,15 +270,18 @@ fn read(watched: &Watched) -> Option<NewVersion> {
     Some(NewVersion::of_file(path.clone(), source))
 }
 
-/// Checks the files every second, for as long as the editor runs.
+/// Builds the watcher of the project's files - on the Blocking lane, since
+/// it lists their folders - and hands it to the editor.
 #[derive(Debug)]
-pub struct WatchOrigins;
+pub struct StartWatchingProjectFiles {
+    pub files: BTreeSet<PathBuf>,
+}
 
-impl Task for WatchOrigins {
+impl Task for StartWatchingProjectFiles {
     type Output = ();
 
     fn name(&self) -> String {
-        "Watch the project's files".to_owned()
+        "Start watching the project's files".to_owned()
     }
 
     fn family(&self) -> Family {
@@ -252,26 +324,105 @@ impl Task for WatchOrigins {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        const INTERVAL: Duration = Duration::from_secs(1);
-        let mut seen = BTreeMap::new();
-        loop {
-            let gathered = task
-                .main(|editor: &mut EditorState| editor.origins_to_check())
-                .await?;
-            if let Some(gathered) = gathered {
-                let (found, links_changed, kept) = task
-                    .blocking(move || {
-                        let (found, links_changed) = check(gathered, &mut seen);
-                        (found, links_changed, seen)
-                    })
-                    .await?;
-                seen = kept;
-                task.main(move |editor: &mut EditorState| {
-                    editor.origins_checked(found, links_changed)
-                })
-                .await?;
-            }
-            task.sleep(INTERVAL).await;
+        let files = self.files;
+        let watched = task
+            .blocking({
+                let files = files.clone();
+                move || foldwatch::Watcher::files(files)
+            })
+            .await?;
+        task.main(move |editor: &mut EditorState| match watched {
+            Ok(watcher) => editor.watch_project_files(files, watcher),
+            Err(error) => editor.errors.report(
+                Error::from(error)
+                    .context("the project's files could not be watched")
+                    .fix("changes to them will not be noticed: reopen the project to try again"),
+                None,
+            ),
+        })
+        .await
+    }
+}
+
+/// Checks the project's files the watcher reported changed: spawned once
+/// their changes have settled (`watching`).
+pub struct CheckProjectFiles {
+    pub watcher: Weak<foldwatch::Watcher>,
+}
+
+impl std::fmt::Debug for CheckProjectFiles {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CheckProjectFiles")
+    }
+}
+
+impl Task for CheckProjectFiles {
+    type Output = ();
+
+    fn name(&self) -> String {
+        "Check the project's files".to_owned()
+    }
+
+    fn family(&self) -> Family {
+        Family::Visible
+    }
+
+    /// The body only awaits its slices.
+    fn lane(&self) -> Lane {
+        Lane::Cpu
+    }
+
+    /// The trigger's `max_delay` is the deadline.
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Continue
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Refused {
+            why: "It reads the project's files that just changed: cancelled, those changes would not show until the next one".to_owned(),
         }
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        None
+    }
+
+    async fn run(self, task: TaskContext) -> Result<()> {
+        // Replaced by a watcher of other files: nothing left to check.
+        let Some(watcher) = self.watcher.upgrade() else {
+            return Ok(());
+        };
+        let (events, errors) = task.blocking(move || watcher.take_events()).await?;
+        let changed: BTreeSet<PathBuf> = events.into_iter().map(|(path, _)| path).collect();
+        let Some(gathered) = task
+            .main(move |editor: &mut EditorState| editor.project_files_to_check(changed))
+            .await?
+        else {
+            return Ok(());
+        };
+        let found = task.blocking(move || check(gathered)).await?;
+        let watch_failure =
+            Error::merged("some of the project's files could not be watched", errors)
+                .map(|error| error.fix("changes to those files are not noticed"));
+        task.main(move |editor: &mut EditorState| {
+            editor.project_files_checked(found, watch_failure)
+        })
+        .await
     }
 }

@@ -108,8 +108,8 @@ fn a_fault_option_shows_its_error_until_turned_off() {
         assert!(editor.errors.status(&key).is_some(), "{id}");
         if key == StatusKey::Compile {
             assert_eq!(
-                editor.errors.status(&key).unwrap().node(),
-                Some(node),
+                editor.errors.status(&key).unwrap().nodes(),
+                [node],
                 "the compile error points at the previewed node"
             );
         }
@@ -230,8 +230,8 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
         editor
             .errors
             .status(&StatusKey::Compile)
-            .and_then(|report| report.node()),
-        Some(orphan)
+            .map(|report| report.nodes().to_vec()),
+        Some(vec![orphan])
     );
 
     editor.ui().get_by_label("Show me where").click();

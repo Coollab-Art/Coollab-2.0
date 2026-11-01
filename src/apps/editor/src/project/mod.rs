@@ -17,7 +17,10 @@ pub use folder::MANIFEST;
 pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
-pub use origins::{Check, FoundFile, Origins, WatchOrigins, gather};
+pub use origins::{
+    Check, CheckProjectFiles, FoundFile, Found, Origins, StartWatchingProjectFiles, files_to_watch,
+    gather,
+};
 pub use save::{SaveProject, UnsavedChanges};
 #[cfg(not(target_arch = "wasm32"))]
 pub use scene_package::{read_scene_package, write_scene_package};

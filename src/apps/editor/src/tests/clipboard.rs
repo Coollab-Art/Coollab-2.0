@@ -73,7 +73,7 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
     assert_eq!(all_nodes(&editor), before);
 }
 
-/// The clipboard carries the library copies the nodes run.
+/// The clipboard carries the scenes the nodes run.
 #[test]
 fn nodes_paste_into_another_project() {
     let mut editor = TestEditor::new();

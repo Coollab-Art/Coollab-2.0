@@ -32,7 +32,7 @@ use variables::prelude::{Blackboard, VariableStore};
 /// attached by `build_data_graph`, so any other error answers `None`.
 fn node_location(error: &Error, node_ids: &[NodeId]) -> Option<Location> {
     let at = error.find::<AtNode>()?;
-    node_ids.get(at.0.0).map(|id| Location::Node(*id))
+    node_ids.get(at.0.0).map(|id| Location::node(*id))
 }
 
 /// The preview's compile in flight.
@@ -135,7 +135,7 @@ impl EditorState {
         if FAULT_COMPILE.is_on() {
             let error = user_error!("a pretend compile error, from the Debug menu")
                 .fix("turn off Fault: Compile error in the Debug menu");
-            return self.fail_to_start_compile(error, Some(Location::Node(root)));
+            return self.fail_to_start_compile(error, Some(Location::node(root)));
         }
         let started = build_data_graph(&ui_graph, &self.document.catalog())
             .and_then(|graph| self.tasks.spawn(PreviewCompile { graph }));
@@ -252,21 +252,12 @@ impl EditorState {
             }
         }
 
-        let cleared: Vec<StatusKey> = self
-            .errors
-            .statuses()
-            .filter_map(|(key, _)| match key {
-                StatusKey::PinValue(node) if !misfits.contains_key(node) => Some(key.clone()),
-                _ => None,
-            })
-            .collect();
-        for key in cleared {
-            self.errors.clear_status(&key);
-        }
-        for (node, error) in misfits {
-            self.errors
-                .set_status(StatusKey::PinValue(node), error, Some(Location::Node(node)));
-        }
+        self.errors.replace_statuses(
+            |key| matches!(key, StatusKey::PinValue(_)),
+            misfits.into_iter().map(|(node, error)| {
+                (StatusKey::PinValue(node), error, Some(Location::node(node)))
+            }),
+        );
     }
 
     /// Render one frame of the graph and bind it into egui.

@@ -237,10 +237,10 @@ fn show_toast(
     let closed = close_button(ui, response.rect).clicked();
     match toast {
         Toast::Error { report, .. } => {
-            if let Some(node) = report.node()
+            if let Some(node) = report.nodes().first()
                 && response.contains_pointer()
             {
-                highlight_node(ui.ctx(), node);
+                highlight_node(ui.ctx(), *node);
             }
             closed || sent
         }

@@ -67,6 +67,6 @@ fn describe(report: &Report) -> serde_json::Value {
         "details": report.error.details(),
         "kind": report.error.kind(),
         "fixes": report.error.fixes(),
-        "node": report.node(),
+        "nodes": report.nodes(),
     })
 }

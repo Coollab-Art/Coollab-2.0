@@ -47,17 +47,19 @@ pub fn show_error_body(ui: &mut Ui, error: &Error) -> egui::Response {
 pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQueue) {
     match &report.location {
         None => {}
-        Some(Location::Node(node)) => {
+        Some(Location::Nodes(nodes)) => {
             let go = ui.link("Show me where");
-            if go.contains_pointer() {
+            if go.contains_pointer()
+                && let Some(node) = nodes.first()
+            {
                 highlight_node(ui.ctx(), *node);
             }
             if go.clicked() {
                 commands.push(commands::canvas::Select {
-                    nodes: std::iter::once(*node).collect(),
+                    nodes: nodes.iter().copied().collect(),
                 });
                 commands.push(commands::canvas::Focus {
-                    target: commands::canvas::FocusTarget::Nodes(vec![*node]),
+                    target: commands::canvas::FocusTarget::Nodes(nodes.clone()),
                 });
             }
         }

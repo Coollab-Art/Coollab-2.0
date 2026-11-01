@@ -16,7 +16,7 @@ mod window;
 pub use widget::{highlight_node, show_error_body, show_location_link, take_highlighted_node};
 pub use window::{show_errors_menu, show_errors_window};
 
-use crate::document::NodeId;
+use crate::document::{AssetId, NodeId};
 use compiler_frontend::scene_library::LibraryEntryId;
 use std::collections::{BTreeMap, VecDeque};
 use utils::{Error, ErrorKind};
@@ -24,8 +24,15 @@ use utils::{Error, ErrorKind};
 /// Where the user fixes it, when the error knows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Location {
-    Node(NodeId),
+    /// Those using what is wrong: the image file missing.
+    Nodes(Vec<NodeId>),
     ExportDialog,
+}
+
+impl Location {
+    pub fn node(node: NodeId) -> Self {
+        Location::Nodes(vec![node])
+    }
 }
 
 /// An ongoing condition, one at a time per key.
@@ -47,8 +54,9 @@ pub enum StatusKey {
     NodeFolder,
     /// A value set on one of the node's pins no longer fits it.
     PinValue(NodeId),
-    /// A file the node uses is nowhere.
-    MissingFile(NodeId),
+    /// A file of the project is nowhere: one status per file, on every node
+    /// using it.
+    MissingFile(AssetId),
     HttpServer,
 }
 
@@ -61,10 +69,11 @@ pub struct Report {
 }
 
 impl Report {
-    pub fn node(&self) -> Option<NodeId> {
-        match self.location {
-            Some(Location::Node(id)) => Some(id),
-            Some(Location::ExportDialog) | None => None,
+    /// The nodes it points at; none for a report that points at no node.
+    pub fn nodes(&self) -> &[NodeId] {
+        match &self.location {
+            Some(Location::Nodes(nodes)) => nodes,
+            Some(Location::ExportDialog) | None => &[],
         }
     }
 }
@@ -184,6 +193,29 @@ impl Errors {
         }
     }
 
+    /// Sets exactly `statuses` among those whose key `is_replaced` says: one
+    /// it no longer lists is cleared, one unchanged is left as it is.
+    pub fn replace_statuses(
+        &mut self,
+        is_replaced: impl Fn(&StatusKey) -> bool,
+        statuses: impl IntoIterator<Item = (StatusKey, Error, Option<Location>)>,
+    ) {
+        let statuses: Vec<_> = statuses.into_iter().collect();
+        let cleared: Vec<StatusKey> = self
+            .statuses
+            .iter()
+            .map(|(key, _)| key)
+            .filter(|key| is_replaced(key) && !statuses.iter().any(|(kept, _, _)| kept == *key))
+            .cloned()
+            .collect();
+        for key in cleared {
+            self.clear_status(&key);
+        }
+        for (key, error, location) in statuses {
+            self.set_status(key, error, location);
+        }
+    }
+
     /// The cause is fixed: the status goes, and its history line says so.
     pub fn clear_status(&mut self, key: &StatusKey) {
         let Some(index) = self.statuses.iter().position(|(current, _)| current == key) else {
@@ -222,7 +254,12 @@ impl Errors {
     pub fn node_errors(&self) -> BTreeMap<NodeId, String> {
         self.statuses
             .iter()
-            .filter_map(|(_, report)| Some((report.node()?, report.error.to_string())))
+            .flat_map(|(_, report)| {
+                report
+                    .nodes()
+                    .iter()
+                    .map(|node| (*node, report.error.to_string()))
+            })
             .collect()
     }
 
@@ -248,7 +285,7 @@ impl Errors {
         };
         let location_text = match &report.location {
             // Before the details, which run over several lines.
-            Some(Location::Node(id)) => format!("at node {id}: "),
+            Some(Location::Nodes(nodes)) => format!("at nodes {nodes:?}: "),
             Some(Location::ExportDialog) => "in the export dialog: ".to_owned(),
             None => String::new(),
         };
@@ -388,12 +425,12 @@ mod tests {
     fn node_errors_come_from_active_statuses_only() {
         let mut errors = Errors::default();
         let node = crate::document::NodeIdMinter::new().unwrap().mint();
-        errors.report(user_error!("once"), Some(Location::Node(node)));
+        errors.report(user_error!("once"), Some(Location::node(node)));
         assert!(errors.node_errors().is_empty());
         errors.set_status(
             StatusKey::Compile,
             user_error!("broken"),
-            Some(Location::Node(node)),
+            Some(Location::node(node)),
         );
         assert_eq!(errors.node_errors().len(), 1);
         errors.clear_status(&StatusKey::Compile);

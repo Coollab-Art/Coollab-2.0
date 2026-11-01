@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use utils::Result;
 
 /// Nodes as the text `graph.copy` puts on the clipboard: the nodes, the
-/// wires between them and the library copies they run. Touches nothing, the
+/// wires between them, the scenes they run and the files those use. Touches nothing, the
 /// clipboard included - what to read nodes with, or to hand to `graph.paste`.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

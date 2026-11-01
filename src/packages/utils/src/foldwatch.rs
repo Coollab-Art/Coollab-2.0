@@ -1,4 +1,5 @@
-//! Watches folders for files of given extensions, two ways at once: the OS's
+//! Watches folders for files of given extensions, or a set of files, two ways
+//! at once: the OS's
 //! native watcher reports a change the moment it happens (and calls the
 //! `on_change` callback, so a `tasks::Trigger` can be armed from it), and a
 //! polling watcher reports, on each `poll`, what the native one missed -
@@ -14,7 +15,7 @@
 
 use crate::Error;
 use notify::{Config, PollWatcher, RecommendedWatcher, RecursiveMode};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -37,8 +38,26 @@ pub struct Watcher {
     polling: PollWatcher,
     /// Locked together, so two drains cannot report the same change.
     queue: Mutex<Queue>,
-    extensions: Vec<OsString>,
+    filter: Filter,
     on_change: Arc<OnceLock<OnChange>>,
+}
+
+/// Which of the files in the watched folders are reported.
+enum Filter {
+    /// Without the leading `.`.
+    Extensions(Vec<OsString>),
+    Files(BTreeSet<PathBuf>),
+}
+
+impl Filter {
+    fn matches(&self, path: &Path) -> bool {
+        match self {
+            Filter::Extensions(extensions) => path
+                .extension()
+                .is_some_and(|extension| extensions.iter().any(|known| known == extension)),
+            Filter::Files(files) => files.contains(path),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,15 +77,46 @@ impl Watcher {
         paths: impl IntoIterator<Item = impl AsRef<Path>>,
         extensions: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> notify::Result<Self> {
-        Self::with_native_watcher(paths, extensions, true)
+        // TODO(Utils) debug assertion to make sure extensions don't start with a .
+        let filter = Filter::Extensions(extensions.into_iter().map(Into::into).collect());
+        let folders = paths
+            .into_iter()
+            .map(|path| (path.as_ref().to_owned(), RecursiveMode::Recursive))
+            .collect();
+        Self::watching(folders, filter, true)
     }
 
-    fn with_native_watcher(
-        paths: impl IntoIterator<Item = impl AsRef<Path>>,
-        extensions: impl IntoIterator<Item = impl Into<OsString>>,
+    /// Watch exactly `files`, through the folders that hold them - not
+    /// recursively, and only those that exist: a file in a folder that is
+    /// gone is reported if it comes back by the poll alone. Each file that
+    /// exists is reported as `Event::Added` first, like [`Self::new`] does.
+    pub fn files(files: impl IntoIterator<Item = PathBuf>) -> notify::Result<Self> {
+        Self::files_with_native_watcher(files, true)
+    }
+
+    fn files_with_native_watcher(
+        files: impl IntoIterator<Item = PathBuf>,
         native: bool,
     ) -> notify::Result<Self> {
-        // TODO(Utils) debug assertion to make sure extensions don't start with a .
+        let files: BTreeSet<PathBuf> = files.into_iter().collect();
+        let folders: BTreeSet<PathBuf> = files
+            .iter()
+            .filter_map(|file| file.parent())
+            .filter(|folder| folder.is_dir())
+            .map(Path::to_owned)
+            .collect();
+        let folders = folders
+            .into_iter()
+            .map(|folder| (folder, RecursiveMode::NonRecursive))
+            .collect();
+        Self::watching(folders, Filter::Files(files), native)
+    }
+
+    fn watching(
+        folders: Vec<(PathBuf, RecursiveMode)>,
+        filter: Filter,
+        native: bool,
+    ) -> notify::Result<Self> {
         let (sender, receiver) = channel();
         let on_change: Arc<OnceLock<OnChange>> = Arc::new(OnceLock::new());
         let handler = |sender: Sender<notify::Result<notify::Event>>| {
@@ -93,14 +143,18 @@ impl Watcher {
             Config::default().with_manual_polling(),
         )?;
 
-        for path in paths {
+        for (path, mode) in folders {
             if let Some(native) = &mut native {
-                notify::Watcher::watch(native, path.as_ref(), RecursiveMode::Recursive)?;
+                notify::Watcher::watch(native, &path, mode)?;
             }
-            notify::Watcher::watch(&mut polling, path.as_ref(), RecursiveMode::Recursive)?;
+            notify::Watcher::watch(&mut polling, &path, mode)?;
             // Force triggering an initial "Added" event for all files. The
             // receiver is still here, so the sends cannot fail.
-            for entry in WalkDir::new(path.as_ref()) {
+            let depth = match mode {
+                RecursiveMode::Recursive => usize::MAX,
+                RecursiveMode::NonRecursive => 1,
+            };
+            for entry in WalkDir::new(&path).max_depth(depth) {
                 let event = match entry {
                     Ok(entry) => Ok(notify::Event::new(notify::EventKind::Create(
                         notify::event::CreateKind::File,
@@ -119,7 +173,7 @@ impl Watcher {
                 receiver,
                 reported: Reported::default(),
             }),
-            extensions: extensions.into_iter().map(|e| e.into()).collect(),
+            filter,
             on_change,
         })
     }
@@ -139,8 +193,9 @@ impl Watcher {
         self.polling.poll()
     }
 
-    /// Drains the events reported so far, one per path, for the files whose
-    /// extension matches the configured filter: each path's state as the file
+    /// Drains the events reported so far, one per path, for the files the
+    /// watcher reports - by extension, or the set it watches: each path's
+    /// state as the file
     /// system has it now, leaving out what was already reported. Also what
     /// went wrong since the last drain: a file the walk couldn't read, an
     /// error the OS watcher reported.
@@ -166,10 +221,7 @@ impl Watcher {
             };
             // Every path: a rename names both ends.
             for path in &event.paths {
-                let matches = path
-                    .extension()
-                    .is_some_and(|extension| self.extensions.contains(&extension.to_os_string()));
-                if !matches {
+                if !self.filter.matches(path) {
                     continue;
                 }
                 match events.iter_mut().find(|(known, _)| known == path) {
@@ -366,8 +418,9 @@ mod tests {
 
         /// A watcher of the folder, past its initial batch.
         fn watch(&self, native: bool) -> Watcher {
-            let watcher =
-                Watcher::with_native_watcher([self.directory.path()], ["fs"], native).unwrap();
+            let filter = Filter::Extensions(vec!["fs".into()]);
+            let folders = vec![(self.directory.path().to_owned(), RecursiveMode::Recursive)];
+            let watcher = Watcher::watching(folders, filter, native).unwrap();
             let (events, errors) = watcher.take_events();
             assert!(errors.is_empty(), "{errors:?}");
             assert_eq!(events, [(self.path("a.fs"), Event::Added)]);
@@ -500,6 +553,23 @@ mod tests {
             "{drained:?}"
         );
         assert_eq!(reported_after_a_poll(&watcher), []);
+    }
+
+    /// A file watched alone: its neighbours are not reported, whatever their
+    /// extension.
+    #[test]
+    fn a_watched_file_is_reported_and_its_neighbours_are_not() {
+        let folder = Folder::new();
+        std::fs::write(folder.path("b.fs"), "first").unwrap();
+        let watcher =
+            Watcher::files_with_native_watcher([folder.path("a.fs")], false).unwrap();
+        assert_eq!(watcher.take_events().0, [(folder.path("a.fs"), Event::Added)]);
+        write_later(&folder.path("a.fs"), "second");
+        write_later(&folder.path("b.fs"), "second");
+        assert_eq!(
+            reported_after_a_poll(&watcher),
+            [(folder.path("a.fs"), Event::Changed)]
+        );
     }
 
     #[test]

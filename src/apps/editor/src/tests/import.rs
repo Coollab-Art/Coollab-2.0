@@ -6,6 +6,7 @@ use super::library_copies::render;
 use super::{shown_scene, undo};
 use crate::command::commands::{project, scene, user_settings};
 use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode, NodeId};
+use crate::errors::StatusKey;
 use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -282,12 +283,17 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
 /// A file gone from the project and from where it came from is a status on
 /// the nodes using it.
 #[test]
-fn a_missing_file_is_reported_on_its_node() {
+fn a_missing_file_is_reported_once_on_its_nodes() {
     let mut editor = TestEditor::new();
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("painting.png");
     red_png(&path);
-    import_and_place(&mut editor, &path);
+    let node = import_and_place(&mut editor, &path);
+    editor
+        .run_command(crate::command::commands::graph::Duplicate {
+            nodes: Some([node].into()),
+        })
+        .unwrap();
     std::fs::remove_dir_all(project_folder(&editor).join(ASSETS_FOLDER)).unwrap();
     std::fs::remove_file(&path).unwrap();
 
@@ -297,9 +303,16 @@ fn a_missing_file_is_reported_on_its_node() {
     editor.settle();
     let error = editor
         .take_error()
-        .expect("the node says its file is missing");
+        .expect("the nodes say their file is missing");
     assert_eq!(error.kind(), utils::ErrorKind::User);
-    while editor.take_error().is_some() {}
+    assert!(editor.take_error().is_none(), "one file, one error");
+    let missing: Vec<_> = editor
+        .errors
+        .statuses()
+        .filter(|(key, _)| matches!(key, StatusKey::MissingFile(_)))
+        .map(|(_, report)| report.nodes().len())
+        .collect();
+    assert_eq!(missing, [2]);
 }
 
 /// Locating one missing file brings back the others found next to it, as

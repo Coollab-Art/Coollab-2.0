@@ -5,15 +5,20 @@ use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
 use crate::command::{FOLLOWED_ORIGIN, History};
 use crate::document::{
-    AssetId, Document, Edit, NewVersion, Scene, SceneDefinition, SceneId,
+    AssetFile, AssetId, Document, Edit, NewVersion, Scene, SceneDefinition, SceneId,
 };
 use crate::errors::{Location, StatusKey};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::PlaceAt;
 use crate::project::{
-    Check, CopyAssetFiles, Project, SavingAs, UnsavedChanges, files_to_copy, gather,
+    Check, CheckProjectFiles, CopyAssetFiles, Found, Origins, Project, SavingAs,
+    StartWatchingProjectFiles,
+    UnsavedChanges, files_to_copy, files_to_watch, gather,
 };
+use crate::watching::keep_watching;
+use std::sync::Arc;
+use utils::foldwatch;
 use loro::{LoroDoc, VersionVector};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -52,6 +57,9 @@ impl EditorState {
         self.node_graph = NodeGraphState::new();
         self.copied_assets.clear();
         self.copies_looked_for_at = None;
+        self.project_watch = None;
+        self.watch_looked_for_at = None;
+        self.origins = Origins::default();
         self.projects.current = Some(project);
         for warning in warnings {
             self.errors.report(warning, None);
@@ -106,26 +114,75 @@ impl EditorState {
         });
     }
 
-    /// What the next check of the project's files looks at; `None` with no
+    /// Watches the files the project uses, anew when they are other files:
+    /// looked for once the document changed.
+    pub(super) fn refresh_project_watch(&mut self) {
+        let Some(project) = &self.projects.current else {
+            self.project_watch = None;
+            return;
+        };
+        let looked_for_at = (project.folder().to_owned(), self.document.revision());
+        if self.watch_looked_for_at.as_ref() == Some(&looked_for_at) {
+            return;
+        }
+        let files = files_to_watch(&self.document, project.folder());
+        self.watch_looked_for_at = Some(looked_for_at);
+        if self
+            .project_watch
+            .as_ref()
+            .is_some_and(|(watched, _)| *watched == files)
+        {
+            return;
+        }
+        // The previous watcher stops with its last owner.
+        self.project_watch = Some((files.clone(), None));
+        if let Err(error) = self.tasks.spawn(StartWatchingProjectFiles { files }) {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// Starts watching `files` with `watcher`, unless the project uses other
+    /// files by now.
+    pub fn watch_project_files(&mut self, files: BTreeSet<PathBuf>, watcher: foldwatch::Watcher) {
+        let Some((wanted, installed)) = &mut self.project_watch else {
+            return;
+        };
+        if *wanted != files {
+            return;
+        }
+        let watcher = Arc::new(watcher);
+        let watching = keep_watching(&self.tasks, &watcher, "the project's files", |watcher| {
+            CheckProjectFiles { watcher }
+        });
+        match watching {
+            Ok(()) => *installed = Some(watcher),
+            Err(error) => self.errors.report(error, None),
+        }
+    }
+
+    /// What a check of the project's `changed` files looks at; `None` with no
     /// project open.
-    pub fn origins_to_check(&self) -> Option<Check> {
+    pub fn project_files_to_check(&self, changed: BTreeSet<PathBuf>) -> Option<Check> {
         let project = self.projects.current.as_ref()?;
-        Some(gather(&self.document, project.folder()))
+        Some(gather(&self.document, &self.origins, project.folder(), changed))
     }
 
     /// Takes what a check of the project's files found: the newer versions of
-    /// the files scenes came from, and the files gone. A linked file that
-    /// changed is read again.
-    pub fn origins_checked(
-        &mut self,
-        (file_updates, missing): (BTreeMap<SceneId, NewVersion>, BTreeSet<AssetId>),
-        links_changed: bool,
-    ) {
+    /// the files scenes came from, the files gone - copied in again when they
+    /// can be - and the linked files that changed, read again.
+    pub fn project_files_checked(&mut self, found: Found, watch_failure: Option<Error>) {
+        let (lost, links_changed) = self.origins.checked(found);
         if links_changed {
             self.recompile();
         }
-        self.report_missing_files(&missing);
-        self.origins.files_checked(file_updates, missing);
+        if !lost.is_empty() {
+            self.copies_failed(lost);
+            self.copies_looked_for_at = None;
+        }
+        self.report_missing_files();
+        if let Some(error) = watch_failure {
+            self.errors.report(error, None);
+        }
     }
 
     /// Brings the updates on offer in line with the document, the library and
@@ -186,46 +243,34 @@ impl EditorState {
         }
     }
 
-    /// A status on each node whose file is nowhere, and none on the others.
-    fn report_missing_files(&mut self, missing: &BTreeSet<AssetId>) {
-        let mut missing_nodes = BTreeMap::new();
-        for (node, graph_node) in self.document.nodes() {
-            for scene in graph_node.payload.scenes() {
-                let gone = self
-                    .document
-                    .assets_of(scene)
-                    .into_iter()
-                    .any(|asset| missing.contains(&asset));
-                if gone {
-                    let name = self.document.catalog().name(scene).to_owned();
-                    missing_nodes.insert(node, name);
-                }
-            }
-        }
-        let cleared: Vec<StatusKey> = self
-            .errors
-            .statuses()
-            .filter_map(|(key, _)| match key {
-                StatusKey::MissingFile(node) if !missing_nodes.contains_key(node) => {
-                    Some(key.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        for key in cleared {
-            self.errors.clear_status(&key);
-        }
-        for (node, name) in missing_nodes {
-            let key = StatusKey::MissingFile(node);
-            if self.errors.status(&key).is_none() {
-                self.errors.set_status(
-                    key,
-                    user_error!("the file '{name}' uses is missing")
-                        .fix("put it back, or find where it went: Locate... in the Project tab"),
-                    Some(Location::Node(node)),
-                );
-            }
-        }
+    /// One status per file the project misses, on the nodes using it, and
+    /// none for the others.
+    fn report_missing_files(&mut self) {
+        let statuses = self.origins.missing.iter().filter_map(|asset| {
+            let file = self.document.asset(*asset)?;
+            let path = match &file.file {
+                AssetFile::Stored { .. } => file.copy_from.clone().unwrap_or_else(|| file.path(*asset)),
+                AssetFile::Linked { absolute, .. } => absolute.clone(),
+            };
+            let users: Vec<SceneId> = self
+                .document
+                .leaf_scenes()
+                .filter(|(_, _, leaf)| leaf.assets().contains(asset))
+                .map(|(id, _, _)| id)
+                .collect();
+            let nodes = self
+                .document
+                .nodes()
+                .filter(|(_, node)| node.payload.scenes().iter().any(|scene| users.contains(scene)))
+                .map(|(id, _)| id)
+                .collect();
+            let error = user_error!("the file '{}' is missing", utils::display_filename(&path))
+                .fix("put it back, or find where it went: Locate... in the Project tab");
+            Some((StatusKey::MissingFile(*asset), error, Some(Location::Nodes(nodes))))
+        });
+        let statuses: Vec<_> = statuses.collect();
+        self.errors
+            .replace_statuses(|key| matches!(key, StatusKey::MissingFile(_)), statuses);
     }
 
     /// Opens the cleanup dialog, with the size of each asset's file.
