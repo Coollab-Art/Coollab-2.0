@@ -1,8 +1,10 @@
 //! A measurement of how a sync client carries a project folder between two
 //! sessions, before the shared-folder protocol picks its timings
 //! (`207-Project Document and Sync.md`, phase 6). Each probe writes like a
-//! session would - records appended to a segment, a heartbeat rewritten, a
-//! file created then the previous one deleted - and watches its copy of the
+//! session would - records appended to one segment, and the same records as
+//! a new small file every few seconds, to compare the two; a heartbeat
+//! rewritten; a file created then the previous one deleted - and watches its
+//! copy of the
 //! folder for the other probes' files arriving, through the same
 //! `persistence` and `foldwatch` code the protocol will use. What it saw goes
 //! to `report.json` in its own folder, rewritten every minute.
@@ -11,7 +13,7 @@
 
 use crate::random::random_id;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -26,12 +28,15 @@ const TICK: Duration = Duration::from_millis(200);
 const RECORD_EVERY_IN_MILLISECONDS: u64 = 1_000;
 const HEARTBEAT_EVERY_IN_MILLISECONDS: u64 = 5_000;
 const MARKER_EVERY_IN_MILLISECONDS: u64 = 10_000;
+/// How often the records written since are put in a file of their own.
+const CHUNK_EVERY_IN_MILLISECONDS: u64 = 10_000;
 const POLL_EVERY_IN_MILLISECONDS: u64 = 2_000;
 const REPORT_EVERY_IN_MILLISECONDS: u64 = 60_000;
-/// The record sizes, in turn: a command, a pasted scene, an image's worth.
-const PAYLOAD_SIZES_IN_BYTES: [usize; 3] = [100, 10_000, 1_000_000];
+/// The record sizes, in turn: commands, and now and then a paste.
+const PAYLOAD_SIZES_IN_BYTES: [usize; 10] = [100, 100, 100, 100, 100, 100, 100, 100, 100, 10_000];
 
 const SEGMENT: &str = "records.segment";
+const CHUNK_PREFIX: &str = "chunk-";
 const HEARTBEAT: &str = "heartbeat.json5";
 const MARKER_EXTENSION: &str = "marker";
 
@@ -128,6 +133,8 @@ struct Probe {
     native_changes: Arc<AtomicU64>,
     polled_changes: Arc<AtomicU64>,
     written: Written,
+    /// The records written since the last chunk.
+    pending_chunk: Vec<Vec<u8>>,
     peers: BTreeMap<String, Peer>,
     /// Files that are no probe's: a sync client's conflicted copies.
     unexpected_files: Vec<String>,
@@ -139,6 +146,7 @@ struct Due {
     record: u64,
     heartbeat: u64,
     marker: u64,
+    chunk: u64,
     poll: u64,
     report: u64,
 }
@@ -148,6 +156,7 @@ struct Written {
     records: u64,
     heartbeats: u64,
     markers: u64,
+    chunks: u64,
     /// Writes the OS refused: a file the sync client held, say.
     failures: Vec<String>,
     longest_record_write_in_milliseconds: u64,
@@ -156,14 +165,10 @@ struct Written {
 /// What a probe saw of another one.
 #[derive(Default, Serialize)]
 struct Peer {
-    records_seen: u64,
-    /// From written to readable, by payload size.
-    delays_in_milliseconds: BTreeMap<usize, Vec<u64>>,
-    records_out_of_order: u64,
-    torn_tails: u64,
-    longest_torn_in_milliseconds: u64,
-    #[serde(skip)]
-    torn_since: Option<u64>,
+    /// The records as appended to one segment.
+    appended: Stream,
+    /// The same records, as a new file every few seconds.
+    chunked: Stream,
     read_failures: Vec<String>,
     heartbeats_seen: u64,
     heartbeat_delays_in_milliseconds: Vec<u64>,
@@ -176,6 +181,22 @@ struct Peer {
     longest_gap_in_milliseconds: u64,
     #[serde(skip)]
     markers_seen: BTreeMap<u64, MarkerSeen>,
+}
+
+/// One way records reached a probe.
+#[derive(Default, Serialize)]
+struct Stream {
+    records_seen: u64,
+    /// From written to readable.
+    delays_in_milliseconds: Vec<u64>,
+    /// Seen after one written later.
+    records_out_of_order: u64,
+    torn_tails: u64,
+    longest_torn_in_milliseconds: u64,
+    #[serde(skip)]
+    torn_since: Option<u64>,
+    #[serde(skip)]
+    seen: BTreeSet<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -224,6 +245,7 @@ impl Probe {
             native_changes,
             polled_changes,
             written: Written::default(),
+            pending_chunk: Vec::new(),
             peers: BTreeMap::new(),
             unexpected_files: Vec::new(),
             last: Due::default(),
@@ -252,6 +274,9 @@ impl Probe {
         if due(&mut self.last.marker, MARKER_EVERY_IN_MILLISECONDS) {
             self.move_marker();
         }
+        if due(&mut self.last.chunk, CHUNK_EVERY_IN_MILLISECONDS) {
+            self.write_chunk();
+        }
         if due(&mut self.last.poll, POLL_EVERY_IN_MILLISECONDS) {
             self.polling.store(true, Ordering::Relaxed);
             if let Err(error) = self.watcher.poll() {
@@ -268,7 +293,7 @@ impl Probe {
     }
 
     fn write_record(&mut self, now: u64) {
-        let size = PAYLOAD_SIZES_IN_BYTES[(self.written.records % 3) as usize];
+        let size = payload_size(self.written.records);
         let stamp = Stamp {
             sequence: self.written.records,
             written_at_in_milliseconds: now,
@@ -280,6 +305,7 @@ impl Probe {
             Ok(()) => self.written.records += 1,
             Err(error) => self.written.failures.push(format!("record: {error:?}")),
         }
+        self.pending_chunk.push(bytes);
         self.written.longest_record_write_in_milliseconds = self
             .written
             .longest_record_write_in_milliseconds
@@ -295,6 +321,33 @@ impl Probe {
         match utils::write_atomically(&self.own().join(HEARTBEAT), &bytes) {
             Ok(()) => self.written.heartbeats += 1,
             Err(error) => self.written.failures.push(format!("heartbeat: {error:?}")),
+        }
+    }
+
+    /// The records written since the last chunk, in a file of their own,
+    /// written whole.
+    fn write_chunk(&mut self) {
+        if self.pending_chunk.is_empty() {
+            return;
+        }
+        let encoded: Result<Vec<Vec<u8>>> = self
+            .pending_chunk
+            .drain(..)
+            .map(|record| persistence::encode_record(&record))
+            .collect();
+        let bytes = match encoded {
+            Ok(records) => records.concat(),
+            Err(error) => {
+                self.written.failures.push(format!("chunk: {error:?}"));
+                return;
+            }
+        };
+        let path = self
+            .own()
+            .join(format!("{CHUNK_PREFIX}{}.segment", self.written.chunks));
+        match utils::write_atomically(&path, &bytes) {
+            Ok(()) => self.written.chunks += 1,
+            Err(error) => self.written.failures.push(format!("chunk: {error:?}")),
         }
     }
 
@@ -335,7 +388,9 @@ impl Probe {
             let name = utils::display_filename(&path);
             let peer = self.peers.entry(session).or_default();
             if name == SEGMENT {
-                peer.read_segment(&path, now);
+                peer.read_segment(&path, now, false);
+            } else if name.starts_with(CHUNK_PREFIX) {
+                peer.read_segment(&path, now, true);
             } else if name == HEARTBEAT {
                 peer.read_heartbeat(&path, event, now);
             } else if let Some(number) = marker_number(&name) {
@@ -363,7 +418,7 @@ impl Probe {
 }
 
 impl Peer {
-    fn read_segment(&mut self, path: &Path, now: u64) {
+    fn read_segment(&mut self, path: &Path, now: u64, is_chunk: bool) {
         let records = match persistence::read_records(path) {
             Ok(records) => records,
             Err(error) => {
@@ -371,19 +426,23 @@ impl Peer {
                 return;
             }
         };
-        match (records.torn_tail, self.torn_since) {
+        let stream = match is_chunk {
+            true => &mut self.chunked,
+            false => &mut self.appended,
+        };
+        match (records.torn_tail, stream.torn_since) {
             (true, None) => {
-                self.torn_tails += 1;
-                self.torn_since = Some(now);
+                stream.torn_tails += 1;
+                stream.torn_since = Some(now);
             }
             (false, Some(since)) => {
-                self.longest_torn_in_milliseconds =
-                    self.longest_torn_in_milliseconds.max(now - since);
-                self.torn_since = None;
+                stream.longest_torn_in_milliseconds =
+                    stream.longest_torn_in_milliseconds.max(now - since);
+                stream.torn_since = None;
             }
             _ => {}
         }
-        for record in records.records.iter().skip(self.records_seen as usize) {
+        for record in &records.records {
             let Some(header) = record.split(|byte| *byte == b'\n').next() else {
                 continue;
             };
@@ -392,15 +451,20 @@ impl Peer {
                     .push("a record that is no stamp".to_owned());
                 continue;
             };
-            if stamp.sequence != self.records_seen {
-                self.records_out_of_order += 1;
+            if !stream.seen.insert(stamp.sequence) {
+                continue;
             }
-            let size = PAYLOAD_SIZES_IN_BYTES[(stamp.sequence % 3) as usize];
-            self.delays_in_milliseconds
-                .entry(size)
-                .or_default()
+            if stream
+                .seen
+                .last()
+                .is_some_and(|last| *last > stamp.sequence)
+            {
+                stream.records_out_of_order += 1;
+            }
+            stream
+                .delays_in_milliseconds
                 .push(now.saturating_sub(stamp.written_at_in_milliseconds));
-            self.records_seen += 1;
+            stream.records_seen += 1;
         }
     }
 
@@ -463,6 +527,10 @@ fn session_of(folder: &Path, path: &Path) -> Option<String> {
     Some(session)
 }
 
+fn payload_size(sequence: u64) -> usize {
+    PAYLOAD_SIZES_IN_BYTES[(sequence % PAYLOAD_SIZES_IN_BYTES.len() as u64) as usize]
+}
+
 fn marker_number(name: &str) -> Option<u64> {
     name.strip_prefix("marker-")?
         .strip_suffix(&format!(".{MARKER_EXTENSION}"))?
@@ -505,8 +573,12 @@ mod tests {
             let [(_, peer)] = probe.peers.iter().collect::<Vec<_>>()[..] else {
                 panic!("one peer expected, saw {}", probe.peers.len());
             };
-            assert!(peer.records_seen >= 2, "saw {} records", peer.records_seen);
-            assert_eq!(peer.records_out_of_order, 0);
+            assert!(
+                peer.appended.records_seen >= 2,
+                "saw {} records",
+                peer.appended.records_seen
+            );
+            assert_eq!(peer.appended.records_out_of_order, 0);
             assert!(peer.heartbeats_seen >= 1);
         }
     }
