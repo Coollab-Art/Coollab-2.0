@@ -89,6 +89,10 @@ impl EditorState {
         &self.projects
     }
 
+    pub fn projects_mut(&mut self) -> &mut crate::project::Projects {
+        &mut self.projects
+    }
+
     /// What the last check of the project's files found.
     pub fn origins(&self) -> &crate::project::Origins {
         &self.origins

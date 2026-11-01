@@ -53,6 +53,9 @@ pub struct Projects {
     /// which is where the user did not choose to put anything.
     pub untitled_folder: PathBuf,
     pub saver: Trigger<SaveProject>,
+    /// How long a session appends to one segment: [`SEGMENT_LIFETIME`],
+    /// shortened by tests.
+    segment_lifetime: Duration,
 }
 
 impl Projects {
@@ -71,7 +74,13 @@ impl Projects {
                 },
                 || SaveProject,
             ),
+            segment_lifetime: SEGMENT_LIFETIME,
         }
+    }
+
+    #[cfg(test)]
+    pub fn set_segment_lifetime(&mut self, lifetime: Duration) {
+        self.segment_lifetime = lifetime;
     }
 
     /// Has the changes `document` holds that the project's folder does not
@@ -94,13 +103,14 @@ impl Projects {
     /// written from now on, and the segment they go in: a new one once the
     /// current one is older than [`SEGMENT_LIFETIME`].
     pub fn take_unsaved(&mut self, document: &Document) -> Result<Option<UnsavedChanges>> {
+        let lifetime = self.segment_lifetime;
         let Some(project) = &mut self.current else {
             return Ok(None);
         };
         let Some((changes, version)) = document.changes_since(&project.written)? else {
             return Ok(None);
         };
-        if project.segment_started.elapsed() > SEGMENT_LIFETIME {
+        if project.segment_started.elapsed() > lifetime {
             project.segment_index += 1;
             project.segment_started = Instant::now();
         }

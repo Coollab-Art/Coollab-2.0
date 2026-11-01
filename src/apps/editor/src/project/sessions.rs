@@ -549,3 +549,27 @@ fn write_heartbeat(own: &Path, number: u64, snapshots: Vec<String>) -> Result<()
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A session's heartbeats never pile up: each new one replaces the older
+    /// ones, and the newest is what a reader takes.
+    #[test]
+    fn a_new_heartbeat_replaces_the_older_ones() {
+        let own = tempfile::tempdir().unwrap();
+        for number in 0..3 {
+            write_heartbeat(own.path(), number, vec![format!("snapshot-{number}")]).unwrap();
+        }
+        let heartbeats: Vec<PathBuf> = utils::dir_entries(own.path())
+            .unwrap()
+            .into_iter()
+            .filter(|file| is_heartbeat(file))
+            .collect();
+        assert_eq!(heartbeats.len(), 1);
+        let newest = newest_heartbeat(own.path()).unwrap();
+        assert_eq!(newest.snapshots, ["snapshot-2"]);
+        assert!(newest.is_fresh());
+    }
+}

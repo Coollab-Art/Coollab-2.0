@@ -23,6 +23,7 @@ mod project;
 mod quit;
 mod scenes;
 mod settings;
+mod sync;
 
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::document::test_support::{def_id, image_output, input};
