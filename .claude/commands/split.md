@@ -33,25 +33,22 @@ Default to the folder pattern from `guidelines/GENERAL.md` (see `compiler/src/is
 - `mod.rs` keeps a `//!` block: one paragraph saying what the cluster is for and its public entry point (match the existing `isf/mod.rs` / `glsl/mod.rs` style). Keep glue/shared private helpers that everything uses directly in `mod.rs`.
 - The parent module's declaration is unchanged conceptually: `mod foo;` still resolves to `foo/mod.rs`. Keep it `pub mod foo;` vs `mod foo;` exactly as it was before.
 
-Edge case: if the chunks are genuinely **independent** helpers (not a small-public-API cluster), `guidelines/GENERAL.md` prefers **flat sibling files** at the crate root over a folder. Surface this and let the user pick.
+Edge case: if the chunks are genuinely **independent** helpers (not a small-public-API cluster), `guidelines/GENERAL.md` prefers **flat sibling files** at the crate root over a folder. Pick the layout that fits and say why in the report. If the file already sits in a folder of sibling files (several `impl` blocks of one type, like `editor_state/`), the chunk becomes one more sibling there.
 
-## 4. Propose before moving
+## 4. Apply
 
-Present:
-- The verdict and chunk map (chunk -> responsibility -> public items -> target file).
-- The resulting folder tree and the `mod.rs` re-export block.
-- Anything deliberately left in `mod.rs` and any chunk rejected as not-worth-it.
-
-Wait for the user's OK. Do not move anything yet.
-
-## 5. Apply
-
-Once approved:
+Don't ask for confirmation: apply the split, then report it.
 - Create the folder and move each chunk's code into its file, preserving comments, `// TODO`/`// HACK` markers, and `use` statements (re-derive each file's imports; don't drop any).
 - Write `foo/mod.rs` with the `//!` block, `mod` declarations, and `pub use` re-exports.
 - Delete the original `foo.rs`.
 - Fix imports across the crate only if a path actually changed. If you flattened the namespace correctly, external call sites should not need edits - verify with a grep for the moved items.
 - `cargo build` from `src/` and resolve warnings the move introduced. Run the test suite only if the split could affect behavior (it normally shouldn't - a pure code move).
+
+## 5. Report
+
+- The verdict and chunk map (chunk -> responsibility -> public items -> target file).
+- The resulting folder tree and the `mod.rs` re-export block.
+- Anything deliberately left in `mod.rs` and any chunk rejected as not-worth-it.
 
 ## What /split does NOT do
 
