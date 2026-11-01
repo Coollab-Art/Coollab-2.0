@@ -122,9 +122,12 @@ impl TestEditor {
         test_editor
     }
 
-    /// Closes the editor and opens a new one on the same user data folder,
-    /// as a user quitting and relaunching would.
+    /// Quits the editor and opens a new one on the same user data folder, as
+    /// a user quitting and relaunching would.
     pub fn restart(mut self) -> Self {
+        self.run_command(crate::command::commands::process::Quit)
+            .unwrap();
+        self.step_until("the editor may exit", |editor| editor.may_exit());
         let user_data = self.user_data.take().unwrap();
         drop(self);
         Self::with_user_data(user_data)

@@ -16,7 +16,7 @@ mod switch;
 mod sync_probe;
 
 pub use asset_files::{CopyAssetFiles, files_to_copy};
-pub use folder::{MANIFEST, session};
+pub use folder::{Consolidation, MANIFEST, Opened, session};
 pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
@@ -28,8 +28,8 @@ pub use save::{SaveProject, UnsavedChanges};
 #[cfg(not(target_arch = "wasm32"))]
 pub use scene_package::{read_scene_package, write_scene_package};
 pub use sessions::{
-    GONE_AFTER, ReadFromOthers, ReadSessions, StartWatchingSessions, WriteHeartbeats,
-    now_unix_seconds,
+    DeleteCovered, GONE_AFTER, Heartbeat, ReadFromOthers, ReadSessions, SayGoodbye,
+    StartWatchingSessions, WriteHeartbeats, now_unix_seconds,
 };
 pub use switch::{SavingAs, Switch, SwitchProject};
 #[cfg(not(target_arch = "wasm32"))]
@@ -141,11 +141,13 @@ impl Projects {
             .as_ref()
             .internal_context("saving as while no project is open")?;
         let (snapshot, version) = document.snapshot()?;
+        let snapshot_name = folder::snapshot_name(document.loro());
         Ok(SavingAs {
             from: project.folder.clone(),
             from_untitled: project.is_untitled,
             id: project.id.clone(),
             snapshot,
+            snapshot_name,
             version,
         })
     }
@@ -170,9 +172,11 @@ pub struct Project {
     /// What the folder holds of the document, so a save appends only what
     /// is new.
     written: VersionVector,
-    /// When each other session last said it is here, by session: the time
-    /// its newest heartbeat was written.
-    heard_from: BTreeMap<String, u64>,
+    /// What each other session last said, by session: its newest heartbeat.
+    heard_from: BTreeMap<String, Heartbeat>,
+    /// The snapshots the document holds, by file name: what this session's
+    /// heartbeats acknowledge.
+    held_snapshots: Vec<String>,
 }
 
 impl Project {
@@ -183,6 +187,7 @@ impl Project {
         id: String,
         document: &Document,
         written: VersionVector,
+        held_snapshots: Vec<String>,
     ) -> Self {
         Self {
             folder,
@@ -193,13 +198,23 @@ impl Project {
             segment_started: Instant::now(),
             written,
             heard_from: BTreeMap::new(),
+            held_snapshots,
         }
     }
 
-    /// The other session `session` said it is here at `unix_seconds`.
-    pub fn heard_from(&mut self, session: String, unix_seconds: u64) {
-        let last = self.heard_from.entry(session).or_default();
-        *last = (*last).max(unix_seconds);
+    /// The other session `session` said `heartbeat`; an older one than it
+    /// said already is no news, one of the same second may hold more.
+    pub fn heard_from(&mut self, session: String, heartbeat: Heartbeat) {
+        if session == self.session {
+            return;
+        }
+        let is_newer = self
+            .heard_from
+            .get(&session)
+            .is_none_or(|known| known.written_at_unix_seconds <= heartbeat.written_at_unix_seconds);
+        if is_newer {
+            self.heard_from.insert(session, heartbeat);
+        }
     }
 
     /// The other sessions still here at `now_unix_seconds`, each with how
@@ -207,9 +222,31 @@ impl Project {
     pub fn live_sessions(&self, now_unix_seconds: u64) -> Vec<(&str, u64)> {
         self.heard_from
             .iter()
-            .map(|(session, at)| (session.as_str(), now_unix_seconds.saturating_sub(*at)))
+            .map(|(session, heartbeat)| {
+                let ago = now_unix_seconds.saturating_sub(heartbeat.written_at_unix_seconds);
+                (session.as_str(), ago)
+            })
             .filter(|(_, ago)| *ago < GONE_AFTER.as_secs())
             .collect()
+    }
+
+    /// Whether every other session still here holds the snapshot `name`.
+    pub fn all_hold(&self, name: &str) -> bool {
+        self.heard_from
+            .values()
+            .filter(|heartbeat| heartbeat.is_fresh())
+            .all(|heartbeat| heartbeat.snapshots.iter().any(|held| held == name))
+    }
+
+    pub fn held_snapshots(&self) -> &[String] {
+        &self.held_snapshots
+    }
+
+    /// The document holds the snapshot `name` too.
+    pub fn holds(&mut self, name: String) {
+        if !self.held_snapshots.contains(&name) {
+            self.held_snapshots.push(name);
+        }
     }
 
     pub fn folder(&self) -> &Path {

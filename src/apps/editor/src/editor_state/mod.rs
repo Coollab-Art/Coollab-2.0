@@ -153,6 +153,11 @@ pub struct EditorState {
     origins: Origins,
     /// The project's other sessions being watched.
     session_watch: Option<sessions::SessionWatch>,
+    /// The project and session that told the others it left.
+    said_goodbye: Option<(std::path::PathBuf, String)>,
+    /// What opening consolidated, until every live session holds its
+    /// snapshot.
+    consolidations: Vec<crate::project::Consolidation>,
     /// The project's files being watched, and their watcher once built.
     project_watch: Option<(
         BTreeSet<std::path::PathBuf>,
@@ -368,6 +373,8 @@ impl EditorState {
             failed_follows: BTreeSet::new(),
             project_watch: None,
             session_watch: None,
+            consolidations: Vec::new(),
+            said_goodbye: None,
             watch_looked_for_at: None,
             tasks,
             compiling: None,

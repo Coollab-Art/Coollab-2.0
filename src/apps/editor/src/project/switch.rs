@@ -1,9 +1,8 @@
-use super::folder::{self, Manifest};
+use super::folder::{self, Manifest, Opened};
 use crate::command::CommandOutput;
 use crate::document::derive_definitions;
 use crate::editor_state::EditorState;
 use crate::random::random_id;
-use loro::LoroDoc;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -121,14 +120,7 @@ async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
     })
     .await??;
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(
-            folder,
-            true,
-            id,
-            LoroDoc::new(),
-            BTreeMap::new(),
-            Vec::new(),
-        )
+        editor.install_project(folder, true, Opened::new(id), BTreeMap::new())
     })
     .await?
 }
@@ -146,14 +138,7 @@ async fn open(task: &TaskContext, folder: PathBuf, untitled_folder: PathBuf) -> 
         .await??;
     let is_untitled = folder.parent() == Some(untitled_folder.as_path());
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(
-            folder,
-            is_untitled,
-            opened.id,
-            opened.loro,
-            definitions,
-            opened.warnings,
-        )
+        editor.install_project(folder, is_untitled, opened, definitions)
     })
     .await?
 }
@@ -173,8 +158,9 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
     task.blocking({
         let folder = folder.clone();
         let (snapshot, from) = (saving.snapshot, saving.from.clone());
+        let snapshot_name = saving.snapshot_name.clone();
         move || {
-            folder::create(&folder, &manifest, Some(&snapshot))?;
+            folder::create(&folder, &manifest, Some((&snapshot_name, &snapshot)))?;
             folder::bring_assets(&from, &folder, saving.from_untitled)?;
             if saving.from_untitled {
                 utils::remove_path(&from).context(
@@ -191,6 +177,7 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
             folder,
             id,
             saving.version,
+            saving.snapshot_name,
         )
     })
     .await?
@@ -202,6 +189,8 @@ pub struct SavingAs {
     pub from_untitled: bool,
     pub id: String,
     pub snapshot: Vec<u8>,
+    /// What the snapshot is named in the new folder.
+    pub snapshot_name: String,
     pub version: loro::VersionVector,
 }
 

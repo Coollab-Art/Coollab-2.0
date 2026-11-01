@@ -1,10 +1,12 @@
 //! The other sessions writing the open project: their segments, watched as
 //! the library's files are (`watching`), merged into the document as they
 //! arrive - a teammate's through a sync client, another window's at once -
-//! and their heartbeats, which say who is still there. A heartbeat is a new
-//! file every [`HEARTBEAT_EVERY`], never one file rewritten: a sync client
-//! holds back a file that keeps changing (measured on Drive, `207-Project
-//! Document and Sync.md`).
+//! and their heartbeats, which say who is still there and which snapshots
+//! they hold - what lets a consolidation delete the files a snapshot covers
+//! (`folder`). A heartbeat is a new file every [`HEARTBEAT_EVERY`], never
+//! one file rewritten: a sync client holds back a file that keeps changing
+//! (measured on Drive, `207-Project Document and Sync.md`). A snapshot
+//! another session wrote is merged in when it arrives.
 
 use super::folder;
 use crate::editor_state::EditorState;
@@ -28,8 +30,34 @@ const HEARTBEAT_PREFIX: &str = "heartbeat-";
 
 /// What a heartbeat file holds.
 #[derive(Serialize, Deserialize)]
-struct Heartbeat {
-    written_at_unix_seconds: u64,
+pub struct Heartbeat {
+    pub written_at_unix_seconds: u64,
+    /// The snapshots its session holds, by file name: its acknowledgement
+    /// that the files they cover may go.
+    #[serde(default)]
+    pub snapshots: Vec<String>,
+}
+
+impl Heartbeat {
+    /// Whether its session counts as still there.
+    pub fn is_fresh(&self) -> bool {
+        now_unix_seconds().saturating_sub(self.written_at_unix_seconds) < GONE_AFTER.as_secs()
+    }
+}
+
+/// The newest heartbeat in the session folder `session`, if one reads.
+pub fn newest_heartbeat(session: &Path) -> Option<Heartbeat> {
+    utils::dir_entries(session)
+        .ok()?
+        .iter()
+        .filter(|file| is_heartbeat(file))
+        .filter_map(read_heartbeat)
+        .max_by_key(|heartbeat| heartbeat.written_at_unix_seconds)
+}
+
+/// The heartbeat at `path`; `None` when it is gone already, or mid-write.
+fn read_heartbeat(path: &PathBuf) -> Option<Heartbeat> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
 /// The wall clock, in seconds: what heartbeats from other machines are
@@ -99,11 +127,14 @@ impl Task for StartWatchingSessions {
         let Self { folder, session } = self;
         let watched = task
             .blocking({
-                let sync = folder::sync_folder(&folder);
+                let (sync, coollab) = (
+                    folder::sync_folder(&folder),
+                    folder::coollab_folder(&folder),
+                );
                 move || {
                     std::fs::create_dir_all(&sync)
                         .with_context(|| format!("could not create '{}'", sync.display()))?;
-                    foldwatch::Watcher::new([&sync], ["segment", "json5"])
+                    foldwatch::Watcher::new([&coollab], ["segment", "json5", "loro"])
                         .context("could not watch the project's other sessions")
                 }
             })
@@ -197,9 +228,12 @@ impl Task for ReadSessions {
 
 /// What other sessions wrote since the last read.
 pub struct ReadFromOthers {
+    /// Their segments' records, and the snapshots that arrived.
     pub records: Vec<Vec<u8>>,
-    /// The time of each session's newest heartbeat read, by session.
-    pub heartbeats: Vec<(String, u64)>,
+    /// The snapshots that arrived, by file name.
+    pub snapshots: Vec<String>,
+    /// Each heartbeat read, by session.
+    pub heartbeats: Vec<(String, Heartbeat)>,
     pub failure: Option<Error>,
 }
 
@@ -210,25 +244,37 @@ fn read_others(watcher: &foldwatch::Watcher, session: &str) -> ReadFromOthers {
     let (events, watch_errors) = watcher.take_events();
     let mut read = ReadFromOthers {
         records: Vec::new(),
+        snapshots: Vec::new(),
         heartbeats: Vec::new(),
         failure: None,
     };
     let mut errors = watch_errors;
     for (path, event) in events {
+        if event == foldwatch::Event::Removed {
+            continue;
+        }
+        if folder::is_snapshot(&path) {
+            match utils::read_file(&path) {
+                Ok(Some(bytes)) => {
+                    read.records.push(bytes);
+                    read.snapshots.push(utils::display_filename(&path));
+                }
+                // Gone again: deleted by a later consolidation.
+                Ok(None) => {}
+                Err(error) => errors.push(error),
+            }
+            continue;
+        }
         let Some(writer) = folder::session_of_file(&path) else {
             continue;
         };
-        if event == foldwatch::Event::Removed || writer == session {
+        if writer == session {
             continue;
         }
         if is_heartbeat(&path) {
             // Gone already, or mid-write: the next one says it.
-            if let Some(heartbeat) = std::fs::read(&path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Heartbeat>(&bytes).ok())
-            {
-                read.heartbeats
-                    .push((writer, heartbeat.written_at_unix_seconds));
+            if let Some(heartbeat) = read_heartbeat(&path) {
+                read.heartbeats.push((writer, heartbeat));
             }
             continue;
         }
@@ -249,8 +295,147 @@ fn read_others(watcher: &foldwatch::Watcher, session: &str) -> ReadFromOthers {
     read
 }
 
-fn is_heartbeat(path: &Path) -> bool {
+pub fn is_heartbeat(path: &Path) -> bool {
     utils::display_filename(path).starts_with(HEARTBEAT_PREFIX)
+}
+
+/// Removes this session's heartbeats as it ends - the project closed, the
+/// editor quit - so the others take it for gone at once rather than after
+/// [`GONE_AFTER`], and need not wait for it to acknowledge anything. A
+/// session that crashed leaves them, and is gone after `GONE_AFTER`.
+#[derive(Debug)]
+pub struct SayGoodbye {
+    pub folder: PathBuf,
+    pub session: String,
+}
+
+impl Task for SayGoodbye {
+    type Output = ();
+
+    fn name(&self) -> String {
+        "Tell the project's other sessions this one left".to_owned()
+    }
+
+    fn family(&self) -> Family {
+        Family::Background
+    }
+
+    fn lane(&self) -> Lane {
+        Lane::Blocking
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Continue
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    /// Quick, and what spares the others a wait of minutes.
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Finish
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        None
+    }
+
+    async fn run(self, task: TaskContext) -> Result<()> {
+        let own = folder::sync_folder(&self.folder).join(&self.session);
+        task.blocking(move || {
+            for heartbeat in utils::dir_entries(&own)?
+                .iter()
+                .filter(|file| is_heartbeat(file))
+            {
+                utils::remove_path(heartbeat)?;
+            }
+            Ok(())
+        })
+        .await?
+    }
+}
+
+/// Deletes the files a consolidation's snapshot covers, once every live
+/// session holds it (`folder::Consolidation`). One already gone is no
+/// failure: another session's consolidation covered it too.
+#[derive(Debug)]
+pub struct DeleteCovered {
+    pub files: Vec<PathBuf>,
+}
+
+impl Task for DeleteCovered {
+    type Output = ();
+
+    fn name(&self) -> String {
+        "Tidy up the project's history".to_owned()
+    }
+
+    fn family(&self) -> Family {
+        Family::Background
+    }
+
+    fn lane(&self) -> Lane {
+        Lane::Blocking
+    }
+
+    fn deadline(&self) -> Option<Duration> {
+        None
+    }
+
+    fn when_unwanted(&self) -> WhenUnwanted {
+        WhenUnwanted::Continue
+    }
+
+    fn visibility(&self) -> Visibility {
+        Visibility::Invisible
+    }
+
+    fn in_perform(&self) -> InPerform {
+        InPerform::Continue
+    }
+
+    /// What is left is deleted by the next consolidation.
+    fn on_app_quit(&self) -> OnQuit {
+        OnQuit::Cancel
+    }
+
+    fn user_cancel(&self) -> UserCancel {
+        UserCancel::Allowed
+    }
+
+    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
+        None
+    }
+
+    async fn run(self, task: TaskContext) -> Result<()> {
+        let files = self.files;
+        let errors = task
+            .blocking(move || {
+                files
+                    .iter()
+                    .filter(|file| file.exists())
+                    .filter_map(|file| utils::remove_path(file).err())
+                    .collect::<Vec<_>>()
+            })
+            .await?;
+        match Error::merged("could not tidy up the project's history", errors) {
+            Some(error) => Err(error.fix("check the project's folder is writable")),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Says this session is still there: a new heartbeat file every
@@ -312,18 +497,18 @@ impl Task for WriteHeartbeats {
     async fn run(self, task: TaskContext) -> Result<()> {
         let own = folder::sync_folder(&self.folder).join(&self.session);
         for number in 0u64.. {
-            let is_current = {
+            let snapshots = {
                 let (folder, session) = (self.folder.clone(), self.session.clone());
-                task.main(move |editor: &mut EditorState| {
-                    editor.is_current_session(&folder, &session)
-                })
-                .await?
+                task.main(move |editor: &mut EditorState| editor.held_snapshots(&folder, &session))
+                    .await?
             };
-            if !is_current {
+            let Some(snapshots) = snapshots else {
                 return Ok(());
-            }
+            };
             let own = own.clone();
-            let written = task.blocking(move || write_heartbeat(&own, number)).await?;
+            let written = task
+                .blocking(move || write_heartbeat(&own, number, snapshots))
+                .await?;
             if let Err(error) = written {
                 task.main(move |editor: &mut EditorState| {
                     editor.errors.report(
@@ -341,11 +526,12 @@ impl Task for WriteHeartbeats {
     }
 }
 
-/// Writes heartbeat `number` into the session's folder `own`, then removes
-/// the older ones.
-fn write_heartbeat(own: &Path, number: u64) -> Result<()> {
+/// Writes heartbeat `number`, holding `snapshots`, into the session's folder
+/// `own`, then removes the older ones.
+fn write_heartbeat(own: &Path, number: u64, snapshots: Vec<String>) -> Result<()> {
     let heartbeat = Heartbeat {
         written_at_unix_seconds: now_unix_seconds(),
+        snapshots,
     };
     let bytes = serde_json::to_vec(&heartbeat).internal_context("could not encode a heartbeat")?;
     utils::write_atomically(

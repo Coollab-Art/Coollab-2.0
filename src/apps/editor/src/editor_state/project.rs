@@ -7,11 +7,11 @@ use crate::command::History;
 use crate::document::{AssetId, Document, Edit, Person, SceneDefinition, SceneId};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
-use crate::project::{Origins, PlaceAt, Project, SavingAs, UnsavedChanges, session};
-use loro::{LoroDoc, VersionVector};
+use crate::project::{Opened, Origins, PlaceAt, Project, SavingAs, UnsavedChanges, session};
+use loro::VersionVector;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::{Error, Result};
+use utils::Result;
 
 impl EditorState {
     /// Replaces the document with the project in `folder`, which holds
@@ -20,11 +20,18 @@ impl EditorState {
         &mut self,
         folder: PathBuf,
         is_untitled: bool,
-        id: String,
-        loro: LoroDoc,
+        opened: Opened,
         definitions: BTreeMap<SceneId, SceneDefinition>,
-        warnings: Vec<Error>,
     ) -> Result<()> {
+        let Opened {
+            id,
+            loro,
+            warnings,
+            snapshots,
+            heartbeats,
+            consolidation,
+        } = opened;
+        self.say_goodbye();
         let mut document = Document::from_loro(loro, definitions)?;
         let written = document.loro().oplog_vv();
         // Who this session is, for the others; and a scene to place nodes
@@ -46,7 +53,11 @@ impl EditorState {
             .apply(&mut document)?;
         }
         document.commit(None);
-        let project = Project::new(folder, is_untitled, id, &document, written);
+        let mut project = Project::new(folder, is_untitled, id, &document, written, snapshots);
+        for (session, heartbeat) in heartbeats {
+            project.heard_from(session, heartbeat);
+        }
+        self.consolidations = consolidation.into_iter().collect();
         self.settings.remember_project(project.folder(), None)?;
         self.history = History::new(&document);
         self.document = document;
@@ -111,10 +122,19 @@ impl EditorState {
         folder: PathBuf,
         id: String,
         written: VersionVector,
+        snapshot: String,
     ) -> Result<()> {
         self.settings
             .remember_project(&folder, moved_from.as_deref())?;
-        self.projects.current = Some(Project::new(folder, false, id, &self.document, written));
+        self.consolidations.clear();
+        self.projects.current = Some(Project::new(
+            folder,
+            false,
+            id,
+            &self.document,
+            written,
+            vec![snapshot],
+        ));
         Ok(())
     }
 }

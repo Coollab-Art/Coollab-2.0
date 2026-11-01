@@ -3,7 +3,9 @@
 //! the Main lane.
 
 use super::EditorState;
-use crate::project::{ReadFromOthers, ReadSessions, StartWatchingSessions, WriteHeartbeats};
+use crate::project::{
+    DeleteCovered, ReadFromOthers, ReadSessions, SayGoodbye, StartWatchingSessions, WriteHeartbeats,
+};
 use crate::watching::keep_watching;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,12 +47,52 @@ impl EditorState {
         }
     }
 
-    /// Whether the project in `folder` is open, as the session `session`.
-    pub fn is_current_session(&self, folder: &Path, session: &str) -> bool {
+    /// The snapshots the document holds, for the heartbeat of the session
+    /// `session` of the project in `folder`; `None` once another project or
+    /// session is open.
+    pub fn held_snapshots(&self, folder: &Path, session: &str) -> Option<Vec<String>> {
         self.projects
             .current
             .as_ref()
-            .is_some_and(|project| project.folder() == folder && project.session() == session)
+            .filter(|project| project.folder() == folder && project.session() == session)
+            .map(|project| project.held_snapshots().to_vec())
+    }
+
+    /// Tells the other sessions this one is leaving the open project: once,
+    /// as the editor quits or opens another project.
+    pub(super) fn say_goodbye(&mut self) {
+        let Some(project) = &self.projects.current else {
+            return;
+        };
+        let leaving = (project.folder().to_owned(), project.session().to_owned());
+        if self.said_goodbye.as_ref() == Some(&leaving) {
+            return;
+        }
+        let (folder, session) = leaving.clone();
+        self.said_goodbye = Some(leaving);
+        if let Err(error) = self.tasks.spawn(SayGoodbye { folder, session }) {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// Deletes what a consolidation covers once every other session still
+    /// here holds its snapshot. Once a frame: a session going stale lets it
+    /// happen as surely as one acknowledging.
+    pub(super) fn finish_consolidations(&mut self) {
+        let Some(project) = &self.projects.current else {
+            return;
+        };
+        let (done, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.consolidations)
+            .into_iter()
+            .partition(|consolidation| project.all_hold(&consolidation.snapshot));
+        self.consolidations = waiting;
+        for consolidation in done {
+            if let Err(error) = self.tasks.spawn(DeleteCovered {
+                files: consolidation.covers,
+            }) {
+                self.errors.report(error, None);
+            }
+        }
     }
 
     /// Starts watching the other sessions of the project in `folder` with
@@ -89,6 +131,7 @@ impl EditorState {
     pub fn merge_sessions(&mut self, read: ReadFromOthers) {
         let ReadFromOthers {
             records,
+            snapshots,
             heartbeats,
             failure,
         } = read;
@@ -96,8 +139,11 @@ impl EditorState {
             self.errors.report(error, None);
         }
         if let Some(project) = &mut self.projects.current {
-            for (session, at) in heartbeats {
-                project.heard_from(session, at);
+            for (session, heartbeat) in heartbeats {
+                project.heard_from(session, heartbeat);
+            }
+            for snapshot in snapshots {
+                project.holds(snapshot);
             }
         }
         if records.is_empty() {

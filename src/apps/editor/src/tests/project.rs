@@ -76,20 +76,6 @@ fn every_change_is_there_after_a_restart() {
 
 /// What a project is read from is folded into one snapshot when it opens,
 /// so a project does not grow a file per session.
-/// Another session may still be writing what opening reads.
-#[test]
-fn opening_a_project_deletes_nothing() {
-    let mut editor = TestEditor::new();
-    place(&mut editor, "generator.fs", Pos2::ZERO);
-    editor.settle();
-    let before = files_under(&folder(&editor).join(".coollab"));
-
-    let editor = editor.restart();
-    let after = files_under(&folder(&editor).join(".coollab"));
-    assert!(before.iter().all(|file| after.contains(file)));
-    assert_eq!(editor.document().graph().nodes().count(), 1);
-}
-
 /// Another session of the project, writing into its folder as another
 /// window would, or a teammate's copy synced in: a document of its own,
 /// built from what the folder holds.
@@ -97,6 +83,7 @@ struct Teammate {
     document: Document,
     written: VersionVector,
     segment: PathBuf,
+    folder: PathBuf,
 }
 
 impl Teammate {
@@ -126,7 +113,38 @@ impl Teammate {
             document: Document::from_loro(loro, definitions).unwrap(),
             written,
             segment,
+            folder: folder.to_owned(),
         }
+    }
+
+    /// Writes from now on into a new segment, as a session does every 30 s.
+    fn next_segment(&mut self) -> PathBuf {
+        let index: u32 = self
+            .segment
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let next = self
+            .segment
+            .with_file_name(format!("{}.segment", index + 1));
+        std::mem::replace(&mut self.segment, next)
+    }
+
+    /// Writes `edit` as a snapshot of everything the teammate holds, as
+    /// consolidating does, rather than into its segment.
+    fn apply_as_snapshot(&mut self, edit: Edit) {
+        edit.apply(&mut self.document).unwrap();
+        self.document.commit(None);
+        let (snapshot, _) = self.document.snapshot().unwrap();
+        let path = self
+            .folder
+            .join(".coollab")
+            .join("snapshots")
+            .join(format!("{}-teammate.loro", self.session()));
+        utils::write_atomically(&path, &snapshot).unwrap();
     }
 
     fn session(&self) -> String {
@@ -146,10 +164,16 @@ impl Teammate {
 
     /// Says the teammate was here `seconds_ago`.
     fn beat(&self, seconds_ago: u64) {
-        let heartbeat = format!(
-            r#"{{"written_at_unix_seconds":{}}}"#,
-            now_unix_seconds() - seconds_ago
-        );
+        self.beat_holding(seconds_ago, &[]);
+    }
+
+    /// Says the teammate was here `seconds_ago`, holding `snapshots`.
+    fn beat_holding(&self, seconds_ago: u64, snapshots: &[String]) {
+        let heartbeat = serde_json::json!({
+            "written_at_unix_seconds": now_unix_seconds() - seconds_ago,
+            "snapshots": snapshots,
+        })
+        .to_string();
         let path = self.segment.with_file_name("heartbeat-0.json5");
         utils::write_atomically(&path, heartbeat.as_bytes()).unwrap();
     }
@@ -269,6 +293,95 @@ fn a_session_writes_its_heartbeat() {
         files_under(&own)
             .iter()
             .any(|file| utils::display_filename(file).starts_with("heartbeat-"))
+    });
+}
+
+/// The editor's own snapshot, written when it opened the project.
+fn own_snapshot(editor: &TestEditor) -> String {
+    let project = editor.projects().current.as_ref().unwrap();
+    project
+        .held_snapshots()
+        .iter()
+        .find(|name| name.starts_with(project.session()))
+        .unwrap()
+        .clone()
+}
+
+/// Opening folds what a session that is gone wrote into one snapshot, and
+/// with nobody else here, deletes it: the project opens from the snapshot.
+#[test]
+fn opening_folds_a_gone_sessions_files_into_one_snapshot() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.apply(Edit::MoveNode {
+        id: node,
+        to: Pos2::new(100.0, 0.0),
+    });
+    let first = teammate.next_segment();
+    let to = Pos2::new(200.0, 0.0);
+    teammate.apply(Edit::MoveNode { id: node, to });
+    teammate.beat(3600);
+    let second = teammate.segment.clone();
+
+    let mut editor = editor.restart();
+    editor.step_until("the teammate's files are gone", |_| {
+        !first.exists() && !second.exists()
+    });
+    assert_eq!(node_pos(&editor, node), to);
+    let snapshots = files_under(&folder(&editor).join(".coollab").join("snapshots"));
+    assert_eq!(snapshots.len(), 1);
+
+    let editor = editor.restart();
+    assert_eq!(node_pos(&editor, node), to);
+}
+
+/// What a consolidation covers goes only once every session still here holds
+/// its snapshot, and a segment such a session may still append to never goes.
+#[test]
+fn covered_files_wait_for_every_session_still_here() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.apply(Edit::MoveNode {
+        id: node,
+        to: Pos2::new(100.0, 0.0),
+    });
+    let closed = teammate.next_segment();
+    teammate.apply(Edit::MoveNode {
+        id: node,
+        to: Pos2::new(200.0, 0.0),
+    });
+    teammate.beat(0);
+
+    let mut editor = editor.restart();
+    editor.settle();
+    assert!(
+        closed.exists(),
+        "the teammate does not hold the snapshot yet"
+    );
+
+    teammate.beat_holding(0, &[own_snapshot(&editor)]);
+    editor.step_until("the closed segment is gone", |_| !closed.exists());
+    assert!(
+        teammate.segment.exists(),
+        "the teammate may still append to it"
+    );
+}
+
+/// A snapshot another session wrote is merged in when it arrives.
+#[test]
+fn a_teammates_snapshot_is_merged_when_it_arrives() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    let to = Pos2::new(0.0, 300.0);
+    teammate.apply_as_snapshot(Edit::MoveNode { id: node, to });
+    editor.step_until("the teammate's move shows", |editor| {
+        node_pos(editor, node) == to
     });
 }
 
