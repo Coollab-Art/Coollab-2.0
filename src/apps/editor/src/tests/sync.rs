@@ -960,3 +960,25 @@ fn a_scene_both_renamed_is_offered_and_settled() {
     let expected = if conflict.kept_mine { "Theirs" } else { "Mine" };
     assert_eq!(editor.document().scene(scene).unwrap().name(), expected);
 }
+
+/// Undoing a change I made over a teammate's brings back theirs, not what I
+/// had before them.
+#[test]
+fn undoing_my_change_over_a_teammates_brings_back_theirs() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    let theirs = Pos2::new(0.0, 100.0);
+    teammate.apply(Edit::MoveNode {
+        id: node,
+        to: theirs,
+    });
+    editor.step_until("the teammate's move shows", |editor| {
+        node_pos(editor, node) == theirs
+    });
+
+    move_to(&mut editor, node, Pos2::new(100.0, 0.0));
+    undo(&mut editor);
+    assert_eq!(node_pos(&editor, node), theirs);
+}
