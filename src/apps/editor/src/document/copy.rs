@@ -85,6 +85,7 @@ impl Document {
                         copy_from: Some(file.path.clone()),
                         content_hash: Some(file.content_hash),
                         revision: asset.revision + 1,
+                        refreshed_by: self.own_person().map(|person| person.name.clone()),
                     },
                 });
                 return Ok(id);
@@ -102,6 +103,7 @@ impl Document {
                 copy_from: Some(file.path.clone()),
                 content_hash: Some(file.content_hash),
                 revision: 0,
+                refreshed_by: self.own_person().map(|person| person.name.clone()),
             },
         });
         Ok(id)

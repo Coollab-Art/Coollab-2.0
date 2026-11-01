@@ -209,6 +209,7 @@ fn import_content(
         copy_from: None,
         content_hash: (mode == ImportMode::Move).then_some(content_hash),
         revision: 0,
+        refreshed_by: None,
     };
     if mode == ImportMode::Move {
         move_file(path, &folder.join(asset.path(id)))?;

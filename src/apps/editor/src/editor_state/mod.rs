@@ -22,7 +22,8 @@
 //! What the editor owns lives here; the frame's steps in `frame`; keeping the
 //! preview compiled and rendered in `graph`; drawing the UI into a texture in
 //! `painting`; switching and saving the project in `project`, the files it
-//! uses in `project_files`, its other sessions in `sessions`; answering `window.ui_tree` / `window.click` in
+//! uses in `project_files`, its other sessions in `sessions`, the linked
+//! files they miss in `shared_files`; answering `window.ui_tree` / `window.click` in
 //! `ui_automation`; what tests read in `test_access`.
 
 mod dispatch;
@@ -32,6 +33,7 @@ mod painting;
 mod project;
 mod project_files;
 mod sessions;
+mod shared_files;
 #[cfg(test)]
 mod test_access;
 mod ui_automation;
@@ -153,6 +155,13 @@ pub struct EditorState {
     origins: Origins,
     /// The project's other sessions being watched.
     session_watch: Option<sessions::SessionWatch>,
+    /// The linked files this session claimed to copy in for those who miss
+    /// them, and when: copied once the claim settled.
+    claimed: BTreeMap<AssetId, std::time::Instant>,
+    claim_settles_after: std::time::Duration,
+    /// The document's revision and the file check the missing files were
+    /// last shared at.
+    shared_files_checked_at: Option<(u64, u64)>,
     /// The project and session that told the others it left.
     said_goodbye: Option<(std::path::PathBuf, String)>,
     /// What opening consolidated, until every live session holds its
@@ -375,6 +384,9 @@ impl EditorState {
             session_watch: None,
             consolidations: Vec::new(),
             said_goodbye: None,
+            claimed: BTreeMap::new(),
+            claim_settles_after: crate::project::CLAIM_SETTLES_AFTER,
+            shared_files_checked_at: None,
             watch_looked_for_at: None,
             tasks,
             compiling: None,

@@ -60,6 +60,8 @@ impl EditorState {
         self.refresh_project_watch();
         self.refresh_session_watch();
         self.finish_consolidations();
+        self.share_missing_files();
+        self.copy_claimed_files();
         if self.quit.is_finishing() {
             self.say_goodbye();
         }

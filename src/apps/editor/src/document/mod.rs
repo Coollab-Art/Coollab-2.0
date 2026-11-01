@@ -64,6 +64,10 @@ pub struct Document {
     assets: BTreeMap<AssetId, Asset>,
     /// Who each session that wrote to the document is, by session.
     sessions: BTreeMap<String, Person>,
+    /// Who misses which linked file: the persons, by machine, by asset.
+    missing: BTreeMap<AssetId, BTreeMap<String, String>>,
+    /// Who copies which linked file in for those who miss it, by asset.
+    claims: BTreeMap<AssetId, Person>,
     /// Bumped by every projection: what tells a cache of something derived
     /// from the document to derive it again.
     revision: u64,
@@ -109,6 +113,8 @@ impl Document {
             definitions: BTreeMap::new(),
             assets: BTreeMap::new(),
             sessions: BTreeMap::new(),
+            missing: BTreeMap::new(),
+            claims: BTreeMap::new(),
             revision: 0,
         }
     }
@@ -181,6 +187,21 @@ impl Document {
     /// Who the session `session` is, if it recorded it.
     pub fn person(&self, session: &str) -> Option<&Person> {
         self.sessions.get(session)
+    }
+
+    /// Who this session is, once it recorded it.
+    pub fn own_person(&self) -> Option<&Person> {
+        self.sessions.get(&format!("{:016x}", self.loro.peer_id()))
+    }
+
+    /// Who misses the linked file of `asset`: the persons, by machine.
+    pub fn missing_for(&self, asset: AssetId) -> Option<&BTreeMap<String, String>> {
+        self.missing.get(&asset)
+    }
+
+    /// Who copies the linked file of `asset` in, if someone claimed it.
+    pub fn claim(&self, asset: AssetId) -> Option<&Person> {
+        self.claims.get(&asset)
     }
 
     /// The scenes nodes run, which hold no graph.
@@ -592,6 +613,7 @@ mod tests {
             copy_from: None,
             content_hash: None,
             revision: 0,
+            refreshed_by: None,
         };
         Edit::AddAsset {
             id: asset_id,

@@ -58,6 +58,8 @@ impl EditorState {
             project.heard_from(session, heartbeat);
         }
         self.consolidations = consolidation.into_iter().collect();
+        self.claimed.clear();
+        self.shared_files_checked_at = None;
         self.settings.remember_project(project.folder(), None)?;
         self.history = History::new(&document);
         self.document = document;

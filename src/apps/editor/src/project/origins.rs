@@ -38,6 +38,9 @@ pub struct Origins {
     /// The document's and the library's revisions `updates` was computed
     /// at; `None` once a check changed `file_updates`.
     computed_at: Option<(u64, u64)>,
+    /// How many checks of the user's files were taken: what tells a cache
+    /// of something derived from `missing` to derive it again.
+    checks: u64,
 }
 
 impl Origins {
@@ -67,6 +70,11 @@ impl Origins {
         true
     }
 
+    /// Moves with every check of the user's files.
+    pub fn checks(&self) -> u64 {
+        self.checks
+    }
+
     /// Takes what a check of the user's files found. Returns the stored
     /// assets whose file is gone and can be copied in again, and whether a
     /// linked file changed.
@@ -87,6 +95,7 @@ impl Origins {
         self.read.append(&mut stamps);
         self.missing = missing;
         self.computed_at = None;
+        self.checks += 1;
         (lost, links_changed)
     }
 }

@@ -24,7 +24,7 @@ pub(crate) mod schema;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 
-pub use history::{FOLLOWED_ORIGIN, History};
+pub use history::{FOLLOWED_ORIGIN, History, SHARED_FILES_ORIGIN};
 pub use palette::{Palette, PaletteRow};
 
 use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter};

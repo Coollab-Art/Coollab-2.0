@@ -210,8 +210,16 @@ impl EditorState {
                 })
                 .map(|(id, _)| id)
                 .collect();
-            let error = user_error!("the file '{}' is missing", utils::display_filename(&path))
-                .fix("put it back, or find where it went: Locate... in the Project tab");
+            let error = user_error!("the file '{}' is missing", utils::display_filename(&path));
+            let error = match self.document.claim(*asset) {
+                Some(claim) => error.fix(format!(
+                    "{} has it, and copies it into the project",
+                    claim.name
+                )),
+                None => {
+                    error.fix("put it back, or find where it went: Locate... in the Project tab")
+                }
+            };
             Some((
                 StatusKey::MissingFile(*asset),
                 error,

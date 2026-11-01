@@ -11,6 +11,7 @@ mod save;
 #[cfg(not(target_arch = "wasm32"))]
 mod scene_package;
 mod sessions;
+mod shared_files;
 mod switch;
 #[cfg(not(target_arch = "wasm32"))]
 mod sync_probe;
@@ -31,6 +32,7 @@ pub use sessions::{
     DeleteCovered, GONE_AFTER, Heartbeat, ReadFromOthers, ReadSessions, SayGoodbye,
     StartWatchingSessions, WriteHeartbeats, now_unix_seconds,
 };
+pub use shared_files::{CLAIM_SETTLES_AFTER, CopyClaimed};
 pub use switch::{SavingAs, Switch, SwitchProject};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sync_probe::ProbeSync;

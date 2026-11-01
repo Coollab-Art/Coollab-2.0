@@ -16,6 +16,8 @@ const ROLLED_BACK: &str = "not-undoable:rolled-back";
 /// A scene updated to the newer version of its origin by itself, because it
 /// follows it.
 pub const FOLLOWED_ORIGIN: &str = "not-undoable:followed-origin";
+/// Who misses which linked file, and who copies it in: nobody asked for it.
+pub const SHARED_FILES_ORIGIN: &str = "not-undoable:shared-files";
 const KEPT_THROUGH_UNDO: &str = "not-undoable:kept-through-undo";
 
 pub struct History {

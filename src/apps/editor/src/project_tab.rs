@@ -117,9 +117,20 @@ fn show_entry(
 ) {
     ui.horizontal(|ui| {
         let id = egui::Id::new(("project_tab_entry", scene, tag));
+        let refreshed_by = document
+            .assets_of(scene)
+            .into_iter()
+            .find_map(|asset| document.asset(asset)?.refreshed_by.clone());
+        let hover = match refreshed_by {
+            Some(person) => format!(
+                "Drag it onto the canvas to place it
+Its file was last changed by {person}"
+            ),
+            None => "Drag it onto the canvas to place it".to_owned(),
+        };
         ui.dnd_drag_source(id, Placing::Scene(scene), |ui| ui.label(name))
             .response
-            .on_hover_text("Drag it onto the canvas to place it");
+            .on_hover_text(hover);
         let missing = document
             .assets_of(scene)
             .into_iter()

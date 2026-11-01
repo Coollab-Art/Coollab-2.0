@@ -37,6 +37,7 @@ impl Command for Relinked {
                 }
             }
             asset.revision += 1;
+            asset.refreshed_by = ctx.document.own_person().map(|person| person.name.clone());
             ctx.apply(Edit::UpdateAsset {
                 id: found.asset,
                 asset,

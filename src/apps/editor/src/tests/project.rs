@@ -4,9 +4,11 @@
 //! the project is open.
 
 use super::{connect, generator_into_post, place, undo, wires};
-use crate::command::commands::{graph, project};
-use crate::document::{ASSETS_FOLDER, Document, Edit, NodeId, Person, derive_definitions};
-use crate::project::{MANIFEST, now_unix_seconds};
+use crate::command::commands::{graph, project, user_settings};
+use crate::document::{
+    ASSETS_FOLDER, AssetFile, AssetId, Document, Edit, NodeId, Person, derive_definitions,
+};
+use crate::project::{ImportMode, MANIFEST, now_unix_seconds};
 use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
 use egui::{Pos2, Vec2};
@@ -383,6 +385,85 @@ fn a_teammates_snapshot_is_merged_when_it_arrives() {
     editor.step_until("the teammate's move shows", |editor| {
         node_pos(editor, node) == to
     });
+}
+
+/// Imports the image at `path` linked, left where it is.
+fn link(editor: &mut TestEditor, path: &Path) -> AssetId {
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
+        .save(path)
+        .unwrap();
+    editor
+        .run_command(user_settings::Set {
+            id: "import_ask_above_in_megabytes".to_owned(),
+            value: serde_json::json!(0),
+        })
+        .unwrap();
+    editor
+        .run_command(project::Import {
+            paths: vec![path.to_owned()],
+            large_files: Some(ImportMode::Link),
+            place_at: None,
+        })
+        .unwrap();
+    editor.settle();
+    *editor.document().assets().keys().next().unwrap()
+}
+
+/// A linked file this machine can't find is published, for whoever has it to
+/// copy in; found again, it is taken back.
+#[test]
+fn a_missing_link_is_published_for_the_others() {
+    let mut editor = TestEditor::new();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let path = elsewhere.path().join("clip.png");
+    let asset = link(&mut editor, &path);
+    let machine_id = editor.settings().machine_id.clone();
+    let published = |editor: &TestEditor| {
+        editor
+            .document()
+            .missing_for(asset)
+            .is_some_and(|missing| missing.contains_key(&machine_id))
+    };
+
+    let moved = elsewhere.path().join("moved.png");
+    std::fs::rename(&path, &moved).unwrap();
+    editor.step_until("the missing file is published", |editor| published(editor));
+    while editor.take_error().is_some() {}
+
+    std::fs::rename(&moved, &path).unwrap();
+    editor.step_until("it is taken back", |editor| !published(editor));
+}
+
+/// One who has a linked file a teammate misses copies it into the project,
+/// where the teammate's sync brings it: the asset is stored from then on.
+#[test]
+fn a_link_a_teammate_misses_is_copied_in() {
+    let mut editor = TestEditor::new();
+    editor.set_claim_settles_after(std::time::Duration::ZERO);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let asset = link(&mut editor, &elsewhere.path().join("clip.png"));
+
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.apply(Edit::SetMissing {
+        asset,
+        machine_id: "the teammate's machine".to_owned(),
+        person: Some("Bob (laptop)".to_owned()),
+    });
+    editor.step_until("the file is copied in", |editor| {
+        matches!(
+            editor.document().asset(asset).map(|asset| &asset.file),
+            Some(AssetFile::Stored { .. })
+        )
+    });
+    let stored = editor.document().asset(asset).unwrap();
+    assert!(folder(&editor).join(stored.path(asset)).is_file());
+    assert!(
+        editor
+            .document()
+            .missing_for(asset)
+            .is_none_or(|missing| missing.is_empty())
+    );
+    assert!(editor.document().claim(asset).is_none());
 }
 
 /// Each session writes only its own changes: one merged in from another is

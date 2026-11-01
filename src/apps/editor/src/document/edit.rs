@@ -63,6 +63,19 @@ pub enum Edit {
         session: String,
         person: Person,
     },
+    /// The person on `machine_id`, named `person`, misses the linked file of
+    /// `asset`; `None` when they found it again.
+    SetMissing {
+        asset: AssetId,
+        machine_id: String,
+        person: Option<String>,
+    },
+    /// Who copies the linked file of `asset` into the project for those who
+    /// miss it; `None` withdraws the claim.
+    SetClaim {
+        asset: AssetId,
+        claim: Option<Person>,
+    },
     /// Files the scene, of any kind, under exactly `tags`: what folders are
     /// for the user - `"Clips/Day 1"`.
     SetTags {
@@ -189,6 +202,16 @@ impl Edit {
             }
             Edit::RecordSession { session, person } => {
                 store::insert_session(loro, &session, &person)?;
+            }
+            Edit::SetMissing {
+                asset,
+                machine_id,
+                person,
+            } => {
+                store::set_missing(loro, asset, &machine_id, person.as_deref())?;
+            }
+            Edit::SetClaim { asset, claim } => {
+                store::set_claim(loro, asset, claim.as_ref())?;
             }
             Edit::SetTags { scene, tags } => {
                 verify_scene(scene, "tagging")?;
@@ -459,6 +482,7 @@ mod tests {
             copy_from: None,
             content_hash: None,
             revision: 0,
+            refreshed_by: None,
         };
         let updated = Asset {
             revision: 1,

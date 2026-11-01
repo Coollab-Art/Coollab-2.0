@@ -6,8 +6,10 @@
 //! and, created with it, a map of its pin values. A leaf scene holds what it
 //! runs, each field under its own key. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
-//! the assets - the files they use - keyed by id, and one of the sessions
-//! that wrote to the document - who each is - keyed by session. See `207-Project Document
+//! the assets - the files they use - keyed by id, one of the sessions that
+//! wrote to the document - who each is - keyed by session, one of who misses
+//! which linked file, keyed by `<asset>/<machine>` so each machine writes
+//! keys of its own, and one of who claimed to copy one in, by asset. See `207-Project Document
 //! and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
 //! Copies.md`.
 
@@ -38,6 +40,8 @@ const PIN_VALUES: &str = "pin_values";
 const ASSET: &str = "asset";
 const ASSETS: &str = "assets";
 const SESSIONS: &str = "sessions";
+const MISSING: &str = "missing";
+const CLAIMS: &str = "claims";
 const FILE: &str = "file";
 const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
@@ -261,6 +265,59 @@ pub(super) fn insert_session(doc: &LoroDoc, session: &str, person: &Person) -> R
 /// Who each session that wrote to the document is.
 pub(super) fn sessions(doc: &LoroDoc) -> Result<BTreeMap<String, Person>> {
     from_loro(doc.get_map(SESSIONS).get_deep_value())
+}
+
+/// Writes that the person on the machine `machine_id` misses the file of
+/// `asset`, or with `None`, that they found it again.
+pub(super) fn set_missing(
+    doc: &LoroDoc,
+    asset: AssetId,
+    machine_id: &str,
+    person: Option<&str>,
+) -> Result<()> {
+    let map = doc.get_map(MISSING);
+    let key = format!("{asset}/{machine_id}");
+    match person {
+        Some(person) => map.insert(&key, person),
+        None => map.delete(&key),
+    }
+    .internal_context("could not write who misses a file")
+}
+
+/// Who misses which linked file: the persons, by machine, by asset.
+pub(super) fn missing(doc: &LoroDoc) -> Result<BTreeMap<AssetId, BTreeMap<String, String>>> {
+    let flat: BTreeMap<String, String> = from_loro(doc.get_map(MISSING).get_deep_value())?;
+    let mut missing: BTreeMap<AssetId, BTreeMap<String, String>> = BTreeMap::new();
+    for (key, person) in flat {
+        let (asset, machine_id) = key
+            .split_once('/')
+            .internal_context("a missing file in the document is not keyed by asset and machine")?;
+        missing
+            .entry(asset.parse()?)
+            .or_default()
+            .insert(machine_id.to_owned(), person);
+    }
+    Ok(missing)
+}
+
+/// Writes who claimed to copy the file of `asset` into the project; `None`
+/// withdraws the claim.
+pub(super) fn set_claim(doc: &LoroDoc, asset: AssetId, claim: Option<&Person>) -> Result<()> {
+    let map = doc.get_map(CLAIMS);
+    match claim {
+        Some(person) => map.insert(&asset.to_string(), to_loro(person)?),
+        None => map.delete(&asset.to_string()),
+    }
+    .internal_context("could not write who copies a file in")
+}
+
+/// Who claimed to copy which file in, by asset.
+pub(super) fn claims(doc: &LoroDoc) -> Result<BTreeMap<AssetId, Person>> {
+    let claims: BTreeMap<String, Person> = from_loro(doc.get_map(CLAIMS).get_deep_value())?;
+    claims
+        .into_iter()
+        .map(|(asset, person)| Ok((asset.parse()?, person)))
+        .collect()
 }
 
 /// Every asset the document holds.

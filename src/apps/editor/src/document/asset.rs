@@ -26,6 +26,10 @@ pub struct Asset {
     /// Bumped every time its file changes: what makes the nodes using it read
     /// it again.
     pub revision: u64,
+    /// Who changed its file last ("Jules (laptop)"): what explains a file
+    /// that changed under a teammate. `None` for what nobody refreshed.
+    #[serde(default)]
+    pub refreshed_by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
