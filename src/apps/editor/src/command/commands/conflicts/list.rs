@@ -1,0 +1,53 @@
+use crate::command::{
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
+    StaticRisk,
+};
+use crate::conflicts_window::describe;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+use utils::Result;
+
+/// What this session and others changed at once, not settled yet: each with
+/// its id, what it is, who else changed it, both values and which one the
+/// project kept.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct List;
+
+impl Command for List {
+    fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let conflicts: Vec<serde_json::Value> = ctx
+            .document
+            .conflicts()
+            .iter()
+            .map(|(id, conflict)| {
+                json!({
+                    "id": id,
+                    "what": describe(ctx.document, &conflict.field),
+                    "other": conflict.other,
+                    "mine": conflict.mine,
+                    "theirs": conflict.theirs,
+                    "kept": if conflict.kept_mine { "mine" } else { "theirs" },
+                })
+            })
+            .collect();
+        Ok(CommandOutput::Json(json!(conflicts)).into())
+    }
+
+    fn availability(&self, _ctx: &CommandContext) -> Availability {
+        Availability::Available
+    }
+
+    fn display_name(&self) -> String {
+        "List what you and others changed at once".to_owned()
+    }
+
+    fn coalesce(&self) -> Option<Coalesce> {
+        None
+    }
+}
+
+impl StaticRisk for List {
+    const RISK: Risk = Risk::ReadOnly;
+}

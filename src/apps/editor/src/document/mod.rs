@@ -17,6 +17,7 @@
 
 mod asset;
 mod catalog;
+mod conflicts;
 mod copy;
 mod edit;
 mod node;
@@ -32,6 +33,7 @@ mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 pub use catalog::{ProjectCatalog, SceneDefinition, derive_definitions};
+pub use conflicts::{Conflict, Field};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId};
@@ -68,6 +70,11 @@ pub struct Document {
     missing: BTreeMap<AssetId, BTreeMap<String, String>>,
     /// Who copies which linked file in for those who miss it, by asset.
     claims: BTreeMap<AssetId, Person>,
+    /// What this session and others changed at once, for the user to settle:
+    /// this session's alone, never stored. Each with an id, counted by
+    /// `conflicts_found`.
+    conflicts: Vec<(u64, Conflict)>,
+    conflicts_found: u64,
     /// Bumped by every projection: what tells a cache of something derived
     /// from the document to derive it again.
     revision: u64,
@@ -115,6 +122,8 @@ impl Document {
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
             claims: BTreeMap::new(),
+            conflicts: Vec::new(),
+            conflicts_found: 0,
             revision: 0,
         }
     }

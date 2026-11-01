@@ -9,9 +9,12 @@
 
 use super::project::{files_under, folder};
 use super::{connect, place, undo};
-use crate::command::commands::{graph, project, user_settings};
+use crate::command::commands::{conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_authored;
-use crate::document::{AssetFile, AssetId, Document, Edit, NodeId, Person, derive_definitions};
+use crate::document::{
+    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_definitions,
+    input_id,
+};
 use crate::project::{ImportMode, ReadFromOthers, now_unix_seconds};
 use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
@@ -19,6 +22,7 @@ use egui::{Pos2, Vec2};
 use loro::{LoroDoc, VersionVector};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use values::prelude::{FloatValue, Value};
 
 /// Another session of the project, writing into its folder as another
 /// window would, or a teammate's copy synced in: a document of its own,
@@ -739,4 +743,220 @@ fn a_link_i_miss_too_is_not_claimed() {
     }
     assert!(editor.document().claim(asset).is_none());
     while editor.take_error().is_some() {}
+}
+
+/// The conflicts not settled yet.
+fn conflicts(editor: &TestEditor) -> Vec<(u64, Conflict)> {
+    editor.document().conflicts().to_vec()
+}
+
+/// Moves `node` to `to` in the editor, as a drag would.
+fn move_to(editor: &mut TestEditor, node: NodeId, to: Pos2) {
+    editor
+        .run_command(graph::MoveNodes {
+            moves: vec![egui_noodle::NodeMove { id: node, to }],
+        })
+        .unwrap();
+    editor.settle();
+}
+
+/// The editor and a teammate who joined before it, both moving one node:
+/// the editor's value, then the teammate's, which the editor merges.
+fn both_move(editor: &mut TestEditor, node: NodeId, mine: Pos2, theirs: Pos2) -> Teammate {
+    let mut teammate = Teammate::join(&folder(editor));
+    teammate.introduce("Bob (laptop)");
+    move_to(editor, node, mine);
+    teammate.apply(Edit::MoveNode {
+        id: node,
+        to: theirs,
+    });
+    editor.step_until("the conflict is found", |editor| {
+        !conflicts(editor).is_empty()
+    });
+    teammate
+}
+
+/// One node moved by two sessions at once is offered to settle, with both
+/// positions and who else moved it.
+#[test]
+fn a_node_both_moved_is_offered_to_settle() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let (mine, theirs) = (Pos2::new(100.0, 0.0), Pos2::new(0.0, 100.0));
+    both_move(&mut editor, node, mine, theirs);
+
+    let [(_, conflict)] = &conflicts(&editor)[..] else {
+        panic!("one conflict expected: {:?}", conflicts(&editor));
+    };
+    assert_eq!(conflict.field, Field::NodePosition(node));
+    assert_eq!(conflict.other, "Bob (laptop)");
+    let kept = node_pos(&editor, node);
+    assert_eq!(kept == mine, conflict.kept_mine);
+    assert!(kept == mine || kept == theirs);
+}
+
+/// Using the other version gives the field the value the project did not
+/// keep, in one undo step.
+#[test]
+fn using_the_other_version_gives_the_value_not_kept() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let (mine, theirs) = (Pos2::new(100.0, 0.0), Pos2::new(0.0, 100.0));
+    both_move(&mut editor, node, mine, theirs);
+    let (id, _) = conflicts(&editor)[0];
+    let kept = node_pos(&editor, node);
+    let other = if kept == mine { theirs } else { mine };
+
+    editor.run_command(conflicts::UseOther { id }).unwrap();
+    assert_eq!(node_pos(&editor, node), other);
+    assert!(conflicts(&editor).is_empty());
+    // Undoing "use mine" over a kept teammate's value leaves mine: see the
+    // `TODO(Multi-User)` on `conflicts.use_other`.
+    if kept == mine {
+        undo(&mut editor);
+        assert_eq!(node_pos(&editor, node), kept);
+    }
+}
+
+/// Keeping settles it and changes nothing.
+#[test]
+fn keeping_settles_without_changing_anything() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    both_move(
+        &mut editor,
+        node,
+        Pos2::new(100.0, 0.0),
+        Pos2::new(0.0, 100.0),
+    );
+    let (id, _) = conflicts(&editor)[0];
+    let kept = node_pos(&editor, node);
+
+    editor.run_command(conflicts::Keep { id }).unwrap();
+    assert!(conflicts(&editor).is_empty());
+    assert_eq!(node_pos(&editor, node), kept);
+}
+
+/// A change made after seeing mine is no conflict, though it changes what I
+/// changed: it was made knowing it.
+#[test]
+fn a_change_made_after_seeing_mine_is_no_conflict() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let mut teammate = Teammate::join(&folder(&editor));
+    move_to(&mut editor, node, Pos2::new(100.0, 0.0));
+    teammate.catch_up();
+    let theirs = Pos2::new(0.0, 100.0);
+    teammate.apply(Edit::MoveNode {
+        id: node,
+        to: theirs,
+    });
+    editor.step_until("the teammate's move shows", |editor| {
+        node_pos(editor, node) == theirs
+    });
+    assert!(conflicts(&editor).is_empty());
+}
+
+/// Two sessions changing different things at once is no conflict.
+#[test]
+fn different_fields_changed_at_once_are_no_conflict() {
+    let mut editor = TestEditor::new();
+    let mine = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let theirs = place(&mut editor, "generator.fs", Pos2::new(500.0, 0.0));
+    let mut teammate = Teammate::join(&folder(&editor));
+    move_to(&mut editor, mine, Pos2::new(100.0, 0.0));
+    let to = Pos2::new(500.0, 100.0);
+    teammate.apply(Edit::MoveNode { id: theirs, to });
+    editor.step_until("the teammate's move shows", |editor| {
+        node_pos(editor, theirs) == to
+    });
+    assert!(conflicts(&editor).is_empty());
+}
+
+/// Both setting a field to the same value is no conflict: there is nothing
+/// to choose.
+#[test]
+fn the_same_value_set_by_both_is_no_conflict() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let spare = place(&mut editor, "generator.fs", Pos2::new(500.0, 0.0));
+    let mut teammate = Teammate::join(&folder(&editor));
+    let to = Pos2::new(100.0, 100.0);
+    move_to(&mut editor, node, to);
+    teammate.apply(Edit::MoveNode { id: node, to });
+    // Then a change of the teammate's alone, to tell once it is merged.
+    let marker = Pos2::new(500.0, 900.0);
+    teammate.apply(Edit::MoveNode {
+        id: spare,
+        to: marker,
+    });
+    editor.step_until("the teammate's changes are merged", |editor| {
+        node_pos(editor, spare) == marker
+    });
+    assert!(conflicts(&editor).is_empty());
+}
+
+/// A pin value both sessions set is offered, and using the other one sets it.
+#[test]
+fn a_pin_value_both_set_is_offered_and_settled() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    editor
+        .run_command(graph::SetPinValue {
+            node,
+            pin: "amount".to_owned(),
+            value: Some(Value::Float(FloatValue(0.25))),
+        })
+        .unwrap();
+    editor.settle();
+    teammate.apply(Edit::SetPinValue {
+        id: node,
+        input: input_id("amount"),
+        value: Some(Value::Float(FloatValue(0.75))),
+    });
+    editor.step_until("the conflict is found", |editor| {
+        !conflicts(editor).is_empty()
+    });
+    let (id, conflict) = conflicts(&editor)[0].clone();
+    assert_eq!(conflict.field, Field::PinValue(node, input_id("amount")));
+
+    editor.run_command(conflicts::UseOther { id }).unwrap();
+    let value =
+        editor.document().node(node).unwrap().payload.pin_values()[&input_id("amount")].clone();
+    let expected = if conflict.kept_mine { 0.75 } else { 0.25 };
+    assert_eq!(
+        format!("{value:?}"),
+        format!("{:?}", Value::Float(FloatValue(expected)))
+    );
+}
+
+/// A scene both sessions renamed is offered, and using the other name
+/// renames it.
+#[test]
+fn a_scene_both_renamed_is_offered_and_settled() {
+    let mut editor = TestEditor::new();
+    let scene = editor.document().graph_scenes().next().unwrap().0;
+    let mut teammate = Teammate::join(&folder(&editor));
+    editor
+        .run_command(crate::command::commands::scene::Rename {
+            scene,
+            name: "Mine".to_owned(),
+        })
+        .unwrap();
+    editor.settle();
+    teammate.apply(Edit::RenameScene {
+        id: scene,
+        name: "Theirs".to_owned(),
+    });
+    editor.step_until("the conflict is found", |editor| {
+        !conflicts(editor).is_empty()
+    });
+    let (id, conflict) = conflicts(&editor)[0].clone();
+    assert_eq!(conflict.field, Field::SceneName(scene));
+
+    editor.run_command(conflicts::UseOther { id }).unwrap();
+    let expected = if conflict.kept_mine { "Theirs" } else { "Mine" };
+    assert_eq!(editor.document().scene(scene).unwrap().name(), expected);
 }

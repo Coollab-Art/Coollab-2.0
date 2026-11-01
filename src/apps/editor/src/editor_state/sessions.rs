@@ -150,7 +150,7 @@ impl EditorState {
             return;
         }
         self.history.end_gesture();
-        match self.document.import(&records) {
+        match self.document.import_finding_conflicts(&records) {
             Ok(_) => self.projects.others_merged(&self.document),
             Err(error) => self.errors.report(
                 error.fix("the project may need to be opened again to show them"),

@@ -614,7 +614,7 @@ fn to_loro<T: Serialize>(value: &T) -> Result<LoroValue> {
     serde_json::from_value(json).internal_context("could not convert for the document")
 }
 
-fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
+pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
     let json = serde_json::to_value(value).internal_context("could not read the document")?;
     serde_json::from_value(json).internal_context("the document holds something unexpected")
 }

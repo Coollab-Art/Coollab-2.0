@@ -7,6 +7,7 @@
 pub mod asset;
 pub mod canvas;
 pub mod commands_registry;
+pub mod conflicts;
 pub mod debug_options;
 pub mod document;
 pub mod errors;

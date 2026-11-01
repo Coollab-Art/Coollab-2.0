@@ -15,6 +15,7 @@ mod cleanup_prompt;
 mod color_emoji;
 mod command;
 mod command_button;
+mod conflicts_window;
 mod debug_options;
 mod directories;
 mod document;

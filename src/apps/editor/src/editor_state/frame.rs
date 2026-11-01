@@ -10,6 +10,7 @@ use crate::command::{
     CommandCompletion, CommandContext, CommandQueue, PaletteRow, commands, keymap,
 };
 use crate::command_button::command_button;
+use crate::conflicts_window::show_conflicts_window;
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
 };
@@ -239,6 +240,7 @@ impl EditorState {
         );
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
+        show_conflicts_window(ui.ctx(), document, commands);
         show_cleanup_prompt(
             ui.ctx(),
             cleanup,
