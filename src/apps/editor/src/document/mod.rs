@@ -325,14 +325,12 @@ impl Document {
         self.loro.export(ExportMode::all_updates()).unwrap()
     }
 
-    /// Merges another peer's update in.
-    #[cfg(test)]
-    pub(crate) fn import(&mut self, update: &[u8]) -> Result<()> {
+    /// Merges other peers' updates in - records read from their segments.
+    pub(crate) fn import(&mut self, updates: &[Vec<u8>]) -> Result<Changes> {
         self.loro
-            .import(update)
-            .internal_context("could not merge a peer's changes")?;
-        self.project()?;
-        Ok(())
+            .import_batch(updates)
+            .internal_context("could not merge another session's changes")?;
+        self.project()
     }
 
     /// Whether edits were applied since the last commit.

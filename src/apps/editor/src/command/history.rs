@@ -164,6 +164,14 @@ impl History {
         }
     }
 
+    /// Ends the gesture the last entry may still absorb: what another
+    /// session's changes merged in do, so the next command makes an entry of
+    /// its own.
+    pub(crate) fn end_gesture(&mut self) {
+        self.last_coalesce = None;
+        self.manager.group_end();
+    }
+
     /// How many entries undo can walk back.
     #[cfg(test)]
     fn entries(&self) -> usize {
@@ -500,7 +508,7 @@ mod tests {
         );
 
         let mut bob = Document::new();
-        bob.import(&alice.export()).unwrap();
+        bob.import(&[alice.export()]).unwrap();
         Edit::MoveNode {
             id: b,
             to: Pos2::new(99.0, 0.0),
@@ -508,7 +516,7 @@ mod tests {
         .apply(&mut bob)
         .unwrap();
         bob.commit(None);
-        alice.import(&bob.export()).unwrap();
+        alice.import(&[bob.export()]).unwrap();
 
         history.undo(&mut alice).unwrap();
         assert_eq!(alice.graph().node(a).unwrap().pos, Pos2::ZERO);

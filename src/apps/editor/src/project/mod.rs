@@ -10,6 +10,7 @@ mod origins;
 mod save;
 #[cfg(not(target_arch = "wasm32"))]
 mod scene_package;
+mod sessions;
 mod switch;
 #[cfg(not(target_arch = "wasm32"))]
 mod sync_probe;
@@ -26,6 +27,7 @@ pub use origins::{
 pub use save::{SaveProject, UnsavedChanges};
 #[cfg(not(target_arch = "wasm32"))]
 pub use scene_package::{read_scene_package, write_scene_package};
+pub use sessions::{ReadSessions, StartWatchingSessions};
 pub use switch::{SavingAs, Switch, SwitchProject};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sync_probe::ProbeSync;
@@ -33,7 +35,7 @@ pub use sync_probe::ProbeSync;
 use crate::document::Document;
 use loro::VersionVector;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tasks::{Coalesce, Tasks, Trigger};
 use utils::{OptionExt, Result, ResultExt};
 
@@ -83,7 +85,8 @@ impl Projects {
     }
 
     /// The changes `document` holds that the folder does not, counted as
-    /// written from now on.
+    /// written from now on, and the segment they go in: a new one once the
+    /// current one is older than [`SEGMENT_LIFETIME`].
     pub fn take_unsaved(&mut self, document: &Document) -> Result<Option<UnsavedChanges>> {
         let Some(project) = &mut self.current else {
             return Ok(None);
@@ -91,20 +94,40 @@ impl Projects {
         let Some((changes, version)) = document.changes_since(&project.written)? else {
             return Ok(None);
         };
+        if project.segment_started.elapsed() > SEGMENT_LIFETIME {
+            project.segment_index += 1;
+            project.segment_started = Instant::now();
+        }
         Ok(Some(UnsavedChanges {
-            segment: project.segment.clone(),
+            segment: project.segment(),
             changes,
             written_before: std::mem::replace(&mut project.written, version),
         }))
     }
 
     /// The changes `take_unsaved` handed out did not reach `segment`: the
-    /// next save writes them again.
+    /// next save writes them again, unless the project is another one by
+    /// now.
     pub fn saving_failed(&mut self, segment: &Path, written_before: VersionVector) {
         if let Some(project) = &mut self.current
-            && project.segment == segment
+            && segment.starts_with(&project.folder)
         {
             project.written = written_before;
+        }
+    }
+
+    /// Counts the changes of other sessions `document` holds as written:
+    /// merged in from their segments, they are never this session's to
+    /// write.
+    pub fn others_merged(&mut self, document: &Document) {
+        let Some(project) = &mut self.current else {
+            return;
+        };
+        let own = document.loro().peer_id();
+        for (peer, counter) in document.loro().oplog_vv().iter() {
+            if *peer != own {
+                project.written.insert(*peer, *counter);
+            }
         }
     }
 
@@ -124,13 +147,22 @@ impl Projects {
     }
 }
 
+/// How long a session appends to one segment: a sync client uploads a file
+/// once it stops changing, so a new one this often is how long others may
+/// wait for a change of ours - plus their sync's 10 to 30 seconds (measured
+/// on Drive, `207-Project Document and Sync.md`).
+const SEGMENT_LIFETIME: Duration = Duration::from_secs(30);
+
 pub struct Project {
     folder: PathBuf,
     /// One of the machine's untitled projects: "Save as" moves it out.
     is_untitled: bool,
     id: String,
-    /// Where this session appends its changes.
-    segment: PathBuf,
+    /// This session's name in the folder.
+    session: String,
+    /// The segment this session appends to now, and when it started it.
+    segment_index: u32,
+    segment_started: Instant,
     /// What the folder holds of the document, so a save appends only what
     /// is new.
     written: VersionVector,
@@ -145,18 +177,27 @@ impl Project {
         document: &Document,
         written: VersionVector,
     ) -> Self {
-        let segment = folder::segment(&folder, &folder::session(document.loro()));
         Self {
             folder,
             is_untitled,
             id,
-            segment,
+            session: folder::session(document.loro()),
+            segment_index: 0,
+            segment_started: Instant::now(),
             written,
         }
     }
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    fn segment(&self) -> PathBuf {
+        folder::segment(&self.folder, &self.session, self.segment_index)
     }
 
     /// For the menu: the folder's name, or that it has none.

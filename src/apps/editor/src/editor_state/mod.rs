@@ -22,7 +22,7 @@
 //! What the editor owns lives here; the frame's steps in `frame`; keeping the
 //! preview compiled and rendered in `graph`; drawing the UI into a texture in
 //! `painting`; switching and saving the project in `project`, the files it
-//! uses in `project_files`; answering `window.ui_tree` / `window.click` in
+//! uses in `project_files`, its other sessions in `sessions`; answering `window.ui_tree` / `window.click` in
 //! `ui_automation`; what tests read in `test_access`.
 
 mod dispatch;
@@ -31,6 +31,7 @@ mod graph;
 mod painting;
 mod project;
 mod project_files;
+mod sessions;
 #[cfg(test)]
 mod test_access;
 mod ui_automation;
@@ -150,6 +151,8 @@ pub struct EditorState {
     /// Which scenes' origins hold a newer version, and which files the
     /// project misses.
     origins: Origins,
+    /// The project's other sessions being watched.
+    session_watch: Option<sessions::SessionWatch>,
     /// The project's files being watched, and their watcher once built.
     project_watch: Option<(
         BTreeSet<std::path::PathBuf>,
@@ -364,6 +367,7 @@ impl EditorState {
             origins: Origins::default(),
             failed_follows: BTreeSet::new(),
             project_watch: None,
+            session_watch: None,
             watch_looked_for_at: None,
             tasks,
             compiling: None,

@@ -1,19 +1,21 @@
 //! What a project folder holds, read and written off the UI thread:
 //!
 //! - `project.coollab`, which says the folder is a project, written once;
-//! - `.coollab/sync/<session>/0.segment`: each session's changes, one record
-//!   per command (`persistence::append_record`);
+//! - `.coollab/sync/<session>/<n>.segment`: each session's changes, one
+//!   record per command (`persistence::append_record`), in a new file every
+//!   30 seconds of editing - a sync client uploads a file only once it stops
+//!   changing;
 //! - `.coollab/snapshots/<session>.loro`: the whole document as one session
 //!   found it;
 //! - `assets/<id>.<extension>`: the files the project stores, which its
 //!   assets name (`208-Project Assets.md`).
 //!
 //! Opening merges every snapshot and every record - merging is idempotent, so
-//! overlap is harmless - then folds them into one snapshot. See
-//! `207-Project Document and Sync.md`.
+//! overlap is harmless - and deletes nothing: another session may be writing.
+//! See `207-Project Document and Sync.md`.
 
 use crate::document::ASSETS_FOLDER;
-use loro::{ExportMode, LoroDoc};
+use loro::LoroDoc;
 use persistence::Migration;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -29,13 +31,21 @@ pub struct Manifest {
     pub id: String,
 }
 
-/// Where this session appends its changes.
-pub fn segment(folder: &Path, session: &str) -> PathBuf {
-    sync_folder(folder).join(session).join("0.segment")
+/// Where this session appends its changes: its `index`th file.
+pub fn segment(folder: &Path, session: &str, index: u32) -> PathBuf {
+    sync_folder(folder)
+        .join(session)
+        .join(format!("{index}.segment"))
 }
 
-fn sync_folder(folder: &Path) -> PathBuf {
+/// Where every session's folder of segments is.
+pub fn sync_folder(folder: &Path) -> PathBuf {
     folder.join(".coollab").join("sync")
+}
+
+/// The session whose segment `path` is.
+pub fn session_of_segment(path: &Path) -> Option<String> {
+    Some(path.parent()?.file_name()?.to_string_lossy().into_owned())
 }
 
 fn snapshots_folder(folder: &Path) -> PathBuf {
@@ -89,12 +99,14 @@ pub struct Opened {
     pub id: String,
     pub loro: LoroDoc,
     /// What the user should know although the project opened: a change lost
-    /// to a crash, history that could not be tidied up.
+    /// to a crash.
     pub warnings: Vec<Error>,
 }
 
-/// Reads the project in `folder` into a new document, then replaces what it
-/// read with one snapshot of it.
+/// Reads the project in `folder` into a new document.
+// TODO(Multi-User) fold what every live session acknowledged into one
+// snapshot, deleting what it covers (`207-Project Document and Sync.md`):
+// until then, opening reads every record ever written.
 pub fn open(folder: &Path) -> Result<Opened> {
     let not_a_project = || {
         user_error!("'{}' is not a Coollab project", folder.display())
@@ -113,8 +125,7 @@ pub fn open(folder: &Path) -> Result<Opened> {
             .with_context(|| format!("'{}' is damaged", snapshot.display()))
             .fix("restore the project from a backup")?;
     }
-    let sessions = utils::dir_entries(&sync_folder(folder))?;
-    for segment in sessions
+    for segment in utils::dir_entries(&sync_folder(folder))?
         .iter()
         .map(|session| utils::dir_entries(session))
         .collect::<Result<Vec<_>>>()?
@@ -137,40 +148,9 @@ pub fn open(folder: &Path) -> Result<Opened> {
             );
         }
     }
-
-    if let Err(error) = consolidate(folder, &loro, &snapshots, &sessions) {
-        warnings.push(
-            error
-                .context("could not tidy up the project's history")
-                .fix("check the project's folder is writable"),
-        );
-    }
     Ok(Opened {
         id: manifest.id,
         loro,
         warnings,
     })
-}
-
-/// Writes everything `loro` holds as one snapshot, then removes the
-/// snapshots and the sessions' folders it was read from. Only once the
-/// snapshot is written: a failure in between leaves both, which the next
-/// opening merges.
-// TODO(Multi-User) only what every session acknowledged, once peers write
-// into the folder (`207-Project Document and Sync.md`).
-fn consolidate(
-    folder: &Path,
-    loro: &LoroDoc,
-    snapshots: &[PathBuf],
-    sessions: &[PathBuf],
-) -> Result<()> {
-    let snapshot = loro
-        .export(ExportMode::Snapshot)
-        .internal_context("could not export the project")?;
-    let path = snapshots_folder(folder).join(format!("{}.loro", session(loro)));
-    persistence::write(&path, &snapshot)?;
-    for old in snapshots.iter().filter(|old| **old != path).chain(sessions) {
-        utils::remove_path(old)?;
-    }
-    Ok(())
 }

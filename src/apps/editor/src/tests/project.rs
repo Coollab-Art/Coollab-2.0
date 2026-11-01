@@ -1,13 +1,16 @@
-//! Project files: every change is saved as it is made, and the project the
+//! Project files: every change is saved as it is made, the project the
 //! editor had open is there again after a restart - whatever happened to the
-//! last write.
+//! last write - and what another session writes into the folder shows while
+//! the project is open.
 
-use super::{connect, generator_into_post, place, wires};
-use crate::command::commands::project;
-use crate::document::ASSETS_FOLDER;
+use super::{connect, generator_into_post, place, undo, wires};
+use crate::command::commands::{graph, project};
+use crate::document::{ASSETS_FOLDER, Document, Edit, NodeId, derive_definitions};
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
-use egui::Pos2;
+use egui::{Pos2, Vec2};
+use loro::{LoroDoc, VersionVector};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn folder(editor: &TestEditor) -> PathBuf {
@@ -66,20 +69,147 @@ fn every_change_is_there_after_a_restart() {
 
 /// What a project is read from is folded into one snapshot when it opens,
 /// so a project does not grow a file per session.
+/// Another session may still be writing what opening reads.
 #[test]
-fn opening_a_project_leaves_one_snapshot() {
+fn opening_a_project_deletes_nothing() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
-    let mut editor = editor.restart();
-    place(&mut editor, "generator.fs", Pos2::ZERO);
-    editor.settle();
+    let before = files_under(&folder(&editor).join(".coollab"));
 
     let editor = editor.restart();
-    let coollab = folder(&editor).join(".coollab");
-    assert_eq!(files_under(&coollab.join("snapshots")).len(), 1);
-    assert!(files_under(&coollab.join("sync")).is_empty());
-    assert_eq!(editor.document().graph().nodes().count(), 2);
+    let after = files_under(&folder(&editor).join(".coollab"));
+    assert!(before.iter().all(|file| after.contains(file)));
+    assert_eq!(editor.document().graph().nodes().count(), 1);
+}
+
+/// Another session of the project, writing into its folder as another
+/// window would, or a teammate's copy synced in: a document of its own,
+/// built from what the folder holds.
+struct Teammate {
+    document: Document,
+    written: VersionVector,
+    segment: PathBuf,
+}
+
+impl Teammate {
+    fn join(folder: &Path) -> Self {
+        let loro = LoroDoc::new();
+        for file in files_under(&folder.join(".coollab")) {
+            match file.extension().and_then(|extension| extension.to_str()) {
+                Some("loro") => loro
+                    .import(&std::fs::read(&file).unwrap())
+                    .map(|_| ())
+                    .unwrap(),
+                Some("segment") => {
+                    let records = persistence::read_records(&file).unwrap().records;
+                    loro.import_batch(&records).map(|_| ()).unwrap();
+                }
+                _ => {}
+            }
+        }
+        let written = loro.oplog_vv();
+        let segment = folder
+            .join(".coollab")
+            .join("sync")
+            .join(format!("{:016x}", loro.peer_id()))
+            .join("0.segment");
+        let definitions = derive_definitions(&loro).unwrap();
+        Self {
+            document: Document::from_loro(loro, definitions).unwrap(),
+            written,
+            segment,
+        }
+    }
+
+    /// Makes `edit` and appends it to the teammate's segment.
+    fn apply(&mut self, edit: Edit) {
+        edit.apply(&mut self.document).unwrap();
+        self.document.commit(None);
+        let (changes, written) = self.document.changes_since(&self.written).unwrap().unwrap();
+        persistence::append_record(&self.segment, &changes).unwrap();
+        self.written = written;
+    }
+}
+
+fn node_pos(editor: &TestEditor, node: NodeId) -> Pos2 {
+    editor.document().node(node).unwrap().pos
+}
+
+/// What another session writes shows in the open project, without opening
+/// it again.
+#[test]
+fn another_sessions_change_shows_while_the_project_is_open() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+
+    let mut teammate = Teammate::join(&folder(&editor));
+    let to = Pos2::new(300.0, 100.0);
+    teammate.apply(Edit::MoveNode { id: node, to });
+    editor.step_until("the teammate's move shows", |editor| {
+        node_pos(editor, node) == to
+    });
+}
+
+/// Undo takes back what I did, never what a teammate did meanwhile.
+#[test]
+fn undo_takes_back_my_change_and_never_a_teammates() {
+    let mut editor = TestEditor::new();
+    let mine = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let theirs = place(&mut editor, "generator.fs", Pos2::new(500.0, 0.0));
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    let moved = Pos2::new(500.0, 300.0);
+    teammate.apply(Edit::MoveNode {
+        id: theirs,
+        to: moved,
+    });
+    editor.step_until("the teammate's move shows", |editor| {
+        node_pos(editor, theirs) == moved
+    });
+
+    editor
+        .run_command(graph::MoveNodesBy {
+            nodes: BTreeSet::from([mine]),
+            delta: Vec2::new(10.0, 10.0),
+        })
+        .unwrap();
+    undo(&mut editor);
+    assert_eq!(node_pos(&editor, mine), Pos2::ZERO);
+    assert_eq!(node_pos(&editor, theirs), moved);
+}
+
+/// Each session writes only its own changes: one merged in from another is
+/// never written into this session's segments as well.
+#[test]
+fn a_teammates_changes_never_go_into_my_segments() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    let to = Pos2::new(0.0, 200.0);
+    teammate.apply(Edit::MoveNode { id: node, to });
+    editor.step_until("the teammate's move shows", |editor| {
+        node_pos(editor, node) == to
+    });
+    place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
+    editor.settle();
+
+    let session = editor
+        .projects()
+        .current
+        .as_ref()
+        .unwrap()
+        .session()
+        .to_owned();
+    let mine = LoroDoc::new();
+    for segment in files_under(&folder(&editor).join(".coollab").join("sync").join(session)) {
+        let records = persistence::read_records(&segment).unwrap().records;
+        mine.import_batch(&records).map(|_| ()).unwrap();
+    }
+    let teammate_peer = teammate.document.loro().peer_id();
+    assert!(mine.oplog_vv().get(&teammate_peer).is_none());
 }
 
 /// A crash in the middle of writing the last change loses that change only,
