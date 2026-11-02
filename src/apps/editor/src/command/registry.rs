@@ -153,7 +153,6 @@ registry! {
     entry!(project::add_imported::AddImported),
     entry!(project::clean_up::CleanUp),
     entry!(project::cleanup_dialog::CleanupDialog),
-    entry!(project::probe_sync::ProbeSync),
     entry!(debug_options::list::List),
     entry!(debug_options::set::Set),
     entry!(debug_options::reset_all::ResetAll),

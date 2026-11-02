@@ -11,7 +11,6 @@ pub(in crate::command) mod import_folder_dialog;
 pub(in crate::command) mod new;
 pub(in crate::command) mod open;
 pub(in crate::command) mod open_dialog;
-pub(in crate::command) mod probe_sync;
 pub(in crate::command) mod save_as;
 pub(in crate::command) mod save_as_dialog;
 
@@ -24,7 +23,6 @@ pub use import_folder_dialog::ImportFolderDialog;
 pub use new::New;
 pub use open::Open;
 pub use open_dialog::OpenDialog;
-pub use probe_sync::ProbeSync;
 pub use save_as::SaveAs;
 pub use save_as_dialog::SaveAsDialog;
 
