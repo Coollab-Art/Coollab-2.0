@@ -7,7 +7,6 @@ Also thumbnail caches is the same mechanism ?
 
 ### Serialization
 
-
 ### User Settings
 
 - make a setting "size for auto-copy asset into project", above that size we ask what you want to do. And when the popup asks move / copy / leave in place, there is also a way to change the setting from there

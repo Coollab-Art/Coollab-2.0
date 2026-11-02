@@ -104,6 +104,7 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 - Closure parameters: prefer a descriptive name (`predicate`, `compare`, `transform`, `keep`, ...) when the role is specific. When it isn't, use `callback` rather than the conventional short `f` - readability wins over the stdlib convention
 - Define helper functions below the functions that call them, not above - read top-down from high-level to low-level
 - Try to avoid intermediate variables like `let x = ctx.field;` when the variable is only used in one place - use `ctx.field` directly ; unless it really helps readability
+- Call Google's sync service "Google Drive", never "Drive" alone, in code, docs and user-facing text: bare, it reads as a disk drive.
 - Stick to basic ASCII - use `-` not `–`/`—` (en/em dash), `->` not `→`
 - Use raw strings (`r"..."`) for multi-line string constants instead of `\n` escape sequences
 - Don't put long string on several lines by escaping the line break

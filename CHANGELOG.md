@@ -19,6 +19,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **28 effects to play with**: generators, feedback trails, glitches, blurs... All of them are ISF shaders, the open format of VDMX and other VJ tools.
 - **Scenes and transitions**: switch between several setups, with a crossfade between them.
 - **Your own images and shaders**: drop images and ISF shaders on the canvas; they are copied into the project, which keeps working wherever you take it.
+- **Work on a project together**: put the project folder in a shared Google Drive, Dropbox or OneDrive folder, and everyone's changes show in the others' Coollab within a minute.
 - **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze.
 - **Shortcuts and gestures** (Ctrl is Cmd on macOS):
   - **Keyboard**: `A` add a node at the mouse, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+Shift+P` command palette, `Ctrl+E` export an image, `Delete`/`Backspace` delete the selection, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste it (even into another project), `Ctrl+D` duplicate it, arrow keys nudge the selected nodes.
@@ -51,6 +52,11 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ File > Clean up the project... removes what nothing uses - files you imported, scenes you made, library nodes - and moves their files to the recycle bin
 - 🤏 An ISF's images and vertex shader are copied into the project with it, so it keeps working when the library's files move
 - 🤏 Copied nodes and exported scenes bring the images they use, into another project or on another computer
+- ✨ Share a project through a synced folder (Google Drive, Dropbox, OneDrive): what your teammates change shows while you work, and undo only ever takes back your own changes
+- ✨ The menu bar shows who else has the project open
+- ✨ When you and a teammate changed the same thing at the same time, Coollab shows both versions and lets you pick, instead of silently keeping one
+- ✨ A linked file a teammate can't find on their computer is copied into the project by someone who has it
+- 🤏 A project saved by a newer Coollab is refused with the version it needs, instead of being misread
 - ✨ Projects are saved as you work, every change the moment you make it, and the project you had open reopens at the next launch. File > New project, Open project..., Open recent and Save project as... (a new project lives in Coollab's own folder until you save it somewhere)
 - ✨ A change cut short by a crash is the only one lost, and Coollab says so when the project reopens
 - 🤏 Undo and redo select the nodes they changed

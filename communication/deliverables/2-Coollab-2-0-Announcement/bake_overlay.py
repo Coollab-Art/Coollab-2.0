@@ -4,7 +4,7 @@ and emit web-optimised JPEGs into the website blog folder.
 
 Source images: `images/{vjing,outputs,effects}.png` next to this script
 (the same PNGs the Instagram carousel uses). These are 1800px-wide resized
-versions of the higher-resolution originals which live on the team Drive.
+versions of the higher-resolution originals which live on the team Google Drive.
 
 Outputs: `website/static/img/blog/coollab-2-announcement/<name>.jpg` —
 1200px wide, JPEG q85, with the Coollab gradient + color-dodge blend at
@@ -89,7 +89,7 @@ if __name__ == "__main__":
         raise SystemExit(
             f"Source folder not found: {ORIGINALS_DIR}\n"
             f"Expected `vjing.png`, `outputs.png`, `effects.png` (same files "
-            f"the Instagram cards use). Re-download from Drive if needed."
+            f"the Instagram cards use). Re-download from Google Drive if needed."
         )
     output_dir = os.path.abspath(OUTPUT_DIR)
     os.makedirs(output_dir, exist_ok=True)
