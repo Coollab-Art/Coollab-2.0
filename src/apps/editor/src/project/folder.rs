@@ -29,11 +29,39 @@ use utils::{Error, OptionExt, Result, ResultExt, user_error};
 pub const MANIFEST: &str = "project.coollab";
 const MANIFEST_MIGRATIONS: &[Migration] = &[];
 
+/// The layout of the document this build reads and writes: bumped by a
+/// change older builds would misread. A project records the one it was
+/// written with; one newer than this is refused rather than misread
+/// (`207-Project Document and Sync.md`).
+// TODO(Multi-User) the first bump brings the upgrade epoch: every session
+// read-only while one migrates the snapshot and starts a fresh log (207).
+pub const DOCUMENT_FORMAT: u32 = 1;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     /// Tells two projects apart, whatever their folders are called.
     pub id: String,
+    /// The [`DOCUMENT_FORMAT`] its document was written with. Locked per
+    /// project, unlike the app's version: nobody edits it with an older
+    /// format meanwhile.
+    #[serde(default = "first_format")]
+    pub format: u32,
+}
+
+impl Manifest {
+    /// The manifest of a new project, of this build's format.
+    pub fn new(id: String) -> Self {
+        Self {
+            id,
+            format: DOCUMENT_FORMAT,
+        }
+    }
+}
+
+/// What a manifest from before formats were recorded holds.
+fn first_format() -> u32 {
+    1
 }
 
 /// Where this session appends its changes: its `index`th file.
@@ -172,6 +200,14 @@ pub fn open(folder: &Path) -> Result<Opened> {
     let manifest: Manifest =
         persistence::read_versioned(&folder.join(MANIFEST), MANIFEST_MIGRATIONS)?
             .ok_or_else(not_a_project)?;
+    if manifest.format > DOCUMENT_FORMAT {
+        return Err(user_error!(
+            "'{}' was saved by a newer Coollab: its format is {}, this one reads up to {DOCUMENT_FORMAT}",
+            folder.display(),
+            manifest.format
+        )
+        .fix("open it with the newer Coollab it was made with"));
+    }
 
     let loro = LoroDoc::new();
     let mut warnings = Vec::new();

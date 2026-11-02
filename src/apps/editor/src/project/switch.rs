@@ -113,7 +113,7 @@ impl Task for SwitchProject {
 async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
     let id = new_id()?;
     let folder = untitled_folder.join(format!("untitled-{id}"));
-    let manifest = Manifest { id: id.clone() };
+    let manifest = Manifest::new(id.clone());
     task.blocking({
         let folder = folder.clone();
         move || folder::create(&folder, &manifest, None)
@@ -154,7 +154,7 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
     } else {
         new_id()?
     };
-    let manifest = Manifest { id: id.clone() };
+    let manifest = Manifest::new(id.clone());
     task.blocking({
         let folder = folder.clone();
         let (snapshot, from) = (saving.snapshot, saving.from.clone());

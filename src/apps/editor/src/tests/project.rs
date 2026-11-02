@@ -92,6 +92,29 @@ fn a_change_cut_short_by_a_crash_is_lost_with_a_warning() {
 
 /// Damage in the middle of the history is not a write cut short: the
 /// project is not opened from what is left, and the user is told which file.
+/// A project saved in a newer format than this Coollab reads is refused,
+/// never misread: a newer one is started instead.
+#[test]
+fn a_project_of_a_newer_format_is_refused() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let newer = folder(&editor);
+    let manifest = newer.join(MANIFEST);
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let id_line = text.lines().find(|line| line.contains("id")).unwrap();
+    std::fs::write(
+        &manifest,
+        text.replace(id_line, &format!("{id_line}\n  format: 999,")),
+    )
+    .unwrap();
+
+    let mut editor = editor.restart();
+    let error = editor.take_error().expect("the project is refused");
+    assert_eq!(error.kind(), utils::ErrorKind::User);
+    assert_ne!(folder(&editor), newer);
+}
+
 #[test]
 fn a_damaged_project_is_not_opened() {
     let mut editor = TestEditor::new();
