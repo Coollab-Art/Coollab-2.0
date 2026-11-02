@@ -18,8 +18,9 @@ impl Document {
     /// running it instantiated anew.
     // TODO(Serialization) read only what changed: every edit projects the
     // whole document, so a command of N edits (an import, a multi-node move)
-    // reads it N times. Project the edit's scene alone, or follow Loro's diff
-    // events.
+    // reads it N times, and every import of another session's changes reads
+    // the sessions, the missing files and the claims again too, whatever it
+    // touched. Project the edit's scene alone, or follow Loro's diff events.
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
         self.revision += 1;

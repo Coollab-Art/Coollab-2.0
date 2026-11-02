@@ -14,11 +14,12 @@
 //! Copies.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, Person, SceneId,
+    Asset, AssetId, AuthoredNode, Claim, Field, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, Person,
+    SceneId,
 };
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
-use loro::{Container, Frontiers, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
+use loro::{Container, Frontiers, Index, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -302,22 +303,48 @@ pub(super) fn missing(doc: &LoroDoc) -> Result<BTreeMap<AssetId, BTreeMap<String
 
 /// Writes who claimed to copy the file of `asset` into the project; `None`
 /// withdraws the claim.
-pub(super) fn set_claim(doc: &LoroDoc, asset: AssetId, claim: Option<&Person>) -> Result<()> {
+pub(super) fn set_claim(doc: &LoroDoc, asset: AssetId, claim: Option<&Claim>) -> Result<()> {
     let map = doc.get_map(CLAIMS);
     match claim {
-        Some(person) => map.insert(&asset.to_string(), to_loro(person)?),
+        Some(claim) => map.insert(&asset.to_string(), to_loro(claim)?),
         None => map.delete(&asset.to_string()),
     }
     .internal_context("could not write who copies a file in")
 }
 
 /// Who claimed to copy which file in, by asset.
-pub(super) fn claims(doc: &LoroDoc) -> Result<BTreeMap<AssetId, Person>> {
-    let claims: BTreeMap<String, Person> = from_loro(doc.get_map(CLAIMS).get_deep_value())?;
+pub(super) fn claims(doc: &LoroDoc) -> Result<BTreeMap<AssetId, Claim>> {
+    let claims: BTreeMap<String, Claim> = from_loro(doc.get_map(CLAIMS).get_deep_value())?;
     claims
         .into_iter()
         .map(|(asset, person)| Ok((asset.parse()?, person)))
         .collect()
+}
+
+/// What the field at `path`, from the document's root, is - as far as the
+/// merge review tells fields apart.
+pub(super) fn field_at(path: &[Index]) -> Field {
+    let keys: Vec<String> = path
+        .iter()
+        .map(|index| match index {
+            Index::Key(key) => key.to_string(),
+            Index::Seq(position) => position.to_string(),
+            Index::Node(node) => format!("{node:?}"),
+        })
+        .collect();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let parsed = match keys.as_slice() {
+        [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
+        [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
+        [SCENES, _, NODES, node, AUTHORED] => node.parse().ok().map(Field::Node),
+        [SCENES, _, NODES, node, PIN_VALUES, input] => node
+            .parse()
+            .ok()
+            .zip(input.parse().ok())
+            .map(|(node, input)| Field::PinValue(node, InputId(input))),
+        _ => None,
+    };
+    parsed.unwrap_or_else(|| Field::Other(keys.join("/")))
 }
 
 /// Every asset the document holds.

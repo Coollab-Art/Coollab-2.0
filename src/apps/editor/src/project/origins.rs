@@ -38,9 +38,9 @@ pub struct Origins {
     /// The document's and the library's revisions `updates` was computed
     /// at; `None` once a check changed `file_updates`.
     computed_at: Option<(u64, u64)>,
-    /// How many checks of the user's files were taken: what tells a cache
-    /// of something derived from `missing` to derive it again.
-    checks: u64,
+    /// Whether a check of the user's files was taken: until then, `missing`
+    /// says nothing.
+    has_checked: bool,
 }
 
 impl Origins {
@@ -70,9 +70,8 @@ impl Origins {
         true
     }
 
-    /// Moves with every check of the user's files.
-    pub fn checks(&self) -> u64 {
-        self.checks
+    pub fn has_checked(&self) -> bool {
+        self.has_checked
     }
 
     /// Takes what a check of the user's files found. Returns the stored
@@ -95,7 +94,7 @@ impl Origins {
         self.read.append(&mut stamps);
         self.missing = missing;
         self.computed_at = None;
-        self.checks += 1;
+        self.has_checked = true;
         (lost, links_changed)
     }
 }

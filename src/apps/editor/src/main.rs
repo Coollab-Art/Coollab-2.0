@@ -188,6 +188,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 load_node_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
                 dialog_parent: Some(window.clone()),
+                clock: None,
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)
         })();

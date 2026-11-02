@@ -184,6 +184,23 @@ pub fn dir_entries(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// The wall clock, in whole seconds since 1970: what this machine and others
+/// compare times written in files with. `0` on a clock set before 1970.
+pub fn now_unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// Removes a file, or a directory and everything in it; one already gone is
+/// no failure.
+pub fn remove_if_exists(path: &Path) -> Result<()> {
+    match remove_path(path) {
+        Err(_) if !path.exists() => Ok(()),
+        result => result,
+    }
+}
+
 /// Removes a file, or a directory and everything in it.
 pub fn remove_path(path: &Path) -> Result<()> {
     if path.is_dir() {

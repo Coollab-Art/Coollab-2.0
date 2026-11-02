@@ -215,6 +215,20 @@ impl Tasks {
         self.0.cancel(id);
     }
 
+    /// The clock this scheduler was built with (`with_clock`) jumped ahead:
+    /// the lanes look again at what is due, rather than at the end of a wait
+    /// measured on the clock as it was.
+    pub fn clock_moved(&self) {
+        for lane in Lane::ALL {
+            self.0.notify_lane(lane);
+        }
+    }
+
+    /// The time on this scheduler's clock: what a task's `sleep` measures.
+    pub fn now(&self) -> Instant {
+        self.0.now()
+    }
+
     /// Keeps the task queued without running it, whatever its priority, and
     /// its queued slices with it.
     pub fn pause(&self, id: TaskId) {

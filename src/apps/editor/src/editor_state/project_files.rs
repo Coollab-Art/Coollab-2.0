@@ -4,7 +4,6 @@
 //! What `project`'s file tasks call on the Main lane.
 
 use super::EditorState;
-use crate::command::FOLLOWED_ORIGIN;
 use crate::document::{AssetFile, AssetId, NewVersion, Scene, SceneId};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
@@ -119,6 +118,7 @@ impl EditorState {
             self.copies_looked_for_at = None;
         }
         self.report_missing_files();
+        self.share_missing_files();
         if let Some(error) = watch_failure {
             self.errors.report(error, None);
         }
@@ -152,32 +152,20 @@ impl EditorState {
             .collect();
         for (scene, version) in following {
             let content_hash = version.origin.content_hash();
-            let before = self.document.loro().oplog_frontiers();
             let applied = self
                 .document
                 .update_edits(scene, version)
-                .and_then(|edits| {
-                    edits
-                        .into_iter()
-                        .try_for_each(|edit| edit.apply(&mut self.document))
-                });
-            match applied {
-                Ok(()) => self.document.commit(Some(FOLLOWED_ORIGIN)),
-                Err(error) => {
-                    self.failed_follows.insert((scene, content_hash));
-                    let name = self
-                        .document
-                        .scene(scene)
-                        .map_or_else(String::new, |scene| scene.name().to_owned());
-                    let error = match self.document.revert_to(&before, FOLLOWED_ORIGIN) {
-                        Ok(()) => error,
-                        Err(revert_error) => revert_error,
-                    };
-                    self.errors.report(
-                        error.context(format!("could not follow the newer version of '{name}'")),
-                        None,
-                    );
-                }
+                .and_then(|edits| self.document.apply_unrecorded(edits));
+            if let Err(error) = applied {
+                self.failed_follows.insert((scene, content_hash));
+                let name = self
+                    .document
+                    .scene(scene)
+                    .map_or_else(String::new, |scene| scene.name().to_owned());
+                self.errors.report(
+                    error.context(format!("could not follow the newer version of '{name}'")),
+                    None,
+                );
             }
         }
     }
@@ -214,7 +202,7 @@ impl EditorState {
             let error = match self.document.claim(*asset) {
                 Some(claim) => error.fix(format!(
                     "{} has it, and copies it into the project",
-                    claim.name
+                    claim.person.name
                 )),
                 None => {
                     error.fix("put it back, or find where it went: Locate... in the Project tab")

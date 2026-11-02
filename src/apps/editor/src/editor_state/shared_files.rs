@@ -3,29 +3,24 @@
 //! copying them once the claim settled (`project::shared_files`).
 
 use super::EditorState;
-use crate::command::SHARED_FILES_ORIGIN;
-use crate::document::{Asset, AssetFile, AssetId, Edit, Person};
-use crate::project::CopyClaimed;
-use std::collections::BTreeSet;
-use std::path::PathBuf;
-use std::time::Instant;
+use crate::document::{Asset, AssetFile, AssetId, Claim, Edit, Person};
+use crate::project::{CLAIM_SETTLES_AFTER, CopyClaimed, SettleClaim};
+use std::path::Path;
+use std::time::Duration;
 
 impl EditorState {
     /// Publishes which linked files this machine misses, and claims to copy
-    /// in those others miss that it has. Looked at again once the document
-    /// or the files changed.
+    /// in those others miss that it has. Looked at again when either may
+    /// have changed: a check of the project's files taken, others' changes
+    /// merged.
     pub(super) fn share_missing_files(&mut self) {
-        let Some(project) = &self.projects.current else {
-            return;
-        };
-        let now = (self.document.revision(), self.origins.checks());
-        if self.shared_files_checked_at == Some(now) {
+        // Until the first check, which files are here is not known.
+        if self.projects.current.is_none() || !self.origins.has_checked() {
             return;
         }
-        self.shared_files_checked_at = Some(now);
         let me = self.me();
-        let folder = project.folder().to_owned();
         let mut edits = Vec::new();
+        let mut claimed = Vec::new();
         for (id, asset) in self.document.assets() {
             if !matches!(asset.file, AssetFile::Linked { .. }) {
                 continue;
@@ -42,66 +37,120 @@ impl EditorState {
             }
             let others_miss_it = missing_for
                 .is_some_and(|missing| missing.keys().any(|machine| *machine != me.machine_id));
-            if others_miss_it
-                && !misses_it
-                && self.document.claim(*id).is_none()
-                && local_file(asset, &folder).is_some()
-            {
+            if others_miss_it && !misses_it && self.document.claim(*id).is_none() {
                 edits.push(Edit::SetClaim {
                     asset: *id,
-                    claim: Some(me.clone()),
+                    claim: Some(Claim {
+                        person: me.clone(),
+                        at_unix_seconds: utils::now_unix_seconds(),
+                    }),
                 });
-                self.claimed.insert(*id, Instant::now());
+                claimed.push(*id);
             }
         }
-        self.apply_shared(edits);
+        if let Err(error) = self.document.apply_unrecorded(edits) {
+            self.errors.report(
+                error.context("could not tell the others which files are missing"),
+                None,
+            );
+            return;
+        }
+        for asset in claimed {
+            self.settle_claim(asset, CLAIM_SETTLES_AFTER);
+        }
     }
 
-    /// Copies in the files whose claim is this machine's and has settled.
-    /// One whose claim went to someone else is theirs to copy.
-    pub(super) fn copy_claimed_files(&mut self) {
+    /// Copies in the files this machine claimed and a session of it left
+    /// before the claim settled: once it has. As the project opens.
+    pub(super) fn resume_claims(&mut self) {
+        let now = utils::now_unix_seconds();
+        let mine: Vec<(AssetId, Duration)> = self
+            .document
+            .assets()
+            .keys()
+            .filter_map(|id| Some((*id, self.document.claim(*id)?)))
+            .filter(|(_, claim)| claim.person.machine_id == self.settings.machine_id)
+            .map(|(id, claim)| {
+                let age = Duration::from_secs(now.saturating_sub(claim.at_unix_seconds));
+                (id, CLAIM_SETTLES_AFTER.saturating_sub(age))
+            })
+            .collect();
+        for (asset, settles_in) in mine {
+            self.settle_claim(asset, settles_in);
+        }
+    }
+
+    /// Copies the file of `asset` in once its claim settled, in `settles_in`.
+    fn settle_claim(&mut self, asset: AssetId, settles_in: Duration) {
         let Some(project) = &self.projects.current else {
             return;
         };
-        let machine_id = &self.settings.machine_id;
-        let folder = project.folder().to_owned();
-        let mut settled = BTreeSet::new();
-        self.claimed.retain(|asset, since| {
-            let is_mine = self
-                .document
-                .claim(*asset)
-                .is_some_and(|claim| claim.machine_id == *machine_id);
-            if is_mine && since.elapsed() >= self.claim_settles_after {
-                settled.insert(*asset);
-            }
-            is_mine && !settled.contains(asset)
-        });
-        for id in settled {
-            let Some(asset) = self.document.asset(id) else {
-                continue;
-            };
-            let Some(from) = local_file(asset, &folder) else {
-                continue;
-            };
-            let stored = Asset {
-                file: AssetFile::stored_like(&from),
-                ..asset.clone()
-            };
-            let to = folder.join(stored.path(id));
-            if let Err(error) = self.tasks.spawn(CopyClaimed {
-                asset: id,
-                from,
-                to,
-            }) {
-                self.errors.report(error, None);
-            }
+        let settle = SettleClaim {
+            folder: project.folder().to_owned(),
+            asset,
+            settles_in,
+        };
+        if let Err(error) = self.tasks.spawn(settle) {
+            self.errors.report(error, None);
         }
     }
 
-    /// The linked file of `asset` is in the project now, holding
-    /// `content_hash`: the asset is stored, and nobody misses it any more.
-    pub fn claimed_copied(&mut self, asset: AssetId, content_hash: u64) {
+    /// The claim of `asset`, in the project in `folder`, settled: its file is
+    /// copied in. Not when the project is another one by now, or the claim
+    /// went to someone else - theirs to copy; withdrawn when the file is gone
+    /// from this machine too.
+    pub fn claim_settled(&mut self, folder: &Path, asset: AssetId) {
+        let is_open = self
+            .projects
+            .current
+            .as_ref()
+            .is_some_and(|project| project.folder() == folder);
+        let is_mine = self
+            .document
+            .claim(asset)
+            .is_some_and(|claim| claim.person.machine_id == self.settings.machine_id);
+        if !is_open || !is_mine {
+            return;
+        }
+        if self.origins.missing.contains(&asset) {
+            let withdrawn = self
+                .document
+                .apply_unrecorded(vec![Edit::SetClaim { asset, claim: None }]);
+            if let Err(error) = withdrawn {
+                self.errors.report(error, None);
+            }
+            return;
+        }
         let Some(linked) = self.document.asset(asset) else {
+            return;
+        };
+        let AssetFile::Linked { relative, absolute } = &linked.file else {
+            return;
+        };
+        let stored = Asset {
+            file: AssetFile::stored_like(absolute),
+            ..linked.clone()
+        };
+        let copy = CopyClaimed {
+            folder: folder.to_owned(),
+            asset,
+            from: folder.join(relative),
+            to: folder.join(stored.path(asset)),
+        };
+        if let Err(error) = self.tasks.spawn(copy) {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// The linked file of `asset` is in the project in `folder` now, holding
+    /// `content_hash`: the asset is stored, and nobody misses it any more.
+    pub fn claimed_copied(&mut self, folder: &Path, asset: AssetId, content_hash: u64) {
+        let is_open = self
+            .projects
+            .current
+            .as_ref()
+            .is_some_and(|project| project.folder() == folder);
+        let Some(linked) = self.document.asset(asset).filter(|_| is_open) else {
             return;
         };
         let AssetFile::Linked { absolute, .. } = &linked.file else {
@@ -134,49 +183,19 @@ impl EditorState {
                 person: None,
             });
         }
-        self.apply_shared(edits);
-    }
-
-    /// Who this session is, as it tells the others.
-    fn me(&self) -> Person {
-        Person {
-            name: self.settings.person(),
-            machine_id: self.settings.machine_id.clone(),
-        }
-    }
-
-    /// Applies what sharing the files changes, off the undo history: nobody
-    /// asked for it.
-    fn apply_shared(&mut self, edits: Vec<Edit>) {
-        if edits.is_empty() {
-            return;
-        }
-        let applied = edits
-            .into_iter()
-            .try_for_each(|edit| edit.apply(&mut self.document));
-        self.document.commit(Some(SHARED_FILES_ORIGIN));
-        if let Err(error) = applied {
+        if let Err(error) = self.document.apply_unrecorded(edits) {
             self.errors.report(
-                error.context("could not tell the others which files are missing"),
+                error.context("could not tell the others a missing file is in the project now"),
                 None,
             );
         }
     }
 
-    /// How long a claim waits before its file is copied: shortened by tests.
-    #[cfg(test)]
-    pub fn set_claim_settles_after(&mut self, wait: std::time::Duration) {
-        self.claim_settles_after = wait;
+    /// Who this session is, as it tells the others.
+    pub(super) fn me(&self) -> Person {
+        Person {
+            name: self.settings.person(),
+            machine_id: self.settings.machine_id.clone(),
+        }
     }
-}
-
-/// Where the linked asset's file is on this machine: relative to the project
-/// folder `folder`, else at its absolute path; `None` when neither is there.
-fn local_file(asset: &Asset, folder: &std::path::Path) -> Option<PathBuf> {
-    let AssetFile::Linked { relative, absolute } = &asset.file else {
-        return None;
-    };
-    [folder.join(relative), absolute.clone()]
-        .into_iter()
-        .find(|path| path.is_file())
 }

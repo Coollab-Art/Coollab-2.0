@@ -1,4 +1,4 @@
-use super::folder::{self, Manifest, Opened};
+use super::folder::{self, Manifest, Opened, Snapshot};
 use crate::command::CommandOutput;
 use crate::document::derive_definitions;
 use crate::editor_state::EditorState;
@@ -158,9 +158,8 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
     task.blocking({
         let folder = folder.clone();
         let (snapshot, from) = (saving.snapshot, saving.from.clone());
-        let snapshot_name = saving.snapshot_name.clone();
         move || {
-            folder::create(&folder, &manifest, Some((&snapshot_name, &snapshot)))?;
+            folder::create(&folder, &manifest, Some(&snapshot))?;
             folder::bring_assets(&from, &folder, saving.from_untitled)?;
             if saving.from_untitled {
                 utils::remove_path(&from).context(
@@ -176,8 +175,7 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
             saving.from_untitled.then_some(saving.from),
             folder,
             id,
-            saving.version,
-            saving.snapshot_name,
+            saving.written,
         )
     })
     .await?
@@ -188,10 +186,9 @@ pub struct SavingAs {
     pub from: PathBuf,
     pub from_untitled: bool,
     pub id: String,
-    pub snapshot: Vec<u8>,
-    /// What the snapshot is named in the new folder.
-    pub snapshot_name: String,
-    pub version: loro::VersionVector,
+    pub snapshot: Snapshot,
+    /// How many of this session's changes the snapshot holds.
+    pub written: i32,
 }
 
 fn new_id() -> Result<String> {

@@ -38,23 +38,32 @@ pub struct Watcher {
     polling: PollWatcher,
     /// Locked together, so two drains cannot report the same change.
     queue: Mutex<Queue>,
-    filter: Filter,
+    filter: Arc<Filter>,
     on_change: Arc<OnceLock<OnChange>>,
 }
 
 /// Which of the files in the watched folders are reported.
 enum Filter {
-    /// Without the leading `.`.
-    Extensions(Vec<OsString>),
+    Extensions {
+        /// Without the leading `.`.
+        extensions: Vec<OsString>,
+        /// The folders whose files are not reported.
+        excluded: Vec<PathBuf>,
+    },
     Files(BTreeSet<PathBuf>),
 }
 
 impl Filter {
     fn matches(&self, path: &Path) -> bool {
         match self {
-            Filter::Extensions(extensions) => path
-                .extension()
-                .is_some_and(|extension| extensions.iter().any(|known| known == extension)),
+            Filter::Extensions {
+                extensions,
+                excluded,
+            } => {
+                path.extension()
+                    .is_some_and(|extension| extensions.iter().any(|known| known == extension))
+                    && !excluded.iter().any(|folder| path.starts_with(folder))
+            }
             Filter::Files(files) => files.contains(path),
         }
     }
@@ -77,8 +86,21 @@ impl Watcher {
         paths: impl IntoIterator<Item = impl AsRef<Path>>,
         extensions: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> notify::Result<Self> {
+        Self::new_excluding(paths, extensions, [])
+    }
+
+    /// Like [`Self::new`], leaving out the files under the folders of
+    /// `excluded`: what the watcher's owner writes itself.
+    pub fn new_excluding(
+        paths: impl IntoIterator<Item = impl AsRef<Path>>,
+        extensions: impl IntoIterator<Item = impl Into<OsString>>,
+        excluded: impl IntoIterator<Item = PathBuf>,
+    ) -> notify::Result<Self> {
         // TODO(Utils) debug assertion to make sure extensions don't start with a .
-        let filter = Filter::Extensions(extensions.into_iter().map(Into::into).collect());
+        let filter = Filter::Extensions {
+            extensions: extensions.into_iter().map(Into::into).collect(),
+            excluded: excluded.into_iter().collect(),
+        };
         let folders = paths
             .into_iter()
             .map(|path| (path.as_ref().to_owned(), RecursiveMode::Recursive))
@@ -119,13 +141,19 @@ impl Watcher {
     ) -> notify::Result<Self> {
         let (sender, receiver) = channel();
         let on_change: Arc<OnceLock<OnChange>> = Arc::new(OnceLock::new());
+        let filter = Arc::new(filter);
         let handler = |sender: Sender<notify::Result<notify::Event>>| {
-            let on_change = on_change.clone();
+            let (on_change, filter) = (on_change.clone(), filter.clone());
             move |event: notify::Result<notify::Event>| {
+                // Only for a file reported, or an error: a change to anything
+                // else would wake the consumer for nothing.
+                let is_reported = event.as_ref().map_or(true, |event| {
+                    event.paths.iter().any(|path| filter.matches(path))
+                });
                 // Fails only once the `Watcher` is dropped: nobody is left
                 // to tell.
                 let _ = sender.send(event);
-                if let Some(on_change) = on_change.get() {
+                if is_reported && let Some(on_change) = on_change.get() {
                     on_change();
                 }
             }
@@ -418,7 +446,10 @@ mod tests {
 
         /// A watcher of the folder, past its initial batch.
         fn watch(&self, native: bool) -> Watcher {
-            let filter = Filter::Extensions(vec!["fs".into()]);
+            let filter = Filter::Extensions {
+                extensions: vec!["fs".into()],
+                excluded: Vec::new(),
+            };
             let folders = vec![(self.directory.path().to_owned(), RecursiveMode::Recursive)];
             let watcher = Watcher::watching(folders, filter, native).unwrap();
             let (events, errors) = watcher.take_events();
@@ -582,5 +613,32 @@ mod tests {
         let drained = wait_for(&watcher, &[folder.path("a.fs")]);
         assert_eq!(drained, [(folder.path("a.fs"), Event::Removed)]);
         assert_eq!(reported_after_a_poll(&watcher), []);
+    }
+
+    /// What the owner writes itself, under an excluded folder, is never
+    /// reported and never wakes it: only another's file does.
+    #[test]
+    fn a_file_under_an_excluded_folder_neither_reports_nor_wakes() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let folder = Folder::new();
+        let own = folder.path("own");
+        std::fs::create_dir(&own).unwrap();
+        let watcher =
+            Watcher::new_excluding([folder.directory.path()], ["fs"], [own.clone()]).unwrap();
+        let woken = Arc::new(AtomicBool::new(false));
+        watcher.set_on_change({
+            let woken = woken.clone();
+            move || woken.store(true, Ordering::SeqCst)
+        });
+        let (events, _) = watcher.take_events();
+        assert_eq!(events, [(folder.path("a.fs"), Event::Added)]);
+
+        std::fs::write(own.join("b.fs"), "mine").unwrap();
+        assert_eq!(reported_after_a_poll(&watcher), []);
+        assert!(!woken.load(Ordering::SeqCst));
+
+        std::fs::write(folder.path("c.fs"), "theirs").unwrap();
+        wait_for(&watcher, &[folder.path("c.fs")]);
+        assert!(woken.load(Ordering::SeqCst));
     }
 }

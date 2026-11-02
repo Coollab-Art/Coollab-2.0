@@ -4,8 +4,8 @@
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{Conflict, Document, Field};
+use crate::project::Session;
 use crate::widgets::{Enabled, add_enabled};
-use loro::LoroValue;
 
 /// What the conflicting field is, as the user knows it: "the position of
 /// node blur.fs".
@@ -39,9 +39,10 @@ pub fn describe(document: &Document, field: &Field) -> String {
 pub fn show_conflicts_window(
     ctx: &egui::Context,
     document: &Document,
+    session: &Session,
     commands: &mut CommandQueue,
 ) {
-    let conflicts = document.conflicts();
+    let conflicts = session.conflicts();
     if conflicts.is_empty() {
         return;
     }
@@ -68,46 +69,19 @@ fn show_conflict(
     commands: &mut CommandQueue,
 ) {
     ui.strong(describe(document, &conflict.field));
-    let (kept, other, other_whose) = match conflict.kept_mine {
-        true => (
-            &conflict.mine,
-            &conflict.theirs,
-            format!("{}'s", conflict.other),
-        ),
-        false => (&conflict.theirs, &conflict.mine, "yours".to_owned()),
-    };
-    let kept_whose = match conflict.kept_mine {
-        true => "yours".to_owned(),
-        false => format!("{}'s", conflict.other),
-    };
-    ui.label(format!("Kept: {kept_whose} - {}", short(kept)));
-    ui.label(format!("Other: {other_whose} - {}", short(other)));
+    let ((kept_whose, kept), (other_whose, other)) = conflict.kept_and_other();
+    ui.label(format!("Kept: {kept_whose} - {kept}"));
+    ui.label(format!("Other: {other_whose} - {other}"));
     ui.horizontal(|ui| {
         if ui.button("Keep").clicked() {
             commands.push(commands::conflicts::Keep { id });
         }
-        let enabled = match conflict.edit_to_the_other() {
-            Ok(Some(_)) => Enabled::Yes,
-            _ => Enabled::No {
-                why: "This change can only be kept: settle it by hand if the other version matters"
-                    .to_owned(),
-            },
-        };
+        let enabled = Enabled::when(
+            conflict.use_other.is_some(),
+            "This change can only be kept: settle it by hand if the other version matters",
+        );
         if add_enabled(ui, enabled, egui::Button::new(format!("Use {other_whose}"))).clicked() {
             commands.push(commands::conflicts::UseOther { id });
         }
     });
-}
-
-/// A value as one short line: what it is, not all of it.
-fn short(value: &LoroValue) -> String {
-    const LONGEST: usize = 60;
-    let text = match value {
-        LoroValue::Null => "removed".to_owned(),
-        value => serde_json::to_string(value).unwrap_or_default(),
-    };
-    match text.char_indices().nth(LONGEST) {
-        Some((end, _)) => format!("{}...", &text[..end]),
-        None => text,
-    }
 }

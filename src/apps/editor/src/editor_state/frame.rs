@@ -59,12 +59,8 @@ impl EditorState {
         }
 
         self.refresh_project_watch();
-        self.refresh_session_watch();
-        self.finish_consolidations();
-        self.share_missing_files();
-        self.copy_claimed_files();
         if self.quit.is_finishing() {
-            self.say_goodbye();
+            self.end_session();
         }
         self.refresh_origins();
         self.copy_asset_files();
@@ -133,7 +129,7 @@ impl EditorState {
         let node_graph = &mut self.node_graph;
         let document = &mut self.document;
         let history = &mut self.history;
-        let projects = &self.projects;
+        let projects = &mut self.projects;
         let origins = &self.origins;
         let commands = &mut self.commands;
         let node_ids = &mut self.node_ids;
@@ -186,7 +182,7 @@ impl EditorState {
                     debug_menu.show(ui, commands);
                     show_errors_menu(ui, errors);
                     if let Some(project) = &projects.current {
-                        show_whos_here(ui, project, document);
+                        show_whos_here(ui, project.session(), document);
                     }
                     // Always in sight, for whatever the user wants to tell us.
                     if ui.button("💬 Feedback").clicked() {
@@ -240,7 +236,9 @@ impl EditorState {
         );
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
         show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
-        show_conflicts_window(ui.ctx(), document, commands);
+        if let Some(project) = &projects.current {
+            show_conflicts_window(ui.ctx(), document, project.session(), commands);
+        }
         show_cleanup_prompt(
             ui.ctx(),
             cleanup,

@@ -6,24 +6,26 @@
 //!   30 seconds of editing - a sync client uploads a file only once it stops
 //!   changing;
 //! - `.coollab/sync/<session>/heartbeat-<n>.json5`: that the session is still
-//!   there, and the snapshots it holds (`sessions`);
+//!   there, and what it holds (`sessions`);
 //! - `.coollab/snapshots/<session>-<frontier>.loro`: the whole document as
 //!   one session found it, never overwritten;
 //! - `assets/<id>.<extension>`: the files the project stores, which its
 //!   assets name (`208-Project Assets.md`).
 //!
-//! Opening merges every snapshot and every record - merging is idempotent, so
-//! overlap is harmless - then writes one snapshot of it all, a
-//! [`Consolidation`]: the files it covers are deleted once every live session
-//! holds it, since a sync client can carry a deletion before the file that
-//! replaces it. See `207-Project Document and Sync.md`.
+//! [`ProjectFile`] is the one place these names are spelled. Opening merges
+//! every snapshot and every record - merging is idempotent, so overlap is
+//! harmless - then writes one snapshot of it all, a [`Consolidation`]: the
+//! files it covers are deleted once every live session holds it, since a sync
+//! client can carry a deletion before the file that replaces it. See
+//! `207-Project Document and Sync.md`.
 
-use super::sessions::{Heartbeat, is_heartbeat, newest_heartbeat};
-use crate::document::ASSETS_FOLDER;
-use loro::{ExportMode, LoroDoc};
+use super::sessions::{Heartbeat, read_heartbeat};
+use crate::document::{ASSETS_FOLDER, session_name};
+use loro::{ExportMode, LoroDoc, VersionVector};
 use persistence::Migration;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 pub const MANIFEST: &str = "project.coollab";
@@ -64,11 +66,67 @@ fn first_format() -> u32 {
     1
 }
 
-/// Where this session appends its changes: its `index`th file.
-pub fn segment(folder: &Path, session: &str, index: u32) -> PathBuf {
-    sync_folder(folder)
-        .join(session)
-        .join(format!("{index}.segment"))
+/// A file of the document, under the project's `.coollab` folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectFile {
+    /// A session's `index`th file of changes.
+    Segment { session: String, index: u32 },
+    /// That a session is still there.
+    Heartbeat { session: String, number: u64 },
+    /// The whole document, named by who wrote it and what it holds.
+    Snapshot { name: String },
+}
+
+impl ProjectFile {
+    /// The extensions of the document's files: what a watcher of them looks
+    /// for.
+    pub const EXTENSIONS: [&str; 3] = ["segment", "json5", "loro"];
+
+    /// What the file at `path`, in the project in `folder`, is; `None` for
+    /// anything else.
+    pub fn parse(folder: &Path, path: &Path) -> Option<Self> {
+        let relative = path.strip_prefix(coollab_folder(folder)).ok()?;
+        let parts: Vec<&str> = relative
+            .components()
+            .map(|component| match component {
+                Component::Normal(part) => part.to_str(),
+                _ => None,
+            })
+            .collect::<Option<_>>()?;
+        match parts.as_slice() {
+            ["snapshots", name] if name.ends_with(".loro") => Some(ProjectFile::Snapshot {
+                name: (*name).to_owned(),
+            }),
+            ["sync", session, file] => {
+                let session = (*session).to_owned();
+                if let Some(index) = file.strip_suffix(".segment") {
+                    return Some(ProjectFile::Segment {
+                        session,
+                        index: index.parse().ok()?,
+                    });
+                }
+                let number = file.strip_prefix("heartbeat-")?.strip_suffix(".json5")?;
+                Some(ProjectFile::Heartbeat {
+                    session,
+                    number: number.parse().ok()?,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Where it is in the project in `folder`.
+    pub fn path(&self, folder: &Path) -> PathBuf {
+        match self {
+            ProjectFile::Segment { session, index } => {
+                session_folder(folder, session).join(format!("{index}.segment"))
+            }
+            ProjectFile::Heartbeat { session, number } => {
+                session_folder(folder, session).join(format!("heartbeat-{number}.json5"))
+            }
+            ProjectFile::Snapshot { name } => snapshots_folder(folder).join(name),
+        }
+    }
 }
 
 /// What holds the document: the sessions' segments, the snapshots.
@@ -76,56 +134,60 @@ pub fn coollab_folder(folder: &Path) -> PathBuf {
     folder.join(".coollab")
 }
 
-/// Where every session's folder of segments is.
-pub fn sync_folder(folder: &Path) -> PathBuf {
+/// Where the session `session` writes its segments and heartbeats.
+pub fn session_folder(folder: &Path, session: &str) -> PathBuf {
+    sync_folder(folder).join(session)
+}
+
+fn sync_folder(folder: &Path) -> PathBuf {
     coollab_folder(folder).join("sync")
 }
 
-/// Whether `path` is a snapshot.
-pub fn is_snapshot(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension == "loro")
-}
-
-/// The file a snapshot of `loro` is named: by its session and what it holds,
-/// so two sessions never write the same one.
-pub fn snapshot_name(loro: &LoroDoc) -> String {
-    let frontiers = utils::stable_hash(&format!("{:?}", loro.oplog_frontiers()));
-    format!("{}-{frontiers:016x}.loro", session(loro))
-}
-
-/// Whether `path` is a segment, rather than another file of its session.
-pub fn is_segment(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension == "segment")
-}
-
-/// The session whose file - a segment, a heartbeat - `path` is.
-pub fn session_of_file(path: &Path) -> Option<String> {
-    Some(path.parent()?.file_name()?.to_string_lossy().into_owned())
-}
-
 fn snapshots_folder(folder: &Path) -> PathBuf {
-    folder.join(".coollab").join("snapshots")
+    coollab_folder(folder).join("snapshots")
 }
 
 /// The session's name in the folder: its Loro peer id, drawn at random for
 /// each session.
 pub fn session(loro: &LoroDoc) -> String {
-    format!("{:016x}", loro.peer_id())
+    session_name(loro.peer_id())
 }
 
-/// Makes `folder` a project holding `snapshot`, if any, under its name.
-/// Refuses a folder that already holds anything: a project is never written
-/// over.
-pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<(&str, &[u8])>) -> Result<()> {
+/// The whole document as one session found it, ready to write.
+pub struct Snapshot {
+    file: ProjectFile,
+    bytes: Vec<u8>,
+}
+
+impl Snapshot {
+    /// Everything `loro` holds, named by its session and what it holds, so
+    /// two sessions never write the same one.
+    pub fn of(loro: &LoroDoc) -> Result<Self> {
+        let bytes = loro
+            .export(ExportMode::Snapshot)
+            .internal_context("could not export the project")?;
+        let frontiers = utils::stable_hash(&format!("{:?}", loro.oplog_frontiers()));
+        let file = ProjectFile::Snapshot {
+            name: format!("{}-{frontiers:016x}.loro", session(loro)),
+        };
+        Ok(Self { file, bytes })
+    }
+
+    fn write(&self, folder: &Path) -> Result<()> {
+        utils::write_atomically(&self.file.path(folder), &self.bytes)
+    }
+}
+
+/// Makes `folder` a project holding `snapshot`, if any. Refuses a folder
+/// that already holds anything: a project is never written over.
+pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<&Snapshot>) -> Result<()> {
     if folder.exists() && utils::dir_has_entries(folder)? {
         return Err(user_error!("'{}' is not empty", folder.display())
             .fix("choose a new folder, or an empty one"));
     }
-    if let Some((name, snapshot)) = snapshot {
+    if let Some(snapshot) = snapshot {
         // First, so a folder holding a manifest always holds the document.
-        persistence::write(&snapshots_folder(folder).join(name), snapshot)?;
+        snapshot.write(folder)?;
     }
     persistence::write(
         &folder.join(MANIFEST),
@@ -159,8 +221,6 @@ pub struct Opened {
     /// What the user should know although the project opened: a change lost
     /// to a crash, history that could not be tidied up.
     pub warnings: Vec<Error>,
-    /// The snapshots the document holds, by file name.
-    pub snapshots: Vec<String>,
     /// The newest heartbeat of each session found, by session: who may be
     /// here, before the first ones are read.
     pub heartbeats: Vec<(String, Heartbeat)>,
@@ -174,20 +234,97 @@ impl Opened {
             id,
             loro: LoroDoc::new(),
             warnings: Vec::new(),
-            snapshots: Vec::new(),
             heartbeats: Vec::new(),
             consolidation: None,
         }
     }
 }
 
-/// The snapshot opening wrote of everything it read, and the files it
-/// covers: every older snapshot, and every segment no session will append to
-/// again - its session wrote a newer one, or is gone. Those are deleted once
-/// every live session holds the snapshot.
+/// The snapshot opening wrote of everything it read, as the version it
+/// holds, and the files it covers: every older snapshot, and every segment
+/// no session will append to again - its session wrote a newer one, or is
+/// gone. Those are deleted once every live session holds that version.
+#[derive(Debug)]
 pub struct Consolidation {
-    pub snapshot: String,
+    pub version: VersionVector,
     pub covers: Vec<PathBuf>,
+}
+
+/// The document's files a project folder holds, listed once.
+#[derive(Default)]
+struct Listing {
+    snapshots: Vec<PathBuf>,
+    sessions: BTreeMap<String, SessionFiles>,
+}
+
+#[derive(Default)]
+struct SessionFiles {
+    /// By index.
+    segments: BTreeMap<u32, PathBuf>,
+    heartbeats: Vec<PathBuf>,
+}
+
+impl Listing {
+    fn of(folder: &Path) -> Result<Self> {
+        let mut listing = Listing::default();
+        let files = utils::dir_entries(&snapshots_folder(folder))?
+            .into_iter()
+            .chain(
+                utils::dir_entries(&sync_folder(folder))?
+                    .iter()
+                    .map(|session| utils::dir_entries(session))
+                    .collect::<Result<Vec<_>>>()?
+                    .into_iter()
+                    .flatten(),
+            );
+        for path in files {
+            match ProjectFile::parse(folder, &path) {
+                Some(ProjectFile::Snapshot { .. }) => listing.snapshots.push(path),
+                Some(ProjectFile::Segment { session, index }) => {
+                    listing
+                        .sessions
+                        .entry(session)
+                        .or_default()
+                        .segments
+                        .insert(index, path);
+                }
+                Some(ProjectFile::Heartbeat { session, .. }) => {
+                    listing
+                        .sessions
+                        .entry(session)
+                        .or_default()
+                        .heartbeats
+                        .push(path);
+                }
+                None => {}
+            }
+        }
+        Ok(listing)
+    }
+
+    /// Merges every snapshot and every segment into `loro`.
+    fn read_into(&self, loro: &LoroDoc, warnings: &mut Vec<Error>) -> Result<()> {
+        for snapshot in &self.snapshots {
+            let bytes = utils::read_file(snapshot)?.unwrap_or_default();
+            loro.import(&bytes)
+                .with_context(|| format!("'{}' is damaged", snapshot.display()))
+                .fix("restore the project from a backup")?;
+        }
+        for files in self.sessions.values() {
+            read_segments(loro, files.segments.values(), warnings)?;
+        }
+        Ok(())
+    }
+}
+
+/// The document the project in `folder` holds, read and nothing else: what
+/// opening starts with, for a test.
+#[cfg(test)]
+pub fn read_document(folder: &Path) -> Result<(LoroDoc, Vec<Error>)> {
+    let loro = LoroDoc::new();
+    let mut warnings = Vec::new();
+    Listing::of(folder)?.read_into(&loro, &mut warnings)?;
+    Ok((loro, warnings))
 }
 
 /// Reads the project in `folder` into a new document, and consolidates it
@@ -209,64 +346,46 @@ pub fn open(folder: &Path) -> Result<Opened> {
         .fix("open it with the newer Coollab it was made with"));
     }
 
+    let listing = Listing::of(folder)?;
     let loro = LoroDoc::new();
     let mut warnings = Vec::new();
-    let snapshots: Vec<PathBuf> = utils::dir_entries(&snapshots_folder(folder))?
-        .into_iter()
-        .filter(|file| is_snapshot(file))
-        .collect();
-    for snapshot in &snapshots {
-        let bytes = utils::read_file(snapshot)?.unwrap_or_default();
-        loro.import(&bytes)
-            .with_context(|| format!("'{}' is damaged", snapshot.display()))
-            .fix("restore the project from a backup")?;
-    }
-    let sessions = utils::dir_entries(&sync_folder(folder))?;
+    listing.read_into(&loro, &mut warnings)?;
+
+    let now = utils::now_unix_seconds();
     let mut heartbeats = Vec::new();
-    let mut covers: Vec<PathBuf> = snapshots.clone();
-    for session in &sessions {
-        let heartbeat = newest_heartbeat(session);
-        let mut segments: Vec<(u32, PathBuf)> = utils::dir_entries(session)?
-            .into_iter()
-            .filter_map(|file| Some((segment_index(&file)?, file)))
-            .collect();
-        segments.sort();
-        let is_live = heartbeat.as_ref().is_some_and(Heartbeat::is_fresh);
+    let mut covers: Vec<PathBuf> = listing.snapshots.clone();
+    for (session, files) in &listing.sessions {
+        let heartbeat = files
+            .heartbeats
+            .iter()
+            .filter_map(|path| read_heartbeat(path))
+            .max_by_key(|heartbeat| heartbeat.written_at_unix_seconds);
+        let is_live = heartbeat
+            .as_ref()
+            .is_some_and(|heartbeat| heartbeat.is_fresh(now));
         // Only the newest segment of a session still there may grow.
         let closed = match is_live {
-            true => segments.len().saturating_sub(1),
-            false => segments.len(),
+            true => files.segments.len().saturating_sub(1),
+            false => files.segments.len(),
         };
-        covers.extend(segments[..closed].iter().map(|(_, file)| file.clone()));
+        covers.extend(files.segments.values().take(closed).cloned());
         if !is_live {
-            covers.extend(
-                utils::dir_entries(session)?
-                    .into_iter()
-                    .filter(|file| is_heartbeat(file)),
-            );
+            covers.extend(files.heartbeats.iter().cloned());
         }
-        if let (Some(heartbeat), Some(name)) = (heartbeat, session.file_name()) {
-            heartbeats.push((name.to_string_lossy().into_owned(), heartbeat));
+        if let Some(heartbeat) = heartbeat {
+            heartbeats.push((session.clone(), heartbeat));
         }
-        read_segments(&loro, segments.iter().map(|(_, file)| file), &mut warnings)?;
     }
-    let mut held: Vec<String> = snapshots
-        .iter()
-        .map(|file| utils::display_filename(file))
-        .collect();
-    let folds_something = covers.iter().any(|file| !is_snapshot(file)) || snapshots.len() > 1;
+    let folds_something =
+        covers.iter().any(|file| !listing.snapshots.contains(file)) || listing.snapshots.len() > 1;
     let consolidation = match folds_something {
-        true => match write_snapshot(folder, &loro) {
-            Ok(snapshot) => {
-                held.push(snapshot.clone());
-                Some(Consolidation { snapshot, covers })
-            }
+        true => match Snapshot::of(&loro).and_then(|snapshot| snapshot.write(folder)) {
+            Ok(()) => Some(Consolidation {
+                version: loro.oplog_vv(),
+                covers,
+            }),
             Err(error) => {
-                warnings.push(
-                    error
-                        .context("could not tidy up the project's history")
-                        .fix("check the project's folder is writable"),
-                );
+                warnings.push(could_not_tidy_up(error));
                 None
             }
         },
@@ -276,28 +395,17 @@ pub fn open(folder: &Path) -> Result<Opened> {
         id: manifest.id,
         loro,
         warnings,
-        snapshots: held,
         heartbeats,
         consolidation,
     })
 }
 
-/// The index of the segment at `path`; `None` for another file.
-fn segment_index(path: &Path) -> Option<u32> {
-    if !is_segment(path) {
-        return None;
-    }
-    path.file_stem()?.to_str()?.parse().ok()
-}
-
-/// Writes a snapshot of everything `loro` holds, answering its name.
-fn write_snapshot(folder: &Path, loro: &LoroDoc) -> Result<String> {
-    let snapshot = loro
-        .export(ExportMode::Snapshot)
-        .internal_context("could not export the project")?;
-    let name = snapshot_name(loro);
-    utils::write_atomically(&snapshots_folder(folder).join(&name), &snapshot)?;
-    Ok(name)
+/// What failing to consolidate, or to delete what a consolidation covers,
+/// says.
+pub fn could_not_tidy_up(error: Error) -> Error {
+    error
+        .context("could not tidy up the project's history")
+        .fix("check the project's folder is writable")
 }
 
 /// Merges the records of `segments` into `loro`. A torn last record is one

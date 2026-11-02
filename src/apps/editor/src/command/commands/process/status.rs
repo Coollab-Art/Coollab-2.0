@@ -20,7 +20,7 @@ impl Command for Status {
         Ok(CommandOutput::Json(json!({
             "person": ctx.settings.person(),
             "others_here": ctx.projects.current.as_ref().map(|project| {
-                live_persons(project, ctx.document)
+                live_persons(project.session(), ctx.document)
                     .into_iter()
                     .map(|(person, seen_seconds_ago)| json!({ "person": person, "seen_seconds_ago": seen_seconds_ago }))
                     .collect::<Vec<_>>()

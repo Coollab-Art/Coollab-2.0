@@ -1,4 +1,4 @@
-use super::require_unsettled;
+use super::{require_unsettled, session};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -18,7 +18,7 @@ pub struct Keep {
 
 impl Command for Keep {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.document.settle_conflict(self.id);
+        session(ctx)?.settle_conflict(self.id);
         Ok(CommandOutput::Nothing.into())
     }
 

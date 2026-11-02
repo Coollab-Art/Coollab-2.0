@@ -74,19 +74,20 @@ impl Document {
         scene: Option<SceneId>,
         edits: &mut Vec<Edit>,
     ) -> Result<AssetId> {
+        let stored = |revision| Asset {
+            file: AssetFile::stored_like(&file.path),
+            copy_from: Some(file.path.clone()),
+            content_hash: Some(file.content_hash),
+            revision,
+            refreshed_by: self.own_name(),
+        };
         let previous = previous.and_then(|id| Some((id, self.assets.get(&id)?)));
         match previous {
             Some((id, asset)) if asset.content_hash == Some(file.content_hash) => return Ok(id),
             Some((id, asset)) if !self.asset_used_elsewhere(id, scene) => {
                 edits.push(Edit::UpdateAsset {
                     id,
-                    asset: Asset {
-                        file: AssetFile::stored_like(&file.path),
-                        copy_from: Some(file.path.clone()),
-                        content_hash: Some(file.content_hash),
-                        revision: asset.revision + 1,
-                        refreshed_by: self.own_person().map(|person| person.name.clone()),
-                    },
+                    asset: stored(asset.revision + 1),
                 });
                 return Ok(id);
             }
@@ -98,13 +99,7 @@ impl Document {
         let id = AssetId::new()?;
         edits.push(Edit::AddAsset {
             id,
-            asset: Asset {
-                file: AssetFile::stored_like(&file.path),
-                copy_from: Some(file.path.clone()),
-                content_hash: Some(file.content_hash),
-                revision: 0,
-                refreshed_by: self.own_person().map(|person| person.name.clone()),
-            },
+            asset: stored(0),
         });
         Ok(id)
     }

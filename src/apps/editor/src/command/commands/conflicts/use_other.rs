@@ -1,4 +1,4 @@
-use super::require_unsettled;
+use super::{require_unsettled, session, unsettled};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -24,24 +24,20 @@ pub struct UseOther {
 // which needs the version before each history entry (`command::History`).
 impl Command for UseOther {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let conflict = ctx
-            .document
+        let conflict = session(ctx)?
             .settle_conflict(self.id)
             .with_internal_context(|| format!("settling conflict {}, which is settled", self.id))?;
         let edit = conflict
-            .edit_to_the_other()?
+            .use_other
             .with_internal_context(|| format!("conflict {} is on a field no edit sets", self.id))?;
         ctx.apply(edit)?;
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let Some((_, conflict)) = ctx
-            .document
-            .conflicts()
-            .iter()
-            .find(|(found, _)| *found == self.id)
-            && matches!(conflict.edit_to_the_other(), Ok(None) | Err(_))
+        if unsettled(ctx)
+            .and_then(|conflicts| conflicts.get(&self.id))
+            .is_some_and(|conflict| conflict.use_other.is_none())
         {
             return Availability::Unavailable {
                 reason: "this change can only be kept".to_owned(),

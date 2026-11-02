@@ -111,6 +111,9 @@ pub struct EditorEnvironment {
     pub server_port: Option<u16>,
     /// What the OS file picker is modal to. `None` without a window.
     pub dialog_parent: Option<Arc<Window>>,
+    /// Where the task system's "now" comes from: a test drives it by hand.
+    /// `None` is the system's clock.
+    pub clock: Option<tasks::Clock>,
 }
 
 pub struct EditorState {
@@ -153,20 +156,6 @@ pub struct EditorState {
     /// Which scenes' origins hold a newer version, and which files the
     /// project misses.
     origins: Origins,
-    /// The project's other sessions being watched.
-    session_watch: Option<sessions::SessionWatch>,
-    /// The linked files this session claimed to copy in for those who miss
-    /// them, and when: copied once the claim settled.
-    claimed: BTreeMap<AssetId, std::time::Instant>,
-    claim_settles_after: std::time::Duration,
-    /// The document's revision and the file check the missing files were
-    /// last shared at.
-    shared_files_checked_at: Option<(u64, u64)>,
-    /// The project and session that told the others it left.
-    said_goodbye: Option<(std::path::PathBuf, String)>,
-    /// What opening consolidated, until every live session holds its
-    /// snapshot.
-    consolidations: Vec<crate::project::Consolidation>,
     /// The project's files being watched, and their watcher once built.
     project_watch: Option<(
         BTreeSet<std::path::PathBuf>,
@@ -258,6 +247,7 @@ impl EditorState {
             load_node_files,
             server_port,
             dialog_parent,
+            clock,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
         let device = runtime.wgpu().device.clone();
@@ -271,7 +261,10 @@ impl EditorState {
             egui_wgpu::RendererOptions::default(),
         );
 
-        let tasks = Tasks::new(tasks::Config::default())?;
+        let tasks = match clock {
+            Some(clock) => Tasks::with_clock(tasks::Config::default(), clock)?,
+            None => Tasks::new(tasks::Config::default())?,
+        };
         // The Main and Gpu lanes only run inside a frame, so work for them
         // asks for one.
         tasks.set_wake_hook({
@@ -381,12 +374,6 @@ impl EditorState {
             origins: Origins::default(),
             failed_follows: BTreeSet::new(),
             project_watch: None,
-            session_watch: None,
-            consolidations: Vec::new(),
-            said_goodbye: None,
-            claimed: BTreeMap::new(),
-            claim_settles_after: crate::project::CLAIM_SETTLES_AFTER,
-            shared_files_checked_at: None,
             watch_looked_for_at: None,
             tasks,
             compiling: None,

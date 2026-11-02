@@ -1,5 +1,4 @@
 use crate::editor_state::EditorState;
-use loro::VersionVector;
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
@@ -8,8 +7,8 @@ use tasks::{
 };
 use utils::Result;
 
-/// Appends the changes the project's folder does not hold yet, as one
-/// record. One run at a time, so records land in the order the changes were
+/// Appends this session's changes the project's folder does not hold yet,
+/// as one record. One run at a time, so records land in the order the changes were
 /// made.
 #[derive(Debug)]
 pub struct SaveProject;
@@ -18,8 +17,9 @@ pub struct SaveProject;
 pub struct UnsavedChanges {
     pub segment: PathBuf,
     pub changes: Vec<u8>,
-    /// What the folder held before, to go back to if writing fails.
-    pub written_before: VersionVector,
+    /// How many of this session's changes the folder held before, to go
+    /// back to if writing fails.
+    pub written_before: i32,
 }
 
 impl Task for SaveProject {

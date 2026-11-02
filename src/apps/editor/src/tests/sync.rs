@@ -12,16 +12,20 @@ use super::{connect, place, undo};
 use crate::command::commands::{conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_authored;
 use crate::document::{
-    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_definitions,
-    input_id,
+    AssetFile, AssetId, Claim, Conflict, Document, Edit, Field, NodeId, Person, derive_definitions,
+    input_id, session_name,
 };
-use crate::project::{ImportMode, ReadFromOthers, now_unix_seconds};
+use crate::project::{
+    CLAIM_SETTLES_AFTER, Heartbeat, ImportMode, ProjectFile, ReadFromOthers, read_document,
+    write_heartbeat,
+};
 use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
 use egui::{Pos2, Vec2};
-use loro::{LoroDoc, VersionVector};
+use loro::{ExportMode, LoroDoc};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use values::prelude::{FloatValue, Value};
 
 /// Another session of the project, writing into its folder as another
@@ -29,37 +33,24 @@ use values::prelude::{FloatValue, Value};
 /// built from what the folder holds.
 struct Teammate {
     document: Document,
-    written: VersionVector,
+    /// How many of its own changes its segments hold.
+    written: i32,
     segment: PathBuf,
     folder: PathBuf,
 }
 
 impl Teammate {
     fn join(folder: &Path) -> Self {
-        let loro = LoroDoc::new();
-        for file in files_under(&folder.join(".coollab")) {
-            match file.extension().and_then(|extension| extension.to_str()) {
-                Some("loro") => loro
-                    .import(&std::fs::read(&file).unwrap())
-                    .map(|_| ())
-                    .unwrap(),
-                Some("segment") => {
-                    let records = persistence::read_records(&file).unwrap().records;
-                    loro.import_batch(&records).map(|_| ()).unwrap();
-                }
-                _ => {}
-            }
+        let (loro, _) = read_document(folder).unwrap();
+        let segment = ProjectFile::Segment {
+            session: session_name(loro.peer_id()),
+            index: 0,
         }
-        let written = loro.oplog_vv();
-        let segment = folder
-            .join(".coollab")
-            .join("sync")
-            .join(format!("{:016x}", loro.peer_id()))
-            .join("0.segment");
+        .path(folder);
         let definitions = derive_definitions(&loro).unwrap();
         Self {
             document: Document::from_loro(loro, definitions).unwrap(),
-            written,
+            written: 0,
             segment,
             folder: folder.to_owned(),
         }
@@ -86,17 +77,16 @@ impl Teammate {
     fn apply_as_snapshot(&mut self, edit: Edit) {
         edit.apply(&mut self.document).unwrap();
         self.document.commit(None);
-        let (snapshot, _) = self.document.snapshot().unwrap();
-        let path = self
-            .folder
-            .join(".coollab")
-            .join("snapshots")
-            .join(format!("{}-teammate.loro", self.session()));
+        let snapshot = self.document.loro().export(ExportMode::Snapshot).unwrap();
+        let path = ProjectFile::Snapshot {
+            name: format!("{}-teammate.loro", self.session()),
+        }
+        .path(&self.folder);
         utils::write_atomically(&path, &snapshot).unwrap();
     }
 
     fn session(&self) -> String {
-        format!("{:016x}", self.document.loro().peer_id())
+        session_name(self.document.loro().peer_id())
     }
 
     /// Records who the teammate is, as a session does when it starts.
@@ -110,20 +100,12 @@ impl Teammate {
         });
     }
 
-    /// Says the teammate was here `seconds_ago`.
+    /// Says the teammate was here `seconds_ago`, holding what its document
+    /// holds.
     fn beat(&self, seconds_ago: u64) {
-        self.beat_holding(seconds_ago, &[]);
-    }
-
-    /// Says the teammate was here `seconds_ago`, holding `snapshots`.
-    fn beat_holding(&self, seconds_ago: u64, snapshots: &[String]) {
-        let heartbeat = serde_json::json!({
-            "written_at_unix_seconds": now_unix_seconds() - seconds_ago,
-            "snapshots": snapshots,
-        })
-        .to_string();
-        let path = self.segment.with_file_name("heartbeat-0.json5");
-        utils::write_atomically(&path, heartbeat.as_bytes()).unwrap();
+        let mut heartbeat = Heartbeat::new(&self.document.loro().oplog_vv());
+        heartbeat.written_at_unix_seconds -= seconds_ago;
+        write_heartbeat(&self.folder, &self.session(), 0, &heartbeat).unwrap();
     }
 
     /// Makes `edit` and appends it to the teammate's segment.
@@ -137,7 +119,11 @@ impl Teammate {
     fn change(&mut self, edit: Edit) -> Vec<u8> {
         edit.apply(&mut self.document).unwrap();
         self.document.commit(None);
-        let (changes, written) = self.document.changes_since(&self.written).unwrap().unwrap();
+        let (changes, written) = self
+            .document
+            .own_changes_since(self.written)
+            .unwrap()
+            .unwrap();
         self.written = written;
         changes
     }
@@ -156,7 +142,6 @@ impl Teammate {
             .flat_map(|file| persistence::read_records(&file).unwrap().records)
             .collect();
         self.document.import(&records).unwrap();
-        self.written = self.document.loro().oplog_vv();
     }
 }
 
@@ -218,6 +203,7 @@ fn a_session_records_who_it_is() {
         .as_ref()
         .unwrap()
         .session()
+        .name()
         .to_owned();
     let person = editor.document().person(&session).unwrap();
     assert!(!person.name.is_empty());
@@ -233,7 +219,7 @@ fn a_teammate_is_here_while_their_heartbeat_is_fresh() {
     teammate.beat(0);
     let names = |editor: &TestEditor| -> Vec<String> {
         let project = editor.projects().current.as_ref().unwrap();
-        live_persons(project, editor.document())
+        live_persons(project.session(), editor.document())
             .into_iter()
             .map(|(name, _)| name)
             .collect()
@@ -259,6 +245,7 @@ fn a_session_writes_its_heartbeat() {
         .as_ref()
         .unwrap()
         .session()
+        .name()
         .to_owned();
     let own = folder(&editor).join(".coollab").join("sync").join(session);
     editor.step_until("a heartbeat is written", |_| {
@@ -266,17 +253,6 @@ fn a_session_writes_its_heartbeat() {
             .iter()
             .any(|file| utils::display_filename(file).starts_with("heartbeat-"))
     });
-}
-
-/// The editor's own snapshot, written when it opened the project.
-fn own_snapshot(editor: &TestEditor) -> String {
-    let project = editor.projects().current.as_ref().unwrap();
-    project
-        .held_snapshots()
-        .iter()
-        .find(|name| name.starts_with(project.session()))
-        .unwrap()
-        .clone()
 }
 
 /// Opening folds what a session that is gone wrote into one snapshot, and
@@ -310,7 +286,7 @@ fn opening_folds_a_gone_sessions_files_into_one_snapshot() {
 }
 
 /// What a consolidation covers goes only once every session still here holds
-/// its snapshot, and a segment such a session may still append to never goes.
+/// all it holds, and a segment such a session may still append to never goes.
 #[test]
 fn covered_files_wait_for_every_session_still_here() {
     let mut editor = TestEditor::new();
@@ -327,15 +303,16 @@ fn covered_files_wait_for_every_session_still_here() {
         to: Pos2::new(200.0, 0.0),
     });
     teammate.beat(0);
+    // A change the teammate has not read yet.
+    place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
+    editor.settle();
 
     let mut editor = editor.restart();
     editor.settle();
-    assert!(
-        closed.exists(),
-        "the teammate does not hold the snapshot yet"
-    );
+    assert!(closed.exists(), "the teammate does not hold everything yet");
 
-    teammate.beat_holding(0, &[own_snapshot(&editor)]);
+    teammate.catch_up();
+    teammate.beat(0);
     editor.step_until("the closed segment is gone", |_| !closed.exists());
     assert!(
         teammate.segment.exists(),
@@ -409,7 +386,6 @@ fn a_missing_link_is_published_for_the_others() {
 #[test]
 fn a_link_a_teammate_misses_is_copied_in() {
     let mut editor = TestEditor::new();
-    editor.set_claim_settles_after(std::time::Duration::ZERO);
     let elsewhere = tempfile::tempdir().unwrap();
     let asset = link(&mut editor, &elsewhere.path().join("clip.png"));
 
@@ -419,6 +395,10 @@ fn a_link_a_teammate_misses_is_copied_in() {
         machine_id: "the teammate's machine".to_owned(),
         person: Some("Bob (laptop)".to_owned()),
     });
+    editor.step_until("the file is claimed", |editor| {
+        editor.document().claim(asset).is_some()
+    });
+    editor.advance(CLAIM_SETTLES_AFTER);
     editor.step_until("the file is copied in", |editor| {
         matches!(
             editor.document().asset(asset).map(|asset| &asset.file),
@@ -458,6 +438,7 @@ fn a_teammates_changes_never_go_into_my_segments() {
         .as_ref()
         .unwrap()
         .session()
+        .name()
         .to_owned();
     let mine = LoroDoc::new();
     for segment in files_under(&folder(&editor).join(".coollab").join("sync").join(session)) {
@@ -475,6 +456,7 @@ fn own_segments(editor: &TestEditor) -> Vec<PathBuf> {
         .as_ref()
         .unwrap()
         .session()
+        .name()
         .to_owned();
     files_under(&folder(editor).join(".coollab").join("sync").join(session))
         .into_iter()
@@ -490,10 +472,9 @@ fn own_segments(editor: &TestEditor) -> Vec<PathBuf> {
 #[test]
 fn a_session_writes_a_new_segment_once_the_current_one_is_old() {
     let mut editor = TestEditor::new();
-    editor
-        .projects_mut()
-        .set_segment_lifetime(std::time::Duration::ZERO);
     let first = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    editor.advance(Duration::from_secs(31));
     let second = place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
     editor.settle();
     assert!(own_segments(&editor).len() >= 2);
@@ -591,9 +572,7 @@ fn a_teammates_change_ends_my_gesture() {
     });
     editor.merge_sessions(ReadFromOthers {
         records: vec![change],
-        snapshots: Vec::new(),
-        heartbeats: Vec::new(),
-        failure: None,
+        ..ReadFromOthers::default()
     });
     assert_eq!(node_pos(&editor, theirs), theirs_to);
     editor.run_command(moves(20.0)).unwrap();
@@ -655,6 +634,7 @@ fn quitting_tells_the_others_at_once() {
         .as_ref()
         .unwrap()
         .session()
+        .name()
         .to_owned();
     let own = folder(&editor).join(".coollab").join("sync").join(session);
     let _editor = editor.restart();
@@ -685,13 +665,15 @@ fn reopening_keeps_one_snapshot() {
 #[test]
 fn a_link_someone_else_claimed_is_left_to_them() {
     let mut editor = TestEditor::new();
-    editor.set_claim_settles_after(std::time::Duration::ZERO);
     let elsewhere = tempfile::tempdir().unwrap();
     let asset = link(&mut editor, &elsewhere.path().join("clip.png"));
     let mut teammate = Teammate::join(&folder(&editor));
-    let bob = Person {
-        name: "Bob (laptop)".to_owned(),
-        machine_id: "the machine of Bob".to_owned(),
+    let bob = Claim {
+        person: Person {
+            name: "Bob (laptop)".to_owned(),
+            machine_id: "the machine of Bob".to_owned(),
+        },
+        at_unix_seconds: utils::now_unix_seconds(),
     };
     teammate.apply(Edit::SetMissing {
         asset,
@@ -705,6 +687,7 @@ fn a_link_someone_else_claimed_is_left_to_them() {
     editor.step_until("the claim is read", |editor| {
         editor.document().claim(asset).is_some()
     });
+    editor.advance(CLAIM_SETTLES_AFTER);
     for _ in 0..30 {
         editor.step();
     }
@@ -720,7 +703,6 @@ fn a_link_someone_else_claimed_is_left_to_them() {
 #[test]
 fn a_link_i_miss_too_is_not_claimed() {
     let mut editor = TestEditor::new();
-    editor.set_claim_settles_after(std::time::Duration::ZERO);
     let elsewhere = tempfile::tempdir().unwrap();
     let path = elsewhere.path().join("clip.png");
     let asset = link(&mut editor, &path);
@@ -747,7 +729,13 @@ fn a_link_i_miss_too_is_not_claimed() {
 
 /// The conflicts not settled yet.
 fn conflicts(editor: &TestEditor) -> Vec<(u64, Conflict)> {
-    editor.document().conflicts().to_vec()
+    let project = editor.projects().current.as_ref().unwrap();
+    project
+        .session()
+        .conflicts()
+        .iter()
+        .map(|(id, conflict)| (*id, conflict.clone()))
+        .collect()
 }
 
 /// Moves `node` to `to` in the editor, as a drag would.
@@ -981,4 +969,78 @@ fn undoing_my_change_over_a_teammates_brings_back_theirs() {
     move_to(&mut editor, node, Pos2::new(100.0, 0.0));
     undo(&mut editor);
     assert_eq!(node_pos(&editor, node), theirs);
+}
+
+/// A claim a session left as it quit, before it settled, is the next
+/// session's on that machine to finish: the file is still copied in.
+#[test]
+fn a_claim_left_by_a_session_that_quit_is_finished_by_the_next() {
+    let mut editor = TestEditor::new();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let asset = link(&mut editor, &elsewhere.path().join("clip.png"));
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.apply(Edit::SetMissing {
+        asset,
+        machine_id: "the teammate's machine".to_owned(),
+        person: Some("Bob (laptop)".to_owned()),
+    });
+    editor.step_until("the file is claimed", |editor| {
+        editor.document().claim(asset).is_some()
+    });
+
+    let mut editor = editor.restart();
+    assert!(editor.document().claim(asset).is_some());
+    editor.advance(CLAIM_SETTLES_AFTER);
+    editor.step_until("the file is copied in", |editor| {
+        matches!(
+            editor.document().asset(asset).map(|asset| &asset.file),
+            Some(AssetFile::Stored { .. })
+        )
+    });
+}
+
+fn heartbeats_of(folder: &Path, session: &str) -> usize {
+    files_under(&folder.join(".coollab").join("sync").join(session))
+        .into_iter()
+        .filter(|file| {
+            matches!(
+                ProjectFile::parse(folder, file),
+                Some(ProjectFile::Heartbeat { .. })
+            )
+        })
+        .count()
+}
+
+/// Saving a project elsewhere ends its session in the folder it leaves: the
+/// others there take it for gone at once.
+#[test]
+fn saving_elsewhere_says_goodbye_to_the_folder_left() {
+    let mut editor = TestEditor::new();
+    let saved = tempfile::tempdir().unwrap();
+    let first = saved.path().join("first");
+    editor
+        .run_command(project::SaveAs {
+            path: first.clone(),
+        })
+        .unwrap();
+    let session = editor
+        .projects()
+        .current
+        .as_ref()
+        .unwrap()
+        .session()
+        .name()
+        .to_owned();
+    editor.step_until("a heartbeat is written", |_| {
+        heartbeats_of(&first, &session) > 0
+    });
+
+    editor
+        .run_command(project::SaveAs {
+            path: saved.path().join("second"),
+        })
+        .unwrap();
+    editor.step_until("the heartbeats left behind are gone", |_| {
+        heartbeats_of(&first, &session) == 0
+    });
 }

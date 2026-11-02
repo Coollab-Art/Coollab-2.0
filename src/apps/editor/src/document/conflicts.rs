@@ -2,13 +2,14 @@
 //! value since the version they both had. Loro merges them by itself and keeps
 //! one value, chosen by the sessions' random ids, which nobody can predict -
 //! so each is offered to the user to settle, with both values, never as a
-//! winner (`207-Project Document and Sync.md`).
+//! winner (`207-Project Document and Sync.md`). Found here, kept by the
+//! session that saw both sides (`project::Session`).
 
-use super::{AuthoredNode, Document, Edit, NodeId, SceneId, store};
+use super::{AuthoredNode, Document, Edit, NodeId, SceneId, session_name, store};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
-use loro::{ContainerID, Frontiers, ID, Index, LoroValue, ValueOrContainer, VersionVector};
+use loro::{ContainerID, Frontiers, ID, Index, LoroValue, PeerID, ValueOrContainer, VersionVector};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt};
 use values::prelude::Value;
@@ -25,6 +26,12 @@ pub struct Conflict {
     pub theirs: LoroValue,
     /// Whether the document kept this session's value.
     pub kept_mine: bool,
+    /// What gives the field the value the document did not keep; `None` for
+    /// a field no edit sets, which can only be kept.
+    pub use_other: Option<Edit>,
+    /// `mine` and `theirs` as one short line each, for the merge review.
+    pub mine_short: String,
+    pub theirs_short: String,
 }
 
 /// What a conflicting field is, as far as it can be told apart.
@@ -40,66 +47,57 @@ pub enum Field {
 }
 
 impl Conflict {
-    /// The edit that gives the field the value the document did not keep;
-    /// `None` for a field no edit sets.
-    pub fn edit_to_the_other(&self) -> Result<Option<Edit>> {
-        let other = match self.kept_mine {
-            true => self.theirs.clone(),
-            false => self.mine.clone(),
-        };
-        Ok(Some(match &self.field {
-            Field::NodePosition(id) => Edit::MoveNode {
-                id: *id,
-                to: store::from_loro::<Pos2>(other)?,
-            },
-            Field::Node(id) => Edit::SetAuthored {
-                id: *id,
-                authored: store::from_loro::<AuthoredNode>(other)?,
-            },
-            Field::PinValue(id, input) => Edit::SetPinValue {
-                id: *id,
-                input: *input,
-                value: match other {
-                    LoroValue::Null => None,
-                    value => Some(store::from_loro::<Value>(value)?),
-                },
-            },
-            Field::SceneName(id) => Edit::RenameScene {
-                id: *id,
-                name: store::from_loro::<String>(other)?,
-            },
-            Field::Other(_) => return Ok(None),
-        }))
+    /// Whose value the document kept and that value as one short line -
+    /// `("yours", "[1.0,2.0]")` - then the same of the other one.
+    pub fn kept_and_other(&self) -> ((String, &str), (String, &str)) {
+        let mine = ("yours".to_owned(), self.mine_short.as_str());
+        let theirs = (format!("{}'s", self.other), self.theirs_short.as_str());
+        match self.kept_mine {
+            true => (mine, theirs),
+            false => (theirs, mine),
+        }
     }
 }
 
+/// The edit that gives `field` the value `value`; `None` for a field no edit
+/// sets.
+fn edit_setting(field: &Field, value: LoroValue) -> Result<Option<Edit>> {
+    Ok(Some(match field {
+        Field::NodePosition(id) => Edit::MoveNode {
+            id: *id,
+            to: store::from_loro::<Pos2>(value)?,
+        },
+        Field::Node(id) => Edit::SetAuthored {
+            id: *id,
+            authored: store::from_loro::<AuthoredNode>(value)?,
+        },
+        Field::PinValue(id, input) => Edit::SetPinValue {
+            id: *id,
+            input: *input,
+            value: match value {
+                LoroValue::Null => None,
+                value => Some(store::from_loro::<Value>(value)?),
+            },
+        },
+        Field::SceneName(id) => Edit::RenameScene {
+            id: *id,
+            name: store::from_loro::<String>(value)?,
+        },
+        Field::Other(_) => return Ok(None),
+    }))
+}
+
 impl Document {
-    /// Merges other peers' updates in, like [`Self::import`], and keeps
-    /// what they and this session changed at once for the user to settle.
-    pub(crate) fn import_finding_conflicts(&mut self, updates: &[Vec<u8>]) -> Result<()> {
+    /// Merges other peers' updates in, like [`Self::import`], and answers
+    /// what they and this session changed at once.
+    pub(crate) fn import_finding_conflicts(
+        &mut self,
+        updates: &[Vec<u8>],
+    ) -> Result<Vec<Conflict>> {
         let before = self.loro.oplog_vv();
         let before_frontiers = self.loro.oplog_frontiers();
         self.import(updates)?;
-        for conflict in self.conflicts_since(&before, &before_frontiers)? {
-            // A newer conflict on the same field replaces the older one.
-            self.conflicts
-                .retain(|(_, unsettled)| unsettled.field != conflict.field);
-            self.conflicts_found += 1;
-            self.conflicts.push((self.conflicts_found, conflict));
-        }
-        Ok(())
-    }
-
-    /// What this session and others changed at once, not settled yet, each
-    /// with its id.
-    pub fn conflicts(&self) -> &[(u64, Conflict)] {
-        &self.conflicts
-    }
-
-    /// Settles the conflict `id`, answering it; `None` once settled.
-    pub fn settle_conflict(&mut self, id: u64) -> Option<Conflict> {
-        let index = self.conflicts.iter().position(|(found, _)| *found == id)?;
-        Some(self.conflicts.remove(index).1)
+        self.conflicts_since(&before, &before_frontiers)
     }
 
     /// What this session, at `mine`, and the changes imported since changed
@@ -110,18 +108,24 @@ impl Document {
         mine: &VersionVector,
         mine_frontiers: &Frontiers,
     ) -> Result<Vec<Conflict>> {
-        let after = self.loro.oplog_vv();
-        // The newest change of each peer that brought some: what the others
-        // had when they made them.
-        let heads: Vec<ID> = after
+        // The peers that brought changes, and the newest of each: what the
+        // others had when they made them.
+        let arrived: Vec<(PeerID, i32)> = self
+            .loro
+            .oplog_vv()
             .iter()
-            .filter(|(peer, end)| mine.get(peer).is_none_or(|known| known < end))
-            .map(|(peer, end)| ID::new(*peer, end - 1))
+            .filter(|(peer, end)| mine.get(peer).is_none_or(|known| known < *end))
+            .map(|(peer, end)| (*peer, *end))
             .collect();
-        if heads.is_empty() {
+        if arrived.is_empty() {
             return Ok(Vec::new());
         }
-        let theirs_frontiers = Frontiers::from(heads);
+        let theirs_frontiers = Frontiers::from(
+            arrived
+                .iter()
+                .map(|(peer, end)| ID::new(*peer, end - 1))
+                .collect::<Vec<_>>(),
+        );
         let theirs = self
             .loro
             .frontiers_to_vv(&theirs_frontiers)
@@ -146,12 +150,16 @@ impl Document {
             .loro
             .diff(&common, &theirs_frontiers)
             .internal_context("could not read what the others changed")?;
-        let other = self.other_person(mine);
-        Ok(self.both_set(&ours, &others, &other))
+        // Who they are, by the first that recorded it.
+        let other = arrived
+            .iter()
+            .find_map(|(peer, _)| self.person(&session_name(*peer)))
+            .map_or_else(|| "Someone".to_owned(), |person| person.name.clone());
+        self.both_set(&ours, &others, &other)
     }
 
     /// The fields `ours` and `others` both set, to different values.
-    fn both_set(&self, ours: &DiffBatch, others: &DiffBatch, other: &str) -> Vec<Conflict> {
+    fn both_set(&self, ours: &DiffBatch, others: &DiffBatch, other: &str) -> Result<Vec<Conflict>> {
         let others: HashMap<&ContainerID, &Diff> = others.iter().collect();
         let mut conflicts = Vec::new();
         for (container, diff) in ours.iter() {
@@ -166,23 +174,31 @@ impl Document {
                 if mine_value == theirs_value {
                     continue;
                 }
-                let field = self.field(container, key);
-                let kept = self.current_value(container, key);
+                let path = self.path_of(container, key);
+                let field = store::field_at(&path);
+                let kept_mine = self.current_value(&path) == mine_value;
+                let not_kept = match kept_mine {
+                    true => theirs_value.clone(),
+                    false => mine_value.clone(),
+                };
                 conflicts.push(Conflict {
+                    use_other: edit_setting(&field, not_kept)?,
                     field,
                     other: other.to_owned(),
-                    kept_mine: kept == mine_value,
+                    kept_mine,
+                    mine_short: short(&mine_value),
+                    theirs_short: short(&theirs_value),
                     mine: mine_value,
                     theirs: theirs_value,
                 });
             }
         }
-        conflicts
+        Ok(conflicts)
     }
 
-    /// What the field `key` of `container` holds now.
-    fn current_value(&self, container: &ContainerID, key: &str) -> LoroValue {
-        match self.loro.get_by_path(&self.path_of(container, key)) {
+    /// What the field at `path` holds now.
+    fn current_value(&self, path: &[Index]) -> LoroValue {
+        match self.loro.get_by_path(path) {
             Some(ValueOrContainer::Value(value)) => value,
             _ => LoroValue::Null,
         }
@@ -200,44 +216,6 @@ impl Document {
         path.push(Index::Key(key.into()));
         path
     }
-
-    /// What the field `key` of `container` is, told apart by its path:
-    /// `scenes/<scene>/nodes/<node>/pos`, `.../pin_values/<input>`.
-    fn field(&self, container: &ContainerID, key: &str) -> Field {
-        let keys: Vec<String> = self
-            .path_of(container, key)
-            .iter()
-            .map(|index| match index {
-                Index::Key(key) => key.to_string(),
-                Index::Seq(position) => position.to_string(),
-                Index::Node(node) => format!("{node:?}"),
-            })
-            .collect();
-        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-        let parsed = match keys.as_slice() {
-            ["scenes", scene, "name"] => scene.parse().ok().map(Field::SceneName),
-            ["scenes", _, "nodes", node, "pos"] => node.parse().ok().map(Field::NodePosition),
-            ["scenes", _, "nodes", node, "authored"] => node.parse().ok().map(Field::Node),
-            ["scenes", _, "nodes", node, "pin_values", input] => node
-                .parse()
-                .ok()
-                .zip(input.parse().ok())
-                .map(|(node, input)| Field::PinValue(node, InputId(input))),
-            _ => None,
-        };
-        parsed.unwrap_or_else(|| Field::Other(keys.join("/")))
-    }
-
-    /// Who the other sessions merged in are, by the newest change of one
-    /// this session had not seen: "Bob (laptop)", or "Someone".
-    fn other_person(&self, mine: &VersionVector) -> String {
-        self.loro
-            .oplog_vv()
-            .iter()
-            .filter(|(peer, end)| mine.get(peer).is_none_or(|known| known < *end))
-            .find_map(|(peer, _)| self.person(&format!("{peer:016x}")))
-            .map_or_else(|| "Someone".to_owned(), |person| person.name.clone())
-    }
 }
 
 /// A map entry's value as a plain value; `Null` for one removed, or holding
@@ -246,5 +224,18 @@ fn plain(value: &Option<ValueOrContainer>) -> LoroValue {
     match value {
         Some(ValueOrContainer::Value(value)) => value.clone(),
         _ => LoroValue::Null,
+    }
+}
+
+/// A value as one short line: what it is, not all of it.
+fn short(value: &LoroValue) -> String {
+    const LONGEST: usize = 60;
+    let text = match value {
+        LoroValue::Null => "removed".to_owned(),
+        value => serde_json::to_string(value).unwrap_or_default(),
+    };
+    match text.char_indices().nth(LONGEST) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text,
     }
 }

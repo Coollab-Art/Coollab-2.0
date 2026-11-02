@@ -1,39 +1,35 @@
 //! Who else has the open project open: the persons of its other live
 //! sessions, from their heartbeats - which a sync client carries with a delay,
-//! so on Drive it can be a minute or two late either way.
+//! so on Google Drive it can be a minute or two late either way.
 
 use crate::document::Document;
-use crate::project::{Project, now_unix_seconds};
+use crate::project::Session;
 
 /// The other live sessions, each as the person it is and how long ago it last
 /// said it is here, in seconds.
-pub fn live_persons<'a>(project: &'a Project, document: &'a Document) -> Vec<(String, u64)> {
-    project
-        .live_sessions(now_unix_seconds())
-        .into_iter()
-        .map(|(session, ago)| {
-            let name = document
-                .person(session)
-                .map_or_else(|| "Someone".to_owned(), |person| person.name.clone());
-            (name, ago)
-        })
+pub fn live_persons(session: &Session, document: &Document) -> Vec<(String, u64)> {
+    session
+        .others_here(utils::now_unix_seconds())
+        .map(|(other, ago)| (document.person_name(other), ago.as_secs()))
         .collect()
 }
 
 /// In the menu bar: who else is here, if anyone, with when each was last seen
 /// on hover.
-pub fn show_whos_here(ui: &mut egui::Ui, project: &Project, document: &Document) {
-    let persons = live_persons(project, document);
-    if persons.is_empty() {
+pub fn show_whos_here(ui: &mut egui::Ui, session: &Session, document: &Document) {
+    let names = session.here();
+    if names.is_empty() {
         return;
     }
-    let mut names: Vec<&str> = persons.iter().map(|(name, _)| name.as_str()).collect();
-    names.dedup();
-    let details = persons
+    let names_list = names
         .iter()
-        .map(|(name, ago)| format!("{name}: seen {ago} s ago"))
+        .map(String::as_str)
         .collect::<Vec<_>>()
-        .join("\n");
-    ui.label(format!("👥 {}", names.join(", ")))
-        .on_hover_text(format!("Also in this project:\n{details}"));
+        .join(", ");
+    ui.label(format!("👥 {names_list}")).on_hover_ui(|ui| {
+        ui.label("Also in this project:");
+        for (name, ago) in live_persons(session, document) {
+            ui.label(format!("{name}: seen {ago} s ago"));
+        }
+    });
 }

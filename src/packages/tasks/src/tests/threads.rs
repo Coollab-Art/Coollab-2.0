@@ -583,3 +583,32 @@ impl AtomicBoolFlag {
         self.0.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
+
+/// A worker waiting for a sleep to end, on a clock driven by hand, runs it
+/// as soon as the clock is moved past it - not when its wait, measured on
+/// the clock as it was, runs out.
+#[test]
+fn moving_the_clock_wakes_a_worker_waiting_on_a_sleep() {
+    let (test_clock, clock) = TestClock::new();
+    let tasks = Tasks::with_clock(
+        Config {
+            cpu_workers: 1,
+            blocking_workers: 0,
+        },
+        clock,
+    )
+    .unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut task = probe("sleeper", Family::Visible, &log);
+    task.body = body(|task| async move {
+        task.sleep(Duration::from_secs(3600)).await;
+        Ok(1)
+    });
+    let handle = tasks.spawn(task).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!handle.is_finished());
+
+    test_clock.advance(Duration::from_secs(3600));
+    tasks.clock_moved();
+    wait_until_finished(&handle);
+}

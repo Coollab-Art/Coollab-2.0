@@ -5,19 +5,14 @@
 //! and `209-Undo Scope and Drag Preview.md`.
 
 use super::{Coalesce, CoalesceKey};
-use crate::document::{Changes, Document};
+use crate::document::{Changes, Document, NOT_UNDOABLE};
 use loro::{Frontiers, UndoManager};
 use utils::{Result, ResultExt};
 
 /// The origins of the commits undo must not record - a failed command taken
-/// back, what undo keeps of others' changes - all starting with this.
-const NOT_UNDOABLE: &str = "not-undoable";
+/// back, what undo keeps of others' changes - all starting with
+/// [`NOT_UNDOABLE`].
 const ROLLED_BACK: &str = "not-undoable:rolled-back";
-/// A scene updated to the newer version of its origin by itself, because it
-/// follows it.
-pub const FOLLOWED_ORIGIN: &str = "not-undoable:followed-origin";
-/// Who misses which linked file, and who copies it in: nobody asked for it.
-pub const SHARED_FILES_ORIGIN: &str = "not-undoable:shared-files";
 const KEPT_THROUGH_UNDO: &str = "not-undoable:kept-through-undo";
 
 pub struct History {

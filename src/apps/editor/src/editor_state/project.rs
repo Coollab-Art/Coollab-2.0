@@ -4,11 +4,12 @@
 use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
-use crate::document::{AssetId, Document, Edit, Person, SceneDefinition, SceneId};
+use crate::document::{AssetId, Document, Edit, SceneDefinition, SceneId};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
-use crate::project::{Opened, Origins, PlaceAt, Project, SavingAs, UnsavedChanges, session};
-use loro::VersionVector;
+use crate::project::{
+    Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
+};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::Result;
@@ -27,40 +28,36 @@ impl EditorState {
             id,
             loro,
             warnings,
-            snapshots,
             heartbeats,
             consolidation,
         } = opened;
-        self.say_goodbye();
         let mut document = Document::from_loro(loro, definitions)?;
-        let written = document.loro().oplog_vv();
+        let written = document.own_change_count();
         // Who this session is, for the others; and a scene to place nodes
         // in, which a project always has. Made after `written`, so they are
-        // saved, and before the history, so they can't be undone.
-        Edit::RecordSession {
-            session: session(document.loro()),
-            person: Person {
-                name: self.settings.person(),
-                machine_id: self.settings.machine_id.clone(),
-            },
-        }
-        .apply(&mut document)?;
+        // saved, and off the history, so they can't be undone.
+        let session_name = session(document.loro());
+        let mut first = vec![Edit::RecordSession {
+            session: session_name.clone(),
+            person: self.me(),
+        }];
         if document.graph_scene_count() == 0 {
-            Edit::AddScene {
+            first.push(Edit::AddScene {
                 id: SceneId::new()?,
                 name: "Scene 1".to_owned(),
-            }
-            .apply(&mut document)?;
+            });
         }
-        document.commit(None);
-        let mut project = Project::new(folder, is_untitled, id, &document, written, snapshots);
-        for (session, heartbeat) in heartbeats {
-            project.heard_from(session, heartbeat);
-        }
-        self.consolidations = consolidation.into_iter().collect();
-        self.claimed.clear();
-        self.shared_files_checked_at = None;
+        document.apply_unrecorded(first)?;
+        let session = Session::start(
+            &self.tasks,
+            &folder,
+            session_name,
+            heartbeats,
+            consolidation,
+        )?;
+        let project = Project::new(folder, is_untitled, id, session, written, self.tasks.now());
         self.settings.remember_project(project.folder(), None)?;
+        self.end_session();
         self.history = History::new(&document);
         self.document = document;
         // What it showed was the other project's.
@@ -71,6 +68,8 @@ impl EditorState {
         self.watch_looked_for_at = None;
         self.origins = Origins::default();
         self.projects.current = Some(project);
+        self.update_session();
+        self.resume_claims();
         for warning in warnings {
             self.errors.report(warning, None);
         }
@@ -104,10 +103,10 @@ impl EditorState {
     }
 
     pub fn take_unsaved_changes(&mut self) -> Result<Option<UnsavedChanges>> {
-        self.projects.take_unsaved(&self.document)
+        self.projects.take_unsaved(&self.document, self.tasks.now())
     }
 
-    pub fn saving_failed(&mut self, segment: &Path, written_before: VersionVector) {
+    pub fn saving_failed(&mut self, segment: &Path, written_before: i32) {
         self.projects.saving_failed(segment, written_before);
     }
 
@@ -115,27 +114,36 @@ impl EditorState {
         self.projects.prepare_save_as(&self.document)
     }
 
-    /// The project now lives in `folder`, which holds the document up to
-    /// `written`; what changed since is saved there. `moved_from` is the
-    /// untitled folder it left, if it was one.
+    /// The project now lives in `folder`, which holds this session's first
+    /// `written` changes; what changed since is saved there. `moved_from` is
+    /// the untitled folder it left, if it was one.
     pub fn saved_as(
         &mut self,
         moved_from: Option<PathBuf>,
         folder: PathBuf,
         id: String,
-        written: VersionVector,
-        snapshot: String,
+        written: i32,
     ) -> Result<()> {
         self.settings
             .remember_project(&folder, moved_from.as_deref())?;
-        self.consolidations.clear();
+        self.end_session();
+        let mut session = Session::start(
+            &self.tasks,
+            &folder,
+            session(self.document.loro()),
+            Vec::new(),
+            None,
+        )?;
+        if let Some(previous) = &mut self.projects.current {
+            session.carry_conflicts(previous.session_mut());
+        }
         self.projects.current = Some(Project::new(
             folder,
             false,
             id,
-            &self.document,
+            session,
             written,
-            vec![snapshot],
+            self.tasks.now(),
         ));
         Ok(())
     }

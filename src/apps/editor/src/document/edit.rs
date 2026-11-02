@@ -4,7 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Document, Leaf, LeafScene, NodeId, Origin, Person, SceneId, store,
+    Asset, AssetId, AuthoredNode, Claim, Document, Leaf, LeafScene, NodeId, Origin, Person,
+    SceneId, store,
 };
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
@@ -74,7 +75,7 @@ pub enum Edit {
     /// miss it; `None` withdraws the claim.
     SetClaim {
         asset: AssetId,
-        claim: Option<Person>,
+        claim: Option<Claim>,
     },
     /// Files the scene, of any kind, under exactly `tags`: what folders are
     /// for the user - `"Clips/Day 1"`.

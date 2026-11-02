@@ -24,7 +24,7 @@ pub(crate) mod schema;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 
-pub use history::{FOLLOWED_ORIGIN, History, SHARED_FILES_ORIGIN};
+pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
 use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter};
@@ -411,8 +411,8 @@ pub struct CommandContext<'a> {
     /// inside the frame, after the widgets that issued them.
     pub ui: &'a mut egui::Ui,
     /// The open project. Switching to another is a task's, once it has read
-    /// the folder.
-    pub projects: &'a Projects,
+    /// the folder; settling a conflict changes its session.
+    pub projects: &'a mut Projects,
     /// What the files the project's scenes came from hold now: the updates
     /// they offer.
     pub origins: &'a Origins,
@@ -441,7 +441,7 @@ impl<'a> CommandContext<'a> {
         errors: &'a mut Errors,
         log: Option<&'a LogSession>,
         ui: &'a mut egui::Ui,
-        projects: &'a Projects,
+        projects: &'a mut Projects,
         origins: &'a Origins,
         dialog_parent: Option<&'a Window>,
         history: &'a mut History,

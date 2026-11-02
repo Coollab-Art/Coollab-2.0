@@ -1,3 +1,4 @@
+use super::unsettled;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -17,10 +18,9 @@ pub struct List;
 
 impl Command for List {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let conflicts: Vec<serde_json::Value> = ctx
-            .document
-            .conflicts()
-            .iter()
+        let conflicts: Vec<serde_json::Value> = unsettled(ctx)
+            .into_iter()
+            .flatten()
             .map(|(id, conflict)| {
                 json!({
                     "id": id,

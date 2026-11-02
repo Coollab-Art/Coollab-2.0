@@ -37,15 +37,20 @@ pub use conflicts::{Conflict, Field};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId};
-pub use person::Person;
+pub use person::{Claim, Person, session_name};
 pub use scene::*;
 pub use scene_file::*;
 
 use compiler_frontend::scene_library::NodeDefinition;
 use egui_noodle::{Graph, Node};
-use loro::{ExportMode, Frontiers, LoroDoc, VersionVector};
+use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Result, ResultExt};
+
+/// What a commit under an origin starting with this is: off the undo
+/// history, which excludes it (`command::History`).
+pub const NOT_UNDOABLE: &str = "not-undoable";
+const UNRECORDED: &str = "not-undoable:unrecorded";
 
 /// The truth is a Loro document (`store`), which merges with other peers'
 /// and which undo walks back; each scene is what it projects to, a graph in
@@ -69,12 +74,7 @@ pub struct Document {
     /// Who misses which linked file: the persons, by machine, by asset.
     missing: BTreeMap<AssetId, BTreeMap<String, String>>,
     /// Who copies which linked file in for those who miss it, by asset.
-    claims: BTreeMap<AssetId, Person>,
-    /// What this session and others changed at once, for the user to settle:
-    /// this session's alone, never stored. Each with an id, counted by
-    /// `conflicts_found`.
-    conflicts: Vec<(u64, Conflict)>,
-    conflicts_found: u64,
+    claims: BTreeMap<AssetId, Claim>,
     /// Bumped by every projection: what tells a cache of something derived
     /// from the document to derive it again.
     revision: u64,
@@ -122,8 +122,6 @@ impl Document {
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
             claims: BTreeMap::new(),
-            conflicts: Vec::new(),
-            conflicts_found: 0,
             revision: 0,
         }
     }
@@ -198,9 +196,22 @@ impl Document {
         self.sessions.get(session)
     }
 
+    /// Who the session `session` is, by name: "Someone" until it recorded
+    /// it.
+    pub fn person_name(&self, session: &str) -> String {
+        self.person(session)
+            .map_or_else(|| "Someone".to_owned(), |person| person.name.clone())
+    }
+
     /// Who this session is, once it recorded it.
     pub fn own_person(&self) -> Option<&Person> {
-        self.sessions.get(&format!("{:016x}", self.loro.peer_id()))
+        self.sessions.get(&session_name(self.loro.peer_id()))
+    }
+
+    /// The name of who this session is, once it recorded it: who refreshed
+    /// an asset's file.
+    pub fn own_name(&self) -> Option<String> {
+        self.own_person().map(|person| person.name.clone())
     }
 
     /// Who misses the linked file of `asset`: the persons, by machine.
@@ -209,7 +220,7 @@ impl Document {
     }
 
     /// Who copies the linked file of `asset` in, if someone claimed it.
-    pub fn claim(&self, asset: AssetId) -> Option<&Person> {
+    pub fn claim(&self, asset: AssetId) -> Option<&Claim> {
         self.claims.get(&asset)
     }
 
@@ -333,30 +344,27 @@ impl Document {
         Ok(document)
     }
 
-    /// Everything the document holds, and the version it is at.
-    pub(crate) fn snapshot(&self) -> Result<(Vec<u8>, VersionVector)> {
-        let snapshot = self
-            .loro
-            .export(ExportMode::Snapshot)
-            .internal_context("could not export the document")?;
-        Ok((snapshot, self.loro.oplog_vv()))
+    /// How many changes this session made: what its segments hold once
+    /// saved.
+    pub(crate) fn own_change_count(&self) -> i32 {
+        let peer = self.loro.peer_id();
+        self.loro.oplog_vv().get(&peer).copied().unwrap_or(0)
     }
 
-    /// The changes made since `version`, and the version they bring it to.
-    /// `None` when there are none.
-    pub(crate) fn changes_since(
-        &self,
-        version: &VersionVector,
-    ) -> Result<Option<(Vec<u8>, VersionVector)>> {
-        let current = self.loro.oplog_vv();
-        if current == *version {
+    /// This session's changes after its first `written`, and how many it
+    /// made then. `None` when there are none: what other sessions wrote is
+    /// in their own segments, never this one's to write.
+    pub(crate) fn own_changes_since(&self, written: i32) -> Result<Option<(Vec<u8>, i32)>> {
+        let count = self.own_change_count();
+        if count <= written {
             return Ok(None);
         }
+        let span = IdSpan::new(self.loro.peer_id(), written, count);
         let changes = self
             .loro
-            .export(ExportMode::updates(version))
+            .export(ExportMode::updates_in_range(vec![span]))
             .internal_context("could not export the document's changes")?;
-        Ok(Some((changes, current)))
+        Ok(Some((changes, count)))
     }
 
     /// Everything the document holds, as an update another peer imports.
@@ -366,11 +374,37 @@ impl Document {
     }
 
     /// Merges other peers' updates in - records read from their segments.
+    /// Projects only when they brought something: a record read again, or
+    /// merged already through another file, changes nothing.
     pub(crate) fn import(&mut self, updates: &[Vec<u8>]) -> Result<Changes> {
+        let before = self.loro.oplog_vv();
         self.loro
             .import_batch(updates)
             .internal_context("could not merge another session's changes")?;
+        if self.loro.oplog_vv() == before {
+            return Ok(Changes::default());
+        }
         self.project()
+    }
+
+    /// Applies `edits`, all or none, off the undo history: what the editor
+    /// does by itself, which nobody asked for - recording who this session
+    /// is, following an origin, sharing which files are missing.
+    pub(crate) fn apply_unrecorded(&mut self, edits: Vec<Edit>) -> Result<()> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let before = self.loro.oplog_frontiers();
+        match edits.into_iter().try_for_each(|edit| edit.apply(self)) {
+            Ok(()) => {
+                self.commit(Some(UNRECORDED));
+                Ok(())
+            }
+            Err(error) => {
+                self.revert_to(&before, UNRECORDED)?;
+                Err(error)
+            }
+        }
     }
 
     /// Whether edits were applied since the last commit.
@@ -599,6 +633,21 @@ mod tests {
                 transition: Some(crossfade),
             }
         );
+    }
+
+    /// Merging what the document holds already - a record read again, or
+    /// that came through another file too - changes nothing, so nothing is
+    /// projected again.
+    #[test]
+    fn an_import_that_brings_nothing_projects_nothing() {
+        let (mut document, mut minter) = document();
+        place(&mut document, &mut minter, "generator.fs");
+        let everything = document.export();
+        let mut other = Document::new();
+        other.import(std::slice::from_ref(&everything)).unwrap();
+        let revision = other.revision();
+        other.import(&[everything]).unwrap();
+        assert_eq!(other.revision(), revision);
     }
 
     /// Two sessions must never mint the same id, or a document merged from

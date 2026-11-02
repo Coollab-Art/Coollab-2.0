@@ -11,15 +11,29 @@ pub use list::List;
 pub use use_other::UseOther;
 
 use crate::command::{Availability, CommandContext};
+use crate::document::Conflict;
+use crate::project::Session;
+use std::collections::BTreeMap;
+use utils::{OptionExt, Result};
+
+/// What the open project's session has not settled yet, by id.
+fn unsettled<'a>(ctx: &'a CommandContext) -> Option<&'a BTreeMap<u64, Conflict>> {
+    Some(ctx.projects.current.as_ref()?.session().conflicts())
+}
+
+/// The open project's session, to settle one of its conflicts.
+fn session<'a>(ctx: &'a mut CommandContext) -> Result<&'a mut Session> {
+    Ok(ctx
+        .projects
+        .current
+        .as_mut()
+        .internal_context("settling a conflict while no project is open")?
+        .session_mut())
+}
 
 /// Available only while the conflict `id` is not settled.
 fn require_unsettled(ctx: &CommandContext, id: u64) -> Availability {
-    match ctx
-        .document
-        .conflicts()
-        .iter()
-        .any(|(found, _)| *found == id)
-    {
+    match unsettled(ctx).is_some_and(|conflicts| conflicts.contains_key(&id)) {
         true => Availability::Available,
         false => Availability::Unavailable {
             reason: format!("conflict {id} is settled already"),

@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tasks::{TaskInfo, Tasks};
 use tokio::sync::broadcast;
-use utils::{Error, Result, ResultExt, internal_error, user_error};
+use utils::{Error, Result, ResultExt, internal_error, now_unix_seconds, user_error};
 
 /// The first port tried. Not a popular one that other tools squat on, and
 /// not in the OS's ephemeral range (49152-65535), where a fixed listener can
@@ -137,7 +137,7 @@ impl Server {
             .build()
             .context("could not start the HTTP server's runtime")?;
         let token = random_token()?;
-        let launched_at_unix_seconds = unix_now();
+        let launched_at_unix_seconds = now_unix_seconds();
         let executable_built_at_unix_seconds = executable_built_at_unix_seconds();
         let session_file = SessionFile::write(&SessionRecord {
             port,
@@ -255,11 +255,4 @@ fn random_token() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).context("could not draw a session token")?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|since| since.as_secs())
-        .unwrap_or(0)
 }

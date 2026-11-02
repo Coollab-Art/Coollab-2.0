@@ -46,6 +46,9 @@ pub struct TestEditor {
     user_data: Option<TempDir>,
     /// What the editor surfaced that no test claimed yet.
     surfaced_errors: Vec<Error>,
+    /// How far [`Self::advance`] moved the task system's clock past the
+    /// system's.
+    clock_offset: Arc<Mutex<Duration>>,
     _one_at_a_time: MutexGuard<'static, ()>,
     /// What the editor logged, printed when the test fails. Last, so it
     /// still captures the editor closing.
@@ -81,6 +84,7 @@ impl TestEditor {
                 },
                 None,
             );
+        let clock_offset = Arc::new(Mutex::new(Duration::ZERO));
         let environment = EditorEnvironment {
             directories: crate::directories::Directories::in_folder(user_data.path()),
             log: None,
@@ -91,6 +95,12 @@ impl TestEditor {
             load_node_files: false,
             server_port: None,
             dialog_parent: None,
+            clock: Some({
+                let clock_offset = clock_offset.clone();
+                Arc::new(move || {
+                    Instant::now() + *clock_offset.lock().unwrap_or_else(PoisonError::into_inner)
+                })
+            }),
         };
         let (adapter, device, queue) = GPU
             .get_or_init(|| {
@@ -115,6 +125,7 @@ impl TestEditor {
             textures_delta,
             user_data: Some(user_data),
             surfaced_errors: Vec::new(),
+            clock_offset,
             _one_at_a_time: one_at_a_time,
             log,
         };
@@ -131,6 +142,17 @@ impl TestEditor {
         let user_data = self.user_data.take().unwrap();
         drop(self);
         Self::with_user_data(user_data)
+    }
+
+    /// Moves the task system's clock on by `by`, as if that much time had
+    /// passed: what wakes a task sleeping that long. Wall-clock times written
+    /// in files - heartbeats, claims - do not move.
+    pub fn advance(&mut self, by: Duration) {
+        *self
+            .clock_offset
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) += by;
+        self.tasks().clock_moved();
     }
 
     /// For kittest's queries (`get_by_label`, `get_by_role`, ...) and input
