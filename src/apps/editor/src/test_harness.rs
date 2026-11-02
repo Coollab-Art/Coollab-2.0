@@ -146,7 +146,7 @@ impl TestEditor {
 
     /// Moves the task system's clock on by `by`, as if that much time had
     /// passed: what wakes a task sleeping that long. Wall-clock times written
-    /// in files - heartbeats, claims - do not move.
+    /// in files - heartbeats - do not move.
     pub fn advance(&mut self, by: Duration) {
         *self
             .clock_offset

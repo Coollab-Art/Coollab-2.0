@@ -345,7 +345,13 @@ fn add_portable_asset(
             return Ok(kept);
         }
         // Relative to the other project's folder.
-        (AssetFile::Linked { relative, absolute }, _, _) => *relative = absolute.clone(),
+        (
+            AssetFile::Linked {
+                relative, absolute, ..
+            },
+            _,
+            _,
+        ) => *relative = absolute.clone(),
         // Unpacked into the project already.
         (AssetFile::Stored { .. }, _, _) => asset.copy_from = None,
     }

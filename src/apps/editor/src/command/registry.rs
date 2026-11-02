@@ -83,6 +83,7 @@ macro_rules! registry {
 }
 
 registry! {
+    entry!(asset::copy_in::CopyIn),
     entry!(asset::relink::Relink),
     entry!(asset::relinked::Relinked),
     entry!(asset::locate_dialog::LocateDialog),

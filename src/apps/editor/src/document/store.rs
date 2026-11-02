@@ -9,13 +9,12 @@
 //! the assets - the files they use - keyed by id, one of the sessions that
 //! wrote to the document - who each is - keyed by session, one of who misses
 //! which linked file, keyed by `<asset>/<machine>` so each machine writes
-//! keys of its own, and one of who claimed to copy one in, by asset. See `207-Project Document
+//! keys of its own. See `207-Project Document
 //! and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
 //! Copies.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Claim, Field, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, Person,
-    SceneId,
+    Asset, AssetId, AuthoredNode, Field, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, Person, SceneId,
 };
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
@@ -42,7 +41,6 @@ const ASSET: &str = "asset";
 const ASSETS: &str = "assets";
 const SESSIONS: &str = "sessions";
 const MISSING: &str = "missing";
-const CLAIMS: &str = "claims";
 const FILE: &str = "file";
 const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
@@ -299,26 +297,6 @@ pub(super) fn missing(doc: &LoroDoc) -> Result<BTreeMap<AssetId, BTreeMap<String
             .insert(machine_id.to_owned(), person);
     }
     Ok(missing)
-}
-
-/// Writes who claimed to copy the file of `asset` into the project; `None`
-/// withdraws the claim.
-pub(super) fn set_claim(doc: &LoroDoc, asset: AssetId, claim: Option<&Claim>) -> Result<()> {
-    let map = doc.get_map(CLAIMS);
-    match claim {
-        Some(claim) => map.insert(&asset.to_string(), to_loro(claim)?),
-        None => map.delete(&asset.to_string()),
-    }
-    .internal_context("could not write who copies a file in")
-}
-
-/// Who claimed to copy which file in, by asset.
-pub(super) fn claims(doc: &LoroDoc) -> Result<BTreeMap<AssetId, Claim>> {
-    let claims: BTreeMap<String, Claim> = from_loro(doc.get_map(CLAIMS).get_deep_value())?;
-    claims
-        .into_iter()
-        .map(|(asset, person)| Ok((asset.parse()?, person)))
-        .collect()
 }
 
 /// What the field at `path`, from the document's root, is - as far as the

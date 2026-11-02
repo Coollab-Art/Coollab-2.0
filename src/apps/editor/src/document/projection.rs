@@ -19,7 +19,7 @@ impl Document {
     // TODO(Serialization) read only what changed: every edit projects the
     // whole document, so a command of N edits (an import, a multi-node move)
     // reads it N times, and every import of another session's changes reads
-    // the sessions, the missing files and the claims again too, whatever it
+    // the sessions and the missing files again too, whatever it
     // touched. Project the edit's scene alone, or follow Loro's diff events.
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
@@ -28,7 +28,6 @@ impl Document {
         self.assets = store::assets(&self.loro)?;
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
-        self.claims = store::claims(&self.loro)?;
 
         // The leaves whose definition changed, gone ones included: the nodes
         // running them are instantiated anew.

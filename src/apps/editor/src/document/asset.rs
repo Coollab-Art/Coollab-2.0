@@ -39,12 +39,17 @@ pub enum AssetFile {
     Stored { extension: String },
     /// Left where it was: relative to the project's folder, which is what
     /// travels with a shared folder, and absolute for when that doesn't
-    /// resolve.
+    /// resolve - on the machine `linked_on`, which linked it, and copies it
+    /// into the project for those who miss it (`208-Project Assets.md`).
     // TODO(Assets) fall back to `absolute`, and tell the user, when `relative`
     // resolves nowhere (`208-Project Assets.md`).
     Linked {
         relative: PathBuf,
         absolute: PathBuf,
+        /// The machine's id; `None` for a link of a project from before
+        /// machines were recorded.
+        #[serde(default)]
+        linked_on: Option<String>,
     },
 }
 
@@ -63,12 +68,13 @@ impl Asset {
 
 impl AssetFile {
     /// The file at `path` left where it is, linked from the project in
-    /// `project_folder`.
-    pub fn linked(path: &Path, project_folder: &Path) -> Result<Self> {
+    /// `project_folder` on the machine `machine_id`.
+    pub fn linked(path: &Path, project_folder: &Path, machine_id: &str) -> Result<Self> {
         Ok(AssetFile::Linked {
             relative: pathdiff::diff_paths(path, project_folder).unwrap_or_else(|| path.to_owned()),
             absolute: std::path::absolute(path)
                 .with_context(|| format!("could not resolve '{}'", path.display()))?,
+            linked_on: Some(machine_id.to_owned()),
         })
     }
 

@@ -199,10 +199,19 @@ impl EditorState {
                 .map(|(id, _)| id)
                 .collect();
             let error = user_error!("the file '{}' is missing", utils::display_filename(&path));
-            let error = match self.document.claim(*asset) {
-                Some(claim) => error.fix(format!(
-                    "{} has it, and copies it into the project",
-                    claim.person.name
+            let linker = match &file.file {
+                AssetFile::Linked {
+                    linked_on: Some(machine_id),
+                    ..
+                } if *machine_id != self.settings.machine_id => {
+                    self.document.person_on(machine_id)
+                }
+                _ => None,
+            };
+            let error = match linker {
+                Some(linker) => error.fix(format!(
+                    "{} linked it, and copies it into the project once their Coollab sees it is missing",
+                    linker.name
                 )),
                 None => {
                     error.fix("put it back, or find where it went: Locate... in the Project tab")

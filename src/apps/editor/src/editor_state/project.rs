@@ -67,9 +67,10 @@ impl EditorState {
         self.project_watch = None;
         self.watch_looked_for_at = None;
         self.origins = Origins::default();
+        self.failed_copies_in.clear();
         self.projects.current = Some(project);
         self.update_session();
-        self.resume_claims();
+        self.share_missing_files();
         for warning in warnings {
             self.errors.report(warning, None);
         }

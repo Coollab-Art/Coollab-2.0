@@ -40,6 +40,7 @@ impl Command for Import {
             place_at: self.place_at,
             folder,
             limit_in_bytes: ctx.settings.import_ask_above_in_bytes(),
+            machine_id: ctx.settings.machine_id.clone(),
         })?;
         Ok(CommandCompletion::Pending(handle))
     }
@@ -92,6 +93,8 @@ mod task {
         /// The project's.
         pub folder: PathBuf,
         pub limit_in_bytes: u64,
+        /// This machine's: what a link records.
+        pub machine_id: String,
     }
 
     impl Task for ImportFiles {
@@ -144,6 +147,7 @@ mod task {
                 place_at,
                 folder,
                 limit_in_bytes,
+                machine_id,
             } = self;
             let found = task
                 .blocking({
@@ -168,7 +172,15 @@ mod task {
                 }
             };
             let scenes: Vec<Imported> = task
-                .blocking(move || import(candidates, &folder, limit_in_bytes, large_files))
+                .blocking(move || {
+                    import(
+                        candidates,
+                        &folder,
+                        limit_in_bytes,
+                        large_files,
+                        &machine_id,
+                    )
+                })
                 .await??;
             task.main(move |editor: &mut EditorState| {
                 editor.push_command(AddImported { scenes, place_at });

@@ -164,6 +164,9 @@ pub struct EditorState {
     /// The project and document revision the files to watch were last looked
     /// for at.
     watch_looked_for_at: Option<(std::path::PathBuf, u64)>,
+    /// The linked files whose copy into the project, for those who miss them,
+    /// failed: reported once, not tried again by itself.
+    failed_copies_in: BTreeSet<AssetId>,
     /// The automatic updates of scenes that follow their origin that failed,
     /// by scene and version: each reported once, not tried again.
     failed_follows: BTreeSet<(SceneId, u64)>,
@@ -373,6 +376,7 @@ impl EditorState {
             cleanup: None,
             origins: Origins::default(),
             failed_follows: BTreeSet::new(),
+            failed_copies_in: BTreeSet::new(),
             project_watch: None,
             watch_looked_for_at: None,
             tasks,

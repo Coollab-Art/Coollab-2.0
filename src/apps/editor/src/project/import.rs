@@ -142,6 +142,7 @@ pub fn import(
     folder: &Path,
     limit_in_bytes: u64,
     large_files: ImportMode,
+    machine_id: &str,
 ) -> Result<Vec<Imported>> {
     let mut imported = Vec::new();
     let mut errors = Vec::new();
@@ -152,7 +153,7 @@ pub fn import(
             ImportMode::Copy
         };
         let result = file_name(&candidate.path).and_then(|name| {
-            let content = import_content(&candidate, folder, mode)?;
+            let content = import_content(&candidate, folder, mode, machine_id)?;
             Ok(Imported {
                 name,
                 tags: candidate.tags.clone(),
@@ -178,6 +179,7 @@ fn import_content(
     candidate: &Candidate,
     folder: &Path,
     mode: ImportMode,
+    machine_id: &str,
 ) -> Result<ImportedContent> {
     let path = &candidate.path;
     if candidate.is_isf {
@@ -200,7 +202,7 @@ fn import_content(
                 source,
             });
         }
-        ImportMode::Link => AssetFile::linked(path, folder)?,
+        ImportMode::Link => AssetFile::linked(path, folder, machine_id)?,
         ImportMode::Move => AssetFile::stored_like(path),
     };
     let id = AssetId::new()?;

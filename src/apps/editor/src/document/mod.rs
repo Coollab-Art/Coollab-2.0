@@ -37,7 +37,7 @@ pub use conflicts::{Conflict, Field};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId};
-pub use person::{Claim, Person, session_name};
+pub use person::{Person, session_name};
 pub use scene::*;
 pub use scene_file::*;
 
@@ -73,8 +73,6 @@ pub struct Document {
     sessions: BTreeMap<String, Person>,
     /// Who misses which linked file: the persons, by machine, by asset.
     missing: BTreeMap<AssetId, BTreeMap<String, String>>,
-    /// Who copies which linked file in for those who miss it, by asset.
-    claims: BTreeMap<AssetId, Claim>,
     /// Bumped by every projection: what tells a cache of something derived
     /// from the document to derive it again.
     revision: u64,
@@ -121,7 +119,6 @@ impl Document {
             assets: BTreeMap::new(),
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
-            claims: BTreeMap::new(),
             revision: 0,
         }
     }
@@ -219,9 +216,12 @@ impl Document {
         self.missing.get(&asset)
     }
 
-    /// Who copies the linked file of `asset` in, if someone claimed it.
-    pub fn claim(&self, asset: AssetId) -> Option<&Claim> {
-        self.claims.get(&asset)
+    /// Who works on the machine `machine_id`, if one of its sessions
+    /// recorded it.
+    pub fn person_on(&self, machine_id: &str) -> Option<&Person> {
+        self.sessions
+            .values()
+            .find(|person| person.machine_id == machine_id)
     }
 
     /// The scenes nodes run, which hold no graph.

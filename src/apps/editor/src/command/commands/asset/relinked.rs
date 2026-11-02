@@ -33,7 +33,7 @@ impl Command for Relinked {
                 AssetFile::Linked { .. } => {
                     let folder =
                         project_folder(ctx).internal_context("relinking with no project open")?;
-                    asset.file = AssetFile::linked(&found.path, folder)?;
+                    asset.file = AssetFile::linked(&found.path, folder, &ctx.settings.machine_id)?;
                 }
             }
             asset.revision += 1;

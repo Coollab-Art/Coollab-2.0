@@ -1,30 +1,34 @@
 //! Linked files in a shared project: publishing the ones this machine
-//! misses, claiming to copy in those others miss and this machine has, and
-//! copying them once the claim settled (`project::shared_files`).
+//! misses, and copying in those others miss that this machine linked
+//! (`project::shared_files`).
 
 use super::EditorState;
-use crate::document::{Asset, AssetFile, AssetId, Claim, Edit, Person};
-use crate::project::{CLAIM_SETTLES_AFTER, CopyClaimed, SettleClaim};
+use crate::document::{Asset, AssetFile, AssetId, Edit, Person};
+use crate::project::copy_in;
 use std::path::Path;
-use std::time::Duration;
+use utils::Error;
 
 impl EditorState {
-    /// Publishes which linked files this machine misses, and claims to copy
-    /// in those others miss that it has. Looked at again when either may
-    /// have changed: a check of the project's files taken, others' changes
-    /// merged.
+    /// Publishes which linked files this machine misses, and copies in those
+    /// others miss that it linked and has. Looked at again when either may
+    /// have changed: the project opened, a check of its files taken, others'
+    /// changes merged.
     pub(super) fn share_missing_files(&mut self) {
+        let Some(project) = &self.projects.current else {
+            return;
+        };
         // Until the first check, which files are here is not known.
-        if self.projects.current.is_none() || !self.origins.has_checked() {
+        if !self.origins.has_checked() {
             return;
         }
+        let folder = project.folder().to_owned();
         let me = self.me();
         let mut edits = Vec::new();
-        let mut claimed = Vec::new();
+        let mut copies = Vec::new();
         for (id, asset) in self.document.assets() {
-            if !matches!(asset.file, AssetFile::Linked { .. }) {
+            let AssetFile::Linked { linked_on, .. } = &asset.file else {
                 continue;
-            }
+            };
             let misses_it = self.origins.missing.contains(id);
             let missing_for = self.document.missing_for(*id);
             let published = missing_for.is_some_and(|missing| missing.contains_key(&me.machine_id));
@@ -37,15 +41,9 @@ impl EditorState {
             }
             let others_miss_it = missing_for
                 .is_some_and(|missing| missing.keys().any(|machine| *machine != me.machine_id));
-            if others_miss_it && !misses_it && self.document.claim(*id).is_none() {
-                edits.push(Edit::SetClaim {
-                    asset: *id,
-                    claim: Some(Claim {
-                        person: me.clone(),
-                        at_unix_seconds: utils::now_unix_seconds(),
-                    }),
-                });
-                claimed.push(*id);
+            let linked_here = linked_on.as_deref() == Some(me.machine_id.as_str());
+            if others_miss_it && linked_here && !misses_it && !self.failed_copies_in.contains(id) {
+                copies.push(*id);
             }
         }
         if let Err(error) = self.document.apply_unrecorded(edits) {
@@ -53,98 +51,20 @@ impl EditorState {
                 error.context("could not tell the others which files are missing"),
                 None,
             );
-            return;
         }
-        for asset in claimed {
-            self.settle_claim(asset, CLAIM_SETTLES_AFTER);
-        }
-    }
-
-    /// Copies in the files this machine claimed and a session of it left
-    /// before the claim settled: once it has. As the project opens.
-    pub(super) fn resume_claims(&mut self) {
-        let now = utils::now_unix_seconds();
-        let mine: Vec<(AssetId, Duration)> = self
-            .document
-            .assets()
-            .keys()
-            .filter_map(|id| Some((*id, self.document.claim(*id)?)))
-            .filter(|(_, claim)| claim.person.machine_id == self.settings.machine_id)
-            .map(|(id, claim)| {
-                let age = Duration::from_secs(now.saturating_sub(claim.at_unix_seconds));
-                (id, CLAIM_SETTLES_AFTER.saturating_sub(age))
-            })
-            .collect();
-        for (asset, settles_in) in mine {
-            self.settle_claim(asset, settles_in);
-        }
-    }
-
-    /// Copies the file of `asset` in once its claim settled, in `settles_in`.
-    fn settle_claim(&mut self, asset: AssetId, settles_in: Duration) {
-        let Some(project) = &self.projects.current else {
-            return;
-        };
-        let settle = SettleClaim {
-            folder: project.folder().to_owned(),
-            asset,
-            settles_in,
-        };
-        if let Err(error) = self.tasks.spawn(settle) {
-            self.errors.report(error, None);
-        }
-    }
-
-    /// The claim of `asset`, in the project in `folder`, settled: its file is
-    /// copied in. Not when the project is another one by now, or the claim
-    /// went to someone else - theirs to copy; withdrawn when the file is gone
-    /// from this machine too.
-    pub fn claim_settled(&mut self, folder: &Path, asset: AssetId) {
-        let is_open = self
-            .projects
-            .current
-            .as_ref()
-            .is_some_and(|project| project.folder() == folder);
-        let is_mine = self
-            .document
-            .claim(asset)
-            .is_some_and(|claim| claim.person.machine_id == self.settings.machine_id);
-        if !is_open || !is_mine {
-            return;
-        }
-        if self.origins.missing.contains(&asset) {
-            let withdrawn = self
-                .document
-                .apply_unrecorded(vec![Edit::SetClaim { asset, claim: None }]);
-            if let Err(error) = withdrawn {
+        for asset in copies {
+            let spawned = copy_in(&self.document, &folder, asset)
+                .map(|copy| self.tasks.spawn(copy))
+                .transpose();
+            if let Err(error) = spawned {
                 self.errors.report(error, None);
             }
-            return;
-        }
-        let Some(linked) = self.document.asset(asset) else {
-            return;
-        };
-        let AssetFile::Linked { relative, absolute } = &linked.file else {
-            return;
-        };
-        let stored = Asset {
-            file: AssetFile::stored_like(absolute),
-            ..linked.clone()
-        };
-        let copy = CopyClaimed {
-            folder: folder.to_owned(),
-            asset,
-            from: folder.join(relative),
-            to: folder.join(stored.path(asset)),
-        };
-        if let Err(error) = self.tasks.spawn(copy) {
-            self.errors.report(error, None);
         }
     }
 
     /// The linked file of `asset` is in the project in `folder` now, holding
     /// `content_hash`: the asset is stored, and nobody misses it any more.
-    pub fn claimed_copied(&mut self, folder: &Path, asset: AssetId, content_hash: u64) {
+    pub fn linked_file_copied_in(&mut self, folder: &Path, asset: AssetId, content_hash: u64) {
         let is_open = self
             .projects
             .current
@@ -163,13 +83,10 @@ impl EditorState {
             revision: linked.revision + 1,
             refreshed_by: Some(self.me().name),
         };
-        let mut edits = vec![
-            Edit::UpdateAsset {
-                id: asset,
-                asset: stored,
-            },
-            Edit::SetClaim { asset, claim: None },
-        ];
+        let mut edits = vec![Edit::UpdateAsset {
+            id: asset,
+            asset: stored,
+        }];
         for machine_id in self
             .document
             .missing_for(asset)
@@ -189,6 +106,18 @@ impl EditorState {
                 None,
             );
         }
+    }
+
+    /// Copying the linked file of `asset` in failed: reported once, not tried
+    /// again by itself this session.
+    pub fn copying_in_failed(&mut self, asset: AssetId, error: Error) {
+        self.failed_copies_in.insert(asset);
+        self.errors.report(
+            error
+                .context("could not copy a file into the project for those who miss it")
+                .fix("copy it in by hand from the Project tab, once the problem is fixed"),
+            None,
+        );
     }
 
     /// Who this session is, as it tells the others.

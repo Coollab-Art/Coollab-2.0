@@ -9,15 +9,14 @@
 
 use super::project::{files_under, folder};
 use super::{connect, place, undo};
-use crate::command::commands::{conflicts, graph, project, user_settings};
+use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_authored;
 use crate::document::{
-    AssetFile, AssetId, Claim, Conflict, Document, Edit, Field, NodeId, Person, derive_definitions,
+    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_definitions,
     input_id, session_name,
 };
 use crate::project::{
-    CLAIM_SETTLES_AFTER, Heartbeat, ImportMode, ProjectFile, ReadFromOthers, read_document,
-    write_heartbeat,
+    Heartbeat, ImportMode, ProjectFile, ReadFromOthers, read_document, write_heartbeat,
 };
 use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
@@ -381,10 +380,11 @@ fn a_missing_link_is_published_for_the_others() {
     editor.step_until("it is taken back", |editor| !published(editor));
 }
 
-/// One who has a linked file a teammate misses copies it into the project,
-/// where the teammate's sync brings it: the asset is stored from then on.
+/// The machine that linked a file a teammate misses copies it into the
+/// project, where the teammate's sync brings it: the asset is stored from
+/// then on.
 #[test]
-fn a_link_a_teammate_misses_is_copied_in() {
+fn a_link_a_teammate_misses_is_copied_in_by_the_one_who_linked_it() {
     let mut editor = TestEditor::new();
     let elsewhere = tempfile::tempdir().unwrap();
     let asset = link(&mut editor, &elsewhere.path().join("clip.png"));
@@ -395,16 +395,7 @@ fn a_link_a_teammate_misses_is_copied_in() {
         machine_id: "the teammate's machine".to_owned(),
         person: Some("Bob (laptop)".to_owned()),
     });
-    editor.step_until("the file is claimed", |editor| {
-        editor.document().claim(asset).is_some()
-    });
-    editor.advance(CLAIM_SETTLES_AFTER);
-    editor.step_until("the file is copied in", |editor| {
-        matches!(
-            editor.document().asset(asset).map(|asset| &asset.file),
-            Some(AssetFile::Stored { .. })
-        )
-    });
+    editor.step_until("the file is copied in", |editor| is_stored(editor, asset));
     let stored = editor.document().asset(asset).unwrap();
     assert!(folder(&editor).join(stored.path(asset)).is_file());
     assert!(
@@ -413,7 +404,13 @@ fn a_link_a_teammate_misses_is_copied_in() {
             .missing_for(asset)
             .is_none_or(|missing| missing.is_empty())
     );
-    assert!(editor.document().claim(asset).is_none());
+}
+
+fn is_stored(editor: &TestEditor, asset: AssetId) -> bool {
+    matches!(
+        editor.document().asset(asset).map(|asset| &asset.file),
+        Some(AssetFile::Stored { .. })
+    )
 }
 
 /// Each session writes only its own changes: one merged in from another is
@@ -661,47 +658,46 @@ fn reopening_keeps_one_snapshot() {
     assert!(editor.document().contains(node));
 }
 
-/// A link someone else claimed to copy in is theirs: this session leaves it.
+/// A link another machine made is theirs to copy in: this session leaves
+/// it, unless asked to by hand.
 #[test]
-fn a_link_someone_else_claimed_is_left_to_them() {
+fn a_link_someone_else_made_is_left_to_them_unless_copied_by_hand() {
     let mut editor = TestEditor::new();
     let elsewhere = tempfile::tempdir().unwrap();
     let asset = link(&mut editor, &elsewhere.path().join("clip.png"));
     let mut teammate = Teammate::join(&folder(&editor));
-    let bob = Claim {
-        person: Person {
-            name: "Bob (laptop)".to_owned(),
-            machine_id: "the machine of Bob".to_owned(),
-        },
-        at_unix_seconds: utils::now_unix_seconds(),
+    let mut theirs = teammate.document.asset(asset).unwrap().clone();
+    let AssetFile::Linked { linked_on, .. } = &mut theirs.file else {
+        panic!("the asset is linked");
     };
+    *linked_on = Some("the machine of Bob".to_owned());
+    teammate.apply(Edit::UpdateAsset {
+        id: asset,
+        asset: theirs,
+    });
     teammate.apply(Edit::SetMissing {
         asset,
         machine_id: "the machine of Alice".to_owned(),
         person: Some("Alice (desktop)".to_owned()),
     });
-    teammate.apply(Edit::SetClaim {
-        asset,
-        claim: Some(bob.clone()),
+    editor.step_until("Alice's missing file is read", |editor| {
+        editor.document().missing_for(asset).is_some()
     });
-    editor.step_until("the claim is read", |editor| {
-        editor.document().claim(asset).is_some()
-    });
-    editor.advance(CLAIM_SETTLES_AFTER);
     for _ in 0..30 {
         editor.step();
     }
     editor.settle();
-    assert_eq!(editor.document().claim(asset), Some(&bob));
-    assert!(matches!(
-        editor.document().asset(asset).unwrap().file,
-        AssetFile::Linked { .. }
-    ));
+    assert!(!is_stored(&editor, asset));
+
+    editor
+        .run_command(asset_commands::CopyIn { asset })
+        .unwrap();
+    editor.step_until("the file is copied in", |editor| is_stored(editor, asset));
 }
 
 /// A link this machine misses too is not this machine's to copy in.
 #[test]
-fn a_link_i_miss_too_is_not_claimed() {
+fn a_link_i_miss_too_is_not_copied_in() {
     let mut editor = TestEditor::new();
     let elsewhere = tempfile::tempdir().unwrap();
     let path = elsewhere.path().join("clip.png");
@@ -723,7 +719,7 @@ fn a_link_i_miss_too_is_not_claimed() {
     for _ in 0..30 {
         editor.step();
     }
-    assert!(editor.document().claim(asset).is_none());
+    assert!(!is_stored(&editor, asset));
     while editor.take_error().is_some() {}
 }
 
@@ -971,10 +967,11 @@ fn undoing_my_change_over_a_teammates_brings_back_theirs() {
     assert_eq!(node_pos(&editor, node), theirs);
 }
 
-/// A claim a session left as it quit, before it settled, is the next
-/// session's on that machine to finish: the file is still copied in.
+/// A teammate missing a file while the machine that linked it is away has
+/// it copied in once that machine opens the project again: nothing about
+/// the copy needs remembering in between.
 #[test]
-fn a_claim_left_by_a_session_that_quit_is_finished_by_the_next() {
+fn a_missing_file_is_copied_in_once_its_linker_is_back() {
     let mut editor = TestEditor::new();
     let elsewhere = tempfile::tempdir().unwrap();
     let asset = link(&mut editor, &elsewhere.path().join("clip.png"));
@@ -984,19 +981,9 @@ fn a_claim_left_by_a_session_that_quit_is_finished_by_the_next() {
         machine_id: "the teammate's machine".to_owned(),
         person: Some("Bob (laptop)".to_owned()),
     });
-    editor.step_until("the file is claimed", |editor| {
-        editor.document().claim(asset).is_some()
-    });
 
     let mut editor = editor.restart();
-    assert!(editor.document().claim(asset).is_some());
-    editor.advance(CLAIM_SETTLES_AFTER);
-    editor.step_until("the file is copied in", |editor| {
-        matches!(
-            editor.document().asset(asset).map(|asset| &asset.file),
-            Some(AssetFile::Stored { .. })
-        )
-    });
+    editor.step_until("the file is copied in", |editor| is_stored(editor, asset));
 }
 
 fn heartbeats_of(folder: &Path, session: &str) -> usize {

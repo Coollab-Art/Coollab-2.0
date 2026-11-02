@@ -29,7 +29,7 @@ pub use save::{SaveProject, UnsavedChanges};
 pub use scene_package::{read_scene_package, write_scene_package};
 pub use session::Session;
 pub use sessions::{DeleteCovered, ReadFromOthers};
-pub use shared_files::{CLAIM_SETTLES_AFTER, CopyClaimed, SettleClaim};
+pub use shared_files::copy_in;
 pub use switch::{SavingAs, Switch, SwitchProject};
 
 #[cfg(test)]

@@ -6,7 +6,7 @@
 use crate::command::CommandQueue;
 use crate::command::commands::{Placing, asset, project, scene};
 use crate::command_button::command_button;
-use crate::document::{Document, Scene, SceneId};
+use crate::document::{AssetFile, Document, Scene, SceneId};
 use crate::project::Origins;
 use egui::{Button, Ui};
 use std::collections::BTreeMap;
@@ -138,6 +138,27 @@ fn show_entry(
             if ui.small_button("Locate...").clicked() {
                 commands.push(asset::LocateDialog { asset });
             }
+        }
+        // A linked file teammates miss and this computer has.
+        let missed_by_others = document.assets_of(scene).into_iter().find_map(|asset| {
+            let missing = document.missing_for(asset)?;
+            let is_linked = matches!(document.asset(asset)?.file, AssetFile::Linked { .. });
+            (is_linked && !missing.is_empty() && !origins.missing.contains(&asset)).then(|| {
+                (
+                    asset,
+                    missing.values().cloned().collect::<Vec<_>>().join(", "),
+                )
+            })
+        });
+        if let Some((asset, persons)) = missed_by_others
+            && ui
+                .small_button("Copy in")
+                .on_hover_text(format!(
+                    "{persons} miss its file: copy it into the project for them"
+                ))
+                .clicked()
+        {
+            commands.push(asset::CopyIn { asset });
         }
         if origins.updates.contains_key(&scene)
             && ui
