@@ -2,6 +2,8 @@
 
 On-demand deep-dive for the `editor` app (egui/winit UI, docking, node graph). Read before touching editor widgets, the node graph, or the egui/wgpu render loop. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
 
+Before designing anything in the editor, read the vault's `Editor.md`: the engine work the editor forces, and the upcoming features every editor design must stay compatible with.
+
 The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, with its own `AGENTS.md` and `docs/`) and the docking is `egui_dock`. Why `egui_dock` is in `172-Editor UI Libraries.md`; why the canvas is ours and not `egui-snarl` is in `175-Node Graph Canvas.md`.
 
 ## The golden rule: every action is a command
