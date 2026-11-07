@@ -12,7 +12,7 @@ mod state;
 mod tests;
 
 pub use state::CallPath;
-pub(crate) use state::SimulationState;
+pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::operations::{FunctionId, Module};
@@ -21,6 +21,7 @@ use call_pull::CallPull;
 use loaded_function::LoadedFunction;
 use state::CallMemory;
 use std::path::Path;
+use std::sync::PoisonError;
 use variables::prelude::Blackboard;
 use wgpu::util::StagingBelt;
 
@@ -62,10 +63,11 @@ pub(crate) struct CallOutput {
 }
 
 /// What an op running inside a call reaches of its simulation: the module
-/// to call into, and the state kept under its call path.
+/// to call into, and the state kept under its call path - to change in a
+/// step, to read in a render.
 pub struct CallScope<'a> {
     pub(crate) module: &'a LoadedModule,
-    pub(crate) state: &'a mut SimulationState,
+    pub(crate) state: StateAccess<'a>,
     pub(crate) path: CallPath,
     pub(crate) op: OpIndex,
 }
@@ -127,7 +129,6 @@ impl LoadedModule {
         );
         let mut shared = SharedContext {
             gpu,
-            pull: PullId::default(),
             variables: &no_variables,
             render_size: None,
             frame: &mut frame,
@@ -138,9 +139,16 @@ impl LoadedModule {
         let mut warmed = Vec::new();
         let result = (|| -> Result<()> {
             for (&id, function) in &self.functions {
-                state.executed.clear();
-                function.warm_up(self, &mut state, &mut shared)?;
-                warmed.extend(state.executed.iter().map(|(_, op)| (id, *op)));
+                let executed = {
+                    function.warm_up(self, &mut state, &mut shared)?;
+                    std::mem::take(
+                        state
+                            .executed
+                            .get_mut()
+                            .unwrap_or_else(PoisonError::into_inner),
+                    )
+                };
+                warmed.extend(executed.into_iter().map(|(_, op)| (id, op)));
             }
             Ok(())
         })();
@@ -150,13 +158,29 @@ impl LoadedModule {
         Ok(warmed)
     }
 
-    /// One pull of the entry function.
-    pub(crate) fn pull_entry(
+    /// One step of the entry function: the pull of its output and its
+    /// sinks, which moves the simulation's state (`223-Step and Render.md`).
+    pub(crate) fn step_entry(
         &self,
         state: &mut SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<CallOutput>> {
-        state.begin_pull();
+        state.begin_step();
+        let state = StateAccess::Step(state);
+        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
+    }
+
+    /// One render of the entry function: the pull of its output alone,
+    /// which reads the simulation's state and changes none of it - at the
+    /// size the last step pulled at, it finds the step's output, but on a
+    /// frame whose step changed a switcher's state: the switcher was keyed
+    /// by its state from before, and runs again.
+    pub(crate) fn render_entry(
+        &self,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Option<CallOutput>> {
+        let state = StateAccess::Render(state);
         self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
     }
 
@@ -167,7 +191,7 @@ impl LoadedModule {
     /// not at hand, in index order.
     pub(crate) fn pull(
         &self,
-        state: &mut SimulationState,
+        mut state: StateAccess<'_>,
         function: FunctionId,
         path: CallPath,
         arguments: &[KeyedData],
@@ -175,23 +199,26 @@ impl LoadedModule {
     ) -> Result<Option<CallOutput>> {
         let function = self.function(function)?;
         let op_count = function.function.operations.len();
-        let mut memory = state
-            .calls
-            .remove(&path)
-            .unwrap_or_else(|| CallMemory::new(op_count));
-        let previous_keys = std::mem::replace(&mut memory.previous_keys, vec![None; op_count]);
+        // A render works on a copy, so that it leaves the call as the step
+        // left it.
+        let memory = match &mut state {
+            StateAccess::Step(state) => state.calls.remove(&path),
+            StateAccess::Render(state) => state.calls.get(&path).cloned(),
+        };
         let mut pull = CallPull {
             function,
             path,
             arguments,
-            memory,
+            memory: memory.unwrap_or_else(|| CallMemory::new(op_count)),
             transients: HashMap::new(),
             keys: vec![None; op_count],
+            asked_before: vec![false; op_count],
         };
-        let result = pull.run(self, state, shared, &previous_keys);
-        pull.memory.previous_keys = pull.keys.clone();
+        let result = pull.run(self, state.reborrow(), shared);
         let output = pull.output(shared);
-        state.calls.insert(path, pull.memory);
+        if let StateAccess::Step(state) = state {
+            state.calls.insert(path, pull.memory);
+        }
         result?;
         output
     }

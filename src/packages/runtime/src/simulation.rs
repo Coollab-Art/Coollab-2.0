@@ -16,13 +16,14 @@ pub struct DeviceLost;
 /// runtime's: the module loaded, its state (frame-history rings, each call's
 /// last outputs), its clock, the audio it leases, and which GPU device it was
 /// built for. Owned by whoever renders it - the preview, an export, a test -
-/// which steps it and renders it through the `Runtime` (`216-Shared Runtime
-/// and Simulation.md`, `222-Flat Module.md`).
+/// which steps it and renders it through the `Runtime`: a step moves it, a
+/// render only reads it (`216-Shared Runtime and Simulation.md`, `222-Flat
+/// Module.md`, `223-Step and Render.md`).
 #[derive(Debug)]
 pub struct Simulation {
     pub(crate) loaded: LoadedModule,
     pub(crate) state: SimulationState,
-    /// What degrades the last render without failing it.
+    /// What degrades the last step's output without failing it.
     pub(crate) warnings: Vec<Error>,
     pub(crate) generation: DeviceGeneration,
     /// Held for as long as the module reads audio.
@@ -48,19 +49,19 @@ impl Simulation {
         }
     }
 
-    /// Advances Time by the real time elapsed since the last call (none on
-    /// the first), FrameIndex by one, and Date to the wall clock. Call once
-    /// per frame, before rendering.
-    pub fn step(&mut self, variables: &mut dyn VariableStore) -> Result<()> {
+    /// The real time elapsed since the last call, none on the first, and
+    /// the measurement restarted: what `Runtime::step` advances the clocks
+    /// by.
+    pub(crate) fn take_real_delta(&mut self) -> Duration {
         let now = Instant::now();
         let real_delta = self.last_step.map_or(Duration::ZERO, |last| now - last);
         self.last_step = Some(now);
-        self.step_by(variables, real_delta)
+        real_delta
     }
 
-    /// [`Self::step`] with the delta given, for a caller that owns the clock:
-    /// a test rendering at a fixed rate, an export.
-    pub fn step_by(
+    /// Advances Time by `real_delta`, FrameIndex by one, and Date to the
+    /// wall clock: the start of a step.
+    pub(crate) fn advance_clocks(
         &mut self,
         variables: &mut dyn VariableStore,
         real_delta: Duration,
@@ -86,8 +87,8 @@ impl Simulation {
         self.loaded.module()
     }
 
-    /// What degrades the last render without failing it: read it every
-    /// frame, a warning goes away with its cause.
+    /// What degrades the last step's output without failing it: read it
+    /// every frame, a warning goes away with its cause.
     pub fn warnings(&self) -> Vec<Error> {
         self.warnings.clone()
     }

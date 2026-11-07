@@ -151,7 +151,6 @@ impl EditorState {
         let preview = self.preview.as_ref();
         let mut preview_source = RuntimePreview {
             runtime: &mut self.gpu_lane.runtime,
-            blackboard: &self.gpu_lane.blackboard,
             preview,
         };
         let preview_size = &mut self.preview_size;

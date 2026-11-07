@@ -3,7 +3,7 @@ Take inspiration from TouchDesigner's feedback loop?
 
 ## Code
 
-- The plan's "stabilize when frozen" caching doesn't actually fire: the ring entry's key is the render pass's key, which chains through the read's own per-pull key (`218-Keys and Pull Execution.md`), so it churns every frame even on frozen pixels. Not a regression (old ping-pong always re-rendered too). Step 4 of the [[Runtime]] redesign makes the ring a state source keyed by its own version; a key derived from the pixels is the only thing that would stabilize a frozen producer beyond that.
+- The plan's "stabilize when frozen" caching doesn't actually fire: a read is keyed by the entry it samples (`223-Step and Render.md`), whose key is the render pass's that wrote it, which chains through the previous read's - so a feedback loop churns every frame even on frozen pixels. Not a regression (old ping-pong always re-rendered too). A key derived from the pixels is the only thing that would stabilize a frozen producer.
 
 - make the Capacity a pin on the IrnFrameHistory ? (probably not, since we can't easily change that value at runtime ? or maybe we can ?)
 ## Implementation idea:

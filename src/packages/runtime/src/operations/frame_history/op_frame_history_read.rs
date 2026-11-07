@@ -18,6 +18,21 @@ impl OpFrameHistoryRead {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.frames_ago.from]
     }
+
+    /// The entry of `ring` read at `frame_index`, `frames_ago` back: what
+    /// `execute` serves, and what the key pass keys the read by. `None` is a
+    /// miss, served by the fallback.
+    pub(crate) fn sampled<'a>(
+        &self,
+        ring: Option<&'a FrameHistory>,
+        frame_index: i64,
+        frames_ago: i64,
+    ) -> Option<&'a FrameHistoryEntry> {
+        if frames_ago < 1 {
+            return None;
+        }
+        ring?.sample(frame_index - frames_ago)
+    }
 }
 
 impl Execute for OpFrameHistoryRead {
@@ -39,9 +54,8 @@ impl Execute for OpFrameHistoryRead {
                 )
                 .fix("read it 1 frame ago or more"),
             );
-        } else if let Some(entry) = ctx
-            .frame_history(self.history_id)
-            .and_then(|history| history.sample(frame_index - frames_ago))
+        } else if let Some(entry) =
+            self.sampled(ctx.frame_history(self.history_id), frame_index, frames_ago)
         {
             return Ok(vec![Data::Image(entry.image.clone())]);
         }

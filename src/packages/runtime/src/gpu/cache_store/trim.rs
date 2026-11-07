@@ -1,6 +1,6 @@
 use super::open_frame::SuspendedFrames;
 use super::pool::texture_bytes;
-use super::{CacheStore, MemoryBytes};
+use super::{CacheStore, Entry, MemoryBytes};
 use crate::prelude::*;
 use std::hash::Hash;
 use tracing::trace;
@@ -10,22 +10,26 @@ use utils::lock;
 /// seconds of an animated preview.
 pub(super) const FREE_LIFETIME_IN_PULLS: u64 = 120;
 
+/// How many steps a key asked for is remembered: enough for up to 16 live
+/// simulations, each stepping once per frame, so that a key one asks for
+/// every frame counts as asked before.
+const ASKED_FOR_LIFETIME_IN_STEPS: u64 = 16;
+
 impl CacheStore {
     /// Drops what it holds beyond `caps`: the free allocations first, the
     /// oldest released first, then the entries the least recently used
-    /// first, and never one the current pull used. Whoever still holds an
-    /// entry's outputs keeps them, and their memory still counts. A free
-    /// allocation nobody took for `FREE_LIFETIME_IN_PULLS` goes whatever the
-    /// caps: it holds no content, and the size it was made for may never
-    /// come back (a resized window).
+    /// first. Never an entry someone else holds - a simulation's working
+    /// set, a call's root output - since evicting it frees nothing; never one the current pull used either (an upload no
+    /// simulation holds). A free allocation nobody took for
+    /// `FREE_LIFETIME_IN_PULLS` goes whatever the caps: it holds no content,
+    /// and the size it was made for may never come back (a resized window).
     pub fn trim(&self, caps: MemoryBytes) {
         {
-            // An upload asked for before the last pull is not asked for again.
             let mut published = lock(&self.published);
-            let current = published.current_pull.0;
+            let current = published.current_step;
             published
-                .uploads_asked_for
-                .retain(|_, asked_in| asked_in.0 + 1 >= current);
+                .asked_for
+                .retain(|_, asked_in| *asked_in + ASKED_FOR_LIFETIME_IN_STEPS > current);
         }
         self.drop_free_allocations_beyond(caps.vram);
         // An entry the current pull did not use is read by no command this
@@ -59,14 +63,16 @@ impl CacheStore {
         }
     }
 
-    /// The entries the current pull did not use, the least recently used
-    /// first.
+    /// The entries the current pull did not use and only the store holds,
+    /// the least recently used first.
     fn eviction_candidates(&self) -> Vec<Key> {
         let published = lock(&self.published);
         let mut candidates: Vec<(PullId, Key)> = published
             .entries
             .iter()
-            .filter(|(_, entry)| entry.last_used != published.current_pull)
+            .filter(|(_, entry)| {
+                entry.last_used != published.current_pull && entry.is_held_by_the_store_alone()
+            })
             .map(|(key, entry)| (entry.last_used, *key))
             .collect();
         candidates.sort_by_key(|(last_used, _)| last_used.0);
@@ -123,6 +129,13 @@ impl CacheStore {
                 dropped.1.len()
             );
         }
+    }
+}
+
+impl Entry {
+    /// Nobody but the store holds its outputs: evicting it frees them.
+    fn is_held_by_the_store_alone(&self) -> bool {
+        Arc::strong_count(&self.outputs) == 1
     }
 }
 

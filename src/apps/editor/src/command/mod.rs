@@ -49,7 +49,6 @@ use tasks::{
 };
 use tokio::sync::oneshot;
 use utils::Result;
-use variables::prelude::Blackboard;
 use winit::window::Window;
 
 /// One thing the user can do. Implemented once per action, one file each, in
@@ -186,9 +185,6 @@ pub trait PreviewSource {
     /// The task that hands back a PNG of the last rendered frame, whose
     /// readback is submitted now.
     fn last_frame(&mut self) -> Result<GraphPng>;
-    /// A copy of the variables the preview renders with, for a frame rendered
-    /// later, off the UI thread.
-    fn blackboard(&self) -> Blackboard;
 }
 
 /// How the running server can be reached, for `process.status`. `None` until

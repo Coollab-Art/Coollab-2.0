@@ -5,21 +5,24 @@
 //! (`key_kind`), so a new op kind has to say where it belongs. See `218-Keys and Pull Execution.md`.
 
 use crate::audio::AudioCapture;
+use crate::graph::loaded_module::SimulationState;
 use crate::graph::op_inputs::{render_size_key, variable_key};
+use crate::operations::SwitcherState;
 use crate::prelude::*;
+use crate::system_variables::current_frame_index;
 use std::hash::Hash;
 use std::path::Path;
 use variables::prelude::{VariableId, VariableStore};
 
 /// What a pull's key pass reads: the function's inputs (with the keys
 /// computed so far - every operand's, since operands come first), each op's
-/// configuration key, and this pull's ambient values.
+/// configuration key, the state of the simulation and the call the pull is
+/// of, and this pull's ambient values.
 pub(crate) struct KeyContext<'a> {
     pub inputs: OpInputs<'a>,
     pub config_keys: &'a [Key],
-    /// The instance the function is: see `KeyKind::UnhashedFile`.
-    pub instance: u64,
-    pub pull: PullId,
+    pub state: &'a SimulationState,
+    pub path: CallPath,
     pub variables: &'a dyn VariableStore,
     pub render_size: Option<ImageSize>,
     pub audio_capture: Option<&'a AudioCapture>,
@@ -32,14 +35,18 @@ pub(crate) struct KeyContext<'a> {
 pub(crate) enum KeyKind {
     /// Its configuration chained with its inputs' keys.
     Pure,
-    /// Unique to the pull. Until step 4 of the runtime redesign makes state
-    /// a source: the switcher owns clocks and crossfade state, and a
-    /// frame-history read depends on a ring the executor cannot see before
-    /// its producer ran. Both run every pull. See `Graph Warm-Up.md` and
-    /// `Feedback.md`.
-    PerPull,
-    /// The audio capture's version: whether new samples arrived. Audio is a
-    /// stepped value in step 4.
+    /// Its inputs, and the version its state is at - which scene it shows,
+    /// the crossfade under way.
+    // HACK(Switcher) Until its PinSemantic redesign makes its clocks
+    // arguments of its calls (`222-Flat Module.md`).
+    Switcher,
+    /// The ring entry it samples, when the key pass can tell which: when
+    /// `frames_ago` comes from a source. Otherwise the step it reads in,
+    /// which a render between two steps still finds (`223-Step and
+    /// Render.md`).
+    FrameHistoryRead,
+    /// The audio capture's version: whether new samples arrived.
+    // TODO(Audio) Audio becomes a value a step advances, read by a render.
     AudioCapture,
     /// A file read with no content hash: `Pure`, plus the function instance
     /// and the files root. A relative path reads another file under another
@@ -55,7 +62,7 @@ impl KeyKind {
     pub(crate) fn leaf(self) -> Option<Leaf> {
         match self {
             KeyKind::Pure => None,
-            KeyKind::PerPull => Some(Leaf::Pull),
+            KeyKind::Switcher | KeyKind::FrameHistoryRead => Some(Leaf::State),
             KeyKind::AudioCapture => Some(Leaf::AudioCapture),
             KeyKind::UnhashedFile => Some(Leaf::FilesRoot),
         }
@@ -69,14 +76,20 @@ pub(crate) enum Leaf {
     Variable(VariableId),
     RenderSize,
     Argument(usize),
-    Pull,
+    /// The simulation's state, which a step moves: a function reading it is
+    /// keyed by the step, in its caller.
+    // TODO(Runtime) Coarser than the op's own key - a switcher's version, a
+    // read's sampled entry: a scene holding a delay of a still image re-runs
+    // in its switcher every step.
+    State,
     AudioCapture,
     FilesRoot,
 }
 
 pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
     match operation {
-        Operation::Switcher(_) | Operation::FrameHistoryRead(_) => KeyKind::PerPull,
+        Operation::Switcher(_) => KeyKind::Switcher,
+        Operation::FrameHistoryRead(_) => KeyKind::FrameHistoryRead,
         Operation::AudioInput(_) => KeyKind::AudioCapture,
         Operation::LoadFile(load) if load.content_hash.is_none() => KeyKind::UnhashedFile,
         Operation::LoadFile(_)
@@ -133,14 +146,31 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
     let config = ctx.config_keys[op.0];
     match key_kind(operation) {
         KeyKind::Pure => pure_key(config, operation, ctx),
-        KeyKind::PerPull => Ok(Key::of(&(config, ctx.pull))),
+        KeyKind::Switcher => {
+            let version = ctx
+                .state
+                .switchers
+                .get(&(ctx.path, op))
+                .map(SwitcherState::version);
+            Ok(Key::of(&(
+                pure_key(config, operation, ctx)?,
+                state_owner(op, ctx),
+                version,
+            )))
+        }
+        KeyKind::FrameHistoryRead => {
+            let Operation::FrameHistoryRead(read) = operation else {
+                return Err(internal_error!("only a frame-history read is keyed as one"));
+            };
+            frame_history_read_key(op, read, pure_key(config, operation, ctx)?, ctx)
+        }
         KeyKind::AudioCapture => Ok(Key::of(&(
             config,
             ctx.audio_capture.map(AudioCapture::version),
         ))),
         KeyKind::UnhashedFile => Ok(Key::of(&(
             pure_key(config, operation, ctx)?,
-            ctx.instance,
+            ctx.state.instance,
             ctx.files_root,
         ))),
     }
@@ -149,7 +179,12 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
 /// `key`, with what the functions the op calls read from outside their
 /// arguments: their `leaves`, which the op's own inputs do not show - a
 /// per-channel body reading a variable re-runs when the variable moves.
-pub(crate) fn with_callee_leaves(key: Key, leaves: &[Leaf], ctx: &KeyContext<'_>) -> Result<Key> {
+pub(crate) fn with_callee_leaves(
+    op: OpIndex,
+    key: Key,
+    leaves: &[Leaf],
+    ctx: &KeyContext<'_>,
+) -> Result<Key> {
     if leaves.is_empty() {
         return Ok(key);
     }
@@ -159,9 +194,9 @@ pub(crate) fn with_callee_leaves(key: Key, leaves: &[Leaf], ctx: &KeyContext<'_>
         let leaf_key = match leaf {
             Leaf::Variable(id) => variable_key(ctx.variables, id)?,
             Leaf::RenderSize => render_size_key(ctx.render_size)?,
-            Leaf::Pull => Key::of(&ctx.pull),
+            Leaf::State => Key::of(&(state_owner(op, ctx), ctx.state.step_count)),
             Leaf::AudioCapture => Key::of(&ctx.audio_capture.map(AudioCapture::version)),
-            Leaf::FilesRoot => Key::of(&(ctx.instance, ctx.files_root)),
+            Leaf::FilesRoot => Key::of(&(ctx.state.instance, ctx.files_root)),
             Leaf::Argument(slot) => {
                 return Err(internal_error!(
                     "a callee's argument {slot} counted as what it reads from outside"
@@ -171,6 +206,35 @@ pub(crate) fn with_callee_leaves(key: Key, leaves: &[Leaf], ctx: &KeyContext<'_>
         leaf_key.hash(&mut hasher);
     }
     Ok(hasher.finish_key())
+}
+
+/// The key of a frame-history read: its `pure` key and the key of the image
+/// it samples. When `frames_ago` comes from an op, which has not run yet,
+/// the step instead.
+fn frame_history_read_key(
+    op: OpIndex,
+    read: &OpFrameHistoryRead,
+    pure: Key,
+    ctx: &KeyContext<'_>,
+) -> Result<Key> {
+    if matches!(read.frames_ago.from, OutputPinRef::Operation { .. }) {
+        return Ok(Key::of(&(pure, state_owner(op, ctx), ctx.state.step_count)));
+    }
+    let frames_ago = ctx
+        .inputs
+        .resolve(&read.frames_ago, ctx.variables, ctx.render_size)?;
+    let sampled = read.sampled(
+        ctx.state.frame_histories.get(ctx.path, read.history_id),
+        current_frame_index(ctx.variables)?,
+        frames_ago.0,
+    );
+    Ok(Key::of(&(pure, sampled.map(|entry| entry.image.key()))))
+}
+
+/// Whose state an op reads: the simulation's, at the op's call and
+/// position.
+fn state_owner(op: OpIndex, ctx: &KeyContext<'_>) -> (u64, CallPath, usize) {
+    (ctx.state.instance, ctx.path, op.0)
 }
 
 /// An op that is a function of its inputs alone: its configuration chained

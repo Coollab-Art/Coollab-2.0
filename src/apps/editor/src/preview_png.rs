@@ -18,30 +18,25 @@ use tasks::{
 use tokio::sync::oneshot;
 use utils::{AlreadyExists, user_error};
 use utils::{ImageSize, Result};
-use variables::prelude::Blackboard;
 
-/// Renders one frame of the preview's simulation at `size` on the Gpu lane,
-/// then [`png_from_readback`]. Time is not stepped: the frame shows the
-/// instant `blackboard` was copied at.
-// TODO(Runtime) renders the preview's own simulation, which moves its state
-// (frame history, video players) - and at another size; the runtime
-// redesign's step/render split gives the export a render of its own.
-async fn render_preview_png(
-    task: &TaskContext,
-    blackboard: Blackboard,
-    size: ImageSize,
-) -> Result<Vec<u8>> {
+/// Renders the preview's simulation as its last step left it, with the
+/// variables it was stepped with, at `size`, on the Gpu lane, then
+/// [`png_from_readback`]. A render changes nothing of the simulation, so the
+/// preview goes on as if no export happened (`223-Step and Render.md`).
+async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u8>> {
     task.progress().set_status("rendering");
     let readback = task
         .gpu(move |lane: &mut GpuLane| -> Result<_> {
             let GpuLane {
-                runtime, preview, ..
+                runtime,
+                preview,
+                blackboard,
             } = lane;
-            let simulation = preview.as_mut().ok_or_else(|| {
+            let simulation = preview.as_ref().ok_or_else(|| {
                 user_error!("nothing is compiled yet").fix("wait for the preview to compile")
             })?;
             let image = runtime
-                .render(simulation, &blackboard, size)?
+                .render(simulation, blackboard, size)?
                 .ok_or_else(|| {
                     user_error!("the graph has no output node, so there is no image to export")
                         .fix("connect a node to the output")
@@ -84,19 +79,12 @@ pub enum WriteMode {
 pub struct ExportPng {
     path: PathBuf,
     size: ImageSize,
-    /// The variables as they were when the export was asked for.
-    blackboard: Blackboard,
     mode: WriteMode,
 }
 
 impl ExportPng {
-    pub fn new(path: PathBuf, size: ImageSize, blackboard: Blackboard, mode: WriteMode) -> Self {
-        Self {
-            path,
-            size,
-            blackboard,
-            mode,
-        }
+    pub fn new(path: PathBuf, size: ImageSize, mode: WriteMode) -> Self {
+        Self { path, size, mode }
     }
 }
 
@@ -162,12 +150,7 @@ impl Task for ExportPng {
 
     async fn run(self, task: TaskContext) -> Result<CommandOutput> {
         task.progress().set_total(4);
-        let Self {
-            path,
-            size,
-            blackboard,
-            mode,
-        } = self;
+        let Self { path, size, mode } = self;
         // Before rendering, which a refusal would waste. `create_new_file`
         // checks again as it opens, so a file created since is not replaced.
         if let WriteMode::CreateNew { replace_command_id } = mode {
@@ -180,7 +163,7 @@ impl Task for ExportPng {
                     .attach(AlreadyExists { path }));
             }
         }
-        let png = render_preview_png(&task, blackboard, size).await?;
+        let png = render_preview_png(&task, size).await?;
         task.progress().set_status("writing");
         task.blocking(move || match mode {
             WriteMode::CreateNew { .. } => files::create_new_file(&path, &png),
@@ -199,10 +182,7 @@ impl Task for ExportPng {
 /// preview shows.
 pub enum GraphPng {
     LastFrame(PendingReadback),
-    Render {
-        size: ImageSize,
-        blackboard: Blackboard,
-    },
+    Render { size: ImageSize },
 }
 
 impl std::fmt::Debug for GraphPng {
@@ -275,9 +255,9 @@ impl Task for GraphPng {
                 task.progress().set_total(2);
                 png_from_readback(&task, readback).await?
             }
-            GraphPng::Render { size, blackboard } => {
+            GraphPng::Render { size } => {
                 task.progress().set_total(3);
-                render_preview_png(&task, blackboard, size).await?
+                render_preview_png(&task, size).await?
             }
         };
         Ok(CommandOutput::Image(png))

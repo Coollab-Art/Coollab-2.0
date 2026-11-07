@@ -48,11 +48,8 @@ fn start_export(
     size: RequestedSize,
     mode: WriteMode,
 ) -> Result<CommandCompletion> {
-    let handle = ctx.tasks.spawn(ExportPng::new(
-        path.to_owned(),
-        size.image_size()?,
-        ctx.preview.blackboard(),
-        mode,
-    ))?;
+    let handle = ctx
+        .tasks
+        .spawn(ExportPng::new(path.to_owned(), size.image_size()?, mode))?;
     Ok(CommandCompletion::Pending(handle))
 }

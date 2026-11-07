@@ -55,9 +55,12 @@ struct Published {
     /// trimmed: a few pipelines and plans, bounded by the formats and
     /// lengths in use.
     memos: HashMap<(TypeId, Key), Arc<dyn Any + Send + Sync>>,
-    /// The uploads asked for, and in which pull: one asked for in a single
-    /// pull is not worth keeping (`was_uploaded_before`).
-    uploads_asked_for: HashMap<Key, PullId>,
+    /// How many steps ran, of any simulation: what a key asked for is dated
+    /// by.
+    current_step: u64,
+    /// The keys asked for - op outputs and uploads - and in which step: what
+    /// is asked for in a single step is not worth keeping (`ask_for`).
+    asked_for: HashMap<Key, u64>,
 }
 
 struct Entry {
@@ -105,16 +108,6 @@ impl CacheStore {
         Some(entry.outputs.clone())
     }
 
-    /// Marks the outputs under `key` as used this pull, if they are
-    /// published: what keeps a live simulation's entries from a trim.
-    pub fn touch(&self, key: Key) {
-        let mut published = lock(&self.published);
-        let pull = published.current_pull;
-        if let Some(entry) = published.entries.get_mut(&key) {
-            entry.last_used = pull;
-        }
-    }
-
     /// Keeps `outputs` for whoever asks for their key next, in this
     /// simulation or another, unless outputs of that key are already kept:
     /// those may be read by a frame not submitted yet, and the same key
@@ -135,17 +128,27 @@ impl CacheStore {
         published.entries.insert(entry.outputs.key, entry);
     }
 
-    /// Whether the upload under `key` was asked for in an earlier pull, and
-    /// marks it as asked for in this one: an image whose key changes every
-    /// frame is uploaded once and never again, so its upload is not worth
-    /// keeping - the rule an op's output is published by (`219-Cache Store.md`).
-    pub(crate) fn was_uploaded_before(&self, key: Key) -> bool {
+    /// The published outputs under `key`, marked as used this pull, and
+    /// whether `key` was asked for in an earlier step - of any simulation -
+    /// marked as asked for in this one. An output is published only once
+    /// its key is asked for again: a key that changes every frame is never
+    /// asked for twice, and keeping its outputs would fill the store for
+    /// nobody. Dated by steps, not pulls, so that the renders of a step -
+    /// which ask for the step's keys again - count as the step
+    /// (`219-Cache Store.md`, `223-Step and Render.md`).
+    pub(crate) fn ask_for(&self, key: Key) -> (Option<Arc<KeyedOutputs>>, bool) {
         let mut published = lock(&self.published);
         let pull = published.current_pull;
-        published
-            .uploads_asked_for
-            .insert(key, pull)
-            .is_some_and(|asked_in| asked_in != pull)
+        let step = published.current_step;
+        let asked_before = published
+            .asked_for
+            .insert(key, step)
+            .is_some_and(|asked_in| asked_in != step);
+        let found = published.entries.get_mut(&key).map(|entry| {
+            entry.last_used = pull;
+            entry.outputs.clone()
+        });
+        (found, asked_before)
     }
 
     /// What the store's allocations take on the GPU, and its entries in RAM:
@@ -155,6 +158,12 @@ impl CacheStore {
         let vram = lock(&self.pool).allocated_bytes;
         let ram = lock(&self.published).cpu_bytes;
         MemoryBytes { vram, ram }
+    }
+
+    /// A step of some simulation begins: what a key asked for from now on
+    /// is dated by.
+    pub fn begin_step(&self) {
+        lock(&self.published).current_step += 1;
     }
 
     pub fn begin_pull(&self, pull: PullId) {

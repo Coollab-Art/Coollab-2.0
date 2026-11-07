@@ -2,6 +2,8 @@ use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+use utils::lock;
 
 /// Where a call is, from the entry function: a hash chain of the call sites
 /// that led to it. What a call's state is kept under, so the same function
@@ -24,14 +26,19 @@ impl CallPath {
     }
 }
 
-/// What a simulation keeps between pulls: per call, its roots' last outputs
-/// and keys; its frame-history rings; its switchers' selection; what its ops
-/// keep between frames.
+/// What a simulation keeps between pulls. A step changes it - each call's
+/// roots' last outputs and keys, the frame-history rings, the switchers'
+/// selection - and a render only reads it; what a render may still change,
+/// behind a lock, changes nothing it shows: what its ops keep between
+/// frames (a video decoder's cursor), what it read, what ran.
 #[derive(Debug)]
 pub(crate) struct SimulationState {
     /// This simulation among all the runtime's: what a file read with no
     /// content hash keys itself on (`KeyKind::UnhashedFile`).
     pub instance: u64,
+    /// How many steps ran: what an op reading state keys itself on, so a
+    /// render between two steps finds the step's outputs.
+    pub step_count: u64,
     pub(super) calls: HashMap<CallPath, CallMemory>,
     pub frame_histories: FrameHistoryStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
@@ -39,11 +46,15 @@ pub(crate) struct SimulationState {
     pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
     /// What an op keeps between frames that is no output - a video
     /// decoder's cursor - per call and op.
-    pub op_states: HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>,
-    /// The ops that ran in the last pull of the entry, calls included.
+    pub op_states: Mutex<HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>>,
+    /// The store entries read or published since the last step began,
+    /// renders included: held, so a trim leaves them be (`223-Step and
+    /// Render.md`).
+    pub(super) working_set: Mutex<HashMap<Key, Arc<KeyedOutputs>>>,
+    /// The ops that ran since the last step began, calls included.
     // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
     // wants for the executor, built the first time someone needs to see it.
-    pub(super) executed: Vec<(CallPath, OpIndex)>,
+    pub(super) executed: Mutex<Vec<(CallPath, OpIndex)>>,
 }
 
 impl SimulationState {
@@ -51,48 +62,97 @@ impl SimulationState {
         static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(0);
         Self {
             instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
+            step_count: 0,
             calls: HashMap::new(),
             frame_histories: FrameHistoryStore::default(),
             switchers: HashMap::new(),
-            op_states: HashMap::new(),
-            executed: Vec::new(),
+            op_states: Mutex::default(),
+            working_set: Mutex::default(),
+            executed: Mutex::default(),
         }
     }
 
-    pub fn begin_pull(&mut self) {
-        self.executed.clear();
-    }
-
-    /// The ops of the entry function that ran in the last pull.
+    /// The ops of the entry function that ran since the last step began.
     #[cfg(test)]
     pub fn executed_ops(&self) -> Vec<OpIndex> {
-        self.executed
+        lock(&self.executed)
             .iter()
             .filter(|(path, _)| *path == CallPath::entry())
             .map(|(_, op)| *op)
             .collect()
     }
+
+    /// Begins a step: what ran and what was used are the step's from now.
+    pub(super) fn begin_step(&mut self) {
+        self.step_count += 1;
+        self.executed
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.working_set
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    pub(super) fn keep_in_working_set(&self, entry: Arc<KeyedOutputs>) {
+        lock(&self.working_set).insert(entry.key, entry);
+    }
 }
 
-/// What a call keeps between pulls.
-#[derive(Debug)]
+/// The simulation's state as a pull reaches it: a step changes it, a render
+/// only reads it - which is what makes a render pure, and an export between
+/// two frames leave the next one as it would have been.
+pub(crate) enum StateAccess<'a> {
+    Step(&'a mut SimulationState),
+    Render(&'a SimulationState),
+}
+
+impl StateAccess<'_> {
+    pub fn read(&self) -> &SimulationState {
+        match self {
+            StateAccess::Step(state) => state,
+            StateAccess::Render(state) => state,
+        }
+    }
+
+    /// The state, to change: a step's only, an error in a render.
+    pub fn changeable(&mut self) -> Result<&mut SimulationState> {
+        match self {
+            StateAccess::Step(state) => Ok(state),
+            StateAccess::Render(_) => Err(internal_error!(
+                "a render tried to change the simulation, which only a step does"
+            )),
+        }
+    }
+
+    pub fn is_step(&self) -> bool {
+        matches!(self, StateAccess::Step(_))
+    }
+
+    pub fn reborrow(&mut self) -> StateAccess<'_> {
+        match self {
+            StateAccess::Step(state) => StateAccess::Step(state),
+            StateAccess::Render(state) => StateAccess::Render(state),
+        }
+    }
+}
+
+/// What a call keeps between pulls, written by a step: a render starts from
+/// a copy and drops it.
+#[derive(Debug, Clone)]
 pub(super) struct CallMemory {
     /// The last outputs of the output op and of the sinks. The output op's
     /// is what the call returns; a sink's proves its effect - writing this
     /// simulation's ring - happened under its key, which a store entry,
     /// written by any simulation, cannot.
     pub(super) root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
-    /// The last pull's keys: an output is published only when its key is
-    /// the same as last pull's, since a key that changes every pull is never
-    /// asked for again.
-    pub(super) previous_keys: Vec<Option<Key>>,
 }
 
 impl CallMemory {
     pub(super) fn new(op_count: usize) -> Self {
         Self {
             root_outputs: vec![None; op_count],
-            previous_keys: vec![None; op_count],
         }
     }
 }

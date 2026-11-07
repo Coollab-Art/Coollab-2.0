@@ -23,8 +23,8 @@ impl Key {
     }
 }
 
-/// One pull's number, unique for the runtime's lifetime: what an op that
-/// must run every pull keys itself on (`graph/key_pass.rs`).
+/// One pull's number, unique for the runtime's lifetime: the clock the
+/// cache store dates its entries and asked-for keys with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PullId(pub u64);
 

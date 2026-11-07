@@ -37,7 +37,7 @@ impl Execute for OpFrameHistoryWrite {
             self.max_frames_ago,
             frame_index,
             image.clone(),
-        );
+        )?;
         // Pass the image through (the ring retains it; that's safe because no op
         // ever mutates its input - the render pass deep-copies any attachment
         // input before writing, see `126-In-Place Attachment Mutation and Copy Insertion.md`).

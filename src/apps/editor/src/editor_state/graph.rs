@@ -298,8 +298,9 @@ impl EditorState {
         let Some(simulation) = preview else {
             return Ok(()); // Nothing compiled yet.
         };
-        simulation.step(blackboard)?;
-        let image = match runtime.render(simulation, blackboard, render_size) {
+        let stepped = runtime.step(simulation, blackboard, Some(render_size));
+        let rendered = stepped.and_then(|()| runtime.render(simulation, blackboard, render_size));
+        let image = match rendered {
             Ok(Some(image)) => image,
             // A graph with no output node shows nothing.
             Ok(None) => {
@@ -397,7 +398,6 @@ impl EditorState {
 /// the GPU and PNG-encoded by a task.
 pub(super) struct RuntimePreview<'a> {
     pub runtime: &'a mut Runtime,
-    pub blackboard: &'a Blackboard,
     pub preview: Option<&'a Preview>,
 }
 
@@ -413,10 +413,6 @@ impl PreviewSource for RuntimePreview<'_> {
         Ok(GraphPng::LastFrame(
             self.runtime.submit_image_readback(&preview.image)?,
         ))
-    }
-
-    fn blackboard(&self) -> Blackboard {
-        self.blackboard.clone()
     }
 }
 

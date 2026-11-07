@@ -2,7 +2,8 @@ use super::loaded_function::ExecutionPlan;
 use super::*;
 use crate::operations::input_pin::InputPin;
 use crate::operations::{
-    OpAudioVolume, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpSwitcher,
+    OpAudioVolume, OpDecodeImage, OpFlatColorImage, OpFrameHistoryRead, OpFrameHistoryWrite,
+    OpImageSize, OpLoadFile, OpSwitcher,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, register_system_variables};
@@ -109,8 +110,13 @@ fn frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> Vec<OpIndex> {
-    simulation
-        .step_by(blackboard, Duration::from_millis(16))
+    runtime
+        .step_by(
+            simulation,
+            blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+        )
         .unwrap();
     runtime
         .render(simulation, blackboard, size())
@@ -216,10 +222,10 @@ fn a_second_simulation_of_a_module_warms_nothing() {
     assert_eq!(second.loaded.warmed_ops(), []);
 }
 
-/// The output is published once its key held still, so a recompile of
-/// the same code, or another simulation of it, reuses it.
+/// The output is published once its key is asked for again, so a recompile
+/// of the same code, or another simulation of it, reuses it.
 #[test]
-fn a_recompiled_function_runs_nothing_once_its_output_held_still() {
+fn a_recompiled_function_runs_nothing_once_its_key_is_asked_for_again() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut blackboard = blackboard();
     blackboard.register(
@@ -556,7 +562,6 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         );
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
-            pull: PullId(1),
             variables: blackboard,
             render_size: None,
             frame: &mut frame,
@@ -566,7 +571,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         };
         let output = loaded
             .pull(
-                &mut state,
+                StateAccess::Step(&mut state),
                 loaded.module().entry(),
                 CallPath::entry(),
                 std::slice::from_ref(&audio),
@@ -616,7 +621,6 @@ fn a_call_with_another_argument_recomputes() {
     );
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
-        pull: PullId(1),
         variables: &no_variables,
         render_size: None,
         frame: &mut frame,
@@ -629,10 +633,10 @@ fn a_call_with_another_argument_recomputes() {
         data: Data::Buffer(Arc::new(samples)),
     };
     let mut call = |argument: KeyedData, state: &mut SimulationState| {
-        state.begin_pull();
+        state.begin_step();
         module
             .pull(
-                state,
+                StateAccess::Step(state),
                 module.module().entry(),
                 CallPath::entry(),
                 &[argument],
@@ -651,4 +655,139 @@ fn a_call_with_another_argument_recomputes() {
     assert!((volume - 0.25).abs() < 1e-6);
     call(argument(vec![0.25; 8], 2), &mut state);
     assert_eq!(state.executed_ops(), []);
+}
+
+/// A feedback graph whose ring holds an image of the render size: each
+/// frame shows what the step before wrote.
+fn render_size_feedback() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let fallback = functions
+        .add({
+            let mut sources = vec![Source::RenderSize];
+            let color = constant(&mut sources, red());
+            Function {
+                operations: vec![flat_color(color, OutputPinRef::Source(SourceIndex(0)))],
+                sources,
+                output: Some(output_of(0)),
+                variables: vec![],
+            }
+        })
+        .unwrap();
+    let mut sources = vec![Source::RenderSize];
+    let color = constant(&mut sources, red());
+    let frames_ago = constant(&mut sources, Value::Int(IntValue(1)));
+    let entry = Function {
+        operations: vec![
+            flat_color(color, OutputPinRef::Source(SourceIndex(0))),
+            Operation::FrameHistoryWrite(OpFrameHistoryWrite {
+                history_id: FrameHistoryId(3),
+                max_frames_ago: 1,
+                image: InputPin::new(output_of(0)),
+            }),
+            Operation::FrameHistoryRead(OpFrameHistoryRead {
+                history_id: FrameHistoryId(3),
+                frames_ago: InputPin::new(frames_ago),
+                fallback,
+            }),
+        ],
+        sources,
+        output: Some(output_of(2)),
+        variables: vec![],
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// The keys of what a simulation of `render_size_feedback` shows over three
+/// frames, with an export at `export_size` rendered after each step.
+fn shown_keys(runtime: &mut Runtime, export_size: Option<ImageSize>) -> Vec<Key> {
+    let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
+    let mut blackboard = blackboard();
+    (0..3)
+        .map(|_| {
+            runtime
+                .step_by(
+                    &mut simulation,
+                    &mut blackboard,
+                    Duration::from_millis(16),
+                    Some(size()),
+                )
+                .unwrap();
+            if let Some(export_size) = export_size {
+                runtime
+                    .render(&simulation, &blackboard, export_size)
+                    .unwrap();
+            }
+            runtime
+                .render(&simulation, &blackboard, size())
+                .unwrap()
+                .unwrap()
+                .key()
+        })
+        .collect()
+}
+
+#[test]
+fn an_export_between_two_frames_leaves_the_next_one_as_it_would_have_been() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let without_export = shown_keys(&mut runtime, None);
+    let with_export = shown_keys(&mut runtime, Some(ImageSize::new(8, 8).unwrap()));
+    assert_eq!(with_export, without_export);
+}
+
+#[test]
+fn a_render_at_the_size_of_the_step_runs_nothing() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
+    let mut blackboard = blackboard();
+    runtime
+        .step_by(
+            &mut simulation,
+            &mut blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+        )
+        .unwrap();
+    let stepped = simulation.state.executed_ops();
+    runtime.render(&simulation, &blackboard, size()).unwrap();
+    assert_eq!(simulation.state.executed_ops(), stepped);
+}
+
+/// An output whose key changes every step is never asked for twice, so its
+/// render after the step does not publish it either.
+#[test]
+fn an_animated_output_leaves_nothing_in_the_store() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(constant_size_variable_color()))
+        .unwrap();
+    let mut blackboard = blackboard();
+    blackboard.register(
+        VariableId("tint".to_owned()),
+        NamedVariable {
+            name: "tint".to_owned(),
+            value: ValueWithMetadata::Color(
+                ColorValue {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+                ColorMetadata::default(),
+            ),
+        },
+    );
+    let mut ram_after_each_frame = Vec::new();
+    for frame_index in 0..4 {
+        let ValueWithMetadata::Color(tint, _) = &mut blackboard
+            .get_mut(VariableIdRef::new("tint"))
+            .unwrap()
+            .value
+        else {
+            panic!("the tint is a color");
+        };
+        tint.g = frame_index as f32 / 4.0;
+        frame(&mut runtime, &mut simulation, &mut blackboard);
+        ram_after_each_frame.push(runtime.memory_caps_and_use().1.ram);
+    }
+    assert_eq!(ram_after_each_frame[1], ram_after_each_frame[3]);
 }

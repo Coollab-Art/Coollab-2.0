@@ -331,7 +331,8 @@ impl ImageData {
             ))],
             warnings: Vec::new(),
         });
-        if ctx.store.was_uploaded_before(key) {
+        let (_, asked_before) = ctx.store.ask_for(key);
+        if asked_before {
             ctx.frame.publish_on_submit(upload);
         } else {
             ctx.frame.hold_for_the_frame(upload);

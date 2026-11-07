@@ -1,9 +1,10 @@
 use super::loaded_function::LoadedFunction;
-use super::state::{CallMemory, CallPath, SimulationState};
+use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
 use super::{CallOutput, CallScope, LoadedModule};
 use crate::graph::key_pass::{KeyContext, op_key, with_callee_leaves};
 use crate::prelude::*;
 use std::collections::HashSet;
+use utils::lock;
 
 /// One pull of one call: its keys and its transients, which live only as
 /// long as the pull.
@@ -11,6 +12,8 @@ pub(super) struct CallPull<'a> {
     pub(super) function: &'a LoadedFunction,
     pub(super) path: CallPath,
     pub(super) arguments: &'a [KeyedData],
+    /// The call's memory: taken from the simulation by a step, which puts
+    /// it back after; a copy a render drops.
     pub(super) memory: CallMemory,
     /// This pull's outputs that are not kept past it, held until their last
     /// reader ran.
@@ -18,49 +21,43 @@ pub(super) struct CallPull<'a> {
     /// This pull's keys; `None` for an op that is unreachable, or that the
     /// warm-up left cold.
     pub(super) keys: Vec<Option<Key>>,
+    /// Whether each op's key was asked for in an earlier pull: what its
+    /// output is published on (`CacheStore::ask`).
+    pub(super) asked_before: Vec<bool>,
 }
 
 impl CallPull<'_> {
+    /// A step pulls the output and the sinks; a render, the output alone.
     pub(super) fn run(
         &mut self,
         module: &LoadedModule,
-        state: &mut SimulationState,
+        mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
-        previous_keys: &[Option<Key>],
     ) -> Result<()> {
         let function = self.function;
         let plan = &function.plan;
-        self.compute_keys(|op| plan.reachable[op.0], state.instance, shared)?;
-        for (index, key) in self.keys.clone().into_iter().enumerate() {
-            let (Some(key), true) = (key, plan.publishes[index]) else {
-                continue;
-            };
-            if plan.is_root[index] {
-                let root = OpIndex(index);
-                match shared.store.get(key) {
-                    Some(published) => self.adopt_published_root(root, published),
-                    None => self.publish_root_once_stable(root, key, previous_keys, shared.frame),
-                }
-            } else {
-                // What this simulation uses stays in the store, read this
-                // pull or not: an op upstream of a hit is never asked for.
-                shared.store.touch(key);
-            }
-        }
-
-        let runs = self.ops_to_run(|op| plan.is_root[op.0], shared.store);
         let operations = &function.function.operations;
+        let in_step = state.is_step();
+        let reachable = if in_step {
+            &plan.reachable_in_step
+        } else {
+            &plan.reachable_in_render
+        };
+        self.compute_keys(|op| reachable[op.0], state.read(), shared)?;
+        self.ask_the_store(in_step, state.read(), shared);
+        let runs = self.ops_to_run(
+            |op| plan.is_root[op.0] && (in_step || !operations[op.0].is_sink()),
+            shared.store,
+        );
         let result = (|| {
             for (index, &runs) in runs.iter().enumerate() {
                 let (Some(key), true) = (self.keys[index], runs) else {
                     continue;
                 };
                 let op = OpIndex(index);
-                let outputs = self.execute_op(module, state, op, key, shared)?;
-                // Kept for later pulls only when its key held still: one
-                // that changes every pull would fill the store with outputs
-                // nobody asks for again.
-                if plan.publishes[index] && previous_keys[index] == Some(key) {
+                let outputs = self.execute_op(module, state.reborrow(), op, key, shared)?;
+                if plan.publishes[index] && self.asked_before[index] {
+                    state.read().keep_in_working_set(outputs.clone());
                     shared.frame.publish_on_submit(outputs);
                 }
                 for operand in operations[index].input_operations() {
@@ -81,7 +78,7 @@ impl CallPull<'_> {
     pub(super) fn compute_keys(
         &mut self,
         include: impl Fn(OpIndex) -> bool,
-        instance: u64,
+        state: &SimulationState,
         shared: &SharedContext<'_>,
     ) -> Result<()> {
         let function = self.function;
@@ -91,15 +88,53 @@ impl CallPull<'_> {
                 continue;
             }
             let key = {
-                let ctx = self.key_context(instance, shared);
+                let ctx = self.key_context(state, shared);
                 op_key(op, operation, &ctx).and_then(|key| {
-                    with_callee_leaves(key, &function.plan.callee_leaves[index], &ctx)
+                    with_callee_leaves(op, key, &function.plan.callee_leaves[index], &ctx)
                 })
             }
             .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
             self.keys[index] = Some(key);
         }
         Ok(())
+    }
+
+    /// Asks the store for every key whose output may be kept: notes which
+    /// were asked for before, keeps what it holds in the working set, and
+    /// adopts or publishes each root's. A render only looks: what it asks for
+    /// is its step's, or an export's that nobody asks for again, and it
+    /// publishes nothing.
+    fn ask_the_store(
+        &mut self,
+        in_step: bool,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) {
+        let plan = &self.function.plan;
+        for (index, key) in self.keys.clone().into_iter().enumerate() {
+            let (Some(key), true) = (key, plan.publishes[index]) else {
+                continue;
+            };
+            let (published, asked_before) = if in_step {
+                shared.store.ask_for(key)
+            } else {
+                (shared.store.get(key), false)
+            };
+            self.asked_before[index] = asked_before;
+            // What this simulation uses stays in the store, read this pull
+            // or not: an op upstream of a hit is never asked for.
+            if let Some(published) = &published {
+                state.keep_in_working_set(published.clone());
+            }
+            if plan.is_root[index] {
+                let root = OpIndex(index);
+                match published {
+                    Some(published) => self.adopt_published_root(root, published),
+                    None if asked_before => self.publish_own_root(root, key, state, shared),
+                    None => {}
+                }
+            }
+        }
     }
 
     /// Takes what another simulation, or this call before a recompile,
@@ -114,21 +149,21 @@ impl CallPull<'_> {
         }
     }
 
-    /// Publishes the root's own output once its key held still: a root
+    /// Publishes the root's own output under `key`, asked for again: a root
     /// does not run while its output is at hand, so its execution alone
     /// would never publish it.
-    fn publish_root_once_stable(
+    fn publish_own_root(
         &self,
         root: OpIndex,
         key: Key,
-        previous_keys: &[Option<Key>],
-        frame: &mut FrameEncoder,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
     ) {
         if let Some(own) = &self.memory.root_outputs[root.0]
             && own.key == key
-            && previous_keys[root.0] == Some(key)
         {
-            frame.publish_on_submit(own.clone());
+            state.keep_in_working_set(own.clone());
+            shared.frame.publish_on_submit(own.clone());
         }
     }
 
@@ -186,12 +221,16 @@ impl CallPull<'_> {
         }
     }
 
-    fn key_context<'b>(&'b self, instance: u64, shared: &'b SharedContext<'_>) -> KeyContext<'b> {
+    fn key_context<'b>(
+        &'b self,
+        state: &'b SimulationState,
+        shared: &'b SharedContext<'_>,
+    ) -> KeyContext<'b> {
         KeyContext {
             inputs: self.inputs(shared.store),
             config_keys: &self.function.config_keys,
-            instance,
-            pull: shared.pull,
+            state,
+            path: self.path,
             variables: shared.variables,
             render_size: shared.render_size,
             audio_capture: shared.audio_capture,
@@ -207,7 +246,7 @@ impl CallPull<'_> {
     pub(super) fn execute_op(
         &mut self,
         module: &LoadedModule,
-        state: &mut SimulationState,
+        mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
         shared: &mut SharedContext<'_>,
@@ -218,7 +257,7 @@ impl CallPull<'_> {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
                 module,
-                state: &mut *state,
+                state: state.reborrow(),
                 path: self.path,
                 op,
             };
@@ -246,7 +285,7 @@ impl CallPull<'_> {
             // may not take it.
             self.transients.insert(op, outputs.clone());
         }
-        state.executed.push((self.path, op));
+        lock(&state.read().executed).push((self.path, op));
         Ok(outputs)
     }
 

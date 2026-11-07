@@ -1,6 +1,6 @@
 use super::LoadedModule;
 use super::call_pull::CallPull;
-use super::state::{CallMemory, CallPath, SimulationState};
+use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
 use crate::graph::key_pass::{Leaf, key_kind};
 use crate::operations::FunctionId;
 use crate::prelude::*;
@@ -26,8 +26,10 @@ pub(super) struct LoadedFunction {
 /// module: a wrong answer here frees a texture something still reads.
 #[derive(Debug)]
 pub(super) struct ExecutionPlan {
-    /// The output or a sink depends on the op.
-    pub(super) reachable: Vec<bool>,
+    /// The output or a sink depends on the op: what a step may run.
+    pub(super) reachable_in_step: Vec<bool>,
+    /// The output depends on the op: what a render may run.
+    pub(super) reachable_in_render: Vec<bool>,
     /// The output op, or a sink.
     pub(super) is_root: Vec<bool>,
     /// The op's output may be kept in the store: the function's output, or
@@ -100,10 +102,11 @@ impl LoadedFunction {
             memory: CallMemory::new(op_count),
             transients: HashMap::new(),
             keys: vec![None; op_count],
+            asked_before: vec![false; op_count],
         };
         pull.compute_keys(
-            |op| warmable[op.0] && self.plan.reachable[op.0],
-            state.instance,
+            |op| warmable[op.0] && self.plan.reachable_in_step[op.0],
+            state,
             shared,
         )?;
         let runs = pull.ops_to_run(
@@ -123,9 +126,10 @@ impl LoadedFunction {
                 pull.keys[index] = None;
                 continue;
             }
+            let state = StateAccess::Step(&mut *state);
             match pull.execute_op(module, state, OpIndex(index), key, shared) {
-                // Without the held-still check: a warmed op's inputs are
-                // constants, so its key cannot move.
+                // Without asking whether its key was asked for before: a
+                // warmed op's inputs are constants, so its key cannot move.
                 Ok(outputs) if self.plan.publishes[index] => {
                     shared.frame.publish_on_submit(outputs);
                 }
@@ -169,6 +173,13 @@ impl ExecutionPlan {
             is_root[op.0] = true;
         }
         let reachable = reachable_ops(function, &is_root);
+        let reachable_in_render = {
+            let mut is_output = vec![false; count];
+            if let Some(OutputPinRef::Operation { op, .. }) = function.output {
+                is_output[op.0] = true;
+            }
+            reachable_ops(function, &is_output)
+        };
         let mut callees_of_op: Vec<Vec<Leaf>> = Vec::with_capacity(count);
         // In index order, so an op's operands are done before it.
         let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
@@ -206,8 +217,6 @@ impl ExecutionPlan {
             .map(|index| {
                 reachable[index]
                     && !function.operations[index].is_sink()
-                    // A key unique to its pull is never asked for again.
-                    && !leaves[index].contains(&Leaf::Pull)
                     && (is_root[index]
                         || consumers[index]
                             .iter()
@@ -256,7 +265,8 @@ impl ExecutionPlan {
         function_leaves.sort_by_key(|leaf| format!("{leaf:?}"));
         Ok((
             Self {
-                reachable,
+                reachable_in_step: reachable,
+                reachable_in_render,
                 is_root,
                 publishes,
                 last_reader,

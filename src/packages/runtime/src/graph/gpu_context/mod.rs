@@ -8,6 +8,7 @@ use crate::gpu::texture_blitter::TextureBlitter;
 use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
+use utils::lock;
 use variables::prelude::VariableStore;
 
 /// GPU resources for texture-oriented `ImageData` operations (upload, resize,
@@ -43,8 +44,6 @@ impl TextureContext<'_> {
 /// What a pull runs in, shared by every op and every function it calls.
 pub struct SharedContext<'a> {
     pub gpu: &'a GpuDevice,
-    /// Which pull this is: what an op that must run every pull keys on.
-    pub pull: PullId,
     pub variables: &'a dyn VariableStore,
     /// `None` for a graph whose output is a CPU value: there is no image
     /// being produced, so there is no size for `Source::RenderSize` to mean,
@@ -66,7 +65,6 @@ impl SharedContext<'_> {
     pub fn reborrow(&mut self) -> SharedContext<'_> {
         SharedContext {
             gpu: self.gpu,
-            pull: self.pull,
             variables: self.variables,
             render_size: self.render_size,
             frame: self.frame,
@@ -123,7 +121,7 @@ impl<'a> GpuContext<'a> {
             .scope
             .module
             .pull(
-                self.scope.state,
+                self.scope.state.reborrow(),
                 function,
                 path,
                 arguments,
@@ -146,35 +144,52 @@ impl<'a> GpuContext<'a> {
 
     /// The ring `id` of the call the op runs in.
     pub fn frame_history(&self, id: FrameHistoryId) -> Option<&FrameHistory> {
-        self.scope.state.frame_histories.get(self.scope.path, id)
+        self.scope
+            .state
+            .read()
+            .frame_histories
+            .get(self.scope.path, id)
     }
 
-    /// Records `image` as the ring `id`'s frame `frame_index`.
+    /// Records `image` as the ring `id`'s frame `frame_index`: a step's
+    /// work, an error in a render.
     pub fn write_frame_history(
         &mut self,
         id: FrameHistoryId,
         max_frames_ago: usize,
         frame_index: i64,
         image: ImageData,
-    ) {
-        self.scope.state.frame_histories.write(
+    ) -> Result<()> {
+        self.scope.state.changeable()?.frame_histories.write(
             self.scope.path,
             id,
             max_frames_ago,
             frame_index,
             image,
         );
+        Ok(())
+    }
+
+    /// Whether the pull is a step, which may change the simulation's state,
+    /// rather than a render, which only reads it (`223-Step and
+    /// Render.md`).
+    // HACK(Switcher) Its one reader, which decides what to change itself
+    // until its PinSemantic redesign.
+    pub(crate) fn is_step(&self) -> bool {
+        self.scope.state.is_step()
     }
 
     /// Runs `work` with what the running op keeps between frames, under its
     /// call and position - a fresh `State` the first time - and keeps it for
-    /// the next frame, whatever `work` returns.
+    /// the next frame, whatever `work` returns. A render may run it too: what
+    /// an op keeps this way (a decoder's cursor) changes no pixel it shows.
     pub fn with_op_state<State: Default + Send + 'static, Output>(
         &mut self,
         work: impl FnOnce(&mut State, &mut Self) -> Result<Output>,
     ) -> Result<Output> {
         let key = (self.scope.path, self.scope.op);
-        let mut state = match self.scope.state.op_states.remove(&key) {
+        let kept = lock(&self.scope.state.read().op_states).remove(&key);
+        let mut state = match kept {
             Some(state) => (state as Box<dyn std::any::Any>)
                 .downcast::<State>()
                 .ok()
@@ -182,18 +197,32 @@ impl<'a> GpuContext<'a> {
             None => Box::default(),
         };
         let output = work(&mut state, self);
-        self.scope.state.op_states.insert(key, state);
+        lock(&self.scope.state.read().op_states).insert(key, state);
         output
     }
 
     // HACK(Switcher) Until its PinSemantic redesign, a switcher keeps a state
     // of its own, under its call path and position.
-    pub(crate) fn switcher_state(&mut self) -> &mut SwitcherState {
+    pub(crate) fn switcher_state(&self) -> Option<&SwitcherState> {
         self.scope
             .state
+            .read()
             .switchers
-            .entry((self.scope.path, self.scope.op))
+            .get(&(self.scope.path, self.scope.op))
+    }
+
+    /// The switcher's state, to change - which moves its version, and so
+    /// its key: a step's work, an error in a render.
+    pub(crate) fn change_switcher_state(&mut self) -> Result<&mut SwitcherState> {
+        let key = (self.scope.path, self.scope.op);
+        Ok(self
+            .scope
+            .state
+            .changeable()?
+            .switchers
+            .entry(key)
             .or_default()
+            .bump_version())
     }
 
     /// The key of the running op's output at `index`: what an image the op

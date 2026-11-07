@@ -2,7 +2,7 @@ use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::gpu::cache_store::MemoryBytes;
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::gpu::memory_budget::MemoryBudget;
-use crate::gpu::wgpu_context::GpuDevice;
+use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::ImageData;
 use crate::output::*;
@@ -30,7 +30,8 @@ pub struct Runtime {
     /// The staging memory uploads go through, lent to each frame's encoder:
     /// `None` while a frame holds it.
     staging_belt: Option<StagingBelt>,
-    /// How many pulls ran: what the next pull's `PullId` is.
+    /// How many pulls ran: what the next pull's `PullId` is, the clock the
+    /// store dates its entries and asked-for keys with.
     pull_count: u64,
     // TODO(Runtime) osc_manager
     /// What a relative file path resolves against. `None`: the working
@@ -254,13 +255,62 @@ impl Runtime {
         Ok(())
     }
 
-    /// Renders one frame of `simulation`, fitted to `render_size`; `None` for
-    /// a graph with no output node, which has no image to show. Does NOT
-    /// present to a window or update time - the caller controls time
-    /// explicitly (`Simulation::step`). See `32-Device Loss Check in render().md`.
-    pub fn render(
+    /// Steps `simulation` by the real time elapsed since its last step: see
+    /// [`Self::step_by`].
+    pub fn step(
         &mut self,
         simulation: &mut Simulation,
+        variables: &mut dyn VariableStore,
+        render_size: Option<ImageSize>,
+    ) -> Result<()> {
+        let real_delta = simulation.take_real_delta();
+        self.step_by(simulation, variables, real_delta, render_size)
+    }
+
+    /// Advances the clocks (`Simulation::advance_clocks`), then runs what
+    /// moves the simulation - its sinks, a switcher's
+    /// selection - and its output at `render_size`, which a render at that
+    /// size then finds done. The one call that changes a simulation: once
+    /// per frame, before rendering it. `render_size` is `None` for a graph
+    /// whose output is a value. See `223-Step and Render.md`.
+    pub fn step_by(
+        &mut self,
+        simulation: &mut Simulation,
+        variables: &mut dyn VariableStore,
+        real_delta: std::time::Duration,
+        render_size: Option<ImageSize>,
+    ) -> Result<()> {
+        simulation.advance_clocks(variables, real_delta)?;
+        self.store.begin_step();
+        let Simulation {
+            loaded,
+            state,
+            warnings,
+            generation,
+            ..
+        } = simulation;
+        // A failed step leaves no warning of the last one standing.
+        warnings.clear();
+        *warnings = self.execute(
+            *generation,
+            &*variables,
+            render_size,
+            |shared| loaded.step_entry(state, shared),
+            |output, _| Ok(output.map(|output| output.warnings).unwrap_or_default()),
+        )?;
+        Ok(())
+    }
+
+    /// Renders `simulation` as its last step left it, fitted to
+    /// `render_size`; `None` for a graph with no output node, which has no
+    /// image to show. What degrades the render is dropped: the warnings shown
+    /// are the step's (`Simulation::warnings`). Changes nothing of the simulation: an export at
+    /// another size between two frames leaves the next frame as it would
+    /// have been. Does NOT present to a window. See `32-Device Loss Check in
+    /// render().md` and `223-Step and Render.md`.
+    pub fn render(
+        &mut self,
+        simulation: &Simulation,
         variables: &dyn VariableStore,
         render_size: ImageSize,
     ) -> Result<Option<ImageData>> {
@@ -275,10 +325,11 @@ impl Runtime {
             filter: InterpolationFilter::Linear,
         };
         self.execute(
-            simulation,
+            simulation.generation,
             variables,
             Some(render_size),
-            |output, ctx| match output {
+            |shared| simulation.loaded.render_entry(&simulation.state, shared),
+            |output, ctx| match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
                     render_size,
                     fit_to_render_size,
@@ -295,10 +346,17 @@ impl Runtime {
     /// handed a made-up size. `None` when the graph has no output node.
     pub fn execute_value(
         &mut self,
-        simulation: &mut Simulation,
+        simulation: &Simulation,
         variables: &dyn VariableStore,
     ) -> Result<Option<Value>> {
-        match self.execute(simulation, variables, None, |output, _| Ok(output))? {
+        let output = self.execute(
+            simulation.generation,
+            variables,
+            None,
+            |shared| simulation.loaded.render_entry(&simulation.state, shared),
+            |output, _| Ok(output.map(|output| output.data.data)),
+        )?;
+        match output {
             Some(Data::Value(value)) => Ok(Some(value)),
             Some(_) => Err(internal_error!("Output node should produce a Value")),
             None => Ok(None),
@@ -310,7 +368,8 @@ impl Runtime {
         self.with_frame(|ctx| image_data.to_cpu_image_rgba8(ctx))
     }
 
-    /// Executes the graph, bracketed by the device-loss and uncaptured-error
+    /// Runs `pull` - a step or a render of a simulation built under
+    /// `generation` - bracketed by the device-loss and uncaptured-error
     /// checks every frame needs. See `32-Device Loss Check in render().md`.
     /// `finish_output` runs on the output (`None` for a side-effect-only
     /// graph, with no output node) inside the same frame, before its one
@@ -318,16 +377,17 @@ impl Runtime {
     /// render size - is GPU work of the frame too.
     fn execute<T>(
         &mut self,
-        simulation: &mut Simulation,
+        generation: DeviceGeneration,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        finish_output: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
+        pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Option<CallOutput>>,
+        finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
     ) -> Result<T> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
             return Err(error.attach(DeviceLost));
         }
-        if simulation.generation != self.wgpu.gpu.generation {
+        if generation != self.wgpu.gpu.generation {
             return Err(internal_error!(
                 "the simulation was built for a GPU device that was lost since: instantiate it again"
             )
@@ -339,7 +399,7 @@ impl Runtime {
             return Err(error);
         }
 
-        let result = self.execute_graph(simulation, variables, render_size, finish_output)?;
+        let result = self.execute_graph(variables, render_size, pull, finish_output)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
@@ -350,39 +410,27 @@ impl Runtime {
 
     fn execute_graph<T>(
         &mut self,
-        simulation: &mut Simulation,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        finish_output: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
+        pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Option<CallOutput>>,
+        finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
     ) -> Result<T> {
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
         self.audio.poll();
 
         self.pull_count += 1;
-        let pull = PullId(self.pull_count);
-        self.store.begin_pull(pull);
+        self.store.begin_pull(PullId(self.pull_count));
         let result = self.in_frame(|runtime, frame| {
-            let mut shared = SharedContext {
+            let output = pull(&mut SharedContext {
                 gpu: &runtime.wgpu.gpu,
-                pull,
                 variables,
                 render_size,
                 frame,
                 store: &runtime.store,
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
-            };
-            // A failed pull leaves no warning of the last one standing.
-            simulation.warnings.clear();
-            let output = simulation
-                .loaded
-                .pull_entry(&mut simulation.state, &mut shared)?;
-            let (output, warnings) = match output {
-                Some(output) => (Some(output.data.data), output.warnings),
-                None => (None, Vec::new()),
-            };
-            simulation.warnings = warnings;
+            })?;
             finish_output(output, &mut runtime.texture_context(frame))
         });
         // A pull that fails still published what it ran.

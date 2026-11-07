@@ -68,6 +68,21 @@ pub(crate) struct SwitcherState {
     /// the one-frame lag.
     pub(crate) reset_pending: Option<FunctionId>,
     crossfade: Option<Crossfade>,
+    /// Moves at each change: what the switcher's key reads instead of the
+    /// state itself.
+    version: u64,
+}
+
+impl SwitcherState {
+    pub(crate) fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The state, to change: its version moves.
+    pub(crate) fn bump_version(&mut self) -> &mut Self {
+        self.version += 1;
+        self
+    }
 }
 
 impl OpSwitcher {
@@ -86,14 +101,15 @@ impl OpSwitcher {
             Some(transition) => Some(transition.now_in_seconds(ctx)?),
             None => None,
         };
-        // Read here rather than in `Simulation::step`, which cannot see a pin - and
-        // needn't, since the reset it performs is already a frame behind.
+        // Read here rather than where a step advances the clocks, before its
+        // pull, which cannot see a pin - and needn't, since the reset it
+        // performs is already a frame behind.
         // TODO(Switcher) one frame late: the incoming scene shows one frame at
         // the outgoing scene's time. The real fix is the variables rework -
         // see [[Variable]] and [[Graph Warm-Up]].
         let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
         let scene = self.scenes.get(index).copied();
-        let state = ctx.switcher_state();
+        let state = ctx.change_switcher_state()?;
         // Switching away from a scene that was itself still fading in keeps
         // the one actually on screen as the outgoing image, rather than one
         // the user never saw settle.
@@ -115,9 +131,10 @@ impl OpSwitcher {
     /// crossfade costs nothing.
     fn crossfade_progress(&self, ctx: &mut GpuContext) -> Result<Option<(Crossfade, f64)>> {
         // No transition to run, or no switch under way: the change was a cut.
-        let (Some(transition), Some(crossfade)) =
-            (&self.transition, ctx.switcher_state().crossfade)
-        else {
+        let (Some(transition), Some(crossfade)) = (
+            &self.transition,
+            ctx.switcher_state().and_then(|state| state.crossfade),
+        ) else {
             return Ok(None);
         };
         // A zero duration is a cut the user asked for, not an error: it lands
@@ -173,14 +190,22 @@ impl Execute for OpSwitcher {
         let IntValue(selected) = ctx.resolve(&self.active_scene)?;
         let index = self.wrap(selected);
 
-        if ctx.switcher_state().active_index != Some(index) {
+        // Only a step moves the selection: a render between two steps shows
+        // what the step selected.
+        let shown = ctx.switcher_state().and_then(|state| state.active_index);
+        if ctx.is_step() && shown != Some(index) {
             self.start_switch_to(index, ctx)?;
         }
 
         let incoming = self.render_scene(index, ctx)?;
 
         let Some((crossfade, progress)) = self.crossfade_progress(ctx)? else {
-            ctx.switcher_state().crossfade = None;
+            let is_fading = ctx
+                .switcher_state()
+                .is_some_and(|state| state.crossfade.is_some());
+            if ctx.is_step() && is_fading {
+                ctx.change_switcher_state()?.crossfade = None;
+            }
             return Ok(vec![incoming.data]);
         };
 

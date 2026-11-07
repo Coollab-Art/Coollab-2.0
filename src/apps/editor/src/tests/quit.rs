@@ -28,7 +28,6 @@ fn quitting_during_an_export_asks_and_quitting_anyway_cancels_it() {
         .spawn(ExportPng::new(
             folder.path().join("image.png"),
             ImageSize::new(4, 4).unwrap(),
-            Default::default(),
             WriteMode::Replace,
         ))
         .unwrap();
@@ -78,7 +77,6 @@ fn quitting_when_done_waits_for_the_export_then_quits() {
         .spawn(ExportPng::new(
             folder.path().join("image.png"),
             ImageSize::new(4, 4).unwrap(),
-            Default::default(),
             WriteMode::Replace,
         ))
         .unwrap();
