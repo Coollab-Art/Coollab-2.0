@@ -1,3 +1,8 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a demo, run by hand"
+)]
 //! The standalone demo: proves the crate builds and runs without any host
 //! application, and is where the canvas is exercised by hand.
 //!

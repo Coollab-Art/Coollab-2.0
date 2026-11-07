@@ -4,7 +4,7 @@ use crate::prelude::*;
 use image::GenericImageView;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::task::{Context, Poll, Waker};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -100,7 +100,12 @@ impl ImageData {
     }
 
     pub fn size(&self) -> Result<ImageSize> {
-        if let Some(texture) = self.gpu_cache.lock().unwrap().first() {
+        if let Some(texture) = self
+            .gpu_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .first()
+        {
             return ImageSize::new(texture.width(), texture.height());
         }
         if let Some(cpu) = &self.cpu {
@@ -128,7 +133,12 @@ impl ImageData {
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
 
         // Prefer GPU path if GPU data exists (it's faster to resize on the GPU than on the CPU) // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
-        if !self.gpu_cache.lock().unwrap().is_empty() {
+        if !self
+            .gpu_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+        {
             return self.resized_gpu(target_size, dst_rect, settings.filter, ctx);
         }
         if self.cpu.is_some() {
@@ -211,7 +221,7 @@ impl ImageData {
         let source = self
             .gpu_cache
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .first()
             .cloned()
             .internal_context("resized_gpu called but no GPU texture available")?;
@@ -335,7 +345,10 @@ impl ImageData {
     /// color space's default format) only on a miss. Use `as_gpu_texture_with_format` when
     /// the format matters.
     pub fn as_gpu_texture(&self, ctx: &mut TextureContext<'_>) -> Result<PooledTexture> {
-        let mut cache = self.gpu_cache.lock().unwrap();
+        let mut cache = self
+            .gpu_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(texture) = cache.first().cloned() {
             return Ok(texture);
         }
@@ -364,7 +377,10 @@ impl ImageData {
         ctx: &mut TextureContext<'_>,
         format: wgpu::TextureFormat,
     ) -> Result<PooledTexture> {
-        let mut cache = self.gpu_cache.lock().unwrap();
+        let mut cache = self
+            .gpu_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(texture) = cache.iter().find(|t| t.format() == format) {
             return Ok(texture.clone());
         }

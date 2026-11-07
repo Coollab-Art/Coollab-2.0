@@ -33,3 +33,9 @@ disallowed-methods = [
     { path = "std::time::SystemTime::now", reason = "panics in a browser - use `web_time::SystemTime`" },
     { path = "pollster::block_on", reason = "a browser can't block on a future - it has to be awaited", allow-invalid = true },
 ]
+
+# Test code may panic: a failing test is the point (`guidelines/GENERAL.md`).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true

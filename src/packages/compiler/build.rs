@@ -1,3 +1,4 @@
+#![expect(clippy::panic, reason = "a build script reports failure by panicking")]
 // HACK(Compiler) The other half of `src/.cargo/assimp-draco-toolchain.cmake`.
 //
 // That toolchain file makes assimp *compile* Draco, but `asset-importer-sys` doesn't know

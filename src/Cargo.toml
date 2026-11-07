@@ -33,6 +33,19 @@ members = [
 ]
 resolver = "3"
 
+[workspace.lints.rust]
+# `tasks` runs its loom tests under `--cfg loom` (`loom_tests.rs`). Declared here because a crate inheriting the workspace lints can't add its own.
+unexpected_cfgs = {level = "warn", check-cfg = ['cfg(loom)']}
+
+# `guidelines/GENERAL.md`, Error handling and Logging: no panic, and packages report through `Result`, never a print.
+# Test code is exempt (`clippy.toml`), and so are the dev-only crates (`tests`, `test-pattern-generator`, `xtask`), which don't opt in.
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+
 [workspace.dependencies]
 ab_glyph = "0.2.32"
 async-task = "4.7"

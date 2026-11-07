@@ -110,9 +110,10 @@ impl OpComputePassDesc {
             .unwrap_or(1);
 
         {
-            let encoder = ctx.encoder.as_mut().expect(
-                "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
-            );
+            let encoder = ctx
+                .encoder
+                .as_mut()
+                .internal_context("a GPU node ran without an encoder: the runtime creates one before executing GPU nodes")?;
             let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: self.label.as_deref(),
                 timestamp_writes: None,

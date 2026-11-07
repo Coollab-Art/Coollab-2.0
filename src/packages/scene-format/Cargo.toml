@@ -13,3 +13,6 @@ utils = {path = "../utils"}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
+
+[lints]
+workspace = true

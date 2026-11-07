@@ -88,12 +88,12 @@ fn first_non_ascii_outside_comments(code: &str) -> Option<(char, usize, usize)> 
             // Consume the second marker char (`/`, `*`) so it isn't re-examined - e.g. the
             // `*` of `/*` must not later be mistaken for the `*` of a closing `*/`.
             State::Code => match character {
-                '/' if chars.peek() == Some(&'/') => {
-                    advance(chars.next().unwrap(), &mut line, &mut column); // unwrap() is safe: peek was Some
+                '/' if chars.next_if_eq(&'/').is_some() => {
+                    advance('/', &mut line, &mut column);
                     state = State::LineComment;
                 }
-                '/' if chars.peek() == Some(&'*') => {
-                    advance(chars.next().unwrap(), &mut line, &mut column); // unwrap() is safe: peek was Some
+                '/' if chars.next_if_eq(&'*').is_some() => {
+                    advance('*', &mut line, &mut column);
                     state = State::BlockComment;
                 }
                 _ if !character.is_ascii() => return Some(position),
@@ -105,8 +105,8 @@ fn first_non_ascii_outside_comments(code: &str) -> Option<(char, usize, usize)> 
                 }
             }
             State::BlockComment => {
-                if character == '*' && chars.peek() == Some(&'/') {
-                    advance(chars.next().unwrap(), &mut line, &mut column); // unwrap() is safe: peek was Some
+                if character == '*' && chars.next_if_eq(&'/').is_some() {
+                    advance('/', &mut line, &mut column);
                     state = State::Code;
                 }
             }

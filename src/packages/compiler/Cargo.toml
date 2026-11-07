@@ -34,3 +34,6 @@ ignored = ["asset-importer-sys"]
 [dev-dependencies]
 glsl-utils = {path = "../glsl-utils"}
 tempfile = {workspace = true}
+
+[lints]
+workspace = true

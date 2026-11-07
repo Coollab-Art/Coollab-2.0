@@ -23,3 +23,6 @@ serde = ["dep:serde", "egui/serde"]
 eframe = {workspace = true}
 # Drives the canvas headlessly in `tests/`, with real pointer input.
 egui_kittest = {workspace = true}
+
+[lints]
+workspace = true

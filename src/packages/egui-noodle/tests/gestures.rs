@@ -1,3 +1,9 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code, outside a #[test] function"
+)]
 //! The gestures, driven with real pointer and key input through a headless
 //! egui, checked on the events the canvas emits and the graph they build.
 //! What a gesture *does* is settled by `docs/shortcuts.md`, whatever the

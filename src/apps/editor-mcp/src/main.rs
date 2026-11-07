@@ -28,6 +28,10 @@ use std::time::Duration;
 /// quitting.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
+#[expect(
+    clippy::print_stderr,
+    reason = "stdout carries the MCP protocol, so stderr is the only place a failure to connect can go"
+)]
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let shim = Shim::new();

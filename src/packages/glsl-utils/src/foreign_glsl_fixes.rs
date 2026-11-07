@@ -278,9 +278,10 @@ pub fn flip_y(translation_unit: &mut ast::TranslationUnit) {
 
     if visitor.wrapped_any {
         // Prepend the helper definition
+        #[expect(clippy::unwrap_used, reason = "parsing a fixed, valid GLSL definition")]
         let helper =
             ast::parse("vec2 _coollab_flip_y(vec2 coord) { return vec2(coord.x, 1.0 - coord.y); }")
-                .unwrap(); // unwrap() is safe: parsing a fixed, valid GLSL definition.
+                .unwrap();
         translation_unit.0.splice(0..0, helper.0);
     }
 }

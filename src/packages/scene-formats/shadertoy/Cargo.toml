@@ -14,3 +14,6 @@ values = {path = "../../values"}
 variables = {path = "../../variables"}
 # External
 naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}
+
+[lints]
+workspace = true

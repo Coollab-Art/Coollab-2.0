@@ -13,3 +13,9 @@ disallowed-methods = [
     { path = "egui::CollapsingHeader::enabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::TextEdit::hint_text", reason = "egui's hint reads as text already typed in: use `widgets::text_field`" },
 ]
+
+# Test code may panic: a failing test is the point (`guidelines/GENERAL.md`).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true

@@ -49,8 +49,9 @@ where
         for i in 0..node_indices.len() - 1 {
             let from = node_indices[i];
             let to = node_indices[i + 1];
-            let edge = self.graph.find_edge(from, to).unwrap(); // We can unwrap because the edge must exist since we found the path
-            edges.push((*self.graph.edge_weight(edge).unwrap()).clone());
+            // The edge exists: the path was found along it.
+            let edge = self.graph.find_edge(from, to)?;
+            edges.push(self.graph.edge_weight(edge)?.clone());
         }
 
         Some(edges)

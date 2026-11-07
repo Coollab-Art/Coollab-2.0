@@ -1,3 +1,5 @@
+#![expect(clippy::panic, reason = "a build script reports failure by panicking")]
+
 //! Stamps the build with the git commit, which an external driver checks to
 //! see whether it is talking to the binary it just compiled. It reaches the
 //! code through `env!` - see `commands::process::Status`.

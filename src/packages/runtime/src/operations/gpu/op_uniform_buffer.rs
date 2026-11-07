@@ -111,7 +111,10 @@ impl Operation for OpUniformBuffer {
         self.uniforms_versions_during_last_update = current_versions;
 
         Ok(vec![Data::UniformBuffer(UniformBufferData {
-            buffer: self.cached_buffer.as_ref().unwrap().clone(), // unwrap() is safe because we just constructed the cached buffer
+            buffer: self
+                .cached_buffer
+                .clone()
+                .internal_context("the uniform buffer was not created before being read")?,
         })])
     }
 

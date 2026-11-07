@@ -155,9 +155,10 @@ impl OpRenderPassDesc {
 
         // Render pass + mipmap generation
         {
-            let encoder = ctx.encoder.as_mut().expect(
-                "GPU node executed without an encoder. The runtime should create one before executing GPU nodes.",
-            );
+            let encoder = ctx
+                .encoder
+                .as_mut()
+                .internal_context("a GPU node ran without an encoder: the runtime creates one before executing GPU nodes")?;
 
             let mut wgpu_color_attachments = Vec::new();
             for (view, ops) in color_attachment_views

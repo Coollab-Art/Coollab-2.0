@@ -98,3 +98,5 @@ rmcp = {workspace = true, features = ["client"]}
 tempfile = {workspace = true}
 tower = {workspace = true, features = ["util"]}
 
+[lints]
+workspace = true

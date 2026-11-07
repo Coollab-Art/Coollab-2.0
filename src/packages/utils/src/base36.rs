@@ -73,8 +73,7 @@ pub fn format_base36(value: u64) -> String {
         result.push(DIGITS[(remaining % 36) as usize]);
         remaining /= 36;
     }
-    result.reverse();
-    String::from_utf8(result).unwrap() // Safe: DIGITS only contains ASCII characters
+    result.into_iter().rev().map(char::from).collect()
 }
 
 #[cfg(test)]

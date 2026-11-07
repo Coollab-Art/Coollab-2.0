@@ -8,3 +8,6 @@ publish = false
 serde = {workspace = true, features = ["derive"]}
 utils = {path = "../utils"}
 values = {path = "../values"}
+
+[lints]
+workspace = true

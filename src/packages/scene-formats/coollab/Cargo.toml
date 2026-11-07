@@ -14,3 +14,6 @@ values = {path = "../../values"}
 
 [dev-dependencies]
 isf = {path = "../isf"}
+
+[lints]
+workspace = true

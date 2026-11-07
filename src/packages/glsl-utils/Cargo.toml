@@ -12,3 +12,6 @@ values = {path = "../values"}
 # External
 glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
 naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}
+
+[lints]
+workspace = true

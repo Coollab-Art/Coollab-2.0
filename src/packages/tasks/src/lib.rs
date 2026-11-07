@@ -44,7 +44,9 @@ pub use task::{
 };
 pub use trigger::{Coalesce, Trigger};
 
-#[cfg(all(test, loom))]
+#[cfg(test)]
+#[cfg(loom)]
 mod loom_tests;
-#[cfg(all(test, not(loom)))]
+#[cfg(test)]
+#[cfg(not(loom))]
 mod tests;
