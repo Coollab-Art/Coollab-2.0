@@ -47,8 +47,4 @@ impl Operation for OpBindGroupLayout {
     fn kind(&self) -> OpKind {
         OpKind::Gpu
     }
-
-    fn version(&self, _ctx: &ResolveContext) -> Result<OpVersion> {
-        Ok(OpVersion::NeverChanges)
-    }
 }

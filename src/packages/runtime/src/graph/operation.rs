@@ -11,24 +11,15 @@ pub enum OpKind {
     Gpu,
 }
 
-/// Describes whether a node's output has changed.
-pub enum OpVersion {
-    /// The node's output never changes after the first execution (e.g. transparent pixel, constant value).
-    NeverChanges,
-    /// The node's output depends on these inputs. The u64 is a hash of all input versions.
-    /// If the hash matches the cached one, the node can be skipped.
-    DependsOn(u64),
-    /// The node always produces a new output (e.g. random values, webcam).
-    AlwaysChanges, // TODO(Runtime) This will probably never be used, i think most (all?) nodes should pause when the time pauses
-}
-
-/// Per-frame contract every concrete `Op*` node implements. The runtime walks
-/// the operation sequence in topological order calling `version()` (cache
-/// check), then `execute()` if needed. Each op resolves its own typed input
-/// pins via the context (`ctx.resolve(&pin)` / `ctx.hash_input`). `kind()` controls
-/// encoder batching; `on_before_frame()` runs each frame before `execute()`.
-/// New op kinds need a corresponding variant in
-/// `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md`.
+/// Per-frame contract every concrete `Op*` node implements. The runtime
+/// computes every op's key centrally (`graph/key_pass.rs`) and calls
+/// `execute()` on the ones whose cached outputs are not under that key. An
+/// op is a pure function of its input pins, resolved via the context
+/// (`ctx.resolve(&pin)`); the key pass lists the exceptions. `kind()`
+/// controls encoder batching; `on_before_frame()` runs each frame before
+/// `execute()`. New op kinds need a corresponding variant in
+/// `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md` and
+/// `98-Pure Operations and Derived Versioning.md`.
 pub trait Operation: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
@@ -41,15 +32,6 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     /// Whether this op runs on the CPU or GPU, which drives command-encoder
     /// batching (see [`OpKind`]).
     fn kind(&self) -> OpKind;
-
-    /// Hash of everything affecting this op's output - forget a dependency and
-    /// its output goes stale. Ambient values (render size, variables, time)
-    /// reach an op through its input pins, so a pure op is just
-    /// `ctx.version_from_inputs(..)`, and one with no input pins is
-    /// `NeverChanges`. Only an op reading genuinely external state hashes it on
-    /// top of `ctx.hash_inputs`, or returns `AlwaysChanges`.
-    /// See `98-Pure Operations and Derived Versioning.md`.
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion>;
 
     /// Called once per frame before execute(), with mutable variable access.
     /// The ops of [`Self::live_functions`] get it too, from the runtime.

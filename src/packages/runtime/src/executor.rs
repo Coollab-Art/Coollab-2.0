@@ -31,6 +31,8 @@ pub struct Runtime {
     mipmap_generator: MipmapGenerator,
     blitter_cache: BlitterCache,
     audio: AudioService,
+    /// How many pulls ran: what the next pull's `PullId` is.
+    pull_count: u64,
     // TODO(Runtime) osc_manager
     /// What a relative file path resolves against. `None`: the working
     /// directory.
@@ -83,6 +85,7 @@ impl Runtime {
             mipmap_generator: MipmapGenerator::default(),
             blitter_cache: BlitterCache::default(),
             audio: AudioService::new(),
+            pull_count: 0,
             files_root: None,
         }
     }
@@ -341,9 +344,11 @@ impl Runtime {
         // one went through, logged; reconnected if lost.
         self.audio.poll();
 
+        self.pull_count += 1;
         let mut encoder: Option<wgpu::CommandEncoder> = None;
         let mut shared = SharedContext {
             gpu: &self.wgpu.gpu,
+            pull: PullId(self.pull_count),
             variables,
             render_size,
             encoder: &mut encoder,

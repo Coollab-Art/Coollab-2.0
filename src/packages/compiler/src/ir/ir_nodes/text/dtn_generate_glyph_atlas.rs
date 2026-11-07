@@ -20,7 +20,7 @@ impl DtnGenerateGlyphAtlas {
 
 /// The bitmap and the uv rects are always both present and always come from the
 /// same rasterization, so they are named fields rather than a producer set - and
-/// sharing one `VersionedOutputs` is what keeps them from ever being a frame
+/// sharing one `KeyedOutputs` is what keeps them from ever being a frame
 /// apart. The image is an ordinary `Image`, so the render pass binds it like any
 /// texture and any image node can inspect it.
 #[derive(StaticOutputs)]

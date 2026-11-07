@@ -1,4 +1,5 @@
 use crate::audio::MultiChannelBufferData;
+use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
@@ -109,17 +110,19 @@ pub struct DepthStencilAttachmentData {
     pub depth_ops: wgpu::Operations<f32>,
 }
 
+/// A value with its key: what a function is called with, read by its
+/// `GraphInput` sources.
 #[derive(Clone, Debug)]
-pub struct VersionedData {
+pub struct KeyedData {
+    pub key: Key,
     pub data: Data,
-    pub version: u64,
 }
 
 /// An operation's cached outputs (one `Data` per output pin, in `output_pin_specs()`
-/// order) plus the version they were produced at. All outputs of an op are
-/// produced together and cache-gated by the one version.
+/// order) plus the key they were produced under. All outputs of an op are
+/// produced together and cached under the one key.
 #[derive(Clone, Debug)]
-pub struct VersionedOutputs {
+pub struct KeyedOutputs {
+    pub key: Key,
     pub outputs: Vec<Data>,
-    pub version: u64,
 }

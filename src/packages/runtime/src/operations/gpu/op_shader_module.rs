@@ -51,12 +51,6 @@ impl Operation for OpShaderModule {
     fn kind(&self) -> OpKind {
         OpKind::Gpu
     }
-
-    fn version(&self, _ctx: &ResolveContext) -> Result<OpVersion> {
-        // Everything affecting the output is baked config, immutable for this
-        // op instance's lifetime.
-        Ok(OpVersion::NeverChanges)
-    }
 }
 
 /// Captures wgpu's async errors, which `create_shader_module` alone

@@ -1,52 +1,41 @@
+use crate::graph::key_pass::source_key;
 use crate::prelude::*;
 use values::prelude::{ImageSizeValue, Value};
 use variables::prelude::VariableStore;
 
-/// This operation's gathered inputs: the cached outputs of each producing
-/// operation it depends on, keyed by `OpIndex`, plus the enclosing sequence's
-/// source pool and external (`GraphInput`) inputs. An operation resolves its own
-/// typed pins against this via `GpuContext::resolve_*`.
+/// What an operation reads while it executes: the cached outputs and this
+/// pull's keys of the ops before it, the function's source pool, and the
+/// arguments the function was called with (`GraphInput` sources). An
+/// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct OpInputs<'a> {
-    pub operation_outputs: &'a HashMap<OpIndex, Arc<VersionedOutputs>>,
-    pub sources: &'a [Source],
-    pub graph_inputs: &'a [&'a VersionedData],
+    pub(crate) caches: &'a [Option<Arc<KeyedOutputs>>],
+    pub(crate) keys: &'a [Option<Key>],
+    pub(crate) sources: &'a [Source],
+    pub(crate) constant_keys: &'a [Option<Key>],
+    pub(crate) arguments: &'a [KeyedData],
 }
 
 impl<'a> OpInputs<'a> {
     /// One specific output of a producing operation.
     pub fn operation_output(&self, op: OpIndex, output: usize) -> Result<&Data> {
-        Ok(self.operation_output_with_version(op, output)?.0)
-    }
-
-    /// The version is the producing operation's, not the individual output's -
-    /// see `operation_version`.
-    pub fn operation_output_with_version(
-        &self,
-        op: OpIndex,
-        output: usize,
-    ) -> Result<(&Data, u64)> {
         let outputs = self.operation_outputs(op)?;
-        let data = outputs.outputs.get(output).with_internal_context(|| {
+        outputs.outputs.get(output).with_internal_context(|| {
             format!(
                 "operation {op:?} has {} outputs but output {output} was requested (compiler bug)",
                 outputs.outputs.len()
             )
-        })?;
-        Ok((data, outputs.version))
+        })
     }
 
-    /// The version a producing operation's outputs were produced at (one version
-    /// per op - all its outputs are produced together).
-    pub fn operation_version(&self, op: OpIndex) -> Result<u64> {
-        Ok(self.operation_outputs(op)?.version)
-    }
-
-    fn operation_outputs(&self, op: OpIndex) -> Result<&VersionedOutputs> {
-        self.operation_outputs
-            .get(&op)
+    fn operation_outputs(&self, op: OpIndex) -> Result<&KeyedOutputs> {
+        self.caches
+            .get(op.0)
+            .and_then(Option::as_ref)
             .map(Arc::as_ref)
-            .with_internal_context(|| format!("operation outputs {op:?} were not gathered"))
+            .with_internal_context(|| {
+                format!("operation {op:?} has no cached output (operand order invariant violated)")
+            })
     }
 
     pub fn source(&self, index: SourceIndex) -> Result<Source> {
@@ -56,11 +45,37 @@ impl<'a> OpInputs<'a> {
             .with_internal_context(|| format!("source {index:?} out of range"))
     }
 
-    pub fn graph_input(&self, slot: usize) -> Result<&VersionedData> {
-        self.graph_inputs
+    pub fn argument(&self, slot: usize) -> Result<&KeyedData> {
+        self.arguments
             .get(slot)
-            .copied()
             .with_internal_context(|| format!("graph input slot {slot} not supplied"))
+    }
+
+    /// The key of what feeds a pin this pull: the producing op's, or the
+    /// source's value key.
+    pub fn key_of(
+        &self,
+        from: OutputPinRef,
+        variables: &dyn VariableStore,
+        render_size: Option<ImageSize>,
+    ) -> Result<Key> {
+        match from {
+            OutputPinRef::Operation { op, .. } => self
+                .keys
+                .get(op.0)
+                .copied()
+                .flatten()
+                .with_internal_context(|| {
+                    format!("operation {op:?} has no key (operand order invariant violated)")
+                }),
+            OutputPinRef::Source(index) => source_key(
+                &self.source(index)?,
+                self.constant_keys.get(index.0).copied().flatten(),
+                variables,
+                render_size,
+                self.arguments,
+            ),
+        }
     }
 
     /// Resolve a pin to its current `Data`: a producing op's output, a
@@ -92,7 +107,7 @@ impl<'a> OpInputs<'a> {
                 }
                 // A value this unit was called with - a transition's progress,
                 // say. The caller supplies it per invocation.
-                Source::GraphInput { slot } => Ok(self.graph_input(slot)?.data.clone()),
+                Source::GraphInput { slot } => Ok(self.argument(slot)?.data.clone()),
                 source @ Source::Date => Err(internal_error!(
                     "pin fed by source {source:?} (compiler bug)"
                 )),

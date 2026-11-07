@@ -42,10 +42,6 @@ impl Operation for OpConvertDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
-    }
 }
 
 /// Converts a CPU value to another data type, erroring on an unsupported pair.

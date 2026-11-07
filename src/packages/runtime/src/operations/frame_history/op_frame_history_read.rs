@@ -1,7 +1,6 @@
 use crate::graph::RtFunction;
 use crate::prelude::*;
 use crate::system_variables::current_frame_index;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` back. On a miss
 /// (warmup, or `frames_ago` beyond the ring's capacity) it runs `fallback`, a
@@ -87,33 +86,5 @@ impl Operation for OpFrameHistoryRead {
 
     fn kind(&self) -> OpKind {
         OpKind::Gpu
-    }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        let frame_index = current_frame_index(ctx.variables)?;
-        let frames_ago = ctx.resolve(&self.frames_ago)?.0;
-        // A hit derives from the resolved entry's content version (not the live
-        // producer). NOTE: this does NOT actually stabilize a frozen producer -
-        // `content_version` is the render pass's input-hash, which churns with the
-        // walking window, so feedback re-renders every frame (as old ping-pong did
-        // too). True stabilization needs a content-derived version. A miss (warmup,
-        // out of range, or `frames_ago < 1`) re-runs the fallback. See
-        // `102-Frame History Feedback.md`.
-        let entry = (frames_ago >= 1)
-            .then(|| {
-                ctx.frame_histories
-                    .get(self.history_id)
-                    .and_then(|history| history.sample(frame_index - frames_ago))
-            })
-            .flatten();
-        match entry {
-            Some(entry) => {
-                let mut hasher = DefaultHasher::new();
-                frames_ago.hash(&mut hasher);
-                entry.content_version.hash(&mut hasher);
-                Ok(OpVersion::DependsOn(hasher.finish()))
-            }
-            None => Ok(OpVersion::AlwaysChanges),
-        }
     }
 }

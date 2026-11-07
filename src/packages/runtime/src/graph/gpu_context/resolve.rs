@@ -13,38 +13,24 @@ impl GpuContext<'_> {
             .as_gpu_texture(&mut self.texture_context())
     }
 
-    /// The producer's `ImageData` plus that producer op's output version - what
-    /// `OpFrameHistoryWrite` needs to capture a frame, and why it can't use
-    /// `resolve_image`:
-    /// - It needs the `ImageData`, not the `PooledTexture` `resolve_image` yields
-    ///   (that's for binding). The ring stores the `ImageData` and hands it back as
-    ///   `Data::Image`, and retaining it is what keeps the pooled texture alive
-    ///   across frames (Arc-backed, no blit).
-    /// - It needs the producer's output version to tag the stored frame, so
-    ///   `OpFrameHistoryRead::version()` can tell distinct frames apart. The typed
-    ///   `resolve_*` helpers throw that version away; here we ask `OpInputs` for
-    ///   both at once.
-    ///
-    /// Only an operation output or subgraph `GraphInput` can feed an image pin.
+    /// The producer's `ImageData` plus its key - what `OpFrameHistoryWrite`
+    /// stores in its ring: the `ImageData` rather than the `PooledTexture`
+    /// `resolve_image` yields (retaining it is what keeps the pooled texture
+    /// alive across frames, Arc-backed, no blit), and the key to tell
+    /// distinct frames apart.
     #[track_caller]
-    pub fn resolve_image_with_version(&self, pin: &InputPin<DtyImage>) -> Result<(ImageData, u64)> {
-        let (data, version) = match pin.from {
-            OutputPinRef::Operation { op, output } => {
-                self.inputs.operation_output_with_version(op, output)?
-            }
-            OutputPinRef::Source(index) => match self.inputs.source(index)? {
-                Source::GraphInput { slot } => {
-                    let versioned = self.inputs.graph_input(slot)?;
-                    (&versioned.data, versioned.version)
-                }
-                other => {
-                    return Err(internal_error!(
-                        "frame-history image pin fed by source {other:?} (compiler bug)"
-                    ));
-                }
-            },
-        };
-        Ok((into_pin_type(pin, data.clone())?, version))
+    pub fn resolve_image_with_key(&self, pin: &InputPin<DtyImage>) -> Result<(ImageData, Key)> {
+        Ok((
+            self.resolve(pin)?,
+            self.inputs
+                .key_of(pin.from, self.variables, self.render_size)?,
+        ))
+    }
+
+    /// The key of what feeds a pin this pull: the producer's, or the source's
+    /// value key. What a function passes on when it calls another with it.
+    pub fn key_of(&self, from: OutputPinRef) -> Result<Key> {
+        self.inputs.key_of(from, self.variables, self.render_size)
     }
 
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a

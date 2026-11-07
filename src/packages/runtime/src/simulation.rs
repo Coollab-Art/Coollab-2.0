@@ -72,6 +72,16 @@ impl Simulation {
         Ok(())
     }
 
+    /// The ops of the top-level function that ran in the last frame, with
+    /// their labels: what the frame cost, for a debug window.
+    pub fn executed_ops_last_frame(&self) -> Vec<(OpIndex, &str)> {
+        self.function
+            .executed_ops()
+            .iter()
+            .map(|&op| (op, self.function.op_label(op)))
+            .collect()
+    }
+
     /// What degrades the render right now without failing it: read it every
     /// frame, a warning goes away with its cause.
     pub fn warnings(&self) -> Vec<Error> {

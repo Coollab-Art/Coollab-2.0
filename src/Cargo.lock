@@ -6074,7 +6074,6 @@ dependencies = [
  "meval",
  "midir",
  "pastey 0.2.3",
- "petgraph 0.8.3",
  "pollster 1.0.1",
  "raw-window-handle",
  "realfft",

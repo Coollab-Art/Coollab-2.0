@@ -22,8 +22,13 @@ pub struct TextureContext<'a> {
 /// Shared resources that don't belong to any specific graph.
 pub struct SharedContext<'a> {
     pub gpu: &'a GpuDevice,
+    /// Which pull this is: what an op that must run every pull keys on.
+    pub pull: PullId,
     pub variables: &'a dyn VariableStore,
-    /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
+    /// `None` for a graph whose output is a CPU value: there is no image
+    /// being produced, so there is no size for `Source::RenderSize` to mean,
+    /// and asking for one is an error rather than a made-up default. See
+    /// `159-Text Snapshot Tests.md`.
     pub render_size: Option<ImageSize>,
     pub encoder: &'a mut Option<wgpu::CommandEncoder>,
     pub texture_pool: &'a mut TexturePool,
@@ -41,6 +46,7 @@ impl<'a> SharedContext<'a> {
     pub fn reborrow(&mut self) -> SharedContext<'_> {
         SharedContext {
             gpu: self.gpu,
+            pull: self.pull,
             variables: self.variables,
             render_size: self.render_size,
             encoder: self.encoder,
@@ -60,8 +66,9 @@ impl<'a> SharedContext<'a> {
 /// `85-IrGraph and OpList.md`.
 pub struct GpuContext<'a> {
     pub gpu: &'a GpuDevice,
+    pub pull: PullId,
     pub variables: &'a dyn VariableStore,
-    /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
+    /// `None` for a graph whose output is a CPU value - see `SharedContext`.
     pub render_size: Option<ImageSize>,
     /// Shared command encoder for GPU ops, created lazily and flushed when a CPU
     /// op needs GPU results or at end of frame.
@@ -85,6 +92,7 @@ impl<'a> GpuContext<'a> {
     ) -> Self {
         Self {
             gpu: shared.gpu,
+            pull: shared.pull,
             variables: shared.variables,
             render_size: shared.render_size,
             encoder: shared.encoder,
@@ -141,6 +149,7 @@ impl<'a> GpuContext<'a> {
     pub fn shared_context(&mut self) -> SharedContext<'_> {
         SharedContext {
             gpu: self.gpu,
+            pull: self.pull,
             variables: self.variables,
             render_size: self.render_size,
             encoder: self.encoder,

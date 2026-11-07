@@ -189,8 +189,4 @@ impl Operation for OpComputePass {
     fn kind(&self) -> OpKind {
         OpKind::Gpu
     }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
-    }
 }

@@ -193,8 +193,8 @@ impl OperationDesc {
     }
 
     /// Every input pin's producer, in pin order. The single source of truth for
-    /// an op's inputs - drives both the version hash (`ResolveContext`) and the
-    /// executor's toposort edges (via `input_operations`). `Source` references
+    /// an op's inputs - drives both the key pass (`graph/key_pass.rs`) and the
+    /// executor's reachability (via `input_operations`). `Source` references
     /// included; the op resolves each by `OutputPinRef`. See
     /// `98-Pure Operations and Derived Versioning.md`.
     pub fn inputs(&self) -> Vec<OutputPinRef> {
@@ -251,8 +251,8 @@ impl OperationDesc {
         }
     }
 
-    /// Distinct upstream operations this op reads. Drives the executor's toposort
-    /// edges + per-op gather. `Source` references produce no edge. Order is
+    /// Distinct upstream operations this op reads. Drives the executor's
+    /// reachability walk. `Source` references are not operations. Order is
     /// irrelevant - ops resolve pins by `OutputPinRef`.
     pub fn input_operations(&self) -> Vec<OpIndex> {
         let mut deps = Vec::new();

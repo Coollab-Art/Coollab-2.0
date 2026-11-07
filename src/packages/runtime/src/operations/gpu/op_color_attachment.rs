@@ -56,8 +56,4 @@ impl Operation for OpColorAttachmentDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu // Resolving the attachment info doesn't queue GPU commands itself
     }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
-    }
 }

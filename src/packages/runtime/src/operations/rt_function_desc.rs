@@ -10,7 +10,8 @@ use variables::prelude::{NamedVariable, VariableId};
 
 #[derive(Debug, Clone, Default)]
 pub struct RtFunctionDesc {
-    /// Topologically ordered - the execution sequence. Indexed by `OpIndex`.
+    /// Operands before consumers: an op only reads ops before it, which the
+    /// runtime verifies. Indexed by `OpIndex`.
     pub operations: Vec<OperationDesc>,
     /// Unordered pool; resolved on reference, never executed. Indexed by `SourceIndex`.
     pub sources: Vec<Source>,

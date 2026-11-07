@@ -1,6 +1,4 @@
 use crate::prelude::*;
-use std::hash::{DefaultHasher, Hasher};
-use tracing::{debug, trace};
 use values::prelude::*;
 use wgpu::util::DeviceExt;
 
@@ -37,18 +35,16 @@ impl OpUniformBufferDesc {
     }
 }
 
-/// Runtime materialization of `OpUniformBufferDesc`. Owns one `wgpu::Buffer`
-/// and only re-uploads the byte ranges of uniforms whose input value changed
-/// (to avoid uploading the whole buffer every frame). See
+/// Runtime materialization of `OpUniformBufferDesc`. Creates a new buffer
+/// each time it runs - which is when a uniform's value changed - rather than
+/// writing into the last one: an output cached under a key has to stay what
+/// it was for whoever still reads it under that key. See
 /// `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug)]
 pub struct OpUniformBuffer {
     label: String,
     size: u32,
     uniforms: Vec<Uniform>,
-    uniforms_versions_during_last_update: Vec<u64>,
-    /// Cached buffer, we keep it and only update the parts of the buffer corresponding to the inputs that have changed
-    cached_buffer: Option<wgpu::Buffer>,
 }
 
 impl OpUniformBuffer {
@@ -62,9 +58,7 @@ impl OpUniformBuffer {
                 None => default.to_owned(),
             },
             size: desc.size,
-            uniforms_versions_during_last_update: vec![0; uniforms.len()],
             uniforms,
-            cached_buffer: None,
         }
     }
 }
@@ -76,63 +70,26 @@ impl Operation for OpUniformBuffer {
 
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let resolve = ResolveContext::from(ctx);
-        let current_versions: Vec<u64> = self
-            .uniforms
-            .iter()
-            .map(|uniform| uniform.version(&resolve))
-            .collect::<Result<Vec<_>>>()?;
-
-        if let Some(buffer) = &self.cached_buffer {
-            // Partial update: write only the uniforms that changed
-            let mut scratch = Vec::<u8>::new();
-            for (i, uniform) in self.uniforms.iter().enumerate() {
-                if self.uniforms_versions_during_last_update[i] != current_versions[i] {
-                    trace!("Updating uniform {:?}", uniform);
-                    uniform.write_bytes(ctx, &mut scratch)?;
-                    // TODO(GPU) use a staging buffer? (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
-                    // TODO(GPU) if 3 variables changed, we will call write_buffer 3 times, isn't it a perf problem? Can we batch that?
-                    ctx.gpu
-                        .queue
-                        .write_buffer(buffer, uniform.offset as u64, &scratch);
-                }
-            }
-        } else {
-            // First time: create buffer with all data
-            debug!("Creating the uniform buffer");
-            let mut buffer_data = vec![0u8; self.size as usize];
-            let mut scratch = Vec::<u8>::new();
-            for uniform in &self.uniforms {
-                uniform.write_bytes(ctx, &mut scratch)?;
-                buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
-                    .copy_from_slice(&scratch);
-            }
-            self.cached_buffer = Some(ctx.gpu.device.create_buffer_init(
-                &wgpu::util::BufferInitDescriptor {
-                    label: Some(&self.label),
-                    contents: &buffer_data,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                },
-            ));
+        let mut buffer_data = vec![0u8; self.size as usize];
+        let mut scratch = Vec::<u8>::new();
+        for uniform in &self.uniforms {
+            uniform.write_bytes(ctx, &mut scratch)?;
+            buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
+                .copy_from_slice(&scratch);
         }
-
-        self.uniforms_versions_during_last_update = current_versions;
-
-        Ok(vec![Data::UniformBuffer(UniformBufferData {
-            buffer: self
-                .cached_buffer
-                .clone()
-                .internal_context("the uniform buffer was not created before being read")?,
-        })])
+        let buffer = ctx
+            .gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(&self.label),
+                contents: &buffer_data,
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        Ok(vec![Data::UniformBuffer(UniformBufferData { buffer })])
     }
 
     fn kind(&self) -> OpKind {
         OpKind::Gpu
-    }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        let inputs: Vec<OutputPinRef> = self.uniforms.iter().map(|uniform| uniform.from).collect();
-        ctx.version_from_inputs(&inputs)
     }
 }
 
@@ -157,12 +114,6 @@ impl Uniform {
         out.clear();
         let value = ctx.resolve_value(self.from)?;
         write_ubo_bytes((&value).into(), self.shader_type, out)
-    }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<u64> {
-        let mut hasher = DefaultHasher::new();
-        ctx.hash_input(self.from, &mut hasher)?;
-        Ok(hasher.finish())
     }
 }
 

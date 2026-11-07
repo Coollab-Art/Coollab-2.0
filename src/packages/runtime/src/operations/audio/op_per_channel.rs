@@ -54,17 +54,17 @@ impl Operation for OpPerChannel {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        let audio_key = ctx.key_of(self.audio.from)?;
         let channels = ctx.resolve(&self.audio)?.into_channels();
 
         let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(channels.len());
-        for channel in channels {
-            // version 0: the inner re-runs per channel anyway, cache key irrelevant.
-            let supplied = VersionedData {
+        for (index, channel) in channels.into_iter().enumerate() {
+            // Keyed per channel, so the inner function's ops run for each.
+            let argument = KeyedData {
+                key: Key::of(&(audio_key, index)),
                 data: Data::Buffer(channel),
-                version: 0,
             };
-            self.inner
-                .execute(&[&supplied], &mut ctx.shared_context())?;
+            self.inner.execute(&[argument], &mut ctx.shared_context())?;
             match self
                 .inner
                 .output_data()
@@ -90,11 +90,5 @@ impl Operation for OpPerChannel {
     fn kind(&self) -> OpKind {
         // The inner audio ops are CPU; PerChannel runs them on the CPU per channel.
         OpKind::Cpu
-    }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        // The inner FFT/Volume ops are deterministic given the audio buffer, so
-        // the multi-channel input's version is a sufficient cache key.
-        ctx.version_from_inputs(&[self.audio.from])
     }
 }

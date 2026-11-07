@@ -40,10 +40,6 @@ impl Operation for OpConvertFloatToIntDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
-    }
 }
 
 fn float_as_int(value: f64, rounding: RoundingMode) -> i64 {

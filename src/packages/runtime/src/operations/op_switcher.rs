@@ -88,9 +88,6 @@ pub struct OpSwitcher {
     /// consumed by the *next* `on_before_frame` - hence the one-frame lag.
     reset_pending: Option<usize>,
     crossfade: Option<Crossfade>,
-    /// Bumped every execute, and handed to the transition as its arguments'
-    /// version.
-    execution_count: u64,
 }
 
 impl OpSwitcher {
@@ -129,7 +126,6 @@ impl OpSwitcher {
             active_index: None,
             reset_pending: None,
             crossfade: None,
-            execution_count: 0,
         })
     }
 
@@ -214,14 +210,14 @@ impl OpSwitcher {
         subgraphs: &mut [RtFunction],
         index: usize,
         ctx: &mut GpuContext,
-    ) -> Result<Data> {
+    ) -> Result<KeyedData> {
         let subgraph = subgraphs
             .get_mut(index)
             .ok_or_else(|| internal_error!("Switcher has no scene {index}"))?;
         // Scenes are generators (no parent inputs).
         subgraph.execute(&[], &mut ctx.shared_context())?;
         subgraph
-            .output_data()
+            .keyed_output()
             .ok_or_else(|| internal_error!("Switcher scene {index} has no output"))
     }
 }
@@ -287,12 +283,6 @@ impl Operation for OpSwitcher {
         OpKind::Gpu
     }
 
-    fn version(&self, _ctx: &ResolveContext) -> Result<OpVersion> {
-        // Always re-render the active subgraph for now.
-        // TODO(Switcher): optimize by hashing active_subgraph_index + active scene's output version. (NB: it's more complicated than that, we could replace the scene 3 with another scene. See Obsidian "Image Switcher" page) (cf same todo in op_subgraph)
-        Ok(OpVersion::AlwaysChanges)
-    }
-
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         if self.subgraphs.is_empty() {
             // A switcher with nothing to switch between still owes its consumer an
@@ -310,8 +300,6 @@ impl Operation for OpSwitcher {
                 render_size,
             ))]);
         }
-        self.execution_count += 1;
-
         let IntValue(selected) = ctx.resolve(&self.active_scene)?;
         let index = self.wrap(selected);
 
@@ -323,21 +311,20 @@ impl Operation for OpSwitcher {
 
         let Some((crossfade, progress)) = self.crossfade_progress(ctx)? else {
             self.crossfade = None;
-            return Ok(vec![incoming]);
+            return Ok(vec![incoming.data]);
         };
 
         let outgoing = Self::render_scene(&mut self.subgraphs, crossfade.from_scene, ctx)?;
-        // Versioned by the execute counter: the progress changes every frame, so
-        // a constant version would let the transition's own operations cache
-        // their first frame and never move again.
-        let versioned = |data| VersionedData {
-            data,
-            version: self.execution_count,
-        };
+        // The progress is keyed by its value, so the transition's ops run as
+        // it moves and stop when it stops.
+        let progress = Value::Float(FloatValue(progress));
         let arguments = [
-            versioned(outgoing),
-            versioned(incoming),
-            versioned(Data::Value(Value::Float(FloatValue(progress)))),
+            outgoing,
+            incoming,
+            KeyedData {
+                key: Key::of(&progress),
+                data: Data::Value(progress),
+            },
         ];
         // `crossfade_progress` answered `Some`, which it only does with a
         // transition in hand.
@@ -346,10 +333,9 @@ impl Operation for OpSwitcher {
                 "the Switcher's transition vanished mid-frame"
             ));
         };
-        transition.function.execute(
-            &[&arguments[0], &arguments[1], &arguments[2]],
-            &mut ctx.shared_context(),
-        )?;
+        transition
+            .function
+            .execute(&arguments, &mut ctx.shared_context())?;
         Ok(vec![transition.function.output_data().ok_or_else(
             || internal_error!("the Switcher's transition has no output"),
         )?])

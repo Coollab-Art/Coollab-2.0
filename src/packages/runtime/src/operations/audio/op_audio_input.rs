@@ -51,10 +51,6 @@ impl Operation for OpAudioInputDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, _ctx: &ResolveContext) -> Result<OpVersion> {
-        Ok(OpVersion::AlwaysChanges) // TODO(Audio) check if audio has actually changed (eg time is paused and audio is therefore paused too, or no input, or file has ended)
-    }
 }
 
 /// Downsample each channel to the target count by averaging groups of consecutive samples.

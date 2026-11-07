@@ -42,10 +42,6 @@ impl Operation for OpLoadFileDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
-    }
 }
 
 // TODO(Runtime) Runs on the UI thread, inside the render: a Blocking-lane job the runtime hands to a spawner, keeping the previous output meanwhile.

@@ -54,8 +54,4 @@ impl Operation for OpVertexBufferDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, _ctx: &ResolveContext) -> Result<OpVersion> {
-        Ok(OpVersion::NeverChanges)
-    }
 }

@@ -87,10 +87,6 @@ impl Operation for OpTextMesher {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
-    }
 }
 
 /// `[position.xy, uv.xy, color.rgba]`.

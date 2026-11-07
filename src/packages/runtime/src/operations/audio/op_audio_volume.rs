@@ -1,4 +1,4 @@
-﻿use crate::prelude::*;
+use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
 
 #[derive(Debug, Clone, Hash)]
@@ -37,9 +37,5 @@ impl Operation for OpAudioVolumeDesc {
 
     fn kind(&self) -> OpKind {
         OpKind::Cpu
-    }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
     }
 }

@@ -94,10 +94,6 @@ impl Operation for OpIndexBufferDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, _ctx: &ResolveContext) -> Result<OpVersion> {
-        Ok(OpVersion::NeverChanges)
-    }
 }
 
 #[cfg(test)]

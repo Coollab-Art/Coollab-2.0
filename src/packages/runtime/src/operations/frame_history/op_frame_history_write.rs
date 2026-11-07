@@ -30,13 +30,13 @@ impl Operation for OpFrameHistoryWrite {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.variables)?;
-        let (image, content_version) = ctx.resolve_image_with_version(&self.image)?;
+        let (image, key) = ctx.resolve_image_with_key(&self.image)?;
         ctx.frame_histories.write(
             self.history_id,
             self.max_frames_ago,
             frame_index,
             image.clone(),
-            content_version,
+            key,
         );
         // Pass the image through (the ring retains it; that's safe because no op
         // ever mutates its input - the render pass deep-copies any attachment
@@ -49,9 +49,5 @@ impl Operation for OpFrameHistoryWrite {
         // input is a GPU texture; marking it `Gpu` keeps it in the same encoder
         // batch as its producing render pass instead of forcing a flush.
         OpKind::Gpu
-    }
-
-    fn version(&self, ctx: &ResolveContext) -> Result<OpVersion> {
-        ctx.version_from_inputs(&self.inputs())
     }
 }

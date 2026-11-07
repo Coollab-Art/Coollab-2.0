@@ -26,10 +26,4 @@ impl Operation for OpEmbeddedFileDesc {
     fn kind(&self) -> OpKind {
         OpKind::Cpu
     }
-
-    fn version(&self, _ctx: &ResolveContext) -> Result<OpVersion> {
-        // Everything affecting the output is baked config, immutable for this
-        // op instance's lifetime.
-        Ok(OpVersion::NeverChanges)
-    }
 }
