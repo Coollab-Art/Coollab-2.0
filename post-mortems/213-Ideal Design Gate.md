@@ -2,7 +2,7 @@
 
 *2026 November 7*
 
-*Status: implemented - `.claude/commands/ideal-design.md`, `.claude/hooks/require_ideal_design.py`, and the paragraph after "Churn is never a reason" in `AGENTS.md`.*
+*Status: implemented - `.claude/skills/ideal-design/SKILL.md`, `.claude/hooks/require_ideal_design.py`, and the paragraph after "Churn is never a reason" in `AGENTS.md`.*
 
 Agents kept breaking `AGENTS.md`'s "churn is never a reason" rule even though it sits at the top of the file, marked IMPORTANT. The diagnosis: the rule banned *citing* churn, while the failures were elsewhere - the big refactor was never drafted at all, so there was nothing to reject, or it was argued against with reworded reasons ("riskier", "more invasive"). The fix turns the ban into a procedure: `/ideal-design` drafts the end state as if no code existed, then justifies every way the proposal falls short of it on the result alone. A `PreToolUse` hook on `ExitPlanMode` refuses a plan that has neither the procedure's `## Ideal design` section nor a line `Ideal design: skipped - <reason>`.
 

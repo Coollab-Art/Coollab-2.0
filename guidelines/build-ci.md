@@ -9,6 +9,9 @@ On-demand deep-dive for build tooling (cargo wrappers, build scripts) and CI. Re
 
 ## Gotchas
 
+- **Clippy's `allow-unwrap-in-tests` (and its `expect`/`panic`/`print` siblings) exempts only a bare `#[cfg(test)]`**, not `#[cfg(all(test, ..))]`: split the condition into two attributes, `#[cfg(test)]` then `#[cfg(not(loom))]`. Helper functions in an integration test (`tests/*.rs`) or an example aren't exempt either; they take a file-level `#![allow(.., reason = ..)]`.
+- **A lint attribute on a macro statement is ignored** - `#[expect(clippy::print_stderr)]` on an `eprintln!(..);` line does nothing and warns as unused. Put it on the enclosing function.
+- **A crate with `[lints] workspace = true` can't add lints of its own** - cargo refuses the manifest. A crate-specific lint goes in the workspace table, or in the crate's `lib.rs` as an inner attribute.
 - **The assimp we build is `src-external/assimp`**, through `ASSIMP_DIR` in `src/.cargo/config.toml` rather than a path dependency - the copy vendored inside `asset-importer-sys` is the stale one. Check `src/Cargo.toml` and `src/.cargo/config.toml` before citing any `src-external/` path: being there doesn't mean we build it.
 
 - **sccache + many `--cfg` flags hits Windows' 32 KB `CreateProcess` limit** (on a dev machine using sccache) - a sys-crate emitting hundreds of `--cfg` flags fails with `os error 206: The filename or extension is too long`. Work around with `RUSTC_WRAPPER= cargo build` for the affected crate.
