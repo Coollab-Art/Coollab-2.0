@@ -171,7 +171,7 @@ fn format_result_line(result: &TestResult, run_mode: RunMode, verbose: bool) -> 
 fn make_progress_bar(total: u64) -> ProgressBar {
     let progress_bar = ProgressBar::new(total);
     let style = ProgressStyle::with_template("[{bar:30}] {pos}/{len}: {msg}")
-        .unwrap() // unwrap() is safe: hardcoded template, parses at startup or never
+        .unwrap() // a hardcoded template: it parses at startup or never
         .progress_chars("=> ");
     progress_bar.set_style(style);
     progress_bar

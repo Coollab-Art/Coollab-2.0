@@ -1,14 +1,10 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code, outside a #[test] function"
-)]
 //! The gestures, driven with real pointer and key input through a headless
 //! egui, checked on the events the canvas emits and the graph they build.
 //! What a gesture *does* is settled by `docs/shortcuts.md`, whatever the
 //! canvas ends up looking like; the geometry behind it (snapping, view math,
 //! wire routing) is unit-tested in the modules themselves.
+
+#![expect(clippy::unwrap_used, reason = "test code, outside a #[test] function")]
 
 use egui::accesskit::Role;
 use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Vec2};

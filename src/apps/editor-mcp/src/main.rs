@@ -22,28 +22,39 @@ mod shim;
 use rmcp::ServiceExt;
 use rmcp::service::{Peer, RoleServer};
 use shim::Shim;
+use std::process::ExitCode;
 use std::time::Duration;
 
 /// How often the session directory is read, to notice an editor starting or
 /// quitting.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
-#[expect(
-    clippy::print_stderr,
-    reason = "stdout carries the MCP protocol, so stderr is the only place a failure to connect can go"
-)]
 #[tokio::main(flavor = "current_thread")]
-async fn main() {
+async fn main() -> ExitCode {
     let shim = Shim::new();
     let service = match shim.clone().serve(rmcp::transport::stdio()).await {
         Ok(service) => service,
         Err(error) => {
-            eprintln!("coollab-mcp: the MCP client did not connect: {error}");
-            return;
+            report(&format!("the MCP client did not connect: {error}"));
+            return ExitCode::FAILURE;
         }
     };
     tokio::spawn(watch_editors(shim.clone(), service.peer().clone()));
-    let _ = service.waiting().await;
+    match service.waiting().await {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(error) => {
+            report(&format!("the MCP session ended with an error: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[expect(
+    clippy::print_stderr,
+    reason = "stdout carries the MCP protocol, so stderr is the only place a failure can go"
+)]
+fn report(message: &str) {
+    eprintln!("coollab-mcp: {message}");
 }
 
 /// Tells the client whenever the set of running editors changes, since that

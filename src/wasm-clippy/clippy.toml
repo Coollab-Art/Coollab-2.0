@@ -34,8 +34,10 @@ disallowed-methods = [
     { path = "pollster::block_on", reason = "a browser can't block on a future - it has to be awaited", allow-invalid = true },
 ]
 
-# Test code may panic: a failing test is the point (`guidelines/GENERAL.md`).
+# Test code may panic: a failing test is the point (`guidelines/GENERAL.md`). Repeated from
+# `src/clippy.toml`: clippy reads only the nearest config file, nothing is inherited.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-print-in-tests = true
+allow-dbg-in-tests = true

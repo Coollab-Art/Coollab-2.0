@@ -85,7 +85,7 @@ fn first_non_ascii_outside_comments(code: &str) -> Option<(char, usize, usize)> 
         let position = (character, line, column);
         advance(character, &mut line, &mut column);
         match state {
-            // Consume the second marker char (`/`, `*`) so it isn't re-examined - e.g. the
+            // The guards' `next_if_eq` consume the second marker char (`/`, `*`) so it isn't re-examined - e.g. the
             // `*` of `/*` must not later be mistaken for the `*` of a closing `*/`.
             State::Code => match character {
                 '/' if chars.next_if_eq(&'/').is_some() => {

@@ -4,7 +4,7 @@
 
 use crate::ast::{self, HostMut as _, Visit, VisitorMut, ast as glsl_ast};
 use crate::ast_helpers::is_varying_storage;
-use utils::{Result, internal_error};
+use utils::{Result, ResultExt as _, internal_error};
 
 /// Which foreign-GLSL fixes to apply, passed to [`apply_foreign_glsl_fixes`]. No
 /// `Default` is deliberate: each field is an explicit choice (see `79-GLSL AST.md`).
@@ -37,7 +37,7 @@ pub fn apply_foreign_glsl_fixes(
     }
     // Must run after the texture2D->texture rename (flip_y only targets `texture`).
     if fixes.flip_y {
-        flip_y(translation_unit);
+        flip_y(translation_unit)?;
     }
     Ok(())
 }
@@ -250,7 +250,7 @@ pub fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
 /// sampling must be Y-flipped by the caller (in ISF, by the per-image pixel helper).
 ///
 /// See `41-Sampler Alias and Inline Y-Flip.md` and `18-ISF Y-Flip Fix for Ping-Pong Textures.md`.
-pub fn flip_y(translation_unit: &mut ast::TranslationUnit) {
+pub fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     struct FlipY {
         wrapped_any: bool,
     }
@@ -278,12 +278,12 @@ pub fn flip_y(translation_unit: &mut ast::TranslationUnit) {
 
     if visitor.wrapped_any {
         // Prepend the helper definition
-        #[expect(clippy::unwrap_used, reason = "parsing a fixed, valid GLSL definition")]
         let helper =
             ast::parse("vec2 _coollab_flip_y(vec2 coord) { return vec2(coord.x, 1.0 - coord.y); }")
-                .unwrap();
+                .internal_context("parsing the built-in flip-Y helper")?;
         translation_unit.0.splice(0..0, helper.0);
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -304,7 +304,7 @@ mod tests {
 
     fn flip(code: &str) -> String {
         let mut tu = ast::parse(code).unwrap();
-        flip_y(&mut tu);
+        flip_y(&mut tu).unwrap();
         ast::emit(&tu)
     }
 

@@ -44,6 +44,7 @@ pub use task::{
 };
 pub use trigger::{Coalesce, Trigger};
 
+// `#[cfg(test)]` stands alone: clippy's `allow-*-in-tests` doesn't see it inside `all(..)`.
 #[cfg(test)]
 #[cfg(loom)]
 mod loom_tests;

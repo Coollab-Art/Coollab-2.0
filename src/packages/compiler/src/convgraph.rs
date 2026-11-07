@@ -46,11 +46,10 @@ where
 
         let mut edges = vec![];
 
-        for i in 0..node_indices.len() - 1 {
-            let from = node_indices[i];
-            let to = node_indices[i + 1];
-            // The edge exists: the path was found along it.
-            let edge = self.graph.find_edge(from, to)?;
+        for step in node_indices.windows(2) {
+            // Never `None`: the path was found along these edges. A `None` here would be
+            // our bug, not a missing conversion.
+            let edge = self.graph.find_edge(step[0], step[1])?;
             edges.push(self.graph.edge_weight(edge)?.clone());
         }
 

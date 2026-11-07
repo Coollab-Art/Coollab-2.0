@@ -152,7 +152,7 @@ fn square_grid_cell(width: u32, height: u32, target_size: u32) -> u32 {
     (1..=gcd)
         .filter(|candidate| gcd.is_multiple_of(*candidate))
         .min_by_key(|candidate| candidate.abs_diff(target_size))
-        .unwrap_or(target_size) // unwrap() is safe: 1 always divides the gcd
+        .unwrap_or(target_size) // never taken: 1 always divides the gcd
 }
 
 fn greatest_common_divisor(a: u32, b: u32) -> u32 {
