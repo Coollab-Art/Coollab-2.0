@@ -1,7 +1,8 @@
 use super::compile::base_name_of;
 use super::parse::parse_isf;
+use scene_format::ResolvedFile;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use utils::{Error, Result, user_error};
 
 /// What an ISF reads besides its own source: its vertex shader, and where
@@ -12,7 +13,7 @@ use utils::{Error, Result, user_error};
 pub struct IsfFiles {
     pub vertex_shader: Option<String>,
     /// By `PATH`, as the ISF writes it.
-    pub imported: BTreeMap<String, PathBuf>,
+    pub imported: BTreeMap<String, ResolvedFile>,
 }
 
 impl IsfFiles {
@@ -49,7 +50,14 @@ impl IsfFiles {
                 )
                 .fix("put the image there, or fix its PATH"));
             }
-            imported.insert(image.PATH.clone(), path);
+            // Nobody hashed it yet: the library does, as it reads the scene.
+            imported.insert(
+                image.PATH.clone(),
+                ResolvedFile {
+                    path,
+                    content_hash: None,
+                },
+            );
         }
         Ok(Self {
             vertex_shader,
@@ -75,7 +83,7 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(noise); }"#;
 
         let files = IsfFiles::read_beside(&folder, "a.fs", IMPORTING).unwrap();
         assert_eq!(files.vertex_shader.as_deref(), Some("vertex"));
-        assert!(files.imported["../noise.png"].is_file());
+        assert!(files.imported["../noise.png"].path.is_file());
     }
 
     #[test]

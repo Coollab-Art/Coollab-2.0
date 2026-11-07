@@ -979,6 +979,7 @@ mod tests {
                         label: None,
                         path: InputPin::new(path),
                         is_hot_reloaded: false,
+                        content_hash: None,
                     }),
                     OperationDesc::DecodeImage(OpDecodeImageDesc {
                         label: None,
@@ -1010,6 +1011,39 @@ mod tests {
         let mut blackboard = blackboard();
         frame(&mut runtime, &mut simulation, &mut blackboard);
         frame(&mut runtime, &mut simulation, &mut blackboard);
+    }
+
+    /// This crate's manifest, read with `content_hash`.
+    fn load_manifest(content_hash: Option<u64>) -> Arc<RtFunctionDesc> {
+        let mut sources = Vec::new();
+        let path = constant(
+            &mut sources,
+            Value::Path(PathValue::new(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+            )),
+        );
+        Arc::new(RtFunctionDesc {
+            operations: vec![OperationDesc::LoadFile(OpLoadFileDesc {
+                label: None,
+                path: InputPin::new(path),
+                is_hot_reloaded: false,
+                content_hash,
+            })],
+            sources,
+            output: Some(output_of(0)),
+            variables: vec![],
+        })
+    }
+
+    #[test]
+    fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes() {
+        let runtime = Runtime::new_headless().unwrap();
+        let warmed = |desc| runtime.instantiate(desc).unwrap().function.executed_ops().to_vec();
+        assert_eq!(warmed(load_manifest(Some(1))), [OpIndex(0)]);
+        assert_eq!(warmed(load_manifest(Some(1))), []);
+        assert_eq!(warmed(load_manifest(Some(2))), [OpIndex(0)]);
+        assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
+        assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
     }
 
     #[test]

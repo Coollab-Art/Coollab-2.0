@@ -6,10 +6,10 @@ use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use runtime::operations::is_image_file;
-use scene_format::{NodeDefinition, Read, SceneFormat};
+use scene_format::{NodeDefinition, Read, ResolvedFile, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use utils::{Error, OptionExt, Result};
 use values::prelude::PathValue;
 
@@ -39,15 +39,16 @@ impl SceneFormat for ImageFile {
     fn definition(
         &self,
         name: &str,
-        files: &BTreeMap<String, PathBuf>,
+        files: &BTreeMap<String, ResolvedFile>,
     ) -> Result<(NodeDefinition, Vec<Error>)> {
-        let path = files
+        let file = files
             .get(IMAGE)
             .with_internal_context(|| format!("the image scene '{name}' was given no file"))?;
         let mut graph = DataGraph::new();
-        let path = graph.add_node(DtnConstant::new(PathValue::new(path.clone())));
+        let path = graph.add_node(DtnConstant::new(PathValue::new(file.path.clone())));
         let mut load = DtnLoadImage::new();
         load.label = Some(name.to_owned());
+        load.content_hash = file.content_hash;
         load.path.connect(path);
         let image = graph.add_node(load);
         graph.set_output(image);

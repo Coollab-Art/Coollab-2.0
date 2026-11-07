@@ -411,6 +411,7 @@ impl Codegen {
                             label: op.label.clone(),
                             path: InputPin::new(path),
                             is_hot_reloaded: op.is_hot_reloaded,
+                            content_hash: op.content_hash,
                         })),
                 )
             }

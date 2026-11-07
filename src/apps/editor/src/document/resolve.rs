@@ -6,7 +6,7 @@
 use super::store::StoredScene;
 use super::{Asset, AssetId, SceneId};
 use coollab_scenes::Content;
-use scene_format::{NodeDefinition, ResolvedScene, ResolvedScenes, SceneFormat};
+use scene_format::{NodeDefinition, ResolvedFile, ResolvedScene, ResolvedScenes, SceneFormat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use utils::{Error, Result, internal_error};
@@ -46,7 +46,13 @@ fn derive_definition(
             let asset = assets.get(id).ok_or_else(|| {
                 internal_error!("the file '{file_name}' of '{name}' is not in the project")
             })?;
-            Ok::<_, Error>((file_name.clone(), asset.path(*id)))
+            Ok::<_, Error>((
+                file_name.clone(),
+                ResolvedFile {
+                    path: asset.path(*id),
+                    content_hash: asset.content_hash,
+                },
+            ))
         })
         .collect::<Result<_>>()?;
     let (definition, _warnings) = content.definition(name, &paths)?;

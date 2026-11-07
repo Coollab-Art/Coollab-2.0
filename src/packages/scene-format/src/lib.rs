@@ -50,8 +50,39 @@ pub trait SceneFormat:
     fn definition(
         &self,
         name: &str,
-        files: &BTreeMap<String, PathBuf>,
+        files: &BTreeMap<String, ResolvedFile>,
     ) -> Result<(NodeDefinition, Vec<Error>)>;
+}
+
+/// A file a scene reads, as its holder resolved it: where it is, and what it
+/// holds when the holder knows. The hash goes into the op reading the file,
+/// so the file is read again exactly when it changes, and read once for every
+/// simulation and project reading the same bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ResolvedFile {
+    /// Relative to where the runtime reads files from, or absolute.
+    pub path: PathBuf,
+    /// Of its bytes. `None` for a file that can change under its holder, a
+    /// linked asset: read again by every new instance of the graph instead.
+    pub content_hash: Option<u64>,
+}
+
+impl ResolvedFile {
+    /// Each of `paths`, with no hash: for files whose bytes nobody hashed.
+    pub fn unhashed(paths: &BTreeMap<String, PathBuf>) -> BTreeMap<String, Self> {
+        paths
+            .iter()
+            .map(|(name, path)| {
+                (
+                    name.clone(),
+                    Self {
+                        path: path.clone(),
+                        content_hash: None,
+                    },
+                )
+            })
+            .collect()
+    }
 }
 
 /// A file of a format, read: its content and the files it reads, by name.

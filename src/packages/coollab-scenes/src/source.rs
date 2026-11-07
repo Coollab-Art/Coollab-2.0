@@ -3,7 +3,7 @@
 //! files it reads with where they are and what they hold
 //! (`208-Project Assets.md`, `214-Scene Formats.md`).
 
-use scene_format::{NodeDefinition, Read, SceneFormat};
+use scene_format::{NodeDefinition, Read, ResolvedFile, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -77,7 +77,7 @@ impl SceneFormat for Content {
     fn definition(
         &self,
         name: &str,
-        files: &BTreeMap<String, PathBuf>,
+        files: &BTreeMap<String, ResolvedFile>,
     ) -> Result<(NodeDefinition, Vec<Error>)> {
         match self {
             Content::Isf(shader) => shader.definition(name, files),
@@ -147,7 +147,15 @@ impl SceneSource {
         let files = self
             .files
             .iter()
-            .map(|(name, file)| (name.clone(), file.path.clone()))
+            .map(|(name, file)| {
+                (
+                    name.clone(),
+                    ResolvedFile {
+                        path: file.path.clone(),
+                        content_hash: Some(file.content_hash),
+                    },
+                )
+            })
             .collect();
         self.content.definition(name, &files)
     }

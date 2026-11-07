@@ -10,6 +10,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
 use glsl_utils::ubo_encoding;
+use scene_format::ResolvedFile;
 use runtime::operations::prelude::*;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -235,7 +236,7 @@ pub(super) fn add_imported_images(
     for (name, image) in imported {
         // Every file `read_beside` or a project's copy found: one missing is
         // ours to have dropped.
-        let path = files.imported.get(&image.PATH).with_internal_context(|| {
+        let file = files.imported.get(&image.PATH).with_internal_context(|| {
             format!(
                 "IMPORTED image '{name}': no file was given for '{}'",
                 image.PATH
@@ -245,7 +246,7 @@ pub(super) fn add_imported_images(
             code_builder,
             name,
             format!("IMPORTED image '{name}'"),
-            path.clone(),
+            file,
             shared_image_entries,
             graph_desc,
         )?;
@@ -258,14 +259,15 @@ fn add_image_node(
     code_builder: &mut ShaderCodeBuilder,
     name: &str,
     label: String,
-    path: std::path::PathBuf,
+    file: &ResolvedFile,
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    let path_source = graph.add_node(DtnConstant::new(PathValue::new(path)));
+    let path_source = graph.add_node(DtnConstant::new(PathValue::new(file.path.clone())));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
     let mut load_image = DtnLoadImage::new();
     load_image.label = Some(label);
+    load_image.content_hash = file.content_hash;
     load_image.path.connect(path_source);
     let node = graph.add_node(load_image)?;
     entries.push(SharedImageEntry {

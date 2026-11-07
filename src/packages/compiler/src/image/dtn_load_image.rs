@@ -4,12 +4,13 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage, DtyPath};
 use utils::Result;
 
-/// Loads an image from disk: reads the file, then decodes it. Hot-reloads on
-/// disk changes when `is_hot_reloaded` is set.
+/// Loads an image from disk: reads the file, then decodes it.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnLoadImage {
     pub label: Option<String>,
     pub is_hot_reloaded: bool,
+    /// See `DtnLoadFile::content_hash`.
+    pub content_hash: Option<u64>,
     pub path: InputPin<DtyPath>,
 }
 
@@ -31,6 +32,7 @@ impl TypedDataNode for DtnLoadImage {
         let file = {
             let mut file = DtnLoadFile::new();
             file.is_hot_reloaded = self.is_hot_reloaded;
+            file.content_hash = self.content_hash;
             file.path.connect(path);
             graph.add_node(file)
         };

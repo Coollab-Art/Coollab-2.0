@@ -44,12 +44,11 @@ pub(crate) enum KeyKind {
     /// on what it computed before (the glyph atlas's packing), so two
     /// instances may not share it, nor anything downstream.
     PureInInstance,
-    /// `PureInInstance` and the files root: a relative path reads another
-    /// file under another root, and an instance re-reads its files - a
-    /// recompile is how an edit on disk reaches the graph.
-    // TODO(LoadFile) the file's content hash belongs in the key instead of
-    // the instance, once the op reads a project asset (`208-Project Assets.md`):
-    // instances would then share what they read.
+    /// `PureInInstance` and the files root, for a file read with no content
+    /// hash: a relative path reads another file under another root, and an
+    /// instance re-reads its files - a recompile is how an edit on disk
+    /// reaches the graph. A hashed file is `Pure`: the hash is in its
+    /// configuration.
     PureInInstanceUnderFilesRoot,
 }
 
@@ -82,9 +81,12 @@ pub(crate) fn key_kind(desc: &OperationDesc) -> KeyKind {
     match desc {
         OperationDesc::Switcher(_) | OperationDesc::FrameHistoryRead(_) => KeyKind::PerPull,
         OperationDesc::AudioInput(_) => KeyKind::AudioCapture,
-        OperationDesc::LoadFile(_) => KeyKind::PureInInstanceUnderFilesRoot,
+        OperationDesc::LoadFile(desc) if desc.content_hash.is_none() => {
+            KeyKind::PureInInstanceUnderFilesRoot
+        }
         OperationDesc::GenerateGlyphAtlas(_) => KeyKind::PureInInstance,
-        OperationDesc::RenderPass(_)
+        OperationDesc::LoadFile(_)
+        | OperationDesc::RenderPass(_)
         | OperationDesc::ComputePass(_)
         | OperationDesc::FrameHistoryWrite(_)
         | OperationDesc::ShaderModule(_)

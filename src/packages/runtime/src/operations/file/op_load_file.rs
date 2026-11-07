@@ -9,9 +9,13 @@ pub struct OpLoadFileDesc {
     pub label: Option<String>,
     pub path: InputPin<DtyPath>,
     // TODO(LoadFile) wire up file watcher and reload when this is true. That
-    // watcher is also where the op's key would stop being a pure function of
-    // the path pin and start folding in the file's own version.
+    // watcher is also where a file nobody hashed (a linked asset, a path from
+    // a variable) gets a version for its key: a table the app's watcher
+    // feeds, since stat-ing it in the key pass is I/O on the UI thread.
     pub is_hot_reloaded: bool,
+    /// Of the file's bytes, when the compiler knows them: what keys the op,
+    /// instead of its instance and the files root.
+    pub content_hash: Option<u64>,
 }
 
 impl OpLoadFileDesc {
@@ -20,9 +24,9 @@ impl OpLoadFileDesc {
     }
 }
 
-/// Re-reads the file after a graph recompile: its key holds the function
-/// instance (`KeyKind::PureInInstanceUnderFilesRoot`), so a new instance
-/// asks again. See `148-Load Image Split.md`.
+/// Read again when its content hash changes, or, without one, by every new
+/// function instance (`KeyKind::PureInInstanceUnderFilesRoot`). See
+/// `148-Load Image Split.md` and `219-Cache Store.md`.
 pub type OpLoadFile = OpLoadFileDesc;
 
 impl Operation for OpLoadFileDesc {

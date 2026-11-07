@@ -2,10 +2,10 @@
 //! hold of it, and how a node runs it (`208-Project Assets.md`).
 
 use crate::{DtnIsf, IsfFiles, parse_isf};
-use scene_format::{NodeDefinition, Read, SceneFormat};
+use scene_format::{NodeDefinition, Read, ResolvedFile, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use utils::{Error, OptionExt, Result, ResultExt};
 
 /// An ISF's code: its fragment shader, and the vertex shader found beside it.
@@ -29,7 +29,11 @@ impl Shader {
                 fragment: fragment.to_owned(),
                 vertex: files.vertex_shader,
             },
-            files: files.imported,
+            files: files
+                .imported
+                .into_iter()
+                .map(|(name, file)| (name, file.path))
+                .collect(),
         })
     }
 }
@@ -74,7 +78,7 @@ impl SceneFormat for Shader {
     fn definition(
         &self,
         name: &str,
-        files: &BTreeMap<String, PathBuf>,
+        files: &BTreeMap<String, ResolvedFile>,
     ) -> Result<(NodeDefinition, Vec<Error>)> {
         let files = IsfFiles {
             vertex_shader: self.vertex.clone(),

@@ -268,7 +268,7 @@ fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scene_format::{ResolvedScene, SceneFormat};
+    use scene_format::{ResolvedFile, ResolvedScene, SceneFormat};
     use std::path::Path;
 
     const GENERATOR: &str = r#"/*
@@ -325,7 +325,7 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
             let read = isf::Shader::read_beside(Path::new("nowhere"), name, fragment).unwrap();
             let definition = read
                 .content
-                .definition(name, &read.files)
+                .definition(name, &ResolvedFile::unhashed(&read.files))
                 .map(|(definition, _)| definition);
             scenes.insert(
                 id,

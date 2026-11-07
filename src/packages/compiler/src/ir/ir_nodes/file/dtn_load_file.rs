@@ -10,6 +10,11 @@ pub struct DtnLoadFile {
     pub label: Option<String>,
     // TODO(DtnLoadFile) option to choose if we hot reload or not; default "Only in Preview".
     pub is_hot_reloaded: bool,
+    /// Of the bytes `path` holds, when whoever named the file knows them: the
+    /// file is then read once for every graph reading those bytes, and again
+    /// when the hash changes. Without it, every new instance of the graph
+    /// reads it again.
+    pub content_hash: Option<u64>,
     pub path: InputPin<DtyPath>,
 }
 
