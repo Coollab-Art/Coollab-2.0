@@ -1,6 +1,6 @@
 // TODO(Compiler) WIP module - color-space conversion code parsing.
 
-#![allow(dead_code)]
+#![expect(dead_code, reason = "WIP module with no callers yet")]
 
 struct ColorSpace {}
 

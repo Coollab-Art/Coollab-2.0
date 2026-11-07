@@ -30,7 +30,10 @@ impl IntMetadata {
     }
 }
 
-#[allow(clippy::derivable_impls)] // Explicit default makes the intentional choice clear
+#[expect(
+    clippy::derivable_impls,
+    reason = "an explicit `impl Default` documents each default as a design choice"
+)]
 impl Default for IntMetadata {
     fn default() -> Self {
         Self {

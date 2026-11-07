@@ -422,8 +422,10 @@ pub struct CommandContext<'a> {
 }
 
 impl<'a> CommandContext<'a> {
-    // Independent handles into the app, not a configuration to bundle.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent handles into the app, not a configuration to bundle"
+    )]
     pub fn new(
         document: &'a mut Document,
         library: &'a SceneLibrary,

@@ -31,7 +31,10 @@ impl Enabled {
 pub fn add_enabled(ui: &mut Ui, enabled: Enabled, widget: impl Widget) -> Response {
     match enabled {
         Enabled::Yes => ui.add(widget),
-        #[allow(clippy::disallowed_methods)] // The one place it is wrapped.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "this is the wrapper the lint sends callers to"
+        )]
         Enabled::No { why } => ui.add_enabled(false, widget).on_disabled_hover_text(why),
     }
 }
@@ -43,7 +46,10 @@ pub fn text_field(ui: &mut Ui, text_edit: TextEdit<'_>, placeholder: &str) -> Re
     ui.scope(|ui| {
         let dimmed = with_alpha(ui.visuals().text_color(), 0.35);
         ui.visuals_mut().weak_text_color = Some(dimmed);
-        #[allow(clippy::disallowed_methods)] // The one place it is wrapped.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "this is the wrapper the lint sends callers to"
+        )]
         let text_edit = text_edit.hint_text(RichText::new(placeholder).italics());
         text_edit.ui(ui)
     })

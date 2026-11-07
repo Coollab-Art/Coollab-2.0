@@ -292,7 +292,10 @@ fn with_pins_macro(
 ) -> proc_macro2::TokenStream {
     let macro_name = format_ident!("{}_with_pins", to_snake_case(&name.to_string()));
     quote! {
-        #[allow(unused_macros)]
+        #[allow(
+            unused_macros,
+            reason = "generated for every node, but only the nodes some code builds with explicit pins use it"
+        )]
         macro_rules! #macro_name {
             ({ $($given:tt)* }) => {
                 #name {

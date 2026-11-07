@@ -3,3 +3,6 @@ edition = "2024"
 name = "xtask"
 license = "BSL-1.0"
 publish = false
+
+[lints]
+workspace = true

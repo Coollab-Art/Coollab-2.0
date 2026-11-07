@@ -6,7 +6,7 @@ use std::sync::Arc;
 /// The 8 base colors that control the entire theme.
 /// Derived from Coollab v1's color category system.
 #[derive(Clone, Copy)]
-#[allow(dead_code)] // Some palette slots aren't consumed yet
+#[expect(dead_code, reason = "some palette slots aren't consumed yet")]
 pub struct Palette {
     pub background: Color32,
     pub medium: Color32,
@@ -32,7 +32,10 @@ impl Palette {
         }
     }
 
-    #[allow(dead_code)] // Light theme is wired up but no UI toggle yet
+    #[expect(
+        dead_code,
+        reason = "the light theme is wired up but has no UI toggle yet"
+    )]
     pub fn light() -> Self {
         Self {
             background: Color32::from_rgb(228, 233, 232),

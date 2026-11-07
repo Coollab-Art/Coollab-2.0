@@ -38,7 +38,7 @@ resolver = "3"
 unexpected_cfgs = {level = "warn", check-cfg = ['cfg(loom)']}
 
 # `guidelines/GENERAL.md`, Error handling and Logging: no panic, and packages report through `Result`, never a print.
-# Test code is exempt (`clippy.toml`), and so are the dev-only crates, which leave out `[lints] workspace = true`.
+# Test code is exempt (`clippy.toml`), and so are the dev-only crates, through an `allow` at their root.
 [workspace.lints.clippy]
 unwrap_used = "warn"
 expect_used = "warn"
@@ -46,6 +46,7 @@ panic = "warn"
 print_stdout = "warn"
 print_stderr = "warn"
 dbg_macro = "warn"
+allow_attributes_without_reason = "warn"
 
 [workspace.dependencies]
 ab_glyph = "0.2.32"

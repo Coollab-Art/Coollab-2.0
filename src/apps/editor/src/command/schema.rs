@@ -3,8 +3,10 @@
 //! Each mirrors the serde representation of the type it stands for exactly,
 //! since the schema is a promise about what `POST /command` accepts.
 
-// Read by the `JsonSchema` derive only; nothing constructs them.
-#![allow(dead_code)]
+#![expect(
+    dead_code,
+    reason = "read by the `JsonSchema` derive only; nothing constructs them"
+)]
 
 use crate::document::NodeId;
 use schemars::JsonSchema;

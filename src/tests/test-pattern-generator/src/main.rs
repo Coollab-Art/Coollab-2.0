@@ -4,6 +4,15 @@
 //! See `80-Runtime Graph Snapshot Tests.md` for why the patterns are committed
 //! PNGs rather than generated at test time.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a dev-only tool: failing loudly and printing to the terminal is what it is for"
+)]
+
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use image::{Rgba, RgbaImage};
 use std::path::Path;

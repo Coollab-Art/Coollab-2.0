@@ -86,8 +86,13 @@ pub(crate) enum Reschedule {
 /// What `pop_ready` found when nothing could run: when to look again, and
 /// the queue's generation at that moment, which `wait` compares against so
 /// a notification sent between the two is not slept through.
-// Only `wait` reads it, which a browser has no worker to call.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        dead_code,
+        reason = "only `wait` reads it, which a browser has no worker to call"
+    )
+)]
 pub(crate) struct Idle {
     pub next_ready_at: Option<Instant>,
     generation: u64,

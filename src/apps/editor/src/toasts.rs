@@ -126,7 +126,6 @@ struct BugReportDraft {
 
 /// The project is attached unless the user says otherwise: a report
 /// without it is often impossible to reproduce.
-#[allow(clippy::derivable_impls)]
 impl Default for BugReportDraft {
     fn default() -> Self {
         Self {

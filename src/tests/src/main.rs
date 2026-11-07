@@ -7,6 +7,15 @@
 //! `29-Snapshot Test Infrastructure.md`, `77-CI Tests and Release Builds.md`,
 //! and `80-Runtime Graph Snapshot Tests.md` (the IrGraph extension).
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a dev-only tool: failing loudly and printing to the terminal is what it is for"
+)]
+
 mod all_tests_to_run;
 mod apply_variable_overrides;
 mod compare_images;

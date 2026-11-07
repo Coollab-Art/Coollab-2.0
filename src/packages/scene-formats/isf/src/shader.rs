@@ -41,7 +41,10 @@ impl SceneFormat for Shader {
 
     // TODO(Web) a file the user picked reaches a browser build as bytes, not
     // a path.
-    #[allow(clippy::disallowed_methods)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "fires in the browser build only, where reading from a path is the TODO(Web) above"
+    )]
     fn read(path: &Path) -> Result<Read<Self>> {
         let fragment = std::fs::read_to_string(path)
             .with_context(|| format!("could not read '{}'", path.display()))?;

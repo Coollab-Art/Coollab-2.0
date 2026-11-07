@@ -7,7 +7,10 @@ use std::os::raw::c_float;
 pub type NDIlib_send_instance_t = *mut c_void;
 
 #[repr(u32)]
-#[allow(clippy::upper_case_acronyms)]
+#[expect(
+    clippy::upper_case_acronyms,
+    reason = "the variants are the NDI SDK's FourCC codes, spelled as in its C header"
+)]
 pub enum NDIlib_FourCC_video_type_e {
     RGBA = u32::from_le_bytes(*b"RGBA"),
     BGRA = u32::from_le_bytes(*b"BGRA"),

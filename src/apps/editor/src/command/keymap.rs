@@ -29,7 +29,7 @@ pub enum KeySpec {
     /// report no physical key (notably the web), rather than never firing.
     // TODO(Editor) no default binding is positional yet; the camera's WASD
     // will be the first.
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "no binding is positional yet, see the TODO above")]
     Physical(Key),
 }
 

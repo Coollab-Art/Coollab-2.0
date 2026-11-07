@@ -229,8 +229,6 @@ pub struct Project {
 impl Project {
     /// The project in `folder`, which holds `written` of this session's
     /// changes, as `session` sees it, from `now`.
-    // Independent facts about the project, not a configuration to bundle.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         folder: PathBuf,
         folder_state: FolderState,

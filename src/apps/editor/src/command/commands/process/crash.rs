@@ -31,8 +31,10 @@ impl Command for Crash {
         // The line a crash must not lose: the last one before it.
         tracing::info!(target: "coollab::crash", "crashing on purpose, from the Debug menu");
         match self.kind {
-            // The one deliberate panic: a crash is what this command is for.
-            #[allow(clippy::panic)]
+            #[expect(
+                clippy::panic,
+                reason = "the one deliberate panic: a crash is what this debug command is for"
+            )]
             CrashKind::Panic => {
                 panic!("a pretend crash, from the Debug menu, to try how crashes are reported")
             }

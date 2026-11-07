@@ -1,6 +1,6 @@
 // TODO(Compiler) WIP module - color-space conversion graph (no callers yet, kept for upcoming work).
 
-#![allow(dead_code)]
+#![expect(dead_code, reason = "WIP module with no callers yet")]
 
 use petgraph::algo::astar;
 use petgraph::dot::{Config, Dot};

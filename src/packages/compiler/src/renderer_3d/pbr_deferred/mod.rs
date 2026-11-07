@@ -686,7 +686,10 @@ fn generate_light_bindings(active_light_count: usize) -> (String, String) {
     (light_bindings, light_evaluations)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one argument per input pin of the skybox pass; a struct would only carry them across one call"
+)]
 fn skybox_pass(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,

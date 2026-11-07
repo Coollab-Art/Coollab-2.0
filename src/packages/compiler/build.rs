@@ -23,10 +23,10 @@
 // together once `asset-importer-sys` grows a `draco` cargo feature.
 //
 // See `153-Assimp Build.md`.
-
-// A build script runs on the build machine, never in the browser the
-// disallowed methods guard against.
-#![allow(clippy::disallowed_methods)]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "fires in the browser build's clippy only, but a build script runs on the build machine, never in the browser"
+)]
 
 use std::path::{Path, PathBuf};
 

@@ -59,9 +59,7 @@ pub fn opengl_to_vulkan(translation_unit: &mut ast::TranslationUnit, stage: naga
 
 /// Whether [`apply_foreign_glsl_fixes`] rewrites varyings, and from which location.
 pub enum VaryingRewrite {
-    // No caller skips yet (ISF always rewrites); kept so the opt-out exists for a future
-    // raw-Vulkan importer.
-    #[allow(dead_code)]
+    /// Leave `varying` declarations untouched (Shadertoy).
     Skip,
     /// Rewrite `varying` -> in/out and assign `layout(location)`s starting at this location.
     /// A host may reserve low locations (ISF reserves 0 for `isf_FragNormCoord`,

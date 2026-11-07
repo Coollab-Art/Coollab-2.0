@@ -506,7 +506,10 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     /// Currently unused: IMPORTED images use `add_texture_2d` to match VVISFKit's
     /// `IMG_NORM_PIXEL` semantics, kept available for a future aspect-ratio-fit opt-in.
     /// See `73-IMPORTED Image Sampling.md`.
-    #[allow(dead_code)]
+    #[expect(
+        dead_code,
+        reason = "kept for a future aspect-ratio-fit opt-in, see the doc comment"
+    )]
     pub(super) fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
         self.image_functions += &format!(
@@ -838,7 +841,10 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::field_reassign_with_default)]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test changes one field at a time between assertions"
+    )]
     fn test_has_custom_size() {
         let mut pass = isf::Pass::default();
         pass.WIDTH = None;

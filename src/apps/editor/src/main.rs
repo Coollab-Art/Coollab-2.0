@@ -27,9 +27,10 @@ mod feedback;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_picker;
 mod files;
-// No tab hosts it any more: a gradient editor belongs in the Inspector, as the
-// widget for a gradient parameter, which the Inspector does not show yet.
-#[allow(dead_code)]
+#[expect(
+    dead_code,
+    reason = "no tab hosts it any more: it belongs in the Inspector, as the widget for a gradient parameter, which the Inspector does not show yet"
+)]
 mod gradient_editor;
 mod image_export_dialog;
 mod import_prompt;

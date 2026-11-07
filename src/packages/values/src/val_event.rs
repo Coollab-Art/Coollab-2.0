@@ -6,7 +6,10 @@ pub struct EventValue {
     pending: bool, // We want to make sure the event is true for one full frame, so whenever someone triggers it we delay it to the beginning of the next frame.
 }
 
-#[allow(clippy::derivable_impls)]
+#[expect(
+    clippy::derivable_impls,
+    reason = "an explicit `impl Default` documents that an event starts untriggered"
+)]
 impl Default for EventValue {
     fn default() -> Self {
         Self {

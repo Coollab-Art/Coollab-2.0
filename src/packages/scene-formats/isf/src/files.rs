@@ -20,7 +20,10 @@ impl IsfFiles {
     /// its IMPORTED images, which must exist there.
     // TODO(Web) a browser build gets an ISF's sibling files from wherever it
     // gets the library from, not from disk.
-    #[allow(clippy::disallowed_methods)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "fires in the browser build only, where reading from disk is the TODO(Web) above"
+    )]
     pub fn read_beside(folder: &Path, isf_name: &str, content: &str) -> Result<Self> {
         let isf = parse_isf(content)?;
         let base_name = base_name_of(isf_name);

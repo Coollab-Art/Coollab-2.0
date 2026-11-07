@@ -1,6 +1,6 @@
 // TODO(Compiler) WIP module - markdown code-block parser (no callers yet, kept for upcoming work).
 
-#![allow(dead_code)]
+#![expect(dead_code, reason = "WIP module with no callers yet")]
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CodeBlock {

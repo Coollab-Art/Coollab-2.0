@@ -9,6 +9,15 @@
 //! import libs) on Windows but unset (to fall through to pkg-config) on
 //! Linux/macOS. xtask handles that selection.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "a dev-only tool: failing loudly and printing to the terminal is what it is for"
+)]
+
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 

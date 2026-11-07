@@ -130,13 +130,19 @@ fn split_isf(s: &str) -> Result<IsfStrings<'_>> {
 }
 
 #[derive(Deserialize, PartialEq, Debug, Clone)]
-#[allow(non_snake_case)] // Field names need to match the ISF spec
+#[expect(
+    non_snake_case,
+    reason = "field names must match the ISF spec's JSON keys"
+)]
 pub struct ImportedImage {
     pub PATH: String,
 }
 
 #[derive(Deserialize, PartialEq, Debug, Default, Clone)]
-#[allow(non_snake_case)] // Field names need to match the ISF spec
+#[expect(
+    non_snake_case,
+    reason = "field names must match the ISF spec's JSON keys"
+)]
 pub struct Meta {
     #[serde(default, deserialize_with = "deserialize_version_number")]
     pub ISFVSN: Option<String>,
@@ -157,7 +163,10 @@ pub struct Meta {
 }
 
 #[derive(Deserialize, PartialEq, Debug, Default, Clone)]
-#[allow(non_snake_case)] // Field names need to match the ISF spec
+#[expect(
+    non_snake_case,
+    reason = "field names must match the ISF spec's JSON keys"
+)]
 pub struct PersistentBufferProps {
     #[serde(default, deserialize_with = "deserialize_bool")]
     pub FLOAT: Option<bool>,
@@ -168,7 +177,10 @@ pub struct PersistentBufferProps {
 }
 
 #[derive(Deserialize, PartialEq, Debug, Default, Clone)]
-#[allow(non_snake_case)] // Field names need to match the ISF spec
+#[expect(
+    non_snake_case,
+    reason = "field names must match the ISF spec's JSON keys"
+)]
 pub struct Pass {
     pub TARGET: Option<String>,
     #[serde(default, deserialize_with = "deserialize_bool")]
@@ -183,7 +195,10 @@ pub struct Pass {
 }
 
 #[derive(Deserialize, PartialEq, Debug, Clone)]
-#[allow(non_snake_case)] // Field names need to match the ISF spec
+#[expect(
+    non_snake_case,
+    reason = "field names must match the ISF spec's JSON keys"
+)]
 pub struct VariableBlueprint {
     pub NAME: String, // TODO(ISF) in the spec the name shouldn't contain any whitespace, but I think we want to allow this in Coollab (EDIT: there is the LABEL for that, so it's fine having no whitespace here)
     pub LABEL: Option<String>,
@@ -192,7 +207,10 @@ pub struct VariableBlueprint {
 }
 
 #[derive(Deserialize, PartialEq, Debug, Clone)]
-#[allow(non_snake_case)] // Field names need to match the ISF spec
+#[expect(
+    non_snake_case,
+    reason = "field names must match the ISF spec's JSON keys"
+)]
 #[serde(tag = "TYPE")]
 pub enum Metadata {
     #[serde(rename = "bool")]

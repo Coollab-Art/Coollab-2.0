@@ -15,7 +15,10 @@ impl BoolMetadata {
     }
 }
 
-#[allow(clippy::derivable_impls)]
+#[expect(
+    clippy::derivable_impls,
+    reason = "an explicit `impl Default` documents each default as a design choice"
+)]
 impl Default for BoolMetadata {
     fn default() -> Self {
         Self {

@@ -85,8 +85,10 @@ impl AudioBuffer {
             // Copy existing samples into the beginning of the new buffer, in order
             let to_copy = available.min(self.capacity);
             let start = (self.write_pos + self.capacity - to_copy) % self.capacity;
-            #[allow(clippy::needless_range_loop)]
-            // Index-based loop is clearer here: both `i` and `src_idx` (which uses `i + start` mod capacity) come from the same counter.
+            #[expect(
+                clippy::needless_range_loop,
+                reason = "`i` also computes `src_idx`, the wrapped source index, so indexing keeps both from one counter"
+            )]
             for i in 0..to_copy {
                 let src_idx = (start + i) % self.capacity;
                 new_buf[i] = channel[src_idx];
@@ -274,7 +276,6 @@ impl AudioCapture {
 
     /// Version counter, incremented each time new audio data arrives.
     /// TODO(Audio) Wire up consumers (cache invalidation / change detection).
-    #[allow(dead_code)]
     pub fn version(&self) -> u64 {
         self.version.load(Ordering::Relaxed)
     }

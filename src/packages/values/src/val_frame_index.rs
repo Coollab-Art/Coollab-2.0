@@ -46,7 +46,10 @@ impl FrameIndexMetadata {
     }
 }
 
-#[allow(clippy::derivable_impls)] // Explicit default makes the intentional choice clear
+#[expect(
+    clippy::derivable_impls,
+    reason = "an explicit `impl Default` documents that starting unpaused is a design choice"
+)]
 impl Default for FrameIndexMetadata {
     fn default() -> Self {
         Self { is_paused: false }

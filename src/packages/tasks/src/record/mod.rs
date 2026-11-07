@@ -105,8 +105,6 @@ pub(crate) struct Record {
 }
 
 impl Record {
-    // Independent facts about the task, not a configuration to bundle.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: TaskId,
         name: String,

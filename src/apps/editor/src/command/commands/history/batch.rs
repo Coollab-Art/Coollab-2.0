@@ -95,7 +95,7 @@ struct BatchCall {
 /// `registry::CommandCall`, for the schema.
 #[derive(JsonSchema)]
 #[schemars(rename = "CommandCall")]
-#[allow(dead_code)] // Read by the schema derive only.
+#[expect(dead_code, reason = "read by the `JsonSchema` derive only")]
 struct CommandCallSchema {
     /// A command id from `commands_registry.list`.
     id: String,

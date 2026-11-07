@@ -33,7 +33,6 @@ pub enum InitializerScope {
     /// treated as shadowed.
     // No production caller yet - the ISF pass wants the other one. Kept so the choice is named at
     // every call site instead of being an undocumented default, and exercised by a unit test.
-    #[allow(dead_code)]
     IncludesDeclaredNames,
 }
 

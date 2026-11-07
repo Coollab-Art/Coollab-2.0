@@ -138,7 +138,10 @@ impl ShaderInterface {
     /// pairs to add to the pass, and the storage textures it must allocate.
     /// Every pin in `inputs` must be connected: their producers are forwarded
     /// into the bind groups here, so they can't wait for codegen.
-    #[allow(clippy::type_complexity)] // The tuple spells the pass's three wiring steps; an alias would hide them.
+    #[expect(
+        clippy::type_complexity,
+        reason = "the tuple spells the pass's three wiring steps; an alias would hide them"
+    )]
     pub(crate) fn add_to_graph(
         self,
         graph: &mut impl GraphBuilder,

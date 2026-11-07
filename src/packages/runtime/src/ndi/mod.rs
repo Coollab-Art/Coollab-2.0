@@ -1,7 +1,11 @@
 //! NDI output support via dynamic loading.
 //! See `63-NDI Output.md`.
 
-#[allow(non_camel_case_types, dead_code)]
+#[expect(
+    non_camel_case_types,
+    dead_code,
+    reason = "the bindings keep the NDI SDK's C names, and mirror more of its headers than we call"
+)]
 mod ffi;
 
 use crate::prelude::*;

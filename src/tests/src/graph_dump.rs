@@ -103,7 +103,10 @@ pub fn dump_graph(
             });
 
             current_path.push(id);
-            #[allow(clippy::needless_range_loop)]
+            #[expect(
+                clippy::needless_range_loop,
+                reason = "the range is the group's span of node indices, which reads clearer than a sub-slice"
+            )]
             for i in g.start_index..g.end_index {
                 node_to_group[i] = current_path.clone();
             }
@@ -135,7 +138,10 @@ pub fn dump_graph(
         }
     }
 
-    #[allow(clippy::needless_range_loop)]
+    #[expect(
+        clippy::needless_range_loop,
+        reason = "`i` is the node index pushed into the queue, not just a position in `is_used_as_input`"
+    )]
     for i in 0..ir_graph.nodes.len() {
         if !is_used_as_input[i] {
             ir_queue.push(i);
@@ -200,7 +206,10 @@ pub fn dump_graph(
             .any(|&c| has_visible_nodes(c, flat_groups))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a recursive walk threading its traversal state; a struct would only exist to pass it down"
+    )]
     fn render_tree(
         out: &mut String,
         group_ids: &[usize],

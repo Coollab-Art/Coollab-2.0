@@ -21,7 +21,6 @@ pub struct StartDummy {
     pub fail: bool,
 }
 
-#[allow(clippy::derivable_impls)]
 impl Default for StartDummy {
     fn default() -> Self {
         Self {
