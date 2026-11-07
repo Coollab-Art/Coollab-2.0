@@ -67,7 +67,12 @@ Match the existing style of each section.
 
 ## Keeping the always-on file lean
 
-`GENERAL.md` is loaded every session, so guard its size. If an addition is subsystem-specific, route it to an area file rather than the main one. If a `## Gotchas` or rule section in any file grows too large to scan, propose splitting off a new area file (and adding a pointer from `GENERAL.md`) - surface to the user, don't do it silently.
+`AGENTS.md` and `GENERAL.md` are loaded every session, under a byte budget. Before adding to either, run `python scripts/report_auto_loaded_context.py`. When the addition would put them over:
+
+- Rank the new entry *and* the existing ones by one test: is it needed by tasks in several areas, or can it be broken from anywhere? Move the least global ones - new or old - to their area file until the total is under budget, with a one-line pointer in `GENERAL.md` only if that area file isn't listed there yet. Do it without asking (moving a rule changes no behavior), and name every moved entry in the report so the user can veto it.
+- When every entry passes the test, move nothing: propose raising `BUDGET_IN_BYTES` in the script, with the reason. Raising it is the user's call, never yours.
+
+If a rule section in an area file grows too large to scan, propose splitting off a new area file (and adding a pointer from `GENERAL.md`) - surface it to the user, don't do it silently.
 
 ## After adding the rule
 

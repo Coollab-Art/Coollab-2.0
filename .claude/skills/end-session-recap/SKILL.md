@@ -50,6 +50,8 @@ AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `g
 6. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, system packages, the optional FFmpeg for `video`). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
 7. **`guidelines/testing.md`** explains the workflow of using the test framework to develop new features, plus the rules a test should follow. Are the steps still up to date? Is how the test framework works still described accurately?
 
+Then run `python scripts/report_auto_loaded_context.py`. Over budget goes under "probably-stale" below, with the biggest sections it lists, for the user to decide what moves (the ranking test is in `/learnings`).
+
 Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.
 
 ### Reporting
