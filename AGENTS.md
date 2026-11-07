@@ -111,5 +111,5 @@ See `162-Value Widths and Shader Types.md`.
 
 ## Rules for agents
 
-- When editing the Obsidian vault (`obsidian-vault/Coollab/`), follow the conventions of the `/obsidian-note` command (read `.claude/commands/obsidian-note.md` first).
+- When editing the Obsidian vault (`obsidian-vault/Coollab/`), follow the conventions of the `/obsidian-note` skill (read `.claude/skills/obsidian-note/SKILL.md` first).
 - `private/` is gitignored and is where each dev keeps their own personal scraps (e.g. `wip.md`). Don't edit other devs' files in here.

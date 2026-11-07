@@ -6,7 +6,7 @@ Five passes, in order.
 
 ## 0. Load the guidelines
 
-Read [guidelines/GENERAL.md](../../guidelines/GENERAL.md) in full, plus the on-demand area file(s) matching the code under review (`guidelines/ir-architecture.md`, etc.)
+Read [guidelines/GENERAL.md](../../../guidelines/GENERAL.md) in full, plus the on-demand area file(s) matching the code under review (`guidelines/ir-architecture.md`, etc.)
 
 ## 1. Lints
 
@@ -24,7 +24,7 @@ Look at the functions written or modified. Split any that have grown too big int
 
 ## 4. Comments
 
-Read [guidelines/comments.md](../../guidelines/comments.md) in full and apply it to the comments in the files touched this session (`///` docs, `//!` blocks, placement). Not a whole-repo sweep.
+Read [guidelines/comments.md](../../../guidelines/comments.md) in full and apply it to the comments in the files touched this session (`///` docs, `//!` blocks, placement). Not a whole-repo sweep.
 
 ## 5. Coding guidelines (final sweep)
 

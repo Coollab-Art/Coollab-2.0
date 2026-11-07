@@ -1,5 +1,6 @@
 ---
 description: Turn a piece of news (usually a new blog post) into a ready-to-paste post pack for every platform.
+disable-model-invocation: true
 ---
 
 Generate one tailored draft per platform from a single piece of news. **Drafts only - this publishes nothing** (no automation yet; see `communication/AUTOMATION.md`). All copy, taglines, hashtags, and CTAs come from `communication/brand/wording.md` and `links.md` - reuse them verbatim, don't invent new phrasings.

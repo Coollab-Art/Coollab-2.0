@@ -1,5 +1,6 @@
 ---
 description: Release a new version - pick its number and name, finalize the changelog, bump the version, push the tag that builds and drafts the GitHub release
+disable-model-invocation: true
 ---
 
 The tag push runs `.github/workflows/release-build.yml`: it checks the tag against the version and the changelog, tests, builds the packages and drafts a GitHub release with them. Design: `201-Cross-Platform Release Builds.md`.

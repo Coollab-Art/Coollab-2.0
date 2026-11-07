@@ -20,4 +20,4 @@ Two double as reusable templates: `1-communale-2026-application/` (submission / 
 
 ## Workflows & automation
 
-Slash-commands (in `.claude/commands/`): `/cross-post` (news -> per-platform post pack), `/new-submission` (clone a submission template), `/update-link` (sync a link change across every place it lives). Posting is manual for now - see `AUTOMATION.md` for the tool comparison and the path to automate.
+Skills (in `.claude/skills/`): `/cross-post` (news -> per-platform post pack), `/new-submission` (clone a submission template), `/update-link` (sync a link change across every place it lives). Posting is manual for now - see `AUTOMATION.md` for the tool comparison and the path to automate.

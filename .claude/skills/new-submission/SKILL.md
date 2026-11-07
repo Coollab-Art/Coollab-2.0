@@ -1,5 +1,6 @@
 ---
 description: Start a new call-for-projects / residency submission by cloning the Communale-2026 template.
+disable-model-invocation: true
 ---
 
 ## What to do

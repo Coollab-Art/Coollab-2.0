@@ -1,5 +1,6 @@
 ---
 description: Update dependencies and our forks - changelog per dependency, what we could adopt, then apply what the user picks
+disable-model-invocation: true
 ---
 
 Run by hand; a SessionStart hook (`.claude/hooks/update_deps_reminder.py`) reminds once the last run is over 30 days old. The report lives in the conversation only: we decide together and act on it right away, nothing is written down besides the code changes.

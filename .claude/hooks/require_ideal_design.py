@@ -1,6 +1,6 @@
 """PreToolUse hook on ExitPlanMode: block a plan with neither an `Ideal design` section nor a reasoned skip line.
 
-See `.claude/commands/ideal-design.md` and `213-Ideal Design Gate.md`.
+See `.claude/skills/ideal-design/SKILL.md` and `213-Ideal Design Gate.md`.
 """
 
 import json
