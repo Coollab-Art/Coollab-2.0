@@ -31,16 +31,15 @@ impl OpMathExpressionDesc {
     }
 }
 
-#[derive(Debug)]
-pub struct OpMathExpression {
-    desc: OpMathExpressionDesc,
-    /// `desc.expression` with every `{name}` rewritten to `meval_variable` of the
-    /// input feeding it, parse-checked once here rather than every frame.
-    expression: String,
-}
+pub type OpMathExpression = OpMathExpressionDesc;
 
-impl OpMathExpression {
-    pub fn new(desc: &OpMathExpressionDesc) -> Result<Self> {
+impl OpMathExpressionDesc {
+    /// The expression with every `{name}` rewritten to `meval_variable` of
+    /// the input feeding it, checked to parse: what meval evaluates. Done
+    /// when the op runs, which is when an input changed - a few
+    /// microseconds next to what the result feeds.
+    fn meval_expression(&self) -> Result<String> {
+        let desc = self;
         let expression = parse_template(&desc.expression)?
             .into_iter()
             .map(|segment| match segment {
@@ -62,33 +61,28 @@ impl OpMathExpression {
         expression
             .parse::<meval::Expr>()
             .with_context(|| format!("Failed to parse math expression \"{}\"", desc.expression))?;
-        Ok(Self {
-            desc: desc.clone(),
-            expression,
-        })
+        Ok(expression)
     }
 }
 
 impl Operation for OpMathExpression {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("Math Expression")
+        self.label.as_deref().unwrap_or("Math Expression")
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        let expression = self.meval_expression()?;
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
         context.func("ceil", f64::ceil);
         context.func("round", f64::round);
-        for (index, input) in self.desc.named_inputs.iter().enumerate() {
+        for (index, input) in self.named_inputs.iter().enumerate() {
             context.var(meval_variable(index), ctx.resolve(&input.pin)?.0);
         }
 
         let result =
-            meval::eval_str_with_context(&self.expression, &context).with_context(|| {
-                format!(
-                    "Failed to evaluate math expression \"{}\"",
-                    self.desc.expression
-                )
+            meval::eval_str_with_context(&expression, &context).with_context(|| {
+                format!("Failed to evaluate math expression \"{}\"", self.expression)
             })?;
         // Precision loss only happens here, at the f32 boundary.
         Ok(vec![Data::Value(Value::Float(FloatValue(result)))])
@@ -135,23 +129,26 @@ mod tests {
     /// would collide once sanitized into identifiers must stay distinct.
     #[test]
     fn a_name_meval_could_not_take_is_still_a_usable_input() {
-        let op = OpMathExpression::new(&desc(
+        let expression = desc(
             "{blur amount} + {blur_amount} + {2fast}",
             &["blur amount", "blur_amount", "2fast"],
-        ))
+        )
+        .meval_expression()
         .unwrap();
-        assert_eq!(op.expression, "_0 + _1 + _2");
+        assert_eq!(expression, "_0 + _1 + _2");
     }
 
     /// A name matching a meval built-in must not shadow it.
     #[test]
     fn a_name_cannot_capture_a_builtin() {
-        let op = OpMathExpression::new(&desc("max({max}, 1)", &["max"])).unwrap();
-        assert_eq!(op.expression, "max(_0, 1)");
+        let expression = desc("max({max}, 1)", &["max"])
+            .meval_expression()
+            .unwrap();
+        assert_eq!(expression, "max(_0, 1)");
     }
 
     #[test]
-    fn a_malformed_expression_is_rejected_at_construction() {
-        assert!(OpMathExpression::new(&desc("{a} +* 2", &["a"])).is_err());
+    fn a_malformed_expression_is_rejected() {
+        assert!(desc("{a} +* 2", &["a"]).meval_expression().is_err());
     }
 }

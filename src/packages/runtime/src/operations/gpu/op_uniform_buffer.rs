@@ -30,38 +30,16 @@ impl OpUniformBufferDesc {
     }
 }
 
-/// Runtime materialization of `OpUniformBufferDesc`. Takes a buffer from the
-/// store's free list each time it runs - which is when a uniform's value
-/// changed - rather than writing into the last one: an output cached under a
-/// key has to stay what it was for whoever still reads it under that key,
-/// and holding it is what keeps the buffer out of reuse. See
-/// `6-Uniform Buffer as RuntimeNode.md`.
-#[derive(Debug)]
-pub struct OpUniformBuffer {
-    label: String,
-    size: u32,
-    uniforms: Vec<Uniform>,
-}
-
-impl OpUniformBuffer {
-    pub fn new(desc: &OpUniformBufferDesc) -> Self {
-        let uniforms = desc.uniforms.iter().map(Uniform::new).collect::<Vec<_>>();
-
-        let default = "UniformBuffer";
-        Self {
-            label: match &desc.label {
-                Some(desc_label) => format!("{default} {desc_label}"),
-                None => default.to_owned(),
-            },
-            size: desc.size,
-            uniforms,
-        }
-    }
-}
+/// Takes a buffer from the store's free list each time it runs - which is
+/// when a uniform's value changed - rather than writing into the last one:
+/// an output cached under a key has to stay what it was for whoever still
+/// reads it under that key, and holding it is what keeps the buffer out of
+/// reuse. See `6-Uniform Buffer as RuntimeNode.md`.
+pub type OpUniformBuffer = OpUniformBufferDesc;
 
 impl Operation for OpUniformBuffer {
     fn label(&self) -> &str {
-        &self.label
+        self.label.as_deref().unwrap_or("UniformBuffer")
     }
 
     #[instrument(level = "trace", skip_all)]
@@ -78,26 +56,11 @@ impl Operation for OpUniformBuffer {
     }
 }
 
-#[derive(Debug)]
-struct Uniform {
-    offset: u32,
-    from: OutputPinRef,
-    shader_type: ShaderType,
-}
-
-impl Uniform {
-    fn new(desc: &UniformDesc) -> Self {
-        Self {
-            offset: desc.offset,
-            from: desc.value.from,
-            shader_type: desc.shader_type,
-        }
-    }
-
+impl UniformDesc {
     /// Clears `out` first. Reuse the same `out` Vec across calls to avoid per-uniform allocations.
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<()> {
         out.clear();
-        let value = ctx.resolve_value(self.from)?;
+        let value = ctx.resolve_value(self.value.from)?;
         write_ubo_bytes((&value).into(), self.shader_type, out)
     }
 }

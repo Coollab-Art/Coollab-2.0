@@ -14,24 +14,15 @@ impl OpParseFontDesc {
     }
 }
 
-#[derive(Debug)]
-pub struct OpParseFont {
-    desc: OpParseFontDesc,
-}
-
-impl OpParseFont {
-    pub fn new(desc: &OpParseFontDesc) -> Self {
-        Self { desc: desc.clone() }
-    }
-}
+pub type OpParseFont = OpParseFontDesc;
 
 impl Operation for OpParseFont {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("Parse Font")
+        self.label.as_deref().unwrap_or("Parse Font")
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let bytes = ctx.resolve(&self.desc.data)?.0;
+        let bytes = ctx.resolve(&self.data)?.0;
 
         // Only runs when the bytes changed (`version`), so this is a new font.
         // TODO(Runtime) Parses on the UI thread, inside the render: a Cpu-lane job the runtime hands to a spawner, keeping the previous output meanwhile.

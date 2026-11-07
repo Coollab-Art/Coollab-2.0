@@ -1,17 +1,11 @@
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::graph::key_pass::{KeyContext, Leaf, key_kind, op_key};
-#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
-use crate::operations::OpVideoPlayer;
-use crate::operations::{
-    FunctionId, Module, OpMathExpression, OpParseFont, OpTextTemplate, OpUniformBuffer,
-    SwitcherState,
-};
+use crate::operations::{FunctionId, Module, SwitcherState};
 use crate::prelude::*;
+use std::any::Any;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(target_arch = "wasm32")]
-use utils::unsupported_in_browser;
 use variables::prelude::Blackboard;
 use wgpu::util::StagingBelt;
 
@@ -45,8 +39,6 @@ pub struct LoadedModule {
 #[derive(Debug)]
 struct LoadedFunction {
     desc: Arc<RtFunctionDesc>,
-    /// Indexed by `OpIndex`, like `desc.operations`.
-    ops: Vec<Box<dyn Operation>>,
     /// Each op's configuration key, computed once.
     config_keys: Vec<Key>,
     /// Each `Source::Constant`'s key, computed once; `None` for other sources.
@@ -87,6 +79,9 @@ pub(crate) struct SimulationState {
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
     pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
+    /// What an op keeps between frames that is no output - a video
+    /// decoder's cursor - per call and op.
+    pub op_memos: HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>,
     /// The ops that ran in the last pull of the entry, calls included.
     // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
     // wants for the executor, built the first time someone needs to see it.
@@ -101,6 +96,7 @@ impl SimulationState {
             calls: HashMap::new(),
             frame_histories: FrameHistoryStore::default(),
             switchers: HashMap::new(),
+            op_memos: HashMap::new(),
             executed: Vec::new(),
         }
     }
@@ -299,7 +295,7 @@ impl Pull<'_> {
                 operation,
                 &self.key_context(state.instance, shared),
             )
-            .with_context(|| format!("Operation \"{}\" failed", function.ops[index].label()))?;
+            .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
             self.keys[index] = Some(key);
             if !function.plan.publishes[index] {
                 continue;
@@ -450,7 +446,8 @@ impl Pull<'_> {
         key: Key,
         shared: &mut SharedContext<'_>,
     ) -> Result<Arc<KeyedOutputs>> {
-        let operation = &*self.function.ops[op.0];
+        let function = self.function;
+        let operation = &function.desc.operations[op.0];
         let (outputs, mut warnings) = {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
@@ -462,7 +459,7 @@ impl Pull<'_> {
             let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, key);
             let outputs = operation
                 .execute(&mut ctx)
-                .with_context(|| format!("Operation \"{}\" failed", operation.label()))?;
+                .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
             (outputs, ctx.take_warnings())
         };
         {
@@ -529,11 +526,14 @@ pub struct CallScope<'a> {
 impl LoadedFunction {
     fn new(desc: Arc<RtFunctionDesc>) -> Result<Self> {
         verify_operand_order(&desc)?;
-        let ops = desc
+        if desc
             .operations
             .iter()
-            .map(build_operation)
-            .collect::<Result<Vec<_>>>()?;
+            .any(|operation| matches!(operation, OperationDesc::VideoPlayer(_)))
+            && let Some(error) = crate::operations::video_player_unsupported()
+        {
+            return Err(error);
+        }
         let config_keys = desc.operations.iter().map(Key::of).collect();
         let constant_keys = desc
             .sources
@@ -549,7 +549,6 @@ impl LoadedFunction {
         Ok(Self {
             plan: ExecutionPlan::new(&desc),
             desc,
-            ops,
             config_keys,
             constant_keys,
         })
@@ -789,74 +788,6 @@ fn reachable_ops(desc: &RtFunctionDesc, is_root: &[bool]) -> Vec<bool> {
         }
     }
     reachable
-}
-
-fn build_operation(desc: &OperationDesc) -> Result<Box<dyn Operation>> {
-    Ok(match desc {
-        OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
-        OperationDesc::ComputePass(desc) => Box::new(desc.as_ref().clone()),
-        OperationDesc::FrameHistoryRead(desc) => Box::new(desc.clone()),
-        OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
-        OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
-        OperationDesc::BindGroupLayout(desc) => Box::new(desc.clone()),
-        OperationDesc::BindGroup(desc) => Box::new(desc.clone()),
-        OperationDesc::Sampler(desc) => Box::new(desc.clone()),
-        OperationDesc::RenderPipeline(desc) => Box::new(desc.clone()),
-        OperationDesc::ComputePipeline(desc) => Box::new(desc.clone()),
-        OperationDesc::FlatColorImage(desc) => Box::new(desc.clone()),
-        OperationDesc::LoadFile(desc) => Box::new(desc.clone()),
-        OperationDesc::EmbeddedFile(desc) => Box::new(desc.clone()),
-        OperationDesc::DecodeImage(desc) => Box::new(desc.clone()),
-        OperationDesc::VertexBuffer(desc) => Box::new(desc.clone()),
-        OperationDesc::IndexBuffer(desc) => Box::new(desc.clone()),
-        OperationDesc::UniformBuffer(desc) => Box::new(OpUniformBuffer::new(desc)),
-        OperationDesc::MathExpression(desc) => Box::new(OpMathExpression::new(desc)?),
-        OperationDesc::FloatToText(desc) => Box::new(desc.clone()),
-        OperationDesc::TextTemplate(desc) => Box::new(OpTextTemplate::new(desc)?),
-        OperationDesc::ParseFont(desc) => Box::new(OpParseFont::new(desc)),
-        OperationDesc::ParseString(desc) => Box::new(desc.clone()),
-        OperationDesc::PlainTextToRichText(desc) => Box::new(desc.clone()),
-        OperationDesc::MarkdownToRichText(desc) => Box::new(desc.clone()),
-        OperationDesc::AnimateTextFall(desc) => Box::new(desc.clone()),
-        OperationDesc::AnimateTextRotate(desc) => Box::new(desc.clone()),
-        OperationDesc::AnimateTextScale(desc) => Box::new(desc.clone()),
-        OperationDesc::ShapeText(desc) => Box::new(desc.clone()),
-        OperationDesc::GenerateGlyphAtlas(desc) => Box::new(desc.clone()),
-        OperationDesc::TextMesher(desc) => Box::new(desc.clone()),
-        OperationDesc::ResizeImage(desc) => Box::new(desc.clone()),
-        OperationDesc::ImageSize(desc) => Box::new(desc.clone()),
-        OperationDesc::ImageSizeComponent(desc) => Box::new(desc.clone()),
-        OperationDesc::ImageSizeFromComponents(desc) => Box::new(desc.clone()),
-        OperationDesc::MultiChannelBufferToImage(desc) => Box::new(desc.clone()),
-        OperationDesc::Convert(desc) => Box::new(desc.clone()),
-        OperationDesc::ConvertTimeToFloat(desc) => Box::new(desc.clone()),
-        OperationDesc::ConvertFloatToInt(desc) => Box::new(desc.clone()),
-        OperationDesc::OrbitCamera(desc) => Box::new(desc.clone()),
-        OperationDesc::UninitializedDepth(desc) => Box::new(desc.clone()),
-        OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
-        OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),
-        OperationDesc::DepthStencilAttachment(desc) => Box::new(desc.clone()),
-        OperationDesc::Switcher(desc) => Box::new(desc.clone()),
-        OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
-        OperationDesc::Fft(desc) => Box::new(desc.clone()),
-        OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
-        OperationDesc::PerChannel(desc) => Box::new(desc.clone()),
-        #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
-        OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
-        #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
-        OperationDesc::VideoPlayer(_) => {
-            let error = utils::unsupported_error!(
-                "Video playback is disabled for now - we're working on it and it will come back in a future version."
-            );
-            return Err(if cfg!(debug_assertions) {
-                error.fix("dev: rebuild with `--features video` to turn it back on")
-            } else {
-                error
-            });
-        }
-        #[cfg(target_arch = "wasm32")]
-        OperationDesc::VideoPlayer(_) => return Err(unsupported_in_browser!("Video playback")),
-    })
 }
 
 #[cfg(test)]

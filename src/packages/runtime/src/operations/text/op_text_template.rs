@@ -41,19 +41,17 @@ enum ResolvedSegment {
     Placeholder(usize),
 }
 
-#[derive(Debug)]
-pub struct OpTextTemplate {
-    desc: OpTextTemplateDesc,
-    /// `desc.template` parsed and matched to its inputs once here rather than
-    /// every frame. This is also where a malformed template is reported: the node
-    /// derives no pins from one, so nothing before this point had a reason to
-    /// complain.
-    segments: Vec<ResolvedSegment>,
-}
+pub type OpTextTemplate = OpTextTemplateDesc;
 
-impl OpTextTemplate {
-    pub fn new(desc: &OpTextTemplateDesc) -> Result<Self> {
-        let segments = parse_template(&desc.template)?
+impl OpTextTemplateDesc {
+    /// The template parsed and matched to its inputs. This is also where a
+    /// malformed template is reported: the node derives no pins from one, so
+    /// nothing before this point had a reason to complain. Done when the op
+    /// runs, which is when an input changed - a few microseconds next to the
+    /// shaping and meshing the text goes through.
+    fn segments(&self) -> Result<Vec<ResolvedSegment>> {
+        let desc = self;
+        parse_template(&desc.template)?
             .into_iter()
             .map(|segment| match segment {
                 TemplateSegment::Literal(literal) => Ok(ResolvedSegment::Literal(literal)),
@@ -68,26 +66,22 @@ impl OpTextTemplate {
                         )
                     }),
             })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Self {
-            desc: desc.clone(),
-            segments,
-        })
+            .collect()
     }
 }
 
 impl Operation for OpTextTemplate {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("Text Template")
+        self.label.as_deref().unwrap_or("Text Template")
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let mut text = String::new();
-        for segment in &self.segments {
+        for segment in self.segments()? {
             match segment {
-                ResolvedSegment::Literal(literal) => text.push_str(literal),
+                ResolvedSegment::Literal(literal) => text.push_str(&literal),
                 ResolvedSegment::Placeholder(index) => {
-                    let input = &self.desc.named_inputs[*index];
+                    let input = &self.named_inputs[index];
                     text.push_str(&ctx.resolve(&input.pin)?.0);
                 }
             }

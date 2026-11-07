@@ -4,7 +4,9 @@
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
+use crate::graph::{Data, GpuContext, Operation};
 use crate::operations::prelude::*;
+use utils::Result;
 
 pub use super::audio::OpPerChannelDesc;
 pub use super::gpu::{
@@ -75,6 +77,76 @@ pub enum OperationDesc {
     AudioVolume(OpAudioVolumeDesc),
     PerChannel(OpPerChannelDesc),
     VideoPlayer(OpVideoPlayerDesc),
+}
+
+/// `$body` for whichever op `$operation` is, bound to `$desc`: the one place
+/// every variant is listed for running an op, so a new one cannot be missed.
+macro_rules! for_each_operation {
+    ($operation:expr, $desc:ident => $body:expr) => {
+        match $operation {
+            OperationDesc::RenderPass($desc) => $body,
+            OperationDesc::ComputePass($desc) => $body,
+            OperationDesc::FrameHistoryRead($desc) => $body,
+            OperationDesc::FrameHistoryWrite($desc) => $body,
+            OperationDesc::ShaderModule($desc) => $body,
+            OperationDesc::BindGroupLayout($desc) => $body,
+            OperationDesc::BindGroup($desc) => $body,
+            OperationDesc::Sampler($desc) => $body,
+            OperationDesc::RenderPipeline($desc) => $body,
+            OperationDesc::ComputePipeline($desc) => $body,
+            OperationDesc::FlatColorImage($desc) => $body,
+            OperationDesc::UninitializedDepth($desc) => $body,
+            OperationDesc::UninitializedImage($desc) => $body,
+            OperationDesc::LoadFile($desc) => $body,
+            OperationDesc::EmbeddedFile($desc) => $body,
+            OperationDesc::DecodeImage($desc) => $body,
+            OperationDesc::VertexBuffer($desc) => $body,
+            OperationDesc::IndexBuffer($desc) => $body,
+            OperationDesc::UniformBuffer($desc) => $body,
+            OperationDesc::ColorAttachment($desc) => $body,
+            OperationDesc::DepthStencilAttachment($desc) => $body,
+            OperationDesc::MathExpression($desc) => $body,
+            OperationDesc::FloatToText($desc) => $body,
+            OperationDesc::TextTemplate($desc) => $body,
+            OperationDesc::ParseFont($desc) => $body,
+            OperationDesc::ParseString($desc) => $body,
+            OperationDesc::PlainTextToRichText($desc) => $body,
+            OperationDesc::MarkdownToRichText($desc) => $body,
+            OperationDesc::AnimateTextFall($desc) => $body,
+            OperationDesc::AnimateTextRotate($desc) => $body,
+            OperationDesc::AnimateTextScale($desc) => $body,
+            OperationDesc::ShapeText($desc) => $body,
+            OperationDesc::GenerateGlyphAtlas($desc) => $body,
+            OperationDesc::TextMesher($desc) => $body,
+            OperationDesc::ResizeImage($desc) => $body,
+            OperationDesc::ImageSize($desc) => $body,
+            OperationDesc::ImageSizeComponent($desc) => $body,
+            OperationDesc::ImageSizeFromComponents($desc) => $body,
+            OperationDesc::MultiChannelBufferToImage($desc) => $body,
+            OperationDesc::Convert($desc) => $body,
+            OperationDesc::ConvertTimeToFloat($desc) => $body,
+            OperationDesc::ConvertFloatToInt($desc) => $body,
+            OperationDesc::Switcher($desc) => $body,
+            OperationDesc::OrbitCamera($desc) => $body,
+            OperationDesc::AudioInput($desc) => $body,
+            OperationDesc::Fft($desc) => $body,
+            OperationDesc::AudioVolume($desc) => $body,
+            OperationDesc::PerChannel($desc) => $body,
+            OperationDesc::VideoPlayer($desc) => $body,
+        }
+    };
+}
+
+impl OperationDesc {
+    /// Runs the op: what the runtime calls. See [`Operation::execute`].
+    pub fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        for_each_operation!(self, desc => desc.execute(ctx))
+    }
+
+    /// What errors and GPU objects name the op by. See [`Operation::label`].
+    pub fn display_label(&self) -> &str {
+        for_each_operation!(self, desc => desc.label())
+    }
 }
 
 impl OperationDesc {

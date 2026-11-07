@@ -166,6 +166,25 @@ impl<'a> GpuContext<'a> {
         );
     }
 
+    /// What the running op keeps between frames, under its call and
+    /// position: a fresh one the first time. Put it back with
+    /// `put_op_memo`, or the next frame starts afresh.
+    pub fn take_op_memo<Memo: Default + Send + 'static>(&mut self) -> Box<Memo> {
+        self.scope
+            .state
+            .op_memos
+            .remove(&(self.scope.path, self.scope.op))
+            .and_then(|memo| (memo as Box<dyn std::any::Any>).downcast::<Memo>().ok())
+            .unwrap_or_default()
+    }
+
+    pub fn put_op_memo<Memo: Send + 'static>(&mut self, memo: Box<Memo>) {
+        self.scope
+            .state
+            .op_memos
+            .insert((self.scope.path, self.scope.op), memo);
+    }
+
     // HACK(Switcher) Until its PinSemantic redesign, a switcher keeps a state
     // of its own, under its call path and position.
     pub(crate) fn switcher_state(&mut self) -> &mut SwitcherState {
