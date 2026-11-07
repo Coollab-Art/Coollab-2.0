@@ -53,7 +53,8 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     // A version the reference may run differently is the test's to show,
     // not a reason not to render it.
     let isf_name = format!("{isf_stem}.fs");
-    let files = IsfFiles::read_beside(isf_folder, &isf_name, &isf_content)?;
+    let (vertex_shader, imported) = IsfFiles::read_beside(isf_folder, &isf_name, &isf_content)?;
+    let files = IsfFiles::unhashed(vertex_shader, &imported);
     let (mut node, _warnings) =
         DtnIsf::new(&isf_content, &isf_name, files).context("Compilation failed")?;
 

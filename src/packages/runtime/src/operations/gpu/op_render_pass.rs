@@ -98,8 +98,8 @@ impl OpRenderPassDesc {
         let mut color_attachment_ops = Vec::new();
         for pin in &self.color_attachments {
             let attachment = ctx.resolve(pin)?;
-            let output = color_attachment_images.len();
-            let (image, view) = consume_attachment(&attachment.image, output, ctx)?;
+            let output_index = color_attachment_images.len();
+            let (image, view) = consume_attachment(&attachment.image, output_index, ctx)?;
             color_attachment_views.push(view);
             color_attachment_ops.push(attachment.ops);
             color_attachment_images.push(image);
@@ -109,8 +109,8 @@ impl OpRenderPassDesc {
             if let Some(pin) = &self.depth_stencil_attachment {
                 let attachment = ctx.resolve(pin)?;
                 // The depth image comes after the color ones in the outputs.
-                let output = color_attachment_images.len();
-                let (image, view) = consume_attachment(&attachment.image, output, ctx)?;
+                let output_index = color_attachment_images.len();
+                let (image, view) = consume_attachment(&attachment.image, output_index, ctx)?;
                 (Some(image), Some(view), Some(attachment.depth_ops))
             } else {
                 (None, None, None)
@@ -232,16 +232,16 @@ impl OpRenderPassDesc {
 /// into the private copy, never into the producer's image - see
 /// `126-In-Place Attachment Mutation and Copy Insertion.md`) and build the
 /// mip-0 target view on the copy, which becomes the pass's output at
-/// `output`.
+/// `output_index`.
 // TODO(GPU) when the attachment's LoadOp is Clear (always true for depth today),
 // the copied content is provably dead - acquire a fresh texture of the same spec
 // instead of copying. See [[Change-Group Caching]].
 fn consume_attachment(
     image: &ImageData,
-    output: usize,
+    output_index: usize,
     ctx: &mut GpuContext,
 ) -> Result<(ImageData, wgpu::TextureView)> {
-    let copy = image.deep_copy(ctx.output_key(output), &mut ctx.texture_context())?;
+    let copy = image.deep_copy(ctx.output_key(output_index), &mut ctx.texture_context())?;
     let texture = copy.as_gpu_texture(&mut ctx.texture_context())?;
     let view = texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: 0,

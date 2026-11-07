@@ -57,7 +57,7 @@ pub trait SceneFormat:
 /// A file a scene reads, as its holder resolved it: where it is, and what it
 /// holds when the holder knows. The hash goes into the op reading the file,
 /// so the file is read again exactly when it changes, and read once for every
-/// simulation and project reading the same bytes.
+/// simulation and project reading the same bytes at the same path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolvedFile {
     /// Relative to where the runtime reads files from, or absolute.

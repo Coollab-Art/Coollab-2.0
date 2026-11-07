@@ -38,7 +38,7 @@ impl EditorWindow {
         window_mode: WindowMode,
         environment: EditorEnvironment,
     ) -> Result<Self> {
-        let instance = runtime::new_instance();
+        let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window.clone())
             .context("could not create the window's surface")?;

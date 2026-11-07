@@ -23,7 +23,9 @@ pub struct FrameEncoder {
     encoder: Option<wgpu::CommandEncoder>,
     store: CacheStore,
     to_publish: Vec<Arc<KeyedOutputs>>,
-    open: OpenFrame,
+    /// Outputs this frame may read again, not worth publishing.
+    held_for_the_frame: Vec<Arc<KeyedOutputs>>,
+    open_frame: OpenFrame,
 }
 
 impl FrameEncoder {
@@ -34,7 +36,8 @@ impl FrameEncoder {
             encoder: None,
             store,
             to_publish: Vec::new(),
-            open: OpenFrame::open(),
+            held_for_the_frame: Vec::new(),
+            open_frame: OpenFrame::begin(),
         }
     }
 
@@ -45,11 +48,18 @@ impl FrameEncoder {
         self.to_publish.push(outputs);
     }
 
-    /// What this frame will publish under `key`: the store does not have
-    /// it yet, and this frame may read it.
-    pub fn to_be_published(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
+    /// Keeps `outputs` for this frame to find again by key, without
+    /// publishing them.
+    pub fn hold_for_the_frame(&mut self, outputs: Arc<KeyedOutputs>) {
+        self.held_for_the_frame.push(outputs);
+    }
+
+    /// What this frame holds under `key`, to publish or for itself: the
+    /// store does not have it yet, and this frame may read it.
+    pub fn held(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
         self.to_publish
             .iter()
+            .chain(&self.held_for_the_frame)
             .find(|outputs| outputs.key == key)
             .cloned()
     }
@@ -174,7 +184,8 @@ impl FrameEncoder {
         for outputs in std::mem::take(&mut self.to_publish) {
             self.store.publish(outputs);
         }
-        self.open.submitted();
+        self.held_for_the_frame.clear();
+        self.open_frame.on_submitted();
         Ok(())
     }
 

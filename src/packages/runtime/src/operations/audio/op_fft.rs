@@ -50,10 +50,7 @@ impl Operation for OpFftDesc {
 }
 
 /// Applies a Hann window before the FFT to reduce spectral leakage.
-fn compute_fft_magnitude(
-    samples: &[f32],
-    fft: &Arc<dyn RealToComplex<f32>>,
-) -> Result<Vec<f32>> {
+fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> Result<Vec<f32>> {
     let n = samples.len();
 
     // Apply Hann window

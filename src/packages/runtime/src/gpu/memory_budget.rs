@@ -2,29 +2,30 @@
 //! process on the GPU, minus what the process uses outside the store, and
 //! half of the RAM it could still take. Measured, never a setting: a user
 //! would pick too little (thrashing) or too much (a lost device). See
-//! `219-Cache Store.md`.
+//! `220-Memory Budget.md`.
 
-use crate::gpu::cache_store::MemoryCaps;
+use crate::gpu::cache_store::MemoryBytes;
 use derivative::Derivative;
 use std::time::Duration;
+use tracing::debug;
 use web_time::Instant;
 
 /// The share of the OS's GPU budget the store may fill, the process's other
 /// allocations (the editor's own textures, the surfaces) counted against it.
 const SHARE_OF_THE_BUDGET_IN_PERCENT: u64 = 80;
 
-/// When the backend gives no number (GL, a browser), or the OS no RAM
-/// figure.
-const WITHOUT_A_NUMBER: u64 = 1 << 30;
+/// The cap when the backend gives no number (GL, a browser), or the OS no
+/// RAM figure.
+const FALLBACK_CAP_IN_BYTES: u64 = 1 << 30;
 
 /// The budget moves with the other apps; reading it is a syscall.
-const MEASURED_EVERY: Duration = Duration::from_secs(1);
+const REMEASURE_INTERVAL: Duration = Duration::from_secs(1);
 
-/// The caps, re-measured at most every `MEASURED_EVERY`.
+/// The caps, re-measured at most every `REMEASURE_INTERVAL`.
 #[derive(Default, Derivative)]
 #[derivative(Debug)]
 pub(crate) struct MemoryBudget {
-    measured: Option<(Instant, Measure)>,
+    measured: Option<(Instant, Measurement)>,
     /// What the debug option forcing a tiny budget sets: both caps.
     pub override_in_bytes: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -33,7 +34,7 @@ pub(crate) struct MemoryBudget {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Measure {
+struct Measurement {
     vram: Option<VramReport>,
     available_ram: Option<u64>,
 }
@@ -41,40 +42,48 @@ struct Measure {
 /// The OS's GPU budget for this process, and what the process uses of it.
 #[derive(Debug, Clone, Copy)]
 struct VramReport {
-    budget: u64,
-    usage: u64,
+    budget_in_bytes: u64,
+    usage_in_bytes: u64,
 }
 
 impl MemoryBudget {
     /// What the store may hold, given what it holds now (`in_use`).
-    pub fn caps(&mut self, adapter: &wgpu::Adapter, in_use: MemoryCaps) -> MemoryCaps {
+    pub fn caps(&mut self, adapter: &wgpu::Adapter, in_use: MemoryBytes) -> MemoryBytes {
         if let Some(bytes) = self.override_in_bytes {
-            return MemoryCaps {
+            return MemoryBytes {
                 vram: bytes,
                 ram: bytes,
             };
         }
-        let measure = match self.measured {
-            Some((at, measure)) if at.elapsed() < MEASURED_EVERY => measure,
+        let (measure, is_new) = match self.measured {
+            Some((at, measure)) if at.elapsed() < REMEASURE_INTERVAL => (measure, false),
             _ => {
-                let measure = Measure {
+                let measure = Measurement {
                     vram: query_vram(adapter),
                     available_ram: self.available_ram(),
                 };
                 self.measured = Some((Instant::now(), measure));
-                measure
+                (measure, true)
             }
         };
-        MemoryCaps {
-            vram: measure.vram.map_or(WITHOUT_A_NUMBER, |report| {
-                let share = report.budget / 100 * SHARE_OF_THE_BUDGET_IN_PERCENT;
-                let outside_the_store = report.usage.saturating_sub(in_use.vram);
+        let caps = MemoryBytes {
+            vram: measure.vram.map_or(FALLBACK_CAP_IN_BYTES, |report| {
+                let share = report.budget_in_bytes / 100 * SHARE_OF_THE_BUDGET_IN_PERCENT;
+                let outside_the_store = report.usage_in_bytes.saturating_sub(in_use.vram);
                 share.saturating_sub(outside_the_store)
             }),
             ram: measure
                 .available_ram
-                .map_or(WITHOUT_A_NUMBER, |available| (available + in_use.ram) / 2),
+                .map_or(FALLBACK_CAP_IN_BYTES, |available| {
+                    (available + in_use.ram) / 2
+                }),
+        };
+        if is_new {
+            debug!(
+                "Memory budget: measured {measure:?}, the store holds {in_use:?}, caps {caps:?}"
+            );
         }
+        caps
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -93,16 +102,16 @@ impl MemoryBudget {
 /// Through the backend's own API: wgpu exposes no budget number.
 fn query_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
     match adapter.get_info().backend {
-        wgpu::Backend::Dx12 => dx12(adapter),
-        wgpu::Backend::Vulkan => vulkan(adapter),
-        wgpu::Backend::Metal => metal(adapter),
+        wgpu::Backend::Dx12 => query_dx12_vram(adapter),
+        wgpu::Backend::Vulkan => query_vulkan_vram(adapter),
+        wgpu::Backend::Metal => query_metal_vram(adapter),
         wgpu::Backend::Noop | wgpu::Backend::Gl | wgpu::Backend::BrowserWebGpu => None,
     }
 }
 
 /// DXGI's budget for the local segment, the GPU's own memory.
 #[cfg(windows)]
-fn dx12(adapter: &wgpu::Adapter) -> Option<VramReport> {
+fn query_dx12_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
     // SAFETY: the raw adapter is only queried, and not kept past the call.
     let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Dx12>() }?;
     let info = hal
@@ -110,19 +119,22 @@ fn dx12(adapter: &wgpu::Adapter) -> Option<VramReport> {
         .query_video_memory_info(windows::Win32::Graphics::Dxgi::DXGI_MEMORY_SEGMENT_GROUP_LOCAL)
         .ok()?;
     Some(VramReport {
-        budget: info.Budget,
-        usage: info.CurrentUsage,
+        budget_in_bytes: info.Budget,
+        usage_in_bytes: info.CurrentUsage,
     })
 }
 
 #[cfg(not(windows))]
-fn dx12(_adapter: &wgpu::Adapter) -> Option<VramReport> {
+fn query_dx12_vram(_adapter: &wgpu::Adapter) -> Option<VramReport> {
     None
 }
 
 /// `VK_EXT_memory_budget`, summed over the device-local heaps.
-#[cfg(any(windows, all(unix, not(target_vendor = "apple"), not(target_arch = "wasm32"))))]
-fn vulkan(adapter: &wgpu::Adapter) -> Option<VramReport> {
+#[cfg(any(
+    windows,
+    all(unix, not(target_vendor = "apple"), not(target_arch = "wasm32"))
+))]
+fn query_vulkan_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
     use ash::vk;
     // SAFETY: the raw adapter is only queried, and not kept past the call.
     let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
@@ -150,37 +162,40 @@ fn vulkan(adapter: &wgpu::Adapter) -> Option<VramReport> {
         properties.memory_properties
     };
     let mut report = VramReport {
-        budget: 0,
-        usage: 0,
+        budget_in_bytes: 0,
+        usage_in_bytes: 0,
     };
     for (index, heap) in heaps.memory_heaps_as_slice().iter().enumerate() {
         if heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL) {
-            report.budget += budget.heap_budget[index];
-            report.usage += budget.heap_usage[index];
+            report.budget_in_bytes += budget.heap_budget[index];
+            report.usage_in_bytes += budget.heap_usage[index];
         }
     }
-    Some(report).filter(|report| report.budget > 0)
+    Some(report).filter(|report| report.budget_in_bytes > 0)
 }
 
-#[cfg(not(any(windows, all(unix, not(target_vendor = "apple"), not(target_arch = "wasm32")))))]
-fn vulkan(_adapter: &wgpu::Adapter) -> Option<VramReport> {
+#[cfg(not(any(
+    windows,
+    all(unix, not(target_vendor = "apple"), not(target_arch = "wasm32"))
+)))]
+fn query_vulkan_vram(_adapter: &wgpu::Adapter) -> Option<VramReport> {
     None
 }
 
 /// The working set Metal recommends, and what the device has allocated.
 #[cfg(target_vendor = "apple")]
-fn metal(adapter: &wgpu::Adapter) -> Option<VramReport> {
+fn query_metal_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
     use objc2_metal::MTLDevice;
     // SAFETY: the raw adapter is only queried, and not kept past the call.
     let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Metal>() }?;
     let device = hal.raw_device();
     Some(VramReport {
-        budget: device.recommendedMaxWorkingSetSize(),
-        usage: device.currentAllocatedSize() as u64,
+        budget_in_bytes: device.recommendedMaxWorkingSetSize(),
+        usage_in_bytes: device.currentAllocatedSize() as u64,
     })
 }
 
 #[cfg(not(target_vendor = "apple"))]
-fn metal(_adapter: &wgpu::Adapter) -> Option<VramReport> {
+fn query_metal_vram(_adapter: &wgpu::Adapter) -> Option<VramReport> {
     None
 }

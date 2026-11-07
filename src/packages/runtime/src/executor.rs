@@ -1,4 +1,5 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
+use crate::gpu::cache_store::MemoryBytes;
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::wgpu_context::GpuDevice;
@@ -162,9 +163,15 @@ impl Runtime {
         self.store.acquire_texture(&self.wgpu.gpu, spec)
     }
 
+    /// What the cache store may hold now, measured, and what it holds.
+    pub fn memory_caps_and_use(&mut self) -> (MemoryBytes, MemoryBytes) {
+        let in_use = self.store.bytes_in_use();
+        let caps = self.memory_budget.caps(&self.wgpu.gpu.adapter, in_use);
+        (caps, in_use)
+    }
+
     /// Caps what the cache store holds at `bytes`, on the GPU and in RAM,
-    /// instead of what is measured: `None` measures again. For a debug
-    /// option making eviction happen on purpose.
+    /// instead of what is measured: `None` measures again.
     pub fn set_memory_budget_override(&mut self, bytes: Option<u64>) {
         self.memory_budget.override_in_bytes = bytes;
     }

@@ -78,21 +78,17 @@ struct ExecutionPlan {
     reachable: Vec<bool>,
     /// The output op, or a sink.
     is_root: Vec<bool>,
-    /// The op's output may be kept in the store: it is the function's
-    /// output, which a recompile or another simulation of the same code
-    /// reads, or some consumer depends on a leaf the op does not, so the
-    /// consumer re-runs while this output stays valid. A consumer whose
-    /// leaves are all the op's only re-runs when the op changed too, so it
-    /// would never read an older output (`219-Cache Store.md`). Never a
-    /// sink: its effect - writing this simulation's ring - is not in its
-    /// output, so another simulation's entry cannot stand for it.
+    /// The op's output may be kept in the store: the function's output, or
+    /// one a consumer re-reads while it stays valid. Never a sink
+    /// (`219-Cache Store.md`).
     publishes: Vec<bool>,
     /// The consumer with the highest index: after it ran, an unpublished
     /// output is dropped and its memory free for the next op.
     last_reader: Vec<Option<OpIndex>>,
-    /// The op's key depends on the files root: its result can fail for a
-    /// reason that comes and goes - a missing file, in a scene not shown -
-    /// so a warm-up failure is left for the frame that needs it.
+    /// The op reads a file, or is downstream of one that does: its result
+    /// can fail for a reason that comes and goes - a missing file, in a
+    /// scene not shown - so a warm-up failure is left for the frame that
+    /// needs it.
     reads_files: Vec<bool>,
 }
 
@@ -195,7 +191,8 @@ impl RtFunction {
                     continue;
                 }
                 match self.execute_op(OpIndex(index), key, &[], &mut shared) {
-                    // No key to compare with yet, and it is a constant.
+                    // Without the held-still check: a warmed op's inputs are
+                    // constants, so its key cannot move.
                     Ok(outputs) if self.plan.publishes[index] => {
                         shared.frame.publish_on_submit(outputs);
                     }
@@ -259,13 +256,19 @@ impl RtFunction {
             )
             .with_context(|| format!("Operation \"{}\" failed", self.ops[index].label()))?;
             self.keys[index] = Some(key);
-            if self.plan.publishes[index] {
+            if !self.plan.publishes[index] {
+                continue;
+            }
+            if self.plan.is_root[index] {
+                let root = OpIndex(index);
+                match shared.store.get(key) {
+                    Some(published) => self.adopt_published_root(root, published),
+                    None => self.publish_root_once_stable(root, key, shared.frame),
+                }
+            } else {
                 // What this simulation uses stays in the store, read this
                 // pull or not: an op upstream of a hit is never asked for.
-                let published = shared.store.get(key);
-                if self.plan.is_root[index] {
-                    self.adopt_or_publish_root(OpIndex(index), key, published, shared.frame);
-                }
+                shared.store.touch(key);
             }
         }
 
@@ -296,29 +299,27 @@ impl RtFunction {
         result
     }
 
-    /// A root keeps its last output itself, so it does not run while that
-    /// output is at hand, and execution alone would never publish it once
-    /// its key held still: this does. And it takes what the store has under
-    /// its key, published by another simulation or by this function's
-    /// previous instance, before a recompile.
-    fn adopt_or_publish_root(
-        &mut self,
-        root: OpIndex,
-        key: Key,
-        published: Option<Arc<KeyedOutputs>>,
-        frame: &mut FrameEncoder,
-    ) {
+    /// Takes what another simulation, or this function's instance before a
+    /// recompile, published under the root's key.
+    fn adopt_published_root(&mut self, root: OpIndex, published: Arc<KeyedOutputs>) {
         let own = &mut self.root_outputs[root.0];
-        let own_is_current = own.as_ref().is_some_and(|outputs| outputs.key == key);
-        match published {
-            Some(published) if !own_is_current => *own = Some(published),
-            Some(_) => {}
-            None if own_is_current && self.previous_keys[root.0] == Some(key) => {
-                if let Some(outputs) = own {
-                    frame.publish_on_submit(outputs.clone());
-                }
-            }
-            None => {}
+        if own
+            .as_ref()
+            .is_none_or(|outputs| outputs.key != published.key)
+        {
+            *own = Some(published);
+        }
+    }
+
+    /// Publishes the root's own output once its key held still: a root
+    /// does not run while its output is at hand, so its execution alone
+    /// would never publish it.
+    fn publish_root_once_stable(&self, root: OpIndex, key: Key, frame: &mut FrameEncoder) {
+        if let Some(own) = &self.root_outputs[root.0]
+            && own.key == key
+            && self.previous_keys[root.0] == Some(key)
+        {
+            frame.publish_on_submit(own.clone());
         }
     }
 
@@ -532,10 +533,15 @@ impl ExecutionPlan {
                     .map(OpIndex)
             })
             .collect();
-        let reads_files = leaves
-            .iter()
-            .map(|leaves| leaves.contains(&Leaf::FilesRoot))
-            .collect();
+        // In index order, so an op's operands are done before it.
+        let mut reads_files = vec![false; count];
+        for (index, operation) in desc.operations.iter().enumerate() {
+            reads_files[index] = matches!(operation, OperationDesc::LoadFile(_))
+                || operation
+                    .input_operations()
+                    .iter()
+                    .any(|operand| reads_files[operand.0]);
+        }
         Self {
             reachable,
             is_root,
@@ -1039,7 +1045,14 @@ mod tests {
     #[test]
     fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes() {
         let runtime = Runtime::new_headless().unwrap();
-        let warmed = |desc| runtime.instantiate(desc).unwrap().function.executed_ops().to_vec();
+        let warmed = |desc| {
+            runtime
+                .instantiate(desc)
+                .unwrap()
+                .function
+                .executed_ops()
+                .to_vec()
+        };
         assert_eq!(warmed(load_manifest(Some(1))), [OpIndex(0)]);
         assert_eq!(warmed(load_manifest(Some(1))), []);
         assert_eq!(warmed(load_manifest(Some(2))), [OpIndex(0)]);

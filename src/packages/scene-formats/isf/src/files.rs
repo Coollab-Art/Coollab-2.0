@@ -2,7 +2,7 @@ use super::compile::base_name_of;
 use super::parse::parse_isf;
 use scene_format::ResolvedFile;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use utils::{Error, Result, user_error};
 
 /// What an ISF reads besides its own source: its vertex shader, and where
@@ -17,15 +17,28 @@ pub struct IsfFiles {
 }
 
 impl IsfFiles {
+    /// `paths`, with no hash: for files whose bytes nobody hashed.
+    pub fn unhashed(vertex_shader: Option<String>, paths: &BTreeMap<String, PathBuf>) -> Self {
+        Self {
+            vertex_shader,
+            imported: ResolvedFile::unhashed(paths),
+        }
+    }
+
     /// The `<base name>.vs` next to the ISF named `isf_name` in `folder`, and
-    /// its IMPORTED images, which must exist there.
+    /// where its IMPORTED images are, which must exist there: what reading
+    /// finds, before anyone hashed them.
     // TODO(Web) a browser build gets an ISF's sibling files from wherever it
     // gets the library from, not from disk.
     #[allow(
         clippy::disallowed_methods,
         reason = "fires in the browser build only, where reading from disk is the TODO(Web) above"
     )]
-    pub fn read_beside(folder: &Path, isf_name: &str, content: &str) -> Result<Self> {
+    pub fn read_beside(
+        folder: &Path,
+        isf_name: &str,
+        content: &str,
+    ) -> Result<(Option<String>, BTreeMap<String, PathBuf>)> {
         let isf = parse_isf(content)?;
         let base_name = base_name_of(isf_name);
         let vertex_shader_path = folder.join(format!("{base_name}.vs"));
@@ -50,19 +63,9 @@ impl IsfFiles {
                 )
                 .fix("put the image there, or fix its PATH"));
             }
-            // Nobody hashed it yet: the library does, as it reads the scene.
-            imported.insert(
-                image.PATH.clone(),
-                ResolvedFile {
-                    path,
-                    content_hash: None,
-                },
-            );
+            imported.insert(image.PATH.clone(), path);
         }
-        Ok(Self {
-            vertex_shader,
-            imported,
-        })
+        Ok((vertex_shader, imported))
     }
 }
 
@@ -81,9 +84,9 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(noise); }"#;
         std::fs::write(folder.join("a.vs"), "vertex").unwrap();
         std::fs::write(root.path().join("noise.png"), "png").unwrap();
 
-        let files = IsfFiles::read_beside(&folder, "a.fs", IMPORTING).unwrap();
-        assert_eq!(files.vertex_shader.as_deref(), Some("vertex"));
-        assert!(files.imported["../noise.png"].path.is_file());
+        let (vertex_shader, imported) = IsfFiles::read_beside(&folder, "a.fs", IMPORTING).unwrap();
+        assert_eq!(vertex_shader.as_deref(), Some("vertex"));
+        assert!(imported["../noise.png"].is_file());
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub struct OpLoadFileDesc {
     // feeds, since stat-ing it in the key pass is I/O on the UI thread.
     pub is_hot_reloaded: bool,
     /// Of the file's bytes, when the compiler knows them: what keys the op,
-    /// instead of its instance and the files root.
+    /// with its path, instead of its instance and the files root.
     pub content_hash: Option<u64>,
 }
 

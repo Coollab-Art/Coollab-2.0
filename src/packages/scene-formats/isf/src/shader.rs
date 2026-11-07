@@ -23,17 +23,13 @@ impl Shader {
     // TODO(Web) a browser build gets an ISF's images from wherever it gets the
     // library from, not from disk.
     pub fn read_beside(folder: &Path, name: &str, fragment: &str) -> Result<Read<Self>> {
-        let files = IsfFiles::read_beside(folder, name, fragment)?;
+        let (vertex, files) = IsfFiles::read_beside(folder, name, fragment)?;
         Ok(Read {
             content: Shader {
                 fragment: fragment.to_owned(),
-                vertex: files.vertex_shader,
+                vertex,
             },
-            files: files
-                .imported
-                .into_iter()
-                .map(|(name, file)| (name, file.path))
-                .collect(),
+            files,
         })
     }
 }

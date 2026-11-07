@@ -1,6 +1,6 @@
 use crate::gpu::mipmap_pipeline::MipmapPipeline;
-use crate::gpu::wgpu_context::OutOfGpuMemory;
 use crate::gpu::texture_blitter::TextureBlitter;
+use crate::gpu::wgpu_context::OutOfGpuMemory;
 use crate::prelude::*;
 use derivative::Derivative;
 use std::any::{Any, TypeId};
@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::{Mutex, Weak};
-use tracing::debug;
+use tracing::{debug, trace};
 use utils::lock;
 
 /// What a texture is allocated for; the free list matches it exactly.
@@ -43,30 +43,32 @@ pub fn padded_buffer_size(byte_count: usize) -> wgpu::BufferAddress {
         .next_power_of_two()
 }
 
+/// How many pulls a free allocation nobody takes is kept: a couple of
+/// seconds of an animated preview.
+const FREE_LIFETIME_IN_PULLS: u64 = 120;
+
 /// The runtime's one memory manager, shared by every simulation and by the
 /// threads that instantiate them: the published op outputs by key, the free
 /// lists of textures and buffers, and the memos - what is expensive to build
 /// and shared by whoever needs the same one, a blit pipeline per format, an
-/// FFT plan per length. Cheap to clone. What it holds is bounded by the
-/// [`MemoryCaps`] the runtime measures (`trim`), the least recently used
-/// first; what the current pull used is never dropped. The entries and the
-/// free lists have a lock each, held for a lookup, an insert or a trim: an
-/// allocation or a pipeline is created outside them, after a miss, and a
-/// pooled allocation released while the entries are locked returns to its
-/// free list under the other lock. What a frame publishes or releases
-/// reaches other threads only once that frame is submitted ([`OpenFrame`]).
-/// See `219-Cache Store.md`.
+/// FFT plan per length. Cheap to clone. Bounded by the [`MemoryBytes`] the
+/// runtime measures (`trim`); what a frame publishes or releases reaches
+/// other threads only once it is submitted ([`OpenFrame`]). See
+/// `219-Cache Store.md` and `220-Memory Budget.md`.
 #[derive(Clone, Default, Derivative)]
 #[derivative(Debug)]
 pub struct CacheStore {
+    // A lock each, held for a lookup, an insert or a trim: an allocation or a
+    // pipeline is created outside them, after a miss, and an allocation
+    // released while `published` is locked returns to `pool` under its own.
     #[derivative(Debug = "ignore")]
-    shared: Arc<Mutex<Shared>>,
+    published: Arc<Mutex<Published>>,
     #[derivative(Debug = "ignore")]
-    free_lists: Arc<Mutex<FreeLists>>,
+    pool: Arc<Mutex<Pool>>,
 }
 
 #[derive(Default)]
-struct Shared {
+struct Published {
     entries: HashMap<Key, Entry>,
     /// What the entries hold in RAM.
     cpu_bytes: u64,
@@ -77,6 +79,9 @@ struct Shared {
     /// trimmed: a few pipelines and plans, bounded by the formats and
     /// lengths in use.
     memos: HashMap<(TypeId, Key), Arc<dyn Any + Send + Sync>>,
+    /// The uploads asked for, and in which pull: one asked for in a single
+    /// pull is not worth keeping (`was_uploaded_before`).
+    uploads_asked_for: HashMap<Key, PullId>,
 }
 
 struct Entry {
@@ -86,10 +91,12 @@ struct Entry {
     cpu_bytes: u64,
 }
 
+/// Every texture and buffer the store made: how much they take, and the
+/// free ones, by spec, the oldest released first.
 #[derive(Default)]
-struct FreeLists {
-    textures: HashMap<TextureSpec, Vec<(wgpu::Texture, PullId)>>,
-    buffers: HashMap<BufferSpec, Vec<(wgpu::Buffer, PullId)>>,
+struct Pool {
+    free_textures: HashMap<TextureSpec, Vec<(wgpu::Texture, PullId)>>,
+    free_buffers: HashMap<BufferSpec, Vec<(wgpu::Buffer, PullId)>>,
     current_pull: PullId,
     /// Moves when the store is cleared: an allocation lent before is
     /// dropped when released rather than returned - after a device loss it
@@ -100,27 +107,36 @@ struct FreeLists {
     allocated_bytes: u64,
 }
 
-/// What the store may hold, in bytes, measured by the runtime
-/// (`gpu/memory_budget.rs`).
+/// Bytes on the GPU and in RAM: what the store may hold, or what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MemoryCaps {
+pub struct MemoryBytes {
     pub vram: u64,
     pub ram: u64,
 }
 
-impl MemoryCaps {
-    /// Nothing: what an out-of-memory error trims to.
-    const NONE: Self = Self { vram: 0, ram: 0 };
+impl MemoryBytes {
+    /// What an out-of-memory error trims to.
+    const ZERO: Self = Self { vram: 0, ram: 0 };
 }
 
 impl CacheStore {
     /// The published outputs under `key`, marked as used this pull.
     pub fn get(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
-        let mut shared = lock(&self.shared);
-        let pull = shared.current_pull;
-        let entry = shared.entries.get_mut(&key)?;
+        let mut published = lock(&self.published);
+        let pull = published.current_pull;
+        let entry = published.entries.get_mut(&key)?;
         entry.last_used = pull;
         Some(entry.outputs.clone())
+    }
+
+    /// Marks the outputs under `key` as used this pull, if they are
+    /// published: what keeps a live simulation's entries from a trim.
+    pub fn touch(&self, key: Key) {
+        let mut published = lock(&self.published);
+        let pull = published.current_pull;
+        if let Some(entry) = published.entries.get_mut(&key) {
+            entry.last_used = pull;
+        }
     }
 
     /// Keeps `outputs` for whoever asks for their key next, in this
@@ -129,138 +145,159 @@ impl CacheStore {
     /// means the same content. Called once the commands that wrote them are
     /// submitted (`FrameEncoder::publish_on_submit`).
     pub(crate) fn publish(&self, outputs: Arc<KeyedOutputs>) {
-        let mut shared = lock(&self.shared);
-        if shared.entries.contains_key(&outputs.key) {
+        let mut published = lock(&self.published);
+        if published.entries.contains_key(&outputs.key) {
             return;
         }
         let cpu_bytes = outputs.outputs.iter().map(Data::cpu_bytes).sum();
         let entry = Entry {
             outputs,
-            last_used: shared.current_pull,
+            last_used: published.current_pull,
             cpu_bytes,
         };
-        shared.cpu_bytes += cpu_bytes;
-        shared.entries.insert(entry.outputs.key, entry);
+        published.cpu_bytes += cpu_bytes;
+        published.entries.insert(entry.outputs.key, entry);
+    }
+
+    /// Whether the upload under `key` was asked for in an earlier pull, and
+    /// marks it as asked for in this one: an image whose key changes every
+    /// frame is uploaded once and never again, so its upload is not worth
+    /// keeping - the rule an op's output is published by (`219-Cache Store.md`).
+    pub(crate) fn was_uploaded_before(&self, key: Key) -> bool {
+        let mut published = lock(&self.published);
+        let pull = published.current_pull;
+        published
+            .uploads_asked_for
+            .insert(key, pull)
+            .is_some_and(|asked_in| asked_in != pull)
     }
 
     /// What the store's allocations take on the GPU, and its entries in RAM:
     /// what the runtime measures its caps against.
-    pub fn bytes_in_use(&self) -> MemoryCaps {
+    pub fn bytes_in_use(&self) -> MemoryBytes {
         // One lock at a time: `trim` takes them in the other order.
-        let vram = lock(&self.free_lists).allocated_bytes;
-        let ram = lock(&self.shared).cpu_bytes;
-        MemoryCaps { vram, ram }
+        let vram = lock(&self.pool).allocated_bytes;
+        let ram = lock(&self.published).cpu_bytes;
+        MemoryBytes { vram, ram }
     }
 
     pub fn begin_pull(&self, pull: PullId) {
-        lock(&self.shared).current_pull = pull;
-        lock(&self.free_lists).current_pull = pull;
+        lock(&self.published).current_pull = pull;
+        lock(&self.pool).current_pull = pull;
     }
 
     /// Drops what it holds beyond `caps`: the free allocations first, the
     /// oldest released first, then the entries the least recently used
     /// first, and never one the current pull used. Whoever still holds an
-    /// entry's outputs keeps them, and their memory still counts.
-    pub fn trim(&self, caps: MemoryCaps) {
-        let over_vram = || lock(&self.free_lists).allocated_bytes > caps.vram;
-        let over_ram = |shared: &Shared| shared.cpu_bytes > caps.ram;
+    /// entry's outputs keeps them, and their memory still counts. A free
+    /// allocation nobody took for `FREE_LIFETIME_IN_PULLS` goes whatever the
+    /// caps: it holds no content, and the size it was made for may never
+    /// come back (a resized window).
+    pub fn trim(&self, caps: MemoryBytes) {
+        {
+            // An upload asked for before the last pull is not asked for again.
+            let mut published = lock(&self.published);
+            let current = published.current_pull.0;
+            published
+                .uploads_asked_for
+                .retain(|_, asked_in| asked_in.0 + 1 >= current);
+        }
         self.drop_free_allocations_beyond(caps.vram);
-        let is_over_vram = over_vram();
-        let candidates: Vec<(PullId, Key)> = {
-            let shared = lock(&self.shared);
-            if !is_over_vram && !over_ram(&shared) {
-                return;
-            }
-            let mut candidates: Vec<(PullId, Key)> = shared
-                .entries
-                .iter()
-                .filter(|(_, entry)| entry.last_used != shared.current_pull)
-                .map(|(key, entry)| (entry.last_used, *key))
-                .collect();
-            candidates.sort_by_key(|(last_used, _)| last_used.0);
-            candidates
-        };
-        for (_, key) in candidates {
-            let is_over_vram = over_vram();
-            let removed = {
-                let mut shared = lock(&self.shared);
-                let is_over_ram = over_ram(&shared);
+        // An entry the current pull did not use is read by no command this
+        // thread's open frame recorded: what it holds is free at once.
+        let _suspended = SuspendedFrames::begin();
+        for key in self.eviction_candidates() {
+            let is_over_vram = lock(&self.pool).allocated_bytes > caps.vram;
+            let evicted = {
+                let mut published = lock(&self.published);
+                let is_over_ram = published.cpu_bytes > caps.ram;
                 if !is_over_vram && !is_over_ram {
                     return;
                 }
-                let helps = shared.entries.get(&key).is_some_and(|entry| {
+                let frees_what_is_over = published.entries.get(&key).is_some_and(|entry| {
                     (is_over_vram && entry.outputs.outputs.iter().any(Data::holds_gpu_objects))
                         || (is_over_ram && entry.cpu_bytes > 0)
                 });
-                if !helps {
+                if !frees_what_is_over {
                     continue;
                 }
-                let removed = shared.entries.remove(&key);
-                if let Some(entry) = &removed {
-                    shared.cpu_bytes -= entry.cpu_bytes;
+                let evicted = published.entries.remove(&key);
+                if let Some(entry) = &evicted {
+                    published.cpu_bytes -= entry.cpu_bytes;
                 }
-                removed
+                evicted
             };
             // Outside the lock: the last holder of an allocation returns it
-            // to the free lists, which the next line drops.
-            drop(removed);
+            // to the pool, which the next line drops.
+            drop(evicted);
             self.drop_free_allocations_beyond(caps.vram);
         }
     }
 
+    /// The entries the current pull did not use, the least recently used
+    /// first.
+    fn eviction_candidates(&self) -> Vec<Key> {
+        let published = lock(&self.published);
+        let mut candidates: Vec<(PullId, Key)> = published
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.last_used != published.current_pull)
+            .map(|(key, entry)| (entry.last_used, *key))
+            .collect();
+        candidates.sort_by_key(|(last_used, _)| last_used.0);
+        candidates.into_iter().map(|(_, key)| key).collect()
+    }
+
     /// Drops free allocations, the oldest released first, while the
-    /// allocations take more than `vram`.
+    /// allocations take more than `vram`, and those released more than
+    /// `FREE_LIFETIME_IN_PULLS` ago.
     fn drop_free_allocations_beyond(&self, vram: u64) {
-        let dropped = {
-            let mut free_lists = lock(&self.free_lists);
-            if free_lists.allocated_bytes <= vram {
-                return;
+        let mut dropped = (Vec::new(), Vec::new());
+        {
+            let mut pool = lock(&self.pool);
+            let pool = &mut *pool;
+            let PullId(current) = pool.current_pull;
+            enum Oldest {
+                Texture(TextureSpec),
+                Buffer(BufferSpec),
             }
-            let lists = &mut *free_lists;
-            let mut free: Vec<(PullId, Free)> = lists
-                .textures
-                .iter()
-                .flat_map(|(spec, list)| {
-                    list.iter()
-                        .enumerate()
-                        .map(|(index, (_, released))| (*released, Free::Texture(*spec, index)))
-                })
-                .chain(lists.buffers.iter().flat_map(|(spec, list)| {
-                    list.iter()
-                        .enumerate()
-                        .map(|(index, (_, released))| (*released, Free::Buffer(*spec, index)))
-                }))
-                .collect();
-            free.sort_by_key(|(released, _)| released.0);
-            let mut to_drop = Vec::new();
-            for (_, free) in free {
-                if lists.allocated_bytes <= vram {
+            loop {
+                // Each list is in release order: its oldest is its first.
+                let (released, oldest) = match (
+                    oldest_free(&pool.free_textures),
+                    oldest_free(&pool.free_buffers),
+                ) {
+                    (Some(texture), Some(buffer)) if buffer.0.0 < texture.0.0 => {
+                        (buffer.0, Oldest::Buffer(buffer.1))
+                    }
+                    (Some(texture), _) => (texture.0, Oldest::Texture(texture.1)),
+                    (None, Some(buffer)) => (buffer.0, Oldest::Buffer(buffer.1)),
+                    (None, None) => break,
+                };
+                let is_too_old = released.0 + FREE_LIFETIME_IN_PULLS < current;
+                if pool.allocated_bytes <= vram && !is_too_old {
                     break;
                 }
-                let bytes = match free {
-                    Free::Texture(spec, _) => texture_bytes(&spec),
-                    Free::Buffer(spec, _) => spec.size,
+                let bytes = match oldest {
+                    Oldest::Texture(spec) => {
+                        take_oldest(&mut pool.free_textures, spec, &mut dropped.0);
+                        texture_bytes(&spec)
+                    }
+                    Oldest::Buffer(spec) => {
+                        take_oldest(&mut pool.free_buffers, spec, &mut dropped.1);
+                        spec.size
+                    }
                 };
-                lists.allocated_bytes = lists.allocated_bytes.saturating_sub(bytes);
-                to_drop.push(free);
+                pool.allocated_bytes = pool.allocated_bytes.saturating_sub(bytes);
             }
-            // Highest index first, so a removal never moves one still to come.
-            to_drop.sort_by_key(|free| std::cmp::Reverse(free.index()));
-            to_drop
-                .into_iter()
-                .filter_map(|free| match free {
-                    Free::Texture(spec, index) => lists
-                        .textures
-                        .get_mut(&spec)
-                        .map(|list| FreeAllocation::Texture(list.remove(index).0)),
-                    Free::Buffer(spec, index) => lists
-                        .buffers
-                        .get_mut(&spec)
-                        .map(|list| FreeAllocation::Buffer(list.remove(index).0)),
-                })
-                .collect::<Vec<_>>()
-        };
-        debug!("Dropped {} free allocations over the budget", dropped.len());
+        }
+        if !dropped.0.is_empty() || !dropped.1.is_empty() {
+            trace!(
+                "Dropped {} free textures and {} free buffers, over the budget or unused for a while",
+                dropped.0.len(),
+                dropped.1.len()
+            );
+        }
     }
 
     /// A texture of `spec`, from the free list or new. Its contents are
@@ -269,7 +306,7 @@ impl CacheStore {
         let (free, generation) = self.take_free::<wgpu::Texture>(spec);
         let texture = match free {
             Some(texture) => texture,
-            None => self.create(gpu, texture_bytes(spec), "create a texture", || {
+            None => self.allocate_counted(gpu, texture_bytes(spec), "create a texture", || {
                 debug!(
                     "Creating a texture ({}x{}, {:?})",
                     spec.size.width(),
@@ -277,22 +314,24 @@ impl CacheStore {
                     spec.format
                 );
                 gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("PooledTexture"),
-                size: wgpu::Extent3d {
-                    width: spec.size.width(),
-                    height: spec.size.height(),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: spec.mip_level_count,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+                    label: Some("PooledTexture"),
+                    size: wgpu::Extent3d {
+                        width: spec.size.width(),
+                        height: spec.size.height(),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: spec.mip_level_count,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
                     format: spec.format,
                     usage: spec.usage,
                     view_formats: &[],
                 })
             })?,
         };
-        Ok(PooledTexture(Arc::new(self.lend(texture, *spec, generation))))
+        Ok(PooledTexture(Arc::new(
+            self.lend(texture, *spec, generation),
+        )))
     }
 
     /// A buffer of `spec`, from the free list or new. Its contents are
@@ -302,7 +341,7 @@ impl CacheStore {
         let (free, generation) = self.take_free::<wgpu::Buffer>(spec);
         let buffer = match free {
             Some(buffer) => buffer,
-            None => self.create(gpu, spec.size, "create a buffer", || {
+            None => self.allocate_counted(gpu, spec.size, "create a buffer", || {
                 gpu.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("PooledBuffer"),
                     size: spec.size,
@@ -314,52 +353,50 @@ impl CacheStore {
         Ok(PooledBuffer(Arc::new(self.lend(buffer, *spec, generation))))
     }
 
-    /// `create`'s allocation, counted. Out of memory - over the budget the
-    /// OS gives us, which the instance asks wgpu to refuse before the device
-    /// is lost (`new_instance`) - it drops everything the current pull does
-    /// not use and tries once more.
-    fn create<Allocation>(
+    /// Counts `bytes` against the budget for what `allocate` makes. Out of
+    /// GPU memory, it trims to nothing and tries once more.
+    fn allocate_counted<Allocation>(
         &self,
         gpu: &GpuDevice,
         bytes: u64,
-        what: &str,
-        create: impl Fn() -> Allocation,
+        what_failed: &str,
+        allocate: impl Fn() -> Allocation,
     ) -> Result<Allocation> {
-        let allocation = match gpu.catch_errors(what, &create) {
+        let allocation = match gpu.catch_errors(what_failed, &allocate) {
             Err(error) if error.find::<OutOfGpuMemory>().is_some() => {
-                self.trim(MemoryCaps::NONE);
-                gpu.catch_errors(what, &create)?
+                self.trim(MemoryBytes::ZERO);
+                gpu.catch_errors(what_failed, &allocate)?
             }
             result => result?,
         };
-        lock(&self.free_lists).allocated_bytes += bytes;
+        lock(&self.pool).allocated_bytes += bytes;
         Ok(allocation)
     }
 
     /// A free allocation of `spec`: first one this thread's open frame
     /// released (reusing it within the frame that last used it is ordered
-    /// by the frame's encoder), then one of the shared free lists.
+    /// by the frame's encoder), then one of the pool's.
     fn take_free<Allocation: PooledAllocation>(
         &self,
         spec: &Allocation::Spec,
     ) -> (Option<Allocation>, u64) {
-        let mut free_lists = lock(&self.free_lists);
-        let generation = free_lists.generation;
+        let mut pool = lock(&self.pool);
+        let generation = pool.generation;
         let released_by_this_frame = OPEN_FRAMES
             .try_with(|frames| {
                 let mut frames = frames.borrow_mut();
-                let list = Allocation::pending(frames.last_mut()?);
+                let list = Allocation::released_in(frames.last_mut()?);
                 let position = list.iter().position(|lent| {
                     lent.spec == *spec
                         && lent.generation == generation
-                        && std::ptr::eq(lent.free_lists.as_ptr(), Arc::as_ptr(&self.free_lists))
+                        && std::ptr::eq(lent.pool.as_ptr(), Arc::as_ptr(&self.pool))
                 })?;
                 Some(list.swap_remove(position).allocation)
             })
             .ok()
             .flatten();
         let free = released_by_this_frame.or_else(|| {
-            Allocation::free_list(&mut free_lists, *spec)
+            Allocation::free_list(&mut pool, *spec)
                 .pop()
                 .map(|(allocation, _)| allocation)
         });
@@ -376,7 +413,7 @@ impl CacheStore {
             allocation,
             spec,
             generation,
-            free_lists: Arc::downgrade(&self.free_lists),
+            pool: Arc::downgrade(&self.pool),
         })
     }
 
@@ -399,29 +436,29 @@ impl CacheStore {
         self.memo(Key::of(&format), || MipmapPipeline::new(device, format))
     }
 
-    /// The `Value` under `key`, built by `build` on a miss - outside the
-    /// lock, so a slow build never blocks another thread's frame. `key` says
-    /// everything the value is built from; a caller building the same kind
-    /// of memo from several places goes through one function building both
-    /// (`blitter`), so they cannot disagree.
-    pub fn memo<Value: Send + Sync + 'static>(
+    /// The memo under `key`, built by `build` on a miss - outside the lock,
+    /// so a slow build never blocks another thread's frame. `key` says
+    /// everything it is built from. Callers of one memo type that build it
+    /// in several places go through one typed accessor (`blitter`), so their
+    /// keys cannot disagree.
+    pub fn memo<Memo: Send + Sync + 'static>(
         &self,
         key: Key,
-        build: impl FnOnce() -> Value,
-    ) -> Arc<Value> {
-        let key = (TypeId::of::<Value>(), key);
-        let found = lock(&self.shared).memos.get(&key).cloned();
-        let value = found.unwrap_or_else(|| {
+        build: impl FnOnce() -> Memo,
+    ) -> Arc<Memo> {
+        let key = (TypeId::of::<Memo>(), key);
+        let found = lock(&self.published).memos.get(&key).cloned();
+        let memo = found.unwrap_or_else(|| {
             let built: Arc<dyn Any + Send + Sync> = Arc::new(build());
-            lock(&self.shared)
+            lock(&self.published)
                 .memos
                 .entry(key)
                 .or_insert(built)
                 .clone()
         });
         #[expect(clippy::unwrap_used, reason = "stored under its own type's id")]
-        let value = value.downcast::<Value>().ok().unwrap();
-        value
+        let memo = memo.downcast::<Memo>().ok().unwrap();
+        memo
     }
 
     /// Drops everything the store holds: for a benchmark, which measures
@@ -429,67 +466,72 @@ impl CacheStore {
     /// elsewhere live on, and are dropped rather than returned when they are
     /// released.
     pub fn clear(&self) {
-        self.drop_entries(|_| true);
+        self.reset(|_| false);
     }
 
     /// Drops what belongs to a lost device: the entries holding a GPU
-    /// object, the memos (a pipeline, mostly) and the free allocations. What
-    /// lives on the CPU - a decoded image, a file's bytes, a parsed font - is
-    /// still good.
+    /// object, the memos (a pipeline, mostly; a plan is cheap to make again)
+    /// and the free allocations. What lives on the CPU - a decoded image, a
+    /// file's bytes, a parsed font - is still good.
     pub fn forget_device(&self) {
-        self.drop_entries(|entry| entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
+        self.reset(|entry| !entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
     }
 
-    fn drop_entries(&self, drops: impl Fn(&Entry) -> bool) {
+    /// Drops the memos, the free allocations and the entries `keep_entry`
+    /// refuses, and moves the generation on: what is lent now is dropped
+    /// when released.
+    fn reset(&self, keep_entry: impl Fn(&Entry) -> bool) {
         let dropped = {
-            let mut shared = lock(&self.shared);
-            let (dropped, kept): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
-                std::mem::take(&mut shared.entries)
+            let mut published = lock(&self.published);
+            let (kept, dropped): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
+                std::mem::take(&mut published.entries)
                     .into_iter()
-                    .partition(|(_, entry)| drops(entry));
-            shared.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
-            shared.entries = kept;
-            (dropped, std::mem::take(&mut shared.memos))
+                    .partition(|(_, entry)| keep_entry(entry));
+            published.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
+            published.entries = kept;
+            (dropped, std::mem::take(&mut published.memos))
         };
         drop(dropped);
-        let mut free_lists = lock(&self.free_lists);
+        let mut pool = lock(&self.pool);
         debug!(
-            "Clearing the cache store ({} free textures)",
-            free_lists.textures.values().map(Vec::len).sum::<usize>()
+            "Resetting the cache store ({} free textures)",
+            pool.free_textures.values().map(Vec::len).sum::<usize>()
         );
-        free_lists.textures.clear();
-        free_lists.buffers.clear();
-        free_lists.generation += 1;
-        free_lists.allocated_bytes = 0;
+        pool.free_textures.clear();
+        pool.free_buffers.clear();
+        pool.generation += 1;
+        pool.allocated_bytes = 0;
     }
 }
 
-/// A free allocation, by its place in the free lists.
-#[derive(Clone, Copy)]
-enum Free {
-    Texture(TextureSpec, usize),
-    Buffer(BufferSpec, usize),
+/// When the oldest free allocation of `lists` was released, and its spec.
+fn oldest_free<Spec: Copy, Allocation>(
+    lists: &HashMap<Spec, Vec<(Allocation, PullId)>>,
+) -> Option<(PullId, Spec)> {
+    lists
+        .iter()
+        .filter_map(|(spec, list)| list.first().map(|(_, released)| (*released, *spec)))
+        .min_by_key(|(released, _)| released.0)
 }
 
-impl Free {
-    fn index(self) -> usize {
-        match self {
-            Free::Texture(_, index) | Free::Buffer(_, index) => index,
-        }
+/// Moves the oldest free allocation of `spec` into `dropped`.
+fn take_oldest<Spec: Hash + Eq, Allocation>(
+    lists: &mut HashMap<Spec, Vec<(Allocation, PullId)>>,
+    spec: Spec,
+    dropped: &mut Vec<Allocation>,
+) {
+    if let Some(list) = lists.get_mut(&spec)
+        && !list.is_empty()
+    {
+        dropped.push(list.remove(0).0);
     }
-}
-
-/// A free allocation taken out of the free lists, to drop.
-enum FreeAllocation {
-    Texture(#[expect(dead_code, reason = "held to be dropped outside the lock")] wgpu::Texture),
-    Buffer(#[expect(dead_code, reason = "held to be dropped outside the lock")] wgpu::Buffer),
 }
 
 /// What a texture of `spec` takes on the GPU, every mip level included: an
 /// estimate, which the driver's padding and alignment exceed a little.
 fn texture_bytes(spec: &TextureSpec) -> u64 {
-    // A depth-stencil format has no single block size: 4 bytes a texel is
-    // what they take at most, but for the 64-bit `Depth32FloatStencil8`.
+    // A depth-stencil format has no single block size: 4 bytes a texel at
+    // most, except `Depth32FloatStencil8` (8), which this underestimates.
     let bytes_per_texel = u64::from(spec.format.block_copy_size(None).unwrap_or(4));
     (0..spec.mip_level_count)
         .map(|level| {
@@ -513,74 +555,72 @@ struct Pooled<Allocation: PooledAllocation>(Lent<Allocation>);
 struct Lent<Allocation: PooledAllocation> {
     allocation: Allocation,
     spec: Allocation::Spec,
-    /// The free lists' generation when it was lent.
+    /// The pool's generation when it was lent.
     generation: u64,
     #[derivative(Debug = "ignore")]
-    free_lists: Weak<Mutex<FreeLists>>,
+    pool: Weak<Mutex<Pool>>,
 }
 
 impl<Allocation: PooledAllocation> Lent<Allocation> {
     fn return_to_free_list(self) {
-        // Free lists gone, or cleared since: the allocation is simply dropped.
-        let Some(free_lists) = self.free_lists.upgrade() else {
+        // Pool gone, or cleared since: the allocation is simply dropped.
+        let Some(pool) = self.pool.upgrade() else {
             return;
         };
-        let mut free_lists = lock(&free_lists);
-        if free_lists.generation != self.generation {
+        let mut pool = lock(&pool);
+        if pool.generation != self.generation {
             return;
         }
-        let released = free_lists.current_pull;
-        Allocation::free_list(&mut free_lists, self.spec).push((self.allocation, released));
+        let released = pool.current_pull;
+        Allocation::free_list(&mut pool, self.spec).push((self.allocation, released));
     }
 }
 
 trait PooledAllocation: Clone + std::fmt::Debug {
     type Spec: Copy + std::fmt::Debug + Hash + Eq;
-    fn free_list(lists: &mut FreeLists, spec: Self::Spec) -> &mut Vec<(Self, PullId)>;
-    fn pending(releases: &mut Releases) -> &mut Vec<Lent<Self>>;
+    fn free_list(pool: &mut Pool, spec: Self::Spec) -> &mut Vec<(Self, PullId)>;
+    fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>>;
 }
 
 impl PooledAllocation for wgpu::Texture {
     type Spec = TextureSpec;
-    fn free_list(lists: &mut FreeLists, spec: TextureSpec) -> &mut Vec<(Self, PullId)> {
-        lists.textures.entry(spec).or_default()
+    fn free_list(pool: &mut Pool, spec: TextureSpec) -> &mut Vec<(Self, PullId)> {
+        pool.free_textures.entry(spec).or_default()
     }
-    fn pending(releases: &mut Releases) -> &mut Vec<Lent<Self>> {
-        &mut releases.textures
+    fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>> {
+        &mut frame.textures
     }
 }
 
 impl PooledAllocation for wgpu::Buffer {
     type Spec = BufferSpec;
-    fn free_list(lists: &mut FreeLists, spec: BufferSpec) -> &mut Vec<(Self, PullId)> {
-        lists.buffers.entry(spec).or_default()
+    fn free_list(pool: &mut Pool, spec: BufferSpec) -> &mut Vec<(Self, PullId)> {
+        pool.free_buffers.entry(spec).or_default()
     }
-    fn pending(releases: &mut Releases) -> &mut Vec<Lent<Self>> {
-        &mut releases.buffers
+    fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>> {
+        &mut frame.buffers
     }
 }
 
 impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
     fn drop(&mut self) {
-        let lent = Lent {
+        let mut lent = Some(Lent {
             allocation: self.0.allocation.clone(),
             spec: self.0.spec,
             generation: self.0.generation,
-            free_lists: self.0.free_lists.clone(),
-        };
+            pool: self.0.pool.clone(),
+        });
         // Held by this thread's open frame, which may have recorded a
         // command using it; returned at once when no frame is open, or when
         // the thread is shutting down.
-        let not_held = OPEN_FRAMES
-            .try_with(|frames| match frames.borrow_mut().last_mut() {
-                Some(frame) => {
-                    Allocation::pending(frame).push(lent);
-                    None
-                }
-                None => Some(lent),
-            })
-            .unwrap_or(None);
-        if let Some(lent) = not_held {
+        let _ = OPEN_FRAMES.try_with(|frames| {
+            if let Some(frame) = frames.borrow_mut().last_mut()
+                && let Some(lent) = lent.take()
+            {
+                Allocation::released_in(frame).push(lent);
+            }
+        });
+        if let Some(lent) = lent {
             lent.return_to_free_list();
         }
     }
@@ -588,17 +628,17 @@ impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
 
 thread_local! {
     /// What each frame open on this thread released, innermost last.
-    static OPEN_FRAMES: RefCell<Vec<Releases>> = const { RefCell::new(Vec::new()) };
+    static OPEN_FRAMES: RefCell<Vec<FrameReleases>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The allocations a frame released.
 #[derive(Default)]
-struct Releases {
+struct FrameReleases {
     textures: Vec<Lent<wgpu::Texture>>,
     buffers: Vec<Lent<wgpu::Buffer>>,
 }
 
-impl Releases {
+impl FrameReleases {
     fn return_to_free_lists(self) {
         self.textures
             .into_iter()
@@ -621,9 +661,9 @@ pub(crate) struct OpenFrame {
 }
 
 impl OpenFrame {
-    pub fn open() -> Self {
+    pub fn begin() -> Self {
         let depth = OPEN_FRAMES.with_borrow_mut(|frames| {
-            frames.push(Releases::default());
+            frames.push(FrameReleases::default());
             frames.len() - 1
         });
         Self {
@@ -632,23 +672,29 @@ impl OpenFrame {
         }
     }
 
-    /// The frame was submitted: what it released goes to other threads,
-    /// through the frame it is nested in if any, whose own commands may
-    /// still read it.
-    pub fn submitted(&self) {
-        let released = OPEN_FRAMES.with_borrow_mut(|frames| {
-            let released = std::mem::take(&mut frames[self.depth]);
-            match self.depth.checked_sub(1) {
-                Some(outer) => {
-                    let outer = &mut frames[outer];
-                    outer.textures.extend(released.textures);
-                    outer.buffers.extend(released.buffers);
-                    None
+    /// What the frame released goes to other threads, through the frame it
+    /// is nested in if any, whose own commands may still read it.
+    pub fn on_submitted(&self) {
+        let released = OPEN_FRAMES
+            .try_with(|frames| {
+                let mut frames = frames.borrow_mut();
+                let released = std::mem::take(frames.get_mut(self.depth)?);
+                match self
+                    .depth
+                    .checked_sub(1)
+                    .and_then(|outer| frames.get_mut(outer))
+                {
+                    Some(outer) => {
+                        outer.textures.extend(released.textures);
+                        outer.buffers.extend(released.buffers);
+                        None
+                    }
+                    None => Some(released),
                 }
-                None => Some(released),
-            }
-        });
-        // Outside the borrow: a return locks the free lists.
+            })
+            .ok()
+            .flatten();
+        // Outside the borrow: a return locks the pool.
         if let Some(released) = released {
             released.return_to_free_lists();
         }
@@ -659,8 +705,33 @@ impl Drop for OpenFrame {
     /// What was recorded and not submitted never runs, so what the frame
     /// released is free either way.
     fn drop(&mut self) {
-        self.submitted();
-        let _closed = OPEN_FRAMES.try_with(|frames| frames.borrow_mut().pop());
+        self.on_submitted();
+        let _ = OPEN_FRAMES.try_with(|frames| {
+            let mut frames = frames.borrow_mut();
+            debug_assert_eq!(frames.len(), self.depth + 1, "frames close innermost first");
+            frames.truncate(self.depth);
+        });
+    }
+}
+
+/// While it lives, this thread's open frames hold nothing released: for
+/// what was read by no command they recorded.
+struct SuspendedFrames(Vec<FrameReleases>);
+
+impl SuspendedFrames {
+    fn begin() -> Self {
+        Self(
+            OPEN_FRAMES
+                .try_with(|frames| std::mem::take(&mut *frames.borrow_mut()))
+                .unwrap_or_default(),
+        )
+    }
+}
+
+impl Drop for SuspendedFrames {
+    fn drop(&mut self) {
+        let suspended = std::mem::take(&mut self.0);
+        let _ = OPEN_FRAMES.try_with(|frames| *frames.borrow_mut() = suspended);
     }
 }
 
@@ -720,7 +791,7 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let gpu = runtime.gpu().clone();
         let store = CacheStore::default();
-        let frame = OpenFrame::open();
+        let frame = OpenFrame::begin();
         let texture = store.acquire_texture(&gpu, &spec()).unwrap();
         let released = (*texture).clone();
         drop(texture);
@@ -735,7 +806,7 @@ mod tests {
         let reacquired = store.acquire_texture(&gpu, &spec()).unwrap();
         assert_eq!(*reacquired, released);
         drop(reacquired);
-        frame.submitted();
+        frame.on_submitted();
         assert_eq!(std::thread::spawn(other_thread).join().unwrap(), released);
     }
 
@@ -795,6 +866,26 @@ mod tests {
         assert_ne!(*store.acquire_texture(gpu, &spec()).unwrap(), lost);
     }
 
+    /// A free allocation holds no content: unused for long, it goes even
+    /// under the cap.
+    #[test]
+    fn a_free_allocation_nobody_takes_goes_whatever_the_caps() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        store.begin_pull(PullId(1));
+        drop(store.acquire_texture(runtime.gpu(), &spec()).unwrap());
+        let unlimited = MemoryBytes {
+            vram: u64::MAX,
+            ram: u64::MAX,
+        };
+        store.begin_pull(PullId(1 + FREE_LIFETIME_IN_PULLS));
+        store.trim(unlimited);
+        assert_eq!(store.bytes_in_use().vram, texture_bytes(&spec()));
+        store.begin_pull(PullId(2 + FREE_LIFETIME_IN_PULLS));
+        store.trim(unlimited);
+        assert_eq!(store.bytes_in_use().vram, 0);
+    }
+
     /// Over the cap, the free allocations go first, then the least recently
     /// used entries, and what the current pull used stays whatever the cap.
     #[test]
@@ -813,7 +904,7 @@ mod tests {
         drop(store.acquire_texture(gpu, &spec()).unwrap());
         assert_eq!(store.bytes_in_use().vram, 4 * one_texture);
 
-        store.trim(MemoryCaps {
+        store.trim(MemoryBytes {
             vram: 2 * one_texture,
             ram: u64::MAX,
         });
@@ -823,7 +914,7 @@ mod tests {
 
         store.begin_pull(PullId(4));
         assert!(store.get(used_now).is_some());
-        store.trim(MemoryCaps::NONE);
+        store.trim(MemoryBytes::ZERO);
         assert!(store.get(recent).is_none());
         assert!(store.get(used_now).is_some());
         assert_eq!(store.bytes_in_use().vram, one_texture);

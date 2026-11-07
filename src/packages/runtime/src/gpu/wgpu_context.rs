@@ -11,20 +11,6 @@ use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OutOfGpuMemory;
 
-/// The wgpu instance our GPUs come from: one whose allocations over the
-/// budget the OS gives the process fail with an out-of-memory error, which
-/// the cache store answers by dropping what it can, rather than losing the
-/// device. DX12 and Vulkan only; elsewhere wgpu gives no such error.
-pub fn new_instance() -> wgpu::Instance {
-    wgpu::Instance::new(wgpu::InstanceDescriptor {
-        memory_budget_thresholds: wgpu::MemoryBudgetThresholds {
-            for_resource_creation: Some(95),
-            for_device_loss: None,
-        },
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    })
-}
-
 /// A number that moves each time the device is recreated, so a simulation
 /// built for the old one is refused rather than run against the new.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,7 +141,7 @@ impl WgpuContext {
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
-        let instance = new_instance();
+        let instance = wgpu::Instance::default();
         let surface = instance
             .create_surface(window)
             .context("creating the window's surface")?;
@@ -175,7 +161,7 @@ impl WgpuContext {
 
     /// For offline rendering (e.g. snapshot tests, image export).
     pub async fn new_headless() -> Result<Self> {
-        let instance = new_instance();
+        let instance = wgpu::Instance::default();
         Self::create(&instance, None).await
     }
 

@@ -28,10 +28,10 @@ impl ColorSpace {
 }
 
 /// An image: what identifies its pixels, its color space, and the one
-/// representation it was made as - pixels on the CPU, or a texture. What it
-/// is also needed as, an upload of its pixels, is a store entry under its key
-/// and format: shared by every image of that key, and dropped on its own.
-/// See `219-Cache Store.md`.
+/// representation it was made as - pixels on the CPU, or a texture. Its
+/// upload to the GPU, when needed, is a store entry keyed by its key and
+/// format, shared by every image of that key and dropped on its own.
+/// See `221-ImageData as a Handle.md`.
 #[derive(Clone, Debug)]
 pub struct ImageData {
     /// Two images of one key hold the same pixels. An op's output takes its
@@ -133,13 +133,17 @@ impl ImageData {
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
 
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
-        if let Some(texture) = self.texture_if_on_gpu(ctx) {
-            return self.resized_gpu(key, &texture, target_size, dst_rect, settings.filter, ctx);
+        match &self.content {
+            ImageContent::Gpu(texture) => {
+                self.resized_gpu(key, texture, target_size, dst_rect, settings.filter, ctx)
+            }
+            ImageContent::Cpu(cpu) => match self.existing_upload(ctx) {
+                Some(texture) => {
+                    self.resized_gpu(key, &texture, target_size, dst_rect, settings.filter, ctx)
+                }
+                None => self.resized_cpu(key, cpu, target_size, dst_rect, settings.filter),
+            },
         }
-        let ImageContent::Cpu(cpu) = &self.content else {
-            return Err(internal_error!("an image made on the GPU has no texture"));
-        };
-        self.resized_cpu(key, cpu, target_size, dst_rect, settings.filter)
     }
 
     /// GPU deep copy into a freshly pooled texture with the same spec, so a
@@ -306,41 +310,45 @@ impl ImageData {
     // TODO(Image) should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
     /// The image as a texture: its own, or its pixels uploaded in the color
     /// space's default format - once for every image of its key, kept in the
-    /// store.
+    /// store when its key is asked for again in a later pull.
     pub fn as_gpu_texture(&self, ctx: &mut TextureContext<'_>) -> Result<PooledTexture> {
-        if let Some(texture) = self.texture_if_on_gpu(ctx) {
+        let cpu = match &self.content {
+            ImageContent::Gpu(texture) => return Ok(texture.clone()),
+            ImageContent::Cpu(cpu) => cpu,
+        };
+        if let Some(texture) = self.existing_upload(ctx) {
             return Ok(texture);
         }
-        let ImageContent::Cpu(cpu) = &self.content else {
-            return Err(internal_error!("an image made on the GPU has no texture"));
-        };
-        let texture = convert_cpu_image_to_gpu(ctx, cpu, self.color_space.default_texture_format())?;
-        ctx.frame.publish_on_submit(Arc::new(KeyedOutputs {
-            key: self.upload_key(),
+        let texture =
+            convert_cpu_image_to_gpu(ctx, cpu, self.color_space.default_texture_format())?;
+        let key = self.upload_key();
+        let upload = Arc::new(KeyedOutputs {
+            key,
             outputs: vec![Data::Image(ImageData::from_gpu(
                 self.key,
                 texture.clone(),
                 self.color_space,
             ))],
-        }));
+        });
+        if ctx.store.was_uploaded_before(key) {
+            ctx.frame.publish_on_submit(upload);
+        } else {
+            ctx.frame.hold_for_the_frame(upload);
+        }
         Ok(texture)
     }
 
-    /// Its texture when it has one already: made on the GPU, or its pixels
-    /// uploaded by this frame or an earlier one.
-    fn texture_if_on_gpu(&self, ctx: &TextureContext<'_>) -> Option<PooledTexture> {
-        let ImageContent::Gpu(texture) = &self.content else {
-            let key = self.upload_key();
-            let upload = ctx.frame.to_be_published(key).or_else(|| ctx.store.get(key))?;
-            return match upload.outputs.first() {
-                Some(Data::Image(ImageData {
-                    content: ImageContent::Gpu(texture),
-                    ..
-                })) => Some(texture.clone()),
-                _ => None,
-            };
-        };
-        Some(texture.clone())
+    /// The upload of its pixels, by this frame or an earlier one.
+    fn existing_upload(&self, ctx: &TextureContext<'_>) -> Option<PooledTexture> {
+        let key = self.upload_key();
+        let upload = ctx.frame.held(key).or_else(|| ctx.store.get(key))?;
+        match upload.outputs.first() {
+            Some(Data::Image(ImageData {
+                content: ImageContent::Gpu(texture),
+                ..
+            })) => Some(texture.clone()),
+            _ => None,
+        }
     }
 
     /// What the upload of its pixels is kept under.
@@ -349,15 +357,15 @@ impl ImageData {
     }
 
     /// What its pixels take in RAM, when they are there.
-    pub(crate) fn cpu_bytes(&self) -> usize {
+    pub(crate) fn cpu_bytes(&self) -> u64 {
         match &self.content {
-            ImageContent::Cpu(cpu) => cpu.0.as_bytes().len(),
+            ImageContent::Cpu(cpu) => cpu.0.as_bytes().len() as u64,
             ImageContent::Gpu(_) => 0,
         }
     }
 
-    /// Whether it lives on the GPU, so a device loss takes it.
-    pub(crate) fn is_on_gpu(&self) -> bool {
+    /// Whether it was made on the GPU, so a device loss takes it.
+    pub(crate) fn is_made_on_gpu(&self) -> bool {
         matches!(self.content, ImageContent::Gpu(_))
     }
 
@@ -662,23 +670,52 @@ fn convert_image_to_format(
 mod tests {
     use super::*;
     use crate::Runtime;
+    use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 
     fn red(key: u8) -> ImageData {
         ImageData::flat_color(Key::of(&key), 1., 0., 0., 1., ImageSize::new(4, 4).unwrap())
     }
 
-    /// The upload is the key's, not the image's: within a frame, and in
-    /// later ones from the store.
+    /// The uploads `images` get in one frame of pull `pull`.
+    fn uploads_in_pull(
+        runtime: &Runtime,
+        store: &CacheStore,
+        pull: u64,
+        images: &[ImageData],
+    ) -> Vec<wgpu::Texture> {
+        store.begin_pull(PullId(pull));
+        let gpu = runtime.gpu();
+        let mut frame = FrameEncoder::new(
+            gpu.clone(),
+            wgpu::util::StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
+            store.clone(),
+        );
+        let uploads = images
+            .iter()
+            .map(|image| {
+                let mut ctx = TextureContext {
+                    gpu,
+                    store,
+                    frame: &mut frame,
+                };
+                (*image.as_gpu_texture(&mut ctx).unwrap()).clone()
+            })
+            .collect();
+        frame.flush().unwrap();
+        uploads
+    }
+
+    /// The upload is the key's, not the image's: within a frame, and once
+    /// its key is asked for in a second pull, in later ones from the store.
     #[test]
     fn two_images_of_one_key_upload_once() {
-        let mut runtime = Runtime::new_headless().unwrap();
-        let (first, same_frame) = runtime
-            .with_frame(|ctx| Ok((red(1).as_gpu_texture(ctx)?, red(1).as_gpu_texture(ctx)?)))
-            .unwrap();
-        let later_frame = runtime.with_frame(|ctx| red(1).as_gpu_texture(ctx)).unwrap();
-        let other_key = runtime.with_frame(|ctx| red(2).as_gpu_texture(ctx)).unwrap();
-        assert_eq!(*first, *same_frame);
-        assert_eq!(*first, *later_frame);
-        assert_ne!(*first, *other_key);
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let first_pull = uploads_in_pull(&runtime, &store, 1, &[red(1), red(1), red(2)]);
+        assert_eq!(first_pull[0], first_pull[1]);
+        assert_ne!(first_pull[0], first_pull[2]);
+        let second_pull = uploads_in_pull(&runtime, &store, 2, &[red(1)]);
+        let third_pull = uploads_in_pull(&runtime, &store, 3, &[red(1)]);
+        assert_eq!(second_pull, third_pull);
     }
 }

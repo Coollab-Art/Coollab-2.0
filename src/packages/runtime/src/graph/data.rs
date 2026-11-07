@@ -44,7 +44,7 @@ impl Data {
     /// database is not.
     pub(crate) fn cpu_bytes(&self) -> u64 {
         let bytes = match self {
-            Data::Image(image) => image.cpu_bytes(),
+            Data::Image(image) => return image.cpu_bytes(),
             Data::Bytes(bytes) => bytes.0.len(),
             Data::Buffer(samples) => samples.len() * size_of::<f32>(),
             Data::MultiChannelBuffer(buffer) => {
@@ -73,7 +73,7 @@ impl Data {
     /// takes with it.
     pub(crate) fn holds_gpu_objects(&self) -> bool {
         match self {
-            Data::Image(image) => image.is_on_gpu(),
+            Data::Image(image) => image.is_made_on_gpu(),
             Data::Value(_)
             | Data::Bytes(_)
             | Data::Buffer(_)

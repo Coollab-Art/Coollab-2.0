@@ -75,7 +75,7 @@ pub(super) fn run_single_variant(
 
     // Each variant simulates the function afresh, so no state - a feedback
     // ring, a switcher's scene - carries over from the variant before. In
-    // benchmark mode the GPU caches go too, so each test starts fair.
+    // benchmark mode the caches go too, so each test starts fair.
     if config.benchmark {
         runtime.clear_caches();
     }

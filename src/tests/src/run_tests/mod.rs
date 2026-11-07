@@ -62,6 +62,19 @@ pub fn run_tests(
     let mut summary = TestsSummary::default();
     let mut all_timings: Vec<TestTiming> = Vec::new();
     let mut runtime = Runtime::new_headless()?;
+    {
+        // What a failure on another machine's GPU needs first.
+        let info = runtime.gpu().adapter.get_info();
+        let (caps, _) = runtime.memory_caps_and_use();
+        println!(
+            "GPU: {} ({:?}, {:?}), cache caps: {} MiB on the GPU, {} MiB in RAM",
+            info.name,
+            info.backend,
+            info.device_type,
+            caps.vram >> 20,
+            caps.ram >> 20
+        );
+    }
     let mut tmp_files_created: HashSet<OsString> = HashSet::new();
 
     // Every source renders every variant and every one of its frames, so the
