@@ -1,0 +1,171 @@
+//! A function the `Runtime` runs, with everything that is its own and not the
+//! runtime's: its instantiated ops and their state, its clock, the audio it
+//! leases, and which GPU device it was built for. Owned by whoever runs it -
+//! the preview, an export, a test - which steps it and renders it through
+//! the `Runtime`.
+
+use crate::audio::AudioLease;
+use crate::graph::RtFunction;
+use crate::prelude::*;
+use std::time::Duration;
+use values::prelude::*;
+use variables::prelude::*;
+use web_time::Instant;
+
+/// The GPU device a simulation was built for was lost since: the function
+/// has to be instantiated again, against the recreated device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceLost;
+
+/// A number that moves each time the device is recreated, so a simulation
+/// built for the old one is refused rather than run against the new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceGeneration(pub(crate) u64);
+
+/// A live function with its clock and the state its ops keep, owned by
+/// whoever renders it: the preview, an export, a test (`216-Shared Runtime
+/// and Simulation.md`).
+#[derive(Debug)]
+pub struct Simulation {
+    pub(crate) function: RtFunction,
+    pub(crate) generation: DeviceGeneration,
+    /// Held for as long as the function reads audio.
+    _audio: Option<AudioLease>,
+    /// When the clock was last stepped: what the next step's real delta is
+    /// measured from.
+    last_step: Option<Instant>,
+}
+
+impl Simulation {
+    pub(crate) fn new(
+        function: RtFunction,
+        generation: DeviceGeneration,
+        audio: Option<AudioLease>,
+    ) -> Self {
+        Self {
+            function,
+            generation,
+            _audio: audio,
+            last_step: None,
+        }
+    }
+
+    /// Advances Time, FrameIndex and Date by the real time elapsed since the
+    /// last call (none on the first), and lets the ops do what they do once
+    /// per frame. Call once per frame, before rendering.
+    pub fn step(&mut self, variables: &mut dyn VariableStore) -> Result<()> {
+        let now = Instant::now();
+        let real_delta = self.last_step.map_or(Duration::ZERO, |last| now - last);
+        self.last_step = Some(now);
+        self.step_by(variables, real_delta)
+    }
+
+    /// [`Self::step`] with the delta given, for a caller that owns the clock:
+    /// a test rendering at a fixed rate, an export.
+    pub fn step_by(
+        &mut self,
+        variables: &mut dyn VariableStore,
+        real_delta: Duration,
+    ) -> Result<()> {
+        // See `65-Time and FrameIndex Variable Types.md`.
+        update_time(variables, real_delta.as_nanos() as i64)?;
+        update_frame_index(variables);
+        update_date(variables);
+        self.function.on_before_frame(variables);
+        // TODO(Runtime) Event
+        Ok(())
+    }
+
+    /// What degrades the render right now without failing it: read it every
+    /// frame, a warning goes away with its cause.
+    pub fn warnings(&self) -> Vec<Error> {
+        let mut warnings = Vec::new();
+        self.function.collect_warnings(&mut warnings);
+        warnings
+    }
+}
+
+#[instrument(level = "trace", skip_all)]
+fn update_time(
+    variables: &mut dyn VariableStore,
+    real_delta_time_in_nanoseconds: i64,
+) -> Result<()> {
+    let global_time_speed = match variables.get(VariableIdRef::new(
+        crate::system_variables::GLOBAL_TIME_SPEED_ID,
+    )) {
+        Some(NamedVariable {
+            value: ValueWithMetadata::Float(value, _),
+            ..
+        }) => value.0,
+        // The app that owns the blackboard must seed it before driving
+        // time, so a missing one is that app's bug, not the user's.
+        _ => {
+            return Err(internal_error!(
+                "the global_time_speed system variable is missing or not a Float - register it via register_system_variables before updating variables"
+            ));
+        }
+    };
+
+    variables.for_each_mut(&mut |_, named_variable| {
+        if let ValueWithMetadata::Time(value, metadata) = &mut named_variable.value {
+            // Skip the first increment so the first frame sees time=0 (ISF spec).
+            // Also reset by Switcher on scene change.
+            if !value.has_been_updated {
+                value.has_been_updated = true;
+                return;
+            }
+            if metadata.is_paused {
+                // set_time with same value produces delta_time=0
+                let t = value.time_in_nanoseconds_i64();
+                value.set_time_in_nanoseconds_i64(t);
+                return;
+            }
+            let speed = metadata.speed * global_time_speed;
+            let delta_nanos = match metadata.timestep {
+                TimestepMode::Realtime => real_delta_time_in_nanoseconds,
+                TimestepMode::Fixed {
+                    nanoseconds_per_step,
+                } => nanoseconds_per_step,
+            };
+            let scaled_delta_nanos = (delta_nanos as f64 * speed) as i64;
+            value.set_time_in_nanoseconds_i64(value.time_in_nanoseconds_i64() + scaled_delta_nanos);
+        }
+    });
+    Ok(())
+}
+
+fn update_frame_index(variables: &mut dyn VariableStore) {
+    variables.for_each_mut(&mut |_, named_variable| {
+        if let ValueWithMetadata::FrameIndex(value, metadata) = &mut named_variable.value {
+            if !value.has_been_updated {
+                value.has_been_updated = true;
+                return;
+            }
+            if !metadata.is_paused {
+                value.increment();
+            }
+        }
+    });
+}
+
+/// Only Date variables with `auto_update` enabled, from the real wall clock -
+/// so shaders see the current date even when simulation time is paused.
+fn update_date(variables: &mut dyn VariableStore) {
+    let now = chrono::Local::now();
+    let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f64
+        + chrono::Timelike::nanosecond(&now) as f64 / 1_000_000_000.0;
+    let year = chrono::Datelike::year(&now) as f64;
+    let month = chrono::Datelike::month(&now) as f64;
+    let day = chrono::Datelike::day(&now) as f64;
+
+    variables.for_each_mut(&mut |_, named_variable| {
+        if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value
+            && metadata.auto_update
+        {
+            value.0.x = year;
+            value.0.y = month;
+            value.0.z = day;
+            value.0.w = seconds_in_day;
+        }
+    });
+}

@@ -23,7 +23,7 @@ pub(super) struct VariantTiming {
     /// single variant, `<kind>/<group>/<test>-<variant>` when it declares several.
     /// Same spelling as the variant's reference images, minus the frame.
     pub(super) label: String,
-    /// Blackboard + `set_rt_function`.
+    /// Blackboard + `Runtime::simulate`.
     pub(super) instantiate: Duration,
     /// One entry per frame this variant rendered.
     pub(super) frame_renders: Vec<Duration>,

@@ -7,17 +7,18 @@
 //! order, and paints the output if it has somewhere to show it. Why the
 //! split: `194-Editor UI Tests.md`.
 //!
-//! The `Runtime` shares the wgpu device egui draws with, and graph rendering
-//! runs synchronously on the UI thread, right before egui; compiling runs as a
-//! task on the Cpu lane (see `graph`). That is the simplest shape, deliberately,
-//! not the settled one - how the editor should hold and share a `Runtime` is
-//! still open (see `obsidian-vault/Coollab/Editor.md` and `Runtime.md`).
+//! The `Runtime` shares the wgpu device egui draws with and holds what every
+//! simulation shares; the editor owns the preview's `Simulation`, stepped
+//! and rendered synchronously on the UI thread, right before egui; compiling
+//! runs as a task on the Cpu lane (see `graph`). That is the simplest shape,
+//! deliberately, not the settled one - the runtime redesign's later steps
+//! split step from render (see `obsidian-vault/Coollab/Runtime.md`).
 //!
 //! The UI thread owns the task system's Main and Gpu lanes, and polls them
 //! every frame: Main before the UI, handing its slices the `EditorState`
 //! itself (a task applies its result by issuing a command, or by reaching
 //! what no command can); Gpu right after the live render, handing its slices
-//! the `Runtime`.
+//! the [`GpuLane`]: the `Runtime`, the preview's simulation and its variables.
 //!
 //! What the editor owns lives here; the frame's steps in `frame`; keeping the
 //! preview compiled and rendered in `graph`; drawing the UI into a texture in
@@ -46,7 +47,8 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use coollab_scenes::SceneLibrary;
-use runtime::{Runtime, register_system_variables};
+use runtime::operations::prelude::RtFunctionDesc;
+use runtime::{Runtime, Simulation, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 
@@ -183,8 +185,9 @@ pub struct EditorState {
     tasks: Tasks,
     /// The preview's compile in flight, until the frame that applies it.
     compiling: Option<Compiling>,
-    runtime: Runtime,
-    blackboard: Blackboard,
+    /// The runtime, the preview's simulation and its variables: what the
+    /// Gpu lane's slices are handed.
+    gpu: GpuLane,
     preview: Option<Preview>,
     /// The size the Preview tab had last frame - an input to rendering, known
     /// before anything has been rendered and kept when a compile fails.
@@ -286,8 +289,8 @@ impl EditorState {
         });
         // Each Gpu slice in its own error scopes: what the GPU refuses during
         // a background job's step fails that job, not the next live frame.
-        tasks.set_slice_scope(Lane::Gpu, |runtime: &mut Runtime, slice| {
-            runtime.catch_errors("run a background job's step", |runtime| slice(runtime))
+        tasks.set_slice_scope(Lane::Gpu, |lane: &mut GpuLane, slice| {
+            lane.catch_errors("run a background job's step", slice)
         });
 
         errors.set_repaint(egui_ctx);
@@ -388,8 +391,11 @@ impl EditorState {
             watch_looked_for_at: None,
             tasks,
             compiling: None,
-            runtime,
-            blackboard,
+            gpu: GpuLane {
+                runtime,
+                preview: None,
+                blackboard,
+            },
             preview: None,
             preview_size: None,
             errors,
@@ -487,4 +493,33 @@ fn load_debug_options(user_directory: &Path, errors: &mut Errors, toasts: &mut T
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (user_directory, errors, toasts); // A browser saves none.
+}
+
+/// What a Gpu-lane slice is handed: the shared `Runtime`, and the preview's
+/// simulation with the variables it renders with, for a job that renders the
+/// preview itself (an export). The simulation is kept with the desc it came
+/// from, to simulate it again if the device is lost; `None` until a compile
+/// landed. One owned struct because the lane's resource must be `'static`
+/// (`216-Shared Runtime and Simulation.md`).
+pub struct GpuLane {
+    pub runtime: Runtime,
+    pub preview: Option<(Simulation, Arc<RtFunctionDesc>)>,
+    pub blackboard: Blackboard,
+}
+
+impl GpuLane {
+    /// The preview's simulation, to render it.
+    pub fn simulation(&mut self) -> Option<&mut Simulation> {
+        self.preview.as_mut().map(|(simulation, _)| simulation)
+    }
+
+    /// `Runtime::catch_errors`, around a callback that needs the whole lane.
+    pub fn catch_errors<T>(
+        &mut self,
+        what_failed: &str,
+        callback: impl FnOnce(&mut GpuLane) -> T,
+    ) -> Result<T> {
+        let device = self.runtime.wgpu().device.clone();
+        runtime::catch_device_errors(&device, what_failed, || callback(self))
+    }
 }

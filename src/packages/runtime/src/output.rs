@@ -49,18 +49,18 @@ pub struct WindowOutput {
 }
 
 impl WindowOutput {
-    pub fn new(ctx: &WgpuContext) -> Self {
-        // TODO(Runtime) splitting WgpuContext into a base GPU context and a windowed context would avoid this unwrap
+    pub fn new(ctx: &WgpuContext) -> Result<Self> {
+        // TODO(Runtime) splitting WgpuContext into a base GPU context and a windowed context would make this error impossible
         let surface = ctx
             .surface
             .as_ref()
-            .expect("WindowOutput requires a WgpuContext with a surface");
+            .internal_context("a window output needs a GPU context with a surface")?;
         let swapchain_capabilities = surface.get_capabilities(&ctx.adapter);
         let swapchain_format = prefer_non_srgb_surface_format(&swapchain_capabilities.formats);
 
-        Self {
+        Ok(Self {
             output_blitter: TextureBlitter::new(&ctx.device, swapchain_format),
-        }
+        })
     }
 }
 

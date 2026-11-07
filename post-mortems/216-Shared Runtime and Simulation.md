@@ -1,0 +1,21 @@
+# Shared Runtime and Simulation
+
+*2026 November 7*
+
+*Status: implemented - step 1 of the runtime execution-model redesign (`214-Scene Formats.md` was step 0; the plan file `~/.claude/plans/pasted-content-id-9750-context-calm-walrus.md` holds the steps after).*
+
+The `Runtime` used to hold the one live function (`set_rt_function`), its clock and the audio input, and every caller rendered that one function through it: an export at another size disturbed the preview's frame history and video state, and a thumbnail would have needed a `Runtime` of its own. Now the `Runtime` holds only what every simulation shares - the wgpu device and the caches on it, the `AudioService`, the files root - and each caller owns its `Simulation`s: `Runtime::simulate(desc)` instantiates one, the caller steps it (`Simulation::step`, or `step_by(dt)` when it owns the clock) and renders it (`Runtime::render(&mut simulation, variables, size)`). The preview, the PNG export and each test variant own one.
+
+## Alternatives considered
+
+**Instances carry a device generation, vs. the `Runtime` dropping every function on device loss.** `take_function_dropped` told the editor its function was gone, and the editor recompiled. With instances the `Runtime` can't reach, `recover_from_device_loss` bumps a `DeviceGeneration` instead, and `render` refuses a simulation built under an older one with a `DeviceLost` attachment. The editor keeps the `Arc<RtFunctionDesc>` next to its simulation and simulates it again from that, which is cheaper than a recompile and needs no "last compiled" bookkeeping.
+
+**Audio as leases on a service, vs. opened by whoever instantiates.** A function reading audio needs the input open for as long as it lives, and several simulations may need it at once with different buffer durations. `Runtime::simulate` takes an `AudioLease` sized by the function's need - cheap, any thread, since step 2 moves instantiation onto the compile worker - and `AudioService::poll`, called from the frame, opens the device for the longest lease and closes it when the last goes. Opening in `simulate` was rejected for that reason: the device would open on a worker, and the `TODO(Audio)` about opening on the UI thread moves rather than closes.
+
+**The Gpu lane's resource is one owned struct, vs. a struct of borrows built per frame.** A Gpu slice (the PNG export) renders the preview's simulation with its variables, so it needs the runtime, the simulation and the blackboard together. `Tasks::poll<G: 'static>` takes the lane's resource as one owned type, so a `GpuLane { runtime, preview, blackboard }` the editor owns as a field is the shape; a borrowing struct built at poll time can't be `'static`. `GpuLane::catch_errors` wraps every slice, which is why `catch_device_errors` is now exported from `runtime` (the `TODO(Runtime) we should not expose wgpu` stands). The export still renders the preview's own simulation, so it still moves its state and renders at another size: carried as a `TODO(Runtime)` in `preview_png.rs` until the step/render split.
+
+**One `Simulation` per test variant, vs. one per source shared across its variants.** A variant is one configuration of a source; sharing a simulation across them would carry a feedback ring or a switcher's scene from one variant's frames into the next's frame 0, which is what `runtime.reset` per variant already prevented. Per variant it stays; only the GPU caches are cleared, and only in benchmark mode (`72-Benchmark Cache Reset.md`).
+
+**Tests step by a fixed 1/60 s, vs. the real elapsed time.** `update_variables` measured `Instant::now()`, so a test's `TIME` depended on how long the previous frame took. `Simulation::step_by` takes the delta, and the tests pass a fixed one: the time variables are the same on every machine. The snapshot suite stayed green (361/361), so no reference depended on the real clock.
+
+**`runtime::render_loop` deleted, vs. ported to a `Simulation`.** The dioxus-era loop rendered whatever the `Runtime` held, which is nothing now; porting it would mean inventing an `Arc<Mutex<Simulation>>` handoff for a loop with no caller, which is the output-window redesign the plan defers. `Render Output.md` keeps the direction and `63-NDI Output.md` the starting point; `Runtime.md` had already asked whether to delete it.

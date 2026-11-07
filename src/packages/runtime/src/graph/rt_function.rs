@@ -34,19 +34,6 @@ pub struct RtFunction {
 }
 
 impl RtFunction {
-    /// Infallible counterpart to `new`, used as the initial / reset state.
-    pub fn empty() -> Self {
-        Self {
-            graph: DiGraph::new(),
-            execution_order: Vec::new(),
-            op_caches: Vec::new(),
-            op_inputs: Vec::new(),
-            sources: Vec::new(),
-            output: None,
-            frame_histories: FrameHistoryStore::default(),
-        }
-    }
-
     pub fn new(wgpu: &WgpuContext, desc: &RtFunctionDesc) -> Result<Self> {
         let mut graph = DiGraph::new();
 

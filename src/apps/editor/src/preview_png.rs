@@ -5,9 +5,10 @@
 //! (`192-Task System.md`).
 
 use crate::command::CommandOutput;
+use crate::editor_state::GpuLane;
 use crate::files;
 use crate::preview::encode_png;
-use runtime::{PendingReadback, Runtime};
+use runtime::PendingReadback;
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
@@ -19,9 +20,12 @@ use utils::{AlreadyExists, user_error};
 use utils::{ImageSize, Result};
 use variables::prelude::Blackboard;
 
-/// Renders one frame of the preview at `size` on the Gpu lane, then
-/// [`png_from_readback`]. Time is not stepped: the frame shows the instant
-/// `blackboard` was copied at.
+/// Renders one frame of the preview's simulation at `size` on the Gpu lane,
+/// then [`png_from_readback`]. Time is not stepped: the frame shows the
+/// instant `blackboard` was copied at.
+// TODO(Runtime) renders the preview's own simulation, which moves its state
+// (frame history, video players) - and at another size; the runtime
+// redesign's step/render split gives the export a render of its own.
 async fn render_preview_png(
     task: &TaskContext,
     blackboard: Blackboard,
@@ -29,8 +33,14 @@ async fn render_preview_png(
 ) -> Result<Vec<u8>> {
     task.progress().set_status("rendering");
     let readback = task
-        .gpu(move |runtime: &mut Runtime| -> Result<_> {
-            let image = runtime.render(&blackboard, size)?;
+        .gpu(move |lane: &mut GpuLane| -> Result<_> {
+            let GpuLane {
+                runtime, preview, ..
+            } = lane;
+            let (simulation, _) = preview.as_mut().ok_or_else(|| {
+                user_error!("nothing is compiled yet").fix("wait for the preview to compile")
+            })?;
+            let image = runtime.render(simulation, &blackboard, size)?;
             runtime.submit_image_readback(&image)
         })
         .await??;

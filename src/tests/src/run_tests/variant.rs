@@ -73,9 +73,12 @@ pub(super) fn run_single_variant(
         },
     };
 
-    // Reset the runtime, preserving the expensive wgpu context.
-    // In benchmark mode, reset GPU caches so each test starts fair.
-    runtime.reset(config.benchmark /* reset_gpu_caches */);
+    // Each variant simulates the function afresh, so no state - a feedback
+    // ring, a switcher's scene - carries over from the variant before. In
+    // benchmark mode the GPU caches go too, so each test starts fair.
+    if config.benchmark {
+        runtime.clear_gpu_caches();
+    }
 
     let instantiate_start = config.benchmark.then(Instant::now);
 
@@ -87,13 +90,16 @@ pub(super) fn run_single_variant(
         }
     };
 
-    if let Err(e) = runtime.set_rt_function(desc) {
-        results.push(failed(
-            None,
-            format!("Failed to set op sequence: {}", describe_error(&e)),
-        ));
-        return (results, timing);
-    }
+    let mut simulation = match runtime.simulate(desc) {
+        Ok(simulation) => simulation,
+        Err(e) => {
+            results.push(failed(
+                None,
+                format!("Failed to instantiate: {}", describe_error(&e)),
+            ));
+            return (results, timing);
+        }
+    };
 
     timing.instantiate = instantiate_start.map_or(Duration::ZERO, |start| start.elapsed());
 
@@ -155,6 +161,7 @@ pub(super) fn run_single_variant(
 
         let (produced, render_duration) = match produce_up_to_target_frame(
             runtime,
+            &mut simulation,
             &mut blackboard,
             render_size,
             &mut current_frame,

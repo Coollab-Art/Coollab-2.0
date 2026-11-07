@@ -24,6 +24,7 @@ use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::Path;
 use timing::{TestTiming, print_benchmark_results};
+use utils::Result;
 
 /// Configuration shared by every layer of a test run. Built once in `main` and
 /// threaded by reference all the way down; the leaf comparison helpers take only
@@ -54,10 +55,13 @@ impl TestRunConfig<'_> {
 
 /// Runs every test and returns the results, plus the set of file names written
 /// into `tmp/` (tmp is flat) so the caller can delete stale leftovers.
-pub fn run_tests(tests: Vec<TestDef>, config: &TestRunConfig) -> (TestsSummary, HashSet<OsString>) {
+pub fn run_tests(
+    tests: Vec<TestDef>,
+    config: &TestRunConfig,
+) -> Result<(TestsSummary, HashSet<OsString>)> {
     let mut summary = TestsSummary::default();
     let mut all_timings: Vec<TestTiming> = Vec::new();
-    let mut runtime = Runtime::new_headless();
+    let mut runtime = Runtime::new_headless()?;
     let mut tmp_files_created: HashSet<OsString> = HashSet::new();
 
     // Every source renders every variant and every one of its frames, so the
@@ -111,7 +115,7 @@ pub fn run_tests(tests: Vec<TestDef>, config: &TestRunConfig) -> (TestsSummary, 
         print_benchmark_results(&all_timings);
     }
 
-    (summary, tmp_files_created)
+    Ok((summary, tmp_files_created))
 }
 
 fn format_result_line(result: &TestResult, run_mode: RunMode, verbose: bool) -> Option<String> {

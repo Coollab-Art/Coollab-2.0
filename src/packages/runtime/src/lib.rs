@@ -30,10 +30,7 @@ pub mod operations;
 mod output;
 pub mod output_configuration;
 mod prelude;
-// Native only: runs on its own thread, and a browser page has one surface, not
-// output windows.
-#[cfg(not(target_arch = "wasm32"))]
-pub mod render_loop;
+mod simulation;
 mod system_variables;
 mod text_data;
 mod vertex_buffer_data;
@@ -42,8 +39,9 @@ pub use audio::AudioDeviceInfo;
 pub use executor::Runtime;
 pub use gpu::wgpu_context::WgpuContext; // TODO(Runtime) should be private, owned by the Runtime? The editor's image export (`preview_png.rs`) goes through the Runtime today, so nothing else needs it
 pub use gpu::wgpu_context::{
-    configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
+    catch_device_errors, configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
 };
 pub use image_data::{ColorSpace, ImageData, PendingReadback, ReadbackData};
 pub use output::{Output, PresentOutcome, PreviewRect};
+pub use simulation::{DeviceLost, Simulation};
 pub use system_variables::register_system_variables;

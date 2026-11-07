@@ -72,8 +72,8 @@ Not yet implemented:
 - Suboutputs / "Mimic" (lightweight outputs reusing a parent's texture)
 - Display mapping (multiple outputs tiling a big image)
 - "Screen" output type (maybe this mode is a bad idea?)
-- Per-output render graph + variable store. Today only the first output drives time (`is_time_driver: true`); others call `render()` without advancing time, and the preview drives time when no outputs exist. This is marked as a hack in `render_loop.rs` - the long-term shape is each output owning its own render graph and variable store so it can advance independently.
-- Per-frame full [[Blackboard]] clone in `RenderLoop` ([[Performance]]). `render_loop.rs` clones the entire `HashMap<VariableId, NamedVariable>` (all String IDs + variant payloads) every frame, per output, to release the lock before `rt.render()`. Several outputs at 60 fps = hundreds of HashMap clones/second. Options: (a) hold the [[Blackboard]] guard across `rt.render()` - the lock-ordering invariant (Runtime first, then [[Blackboard]]) is already respected on the render thread, so this is sound; (b) `Arc<Blackboard>` with `arc_swap` for cheap snapshotting. Audit first: any site that locks [[Blackboard]] during render would deadlock under (a). Becomes moot once each output owns its own [[Variable]] store (see bullet above).
+- Per-output render graph + variable store: each output owning its own `Simulation` and variable store so it can advance independently - or several outputs sharing one simulation, stepped once by one driver, each rendering it at its own vsync (the [[Runtime]] redesign's direction).
+- When an output loop renders on its own thread, don't clone the whole [[Blackboard]] per frame to release its lock before rendering (the deleted dioxus loop did, `216-Shared Runtime and Simulation.md`; [[Performance]]): hold the guard across the render (lock ordering: Runtime first, then [[Blackboard]]), or snapshot an `Arc<Blackboard>` with `arc_swap`. Moot once each output owns its own [[Variable]] store (see bullet above).
 
 ## Followups from [63-NDI Output](../../post-mortems/63-NDI%20Output.md)
 
@@ -91,7 +91,7 @@ Salvaged from the deleted post-mortem 47-Multi-Window (it described the dead Dio
 - macOS requires the winit event loop on the main thread - rules out spawning the window/event loop on a background thread, so the editor's event loop must host the output windows.
 ## Frame loop / output manager, redesigned (from the [[Task]] system design)
 
-- Resurrect and redesign the dioxus prototype's `RenderLoop` as a reusable package, since the [[Coollab Player]] needs it whether or not Play ([[Perform Mode]]) is a separate process.
+- Design the output loop anew as a reusable package, from `63-NDI Output.md` and `62-Output System.md` (the dioxus prototype's `RenderLoop` is deleted, `216-Shared Runtime and Simulation.md`), since the [[Coollab Player]] needs it whether or not Play ([[Perform Mode]]) is a separate process.
 	- One clock evaluates the graph once per tick, producing every output node at once. If each output rendered the graph at its own rate, stateful ops ([[Feedback]], simulations) would advance at different speeds.
 	- Each output presents the *latest* frame at its own vsync: Mailbox where available, else a small present thread per output that only copies and presents. Ticks at the fastest output's rate, so no output is ever more than one frame behind (same conclusion as the LED-output bullet in [[Roadmap Dev]]).
 	- Fixed-update nodes get their own clock, separate from the render clock (see [[Global Architecture]]).

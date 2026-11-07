@@ -64,11 +64,6 @@ impl EditorState {
         }
         self.refresh_origins();
         self.copy_asset_files();
-        // A device loss or a reset emptied the runtime: the graph has to be
-        // compiled and handed to it again, however unchanged it is.
-        if self.runtime.take_function_dropped() {
-            self.last_compiled = None;
-        }
         let compile_key = self.compile_key();
         self.copying_assets.retain(|copy| !copy.is_finished());
         if self.last_compiled != Some(compile_key) && self.copying_assets.is_empty() {
@@ -88,7 +83,13 @@ impl EditorState {
             utils::internal_error!("a pretend render error, from the Debug menu")
         });
         self.errors.set_status_from(StatusKey::Render, rendered);
-        let warning = Error::merged("the preview renders with warnings", self.runtime.warnings());
+        let warning = Error::merged(
+            "the preview renders with warnings",
+            self.gpu
+                .simulation()
+                .map(|simulation| simulation.warnings())
+                .unwrap_or_default(),
+        );
         let warning =
             debug_options::or_pretend(&FAULT_RENDER_WARNING, warning.map_or(Ok(()), Err), || {
                 utils::unsupported_error!(
@@ -99,19 +100,18 @@ impl EditorState {
             .set_status_from(StatusKey::RenderWarning, warning);
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
-        self.tasks
-            .poll(Lane::Gpu, &mut self.runtime, Budget::Count(1));
+        self.tasks.poll(Lane::Gpu, &mut self.gpu, Budget::Count(1));
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
         let polled =
-            debug_options::or_pretend(&FAULT_GPU_DEVICE, self.runtime.poll_device(), || {
+            debug_options::or_pretend(&FAULT_GPU_DEVICE, self.gpu.runtime.poll_device(), || {
                 utils::user_error!("the GPU device was lost (pretend, from the Debug menu)")
                     .fix("turn off Fault: Gpu device lost in the Debug menu")
             });
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
         let audio = debug_options::or_pretend(
             &FAULT_AUDIO_DEVICE,
-            self.runtime.audio_failure().map_or(Ok(()), Err),
+            self.gpu.runtime.audio_failure().map_or(Ok(()), Err),
             || {
                 utils::user_error!("the audio input can't be opened (pretend, from the Debug menu)")
                     .fix("turn off Fault: Audio device in the Debug menu")
@@ -144,8 +144,8 @@ impl EditorState {
         let nodes_menu_request = &mut self.nodes_menu_request;
         let preview = self.preview.as_ref();
         let mut preview_source = RuntimePreview {
-            runtime: &mut self.runtime,
-            blackboard: &self.blackboard,
+            runtime: &mut self.gpu.runtime,
+            blackboard: &self.gpu.blackboard,
             preview,
         };
         let preview_size = &mut self.preview_size;

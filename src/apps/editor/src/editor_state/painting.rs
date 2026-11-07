@@ -92,7 +92,7 @@ impl EditorState {
             // One readback each: a `PendingReadback` is awaited once, and
             // two captures in one frame are rare.
             for waiting in due {
-                waiting.send(self.runtime.submit_image_readback(&image));
+                waiting.send(self.gpu.runtime.submit_image_readback(&image));
             }
         }
 
@@ -140,7 +140,7 @@ impl EditorState {
     /// Same size and format as the host's target, since egui's pipeline was
     /// built for that format.
     fn acquire_capture_target(&mut self, [width, height]: [u32; 2]) -> PooledTexture {
-        self.runtime.texture_pool_mut().acquire(
+        self.gpu.runtime.texture_pool_mut().acquire(
             &self.device,
             &TextureSpec {
                 size: ImageSize::new_clamped(width, height),

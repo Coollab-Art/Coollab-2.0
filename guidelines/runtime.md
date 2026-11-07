@@ -1,6 +1,6 @@
 # Runtime - Rules and Gotchas
 
-On-demand deep-dive for the `runtime` package (GPU objects, video, execution, output). Read before touching GPU resource creation, the render loop, blitting, or video/audio I/O. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
+On-demand deep-dive for the `runtime` package (GPU objects, video, execution, output). Read before touching GPU resource creation, frame execution, blitting, or video/audio I/O. Part of the guidelines set; `GENERAL.md` holds the always-on rules.
 
 ## Preferred APIs and helpers
 
@@ -18,7 +18,7 @@ Reach for the project's helper instead of the raw/std one.
 - **A compiler or scene builder never injects a resize node to match the render size** - `Runtime::render` fits the final output to the requested `render_size` at the output boundary, so every producer may output its own size. Only the final returned image is guaranteed to equal `render_size`. See `81-Render Size at the Output Boundary.md`
   - The boundary uses `Fit` (preserve aspect ratio + letterbox), so a producer whose output is *resolution-independent* and meant to FILL the frame must already be render-size - otherwise it gets centered with transparent bars (a 1x1 uniform becomes a centered square). Give such a producer a `size` pin fed by `DtnRenderSize`. See `103-FlatColor Output Size Pin.md`.
 
-- **A detached thread with no caller hands what goes wrong to its owner rather than logging it** (`guidelines/GENERAL.md`, "When to log"): the render loop keeps its last frame's failure for its owner to read as a status (`RenderLoop::failure`); the audio callback counts and flags, and the frame logs.
+- **A detached thread with no caller hands what goes wrong to its owner rather than logging it** (`guidelines/GENERAL.md`, "When to log"): the audio capture keeps why its stream stopped for its owner to read as a status (`AudioCapture::failure`), and the frame logs what the callback only counted.
 
 ## Gotchas
 

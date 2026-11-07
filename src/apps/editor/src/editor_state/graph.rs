@@ -7,6 +7,7 @@
 //! with a spinner once the wait is long enough to notice.
 
 use super::EditorState;
+use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::FAULT_COMPILE;
 use crate::document::{NodeId, input_id};
@@ -17,9 +18,11 @@ use crate::scene_library::{NodeFileChange, apply_node_file_changes};
 use compiler::data_graph::DataGraph;
 use coollab_formats::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
+use runtime::DeviceLost;
 use runtime::operations::prelude::{DataType, RtFunctionDesc};
 use runtime::{Runtime, register_system_variables};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
@@ -116,8 +119,8 @@ impl Task for PreviewCompile {
 
 impl EditorState {
     /// Start compiling what the user authored, superseding a compile still
-    /// running. The runtime keeps the function it has until the new one
-    /// lands, so the preview goes on showing the last good frame meanwhile.
+    /// running. The preview keeps the simulation it has until the new one
+    /// lands, so it goes on showing the last good frame meanwhile.
     /// A graph that cannot even be built is the `Compile` status, pointed at
     /// its node when the error knows one.
     pub(super) fn start_compile(&mut self) {
@@ -155,9 +158,9 @@ impl EditorState {
         self.errors.set_status(StatusKey::Compile, error, location);
     }
 
-    /// Hands a finished compile to the runtime, and records how it went as
-    /// the `Compile` status: a compile that lands clears it. Nothing happens
-    /// while none has finished.
+    /// Simulates a finished compile for the preview, and records how it went
+    /// as the `Compile` status: a compile that lands clears it. Nothing
+    /// happens while none has finished.
     pub(super) fn apply_finished_compile(&mut self) {
         let Some(Compiling { handle }) = self
             .compiling
@@ -176,7 +179,7 @@ impl EditorState {
         };
         match end {
             TaskEnd::Done(desc) => {
-                let applied = self.apply_compiled(&desc);
+                let applied = self.apply_compiled(Arc::new(desc));
                 self.errors.set_status_from(StatusKey::Compile, applied);
             }
             // Cancelled from the monitor: the preview stays as it is until
@@ -189,18 +192,18 @@ impl EditorState {
         }
     }
 
-    fn apply_compiled(&mut self, desc: &RtFunctionDesc) -> Result<()> {
-        self.runtime.set_rt_function(desc)?;
+    fn apply_compiled(&mut self, desc: Arc<RtFunctionDesc>) -> Result<()> {
+        let simulation = self.gpu.runtime.simulate(&desc)?;
+        self.gpu.preview = Some((simulation, desc.clone()));
 
-        // Seed the blackboard from the freshly declared variables. The desc is
-        // not kept: from here the runtime owns the function and the blackboard
-        // owns the variables, whose values the document then provides.
+        // Seed the blackboard from the freshly declared variables: from here
+        // the blackboard owns them, and the document provides their values.
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
         for (id, variable) in desc.all_variables() {
             blackboard.register(id.clone(), variable.clone());
         }
-        self.blackboard = blackboard;
+        self.gpu.blackboard = blackboard;
         self.project_authored_values();
         Ok(())
     }
@@ -231,6 +234,7 @@ impl EditorState {
                 }
                 // Not compiled - upstream of nothing the preview shows.
                 let Some(variable) = self
+                    .gpu
                     .blackboard
                     .get_mut(&node.payload.unwired_pin_variable(pin))
                 else {
@@ -267,11 +271,28 @@ impl EditorState {
         };
         self.project_authored_values();
         if let Some(project) = &self.projects.current {
-            self.runtime.set_files_root(project.folder());
+            self.gpu.runtime.set_files_root(project.folder());
         }
-        self.runtime.update_variables(&mut self.blackboard)?;
-        let image = self.runtime.render(&self.blackboard, render_size)?;
-        let texture = self.runtime.as_gpu_texture(&image)?;
+        let GpuLane {
+            runtime,
+            preview,
+            blackboard,
+        } = &mut self.gpu;
+        let Some((simulation, _)) = preview else {
+            return Ok(()); // Nothing compiled yet.
+        };
+        simulation.step(blackboard)?;
+        let image = match runtime.render(simulation, blackboard, render_size) {
+            Ok(image) => image,
+            // The device was recreated: the simulation has to be built for the
+            // new one, from the desc kept for that.
+            Err(error) if error.find::<DeviceLost>().is_some() => {
+                self.resimulate_after_device_loss();
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        let texture = runtime.as_gpu_texture(&image)?;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         match &mut self.preview {
@@ -335,6 +356,21 @@ impl EditorState {
         // The project runs its own copies: a library file it copied shows an
         // update on the nodes using it, which the user accepts or not.
         apply_node_file_changes(&mut self.scene_library, changes);
+    }
+
+    /// Builds the preview's simulation again, for the recreated device, from
+    /// the desc the last compile produced. A failure is the next frame's
+    /// render error.
+    fn resimulate_after_device_loss(&mut self) {
+        if let Some((_, desc)) = &self.gpu.preview {
+            let desc = desc.clone();
+            self.gpu.preview = self
+                .gpu
+                .runtime
+                .simulate(&desc)
+                .ok()
+                .map(|simulation| (simulation, desc));
+        }
     }
 
     /// Everything the compiled function depends on. Moving a node is not in

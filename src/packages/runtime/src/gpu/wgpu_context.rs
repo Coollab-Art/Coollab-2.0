@@ -96,13 +96,15 @@ fn setup_device_error_handlers(
 }
 
 impl WgpuContext {
-    pub async fn new<W>(window: W, window_size: ImageSize) -> Self
+    pub async fn new<W>(window: W, window_size: ImageSize) -> Result<Self>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
         let instance = wgpu::Instance::default();
-        let surface = instance.create_surface(window).unwrap();
-        let mut context = Self::create(&instance, Some(&surface)).await;
+        let surface = instance
+            .create_surface(window)
+            .context("creating the window's surface")?;
+        let mut context = Self::create(&instance, Some(&surface)).await?;
 
         let surface_capabilities = surface.get_capabilities(&context.adapter);
         let surface_config = configure_default_surface(
@@ -113,11 +115,11 @@ impl WgpuContext {
         );
         context.surface = Some(surface);
         context.surface_config = Some(surface_config);
-        context
+        Ok(context)
     }
 
     /// For offline rendering (e.g. snapshot tests, image export).
-    pub async fn new_headless() -> Self {
+    pub async fn new_headless() -> Result<Self> {
         let instance = wgpu::Instance::default();
         Self::create(&instance, None).await
     }
@@ -149,14 +151,14 @@ impl WgpuContext {
     async fn create(
         instance: &wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
-    ) -> Self {
-        let (adapter, device, queue) = request_gpu(instance, compatible_surface).await.unwrap();
+    ) -> Result<Self> {
+        let (adapter, device, queue) = request_gpu(instance, compatible_surface).await?;
 
         let device_lost_message = Arc::new(Mutex::new(None));
         let uncaptured_error = Arc::new(Mutex::new(None));
         setup_device_error_handlers(&device, &device_lost_message, &uncaptured_error);
 
-        WgpuContext {
+        Ok(WgpuContext {
             adapter,
             device,
             queue,
@@ -164,13 +166,16 @@ impl WgpuContext {
             surface_config: None,
             device_lost_message,
             uncaptured_error,
-        }
+        })
     }
 
     /// The adapter and surface survive device loss; only device + queue need replacement.
     pub fn recreate_device(&mut self) -> Result<()> {
         // TODO(Web) a browser can't block on the device request.
-        #[allow(clippy::disallowed_methods)]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "TODO(Web): a browser cannot block on the device request"
+        )]
         let (device, queue) = pollster::block_on(
             self.adapter
                 .request_device(&device_descriptor(&self.adapter)),
@@ -228,7 +233,7 @@ impl WgpuContext {
 
 /// [`WgpuContext::catch_errors`] on a device the caller holds apart from its
 /// context, so the callback may borrow the context's owner mutably.
-pub(crate) fn catch_device_errors<T>(
+pub fn catch_device_errors<T>(
     device: &wgpu::Device,
     what_failed: &str,
     callback: impl FnOnce() -> T,
@@ -252,7 +257,10 @@ pub(crate) fn catch_device_errors<T>(
     // TODO(Web) a browser can't block on the pops, which resolve as promises:
     // the error would have to be reported a frame late. See
     // `150-Encoder Submit Error Scope.md`.
-    #[allow(clippy::disallowed_methods)]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "TODO(Web): a browser cannot block on the error-scope pops"
+    )]
     for error_scope in error_scopes.into_iter().rev() {
         if let Some(error) = pollster::block_on(error_scope.pop()) {
             first_error = first_error.or(Some(error));

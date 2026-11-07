@@ -96,6 +96,10 @@ fn main() {
         Ok(logging) => logging,
         Err(error) => {
             // No file: the console is all there is.
+            #[expect(
+                clippy::expect_used,
+                reason = "without a file there is nothing to open"
+            )]
             let logging = logging::init(None).expect("the console log cannot fail to start");
             errors.report(
                 error
@@ -118,6 +122,10 @@ fn main() {
 
     // AccessKit's events - a screen reader attaching, or asking for a click -
     // arrive through the event loop.
+    #[expect(
+        clippy::expect_used,
+        reason = "nothing can show an error before the event loop exists"
+    )]
     let event_loop = EventLoop::<accesskit_winit::Event>::with_user_event()
         .build()
         .expect("Failed to create event loop");
@@ -133,6 +141,10 @@ fn main() {
         accesskit_proxy: event_loop.create_proxy(),
     };
 
+    #[expect(
+        clippy::expect_used,
+        reason = "the event loop is gone, so is anything that could show the error"
+    )]
     event_loop.run_app(&mut app).expect("Event loop failed");
 }
 
@@ -164,6 +176,10 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
             return;
         }
         let mut errors = self.errors.take().unwrap_or_default();
+        #[expect(
+            clippy::expect_used,
+            reason = "the window is what shows errors; without one, the panic hook's report is all there is"
+        )]
         let window = Arc::new(
             event_loop
                 .create_window(window_attributes(&mut errors))
