@@ -4,18 +4,18 @@ description: Append new ideas, TODOs, plans, or research notes to the Obsidian v
 
 ## Scope of this command
 
-The vault is for **open** content (Obsidian = open questions / ideas / TODOs / research; post-mortems = settled decisions):
+The vault is for everything not yet implemented (Obsidian = open questions / ideas / TODOs / research / plans; post-mortems = implemented decisions):
 - Ideas, TODOs, plans, future work
 - Research / investigation notes (even when no decision is yet made)
-- Alternatives still being weighed - you haven't settled on one yet. Once the decision is settled it goes to a post-mortem (run `/post-mortem`), even if the work isn't implemented yet.
-- A TODO to *implement* a settled-but-not-yet-built decision - the rationale + rejected alternatives live in the post-mortem; the vault keeps a short TODO (pointing at it) so the pending work is tracked.
+- Alternatives still being weighed - you haven't settled on one yet.
+- A decision firmly made but not built yet - as a plan that keeps the full rejected alternatives and their reasons, since the session that implements it usually starts fresh and would otherwise re-propose them. Once the work lands, its recap moves them into a post-mortem (run `/post-mortem`) and the note shrinks to a pointer.
 - Open questions
 
 If the content is actually:
 - A **TODO or HACK tied to a specific line or block of code** ("this should use X eventually", "we're working around Y here"), it belongs as a `TODO` or `HACK` comment right there in the source - don't put it in the vault.
 - A **coding rule** ("always use X type for Y", "prefer A over B"), or a **gotcha / "thing we learned"** (surprising library behavior, hidden invariant, non-obvious failure mode), it belongs in the `guidelines/` folder. Run `/learnings` instead.
 - An **architectural explanation** of how a subsystem is organized, it belongs in a crate's `lib.rs` `//!` block, a co-located `README.md`, or as a doc comment on the relevant type/trait. Run `/dev-doc` instead.
-- A **decision's rationale** (alternatives considered, what we chose, why) belongs in a post-mortem - run `/post-mortem`. (If it's settled but not yet implemented, the post-mortem holds the rationale *and* the vault keeps a TODO to implement it - see above; don't put the rationale in the vault.)
+- The rationale of an **implemented** decision (alternatives considered, what we chose, why) belongs in a post-mortem - run `/post-mortem`. A decision not built yet keeps its rationale here, in the vault (see above).
 
 If you spot one of those in the user's input, redirect them - don't write to the vault.
 

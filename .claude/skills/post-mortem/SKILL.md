@@ -2,9 +2,9 @@
 description: Rules and conventions for creating or editing files in `post-mortems/`. Invoke this before writing or modifying any post-mortem.
 ---
 
-A post-mortem records a **settled** hard decision - what we chose, what alternatives we considered, and why we rejected them. The work need not be shipped: a decision that is firmly made belongs here while the rationale is fresh, even when a different agent will implement it later. The line is **settled vs open**, not shipped vs unshipped - if the question is still open (still leaning, still researching, a TODO, an idea), it belongs in the Obsidian vault, run `/obsidian-note` instead. Future ideas, plans, research, and gotchas all belong elsewhere (see "What does NOT go in a post-mortem" below).
+A post-mortem records an **implemented** hard decision - what we chose, what alternatives we considered, and why we rejected them - written when the code that carries it lands, so it describes what shipped and the code can cite it. Future ideas, plans, research, and gotchas all belong elsewhere (see "What does NOT go in a post-mortem" below).
 
-When a post-mortem records a decision that is **not yet implemented**, mark it design-time at the top (e.g. `*Status: decided, not yet implemented*`) and reconcile it if the implementation later forces a change - the record must never drift from what shipped. Also leave a TODO in the Obsidian vault (run `/obsidian-note`) so the pending work isn't forgotten: the post-mortem holds the rationale + rejected alternatives, the vault TODO (pointing back at it) tracks the thing still to build.
+A decision firmly made but **not yet implemented** lives in the Obsidian vault (run `/obsidian-note`), as a plan that keeps the full rejected alternatives and their reasons, not just "we'll do X": the session implementing it usually starts fresh, and those alternatives are what it would otherwise re-propose. When the work lands, its recap moves them into a post-mortem, reconciled with what actually shipped, and shrinks the vault note to a pointer.
 
 ## Worth writing? The bar
 
@@ -49,7 +49,7 @@ For every section you're tempted to write, ask: *"Is this a decision record?"* I
 | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | TODO or HACK tied to a specific line or block of code                                             | Add a `// TODO` or `// HACK` comment in the source file itself                                                   |
 | TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                                                          |
-| Research while the question is still open (comparing libraries before picking one)                | `obsidian-vault/Coollab/` - run `/obsidian-note` to add. Once the question settles, the findings that justify the choice move into the post-mortem with it, and the vault note shrinks to a pointer |
+| Research while the question is still open (comparing libraries before picking one)                | `obsidian-vault/Coollab/` - run `/obsidian-note` to add. Once the chosen option is implemented, the findings that justify it move into the post-mortem, and the vault note shrinks to a pointer |
 | Coding rule we want to follow, OR surprising behavior of external code                            | the `guidelines/` folder (right file/subsection, or a `## Gotchas`) - run `/learnings` to add                    |
 | An invariant our own type owns                                                                    | The `///` on that type - run `/dev-doc` to add                                                                   |
 | Architecture / code-structure explanation                                                         | Crate `lib.rs` `//!`, co-located `README.md`, or doc comments on the relevant type/trait - run `/dev-doc` to add |
@@ -73,10 +73,10 @@ Run through every section and ask:
 5. Is the H1 title concrete (not generic, no filler words)?
 6. Is the date present as an italic line directly under the H1?
 7. Is the filename `N-Topic.md` with the next sequential N?
-8. If the decision isn't implemented yet, is it marked design-time at the top (to be reconciled when the code lands)?
+8. Is the decision implemented? If not, it doesn't belong here yet: it stays a plan in the vault.
 
 If any answer fails the test, fix before saving.
 
 ## After writing the post-mortem
 
-If the decision is already implemented, go through the code and add comments referencing this post-mortem in all the relevant places (DON'T add references in code in the `src-external/` folder). For a design-time post-mortem (not yet implemented), there's no code to annotate yet - add those references when the work lands.
+Go through the code and add comments referencing this post-mortem in all the relevant places (DON'T add references in code in the `src-external/` folder). If the decision came from a plan in the vault, shrink that note to a pointer at this post-mortem.
