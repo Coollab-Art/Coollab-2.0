@@ -13,9 +13,10 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-# Single-line matches only: a citation wrapped across two `///` lines would
-# otherwise look broken because of the comment marker in the middle.
 CITATION = re.compile(r"`(\d+-[^`\n]*?\.md)`")
+# A citation wrapped onto the next comment line: its opening half ends the line.
+WRAPPED_START = re.compile(r"`(\d+-[^`]*)$")
+COMMENT_MARKER = re.compile(r"^\s*(///|//!|//|\*|>)?\s*")
 
 
 def post_mortems():
@@ -25,8 +26,8 @@ def post_mortems():
 def files_that_cite():
     """Everywhere a citation must resolve - post-mortems included, since they cite
     each other and a citation is always written out in full (never elided)."""
-    yield from (ROOT / "src").rglob("*.rs")
-    yield from (ROOT / "guidelines").glob("*.md")
+    for folder, pattern in (("src", "*.rs"), ("src", "*.md"), ("guidelines", "*.md"), (".claude", "*.md"), ("obsidian-vault", "*.md")):
+        yield from (path for path in (ROOT / folder).rglob(pattern) if "target" not in path.parts)
     yield from post_mortems()
     yield ROOT / "AGENTS.md"
 
@@ -38,7 +39,12 @@ def main() -> int:
     for path in files_that_cite():
         if not path.is_file():
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+        lines = path.read_text(encoding="utf-8").split("\n")
+        for number, line in enumerate(lines, 1):
+            # Rejoin a citation that wraps onto the next line, dropping that line's comment marker.
+            wrapped = WRAPPED_START.search(line)
+            if wrapped and number < len(lines):
+                line = line + " " + COMMENT_MARKER.sub("", lines[number], count=1)
             for match in CITATION.finditer(line):
                 total += 1
                 if match.group(1) not in existing:
