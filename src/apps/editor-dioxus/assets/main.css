@@ -10,7 +10,7 @@ body {
 /* ============================================================
    Blitz-compatible overrides for Tailwind v4 utility classes.
    Tailwind v4 emits oklch() colors, calc(var(--spacing)*N),
-   @layer, @property, and CSS nesting — none of which Blitz
+   @layer, @property, and CSS nesting - none of which Blitz
    (Stylo-based) supports. We override affected classes here
    with plain hex colors and px values.
    ============================================================ */

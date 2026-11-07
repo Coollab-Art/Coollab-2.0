@@ -672,7 +672,7 @@ fn App() -> Element {
             // Right pane: preview on top, panels below
             div { style: "width: {current_preview_width}px; height: 100%; flex-shrink: 0; display: flex; flex-direction: column;",
 
-                // Preview (transparent — wgpu shows through from behind)
+                // Preview (transparent - wgpu shows through from behind)
                 div {
                     id: "preview-window",
                     style: "flex: 1; background: transparent; pointer-events: none;",
@@ -789,7 +789,7 @@ fn reconcile_output_windows<T: 'static>(
     let mut ndi_outs = ndi_outputs.borrow_mut();
 
     // Remove outputs whose id no longer exists in configs,
-    // or whose kind changed (e.g. Window switched to NDI — need to tear down and recreate).
+    // or whose kind changed (e.g. Window switched to NDI - need to tear down and recreate).
     let is_window_config = |id: OutputId| {
         configs.iter().any(|c| {
             c.id == id

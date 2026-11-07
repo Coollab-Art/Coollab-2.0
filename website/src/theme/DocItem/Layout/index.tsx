@@ -41,7 +41,7 @@ export default function DocItemLayout({children}) {
   const {metadata} = useDoc();
   return (
     <div className="row">
-      {/* TODO(Website): use `(docTOC.mobile || docTOC.desktop)` instead of `!docTOC.hidden` so the 75% clamp only applies when a TOC actually renders. Currently leaves an empty gap on heading-less pages — see website/README.md gotchas. */}
+      {/* TODO(Website): use `(docTOC.mobile || docTOC.desktop)` instead of `!docTOC.hidden` so the 75% clamp only applies when a TOC actually renders. Currently leaves an empty gap on heading-less pages - see website/README.md gotchas. */}
       <div className={clsx('col', !docTOC.hidden && styles.docItemCol)}>
         <ContentVisibility metadata={metadata} />
         <DocVersionBanner />

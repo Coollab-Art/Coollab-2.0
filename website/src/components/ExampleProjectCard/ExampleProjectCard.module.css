@@ -21,7 +21,7 @@
   border-radius: var(--radius-mid) var(--radius-mid) 0 0;
 }
 
-/* Two-class selector needed to outrank `.markdown img { border-radius }` —
+/* Two-class selector needed to outrank `.markdown img { border-radius }` -
    otherwise the image keeps rounded bottom corners that don't match the
    imageWrap's bottom (which is flat to sit flush against the body). */
 .imageWrap .image {

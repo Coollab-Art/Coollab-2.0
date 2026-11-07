@@ -19,7 +19,7 @@ pub enum NdiMessage {
 }
 
 /// Handle kept on the main thread to manage an NDI output.
-/// Parallel to `OutputWindow` — delegates rendering to a dedicated thread.
+/// Parallel to `OutputWindow` - delegates rendering to a dedicated thread.
 pub struct NdiOutput {
     output_id: OutputId,
     sender: mpsc::Sender<NdiMessage>,
@@ -236,7 +236,7 @@ fn run_ndi_thread(
             *frame = Some(image_data.clone());
         }
 
-        // 5. Submit readback (non-blocking) — still holding Runtime lock for GPU access
+        // 5. Submit readback (non-blocking) - still holding Runtime lock for GPU access
         match rt.submit_image_readback(&image_data) {
             Ok(readback) => {
                 pending_readback = Some(readback);

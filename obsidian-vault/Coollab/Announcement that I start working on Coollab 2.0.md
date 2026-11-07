@@ -20,8 +20,8 @@ I want to make it accessible to everyone (maybe sell on steam to make it easier 
 - Improved performance!
 - UTF-8 strings!
 
-- Canonical three-pillar framing used in the announcement (all future variants — Steam page, social media posts, talks — should reuse the same three pillars and ideally the same wording):
-	- **01 / Proper VJing setup** — scenes & transitions: launchpad for clips, smooth transitions between scenes, layers, reusable post-process and blend-mode scenes (node groups on steroids)
-	- **02 / More outputs** — multiple windows, 4-point mapping & masks, dome, 360°, LEDs, standalone executable, run in a webpage, export visuals to OBS / Unity / Unreal / Godot
-	- **03 / Groundwork for new effects** — text, 3D meshes, point clouds, gaussian splats, fluid simulations, improved particles, proper feedback node, generative AI (StreamDiffusion, MediaPipe…). Framed as "the engine rewrite makes these possible", not "all shipping at once"
+- Canonical three-pillar framing used in the announcement (all future variants - Steam page, social media posts, talks - should reuse the same three pillars and ideally the same wording):
+	- **01 / Proper VJing setup** - scenes & transitions: launchpad for clips, smooth transitions between scenes, layers, reusable post-process and blend-mode scenes (node groups on steroids)
+	- **02 / More outputs** - multiple windows, 4-point mapping & masks, dome, 360°, LEDs, standalone executable, run in a webpage, export visuals to OBS / Unity / Unreal / Godot
+	- **03 / Groundwork for new effects** - text, 3D meshes, point clouds, gaussian splats, fluid simulations, improved particles, proper feedback node, generative AI (StreamDiffusion, MediaPipe…). Framed as "the engine rewrite makes these possible", not "all shipping at once"
 - Beta dates (as announced): June 1st 2026 early access for crowdfunding backers, September 1st 2026 free & open-source release

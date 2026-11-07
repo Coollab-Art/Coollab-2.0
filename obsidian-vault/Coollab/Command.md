@@ -1,22 +1,22 @@
-Sets up undo/redo and gives external drivers (UI, [[Plugin]]s, [[HTTP]], [[OSC]], agents — see [[MCP]]) a uniform way to issue editor-level changes.
+Sets up undo/redo and gives external drivers (UI, [[Plugin]]s, [[HTTP]], [[OSC]], agents - see [[MCP]]) a uniform way to issue editor-level changes.
 
 ## Two kinds of operations
 
-- Editor-level (add node, remove node, connect, move, project structure changes) — only sources are UI, file load, agent. Always go through Commands -> undo stack.
-- Runtime-level (parameter value, [[Variable]] change, [[Blackboard]] mutation) — sources include UI, [[OSC]], [[MIDI]], agent. From the UI / agent / [[Plugin]] they go through Commands (so undo works); from OSC / live perform they hit runtime ops directly with no Command wrapper (I think, but maybe it's only true in the [[Coollab Player]] and when we are in the editor, even if live performing, we can save to undo stack.
+- Editor-level (add node, remove node, connect, move, project structure changes) - only sources are UI, file load, agent. Always go through Commands -> undo stack.
+- Runtime-level (parameter value, [[Variable]] change, [[Blackboard]] mutation) - sources include UI, [[OSC]], [[MIDI]], agent. From the UI / agent / [[Plugin]] they go through Commands (so undo works); from OSC / live perform they hit runtime ops directly with no Command wrapper (I think, but maybe it's only true in the [[Coollab Player]] and when we are in the editor, even if live performing, we can save to undo stack.
 
 ## Ephemeral updates
 
-- Continuous OSC streams in [[Perform Mode]] bypass the undo stack entirely — they hit runtime ops directly.
+- Continuous OSC streams in [[Perform Mode]] bypass the undo stack entirely - they hit runtime ops directly.
 - Reasoning: 30-min performance shouldn't reduce to one giant CTRL+Z entry; it shouldn't be on the stack at all (though we could automatically consider that edit-done after a delay, this would make undo work naturally. I think the only real concern is saving some performance (though it's minor))
 
 ## Transports
 
 Once the command system exists, every external driver becomes a thin adapter that issues commands or runtime ops:
 
-- [[OSC]] — live performance, [[MIDI]] bridges, [[TouchDesigner]] / [[Resolume]] / lighting console interop. Push model, low-latency, small messages, no schema. Already referenced in [[Variable]] as a "Custom" variable source.
-- [[HTTP]] — agents, dashboards, CI, automation scripts. Request/response, schema-rich. See [[MCP]].
-- Both, eventually. They're not competing — they're two encodings over the same operations. Adding a transport later is cheap if the command set is well-shaped.
+- [[OSC]] - live performance, [[MIDI]] bridges, [[TouchDesigner]] / [[Resolume]] / lighting console interop. Push model, low-latency, small messages, no schema. Already referenced in [[Variable]] as a "Custom" variable source.
+- [[HTTP]] - agents, dashboards, CI, automation scripts. Request/response, schema-rich. See [[MCP]].
+- Both, eventually. They're not competing - they're two encodings over the same operations. Adding a transport later is cheap if the command set is well-shaped.
 
 ## Constraints from OSC
 

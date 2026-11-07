@@ -27,7 +27,7 @@ IMPORTANT: First check if the conversation was compacted (look for a summary mes
 
 ## One topic per file
 
-A single session can produce more than one post-mortem. If the work touched two (or more) genuinely unrelated topics that each have their own decisions and alternatives, write a separate file for each — don't bundle them. The test: would a future reader looking for the decision on topic B think to open a file titled after topic A? If no, split. Example: shipping a compiler refactor and incidentally deciding how benchmark caches reset = two post-mortems, not one big file with a benchmark section tacked on.
+A single session can produce more than one post-mortem. If the work touched two (or more) genuinely unrelated topics that each have their own decisions and alternatives, write a separate file for each - don't bundle them. The test: would a future reader looking for the decision on topic B think to open a file titled after topic A? If no, split. Example: shipping a compiler refactor and incidentally deciding how benchmark caches reset = two post-mortems, not one big file with a benchmark section tacked on.
 
 ## Match the format of existing post-mortems
 

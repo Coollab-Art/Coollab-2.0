@@ -1,5 +1,5 @@
 // See `50-Blackboard UI.md`
-// TODO: the whole variable system needs rethinking — the Runtime should be agnostic
+// TODO: the whole variable system needs rethinking - the Runtime should be agnostic
 // of variable storage so it can be reused in MapGyver/Chataigne
 use dioxus::prelude::*;
 use std::time::Duration;

@@ -47,7 +47,7 @@
   grid-template-columns: repeat(7, 1fr);
   column-gap: 0;
   row-gap: 0;
-  /* No `overflow: hidden` — that would clip the hover scale + shadow on each
+  /* No `overflow: hidden` - that would clip the hover scale + shadow on each
      tile. The four corner tiles round one corner each (see :nth-child below)
      to reproduce the rounded outer shape of the grid. */
 }

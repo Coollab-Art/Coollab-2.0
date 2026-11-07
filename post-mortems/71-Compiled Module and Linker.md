@@ -10,7 +10,7 @@ We landed on the compiled-module + linker architecture: each ISF (and eventually
 
 ## Alternatives considered
 
-**Small refactor only** (uniform InputPin + batch resolve helper, no module abstraction). The session iterated to this version first. Rejected because it didn't solve the role-distinction problem — `inputImage` would still be string-matched at call sites — and didn't help Scenes face the same composition question. User explicitly chose the bigger architecture.
+**Small refactor only** (uniform InputPin + batch resolve helper, no module abstraction). The session iterated to this version first. Rejected because it didn't solve the role-distinction problem - `inputImage` would still be string-matched at call sites - and didn't help Scenes face the same composition question. User explicitly chose the bigger architecture.
 
 **Full graph-merge / jumbo build** (flatten subgraphs into one big graph with remapped indices). Deferred. The current subgraph-node model is the natural editing-time form; jumbo wins for export-time perf but breaks command-encoder batching across subgraph boundaries and loses module isolation for hot-reload. Worth doing later when there's a concrete export workflow to validate against.
 
@@ -18,13 +18,13 @@ We landed on the compiled-module + linker architecture: each ISF (and eventually
 
 **`link_chain` accepting a leading Modifier with pin promotion** (expose the Modifier's primary pin upward on the parent module). Deferred. Layer stacks always start with a Generator, so the restriction costs nothing today. Pin-promotion's concrete shape will become clear when scenes-of-scenes / nested switchers actually need it. The Switcher post-layer case (where the first Modifier consumes the Switcher node's output) is handled by a separate `link_modifier_chain_onto` that takes the parent-graph upstream node explicitly.
 
-**Variables-as-pins generalization** (variables flow through the same pin mechanism as images). Deferred — a full Blackboard refactor, separate concern. Names chosen generically (`InputPin`, not `ImageInputPin`) so the eventual extension is a kind-discriminated `PinKind { Image, Number, Color }`, not a rename.
+**Variables-as-pins generalization** (variables flow through the same pin mechanism as images). Deferred - a full Blackboard refactor, separate concern. Names chosen generically (`InputPin`, not `ImageInputPin`) so the eventual extension is a kind-discriminated `PinKind { Image, Number, Color }`, not a rename.
 
-**Recognize `Transition` signature but defer the composer**. The ISF spec defines transitions (`startImage` + `endImage` + `progress`). `ModuleSignature::Transition` is recognized by the compiler from day one — otherwise multi-primary-image ISFs would be misclassified — but `link_chain` errors on Transition and no `link_transition_onto` exists yet. Waits for the editor's transition-instantiation flow to give the composer a concrete shape to design against.
+**Recognize `Transition` signature but defer the composer**. The ISF spec defines transitions (`startImage` + `endImage` + `progress`). `ModuleSignature::Transition` is recognized by the compiler from day one - otherwise multi-primary-image ISFs would be misclassified - but `link_chain` errors on Transition and no `link_transition_onto` exists yet. Waits for the editor's transition-instantiation flow to give the composer a concrete shape to design against.
 
 **`IsfKind` enum vs `Option<usize>` field for the primary pin**. Chose the enum (`ModuleSignature`). User feedback was the deciding factor: *"i think it's still important to have that distinction between 'main function signature' (generator, modifier, transition), and the secondary params"*. The flat `Option<usize>` would have collapsed Modifier and Transition into the same shape.
 
-**`ModuleKind` vs `ModuleSignature` naming**. User picked `signature`: *"in compiler/language parlance, a function signature describes its type — what inputs it takes, what output it produces."* `Kind` was generic and overloaded with Rust type-system meaning.
+**`ModuleKind` vs `ModuleSignature` naming**. User picked `signature`: *"in compiler/language parlance, a function signature describes its type - what inputs it takes, what output it produces."* `Kind` was generic and overloaded with Rust type-system meaning.
 
 **Delegate `RtnSubgraph::kind()` to the inner output node's kind**. Tried during code review, reverted. A subgraph contains both CPU and GPU work internally; the output-node's kind alone doesn't capture the encoder transitions the subgraph needs. Kept the hardcoded `NodeKind::Gpu` and added the concern to the existing "CPU/GPU node distinction needs improvement" list in `Obsidian-Vault/Coollab/CPU Nodes.md`.
 

@@ -25,8 +25,8 @@ If you spot one of those in the user's input, redirect them - don't write to the
 2. **Keep files focused.** Big subsystem files (e.g. `Compiler.md`, `Runtime.md`) are for *generic* behavior of that subsystem only. If your content is about a specific sub-behavior, prefer creating a dedicated file with a `[[Compiler]]` (or whichever parent) wikilink back, rather than dumping it in the parent file.
 3. When creating a new file, follow the vault's naming style:
    - Concrete topic, no filler words ("Webcam.md" not "Webcam Support.md", "Switcher Node.md" not "Switcher Node Architecture.md").
-   - **Prefer the shortest evergreen form** — for concept-hub notes that other notes will wikilink to, drop descriptive suffixes when the bare noun is unambiguous ("Command.md" not "Command System.md", "Plugin.md" not "Plugin System.md"). Matches the existing pattern of "Variable.md", "Compiler.md", "Runtime.md", "Layer.md".
-   - **Singular** over plural ("Plugin.md" not "Plugins.md") — matches the existing concept-hub notes.
+   - **Prefer the shortest evergreen form** - for concept-hub notes that other notes will wikilink to, drop descriptive suffixes when the bare noun is unambiguous ("Command.md" not "Command System.md", "Plugin.md" not "Plugin System.md"). Matches the existing pattern of "Variable.md", "Compiler.md", "Runtime.md", "Layer.md".
+   - **Singular** over plural ("Plugin.md" not "Plugins.md") - matches the existing concept-hub notes.
 4. If the user explicitly names a target file, use it.
 
 ## Writing style
@@ -35,7 +35,7 @@ The vault uses **plain `-` bullets**, not `- [ ]` checkboxes. Done items get har
 - Plain `-` bullets, indented with tabs for nesting
 - `[[wikilinks]]` when referencing other notes in the vault - make cross-links wherever relevant
 - **Create stub wikilinks freely** for important concepts even when the target file doesn't yet exist (e.g. `[[Resolume]]`, `[[Lua]]`, `[[NDI]]`). Stubs anchor future notes and surface concept clusters in Obsidian's graph view.
-- **Don't rename wikilinks with aliases** (`[[Foo|bar]]` syntax). Use the existing target name as-is even if it makes the sentence a bit awkward — keeps backlink searches and graph labels consistent.
+- **Don't rename wikilinks with aliases** (`[[Foo|bar]]` syntax). Use the existing target name as-is even if it makes the sentence a bit awkward - keeps backlink searches and graph labels consistent.
 - Plain `?` at the end of a sentence for open questions. Never use `❔` - that emoji is reserved for filenames where `?` is not a legal character (e.g. `Being Open-Source❔.md`)
 - `=> NO, [reasoning]` pattern when capturing rejected ideas
 - Match the existing voice of the target file (concise). Write new content in English even when a note has legacy French content - we're converging to English-only over time.

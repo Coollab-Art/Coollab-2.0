@@ -1,4 +1,4 @@
-// Coollab brand colors. Single source of truth — mirrors the
+// Coollab brand colors. Single source of truth - mirrors the
 // `--brand-peach / --brand-purple / --brand-blue` CSS vars in
 // `src/css/custom.css`. Use these constants in JS/JSX instead of
 // hardcoding the hex values.

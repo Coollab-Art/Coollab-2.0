@@ -10,22 +10,22 @@ Chose Rust builder functions over JSON-serialized graphs.
 
 - **Serde + `#[serde(default)]` everywhere**: rejected. `RuntimeGraphDesc` is not serializable yet, as it is a bit tricky and requires some more thoughts. Also the serialization format will probably break regularly during the initial development, and updating all the JSONs would be annoying. A Rust compile error is easier to detect and fix whenever the RuntimeGraphDesc API changes.
 - **Higher-level JSON DSL** (`{"kind": "video_player", "file": "...", "time": 2.5}` mapping to hand-written Rust builders): rejected. Only covers pre-coded scenarios, doesn't accept arbitrary `RuntimeGraphDesc`, and the JSON layer adds a translation step over the very thing it's wrapping.
-- **Rust builders**: chosen. Adding a field to `RuntimeGraphDesc` causes a normal Rust compile error at the builder, same churn experience as the rest of the codebase. The user flagged that serialization will eventually matter (marketplace / scene sharing) — when that lands the test runner can add a `TestInput::SerializedGraph(PathBuf)` variant; nothing in the current design precludes that.
+- **Rust builders**: chosen. Adding a field to `RuntimeGraphDesc` causes a normal Rust compile error at the builder, same churn experience as the rest of the codebase. The user flagged that serialization will eventually matter (marketplace / scene sharing) - when that lands the test runner can add a `TestInput::SerializedGraph(PathBuf)` variant; nothing in the current design precludes that.
 
 ## Single function-like macro for registration
 
 `runtime_graph_tests!(file1, file2, ...)` in each folder's `mod.rs` emits both the `mod` declarations and a `pub fn tests()` aggregator; each spec's `file`/`folder` are derived from `module_path!()` at the call site.
 
 - **Attribute macro `#[runtime_graph_test]`**: rejected for now. Reads cleanest at the call site but requires a separate `proc-macro = true` crate with `syn`/`quote`/`proc-macro2` deps. For ~2 tests today the proc-macro overhead doesn't pay; mechanical migration to attribute syntax is cheap if we hit 10+ tests.
-- **Manual `pub fn spec() -> RuntimeGraphTestSpec` per file**: rejected. ~30 chars of boilerplate per file that says nothing new — module_path is the same `RuntimeGraphTestSpec::new(module_path!(), build)` plumbing in every file.
+- **Manual `pub fn spec() -> RuntimeGraphTestSpec` per file**: rejected. ~30 chars of boilerplate per file that says nothing new - module_path is the same `RuntimeGraphTestSpec::new(module_path!(), build)` plumbing in every file.
 - **Function-like `macro_rules!`**: chosen. Captures `module_path!()` at the call site; `file` is the listed module identifier, `folder` is the parent module path with crate + kind segments dropped. One spec per file; the file's name IS the test identity. Each test file exposes a fixed-signature `pub fn test(case: &TestCase) -> Result<RuntimeGraphDesc>` builder.
 
 ## Build function takes `&TestCase`, called per case
 
 Build signature: `fn(&TestCase) -> Result<RuntimeGraphDesc, String>`. The runner calls it once per test case (was: once per test, reused across cases).
 
-- **Single call per test, multiple cases share the graph**: rejected. Each case in a parameterized test (resize variants) needs a different graph topology — placement and filter are construction-time fields on `RtnResizeToRenderSize`, not runtime variables. Sharing the graph would force the variants apart into separate test files.
-- ~~**Build per case, builder reads `case.variables`**: chosen. Mirrors how ISF tests work (variables in JSON5 select inputs); a parameterized test becomes one builder + one JSON5 listing the combinations. The cost is that the graph is rebuilt per case — cheap for runtime-graph tests, irrelevant since ISF still compiles only once (separate code path that prebuilds the ISF graph and reuses it across cases).~~ **Superseded by `83-Node Parameters as Variables.md`**: the builder is now `fn()`, built once and reused across cases like ISF. The reason build-once was rejected here — placement/filter being construction-time fields — no longer holds: they're `Source`-bound blackboard variables, so per-case variation is pure override and the topology doesn't change.
+- **Single call per test, multiple cases share the graph**: rejected. Each case in a parameterized test (resize variants) needs a different graph topology - placement and filter are construction-time fields on `RtnResizeToRenderSize`, not runtime variables. Sharing the graph would force the variants apart into separate test files.
+- ~~**Build per case, builder reads `case.variables`**: chosen. Mirrors how ISF tests work (variables in JSON5 select inputs); a parameterized test becomes one builder + one JSON5 listing the combinations. The cost is that the graph is rebuilt per case - cheap for runtime-graph tests, irrelevant since ISF still compiles only once (separate code path that prebuilds the ISF graph and reuses it across cases).~~ **Superseded by `83-Node Parameters as Variables.md`**: the builder is now `fn()`, built once and reused across cases like ISF. The reason build-once was rejected here - placement/filter being construction-time fields - no longer holds: they're `Source`-bound blackboard variables, so per-case variation is pure override and the topology doesn't change.
 
 ## `apply_variable_overrides` skips unknown keys silently
 
@@ -62,7 +62,7 @@ Shared input images moved to a sibling `test-images/`.
 
 ## Pattern aspect ratios: 16:9, not 4:3
 
-Horizontal pattern is 1280x720, vertical 720x1280, small 64x36 — all 16:9 (or 9:16).
+Horizontal pattern is 1280x720, vertical 720x1280, small 64x36 - all 16:9 (or 9:16).
 
 - **4:3 horizontal pattern**: rejected after testing. Default render is 128x96 (4:3); a 4:3 source means Fit/FitX/FitY/Stretch produce IDENTICAL output (no aspect mismatch to resolve), making the placement tests pointless.
 - **16:9**: chosen. Forces aspect mismatch against the default render, so each placement mode produces visibly distinct output.
@@ -87,7 +87,7 @@ Iterated several times in one session. Final scheme:
 - Dash `-` separates segments, underscore `_` stays inside segments (so `resize_to_render_size-imghorizontal_fit` parses unambiguously: the `-` boundary divides test name from case name even though both contain `_`).
 - `-{case_id}` segment is the case's `name` field when set, else `case{idx}`. OMITTED entirely when the test has exactly one case AND that case is unnamed - so `load_image.png` instead of `load_image-case0.png` for the dominant single-case-default-frame shape.
 - `-frame{n}` segment is OMITTED when the case's `frames` is `[0]` (the implicit default). Multi-frame cases get `-frame0`, `-frame1`, ..., `-frame100`.
-- Decision sequence (every step user-driven): `_t0_f0` legacy → `_{case_name}_f{frame}` (added `name`) → drop `_f0` for single-frame → drop `_t0` for single unnamed case → switch separator to `-` → spell out `frame` instead of just `f`.
+- Decision sequence (every step user-driven): `_t0_f0` legacy -> `_{case_name}_f{frame}` (added `name`) -> drop `_f0` for single-frame -> drop `_t0` for single unnamed case -> switch separator to `-` -> spell out `frame` instead of just `f`.
 
 Result: `load_image.png`, `resize_to_render_size-imghorizontal_fit_x.png`, `weird_worms-frame100.png`, `bool-case0.png` (multi-case unnamed), `time-frame30.png` (single case, multi-frame). The dominant single-case default reads as just the test name, exactly as a user would expect from looking at the test source.
 
@@ -100,7 +100,7 @@ Source-orientation suffix gained the `img` prefix specifically to avoid collisio
 
 ## `test_isf` + `test_runtime_graph` symmetry
 
-~~The ISF compile path and the runtime-graph builder path live in symmetrically-named modules — `src/tests/src/test_isf.rs` and `src/tests/src/test_runtime_graph/`.~~ *Update 2026 May 31:* the runtime-graph module was renamed `src/tests/src/rtgraph_tests/` and the ISF asset dir `test-isf/` -> `isf-tests/`. The lasting symmetry is now asset-dir `isf-tests/` <-> module `rtgraph_tests/` (shared `-tests` suffix), NOT the two Rust modules to each other - the ISF loader module deliberately stays `test_isf.rs` (it's the compile-path code, not the asset dir). Earlier names were `isf_input.rs` and `graph_tests/`, asymmetric and load-bearing on "input" framing. Renamed because the modules ARE the two kinds of tests, not "inputs" feeding something else.
+~~The ISF compile path and the runtime-graph builder path live in symmetrically-named modules - `src/tests/src/test_isf.rs` and `src/tests/src/test_runtime_graph/`.~~ *Update 2026 May 31:* the runtime-graph module was renamed `src/tests/src/rtgraph_tests/` and the ISF asset dir `test-isf/` -> `isf-tests/`. The lasting symmetry is now asset-dir `isf-tests/` <-> module `rtgraph_tests/` (shared `-tests` suffix), NOT the two Rust modules to each other - the ISF loader module deliberately stays `test_isf.rs` (it's the compile-path code, not the asset dir). Earlier names were `isf_input.rs` and `graph_tests/`, asymmetric and load-bearing on "input" framing. Renamed because the modules ARE the two kinds of tests, not "inputs" feeding something else.
 
 ## Stale-reference detection: recognize refs structurally, not against current cases
 

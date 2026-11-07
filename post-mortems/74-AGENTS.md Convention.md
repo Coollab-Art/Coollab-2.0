@@ -4,12 +4,12 @@
 
 Project rules used to live in a single `CLAUDE.md`. Split into three files:
 
-- **`AGENTS.md`** — canonical: conventions, coding guidelines, architecture, gotchas. Read by AI agents following the cross-vendor `AGENTS.md` convention (Cursor, Aider, others).
-- **`CLAUDE.md`** — one-line `@AGENTS.md` import. Exists for Claude Code's auto-load-by-exact-name.
-- **`GETTING_STARTED.md`** — first-time setup only (clone, FFmpeg install). Deliberately not in AGENTS.md: one-time human-only work shouldn't earn agent context tokens every conversation.
+- **`AGENTS.md`** - canonical: conventions, coding guidelines, architecture, gotchas. Read by AI agents following the cross-vendor `AGENTS.md` convention (Cursor, Aider, others).
+- **`CLAUDE.md`** - one-line `@AGENTS.md` import. Exists for Claude Code's auto-load-by-exact-name.
+- **`GETTING_STARTED.md`** - first-time setup only (clone, FFmpeg install). Deliberately not in AGENTS.md: one-time human-only work shouldn't earn agent context tokens every conversation.
 
 ## Alternatives considered
 
 - **Keep single `CLAUDE.md`.** Rejected: misses the cross-vendor `AGENTS.md` convention; renaming the file would break Claude Code's exact-name auto-load.
 - **`GETTING_STARTED.md` canonical, `AGENTS.md` @-imports it** (initial proposal). Rejected: the canonical filename should match the cross-vendor convention, not GitHub's contributing flow.
-- **Rename `CLAUDE.md` → `AGENTS.md`** (drop `CLAUDE.md` entirely). Rejected: silently breaks Claude Code's auto-load by exact filename.
+- **Rename `CLAUDE.md` -> `AGENTS.md`** (drop `CLAUDE.md` entirely). Rejected: silently breaks Claude Code's auto-load by exact filename.

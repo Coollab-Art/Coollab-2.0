@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 
 use crate::graph::{Connection, NODE_HEADER_HEIGHT, NODE_WIDTH, PIN_ROW_HEIGHT};
 
-/// Connections in graph space — the parent container applies the pan/zoom transform.
+/// Connections in graph space - the parent container applies the pan/zoom transform.
 /// Props are stable across renders (same signal identities, same connection data),
 /// so this component is memoized. Children re-render independently via signal subscriptions.
 #[component]
@@ -38,7 +38,7 @@ fn ConnectionPath(
     from_position: ReadSignal<(f64, f64)>,
     to_position: ReadSignal<(f64, f64)>,
 ) -> Element {
-    // Reading these signals subscribes this component — only re-renders when an endpoint moves
+    // Reading these signals subscribes this component - only re-renders when an endpoint moves
     let (from_base_x, from_base_y) = *from_position.read();
     let (to_base_x, to_base_y) = *to_position.read();
 

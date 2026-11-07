@@ -25,7 +25,7 @@ Default Curve -> Image should not go through Shape, but rasterize the Curve dire
   
 
 ### Format Negotiation and Conversions
-Core question: who handles format conversions between nodes — the Compiler or the Runtime?
+Core question: who handles format conversions between nodes - the Compiler or the Runtime?
 
 A node might produce data in various formats:
 - A shader node naturally outputs a GPU texture, but a downstream CPU node needs a CPU image
@@ -33,9 +33,9 @@ A node might produce data in various formats:
 - Some nodes don't care about their input format at all (e.g. swap red and green channels works in any color space)
 - A node's output might be consumed by multiple downstream nodes, each needing a different format
 
-**Approach 1 — Compiler-side conversions**: Compiler analyzes the graph, injects explicit conversion nodes. Pros: clean separation, runtime stays simple, conversions visible in graph, can optimize globally. Cons: harder with dynamic graphs (Switcher); compiler might force suboptimal format choices (e.g. a Switcher would always have to output the same format even if scenes naturally produce different ones).
+**Approach 1 - Compiler-side conversions**: Compiler analyzes the graph, injects explicit conversion nodes. Pros: clean separation, runtime stays simple, conversions visible in graph, can optimize globally. Cons: harder with dynamic graphs (Switcher); compiler might force suboptimal format choices (e.g. a Switcher would always have to output the same format even if scenes naturally produce different ones).
 
-**Approach 2 — Runtime-side conversions**: Nodes check format and convert lazily. Pros: simple, naturally handles dynamic graphs (Switcher), no compiler awareness of formats. Cons: small per-frame check overhead (negligible), runtime is slightly more complex.
+**Approach 2 - Runtime-side conversions**: Nodes check format and convert lazily. Pros: simple, naturally handles dynamic graphs (Switcher), no compiler awareness of formats. Cons: small per-frame check overhead (negligible), runtime is slightly more complex.
 
 **Producer-side format selection**: Some nodes can produce or consume several formats natively. Negotiate optimal format: query producer for what it can output, query consumer for what it can accept, pick the best common format (or insert cheapest conversion). Especially relevant for color spaces.
 
@@ -43,7 +43,7 @@ Current thinking: runtime-side wins because of the Switcher problem. Compiler-si
 
 ## Followups from [6-Uniform Buffer as RuntimeNode](../../post-mortems/6-Uniform%20Buffer%20as%20RuntimeNode.md)
 
-- **Compiler buffer splitting** ([[Performance]]): Compiler could split uniforms into multiple buffers — shared buffer for frequently-changing data (time, delta_time) used by all shaders, per-shader buffers for variables only that shader uses.
+- **Compiler buffer splitting** ([[Performance]]): Compiler could split uniforms into multiple buffers - shared buffer for frequently-changing data (time, delta_time) used by all shaders, per-shader buffers for variables only that shader uses.
 
 ## Followups from [8-Multipass ISF and Resource System](../../post-mortems/8-Multipass%20ISF%20and%20Resource%20System.md)
 
@@ -51,7 +51,7 @@ Current thinking: runtime-side wins because of the Switcher problem. Compiler-si
 
 ## Followups from [15-Built-in Uniform Dependency Analysis](../../post-mortems/15-Built-in%20Uniform%20Dependency%20Analysis.md)
 
-- Could extend to ISF INPUT variables ([[Performance]]): if a shader declares an input but never uses it, skip adding it to the UBO. Lower priority — user variables change infrequently. Edge case: an INPUT only used in a WIDTH expression, but then RENDERSIZE likely changes too so we'd re-render anyway.
+- Could extend to ISF INPUT variables ([[Performance]]): if a shader declares an input but never uses it, skip adding it to the UBO. Lower priority - user variables change infrequently. Edge case: an INPUT only used in a WIDTH expression, but then RENDERSIZE likely changes too so we'd re-render anyway.
 
 ## Followups from [57-PerChannel Decorator Node](../../post-mortems/57-PerChannel%20Decorator%20Node.md)
 

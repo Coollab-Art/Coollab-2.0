@@ -27,7 +27,7 @@
   text-decoration: none;
   border-radius: var(--radius-max);
   border-color: rgb(var(--card-brand-rgb));
-  /* No lift — keeps the click target stable. The drop-shadow from
+  /* No lift - keeps the click target stable. The drop-shadow from
      .coollab-card-fancy still applies. */
   transform: none;
 }

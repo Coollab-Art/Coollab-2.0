@@ -380,7 +380,7 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - [[Image Switcher (Launchpad Node)]]. The plan is to test that feature, which is the big highlight of 2.0, and be able to demo it to people quickly during the [[Crowdfunding]]. And then the rest of the compiler will be built later, but for now with [[ISF]] we already have enough generators and modifiers and transitions.
 	- How do we share the command encoder between the parent and child graph?
 	- Maybe the pull model was better instead of topo sort? There was no need to struggle with a special case for subgraphs (but maybe multithreaded CPU nodes would become a problem?) Can we even go back to a pull model now with the current architecture? Or is topo sort way too useful for all things we have done?
-- Coollab 1.x Export to ISF — could even do multiple ISF in a row if we have a Caching node. See [[Export ISF from v1]] for the v1→v2 specifics
+- Coollab 1.x Export to ISF - could even do multiple ISF in a row if we have a Caching node. See [[Export ISF from v1]] for the v1 -> v2 specifics
 - [[Serialization]]
 - Background for all web panes, and default preview to a black texture instead of transparent when we haven't rendered anything yet
 - [[Scene]]
@@ -400,7 +400,7 @@ Build a nice resolution picker, with presets and ability to save your own, and a
 - Variables Store
 	- Don't put a big mutex on the whole state, put mutexes on individual variables of the struct
 	- investigate quality of hash used when choosing var id (important, saved in project file)
-	- sometimes we use `version()`, sometimes we use hash — maybe always using hash is better? But how to handle "always changes"? (NB: that always/never/maybe enum is annoying because we often have to convert it to a single version number)
+	- sometimes we use `version()`, sometimes we use hash - maybe always using hash is better? But how to handle "always changes"? (NB: that always/never/maybe enum is annoying because we often have to convert it to a single version number)
 	- faire la vue où on peut voir toutes les variables, avec les trois onglets "Custom", "Core" et "Parameters" (pas sûr du nom du dernier)
 		- ptet les variables en plus du nom et de l'id ont une "source" qui dit de quel node / scène ça vient, mais ptet trop compliqué à maintenir
 		- pour auto-enlever les variables, les ISF / nodes qui créent des variables devraient stocker un object dont le destructeur remove les variables

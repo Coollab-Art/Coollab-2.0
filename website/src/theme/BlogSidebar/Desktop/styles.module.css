@@ -69,7 +69,7 @@
 }
 
 /* The first year heading shouldn't add its own gap on top of the sidebar
-   padding — keeps the top spacing identical to the docs sidebar. */
+   padding - keeps the top spacing identical to the docs sidebar. */
 .sidebar > :first-child .yearGroupHeading {
   margin-top: 10px;
 }

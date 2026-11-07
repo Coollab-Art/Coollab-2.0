@@ -440,11 +440,11 @@ img {
 /* ============================================================
    Shared "fancy card" hover behavior.
    Used by CardList, LiveVisualsCards, ExampleProjectCard,
-   BlogListPage cards — anywhere we want the brand-colored lift
+   BlogListPage cards - anywhere we want the brand-colored lift
    + tinted shadow on hover.
 
    Caller is responsible for setting `--card-brand-rgb` (an
-   "r, g, b" triplet, no parens) on the element — either inline
+   "r, g, b" triplet, no parens) on the element - either inline
    via React from a hex-to-RGB conversion, or via :nth-child for
    pure-CSS cycling. Defaults to the purple brand color.
 

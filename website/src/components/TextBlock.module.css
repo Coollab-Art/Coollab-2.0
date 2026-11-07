@@ -74,7 +74,7 @@
   }
 }
 
-/* `featured` is the "hero / announcement" variant — colors the title in the
+/* `featured` is the "hero / announcement" variant - colors the title in the
    brand accent and bumps the image border. Decoupled from `large` so that
    image dimensions and emphasis treatments stay orthogonal. */
 .featured .title > * {
@@ -122,7 +122,7 @@
 }
 
 /* Need 2-class specificity to beat the global `.markdown img { border-radius }`
-   rule — otherwise the image keeps its rounded corners that don't match the
+   rule - otherwise the image keeps its rounded corners that don't match the
    wrapper's inner clip radius. */
 .imageHoverWrap .imageInner {
   border-radius: 0;

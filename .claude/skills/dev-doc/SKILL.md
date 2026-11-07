@@ -34,7 +34,7 @@ An invariant our own type owns **does** belong here, on that type, even when it 
 
 Walk down this list; stop at the first match:
 
-1. **Is the content about a single Rust crate** (library or app — purpose, entry points, main pattern, what callers should know)? -> Write or edit the `//!` block at the top of the crate's entry point: `lib.rs` for libraries, `main.rs` for apps. Don't create a `README.md` in a Rust crate - splits the doc home in two.
+1. **Is the content about a single Rust crate** (library or app - purpose, entry points, main pattern, what callers should know)? -> Write or edit the `//!` block at the top of the crate's entry point: `lib.rs` for libraries, `main.rs` for apps. Don't create a `README.md` in a Rust crate - splits the doc home in two.
 2. **Is the content about a non-Rust subsystem** that has its own directory? -> Write or edit `README.md` at the root of that directory.
 3. **Is the content about a specific type, trait, function, or method**? -> Write or edit the `///` doc comment on that item (in the source file). For traits, document each method's contract on the method itself; for enums, document each variant.
 4. **Is the content genuinely cross-cutting** and doesn't belong to any one directory? -> **Stop and ask the user.** Describe what you have and where you considered putting it. The fallback location is intentionally undefined - we'd rather decide case-by-case than let an escape hatch grow into a centralized doc folder.

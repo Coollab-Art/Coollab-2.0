@@ -16,7 +16,7 @@ pub fn NodeWidget(
 
     let pin_rows = inputs.len().max(outputs.len());
 
-    // Reading the signal subscribes this component — only this node re-renders when its position changes
+    // Reading the signal subscribes this component - only this node re-renders when its position changes
     let (x, y) = *position.read();
 
     let style = format!(

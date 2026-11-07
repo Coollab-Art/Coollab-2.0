@@ -49,7 +49,7 @@ When showing a transparent image, we shouldn't have the checkerboard background 
 - Dynamic creation/destruction of output windows via `BlitzShellEvent::Embedder` custom events.
 - Triple-buffered shared texture for decoupled render thread (render thread writes to `Arc<AtomicSwapTexture>`; output windows read latest completed frame independently, no locks on hot path, just atomic pointer swaps).
 - Per-monitor frame pacing: detect monitor refresh rates; mailbox present mode (returns immediately, GPU shows latest at next vblank, no blocking) with per-window `request_redraw()` on a timer matching target framerate; fallback to threaded Fifo present for monitors that don't support mailbox.
-- Blitz CSS Grid layout not fully working (nodes menu squished at larger window sizes) — monitor Blitz progress.
+- Blitz CSS Grid layout not fully working (nodes menu squished at larger window sizes) - monitor Blitz progress.
 
 ### Risks to monitor
 - Blitz API stability: depends on Blitz's `View` internals which may change between versions. Pin the version, update deliberately.
@@ -60,20 +60,20 @@ When showing a transparent image, we shouldn't have the checkerboard background 
 
 - **Surface compatibility on multi-GPU systems**: Adapter chosen with `compatible_surface: None`, may pick the wrong GPU on systems with integrated + discrete. Should check `surface.get_capabilities(&adapter)` after creating each surface and fall back to a separate device if incompatible.
 - **Render thread serialization**: Both render threads lock the same `Arc<Mutex<Runtime>>`. In production, consider per-window Runtimes or a lock-free rendering approach.
-- **Resize lag on output window**: Resize events go main thread → channel → render thread; render thread may be blocked on Fifo when the message arrives. Acceptable for now.
+- **Resize lag on output window**: Resize events go main thread -> channel -> render thread; render thread may be blocked on Fifo when the message arrives. Acceptable for now.
 
 ## Followups from [62-Output System](../../post-mortems/62-Output%20System.md)
 
 Not yet implemented:
 - Custom framerate / AsFastAsPossible (enum variants exist, not wired to present mode yet)
-- Size constraints (ForceSize / ForceAspectRatio — config exists, not applied to render size yet)
+- Size constraints (ForceSize / ForceAspectRatio - config exists, not applied to render size yet)
 - Right-click context menu on output windows
 - Multiple previews (one per output)
 - Suboutputs / "Mimic" (lightweight outputs reusing a parent's texture)
 - Display mapping (multiple outputs tiling a big image)
 - "Screen" output type (maybe this mode is a bad idea?)
 - Per-output render graph + variable store. Today only the first output drives time (`is_time_driver: true`); others call `render()` without advancing time, and the preview drives time when no outputs exist. This is marked as a hack in `render_loop.rs` - the long-term shape is each output owning its own render graph and variable store so it can advance independently.
-- Per-frame full [[Blackboard]] clone in `RenderLoop` ([[Performance]]). `render_loop.rs` clones the entire `HashMap<VariableId, NamedVariable>` (all String IDs + variant payloads) every frame, per output, to release the lock before `rt.render()`. Several outputs at 60 fps = hundreds of HashMap clones/second. Options: (a) hold the [[Blackboard]] guard across `rt.render()` — the lock-ordering invariant (Runtime first, then [[Blackboard]]) is already respected on the render thread, so this is sound; (b) `Arc<Blackboard>` with `arc_swap` for cheap snapshotting. Audit first: any site that locks [[Blackboard]] during render would deadlock under (a). Becomes moot once each output owns its own [[Variable]] store (see bullet above).
+- Per-frame full [[Blackboard]] clone in `RenderLoop` ([[Performance]]). `render_loop.rs` clones the entire `HashMap<VariableId, NamedVariable>` (all String IDs + variant payloads) every frame, per output, to release the lock before `rt.render()`. Several outputs at 60 fps = hundreds of HashMap clones/second. Options: (a) hold the [[Blackboard]] guard across `rt.render()` - the lock-ordering invariant (Runtime first, then [[Blackboard]]) is already respected on the render thread, so this is sound; (b) `Arc<Blackboard>` with `arc_swap` for cheap snapshotting. Audit first: any site that locks [[Blackboard]] during render would deadlock under (a). Becomes moot once each output owns its own [[Variable]] store (see bullet above).
 
 ## Followups from [63-NDI Output](../../post-mortems/63-NDI%20Output.md)
 
