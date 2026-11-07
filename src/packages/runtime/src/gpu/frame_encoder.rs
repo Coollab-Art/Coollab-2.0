@@ -1,3 +1,4 @@
+use crate::gpu::cache_store::OpenFrame;
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::prelude::*;
 use wgpu::util::StagingBelt;
@@ -13,21 +14,35 @@ pub const STAGING_CHUNK_SIZE: wgpu::BufferAddress = 1 << 20;
 /// first records, and uploads go in as copies from staging memory, so a
 /// texture uploaded after a command that reads what it replaces lands after
 /// it. `flush` submits the lot through `GpuDevice::submit`; a readback
-/// flushes early, the one explicit mid-pull submit. See `218-Keys and Pull
-/// Execution.md`.
+/// flushes early, the one explicit mid-pull submit. What the frame
+/// publishes or releases reaches other threads only once it is submitted.
+/// See `218-Keys and Pull Execution.md` and `219-Cache Store.md`.
 pub struct FrameEncoder {
     gpu: GpuDevice,
     belt: StagingBelt,
     encoder: Option<wgpu::CommandEncoder>,
+    store: CacheStore,
+    to_publish: Vec<Arc<KeyedOutputs>>,
+    open: OpenFrame,
 }
 
 impl FrameEncoder {
-    pub fn new(gpu: GpuDevice, belt: StagingBelt) -> Self {
+    pub fn new(gpu: GpuDevice, belt: StagingBelt, store: CacheStore) -> Self {
         Self {
             gpu,
             belt,
             encoder: None,
+            store,
+            to_publish: Vec::new(),
+            open: OpenFrame::open(),
         }
+    }
+
+    /// Publishes `outputs` in the store once the commands that wrote them
+    /// are submitted: a frame on another thread reading them before would
+    /// run before they are written. Never, if the frame is not submitted.
+    pub fn publish_on_submit(&mut self, outputs: Arc<KeyedOutputs>) {
+        self.to_publish.push(outputs);
     }
 
     /// The pull's encoder, opened on first use.
@@ -141,12 +156,17 @@ impl FrameEncoder {
     /// Submits what was recorded, nothing when nothing was, and hands the
     /// staging memory back to the belt once the GPU is done with it. With no
     /// encoder nothing was allocated either: every upload records a copy.
+    /// Then publishes and releases what was held for the submit.
     pub fn flush(&mut self) -> Result<()> {
-        let Some(encoder) = self.encoder.take() else {
-            return Ok(());
-        };
-        self.belt.finish_and_recall_on_submit(&encoder);
-        self.gpu.submit(encoder)
+        if let Some(encoder) = self.encoder.take() {
+            self.belt.finish_and_recall_on_submit(&encoder);
+            self.gpu.submit(encoder)?;
+        }
+        for outputs in std::mem::take(&mut self.to_publish) {
+            self.store.publish(outputs);
+        }
+        self.open.submitted();
+        Ok(())
     }
 
     /// The belt, to keep for the next frame.

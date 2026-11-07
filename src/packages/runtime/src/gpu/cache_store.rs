@@ -2,7 +2,9 @@ use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
 use derivative::Derivative;
+use std::cell::RefCell;
 use std::hash::Hash;
+use std::marker::PhantomData;
 use std::sync::{Mutex, Weak};
 use tracing::debug;
 use utils::lock;
@@ -53,7 +55,9 @@ const LIFETIME_IN_PULLS: u64 = 120;
 /// lists have a lock each, held for a lookup, an insert or a sweep: an
 /// allocation or a pipeline is created outside them, after a miss, and a
 /// pooled allocation released while the entries are locked returns to its
-/// free list under the other lock. See `219-Cache Store.md`.
+/// free list under the other lock. What a frame publishes or releases
+/// reaches other threads only once that frame is submitted ([`OpenFrame`]).
+/// See `219-Cache Store.md`.
 #[derive(Clone, Default, Derivative)]
 #[derivative(Debug)]
 pub struct CacheStore {
@@ -90,19 +94,6 @@ struct FreeLists {
 }
 
 impl CacheStore {
-    /// The same entries and pipelines, with free lists of its own: for a
-    /// thread whose frames are submitted apart from the pulls'. An
-    /// allocation released by one encoder may still be read by a command it
-    /// recorded, which only the queue's order keeps safe, and that order
-    /// holds between frames submitted one after the other on one thread, not
-    /// between two threads' encoders.
-    pub fn with_free_lists_of_its_own(&self) -> Self {
-        Self {
-            shared: self.shared.clone(),
-            free_lists: Arc::default(),
-        }
-    }
-
     /// The published outputs under `key`, marked as used this pull.
     pub fn get(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
         let mut shared = lock(&self.shared);
@@ -112,27 +103,18 @@ impl CacheStore {
         Some(entry.outputs.clone())
     }
 
-    /// Marks the outputs under `key` as used this pull, if they are
-    /// published: what keeps a live simulation's entries from the sweep.
-    pub fn touch(&self, key: Key) {
+    /// Keeps `outputs` for whoever asks for their key next, in this
+    /// simulation or another, unless outputs of that key are already kept:
+    /// those may be read by a frame not submitted yet, and the same key
+    /// means the same content. Called once the commands that wrote them are
+    /// submitted (`FrameEncoder::publish_on_submit`).
+    pub(crate) fn publish(&self, outputs: Arc<KeyedOutputs>) {
         let mut shared = lock(&self.shared);
-        let pull = shared.current_pull;
-        if let Some(entry) = shared.entries.get_mut(&key) {
-            entry.last_used = pull;
-        }
-    }
-
-    /// Keeps `outputs` for whoever asks for their key next, this pull or a
-    /// later one, in this simulation or another.
-    pub fn publish(&self, outputs: Arc<KeyedOutputs>) {
-        let replaced = {
-            let mut shared = lock(&self.shared);
-            let last_used = shared.current_pull;
-            shared
-                .entries
-                .insert(outputs.key, Entry { outputs, last_used })
-        };
-        drop(replaced);
+        let last_used = shared.current_pull;
+        shared
+            .entries
+            .entry(outputs.key)
+            .or_insert(Entry { outputs, last_used });
     }
 
     pub fn begin_pull(&self, pull: PullId) {
@@ -172,7 +154,7 @@ impl CacheStore {
     /// A texture of `spec`, from the free list or new. Its contents are
     /// whatever its last user left: treat them as garbage.
     pub fn acquire_texture(&self, device: &wgpu::Device, spec: &TextureSpec) -> PooledTexture {
-        let (free, generation) = self.take_free(|lists| &mut lists.textures, spec);
+        let (free, generation) = self.take_free::<wgpu::Texture>(spec);
         let texture = free.unwrap_or_else(|| {
             debug!(
                 "Creating a texture ({}x{}, {:?})",
@@ -202,7 +184,7 @@ impl CacheStore {
     /// whatever its last user left. Unlabelled: a pooled buffer serves one
     /// op after another.
     pub fn acquire_buffer(&self, device: &wgpu::Device, spec: &BufferSpec) -> PooledBuffer {
-        let (free, generation) = self.take_free(|lists| &mut lists.buffers, spec);
+        let (free, generation) = self.take_free::<wgpu::Buffer>(spec);
         let buffer = free.unwrap_or_else(|| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("PooledBuffer"),
@@ -214,17 +196,33 @@ impl CacheStore {
         PooledBuffer(Arc::new(self.lend(buffer, *spec, generation)))
     }
 
-    fn take_free<Spec: Hash + Eq, Allocation>(
+    /// A free allocation of `spec`: first one this thread's open frame
+    /// released (reusing it within the frame that last used it is ordered
+    /// by the frame's encoder), then one of the shared free lists.
+    fn take_free<Allocation: PooledAllocation>(
         &self,
-        list: impl FnOnce(&mut FreeLists) -> &mut HashMap<Spec, Vec<(Allocation, PullId)>>,
-        spec: &Spec,
+        spec: &Allocation::Spec,
     ) -> (Option<Allocation>, u64) {
         let mut free_lists = lock(&self.free_lists);
         let generation = free_lists.generation;
-        let free = list(&mut free_lists)
-            .get_mut(spec)
-            .and_then(Vec::pop)
-            .map(|(allocation, _)| allocation);
+        let released_by_this_frame = OPEN_FRAMES
+            .try_with(|frames| {
+                let mut frames = frames.borrow_mut();
+                let list = Allocation::pending(frames.last_mut()?);
+                let position = list.iter().position(|lent| {
+                    lent.spec == *spec
+                        && lent.generation == generation
+                        && std::ptr::eq(lent.free_lists.as_ptr(), Arc::as_ptr(&self.free_lists))
+                })?;
+                Some(list.swap_remove(position).allocation)
+            })
+            .ok()
+            .flatten();
+        let free = released_by_this_frame.or_else(|| {
+            Allocation::free_list(&mut free_lists, *spec)
+                .pop()
+                .map(|(allocation, _)| allocation)
+        });
         (free, generation)
     }
 
@@ -234,12 +232,12 @@ impl CacheStore {
         spec: Allocation::Spec,
         generation: u64,
     ) -> Pooled<Allocation> {
-        Pooled {
+        Pooled(Lent {
             allocation,
             spec,
             generation,
             free_lists: Arc::downgrade(&self.free_lists),
-        }
+        })
     }
 
     /// The blitter writing to `format`: compiling its shader and pipeline is
@@ -318,9 +316,13 @@ impl CacheStore {
 /// last clone drops. Holding a clone is what keeps it out of reuse - the
 /// lease any holder outside the executor needs (the preview's image, a
 /// frame-history ring, a readback in flight).
+#[derive(Debug)]
+struct Pooled<Allocation: PooledAllocation>(Lent<Allocation>);
+
+/// A lent allocation, with what it returns to.
 #[derive(Derivative)]
 #[derivative(Debug)]
-struct Pooled<Allocation: PooledAllocation> {
+struct Lent<Allocation: PooledAllocation> {
     allocation: Allocation,
     spec: Allocation::Spec,
     /// The free lists' generation when it was lent.
@@ -329,27 +331,8 @@ struct Pooled<Allocation: PooledAllocation> {
     free_lists: Weak<Mutex<FreeLists>>,
 }
 
-trait PooledAllocation: Clone + std::fmt::Debug {
-    type Spec: Copy + std::fmt::Debug;
-    fn free_list(lists: &mut FreeLists, spec: Self::Spec) -> &mut Vec<(Self, PullId)>;
-}
-
-impl PooledAllocation for wgpu::Texture {
-    type Spec = TextureSpec;
-    fn free_list(lists: &mut FreeLists, spec: TextureSpec) -> &mut Vec<(Self, PullId)> {
-        lists.textures.entry(spec).or_default()
-    }
-}
-
-impl PooledAllocation for wgpu::Buffer {
-    type Spec = BufferSpec;
-    fn free_list(lists: &mut FreeLists, spec: BufferSpec) -> &mut Vec<(Self, PullId)> {
-        lists.buffers.entry(spec).or_default()
-    }
-}
-
-impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
-    fn drop(&mut self) {
+impl<Allocation: PooledAllocation> Lent<Allocation> {
+    fn return_to_free_list(self) {
         // Free lists gone, or cleared since: the allocation is simply dropped.
         let Some(free_lists) = self.free_lists.upgrade() else {
             return;
@@ -359,7 +342,137 @@ impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
             return;
         }
         let released = free_lists.current_pull;
-        Allocation::free_list(&mut free_lists, self.spec).push((self.allocation.clone(), released));
+        Allocation::free_list(&mut free_lists, self.spec).push((self.allocation, released));
+    }
+}
+
+trait PooledAllocation: Clone + std::fmt::Debug {
+    type Spec: Copy + std::fmt::Debug + Hash + Eq;
+    fn free_list(lists: &mut FreeLists, spec: Self::Spec) -> &mut Vec<(Self, PullId)>;
+    fn pending(releases: &mut Releases) -> &mut Vec<Lent<Self>>;
+}
+
+impl PooledAllocation for wgpu::Texture {
+    type Spec = TextureSpec;
+    fn free_list(lists: &mut FreeLists, spec: TextureSpec) -> &mut Vec<(Self, PullId)> {
+        lists.textures.entry(spec).or_default()
+    }
+    fn pending(releases: &mut Releases) -> &mut Vec<Lent<Self>> {
+        &mut releases.textures
+    }
+}
+
+impl PooledAllocation for wgpu::Buffer {
+    type Spec = BufferSpec;
+    fn free_list(lists: &mut FreeLists, spec: BufferSpec) -> &mut Vec<(Self, PullId)> {
+        lists.buffers.entry(spec).or_default()
+    }
+    fn pending(releases: &mut Releases) -> &mut Vec<Lent<Self>> {
+        &mut releases.buffers
+    }
+}
+
+impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
+    fn drop(&mut self) {
+        let lent = Lent {
+            allocation: self.0.allocation.clone(),
+            spec: self.0.spec,
+            generation: self.0.generation,
+            free_lists: self.0.free_lists.clone(),
+        };
+        // Held by this thread's open frame, which may have recorded a
+        // command using it; returned at once when no frame is open, or when
+        // the thread is shutting down.
+        let not_held = OPEN_FRAMES
+            .try_with(|frames| match frames.borrow_mut().last_mut() {
+                Some(frame) => {
+                    Allocation::pending(frame).push(lent);
+                    None
+                }
+                None => Some(lent),
+            })
+            .unwrap_or(None);
+        if let Some(lent) = not_held {
+            lent.return_to_free_list();
+        }
+    }
+}
+
+thread_local! {
+    /// What each frame open on this thread released, innermost last.
+    static OPEN_FRAMES: RefCell<Vec<Releases>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The allocations a frame released.
+#[derive(Default)]
+struct Releases {
+    textures: Vec<Lent<wgpu::Texture>>,
+    buffers: Vec<Lent<wgpu::Buffer>>,
+}
+
+impl Releases {
+    fn return_to_free_lists(self) {
+        self.textures
+            .into_iter()
+            .for_each(Lent::return_to_free_list);
+        self.buffers.into_iter().for_each(Lent::return_to_free_list);
+    }
+}
+
+/// A frame open on this thread: an allocation released while it is open
+/// stays out of the shared free lists until the frame is submitted. A
+/// command the frame recorded may still read it, and another thread's frame
+/// writing it, submitted first, would run before that read: the queue only
+/// orders submits. The frame itself reuses it at once, since its encoder
+/// orders its own commands. Not `Send`: the releases it holds are this
+/// thread's.
+pub(crate) struct OpenFrame {
+    /// Its place among the frames open on this thread.
+    depth: usize,
+    not_send: PhantomData<*const ()>,
+}
+
+impl OpenFrame {
+    pub fn open() -> Self {
+        let depth = OPEN_FRAMES.with_borrow_mut(|frames| {
+            frames.push(Releases::default());
+            frames.len() - 1
+        });
+        Self {
+            depth,
+            not_send: PhantomData,
+        }
+    }
+
+    /// The frame was submitted: what it released goes to other threads,
+    /// through the frame it is nested in if any, whose own commands may
+    /// still read it.
+    pub fn submitted(&self) {
+        let released = OPEN_FRAMES.with_borrow_mut(|frames| {
+            let released = std::mem::take(&mut frames[self.depth]);
+            match self.depth.checked_sub(1) {
+                Some(outer) => {
+                    let outer = &mut frames[outer];
+                    outer.textures.extend(released.textures);
+                    outer.buffers.extend(released.buffers);
+                    None
+                }
+                None => Some(released),
+            }
+        });
+        // Outside the borrow: a return locks the free lists.
+        if let Some(released) = released {
+            released.return_to_free_lists();
+        }
+    }
+}
+
+impl Drop for OpenFrame {
+    /// What was recorded and not submitted never runs, so what the frame
+    /// released is free either way.
+    fn drop(&mut self) {
+        self.submitted();
+        let _closed = OPEN_FRAMES.try_with(|frames| frames.borrow_mut().pop());
     }
 }
 
@@ -370,7 +483,7 @@ pub struct PooledTexture(Arc<Pooled<wgpu::Texture>>);
 impl std::ops::Deref for PooledTexture {
     type Target = wgpu::Texture;
     fn deref(&self) -> &wgpu::Texture {
-        &self.0.allocation
+        &self.0.0.allocation
     }
 }
 
@@ -381,7 +494,7 @@ pub struct PooledBuffer(Arc<Pooled<wgpu::Buffer>>);
 impl std::ops::Deref for PooledBuffer {
     type Target = wgpu::Buffer;
     fn deref(&self) -> &wgpu::Buffer {
-        &self.0.allocation
+        &self.0.0.allocation
     }
 }
 
@@ -410,6 +523,32 @@ mod tests {
         let released = (*first).clone();
         drop(first);
         assert_eq!(*store.acquire_texture(device, &spec()), released);
+    }
+
+    /// Another thread's frame, submitted first, would write it before the
+    /// open frame's commands read it; the open frame itself may reuse it.
+    #[test]
+    fn a_texture_released_in_an_open_frame_is_kept_from_other_threads_until_it_is_submitted() {
+        let runtime = Runtime::new_headless().unwrap();
+        let device = runtime.gpu().device.clone();
+        let store = CacheStore::default();
+        let frame = OpenFrame::open();
+        let texture = store.acquire_texture(&device, &spec());
+        let released = (*texture).clone();
+        drop(texture);
+        let other_thread = {
+            let (store, device) = (store.clone(), device.clone());
+            move || (*store.acquire_texture(&device, &spec())).clone()
+        };
+        assert_ne!(
+            std::thread::spawn(other_thread.clone()).join().unwrap(),
+            released
+        );
+        let reacquired = store.acquire_texture(&device, &spec());
+        assert_eq!(*reacquired, released);
+        drop(reacquired);
+        frame.submitted();
+        assert_eq!(std::thread::spawn(other_thread).join().unwrap(), released);
     }
 
     /// After a device loss, what was lent before belongs to the lost device.

@@ -78,12 +78,14 @@ struct ExecutionPlan {
     reachable: Vec<bool>,
     /// The output op, or a sink.
     is_root: Vec<bool>,
-    /// The op's output may be kept in the store: some consumer depends on a
-    /// leaf the op does not, so the consumer re-runs while this output
-    /// stays valid. A consumer whose leaves are all the op's only re-runs
-    /// when the op changed too, so it would never read an older output
-    /// (`219-Cache Store.md`). Never a root: a root keeps its last output
-    /// itself.
+    /// The op's output may be kept in the store: it is the function's
+    /// output, which a recompile or another simulation of the same code
+    /// reads, or some consumer depends on a leaf the op does not, so the
+    /// consumer re-runs while this output stays valid. A consumer whose
+    /// leaves are all the op's only re-runs when the op changed too, so it
+    /// would never read an older output (`219-Cache Store.md`). Never a
+    /// sink: its effect - writing this simulation's ring - is not in its
+    /// output, so another simulation's entry cannot stand for it.
     publishes: Vec<bool>,
     /// The consumer with the highest index: after it ran, an unpublished
     /// output is dropped and its memory free for the next op.
@@ -148,16 +150,15 @@ impl RtFunction {
         if !warmable.iter().any(|&warmable| warmable) {
             return Ok(());
         }
-        // Its own frame and free lists: the warm-up submits apart from the
-        // pulls of the thread that renders (`CacheStore::with_free_lists_of_its_own`).
-        let store = context.store.with_free_lists_of_its_own();
         // These ops read nothing a frame provides: no variables, no render
         // size.
         let no_variables = Blackboard::default();
         let gpu = context.gpu;
+        let store = context.store;
         let mut frame = FrameEncoder::new(
             gpu.clone(),
             StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
+            store.clone(),
         );
         let mut shared = SharedContext {
             gpu,
@@ -165,11 +166,10 @@ impl RtFunction {
             variables: &no_variables,
             render_size: None,
             frame: &mut frame,
-            store: &store,
+            store,
             audio_capture: None,
             files_root: context.files_root,
         };
-        let mut to_publish = Vec::new();
         let warmed = (|| {
             for (index, operation) in desc.operations.iter().enumerate() {
                 if warmable[index] && self.plan.reachable[index] {
@@ -179,7 +179,7 @@ impl RtFunction {
             }
             let runs = self.ops_to_run(
                 |op| self.plan.publishes[op.0] || self.plan.is_root[op.0],
-                &store,
+                store,
             );
             for (index, &runs) in runs.iter().enumerate() {
                 let (Some(key), true) = (self.keys[index], runs) else {
@@ -195,9 +195,10 @@ impl RtFunction {
                     continue;
                 }
                 match self.execute_op(OpIndex(index), key, &[], &mut shared) {
-                    // Published once the frame is submitted, so no pull reads
-                    // an output whose commands have not run.
-                    Ok(outputs) if self.plan.publishes[index] => to_publish.push(outputs),
+                    // No key to compare with yet, and it is a constant.
+                    Ok(outputs) if self.plan.publishes[index] => {
+                        shared.frame.publish_on_submit(outputs);
+                    }
                     Ok(_) => {}
                     // Left cold: the frame that needs it runs it, and reports it.
                     Err(_) if self.plan.reads_files[index] => self.keys[index] = None,
@@ -206,16 +207,11 @@ impl RtFunction {
             }
             Ok(())
         })();
-        let flushed = frame.flush();
-        // Released only now: the frame that read them is submitted.
         self.transients.clear();
         self.keys.fill(None);
+        let flushed = frame.flush();
         warmed?;
-        flushed?;
-        for outputs in to_publish {
-            context.store.publish(outputs);
-        }
-        Ok(())
+        flushed
     }
 
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
@@ -262,12 +258,15 @@ impl RtFunction {
                 &self.key_context(arguments, shared),
             )
             .with_context(|| format!("Operation \"{}\" failed", self.ops[index].label()))?;
-            // What this simulation uses stays in the store, read this pull
-            // or not: an op upstream of a hit is never asked for.
-            if self.plan.publishes[index] {
-                shared.store.touch(key);
-            }
             self.keys[index] = Some(key);
+            if self.plan.publishes[index] {
+                // What this simulation uses stays in the store, read this
+                // pull or not: an op upstream of a hit is never asked for.
+                let published = shared.store.get(key);
+                if self.plan.is_root[index] {
+                    self.adopt_or_publish_root(OpIndex(index), key, published, shared.frame);
+                }
+            }
         }
 
         let runs = self.ops_to_run(|op| self.plan.is_root[op.0], shared.store);
@@ -282,7 +281,7 @@ impl RtFunction {
                 // that changes every pull would fill the store with outputs
                 // nobody asks for again.
                 if self.plan.publishes[index] && self.previous_keys[index] == Some(key) {
-                    shared.store.publish(outputs);
+                    shared.frame.publish_on_submit(outputs);
                 }
                 for operand in desc.operations[index].input_operations() {
                     if self.plan.last_reader[operand.0] == Some(op) {
@@ -295,6 +294,32 @@ impl RtFunction {
         // What a reader that did not run left behind.
         self.transients.clear();
         result
+    }
+
+    /// A root keeps its last output itself, so it does not run while that
+    /// output is at hand, and execution alone would never publish it once
+    /// its key held still: this does. And it takes what the store has under
+    /// its key, published by another simulation or by this function's
+    /// previous instance, before a recompile.
+    fn adopt_or_publish_root(
+        &mut self,
+        root: OpIndex,
+        key: Key,
+        published: Option<Arc<KeyedOutputs>>,
+        frame: &mut FrameEncoder,
+    ) {
+        let own = &mut self.root_outputs[root.0];
+        let own_is_current = own.as_ref().is_some_and(|outputs| outputs.key == key);
+        match published {
+            Some(published) if !own_is_current => *own = Some(published),
+            Some(_) => {}
+            None if own_is_current && self.previous_keys[root.0] == Some(key) => {
+                if let Some(outputs) = own {
+                    frame.publish_on_submit(outputs.clone());
+                }
+            }
+            None => {}
+        }
     }
 
     /// Which ops run: a `wanted` op whose output is not at hand, then each
@@ -487,12 +512,13 @@ impl ExecutionPlan {
         let publishes = (0..count)
             .map(|index| {
                 reachable[index]
-                    && !is_root[index]
+                    && !desc.operations[index].is_sink()
                     // A key unique to its pull is never asked for again.
                     && !leaves[index].contains(&Leaf::Pull)
-                    && consumers[index]
-                        .iter()
-                        .any(|consumer| !leaves[consumer.0].is_subset(&leaves[index]))
+                    && (is_root[index]
+                        || consumers[index]
+                            .iter()
+                            .any(|consumer| !leaves[consumer.0].is_subset(&leaves[index])))
             })
             .collect();
         let last_reader = consumers
@@ -782,7 +808,7 @@ mod tests {
     /// `0` constant, `1` its size, `2` a color read from a variable at that
     /// size: `1` is warmed and published (`2` depends on the variable, which
     /// `1` does not), `0` is not (its only reader `1` re-runs only when `0`
-    /// changes).
+    /// changes), and `2`, the output, is.
     fn constant_size_variable_color() -> RtFunctionDesc {
         let mut sources = Vec::new();
         let color = constant(&mut sources, red());
@@ -808,7 +834,7 @@ mod tests {
     fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
         let runtime = Runtime::new_headless().unwrap();
         let function = function(&runtime, constant_size_variable_color()).unwrap();
-        assert_eq!(function.plan.publishes, [false, true, false]);
+        assert_eq!(function.plan.publishes, [false, true, true]);
     }
 
     #[test]
@@ -833,7 +859,7 @@ mod tests {
         };
         let runtime = Runtime::new_headless().unwrap();
         let function = function(&runtime, desc).unwrap();
-        assert_eq!(function.plan.publishes, [false, false, false]);
+        assert_eq!(function.plan.publishes, [false, false, true]);
     }
 
     /// The store is the runtime's: a second simulation of the same desc finds
@@ -849,6 +875,41 @@ mod tests {
             .instantiate(Arc::new(constant_size_variable_color()))
             .unwrap();
         assert_eq!(second.function.executed_ops(), []);
+    }
+
+    /// The output is published once its key held still, so a recompile of
+    /// the same code, or another simulation of it, reuses it.
+    #[test]
+    fn a_recompiled_function_runs_nothing_once_its_output_held_still() {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut blackboard = blackboard();
+        blackboard.register(
+            VariableId("tint".to_owned()),
+            NamedVariable {
+                name: "tint".to_owned(),
+                value: ValueWithMetadata::Color(
+                    ColorValue {
+                        r: 0.0,
+                        g: 1.0,
+                        b: 0.0,
+                        a: 1.0,
+                    },
+                    ColorMetadata::default(),
+                ),
+            },
+        );
+        let mut first = runtime
+            .instantiate(Arc::new(constant_size_variable_color()))
+            .unwrap();
+        assert_eq!(
+            frame(&mut runtime, &mut first, &mut blackboard),
+            [OpIndex(2)]
+        );
+        assert_eq!(frame(&mut runtime, &mut first, &mut blackboard), []);
+        let mut recompiled = runtime
+            .instantiate(Arc::new(constant_size_variable_color()))
+            .unwrap();
+        assert_eq!(frame(&mut runtime, &mut recompiled, &mut blackboard), []);
     }
 
     #[test]
@@ -1000,6 +1061,7 @@ mod tests {
         let mut frame = FrameEncoder::new(
             runtime.gpu().clone(),
             StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
+            store.clone(),
         );
         let mut shared = SharedContext {
             gpu: runtime.gpu(),

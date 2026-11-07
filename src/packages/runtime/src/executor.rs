@@ -171,7 +171,8 @@ impl Runtime {
         &mut self,
         work: impl FnOnce(&mut Self, &mut FrameEncoder) -> Result<T>,
     ) -> Result<T> {
-        let mut frame = FrameEncoder::new(self.wgpu.gpu.clone(), self.take_belt()?);
+        let mut frame =
+            FrameEncoder::new(self.wgpu.gpu.clone(), self.take_belt()?, self.store.clone());
         let result = work(self, &mut frame);
         let flushed = frame.flush();
         self.staging_belt = Some(frame.into_belt());
