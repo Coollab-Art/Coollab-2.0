@@ -122,7 +122,8 @@ impl Operation for OpBindGroup {
             .collect();
         Ok(vec![Data::BindGroup(BindGroupData {
             bind_group,
-            _bound: (bound_textures, bound_buffers),
+            bound_textures,
+            bound_buffers,
         })])
     }
 }

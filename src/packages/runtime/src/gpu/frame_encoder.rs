@@ -113,22 +113,17 @@ impl FrameEncoder {
         Ok(())
     }
 
-    /// What a buffer holding `len` bytes is allocated as: a copy moves whole
-    /// 4-byte words, and an empty buffer is one word, since wgpu panics on a
-    /// zero-sized slice.
-    pub fn buffer_size_for(len: usize) -> wgpu::BufferAddress {
-        (len.max(1) as wgpu::BufferAddress).div_ceil(wgpu::COPY_BUFFER_ALIGNMENT)
-            * wgpu::COPY_BUFFER_ALIGNMENT
-    }
-
-    /// Writes `bytes` at the start of `buffer`, as a copy recorded in the
-    /// encoder, padded with zeros to `buffer_size_for`.
+    /// Writes `bytes` at the start of `buffer` (at least as big, see
+    /// `padded_buffer_size`), as a copy recorded in the encoder: padded with
+    /// zeros to whole 4-byte words, since a copy moves whole words.
     pub fn write_buffer(&mut self, buffer: &wgpu::Buffer, bytes: &[u8]) -> Result<()> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        let size = wgpu::BufferSize::new(Self::buffer_size_for(bytes.len()))
-            .internal_context("writing an empty buffer")?;
+        let Some(size) = wgpu::BufferSize::new(
+            (bytes.len() as wgpu::BufferAddress).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
+        ) else {
+            return Ok(()); // Nothing to write.
+        };
+        // `encoder()` would borrow all of `self`, and the belt is borrowed
+        // alongside.
         let encoder = self.encoder.get_or_insert_with(|| {
             self.gpu
                 .device

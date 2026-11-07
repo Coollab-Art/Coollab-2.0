@@ -30,10 +30,11 @@ impl OpUniformBufferDesc {
     }
 }
 
-/// Runtime materialization of `OpUniformBufferDesc`. Creates a new buffer
-/// each time it runs - which is when a uniform's value changed - rather than
-/// writing into the last one: an output cached under a key has to stay what
-/// it was for whoever still reads it under that key. See
+/// Runtime materialization of `OpUniformBufferDesc`. Takes a buffer from the
+/// store's free list each time it runs - which is when a uniform's value
+/// changed - rather than writing into the last one: an output cached under a
+/// key has to stay what it was for whoever still reads it under that key,
+/// and holding it is what keeps the buffer out of reuse. See
 /// `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug)]
 pub struct OpUniformBuffer {
@@ -72,7 +73,7 @@ impl Operation for OpUniformBuffer {
             buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
                 .copy_from_slice(&scratch);
         }
-        let buffer = ctx.buffer_with(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
+        let buffer = ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
         Ok(vec![Data::UniformBuffer(UniformBufferData { buffer })])
     }
 }

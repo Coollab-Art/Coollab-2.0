@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
-use crate::graph::{Instantiation, RtFunction};
+use crate::graph::{InstantiationContext, RtFunction};
 use crate::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
@@ -91,13 +91,10 @@ pub struct OpSwitcher {
 }
 
 impl OpSwitcher {
-    pub(crate) fn new(instantiation: &Instantiation, desc: &OpSwitcherDesc) -> Result<Self> {
+    pub(crate) fn new(context: &InstantiationContext, desc: &OpSwitcherDesc) -> Result<Self> {
         let mut subgraphs = Vec::with_capacity(desc.scenes.len());
         for scene_desc in &desc.scenes {
-            subgraphs.push(RtFunction::new(
-                instantiation,
-                Arc::new(scene_desc.clone()),
-            )?);
+            subgraphs.push(RtFunction::new(context, Arc::new(scene_desc.clone()))?);
         }
         Ok(Self {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
@@ -109,10 +106,7 @@ impl OpSwitcher {
                 .as_ref()
                 .map(|transition| {
                     Ok::<_, utils::Error>(Transition {
-                        function: RtFunction::new(
-                            instantiation,
-                            Arc::new(transition.function.clone()),
-                        )?,
+                        function: RtFunction::new(context, Arc::new(transition.function.clone()))?,
                         time: transition.time,
                         duration: transition.duration,
                     })
@@ -221,7 +215,7 @@ impl OpSwitcher {
             .get_mut(index)
             .ok_or_else(|| internal_error!("Switcher has no scene {index}"))?;
         // Scenes are generators (no parent inputs).
-        subgraph.execute(&[], &mut ctx.shared_context())?;
+        subgraph.execute(&[], &mut ctx.shared.reborrow())?;
         subgraph
             .keyed_output()
             .ok_or_else(|| internal_error!("Switcher scene {index} has no output"))
@@ -287,10 +281,21 @@ impl Operation for OpSwitcher {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         if self.subgraphs.is_empty() {
-            // A switcher with nothing to switch between still owes its consumer
-            // an image: a transparent one, which the render boundary fits to
-            // whatever size is asked.
-            return Ok(vec![Data::Image(ImageData::transparent_pixel())]);
+            // A switcher with nothing to switch between still owes its consumer an
+            // image, so it makes a transparent one - which needs a size, and a
+            // graph producing a value has none.
+            let render_size = ctx
+                .shared
+                .render_size
+                .context("an empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either")
+                .fix("give the switcher a scene")?;
+            return Ok(vec![Data::Image(ImageData::flat_color(
+                0.,
+                0.,
+                0.,
+                0.,
+                render_size,
+            ))]);
         }
         let IntValue(selected) = ctx.resolve(&self.active_scene)?;
         let index = self.wrap(selected);
@@ -327,7 +332,7 @@ impl Operation for OpSwitcher {
         };
         transition
             .function
-            .execute(&arguments, &mut ctx.shared_context())?;
+            .execute(&arguments, &mut ctx.shared.reborrow())?;
         Ok(vec![transition.function.output_data().ok_or_else(
             || internal_error!("the Switcher's transition has no output"),
         )?])

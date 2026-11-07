@@ -1,5 +1,5 @@
 use crate::audio::MultiChannelBufferData;
-use crate::graph::{Instantiation, RtFunction};
+use crate::graph::{InstantiationContext, RtFunction};
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
 
@@ -30,12 +30,12 @@ pub struct OpPerChannel {
 }
 
 impl OpPerChannel {
-    pub(crate) fn new(instantiation: &Instantiation, desc: &OpPerChannelDesc) -> Result<Self> {
+    pub(crate) fn new(context: &InstantiationContext, desc: &OpPerChannelDesc) -> Result<Self> {
         let label = format!("PerChannel({})", desc.inner.output_label().unwrap_or("?"));
         Ok(Self {
             label,
             audio: desc.audio,
-            inner: RtFunction::new(instantiation, Arc::new(desc.inner.clone()))?,
+            inner: RtFunction::new(context, Arc::new(desc.inner.clone()))?,
         })
     }
 }
@@ -64,7 +64,8 @@ impl Operation for OpPerChannel {
                 key: Key::of(&(audio_key, index)),
                 data: Data::Buffer(channel),
             };
-            self.inner.execute(&[argument], &mut ctx.shared_context())?;
+            self.inner
+                .execute(&[argument], &mut ctx.shared.reborrow())?;
             match self
                 .inner
                 .output_data()

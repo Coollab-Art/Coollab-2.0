@@ -100,12 +100,6 @@ impl ImageData {
         )
     }
 
-    /// One transparent pixel: what stands for no image, transparent wherever
-    /// it is sampled or fitted.
-    pub fn transparent_pixel() -> Self {
-        Self::flat_color(0., 0., 0., 0., ImageSize::ONE)
-    }
-
     pub fn from_gpu(texture: PooledTexture, color_space: ColorSpace) -> Self {
         Self {
             cpu: None,
@@ -116,11 +110,6 @@ impl ImageData {
 
     pub fn color_space(&self) -> ColorSpace {
         self.color_space
-    }
-
-    pub fn ref_count(&self) -> usize {
-        // We count via the gpu_cache Arc since it's always present (non-optional), and all Arcs in ImageData are cloned together so their counts stay in sync.
-        Arc::strong_count(&self.gpu_cache)
     }
 
     pub fn size(&self) -> Result<ImageSize> {

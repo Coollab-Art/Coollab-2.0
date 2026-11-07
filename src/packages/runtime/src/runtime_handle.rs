@@ -1,6 +1,6 @@
 use crate::audio::AudioLeases;
 use crate::gpu::wgpu_context::GpuDevice;
-use crate::graph::{Instantiation, RtFunction};
+use crate::graph::{InstantiationContext, RtFunction};
 use crate::prelude::*;
 use crate::simulation::Simulation;
 use std::path::PathBuf;
@@ -11,7 +11,8 @@ use std::path::PathBuf;
 /// shader compiles off the UI thread (`217-Instantiation Off the UI
 /// Thread.md`).
 /// Stamped with the device generation it was taken under: a simulation
-/// built through it after a device loss is refused at render.
+/// built through it after a device loss is refused at render. Carries the
+/// files root it was taken with, which the warm-up reads files under.
 #[derive(Debug, Clone)]
 pub struct RuntimeHandle {
     gpu: GpuDevice,
@@ -48,7 +49,7 @@ impl RuntimeHandle {
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
         let function = RtFunction::new(
-            &Instantiation {
+            &InstantiationContext {
                 gpu: &self.gpu,
                 store: &self.store,
                 files_root: self.files_root.as_deref(),

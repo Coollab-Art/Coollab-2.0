@@ -47,12 +47,6 @@ impl ImageSize {
         height: 1080,
     };
 
-    /// The smallest image: one pixel.
-    pub const ONE: Self = Self {
-        width: Self::MIN_DIMENSION,
-        height: Self::MIN_DIMENSION,
-    };
-
     pub fn new(width: u32, height: u32) -> Result<Self> {
         let verify = |name: &str, value: u32| -> Result<()> {
             if value < Self::MIN_DIMENSION {

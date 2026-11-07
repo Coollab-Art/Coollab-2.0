@@ -1,16 +1,7 @@
-Running a graph once at set-time so the first *real* frame doesn't stall on work that could have happened earlier. `Operation::preload` used to do a weak version of this and was deleted (`148-Load Image Split.md`) - it walked the same topological order as the executor but couldn't resolve an upstream op's output, couldn't compute a `version()` (no render size), couldn't touch GPU state, and had nowhere to put its result but a private field on each op. Every fix for those gaps was another step towards re-implementing `execute`, so the replacement is to just run `execute`.
+Running a graph's work before its first frame, so that frame doesn't stall. Since `219-Cache Store.md` instantiation runs every op whose inputs are constants (`OperationDesc::is_warmable`) into the shared store, on the worker that instantiates. What is left open:
 
-Until this lands, the first frame after `Runtime::instantiate` - and the first frame after a [[Switcher]] scene change, since only the active subgraph executes - does the file read, the image decode and the texture upload inline.
-
-- **One real `execute` with side effects suppressed**, at graph-set time, over the whole tree including gated subgraphs (a scene nobody has selected yet is exactly what needs warming).
-	- Seeds the caches under genuine keys for free, so nothing needs a private cache and a stale warm-up can't be mistaken for a current output - frame 1 recomputes the keys and re-executes on a mismatch.
-	- Warms *pipeline compilation* too, which preload could never reach. That was `60-Lock Contention and Image Preloading.md`'s other named freeze cause ("adding scenes with slow-to-compile shaders") and is probably the bigger win.
-- Which side effects have to be suppressed, and how? `OpFrameHistoryWrite` would push a bogus entry into its ring; `OpSwitcher::on_before_frame` mutates variables. Is the list closed, or does every stateful op need an opt-out? A `warm_up: bool` on the context, versus a `fn has_side_effects()` classification, versus running with `on_before_frame` skipped entirely?
-	- Careful with `OpVideoPlayer` and `OpAudioInput` - "execute once early" may mean decoding a frame or opening a device at a surprising time.
-- Where does the render size come from at graph-set time? The app knows its preview size; a mismatch on frame 1 is self-correcting (the version changes, the op re-executes), so this may be a non-issue - but it means the warm-up can waste work when the size is wrong.
-- Errors: a warm-up run can legitimately fail (a variable not yet on the blackboard, a missing file). Swallow like preload did, or surface? Swallowing hides real failures until frame 1 reports them anyway; surfacing may reject a graph that would have worked.
-- It runs where `RtFunction::new` runs - the compile worker, since `217-Instantiation Off the UI Thread.md` - so the full warm-up would too, with the ops that read files or decode images in it; see `60-Lock Contention and Image Preloading.md` for the lock ordering that was designed around the slow call.
-- Interacts with [[Incremental compilation]]: once warm output caches survive a recompile, most of a warm-up is already done and this only has to run for genuinely new nodes.
+- Ops that depend on the render size are not warmed: the first frame at a size still renders them. The app knows its preview size; instantiating with it would warm them too, at the cost of wasted work when the size changes before the first frame.
+- A [[Switcher]] scene change still runs the scene's size-dependent ops on its first frame. Warming every scene's at the preview size is the same question.
+- [[Perform Mode]] wants everything warm on entry, size-dependent ops included, which the item above would give.
 
 Related: [[Runtime]], [[Live Coding]], [[Feedback]].
-- A cheap device-object cache possible before step 3's store: `Weak` references in `GpuDevice`, keyed by a hash of each desc plus its inputs' identities. The old function keeps its objects alive until the new one is installed, so an edit only rebuilds what changed, with no eviction policy. The full keyed cache waits for the shared `Runtime` (see [[Runtime]], [[Pipeline Caching]]).

@@ -52,9 +52,9 @@ impl Operation for OpTextMesher {
         let (vertices, indices) = build_geometry(&layout, &glyph_info, render_size);
 
         let vertex_buffer =
-            ctx.buffer_with(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&vertices))?;
+            ctx.upload_buffer(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&vertices))?;
         let index_buffer =
-            ctx.buffer_with(wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&indices))?;
+            ctx.upload_buffer(wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&indices))?;
 
         // In `TextMesherOutputs` field order - the compiler-side struct is the
         // mirror of this list, and `runtime` cannot see it to check.

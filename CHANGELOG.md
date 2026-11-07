@@ -41,6 +41,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 
 - ⚡ Editing a graph no longer freezes Coollab while its shaders compile: they are built in the background, and the preview keeps showing the last frame until the new graph is ready
 - ⚡ A scene the switcher is not showing, and anything in a graph that nothing reads, no longer costs work every frame
+- ⚡ Editing a graph reuses the shaders it already built instead of compiling them again, and the intermediate images of a frame share their memory
 - 💥 Projects saved by an earlier alpha lose the ISF shaders and images imported into them: import them again (the project's own scenes keep working)
 - ✨ Several scenes in one project: tabs above the node graph to add, rename (double-click) and delete scenes, each keeping its own view
 - ✨ Your own node files: drop ISF shaders in `Documents/Coollab/Library`, and they appear in the node menu with ours (one with the same name as one of ours replaces it)

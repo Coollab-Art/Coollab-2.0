@@ -2,6 +2,8 @@
 
 *2026 February 27*
 
+*Superseded by [219-Cache Store.md](219-Cache%20Store.md) - the pool became the store's free lists, bucketed by spec, an allocation returned when its last holder drops it.*
+
 ## Problem
 
 `RtnFullscreenShader` created a new `wgpu::Texture` every frame. GPU texture allocation is wasteful when the spec (size, format, usage) doesn't change between frames. We need a reuse mechanism that also supports future needs: persistent node outputs, feedback nodes, persistent buffers, and the Switcher.

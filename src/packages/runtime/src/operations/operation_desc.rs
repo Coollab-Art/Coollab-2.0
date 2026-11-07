@@ -381,63 +381,6 @@ impl OperationDesc {
         }
     }
 
-    /// Whether the op's output is a function of its key, so another pull or
-    /// another simulation asking for that key may be handed it. Not an op
-    /// whose output also depends on what it computed before.
-    pub fn is_publishable(&self) -> bool {
-        match self {
-            OperationDesc::RenderPass(_)
-            | OperationDesc::ComputePass(_)
-            | OperationDesc::FrameHistoryRead(_)
-            | OperationDesc::FrameHistoryWrite(_)
-            | OperationDesc::ShaderModule(_)
-            | OperationDesc::BindGroupLayout(_)
-            | OperationDesc::BindGroup(_)
-            | OperationDesc::Sampler(_)
-            | OperationDesc::RenderPipeline(_)
-            | OperationDesc::ComputePipeline(_)
-            | OperationDesc::FlatColorImage(_)
-            | OperationDesc::UninitializedDepth(_)
-            | OperationDesc::UninitializedImage(_)
-            | OperationDesc::LoadFile(_)
-            | OperationDesc::EmbeddedFile(_)
-            | OperationDesc::DecodeImage(_)
-            | OperationDesc::VertexBuffer(_)
-            | OperationDesc::IndexBuffer(_)
-            | OperationDesc::UniformBuffer(_)
-            | OperationDesc::ColorAttachment(_)
-            | OperationDesc::DepthStencilAttachment(_)
-            | OperationDesc::MathExpression(_)
-            | OperationDesc::FloatToText(_)
-            | OperationDesc::TextTemplate(_)
-            | OperationDesc::ParseFont(_)
-            | OperationDesc::ParseString(_)
-            | OperationDesc::PlainTextToRichText(_)
-            | OperationDesc::MarkdownToRichText(_)
-            | OperationDesc::AnimateTextFall(_)
-            | OperationDesc::AnimateTextRotate(_)
-            | OperationDesc::AnimateTextScale(_)
-            | OperationDesc::ShapeText(_)
-            | OperationDesc::TextMesher(_)
-            | OperationDesc::ResizeImage(_)
-            | OperationDesc::ImageSize(_)
-            | OperationDesc::ImageSizeComponent(_)
-            | OperationDesc::ImageSizeFromComponents(_)
-            | OperationDesc::MultiChannelBufferToImage(_)
-            | OperationDesc::Convert(_)
-            | OperationDesc::ConvertTimeToFloat(_)
-            | OperationDesc::ConvertFloatToInt(_)
-            | OperationDesc::Switcher(_)
-            | OperationDesc::OrbitCamera(_)
-            | OperationDesc::AudioInput(_)
-            | OperationDesc::Fft(_)
-            | OperationDesc::AudioVolume(_)
-            | OperationDesc::PerChannel(_)
-            | OperationDesc::VideoPlayer(_) => true,
-            OperationDesc::GenerateGlyphAtlas(_) => false,
-        }
-    }
-
     /// How much audio the op itself reads, if it reads the audio input. Its
     /// nested functions answer for themselves
     /// (`RtFunctionDesc::max_audio_input_duration`).

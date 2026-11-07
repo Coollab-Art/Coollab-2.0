@@ -108,19 +108,21 @@ impl<'a> GpuContext<'a> {
     }
 
     /// Ops get textures from here, never `device.create_texture()`.
-    pub fn acquire_texture(&self, spec: &TextureSpec) -> PooledTexture {
-        self.shared
-            .store
-            .acquire_texture(&self.shared.gpu.device, spec)
+    pub fn acquire_texture(&mut self, spec: &TextureSpec) -> PooledTexture {
+        self.texture_context().acquire_texture(spec)
     }
 
-    /// A buffer holding `bytes`, from the free list, filled through the frame
-    /// encoder. `usage` is what the buffer is bound as; `COPY_DST` is added.
-    pub fn buffer_with(&mut self, usage: wgpu::BufferUsages, bytes: &[u8]) -> Result<PooledBuffer> {
+    /// A buffer from the free list, holding `bytes` once the frame's upload
+    /// ran. `usage` is what the buffer is bound as; `COPY_DST` is added.
+    pub fn upload_buffer(
+        &mut self,
+        usage: wgpu::BufferUsages,
+        bytes: &[u8],
+    ) -> Result<PooledBuffer> {
         let buffer = self.shared.store.acquire_buffer(
             &self.shared.gpu.device,
             &BufferSpec {
-                size: FrameEncoder::buffer_size_for(bytes.len()),
+                size: padded_buffer_size(bytes.len()),
                 usage: usage | wgpu::BufferUsages::COPY_DST,
             },
         );
@@ -130,9 +132,5 @@ impl<'a> GpuContext<'a> {
 
     pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) {
         self.texture_context().generate_mipmaps(texture);
-    }
-
-    pub fn shared_context(&mut self) -> SharedContext<'_> {
-        self.shared.reborrow()
     }
 }

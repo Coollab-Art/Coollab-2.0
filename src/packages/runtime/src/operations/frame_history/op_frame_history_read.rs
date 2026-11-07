@@ -1,4 +1,4 @@
-use crate::graph::{Instantiation, RtFunction};
+use crate::graph::{InstantiationContext, RtFunction};
 use crate::prelude::*;
 use crate::system_variables::current_frame_index;
 
@@ -29,13 +29,13 @@ pub struct OpFrameHistoryRead {
 
 impl OpFrameHistoryRead {
     pub(crate) fn new(
-        instantiation: &Instantiation,
+        context: &InstantiationContext,
         desc: &OpFrameHistoryReadDesc,
     ) -> Result<Self> {
         Ok(Self {
             history_id: desc.history_id,
             frames_ago: desc.frames_ago,
-            fallback: RtFunction::new(instantiation, Arc::new(desc.fallback.clone()))?,
+            fallback: RtFunction::new(context, Arc::new(desc.fallback.clone()))?,
             frames_ago_warning: None,
         })
     }
@@ -79,7 +79,7 @@ impl Operation for OpFrameHistoryRead {
         }
 
         // Miss (warmup, out of range, or frames_ago < 1): run the fallback generator.
-        self.fallback.execute(&[], &mut ctx.shared_context())?;
+        self.fallback.execute(&[], &mut ctx.shared.reborrow())?;
         let data = self
             .fallback
             .output_data()

@@ -40,7 +40,7 @@ impl<'a> OpInputs<'a> {
         {
             return Ok(outputs.clone());
         }
-        key.and_then(|key| self.store.entry(key))
+        key.and_then(|key| self.store.get(key))
             .with_internal_context(|| {
                 format!(
                     "operation {op:?} has no output this pull (operand order invariant violated)"

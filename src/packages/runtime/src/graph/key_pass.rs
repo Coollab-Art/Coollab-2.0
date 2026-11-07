@@ -16,6 +16,8 @@ use variables::prelude::{VariableId, VariableStore};
 pub(crate) struct KeyContext<'a> {
     pub inputs: OpInputs<'a>,
     pub config_keys: &'a [Key],
+    /// The instance the function is: see `KeyKind::PureInInstance`.
+    pub instance: u64,
     pub pull: PullId,
     pub variables: &'a dyn VariableStore,
     pub render_size: Option<ImageSize>,
@@ -38,22 +40,28 @@ pub(crate) enum KeyKind {
     /// The audio capture's version: whether new samples arrived. Audio is a
     /// stepped value in step 4.
     AudioCapture,
-    /// `Pure` and the files root: a relative path reads another file under
-    /// another root.
-    // TODO(LoadFile) the file's content hash belongs in the key too, once
-    // the op reads a project asset (`208-Project Assets.md`).
-    PureUnderFilesRoot,
+    /// `Pure` within one function instance: the op's output also depends
+    /// on what it computed before (the glyph atlas's packing), so two
+    /// instances may not share it, nor anything downstream.
+    PureInInstance,
+    /// `PureInInstance` and the files root: a relative path reads another
+    /// file under another root, and an instance re-reads its files - a
+    /// recompile is how an edit on disk reaches the graph.
+    // TODO(LoadFile) the file's content hash belongs in the key instead of
+    // the instance, once the op reads a project asset (`208-Project Assets.md`):
+    // instances would then share what they read.
+    PureInInstanceUnderFilesRoot,
 }
 
 impl KeyKind {
-    /// What the key reads beyond the op's inputs: what the publish rule
-    /// counts among the op's leaves (`RtFunction`'s plan).
+    /// What the key reads beyond the op's inputs that changes from outside
+    /// the function; `None` when nothing does.
     pub(crate) fn leaf(self) -> Option<Leaf> {
         match self {
-            KeyKind::Pure => None,
+            KeyKind::Pure | KeyKind::PureInInstance => None,
             KeyKind::PerPull => Some(Leaf::Pull),
             KeyKind::AudioCapture => Some(Leaf::AudioCapture),
-            KeyKind::PureUnderFilesRoot => Some(Leaf::FilesRoot),
+            KeyKind::PureInInstanceUnderFilesRoot => Some(Leaf::FilesRoot),
         }
     }
 }
@@ -74,7 +82,8 @@ pub(crate) fn key_kind(desc: &OperationDesc) -> KeyKind {
     match desc {
         OperationDesc::Switcher(_) | OperationDesc::FrameHistoryRead(_) => KeyKind::PerPull,
         OperationDesc::AudioInput(_) => KeyKind::AudioCapture,
-        OperationDesc::LoadFile(_) => KeyKind::PureUnderFilesRoot,
+        OperationDesc::LoadFile(_) => KeyKind::PureInInstanceUnderFilesRoot,
+        OperationDesc::GenerateGlyphAtlas(_) => KeyKind::PureInInstance,
         OperationDesc::RenderPass(_)
         | OperationDesc::ComputePass(_)
         | OperationDesc::FrameHistoryWrite(_)
@@ -105,7 +114,6 @@ pub(crate) fn key_kind(desc: &OperationDesc) -> KeyKind {
         | OperationDesc::AnimateTextRotate(_)
         | OperationDesc::AnimateTextScale(_)
         | OperationDesc::ShapeText(_)
-        | OperationDesc::GenerateGlyphAtlas(_)
         | OperationDesc::TextMesher(_)
         | OperationDesc::ResizeImage(_)
         | OperationDesc::ImageSize(_)
@@ -133,7 +141,12 @@ pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) ->
             config,
             ctx.audio_capture.map(AudioCapture::version),
         ))),
-        KeyKind::PureUnderFilesRoot => Ok(Key::of(&(pure_key(config, desc, ctx)?, ctx.files_root))),
+        KeyKind::PureInInstance => Ok(Key::of(&(pure_key(config, desc, ctx)?, ctx.instance))),
+        KeyKind::PureInInstanceUnderFilesRoot => Ok(Key::of(&(
+            pure_key(config, desc, ctx)?,
+            ctx.instance,
+            ctx.files_root,
+        ))),
     }
 }
 

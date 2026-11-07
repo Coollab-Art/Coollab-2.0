@@ -103,7 +103,8 @@ impl Runtime {
         self.handle().instantiate(desc)
     }
 
-    /// What instantiating a simulation needs, clonable to any thread.
+    /// What instantiating a simulation needs, clonable to any thread. It
+    /// carries the files root as it is now: set it first.
     pub fn handle(&self) -> RuntimeHandle {
         RuntimeHandle::new(
             self.wgpu.gpu.clone(),
@@ -149,8 +150,7 @@ impl Runtime {
         &self.wgpu.gpu
     }
 
-    /// A texture from the store's free list, for a caller outside any pull
-    /// (the editor's window capture).
+    /// A texture from the store's free list, for use outside any pull.
     pub fn acquire_texture(&self, spec: &TextureSpec) -> PooledTexture {
         self.store.acquire_texture(&self.wgpu.gpu.device, spec)
     }
@@ -339,7 +339,7 @@ impl Runtime {
         self.pull_count += 1;
         let pull = PullId(self.pull_count);
         self.store.begin_pull(pull);
-        let value = self.in_frame(|runtime, frame| {
+        let result = self.in_frame(|runtime, frame| {
             let mut shared = SharedContext {
                 gpu: &runtime.wgpu.gpu,
                 pull,
@@ -355,8 +355,9 @@ impl Runtime {
                 simulation.function.output_data(),
                 &mut runtime.texture_context(frame),
             )
-        })?;
+        });
+        // A pull that fails still published what it ran.
         self.store.sweep();
-        Ok(value)
+        result
     }
 }

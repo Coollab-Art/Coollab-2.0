@@ -37,7 +37,7 @@ impl Operation for OpVertexBufferDesc {
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer =
-            ctx.buffer_with(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&self.data))?;
+            ctx.upload_buffer(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&self.data))?;
 
         Ok(vec![Data::VertexBuffer(VertexBufferData {
             buffer,

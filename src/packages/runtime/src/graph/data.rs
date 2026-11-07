@@ -66,7 +66,16 @@ pub struct BindGroupData {
     /// not keep them out of reuse, so a cached bind group holds them itself -
     /// else releasing their producer's output would hand them to the next
     /// acquire while this still binds them.
-    pub _bound: (Vec<PooledTexture>, Vec<PooledBuffer>),
+    #[expect(
+        dead_code,
+        reason = "held to keep the textures out of reuse, never read"
+    )]
+    pub(crate) bound_textures: Vec<PooledTexture>,
+    #[expect(
+        dead_code,
+        reason = "held to keep the buffers out of reuse, never read"
+    )]
+    pub(crate) bound_buffers: Vec<PooledBuffer>,
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is

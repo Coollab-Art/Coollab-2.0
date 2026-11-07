@@ -20,8 +20,9 @@ impl OpLoadFileDesc {
     }
 }
 
-/// Re-reads the file after a graph recompile, since the op is rebuilt with an
-/// empty cache. See `148-Load Image Split.md`.
+/// Re-reads the file after a graph recompile: its key holds the function
+/// instance (`KeyKind::PureInInstanceUnderFilesRoot`), so a new instance
+/// asks again. See `148-Load Image Split.md`.
 pub type OpLoadFile = OpLoadFileDesc;
 
 impl Operation for OpLoadFileDesc {

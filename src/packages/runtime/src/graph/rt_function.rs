@@ -9,6 +9,7 @@ use crate::operations::{
 use crate::prelude::*;
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(target_arch = "wasm32")]
 use utils::unsupported_in_browser;
 use variables::prelude::{Blackboard, VariableStore};
@@ -17,7 +18,7 @@ use wgpu::util::StagingBelt;
 /// What instantiating a function needs: the device it builds for, the store
 /// its warm-up publishes into, and the files root a relative path reads
 /// under.
-pub(crate) struct Instantiation<'a> {
+pub(crate) struct InstantiationContext<'a> {
     pub gpu: &'a GpuDevice,
     pub store: &'a CacheStore,
     pub files_root: Option<&'a Path>,
@@ -26,16 +27,19 @@ pub(crate) struct Instantiation<'a> {
 /// The runtime's live, executable form of an `RtFunctionDesc`. A pull
 /// computes every reachable op's key, then runs, in index order, the ones
 /// whose output is not at hand - operands come before their consumers,
-/// which `new` verifies. An output worth reusing is published in the
-/// `CacheStore`, where any later pull of any simulation finds it by key;
-/// the others are dropped after their last reader. An op nobody reaches from
-/// the output or a sink never runs. See `85-IrGraph and OpList.md`,
+/// which `new` verifies. An output a later pull can reuse is published in
+/// the `CacheStore`, where any pull of any simulation finds it by key; the
+/// others are dropped after their last reader. An op nobody reaches from the
+/// output or a sink never runs. See `85-IrGraph and OpList.md`,
 /// `graph/key_pass.rs`, `218-Keys and Pull Execution.md` and `219-Cache Store.md`.
 #[derive(Debug)]
 pub struct RtFunction {
     desc: Arc<RtFunctionDesc>,
     /// Indexed by `OpIndex`, like `desc.operations`.
     ops: Vec<Box<dyn Operation>>,
+    /// This instance among all the runtime's: what an op whose output depends
+    /// on its own past keys itself on (`KeyKind::PureInInstance`).
+    instance: u64,
     /// Each op's configuration key, computed once.
     config_keys: Vec<Key>,
     /// Each `Source::Constant`'s key, computed once; `None` for other sources.
@@ -46,32 +50,41 @@ pub struct RtFunction {
     /// simulation's ring - already happened for its key, which no other
     /// simulation's entry can say.
     root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
-    /// This pull's outputs no later pull will ask for, until their last
+    /// This pull's outputs that are not kept past it, held until their last
     /// reader ran.
     transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
-    /// This pull's keys; `None` for an unreachable op.
+    /// This pull's keys; `None` for an op that is unreachable, or that the
+    /// warm-up left cold.
     keys: Vec<Option<Key>>,
-    /// The ops that ran in the last pull (or the warm-up), in index order.
+    /// The last pull's keys: an output is published only when its key is
+    /// the same as last pull's, since a key that changes every pull is never
+    /// asked for again.
+    previous_keys: Vec<Option<Key>>,
+    /// The ops that ran in the last pull, or in the warm-up before the first,
+    /// in index order.
+    // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
+    // wants for the executor, built the first time someone needs to see it.
     executed: Vec<OpIndex>,
     frame_histories: FrameHistoryStore,
 }
 
 /// What `RtFunction::new` derives from the desc, so a pull only reads it:
-/// which ops a pull may run, which outputs outlive it, and when the others
-/// are dropped. The runtime computes it rather than trusting the desc: a
-/// wrong answer here frees a texture something still reads.
+/// which ops a pull may run, which outputs may outlive it, and when the
+/// others are dropped. The runtime computes it rather than trusting the
+/// desc: a wrong answer here frees a texture something still reads.
 #[derive(Debug)]
 struct ExecutionPlan {
     /// The output or a sink depends on the op.
     reachable: Vec<bool>,
     /// The output op, or a sink.
     is_root: Vec<bool>,
-    /// The op's output is kept in the store: some consumer depends on a leaf
-    /// the op does not, so the consumer re-runs while this output stays
-    /// valid. A consumer whose leaves are all the op's only re-runs when the
-    /// op changed too, so it would never read an older output
-    /// (`219-Cache Store.md`).
-    published: Vec<bool>,
+    /// The op's output may be kept in the store: some consumer depends on a
+    /// leaf the op does not, so the consumer re-runs while this output
+    /// stays valid. A consumer whose leaves are all the op's only re-runs
+    /// when the op changed too, so it would never read an older output
+    /// (`219-Cache Store.md`). Never a root: a root keeps its last output
+    /// itself.
+    publishes: Vec<bool>,
     /// The consumer with the highest index: after it ran, an unpublished
     /// output is dropped and its memory free for the next op.
     last_reader: Vec<Option<OpIndex>>,
@@ -82,12 +95,13 @@ struct ExecutionPlan {
 }
 
 impl RtFunction {
-    pub(crate) fn new(instantiation: &Instantiation, desc: Arc<RtFunctionDesc>) -> Result<Self> {
+    pub(crate) fn new(context: &InstantiationContext, desc: Arc<RtFunctionDesc>) -> Result<Self> {
+        static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(0);
         verify_operand_order(&desc)?;
         let ops = desc
             .operations
             .iter()
-            .map(|operation| build_operation(instantiation, operation))
+            .map(|operation| build_operation(context, operation))
             .collect::<Result<Vec<_>>>()?;
         let config_keys = desc.operations.iter().map(Key::of).collect();
         let constant_keys = desc
@@ -103,9 +117,11 @@ impl RtFunction {
             .collect();
         let mut function = Self {
             plan: ExecutionPlan::new(&desc),
+            instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
             root_outputs: vec![None; desc.operations.len()],
             transients: HashMap::new(),
             keys: vec![None; desc.operations.len()],
+            previous_keys: vec![None; desc.operations.len()],
             executed: Vec::new(),
             desc,
             ops,
@@ -113,39 +129,32 @@ impl RtFunction {
             constant_keys,
             frame_histories: FrameHistoryStore::default(),
         };
-        function.warm_up(instantiation)?;
+        function.warm_up(context)?;
         Ok(function)
     }
 
-    /// Runs every warmable op whose inputs are constants (`is_warmable`), so
-    /// the first render finds them done and the slow ones - a shader
-    /// compile, 100 ms+ for a big graph and seconds through DX12's compiler,
-    /// a file read, an image decode - happen where `new` is called: on a
-    /// worker, for the editor. What another simulation already published is
-    /// not run again. See the vault's `Graph Warm-Up.md`,
+    /// Runs the ops of constant inputs (`is_warmable`) whose output is kept,
+    /// published or a root, and not already in the store, with the operands
+    /// they need. The first render finds them done, and the slow ones (a
+    /// shader compile, 100 ms+ for a big graph and seconds through DX12's
+    /// compiler, a file read, an image decode) happen where `new` is called:
+    /// on a worker, for the editor. What another simulation already
+    /// published is not run again. See the vault's `Graph Warm-Up.md`,
     /// `217-Instantiation Off the UI Thread.md` and `219-Cache Store.md`.
-    fn warm_up(&mut self, instantiation: &Instantiation) -> Result<()> {
+    fn warm_up(&mut self, context: &InstantiationContext) -> Result<()> {
         // An `Arc` clone, to read the desc while the loop mutates `self`.
         let desc = self.desc.clone();
-        // In index order, so an op's inputs are classified before it.
-        let mut warmable = vec![false; desc.operations.len()];
-        for (index, operation) in desc.operations.iter().enumerate() {
-            warmable[index] = operation.is_warmable()
-                && operation.inputs().iter().all(|from| match from {
-                    OutputPinRef::Operation { op, .. } => warmable[op.0],
-                    OutputPinRef::Source(source) => {
-                        matches!(desc.sources[source.0], Source::Constant(_))
-                    }
-                });
-        }
+        let warmable = warmable_ops(&desc);
         if !warmable.iter().any(|&warmable| warmable) {
             return Ok(());
         }
-
+        // Its own frame and free lists: the warm-up submits apart from the
+        // pulls of the thread that renders (`CacheStore::with_free_lists_of_its_own`).
+        let store = context.store.with_free_lists_of_its_own();
         // These ops read nothing a frame provides: no variables, no render
         // size.
         let no_variables = Blackboard::default();
-        let gpu = instantiation.gpu;
+        let gpu = context.gpu;
         let mut frame = FrameEncoder::new(
             gpu.clone(),
             StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
@@ -156,10 +165,11 @@ impl RtFunction {
             variables: &no_variables,
             render_size: None,
             frame: &mut frame,
-            store: instantiation.store,
+            store: &store,
             audio_capture: None,
-            files_root: instantiation.files_root,
+            files_root: context.files_root,
         };
+        let mut to_publish = Vec::new();
         let warmed = (|| {
             for (index, operation) in desc.operations.iter().enumerate() {
                 if warmable[index] && self.plan.reachable[index] {
@@ -167,38 +177,14 @@ impl RtFunction {
                     self.keys[index] = Some(key);
                 }
             }
-            // What runs, as in a pull: an output worth keeping that is not
-            // at hand - published, or a root - and the warmable operands it
-            // needs that are not either. A transient nothing kept needs is
-            // left alone.
-            let mut runs = vec![false; desc.operations.len()];
-            for index in (0..desc.operations.len()).rev() {
-                let Some(key) = self.keys[index] else {
-                    continue;
-                };
-                if (self.plan.published[index] || self.plan.is_root[index])
-                    && !self.has_output(index, key, shared.store)
-                {
-                    runs[index] = true;
-                }
-                if !runs[index] {
-                    continue;
-                }
-                for operand in desc.operations[index].input_operations() {
-                    if let Some(operand_key) = self.keys[operand.0]
-                        && !self.has_output(operand.0, operand_key, shared.store)
-                    {
-                        runs[operand.0] = true;
-                    }
-                }
-            }
+            let runs = self.ops_to_run(
+                |op| self.plan.publishes[op.0] || self.plan.is_root[op.0],
+                &store,
+            );
             for (index, &runs) in runs.iter().enumerate() {
-                let Some(key) = self.keys[index] else {
+                let (Some(key), true) = (self.keys[index], runs) else {
                     continue;
                 };
-                if !runs {
-                    continue;
-                }
                 // An operand whose warm-up failed was left cold: so is this.
                 if desc.operations[index]
                     .input_operations()
@@ -209,7 +195,10 @@ impl RtFunction {
                     continue;
                 }
                 match self.execute_op(OpIndex(index), key, &[], &mut shared) {
-                    Ok(()) => {}
+                    // Published once the frame is submitted, so no pull reads
+                    // an output whose commands have not run.
+                    Ok(outputs) if self.plan.publishes[index] => to_publish.push(outputs),
+                    Ok(_) => {}
                     // Left cold: the frame that needs it runs it, and reports it.
                     Err(_) if self.plan.reads_files[index] => self.keys[index] = None,
                     Err(error) => return Err(error),
@@ -217,11 +206,16 @@ impl RtFunction {
             }
             Ok(())
         })();
-        self.keys.fill(None);
-        self.transients.clear();
         let flushed = frame.flush();
+        // Released only now: the frame that read them is submitted.
+        self.transients.clear();
+        self.keys.fill(None);
         warmed?;
-        flushed
+        flushed?;
+        for outputs in to_publish {
+            context.store.publish(outputs);
+        }
+        Ok(())
     }
 
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
@@ -254,6 +248,7 @@ impl RtFunction {
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         self.executed.clear();
+        std::mem::swap(&mut self.keys, &mut self.previous_keys);
         self.keys.fill(None);
         // An `Arc` clone, to read the desc while the loop mutates `self`.
         let desc = self.desc.clone();
@@ -267,40 +262,32 @@ impl RtFunction {
                 &self.key_context(arguments, shared),
             )
             .with_context(|| format!("Operation \"{}\" failed", self.ops[index].label()))?;
+            // What this simulation uses stays in the store, read this pull
+            // or not: an op upstream of a hit is never asked for.
+            if self.plan.publishes[index] {
+                shared.store.touch(key);
+            }
             self.keys[index] = Some(key);
         }
 
-        // What runs: a root whose output is not at hand, then each operand of
-        // something that runs whose output is not at hand either. A consumer
-        // comes after its operands, so one walk back from the end decides it;
-        // an output at hand cuts its whole upstream.
-        let mut runs = vec![false; desc.operations.len()];
-        for index in (0..desc.operations.len()).rev() {
-            let Some(key) = self.keys[index] else {
-                continue;
-            };
-            if self.plan.is_root[index] && !self.has_output(index, key, shared.store) {
-                runs[index] = true;
-            }
-            if !runs[index] {
-                continue;
-            }
-            for operand in desc.operations[index].input_operations() {
-                if let Some(operand_key) = self.keys[operand.0]
-                    && !self.has_output(operand.0, operand_key, shared.store)
-                {
-                    runs[operand.0] = true;
-                }
-            }
-        }
-
+        let runs = self.ops_to_run(|op| self.plan.is_root[op.0], shared.store);
         let result = (|| {
             for (index, &runs) in runs.iter().enumerate() {
-                let Some(key) = self.keys[index] else {
+                let (Some(key), true) = (self.keys[index], runs) else {
                     continue;
                 };
-                if runs {
-                    self.execute_op(OpIndex(index), key, arguments, shared)?;
+                let op = OpIndex(index);
+                let outputs = self.execute_op(op, key, arguments, shared)?;
+                // Kept for later pulls only when its key held still: one
+                // that changes every pull would fill the store with outputs
+                // nobody asks for again.
+                if self.plan.publishes[index] && self.previous_keys[index] == Some(key) {
+                    shared.store.publish(outputs);
+                }
+                for operand in desc.operations[index].input_operations() {
+                    if self.plan.last_reader[operand.0] == Some(op) {
+                        self.transients.remove(&operand);
+                    }
                 }
             }
             Ok(())
@@ -310,13 +297,41 @@ impl RtFunction {
         result
     }
 
-    /// Whether `index`'s output under `key` is at hand: a root's last
-    /// output, or a published entry of the store.
-    fn has_output(&self, index: usize, key: Key, store: &CacheStore) -> bool {
-        self.root_outputs[index]
+    /// Which ops run: a `wanted` op whose output is not at hand, then each
+    /// operand of something that runs whose output is not at hand either.
+    /// A consumer comes after its operands, so one walk back from the end
+    /// decides it; an output at hand cuts its whole upstream.
+    fn ops_to_run(&self, wanted: impl Fn(OpIndex) -> bool, store: &CacheStore) -> Vec<bool> {
+        let mut runs = vec![false; self.desc.operations.len()];
+        for index in (0..self.desc.operations.len()).rev() {
+            let Some(key) = self.keys[index] else {
+                continue;
+            };
+            let op = OpIndex(index);
+            if wanted(op) && !self.has_output(op, key, store) {
+                runs[index] = true;
+            }
+            if !runs[index] {
+                continue;
+            }
+            for operand in self.desc.operations[index].input_operations() {
+                if let Some(operand_key) = self.keys[operand.0]
+                    && !self.has_output(operand, operand_key, store)
+                {
+                    runs[operand.0] = true;
+                }
+            }
+        }
+        runs
+    }
+
+    /// Whether `op`'s output under `key` is at hand: a root's last output, or
+    /// a published entry of the store.
+    fn has_output(&self, op: OpIndex, key: Key, store: &CacheStore) -> bool {
+        self.root_outputs[op.0]
             .as_ref()
             .is_some_and(|outputs| outputs.key == key)
-            || (self.plan.published[index] && store.contains(key))
+            || (self.plan.publishes[op.0] && store.get(key).is_some())
     }
 
     fn key_context<'a>(
@@ -325,8 +340,17 @@ impl RtFunction {
         shared: &'a SharedContext<'_>,
     ) -> KeyContext<'a> {
         KeyContext {
-            inputs: self.inputs(arguments, shared.store),
+            inputs: OpInputs {
+                transients: &self.transients,
+                root_outputs: &self.root_outputs,
+                store: shared.store,
+                keys: &self.keys,
+                sources: &self.desc.sources,
+                constant_keys: &self.constant_keys,
+                arguments,
+            },
             config_keys: &self.config_keys,
+            instance: self.instance,
             pull: shared.pull,
             variables: shared.variables,
             render_size: shared.render_size,
@@ -335,34 +359,23 @@ impl RtFunction {
         }
     }
 
-    fn inputs<'a>(&'a self, arguments: &'a [KeyedData], store: &'a CacheStore) -> OpInputs<'a> {
-        OpInputs {
-            transients: &self.transients,
-            root_outputs: &self.root_outputs,
-            store,
-            keys: &self.keys,
-            sources: &self.desc.sources,
-            constant_keys: &self.constant_keys,
-            arguments,
-        }
-    }
-
-    /// Runs one op and keeps its outputs under `key` - in the store, as the
-    /// function's root, or until its last reader - then drops the operands
-    /// it was the last reader of. Its operands' outputs must be at hand.
+    /// Runs one op and keeps its outputs under `key` - as the function's
+    /// root, or as a transient until its last reader - and returns them, for
+    /// the caller to publish. Its operands' outputs must be at hand.
     fn execute_op(
         &mut self,
         op: OpIndex,
         key: Key,
         arguments: &[KeyedData],
         shared: &mut SharedContext<'_>,
-    ) -> Result<()> {
-        let store = shared.store;
+    ) -> Result<Arc<KeyedOutputs>> {
         let outputs = {
+            // Field by field rather than through `key_context`: the op itself
+            // is borrowed mutably alongside.
             let inputs = OpInputs {
                 transients: &self.transients,
                 root_outputs: &self.root_outputs,
-                store,
+                store: shared.store,
                 keys: &self.keys,
                 sources: &self.desc.sources,
                 constant_keys: &self.constant_keys,
@@ -377,19 +390,13 @@ impl RtFunction {
         let outputs = Arc::new(KeyedOutputs { key, outputs });
         if self.plan.is_root[op.0] {
             self.root_outputs[op.0] = Some(outputs.clone());
-        }
-        if self.plan.published[op.0] {
-            store.publish(outputs);
-        } else if !self.plan.is_root[op.0] {
-            self.transients.insert(op, outputs);
-        }
-        for operand in self.desc.operations[op.0].input_operations() {
-            if self.plan.last_reader[operand.0] == Some(op) {
-                self.transients.remove(&operand);
-            }
+        } else {
+            // Read from here this pull even when it is published: the store
+            // may not take it.
+            self.transients.insert(op, outputs.clone());
         }
         self.executed.push(op);
-        Ok(())
+        Ok(outputs)
     }
 
     pub(crate) fn output_data(&self) -> Option<Data> {
@@ -420,10 +427,6 @@ impl RtFunction {
         })
     }
 
-    /// The ops that ran in the last pull, or in the warm-up before the first,
-    /// in index order: what a cache miss cost. A debug window listing it is
-    /// the viewer `Debug Option.md` wants for the executor, built the first
-    /// time someone needs to see it.
     #[cfg(test)]
     pub(crate) fn executed_ops(&self) -> &[OpIndex] {
         &self.executed
@@ -434,14 +437,31 @@ impl RtFunction {
     }
 }
 
+/// The ops instantiation may run: warmable kinds whose inputs are all
+/// constants or other such ops. In index order, so an op's inputs are
+/// classified before it.
+fn warmable_ops(desc: &RtFunctionDesc) -> Vec<bool> {
+    let mut warmable = vec![false; desc.operations.len()];
+    for (index, operation) in desc.operations.iter().enumerate() {
+        warmable[index] = operation.is_warmable()
+            && operation.inputs().iter().all(|from| match from {
+                OutputPinRef::Operation { op, .. } => warmable[op.0],
+                OutputPinRef::Source(source) => {
+                    matches!(desc.sources[source.0], Source::Constant(_))
+                }
+            });
+    }
+    warmable
+}
+
 impl ExecutionPlan {
     fn new(desc: &RtFunctionDesc) -> Self {
         let count = desc.operations.len();
-        let reachable = reachable_ops(desc);
         let mut is_root: Vec<bool> = desc.operations.iter().map(OperationDesc::is_sink).collect();
         if let Some(OutputPinRef::Operation { op, .. }) = desc.output {
             is_root[op.0] = true;
         }
+        let reachable = reachable_ops(desc, &is_root);
         // In index order, so an op's operands are done before it.
         let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
         for operation in &desc.operations {
@@ -464,18 +484,15 @@ impl ExecutionPlan {
                 }
             }
         }
-        let published = (0..count)
+        let publishes = (0..count)
             .map(|index| {
-                let operation = &desc.operations[index];
                 reachable[index]
-                    && !operation.is_sink()
-                    && operation.is_publishable()
+                    && !is_root[index]
                     // A key unique to its pull is never asked for again.
                     && !leaves[index].contains(&Leaf::Pull)
-                    && (is_root[index]
-                        || consumers[index]
-                            .iter()
-                            .any(|consumer| !leaves[consumer.0].is_subset(&leaves[index])))
+                    && consumers[index]
+                        .iter()
+                        .any(|consumer| !leaves[consumer.0].is_subset(&leaves[index]))
             })
             .collect();
         let last_reader = consumers
@@ -495,7 +512,7 @@ impl ExecutionPlan {
         Self {
             reachable,
             is_root,
-            published,
+            publishes,
             last_reader,
             reads_files,
         }
@@ -539,28 +556,15 @@ fn verify_operand_order(desc: &RtFunctionDesc) -> Result<()> {
     Ok(())
 }
 
-/// Which ops the output or a sink depends on: the ones a pull may run.
-fn reachable_ops(desc: &RtFunctionDesc) -> Vec<bool> {
-    let mut reachable = vec![false; desc.operations.len()];
-    let mut roots: Vec<OpIndex> = desc
-        .operations
-        .iter()
-        .enumerate()
-        .filter(|(_, operation)| operation.is_sink())
-        .map(|(index, _)| OpIndex(index))
-        .collect();
-    if let Some(OutputPinRef::Operation { op, .. }) = desc.output {
-        roots.push(op);
-    }
+/// Which ops a root depends on: the ones a pull may run.
+fn reachable_ops(desc: &RtFunctionDesc, is_root: &[bool]) -> Vec<bool> {
+    let mut reachable = is_root.to_vec();
     // Operands come before consumers, so a reverse walk marks every
     // dependency before passing it.
-    for root in roots {
-        reachable[root.0] = true;
-    }
     for index in (0..desc.operations.len()).rev() {
         if reachable[index] {
-            for dep in desc.operations[index].input_operations() {
-                reachable[dep.0] = true;
+            for operand in desc.operations[index].input_operations() {
+                reachable[operand.0] = true;
             }
         }
     }
@@ -568,15 +572,13 @@ fn reachable_ops(desc: &RtFunctionDesc) -> Vec<bool> {
 }
 
 fn build_operation(
-    instantiation: &Instantiation,
+    context: &InstantiationContext,
     desc: &OperationDesc,
 ) -> Result<Box<dyn Operation>> {
     Ok(match desc {
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
         OperationDesc::ComputePass(desc) => Box::new(desc.as_ref().clone()),
-        OperationDesc::FrameHistoryRead(desc) => {
-            Box::new(OpFrameHistoryRead::new(instantiation, desc)?)
-        }
+        OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(context, desc)?),
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
         OperationDesc::BindGroupLayout(desc) => Box::new(desc.clone()),
@@ -617,11 +619,11 @@ fn build_operation(
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::DepthStencilAttachment(desc) => Box::new(desc.clone()),
-        OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(instantiation, desc)?),
+        OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(context, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
-        OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(instantiation, desc)?),
+        OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(context, desc)?),
         #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
         #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
@@ -663,7 +665,7 @@ mod tests {
     /// A function of its own, against a store of its own.
     fn function(runtime: &Runtime, desc: RtFunctionDesc) -> Result<RtFunction> {
         RtFunction::new(
-            &Instantiation {
+            &InstantiationContext {
                 gpu: runtime.gpu(),
                 store: &CacheStore::default(),
                 files_root: None,
@@ -684,14 +686,14 @@ mod tests {
     }
 
     #[test]
-    fn a_shader_the_gpu_rejects_fails_simulate_on_a_worker_thread() {
+    fn a_shader_the_gpu_rejects_fails_instantiate_on_a_worker_thread() {
         let runtime = Runtime::new_headless().unwrap();
         let handle = runtime.handle();
         let desc = shader_module_desc("this is not WGSL");
-        let simulated = std::thread::spawn(move || handle.instantiate(Arc::new(desc)))
+        let instantiated = std::thread::spawn(move || handle.instantiate(Arc::new(desc)))
             .join()
             .unwrap();
-        assert!(simulated.is_err());
+        assert!(instantiated.is_err());
     }
     use crate::operations::input_pin::InputPin;
     use crate::operations::{
@@ -806,7 +808,7 @@ mod tests {
     fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
         let runtime = Runtime::new_headless().unwrap();
         let function = function(&runtime, constant_size_variable_color()).unwrap();
-        assert_eq!(function.plan.published, [false, true, true]);
+        assert_eq!(function.plan.publishes, [false, true, false]);
     }
 
     #[test]
@@ -831,7 +833,7 @@ mod tests {
         };
         let runtime = Runtime::new_headless().unwrap();
         let function = function(&runtime, desc).unwrap();
-        assert_eq!(function.plan.published, [false, false, true]);
+        assert_eq!(function.plan.publishes, [false, false, false]);
     }
 
     /// The store is the runtime's: a second simulation of the same desc finds
@@ -986,7 +988,7 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         let mut function = RtFunction::new(
-            &Instantiation {
+            &InstantiationContext {
                 gpu: runtime.gpu(),
                 store: &store,
                 files_root: None,

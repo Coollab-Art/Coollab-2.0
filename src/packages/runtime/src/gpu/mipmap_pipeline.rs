@@ -1,3 +1,4 @@
+use utils::ImageSize;
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, CommandEncoder, Device,
@@ -6,6 +7,13 @@ use wgpu::{
     RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat,
     TextureSampleType, TextureViewDescriptor, TextureViewDimension, VertexState, include_wgsl,
 };
+
+/// How many mip levels a texture of `size` has down to 1x1.
+pub fn max_mip_levels(size: ImageSize) -> u32 {
+    // No zero guard needed: `ImageSize` is at least 1x1 by construction.
+    let max_dim = size.width().max(size.height());
+    (max_dim as f32).log2().floor() as u32 + 1
+}
 
 // TODO(GPU) Since ISF sampling reads mip 0 only (`132-Texture Sampling and VVISF
 // Parity.md`), mips are consumed solely by the blit's minification and by 3D

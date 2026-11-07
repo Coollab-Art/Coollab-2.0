@@ -145,6 +145,9 @@ impl EditorState {
                 .fix("turn off Fault: Compile error in the Debug menu");
             return self.fail_to_start_compile(error, Some(Location::node(root)));
         }
+        if let Some(project) = &self.projects.current {
+            self.gpu_lane.runtime.set_files_root(project.folder());
+        }
         let started =
             build_data_graph(&ui_graph, self.document.resolved_scenes()).and_then(|graph| {
                 self.tasks.spawn(PreviewCompile {
