@@ -2,7 +2,7 @@ use crate::prelude::*;
 use values::prelude::*;
 
 /// Which scalar of a `Time` value to extract.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Hash)]
 pub enum TimeComponent {
     Time,
     DeltaTime,
@@ -17,13 +17,13 @@ pub enum TimeComponent {
 /// value for `Time`/`DeltaTime` and sets the rate's time base for `FrameRate`
 /// (Hz for seconds, frames-per-ms for milliseconds). No `Default` - each caller
 /// states the unit it wants.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Hash)]
 pub enum TimeUnit {
     Seconds,
     Milliseconds,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpConvertTimeToFloatDesc {
     pub label: Option<String>,
     pub input: InputPin<DtyTime>,

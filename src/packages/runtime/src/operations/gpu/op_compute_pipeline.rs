@@ -5,7 +5,7 @@ use crate::prelude::*;
 /// requirement; a `None` slot is an empty `@group(N)` that needs no bind group
 /// at dispatch) - the same layout objects the bind groups are built from, shared
 /// by identity. The render twin is `OpRenderPipeline`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpComputePipelineDesc {
     pub label: Option<String>,
     pub compute_shader: InputPin<DtyShader>,

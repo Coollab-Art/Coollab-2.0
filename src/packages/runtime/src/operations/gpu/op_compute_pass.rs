@@ -5,7 +5,7 @@ use crate::prelude::*;
 /// rather than receiving it on a pin, which is why a compute pass cannot
 /// accumulate into an existing image - see `154-Compute Storage Outputs.md`.
 /// `format` is baked because the shader declares it; only the size varies.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct StorageOutputDesc {
     pub group_index: u32,
     pub binding: u32,
@@ -18,7 +18,7 @@ pub struct StorageOutputDesc {
 /// `OpRenderPass`; the groups holding storage textures are built *here*, since
 /// this op owns those textures. Codegen guarantees the two sets together cover
 /// the pipeline's layout slots exactly once each.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpComputePassDesc {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,

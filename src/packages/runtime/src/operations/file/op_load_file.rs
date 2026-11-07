@@ -4,7 +4,7 @@ use std::path::Path;
 use utils::desktop_only;
 use values::prelude::PathValue;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpLoadFileDesc {
     pub label: Option<String>,
     pub path: InputPin<DtyPath>,

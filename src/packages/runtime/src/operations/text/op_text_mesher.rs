@@ -17,7 +17,7 @@ use wgpu::util::DeviceExt;
 // glyph re-uploads its quad every frame. Instancing (one quad plus a per-glyph
 // transform attribute) would fix that if glyph counts ever hurt; the shader is a
 // passthrough today precisely because nothing needs it yet.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpTextMesherDesc {
     pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,

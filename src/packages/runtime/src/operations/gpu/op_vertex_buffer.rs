@@ -13,6 +13,14 @@ pub struct OpVertexBufferDesc {
     pub element_count: u32,
 }
 
+impl std::hash::Hash for OpVertexBufferDesc {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.label.hash(hasher);
+        hasher.write(bytemuck::cast_slice::<f32, u8>(&self.data));
+        self.element_count.hash(hasher);
+    }
+}
+
 impl OpVertexBufferDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![]

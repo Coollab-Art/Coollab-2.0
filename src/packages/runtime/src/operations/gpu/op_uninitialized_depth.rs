@@ -1,7 +1,7 @@
 use crate::gpu::texture_pool::TextureSpec;
 use crate::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpUninitializedDepthDesc {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,

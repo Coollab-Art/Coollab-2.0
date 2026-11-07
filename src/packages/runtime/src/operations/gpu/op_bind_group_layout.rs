@@ -4,7 +4,7 @@ use crate::prelude::*;
 /// Name-free: the shader-side names were consumed at graph build (codegen
 /// `DtnBindGroup`) and the runtime binds positionally. See
 /// `114-Positional Runtime Bind Groups.md`.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Hash)]
 pub struct BindGroupLayoutDesc {
     pub entries: Vec<wgpu::BindGroupLayoutEntry>,
 }
@@ -14,7 +14,7 @@ pub struct BindGroupLayoutDesc {
 /// flows out as `Data::BindGroupLayout`, shared *by identity* between the
 /// pipeline that links against it (`OpRenderPipeline`) and the bind groups
 /// built from it (`OpBindGroup`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpBindGroupLayoutDesc {
     pub label: Option<String>,
     pub layout: BindGroupLayoutDesc,

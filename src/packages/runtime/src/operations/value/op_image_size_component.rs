@@ -1,13 +1,13 @@
 use crate::prelude::*;
 use values::prelude::*;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Hash)]
 pub enum ImageSizeComponent {
     Width,
     Height,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpImageSizeComponentDesc {
     pub label: Option<String>,
     pub component: ImageSizeComponent,

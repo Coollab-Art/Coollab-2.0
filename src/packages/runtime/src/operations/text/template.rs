@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 /// One piece of a parsed template: literal text, or a reference to an input by
 /// name.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TemplateSegment {
     Literal(String),
     Placeholder(String),

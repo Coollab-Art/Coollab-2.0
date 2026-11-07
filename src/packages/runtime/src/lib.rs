@@ -42,6 +42,7 @@ pub use gpu::wgpu_context::{GpuDevice, WgpuContext}; // TODO(Runtime) WgpuContex
 pub use gpu::wgpu_context::{
     configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
 };
+pub use graph::Key;
 pub use image_data::{ColorSpace, ImageData, PendingReadback, ReadbackData};
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;

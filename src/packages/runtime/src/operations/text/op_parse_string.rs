@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use values::prelude::{StringValue, Value};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpParseStringDesc {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,

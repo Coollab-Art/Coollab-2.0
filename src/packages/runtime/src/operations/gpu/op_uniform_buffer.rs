@@ -16,7 +16,15 @@ pub struct UniformDesc {
     pub shader_type: ShaderType,
 }
 
-#[derive(Debug, Clone)]
+/// Configuration only: `from` is an address (see `InputPin`'s `Hash`).
+impl std::hash::Hash for UniformDesc {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.offset.hash(hasher);
+        self.shader_type.hash(hasher);
+    }
+}
+
+#[derive(Debug, Clone, Hash)]
 pub struct OpUniformBufferDesc {
     pub label: Option<String>,
     pub size: u32,

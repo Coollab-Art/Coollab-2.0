@@ -7,7 +7,7 @@ use variables::prelude::*;
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence; only
 /// the active one runs, except while a transition is under way.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpSwitcherDesc {
     pub label: Option<String>,
     pub active_scene: InputPin<DtyInt>,
@@ -20,7 +20,7 @@ pub struct OpSwitcherDesc {
 
 /// A crossfade and what it takes to time one. They travel together because
 /// neither pin means anything without a transition to run.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct TransitionDesc {
     /// `(outgoing image, incoming image, progress) -> image`.
     pub function: RtFunctionDesc,

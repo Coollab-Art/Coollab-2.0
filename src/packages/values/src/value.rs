@@ -26,7 +26,7 @@ use crate::val_vec2::*;
 use crate::val_vec3::*;
 use crate::val_vec4::*;
 use serde::{Deserialize, Serialize};
-use std::hash::Hasher;
+use std::hash::{Hash, Hasher};
 
 /// Single source of truth for the value variant list. Invokes `$callback` with
 /// `Variant => ValueType, MetadataType;` for every value type, so the parallel
@@ -177,6 +177,14 @@ macro_rules! define_value_types {
 }
 
 for_each_value_variant!(define_value_types);
+
+/// By content: a float by its bytes, so `-0.0` and `0.0` differ and a `NaN`
+/// equals itself. What a runtime cache key is built from.
+impl Hash for Value {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        hash_value(self, hasher);
+    }
+}
 
 pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
     match value.into() {

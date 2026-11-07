@@ -27,7 +27,7 @@ impl TextAlign {
 /// The base size the `Em` unit multiplies.
 const BASE_FONT_SIZE: f32 = 16.0;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpShapeTextDesc {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,

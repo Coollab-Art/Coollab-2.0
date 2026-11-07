@@ -3,7 +3,7 @@ use crate::prelude::*;
 /// Resolves a depth texture + its load/clear ops into a `Data::DepthStencilAttachment`
 /// for the render pass. Mirror of `OpColorAttachment`. See
 /// `128-Depth-Stencil Attachment.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpDepthStencilAttachmentDesc {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,

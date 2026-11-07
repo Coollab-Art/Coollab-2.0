@@ -5,7 +5,7 @@ use values::prelude::*;
 /// Evaluates a math expression to a single float. The expression references its
 /// inputs by `{name}` placeholder (`floor({width}/2.0)`).
 /// See `98-Pure Operations and Derived Versioning.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpMathExpressionDesc {
     pub label: Option<String>,
     /// Raw expression, placeholders included (e.g. `"floor({width}/2.0)"`).
@@ -15,7 +15,7 @@ pub struct OpMathExpressionDesc {
 }
 
 /// A `{name}` referenced in an expression, fed by a pin.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct MathExpressionInput {
     /// Name used in the expression (e.g. "blurAmount" from `{blurAmount}`).
     pub name_in_expression: String,

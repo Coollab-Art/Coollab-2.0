@@ -2,13 +2,13 @@ use crate::prelude::*;
 
 /// The shader-side name was resolved to `binding` at graph build; the runtime
 /// binds positionally, no name matching. See `114-Positional Runtime Bind Groups.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct BindGroupEntryDesc {
     pub binding: u32,
     pub resource: BindingResourceDesc,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub enum BindingResourceDesc {
     UniformBuffer(InputPin<DtyUniformBuffer>),
     Texture(InputPin<DtyImage>),
@@ -25,7 +25,7 @@ pub enum BindingResourceDesc {
 /// `115-Bind Groups and Layouts as IR Nodes.md`,
 /// `114-Positional Runtime Bind Groups.md` and
 /// `149-Bind Group Slots on Pins.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpBindGroupDesc {
     pub label: Option<String>,
     pub layout: InputPin<DtyBindGroupLayout>,

@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpDecodeImageDesc {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,

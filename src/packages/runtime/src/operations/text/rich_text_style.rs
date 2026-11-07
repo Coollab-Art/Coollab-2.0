@@ -5,7 +5,7 @@ use values::prelude::FontUnit;
 /// The styling pins shared by the text-to-rich-text conversion ops
 /// (`OpPlainTextToRichText`, `OpMarkdownToRichText`): the uniform style every
 /// produced `RichChar` starts with.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct RichTextStyle {
     pub font_size: InputPin<DtyFloat>,
     pub font_unit: InputPin<DtyFontUnit>,

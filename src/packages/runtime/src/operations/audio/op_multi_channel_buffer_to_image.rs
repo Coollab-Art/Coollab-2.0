@@ -7,7 +7,7 @@ use crate::prelude::*;
 /// transforms (centering, RGBA replication) happen in the shader sampling
 /// functions the compiler generates. See `56-ISF Audio.md` and
 /// `111-Audio as Image Node.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpMultiChannelBufferToImageDesc {
     pub label: Option<String>,
     pub buffer: InputPin<DtyMultiChannelBuffer>,

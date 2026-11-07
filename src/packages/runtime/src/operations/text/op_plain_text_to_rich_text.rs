@@ -2,7 +2,7 @@ use crate::operations::text::rich_text_style::RichTextStyle;
 use crate::prelude::*;
 use values::prelude::{RichChar, RichTextValue, Value};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpPlainTextToRichTextDesc {
     pub label: Option<String>,
     pub text: InputPin<DtyString>,

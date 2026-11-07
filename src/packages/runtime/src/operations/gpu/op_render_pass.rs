@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpRenderPassDesc {
     pub label: Option<String>,
     /// The linked pipeline to render with. Carries the output format. See

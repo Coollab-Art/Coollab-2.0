@@ -7,7 +7,7 @@
 use values::prelude::Value;
 use variables::prelude::VariableId;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub enum Source {
     /// A fixed value baked into the graph.
     Constant(Value),

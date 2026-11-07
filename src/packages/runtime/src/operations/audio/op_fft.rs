@@ -2,7 +2,7 @@ use crate::prelude::*;
 use derivative::Derivative;
 use realfft::RealFftPlanner;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpFftDesc {
     pub label: Option<String>,
     pub audio: InputPin<DtyBuffer>,

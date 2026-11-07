@@ -92,7 +92,7 @@ impl Default for SamplerAddressModes {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpSamplerDesc {
     pub label: Option<String>,
     /// Filtering when a fragment covers less than one texel.

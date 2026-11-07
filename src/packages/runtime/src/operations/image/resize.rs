@@ -10,7 +10,7 @@ pub struct ResizeBehaviour {
     pub filter: InterpolationFilter,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct ResizeBehaviourDesc {
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,

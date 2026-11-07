@@ -1,7 +1,7 @@
 use crate::image_data::{ColorSpace, CpuImage, ImageData};
 use crate::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpGenerateGlyphAtlasDesc {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,

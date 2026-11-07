@@ -6,7 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 /// Serves a frame from the history ring `history_id`, `frames_ago` back. On a miss
 /// (warmup, or `frames_ago` beyond the ring's capacity) it runs `fallback`, a
 /// generator sub-sequence generated like a `Switcher` scene.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpFrameHistoryReadDesc {
     pub history_id: FrameHistoryId,
     pub frames_ago: InputPin<DtyInt>,

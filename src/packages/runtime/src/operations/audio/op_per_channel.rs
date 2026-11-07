@@ -6,7 +6,7 @@ use values::prelude::{FloatValue, Value};
 /// Runs `inner` once per channel of its multi-channel audio input. `inner` is a
 /// mini sequence whose single `GraphInput` is fed the channel buffer each
 /// iteration. See `57-PerChannel Decorator Node.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpPerChannelDesc {
     pub audio: InputPin<DtyMultiChannelBuffer>,
     pub inner: RtFunctionDesc,

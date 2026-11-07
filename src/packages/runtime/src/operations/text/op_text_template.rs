@@ -6,7 +6,7 @@ use values::prelude::*;
 /// formatting decision of its own - every input is already text, produced by the
 /// conversion node that owns that type's formatting options (`OpFloatToText`).
 /// See `98-Pure Operations and Derived Versioning.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpTextTemplateDesc {
     pub label: Option<String>,
     /// Raw template, placeholders included (e.g. `"{width} x {height} px"`).
@@ -16,7 +16,7 @@ pub struct OpTextTemplateDesc {
 }
 
 /// A `{name}` referenced in a template, fed by a pin.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct TextTemplateInput {
     /// Name used in the template (e.g. "width" from `{width}`).
     pub name_in_template: String,

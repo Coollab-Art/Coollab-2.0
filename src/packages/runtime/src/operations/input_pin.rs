@@ -8,10 +8,17 @@ use std::marker::PhantomData;
 /// `ir::InputPin` shares the name, and globbing both into one scope makes
 /// rust-analyzer report `expected InputPin, found InputPin`. Everyone works with
 /// exactly one of the two, so the odd one out spells the module: `input_pin::InputPin`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InputPin<T> {
     pub from: OutputPinRef,
     data_type: PhantomData<T>,
+}
+
+/// Hashes nothing: a pin is an address, not content. A desc's hash is its
+/// configuration; what the pin is plugged into enters a cache key through
+/// the producer's own key (`graph/key.rs`).
+impl<T> std::hash::Hash for InputPin<T> {
+    fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {}
 }
 
 impl<T> InputPin<T> {

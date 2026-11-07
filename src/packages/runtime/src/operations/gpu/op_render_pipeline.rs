@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct VertexBufferLayoutDesc {
     pub array_stride: wgpu::BufferAddress,
     pub step_mode: wgpu::VertexStepMode,
@@ -22,7 +22,7 @@ impl VertexBufferLayoutDesc {
 /// index, a wgpu requirement; a `None` slot is an empty `@group(N)` that needs
 /// no bind group at draw) - the same layout objects the bind groups are built
 /// from, shared by identity. See `101-MakeShader and MakeRenderPipeline Nodes.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpRenderPipelineDesc {
     pub label: Option<String>,
     pub vertex_shader: InputPin<DtyShader>,

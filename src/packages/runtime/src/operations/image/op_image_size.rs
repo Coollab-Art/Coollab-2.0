@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use values::prelude::{ImageSizeValue, Value};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpImageSizeDesc {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,

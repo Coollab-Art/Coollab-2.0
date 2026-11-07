@@ -20,6 +20,17 @@ pub struct RtFunctionDesc {
     pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
+/// The code: operations, sources and output. Not `variables`, which declare
+/// how the app seeds its store; a variable's value enters a cache key when
+/// a `Source::Variable` is read.
+impl std::hash::Hash for RtFunctionDesc {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.operations.hash(hasher);
+        self.sources.hash(hasher);
+        self.output.hash(hasher);
+    }
+}
+
 impl RtFunctionDesc {
     /// Every variable this desc and its nested units declare - what the app seeds
     /// the blackboard from.

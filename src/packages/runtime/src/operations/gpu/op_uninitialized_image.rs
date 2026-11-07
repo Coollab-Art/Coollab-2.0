@@ -1,7 +1,7 @@
 use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpUninitializedImageDesc {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,

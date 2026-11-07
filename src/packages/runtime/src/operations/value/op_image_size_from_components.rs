@@ -4,7 +4,7 @@ use values::prelude::*;
 
 /// A dimension outside `ImageSize`'s valid range is a user error, surfaced
 /// rather than clamped - the pins carry a `min` so the editor won't offer one.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpImageSizeFromComponentsDesc {
     pub label: Option<String>,
     pub width: InputPin<DtyInt>,

@@ -2,7 +2,7 @@ use crate::operations::text::easing::staggered_ease_out_cubic;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpAnimateTextScaleDesc {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,

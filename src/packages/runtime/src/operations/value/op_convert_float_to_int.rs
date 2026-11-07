@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use values::prelude::*;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Hash)]
 pub enum RoundingMode {
     Truncate,
     Floor,
@@ -9,7 +9,7 @@ pub enum RoundingMode {
     Round,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpConvertFloatToIntDesc {
     pub label: Option<String>,
     pub rounding: RoundingMode,

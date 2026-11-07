@@ -2,7 +2,7 @@ use crate::prelude::*;
 use cosmic_text::FontSystem;
 use std::sync::{Arc, Mutex};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpParseFontDesc {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,

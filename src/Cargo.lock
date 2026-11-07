@@ -6080,6 +6080,7 @@ dependencies = [
  "realfft",
  "runtime_derive",
  "serde",
+ "siphasher",
  "sys-locale",
  "tempfile",
  "tracing",

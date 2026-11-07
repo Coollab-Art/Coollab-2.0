@@ -2,7 +2,7 @@ use crate::prelude::*;
 use values::prelude::*;
 
 /// How a float is spelled as text.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FloatTextFormat {
     /// The shortest spelling that reads back as the same float (`2`, `0.1`,
     /// `-3.75`). Deterministic, and never invents digits the value doesn't have.
@@ -12,7 +12,7 @@ pub enum FloatTextFormat {
     Decimals(u32),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpFloatToTextDesc {
     pub label: Option<String>,
     pub format: FloatTextFormat,

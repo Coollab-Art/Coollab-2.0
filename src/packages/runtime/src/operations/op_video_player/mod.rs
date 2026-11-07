@@ -12,7 +12,7 @@ pub use ffmpeg::OpVideoPlayer;
 
 use crate::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpVideoPlayerDesc {
     pub label: Option<String>,
     pub path: PathBuf,

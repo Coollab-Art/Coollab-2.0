@@ -3,7 +3,7 @@ use crate::system_variables::current_frame_index;
 
 /// Captures its input image into the frame-history ring `history_id`. Owns
 /// `max_frames_ago` - how far back a paired `FrameHistoryRead` may look.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpFrameHistoryWriteDesc {
     pub history_id: FrameHistoryId,
     pub max_frames_ago: usize,

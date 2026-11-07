@@ -6,7 +6,7 @@ use std::borrow::Cow;
 /// build-time config, so the module compiles exactly once per sequence; the
 /// module flows out as `Data::Shader` for `OpRenderPipeline` to link. See
 /// `109-Baked Shader Source.md` and `101-MakeShader and MakeRenderPipeline Nodes.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpShaderModuleDesc {
     pub label: Option<String>,
     pub code: String,

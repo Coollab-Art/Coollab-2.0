@@ -13,6 +13,14 @@ pub struct OpConvertDesc {
     pub to: DataType,
 }
 
+/// Configuration only: `input` is an address (see `InputPin`'s `Hash`).
+impl std::hash::Hash for OpConvertDesc {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.label.hash(hasher);
+        self.to.hash(hasher);
+    }
+}
+
 impl OpConvertDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.input]

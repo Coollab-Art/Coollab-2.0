@@ -23,7 +23,7 @@ pub use super::value::OpMathExpressionDesc;
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
 /// here); subgraphs are inlined away by `codegen` (no variant). Each variant
 /// materializes into a concrete `Op*` runtime operation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub enum OperationDesc {
     // Boxed because OpRenderPassDesc is much larger than the other variants.
     RenderPass(Box<OpRenderPassDesc>),

@@ -10,7 +10,7 @@ use wgpu::util::DeviceExt;
 /// for `narrowest`. What there is deliberately *no* path to is a silent
 /// normalization on construction, which would rewrite what an author stated
 /// (`163-Self-Describing Geometry Buffers.md`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum IndexData {
     U16(Vec<u16>),
     U32(Vec<u32>),
@@ -54,7 +54,7 @@ impl IndexData {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpIndexBufferDesc {
     pub label: Option<String>,
     pub data: IndexData,

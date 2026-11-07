@@ -2,7 +2,7 @@ use crate::audio::MultiChannelBufferData;
 use crate::prelude::*;
 use std::time::Duration;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpAudioInputDesc {
     pub label: Option<String>,
     pub input_duration: Duration,

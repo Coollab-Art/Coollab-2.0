@@ -2,7 +2,7 @@ use crate::prelude::*;
 use glam::dcamera::rh;
 use values::prelude::*;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpOrbitCameraDesc {
     pub label: Option<String>,
     pub orbit: InputPin<DtyVec3>,
