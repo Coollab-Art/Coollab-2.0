@@ -33,7 +33,7 @@ impl Operation for OpUninitializedDepthDesc {
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST,
             mip_level_count: 1,
-        });
+        })?;
 
         Ok(vec![Data::Image(ImageData::from_gpu(
             ctx.output_key(0),

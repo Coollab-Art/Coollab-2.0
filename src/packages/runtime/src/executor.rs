@@ -1,5 +1,6 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
+use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::graph::*;
 use crate::image_data::ImageData;
@@ -23,6 +24,7 @@ pub struct Runtime {
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
     store: CacheStore,
+    memory_budget: MemoryBudget,
     audio: AudioService,
     /// The staging memory uploads go through, lent to each frame's encoder:
     /// `None` while a frame holds it.
@@ -81,6 +83,7 @@ impl Runtime {
             wgpu,
             window_output,
             store: CacheStore::default(),
+            memory_budget: MemoryBudget::default(),
             audio: AudioService::new(),
             pull_count: 0,
             files_root: None,
@@ -155,8 +158,15 @@ impl Runtime {
     }
 
     /// A texture from the store's free list, for use outside any pull.
-    pub fn acquire_texture(&self, spec: &TextureSpec) -> PooledTexture {
-        self.store.acquire_texture(&self.wgpu.gpu.device, spec)
+    pub fn acquire_texture(&self, spec: &TextureSpec) -> Result<PooledTexture> {
+        self.store.acquire_texture(&self.wgpu.gpu, spec)
+    }
+
+    /// Caps what the cache store holds at `bytes`, on the GPU and in RAM,
+    /// instead of what is measured: `None` measures again. For a debug
+    /// option making eviction happen on purpose.
+    pub fn set_memory_budget_override(&mut self, bytes: Option<u64>) {
+        self.memory_budget.override_in_bytes = bytes;
     }
 
     /// GPU work between pulls - an upload, a readback - recorded into a
@@ -363,7 +373,10 @@ impl Runtime {
             )
         });
         // A pull that fails still published what it ran.
-        self.store.sweep();
+        let caps = self
+            .memory_budget
+            .caps(&self.wgpu.gpu.adapter, self.store.bytes_in_use());
+        self.store.trim(caps);
         result
     }
 }

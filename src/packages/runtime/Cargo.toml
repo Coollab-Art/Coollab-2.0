@@ -37,11 +37,20 @@ wmidi = {workspace = true}
 # behind `#[cfg(not(target_arch = "wasm32"))]`, returning an
 # `unsupported_in_browser!` error there instead.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ash = {workspace = true}
 ffmpeg = {workspace = true, optional = true}
 ffmpeg-prebuilt = {path = "../ffmpeg-prebuilt", optional = true}
 libc = {workspace = true}
 libloading = {workspace = true}
+sysinfo = {workspace = true}
 walkdir = {workspace = true}
+
+# The GPU memory budget, through each backend's own API (`gpu/memory_budget.rs`).
+[target.'cfg(windows)'.dependencies]
+windows = {workspace = true, features = ["Win32_Graphics_Dxgi"]}
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2-metal = {workspace = true, features = ["MTLDevice"]}
 
 [features]
 # The video player node, decoded with FFmpeg. Off by default while video playback

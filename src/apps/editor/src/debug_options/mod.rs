@@ -49,6 +49,10 @@ utils::debug_options! {
     /// Fail every frame's render with a pretend internal error: the
     /// "please report this bug" block.
     pub FAULT_RENDER: Toggle = "fault.render_error";
+    /// Cap the runtime's caches at a few megabytes, instead of what the GPU
+    /// and the machine can hold: what is cached gets dropped all the time,
+    /// so a bug in dropping it shows.
+    pub CACHE_TINY_BUDGET: Toggle = "cache.tiny_budget";
     /// Pretend the GPU device is lost.
     pub FAULT_GPU_DEVICE: Toggle = "fault.gpu_device_lost";
     /// Pretend the audio input can't be opened.

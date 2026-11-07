@@ -157,7 +157,7 @@ impl ImageData {
                 | wgpu::TextureUsages::COPY_DST
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
             mip_level_count: source.mip_level_count(),
-        });
+        })?;
 
         // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
         // otherwise a blit render pass (library images are uploaded without
@@ -212,7 +212,7 @@ impl ImageData {
                 | wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             mip_level_count: max_mip_levels(target_size),
-        });
+        })?;
 
         let blitter = ctx.blitter(source.format());
 
@@ -346,6 +346,14 @@ impl ImageData {
     /// What the upload of its pixels is kept under.
     fn upload_key(&self) -> Key {
         Key::of(&(self.key, self.color_space.default_texture_format()))
+    }
+
+    /// What its pixels take in RAM, when they are there.
+    pub(crate) fn cpu_bytes(&self) -> usize {
+        match &self.content {
+            ImageContent::Cpu(cpu) => cpu.0.as_bytes().len(),
+            ImageContent::Gpu(_) => 0,
+        }
     }
 
     /// Whether it lives on the GPU, so a device loss takes it.
@@ -541,7 +549,7 @@ fn submit_gpu_readback(
         format: wgpu::TextureFormat::Rgba8Unorm, // Rgba8Unorm round-trips 8-bit values perfectly and is compatible with the TextureBlitter (which outputs vec4<f32>). Rgba8Uint would require a separate blit shader for no precision benefit.
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         mip_level_count: 1,
-    });
+    })?;
 
     let blitter = ctx.blitter(wgpu::TextureFormat::Rgba8Unorm);
     let encoder = ctx.frame.encoder();
@@ -622,7 +630,7 @@ fn convert_cpu_image_to_gpu(
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::RENDER_ATTACHMENT, // Needed for mipmap generation
         mip_level_count,
-    });
+    })?;
     ctx.frame
         .write_texture(&texture, &bytes, bytes_per_pixel * size.width(), size)?;
     ctx.generate_mipmaps(&texture);

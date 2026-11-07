@@ -85,7 +85,7 @@ impl OpComputePassDesc {
                     | wgpu::TextureUsages::COPY_SRC
                     | wgpu::TextureUsages::COPY_DST,
                 mip_level_count: max_mip_levels(size),
-            });
+            })?;
             // Storage bindings address a single mip level.
             output_views.push(texture.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: 0,

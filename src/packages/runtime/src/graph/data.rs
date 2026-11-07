@@ -40,6 +40,35 @@ pub enum Data {
 }
 
 impl Data {
+    /// What it holds in RAM, as far as it can be counted: a parsed font's
+    /// database is not.
+    pub(crate) fn cpu_bytes(&self) -> u64 {
+        let bytes = match self {
+            Data::Image(image) => image.cpu_bytes(),
+            Data::Bytes(bytes) => bytes.0.len(),
+            Data::Buffer(samples) => samples.len() * size_of::<f32>(),
+            Data::MultiChannelBuffer(buffer) => {
+                buffer.num_samples() as usize * buffer.num_channels() as usize * size_of::<f32>()
+            }
+            Data::Value(_)
+            | Data::FontSystem(_)
+            | Data::TextLayout(_)
+            | Data::GlyphInfoMap(_)
+            | Data::UniformBuffer(_)
+            | Data::Shader(_)
+            | Data::RenderPipeline(_)
+            | Data::ComputePipeline(_)
+            | Data::BindGroupLayout(_)
+            | Data::BindGroup(_)
+            | Data::Sampler(_)
+            | Data::VertexBuffer(_)
+            | Data::IndexBuffer(_)
+            | Data::ColorAttachment(_)
+            | Data::DepthStencilAttachment(_) => 0,
+        };
+        bytes as u64
+    }
+
     /// Whether it holds an object of the GPU device, which a device loss
     /// takes with it.
     pub(crate) fn holds_gpu_objects(&self) -> bool {

@@ -56,6 +56,8 @@ loro = "1.17"
 asset-importer = { version = "0.8.0", default-features = false }
 # Only for the `DEP_ASSIMP_INCLUDE` it exports to `compiler`'s build.rs. Keep in step with asset-importer.
 asset-importer-sys = "0.8.0"
+# The version wgpu-hal uses, for the memory budget `wgpu::hal` hands out.
+ash = "0.38"
 axum = { version = "0.8", default-features = false }
 base64 = "0.23"
 bytemuck = "1.25"
@@ -125,6 +127,9 @@ pathdiff = "0.2"
 trash = "5.2"
 web-time = "1.1"
 wgpu = "30.0"
+# The versions wgpu-hal uses, for the memory budget `wgpu::hal` hands out.
+objc2-metal = "0.3.2"
+windows = "0.62"
 whoami = "2.1"
 winit = "0.30"
 winresource = "0.1.31"

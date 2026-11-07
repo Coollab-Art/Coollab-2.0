@@ -34,7 +34,7 @@ impl Operation for OpUninitializedImageDesc {
             // render pass wrote into it and regenerated the mips) get proper
             // filtering.
             mip_level_count: max_mip_levels(size),
-        });
+        })?;
 
         Ok(vec![Data::Image(ImageData::from_gpu(
             ctx.output_key(0),

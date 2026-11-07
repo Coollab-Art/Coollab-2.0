@@ -9,7 +9,7 @@
 use super::EditorState;
 use super::GpuLane;
 use crate::command::PreviewSource;
-use crate::debug_options::FAULT_COMPILE;
+use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{NodeId, input_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::Preview;
@@ -285,6 +285,11 @@ impl EditorState {
         if let Some(project) = &self.projects.current {
             self.gpu_lane.runtime.set_files_root(project.folder());
         }
+        // A few textures' worth.
+        const TINY_BUDGET_IN_BYTES: u64 = 16 << 20;
+        self.gpu_lane
+            .runtime
+            .set_memory_budget_override(CACHE_TINY_BUDGET.is_on().then_some(TINY_BUDGET_IN_BYTES));
         let GpuLane {
             runtime,
             preview,

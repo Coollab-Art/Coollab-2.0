@@ -5,6 +5,7 @@
 
 pub mod cache_store;
 pub mod frame_encoder;
+pub(crate) mod memory_budget;
 pub mod mipmap_pipeline;
 pub mod texture_blitter;
 pub mod wgpu_context;

@@ -5,7 +5,7 @@ use super::EditorState;
 use crate::theme;
 use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
 use runtime::{ColorSpace, ImageData, Key};
-use utils::ImageSize;
+use utils::{ImageSize, Result};
 
 /// What a host paints a frame onto.
 pub struct PaintTarget {
@@ -74,11 +74,11 @@ impl EditorState {
             .into_iter()
             .filter(|waiting| !waiting.is_abandoned())
             .collect();
-        let capture = (!due.is_empty()).then(|| {
-            let capture_target = self.acquire_capture_target(target.size_in_pixels);
+        let capture = (!due.is_empty()).then(|| -> Result<PooledTexture> {
+            let capture_target = self.acquire_capture_target(target.size_in_pixels)?;
             let view = capture_target.create_view(&wgpu::TextureViewDescriptor::default());
             command_buffers.push(self.encode_egui_pass(&view, &paint_jobs, &screen_descriptor));
-            capture_target
+            Ok(capture_target)
         });
 
         self.queue.submit(command_buffers);
@@ -86,14 +86,22 @@ impl EditorState {
             self.queue.present(surface_texture);
         }
 
-        if let Some(capture_target) = capture {
-            // egui writes gamma-encoded values to the surface's non-sRGB format.
-            let image = ImageData::from_gpu(Key::unique(), capture_target, ColorSpace::Srgb);
-            // One readback each: a `PendingReadback` is awaited once, and
-            // two captures in one frame are rare.
-            for waiting in due {
-                waiting.send(self.gpu_lane.runtime.submit_image_readback(&image));
+        match capture {
+            Some(Ok(capture_target)) => {
+                // egui writes gamma-encoded values to the surface's non-sRGB format.
+                let image = ImageData::from_gpu(Key::unique(), capture_target, ColorSpace::Srgb);
+                // One readback each: a `PendingReadback` is awaited once, and
+                // two captures in one frame are rare.
+                for waiting in due {
+                    waiting.send(self.gpu_lane.runtime.submit_image_readback(&image));
+                }
             }
+            Some(Err(error)) => {
+                for waiting in due {
+                    waiting.send(Err(error.clone()));
+                }
+            }
+            None => {}
         }
 
         // Free released egui textures
@@ -139,7 +147,7 @@ impl EditorState {
 
     /// Same size and format as the host's target, since egui's pipeline was
     /// built for that format.
-    fn acquire_capture_target(&mut self, [width, height]: [u32; 2]) -> PooledTexture {
+    fn acquire_capture_target(&mut self, [width, height]: [u32; 2]) -> Result<PooledTexture> {
         self.gpu_lane.runtime.acquire_texture(&TextureSpec {
             size: ImageSize::new_clamped(width, height),
             format: self.target_format,

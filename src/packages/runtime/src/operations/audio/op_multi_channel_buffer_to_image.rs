@@ -40,7 +40,7 @@ impl Operation for OpMultiChannelBufferToImageDesc {
             format: wgpu::TextureFormat::R32Float,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             mip_level_count: 1,
-        });
+        })?;
 
         let bytes_per_row = width as usize * 4; // 1 channel (R) * 4 bytes (f32)
         let mut pixel_data = vec![0u8; bytes_per_row * height as usize];

@@ -104,7 +104,7 @@ impl TestEditor {
         };
         let (adapter, device, queue) = GPU
             .get_or_init(|| {
-                pollster::block_on(request_gpu(&wgpu::Instance::default(), None)).unwrap()
+                pollster::block_on(request_gpu(&runtime::new_instance(), None)).unwrap()
             })
             .clone();
         let editor = EditorState::new(

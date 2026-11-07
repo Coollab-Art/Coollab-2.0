@@ -20,8 +20,8 @@ pub struct TextureContext<'a> {
 
 impl TextureContext<'_> {
     /// Ops get textures from here, never `device.create_texture()`.
-    pub fn acquire_texture(&self, spec: &TextureSpec) -> PooledTexture {
-        self.store.acquire_texture(&self.gpu.device, spec)
+    pub fn acquire_texture(&self, spec: &TextureSpec) -> Result<PooledTexture> {
+        self.store.acquire_texture(self.gpu, spec)
     }
 
     pub fn blitter(&self, format: wgpu::TextureFormat) -> Arc<TextureBlitter> {
@@ -118,7 +118,7 @@ impl<'a> GpuContext<'a> {
     }
 
     /// Ops get textures from here, never `device.create_texture()`.
-    pub fn acquire_texture(&mut self, spec: &TextureSpec) -> PooledTexture {
+    pub fn acquire_texture(&mut self, spec: &TextureSpec) -> Result<PooledTexture> {
         self.texture_context().acquire_texture(spec)
     }
 
@@ -130,12 +130,12 @@ impl<'a> GpuContext<'a> {
         bytes: &[u8],
     ) -> Result<PooledBuffer> {
         let buffer = self.shared.store.acquire_buffer(
-            &self.shared.gpu.device,
+            self.shared.gpu,
             &BufferSpec {
                 size: padded_buffer_size(bytes.len()),
                 usage: usage | wgpu::BufferUsages::COPY_DST,
             },
-        );
+        )?;
         self.shared.frame.write_buffer(&buffer, bytes)?;
         Ok(buffer)
     }
