@@ -80,15 +80,11 @@ Tell the user, in this order:
   { git diff --name-only --diff-filter=d HEAD -- '*.rs'; git ls-files --others --exclude-standard -- '*.rs'; } | sort -u | grep -v '^src-external/' | xargs -r rustfmt --edition 2024
   ```
 
-## 6. Split-candidate flag
+## 6. Splits
 
-Among the files this session created or grew substantially, flag any that have become `/split` candidates - judge with the same criteria as `/split` (multiple distinct concerns AND large enough that separating them would help a reader). Scope this to files this session actually touched; this is not a whole-repo sweep.
+Among the files this session created or grew substantially, find the `/split` candidates - judge with the same criteria as `/split` (multiple distinct concerns AND large enough that separating them would help a reader). Scope this to files this session actually touched; this is not a whole-repo sweep.
 
-Do NOT run `/split` here. A split is a structural move that should land on a clean working tree as its own reviewable commit - tangling it into this session's diff makes both harder to review. Just surface the candidates:
-
-- "Consider running `/split <file>` after you commit - it grew to handle <concern A> and <concern B> this session."
-
-If nothing grew enough to qualify, say nothing.
+Run `/split` on each, without asking and without waiting for the user to validate the split, once the session's own changes are committed: a split is a structural move, so it lands on a clean working tree as a commit of its own, never tangled into the session's diff. Report what was split.
 
 ## 7. Changelog
 
@@ -104,7 +100,7 @@ Run things in this order:
 4. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
 5. Direct edits: the changelog (above), anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
 6. Code review (above).
-7. Split-candidate flag (above) last - it only surfaces a suggestion to run `/split` after committing; it dispatches/runs nothing.
+7. Splits (above) last, after the session's commit - each lands as a commit of its own.
 
 ## 9. Tone
 

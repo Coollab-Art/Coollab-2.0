@@ -1,5 +1,5 @@
 ---
-description: Consider whether an oversized source file deserves to be split, identify cohesive chunks, and fold them into a folder named after the file (mod.rs re-exporting a small public surface, implementation details private). Proposes the layout before moving anything.
+description: Consider whether an oversized source file deserves to be split, identify cohesive chunks, and fold them into a folder named after the file (mod.rs re-exporting a small public surface, implementation details private). Applies the split and reports it, without waiting for a validation.
 ---
 
 Target file: `$ARGUMENTS` if given; otherwise the file in focus (IDE-open file, or the file just discussed/edited). If ambiguous, ask which file.
