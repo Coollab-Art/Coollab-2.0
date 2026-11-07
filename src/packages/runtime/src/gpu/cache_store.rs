@@ -317,22 +317,33 @@ impl CacheStore {
         value
     }
 
-    /// Drops everything the store holds - after a device loss, all of it
-    /// belongs to the lost device. Allocations still held elsewhere live on,
-    /// and are dropped rather than returned when they are released.
+    /// Drops everything the store holds: for a benchmark, which measures
+    /// cold caches (`72-Benchmark Cache Reset.md`). Allocations still held
+    /// elsewhere live on, and are dropped rather than returned when they are
+    /// released.
     pub fn clear(&self) {
-        let cleared = {
+        self.drop_entries(|_| true);
+    }
+
+    /// Drops what belongs to a lost device: the entries holding a GPU
+    /// object, the memos (a pipeline, mostly) and the free allocations. What
+    /// lives on the CPU - a decoded image, a file's bytes, a parsed font - is
+    /// still good.
+    pub fn forget_device(&self) {
+        self.drop_entries(|entry| entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
+    }
+
+    fn drop_entries(&self, drops: impl Fn(&Entry) -> bool) {
+        let dropped = {
             let mut shared = lock(&self.shared);
-            let current_pull = shared.current_pull;
-            std::mem::replace(
-                &mut *shared,
-                Shared {
-                    current_pull,
-                    ..Shared::default()
-                },
-            )
+            let (dropped, kept): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
+                std::mem::take(&mut shared.entries)
+                    .into_iter()
+                    .partition(|(_, entry)| drops(entry));
+            shared.entries = kept;
+            (dropped, std::mem::take(&mut shared.memos))
         };
-        drop(cleared);
+        drop(dropped);
         let mut free_lists = lock(&self.free_lists);
         debug!(
             "Clearing the cache store ({} free textures)",
@@ -594,6 +605,31 @@ mod tests {
         assert_eq!(*store.memo(key, || 3u64), 3);
     }
 
+    /// A decoded image, a file's bytes: what lives on the CPU survives the
+    /// device.
+    #[test]
+    fn a_lost_device_takes_the_entries_holding_gpu_objects_only() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let (on_cpu, on_gpu) = (Key::of(&1u64), Key::of(&2u64));
+        store.publish(Arc::new(KeyedOutputs {
+            key: on_cpu,
+            outputs: vec![Data::Bytes(BytesData(Arc::new(vec![1, 2, 3])))],
+        }));
+        let texture = store.acquire_texture(&runtime.gpu().device, &spec());
+        store.publish(Arc::new(KeyedOutputs {
+            key: on_gpu,
+            outputs: vec![Data::Image(ImageData::from_gpu(
+                on_gpu,
+                texture,
+                ColorSpace::Srgb,
+            ))],
+        }));
+        store.forget_device();
+        assert!(store.get(on_cpu).is_some());
+        assert!(store.get(on_gpu).is_none());
+    }
+
     /// After a device loss, what was lent before belongs to the lost device.
     #[test]
     fn a_texture_lent_before_a_clear_is_not_lent_again() {
@@ -618,7 +654,11 @@ mod tests {
         let lent = (*texture).clone();
         store.publish(Arc::new(KeyedOutputs {
             key: Key::of(&1u64),
-            outputs: vec![Data::Image(ImageData::from_gpu(texture, ColorSpace::Srgb))],
+            outputs: vec![Data::Image(ImageData::from_gpu(
+                Key::of(&1u64),
+                texture,
+                ColorSpace::Srgb,
+            ))],
         }));
         store.begin_pull(PullId(LIFETIME_IN_PULLS + 1));
         store.sweep();

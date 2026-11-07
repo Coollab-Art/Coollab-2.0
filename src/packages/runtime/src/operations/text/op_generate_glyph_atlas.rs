@@ -114,6 +114,7 @@ impl Operation for OpGenerateGlyphAtlasDesc {
         }
 
         let atlas_image = ImageData::from_cpu(
+            ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(atlas))),
             ColorSpace::LinearRgb,
         );

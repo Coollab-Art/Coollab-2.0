@@ -92,7 +92,11 @@ impl OpComputePassDesc {
                 mip_level_count: Some(1),
                 ..Default::default()
             }));
-            output_images.push(ImageData::from_gpu(texture, ColorSpace::LinearRgb));
+            output_images.push(ImageData::from_gpu(
+                ctx.output_key(output_images.len()),
+                texture,
+                ColorSpace::LinearRgb,
+            ));
         }
 
         let storage_bind_groups = self.build_storage_bind_groups(ctx, &output_views)?;

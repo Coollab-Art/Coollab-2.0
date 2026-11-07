@@ -115,9 +115,13 @@ impl Runtime {
     }
 
     /// Drops what the store holds and the staging memory, for fair
-    /// benchmarking or after a device loss (`72-Benchmark Cache Reset.md`).
-    pub fn clear_gpu_caches(&mut self) {
+    /// benchmarking (`72-Benchmark Cache Reset.md`).
+    pub fn clear_caches(&mut self) {
         self.store.clear();
+        self.renew_staging_belt();
+    }
+
+    fn renew_staging_belt(&mut self) {
         self.staging_belt = Some(StagingBelt::new(
             self.wgpu.gpu.device.clone(),
             STAGING_CHUNK_SIZE,
@@ -228,7 +232,8 @@ impl Runtime {
         if self.wgpu.surface.is_some() {
             self.window_output = Some(WindowOutput::new(&self.wgpu)?);
         }
-        self.clear_gpu_caches();
+        self.store.forget_device();
+        self.renew_staging_belt();
         Ok(())
     }
 

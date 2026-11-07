@@ -84,6 +84,8 @@ pub struct GpuContext<'a> {
     pub shared: SharedContext<'a>,
     pub frame_histories: &'a mut FrameHistoryStore,
     pub inputs: OpInputs<'a>,
+    /// The running op's key.
+    op_key: Key,
 }
 
 impl<'a> GpuContext<'a> {
@@ -91,12 +93,20 @@ impl<'a> GpuContext<'a> {
         shared: SharedContext<'a>,
         frame_histories: &'a mut FrameHistoryStore,
         inputs: OpInputs<'a>,
+        op_key: Key,
     ) -> Self {
         Self {
             shared,
             frame_histories,
             inputs,
+            op_key,
         }
+    }
+
+    /// The key of the running op's output at `index`: what an image the op
+    /// makes is identified by.
+    pub fn output_key(&self, index: usize) -> Key {
+        Key::of(&(self.op_key, index))
     }
 
     pub fn texture_context(&mut self) -> TextureContext<'_> {

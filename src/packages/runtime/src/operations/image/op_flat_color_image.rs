@@ -24,7 +24,12 @@ impl Operation for OpFlatColorImageDesc {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;
         Ok(vec![Data::Image(ImageData::flat_color(
-            color.r, color.g, color.b, color.a, size,
+            ctx.output_key(0),
+            color.r,
+            color.g,
+            color.b,
+            color.a,
+            size,
         ))])
     }
 }

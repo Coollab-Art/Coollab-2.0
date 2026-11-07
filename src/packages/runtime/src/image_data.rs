@@ -2,7 +2,7 @@ use crate::prelude::*;
 use image::GenericImageView;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -27,37 +27,25 @@ impl ColorSpace {
     }
 }
 
-/// Image data with optional CPU and GPU representations.
-/// GPU textures are cached per format via interior mutability - clones share the same cache,
-/// so converting to GPU in one clone makes it available to all others.
-/// See `23-ImageData and ImageLibrary.md` and `3-ImageLibrary.md`.
-#[derive(Clone)]
+/// An image: what identifies its pixels, its color space, and the one
+/// representation it was made as - pixels on the CPU, or a texture. What it
+/// is also needed as, an upload of its pixels, is a store entry under its key
+/// and format: shared by every image of that key, and dropped on its own.
+/// See `219-Cache Store.md`.
+#[derive(Clone, Debug)]
 pub struct ImageData {
-    cpu: Option<CpuImage>,
+    /// Two images of one key hold the same pixels. An op's output takes its
+    /// op's (`GpuContext::output_key`); an image made from another derives
+    /// one from what it was made from.
+    key: Key,
+    content: ImageContent,
     color_space: ColorSpace, // TODO(Image) should be attached to the cpu image, because we might have several instances of the cpu data, one for each color space
-    gpu_cache: Arc<Mutex<Vec<PooledTexture>>>,
 }
 
-impl std::fmt::Debug for ImageData {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // try_lock so `#[instrument]` sites that capture an ImageData via Debug can't deadlock
-        // or block on `gpu_cache`. Print "<locked>" instead if the mutex is currently held.
-        let mut debug = f.debug_struct("ImageData");
-        debug
-            .field("cpu", &self.cpu)
-            .field("color_space", &self.color_space);
-        match self.gpu_cache.try_lock() {
-            Ok(cache) => {
-                let gpu_formats: Vec<wgpu::TextureFormat> =
-                    cache.iter().map(|t| t.format()).collect();
-                debug.field("gpu_formats", &gpu_formats);
-            }
-            Err(_) => {
-                debug.field("gpu_formats", &"<locked>");
-            }
-        }
-        debug.finish()
-    }
+#[derive(Clone, Debug)]
+enum ImageContent {
+    Cpu(CpuImage),
+    Gpu(PooledTexture),
 }
 
 #[derive(Clone)]
@@ -72,11 +60,11 @@ impl std::fmt::Debug for CpuImage {
 }
 
 impl ImageData {
-    pub fn from_cpu(image: CpuImage, color_space: ColorSpace) -> Self {
+    pub fn from_cpu(key: Key, image: CpuImage, color_space: ColorSpace) -> Self {
         Self {
-            cpu: Some(image),
+            key,
+            content: ImageContent::Cpu(image),
             color_space,
-            gpu_cache: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -85,7 +73,7 @@ impl ImageData {
     // TODO(Image) use a custom color type which supports all color spaces and alpha spaces
     // TODO(Perf) for large uniforms, clear a GPU texture to the color instead of
     // allocating + uploading a full CPU image.
-    pub fn flat_color(r: f32, g: f32, b: f32, a: f32, size: ImageSize) -> Self {
+    pub fn flat_color(key: Key, r: f32, g: f32, b: f32, a: f32, size: ImageSize) -> Self {
         let pixel = image::Rgba([
             (r * 255.).clamp(0., 255.) as u8,
             (g * 255.).clamp(0., 255.) as u8,
@@ -93,6 +81,7 @@ impl ImageData {
             (a * 255.).clamp(0., 255.) as u8,
         ]);
         Self::from_cpu(
+            key,
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
                 image::RgbaImage::from_pixel(size.width(), size.height(), pixel),
             ))),
@@ -100,12 +89,16 @@ impl ImageData {
         )
     }
 
-    pub fn from_gpu(texture: PooledTexture, color_space: ColorSpace) -> Self {
+    pub fn from_gpu(key: Key, texture: PooledTexture, color_space: ColorSpace) -> Self {
         Self {
-            cpu: None,
+            key,
+            content: ImageContent::Gpu(texture),
             color_space,
-            gpu_cache: Arc::new(Mutex::new(vec![texture])),
         }
+    }
+
+    pub fn key(&self) -> Key {
+        self.key
     }
 
     pub fn color_space(&self) -> ColorSpace {
@@ -113,23 +106,17 @@ impl ImageData {
     }
 
     pub fn size(&self) -> Result<ImageSize> {
-        if let Some(texture) = self
-            .gpu_cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .first()
-        {
-            return ImageSize::new(texture.width(), texture.height());
+        match &self.content {
+            ImageContent::Cpu(cpu) => {
+                let (width, height) = cpu.0.dimensions();
+                ImageSize::new(width, height)
+            }
+            ImageContent::Gpu(texture) => ImageSize::new(texture.width(), texture.height()),
         }
-        if let Some(cpu) = &self.cpu {
-            let (width, height) = cpu.0.dimensions();
-            return ImageSize::new(width, height);
-        }
-        Err(internal_error!(
-            "ImageData has no data at all (neither cpu nor gpu)"
-        ))
     }
 
+    /// On the GPU when the image already is - made there, or its pixels
+    /// uploaded - since the GPU resizes faster, and on the CPU otherwise.
     pub fn resized(
         &self,
         target_size: ImageSize,
@@ -140,33 +127,27 @@ impl ImageData {
         if source_size == target_size {
             return Ok(self.clone());
         }
-
+        let key = Key::of(&(self.key, target_size, settings));
         let dst_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
 
-        // Prefer GPU path if GPU data exists (it's faster to resize on the GPU than on the CPU) // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
-        if !self
-            .gpu_cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_empty()
-        {
-            return self.resized_gpu(target_size, dst_rect, settings.filter, ctx);
+        // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
+        if let Some(texture) = self.texture_if_on_gpu(ctx) {
+            return self.resized_gpu(key, &texture, target_size, dst_rect, settings.filter, ctx);
         }
-        if self.cpu.is_some() {
-            return self.resized_cpu(target_size, dst_rect, settings.filter);
-        }
-        Err(internal_error!(
-            "ImageData has no data at all (neither cpu nor gpu)"
-        ))
+        let ImageContent::Cpu(cpu) = &self.content else {
+            return Err(internal_error!("an image made on the GPU has no texture"));
+        };
+        self.resized_cpu(key, cpu, target_size, dst_rect, settings.filter)
     }
 
     /// GPU deep copy into a freshly pooled texture with the same spec, so a
-    /// consuming op can write into the copy while the original stays intact.
-    /// Only mip 0 of the copy is written - a caller that keeps the content must
-    /// regenerate mipmaps. See `126-In-Place Attachment Mutation and Copy Insertion.md`.
-    pub fn deep_copy(&self, ctx: &mut TextureContext<'_>) -> Result<ImageData> {
+    /// consuming op can write into the copy while the original stays intact:
+    /// `key` is what the copy will hold once written. Only mip 0 of the copy
+    /// is written - a caller that keeps the content must regenerate mipmaps.
+    /// See `126-In-Place Attachment Mutation and Copy Insertion.md`.
+    pub fn deep_copy(&self, key: Key, ctx: &mut TextureContext<'_>) -> Result<ImageData> {
         let source = self.as_gpu_texture(ctx)?;
         let size = ImageSize::new_clamped(source.width(), source.height());
         let destination = ctx.acquire_texture(&TextureSpec {
@@ -212,24 +193,18 @@ impl ImageData {
                 },
             );
         }
-        Ok(ImageData::from_gpu(destination, self.color_space()))
+        Ok(ImageData::from_gpu(key, destination, self.color_space()))
     }
 
     fn resized_gpu(
         &self,
+        key: Key,
+        source: &wgpu::Texture,
         target_size: ImageSize,
         dst_rect: Rect<f32>,
         filter: InterpolationFilter,
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
-        let source = self
-            .gpu_cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .first()
-            .cloned()
-            .internal_context("resized_gpu called but no GPU texture available")?;
-
         let destination = ctx.acquire_texture(&TextureSpec {
             size: target_size,
             format: source.format(),
@@ -285,20 +260,17 @@ impl ImageData {
         );
         ctx.generate_mipmaps(&destination);
 
-        Ok(ImageData::from_gpu(destination, self.color_space))
+        Ok(ImageData::from_gpu(key, destination, self.color_space))
     }
 
     fn resized_cpu(
         &self,
+        key: Key,
+        cpu: &CpuImage,
         target_size: ImageSize,
         dst_rect: Rect<f32>,
         filter: InterpolationFilter,
     ) -> Result<ImageData> {
-        let cpu = self
-            .cpu
-            .as_ref()
-            .internal_context("resized_cpu called but no CPU image available")?;
-
         let filter_type = match filter {
             InterpolationFilter::Nearest => image::imageops::FilterType::Nearest,
             InterpolationFilter::Linear => image::imageops::FilterType::Triangle,
@@ -325,67 +297,66 @@ impl ImageData {
         );
 
         Ok(ImageData::from_cpu(
+            key,
             CpuImage(Arc::new(target)),
             self.color_space,
         ))
     }
 
     // TODO(Image) should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
-    /// Returns any cached GPU texture regardless of format, converting from CPU (in the
-    /// color space's default format) only on a miss. Use `as_gpu_texture_with_format` when
-    /// the format matters.
+    /// The image as a texture: its own, or its pixels uploaded in the color
+    /// space's default format - once for every image of its key, kept in the
+    /// store.
     pub fn as_gpu_texture(&self, ctx: &mut TextureContext<'_>) -> Result<PooledTexture> {
-        let mut cache = self
-            .gpu_cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(texture) = cache.first().cloned() {
+        if let Some(texture) = self.texture_if_on_gpu(ctx) {
             return Ok(texture);
         }
-        if let Some(cpu) = &self.cpu {
-            let format = self.color_space.default_texture_format();
-            let texture = convert_cpu_image_to_gpu(ctx, cpu, format)?;
-            cache.push(texture.clone());
-            return Ok(texture);
-        }
-        Err(internal_error!(
-            "ImageData has no data at all (neither cpu nor gpu)"
-        ))
+        let ImageContent::Cpu(cpu) = &self.content else {
+            return Err(internal_error!("an image made on the GPU has no texture"));
+        };
+        let texture = convert_cpu_image_to_gpu(ctx, cpu, self.color_space.default_texture_format())?;
+        ctx.frame.publish_on_submit(Arc::new(KeyedOutputs {
+            key: self.upload_key(),
+            outputs: vec![Data::Image(ImageData::from_gpu(
+                self.key,
+                texture.clone(),
+                self.color_space,
+            ))],
+        }));
+        Ok(texture)
     }
 
-    /// Returns a GPU texture in the exact requested format
-    /// Use this when the format matters (e.g. presenting to a surface, downloading pixel data)
-    // TODO(Image) use this function when exporting an image (is it really necessary to specify a format? since we run a blit pass anyways) and when using in output (is it necessary to ensure the right format? since we run a blit pass anyways)
-    pub fn as_gpu_texture_with_format(
-        &self,
-        ctx: &mut TextureContext<'_>,
-        format: wgpu::TextureFormat,
-    ) -> Result<PooledTexture> {
-        let mut cache = self
-            .gpu_cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(texture) = cache.iter().find(|t| t.format() == format) {
-            return Ok(texture.clone());
-        }
-        if let Some(cpu) = &self.cpu {
-            let texture = convert_cpu_image_to_gpu(ctx, cpu, format)?;
-            cache.push(texture.clone());
-            return Ok(texture);
-        }
-        if !cache.is_empty() {
-            // TODO(Image) proper GPU->GPU format conversion via a blit render pass
-            todo!()
-        }
-        Err(internal_error!(
-            "ImageData has no data at all (neither cpu nor gpu)"
-        ))
+    /// Its texture when it has one already: made on the GPU, or its pixels
+    /// uploaded by this frame or an earlier one.
+    fn texture_if_on_gpu(&self, ctx: &TextureContext<'_>) -> Option<PooledTexture> {
+        let ImageContent::Gpu(texture) = &self.content else {
+            let key = self.upload_key();
+            let upload = ctx.frame.to_be_published(key).or_else(|| ctx.store.get(key))?;
+            return match upload.outputs.first() {
+                Some(Data::Image(ImageData {
+                    content: ImageContent::Gpu(texture),
+                    ..
+                })) => Some(texture.clone()),
+                _ => None,
+            };
+        };
+        Some(texture.clone())
+    }
+
+    /// What the upload of its pixels is kept under.
+    fn upload_key(&self) -> Key {
+        Key::of(&(self.key, self.color_space.default_texture_format()))
+    }
+
+    /// Whether it lives on the GPU, so a device loss takes it.
+    pub(crate) fn is_on_gpu(&self) -> bool {
+        matches!(self.content, ImageContent::Gpu(_))
     }
 
     /// Returns an RGBA8 image, downloading from GPU if necessary.
     pub fn to_cpu_image_rgba8(&self, ctx: &mut TextureContext<'_>) -> Result<image::RgbaImage> {
         // Fast path: if we have CPU data, convert directly without touching the GPU
-        if let Some(cpu) = &self.cpu {
+        if let ImageContent::Cpu(cpu) = &self.content {
             return Ok(cpu.0.to_rgba8());
         }
 
@@ -676,5 +647,30 @@ fn convert_image_to_format(
         _ => Err(unsupported_error!(
             "the texture format {format:?} cannot be converted from the CPU to the GPU yet"
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Runtime;
+
+    fn red(key: u8) -> ImageData {
+        ImageData::flat_color(Key::of(&key), 1., 0., 0., 1., ImageSize::new(4, 4).unwrap())
+    }
+
+    /// The upload is the key's, not the image's: within a frame, and in
+    /// later ones from the store.
+    #[test]
+    fn two_images_of_one_key_upload_once() {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let (first, same_frame) = runtime
+            .with_frame(|ctx| Ok((red(1).as_gpu_texture(ctx)?, red(1).as_gpu_texture(ctx)?)))
+            .unwrap();
+        let later_frame = runtime.with_frame(|ctx| red(1).as_gpu_texture(ctx)).unwrap();
+        let other_key = runtime.with_frame(|ctx| red(2).as_gpu_texture(ctx)).unwrap();
+        assert_eq!(*first, *same_frame);
+        assert_eq!(*first, *later_frame);
+        assert_ne!(*first, *other_key);
     }
 }

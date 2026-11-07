@@ -45,6 +45,15 @@ impl FrameEncoder {
         self.to_publish.push(outputs);
     }
 
+    /// What this frame will publish under `key`: the store does not have
+    /// it yet, and this frame may read it.
+    pub fn to_be_published(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
+        self.to_publish
+            .iter()
+            .find(|outputs| outputs.key == key)
+            .cloned()
+    }
+
     /// The pull's encoder, opened on first use.
     pub fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
         self.encoder.get_or_insert_with(|| {

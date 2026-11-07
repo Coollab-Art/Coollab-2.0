@@ -39,6 +39,34 @@ pub enum Data {
     GlyphInfoMap(Arc<GlyphInfoMap>),
 }
 
+impl Data {
+    /// Whether it holds an object of the GPU device, which a device loss
+    /// takes with it.
+    pub(crate) fn holds_gpu_objects(&self) -> bool {
+        match self {
+            Data::Image(image) => image.is_on_gpu(),
+            Data::Value(_)
+            | Data::Bytes(_)
+            | Data::Buffer(_)
+            | Data::MultiChannelBuffer(_)
+            | Data::FontSystem(_)
+            | Data::TextLayout(_)
+            | Data::GlyphInfoMap(_) => false,
+            Data::UniformBuffer(_)
+            | Data::Shader(_)
+            | Data::RenderPipeline(_)
+            | Data::ComputePipeline(_)
+            | Data::BindGroupLayout(_)
+            | Data::BindGroup(_)
+            | Data::Sampler(_)
+            | Data::VertexBuffer(_)
+            | Data::IndexBuffer(_)
+            | Data::ColorAttachment(_)
+            | Data::DepthStencilAttachment(_) => true,
+        }
+    }
+}
+
 /// The raw contents of a file, before anything has interpreted them. Not a
 /// `Value` kind, so it never reaches a project file or the blackboard; see
 /// `148-Load Image Split.md`.

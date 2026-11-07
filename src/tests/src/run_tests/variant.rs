@@ -77,7 +77,7 @@ pub(super) fn run_single_variant(
     // ring, a switcher's scene - carries over from the variant before. In
     // benchmark mode the GPU caches go too, so each test starts fair.
     if config.benchmark {
-        runtime.clear_gpu_caches();
+        runtime.clear_caches();
     }
 
     let instantiate_start = config.benchmark.then(Instant::now);

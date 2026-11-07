@@ -50,7 +50,7 @@ impl Operation for OpDecodeImageDesc {
         } else {
             ColorSpace::Srgb
         };
-        let image_data = ImageData::from_cpu(CpuImage(Arc::new(image)), color_space);
+        let image_data = ImageData::from_cpu(ctx.output_key(0), CpuImage(Arc::new(image)), color_space);
         Ok(vec![Data::Image(image_data)])
     }
 }

@@ -407,7 +407,8 @@ impl RtFunction {
                 arguments,
             };
             let operation = &mut *self.ops[op.0];
-            let mut ctx = GpuContext::new(shared.reborrow(), &mut self.frame_histories, inputs);
+            let mut ctx =
+                GpuContext::new(shared.reborrow(), &mut self.frame_histories, inputs, key);
             operation
                 .execute(&mut ctx)
                 .with_context(|| format!("Operation \"{}\" failed", operation.label()))?

@@ -128,6 +128,7 @@ impl Operation for OpVideoPlayer {
             }
         };
         let image_data = ImageData::from_cpu(
+            ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(image))),
             ColorSpace::Srgb,
         );

@@ -4,7 +4,7 @@
 use super::EditorState;
 use crate::theme;
 use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
-use runtime::{ColorSpace, ImageData};
+use runtime::{ColorSpace, ImageData, Key};
 use utils::ImageSize;
 
 /// What a host paints a frame onto.
@@ -88,7 +88,7 @@ impl EditorState {
 
         if let Some(capture_target) = capture {
             // egui writes gamma-encoded values to the surface's non-sRGB format.
-            let image = ImageData::from_gpu(capture_target, ColorSpace::Srgb);
+            let image = ImageData::from_gpu(Key::unique(), capture_target, ColorSpace::Srgb);
             // One readback each: a `PendingReadback` is awaited once, and
             // two captures in one frame are rare.
             for waiting in due {

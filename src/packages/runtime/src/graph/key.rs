@@ -1,5 +1,6 @@
 use siphasher::sip128::{Hasher128, SipHasher13};
 use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A 128-bit content hash: of an op's configuration and its inputs' keys,
 /// of a source's value, of a call argument - computed by `graph/key_pass.rs`. Deterministic across processes
@@ -12,6 +13,13 @@ impl Key {
         let mut hasher = KeyHasher::new();
         hashable.hash(&mut hasher);
         hasher.finish_key()
+    }
+
+    /// A key no other call returns: for what is made from something no key
+    /// can name, a capture of the screen.
+    pub fn unique() -> Key {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Key::of(&("unique", NEXT.fetch_add(1, Ordering::Relaxed)))
     }
 }
 

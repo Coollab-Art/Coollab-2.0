@@ -290,6 +290,7 @@ impl Operation for OpSwitcher {
                 .context("an empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either")
                 .fix("give the switcher a scene")?;
             return Ok(vec![Data::Image(ImageData::flat_color(
+                ctx.output_key(0),
                 0.,
                 0.,
                 0.,

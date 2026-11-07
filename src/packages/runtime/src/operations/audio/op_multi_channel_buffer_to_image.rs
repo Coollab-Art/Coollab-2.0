@@ -62,6 +62,7 @@ impl Operation for OpMultiChannelBufferToImageDesc {
         // intent). Part of the broader ColorSpace refactor (ImageData should carry
         // raw/non-color formats without asserting a color space).
         Ok(vec![Data::Image(ImageData::from_gpu(
+            ctx.output_key(0),
             texture,
             ColorSpace::LinearRgb,
         ))])

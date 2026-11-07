@@ -92,6 +92,7 @@ mod tests {
     fn dummy_image() -> ImageData {
         // A 1x1 transparent CPU image is enough; these tests never touch the GPU.
         ImageData::from_cpu(
+            Key::of(&0u8),
             CpuImage(std::sync::Arc::new(image::DynamicImage::new_rgba8(1, 1))),
             ColorSpace::Srgb,
         )

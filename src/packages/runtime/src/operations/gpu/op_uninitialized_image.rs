@@ -37,6 +37,7 @@ impl Operation for OpUninitializedImageDesc {
         });
 
         Ok(vec![Data::Image(ImageData::from_gpu(
+            ctx.output_key(0),
             texture,
             ColorSpace::LinearRgb,
         ))])
