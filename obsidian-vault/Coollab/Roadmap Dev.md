@@ -5,8 +5,6 @@
 share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?) Also keep assets loaded like images (the Image Library already does that ? Can we improve that system ? and generalize to 3D model loading etc)
 Also thumbnail caches is the same mechanism ?
 
-### Serialization
-
 ### User Settings
 
 - make a setting "size for auto-copy asset into project", above that size we ask what you want to do. And when the popup asks move / copy / leave in place, there is also a way to change the setting from there
@@ -27,13 +25,11 @@ details = what do we collect?
 
 ### Claude setup
 
-- step in review to consider every name we chose, ask if its clear, follow our guidelines etc
-- keep the auto-loaded context bounded (AGENTS.md plus GENERAL.md is long; measuring its token count once a release would tell you when to split).
-- reorganize structure of the docs folder ?
-- are our Gotchas sections really relevant?
-- Isn't info too much duplicated between markdown files, doc comments etc? What is the best organization?
+- a command to create a new project / import all my usual guidelines and commands in a project, two types of projects : quick simple things where you can push etc, and big important things where we care about quality
 
 ### Profiling / Benchmark
+
+do a first profiling pass and find things to improve
 
 - The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
 - Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
@@ -41,7 +37,7 @@ details = what do we collect?
   - The true thing is we should see the generated RtFunction, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
 - Tests like at Smode that assert the perfs of something haven't gotten worse? Both for UI and Runtime?
 
-### GPU debug tools
+#### GPU debug tools
 
 - a command that triggers a RenderDoc frame capture, and a window listing live GPU resources and memory use. Leaks in long VJ sessions only show up after an hour.
 
@@ -140,8 +136,6 @@ during Play you must keep the screen on
 
 ### Particles
 
-need to finish compute shader api, and allow mutations in IR graph and handle all that properly
-
 ### Expose Text nodes
 
 ### Polish the Switcher
@@ -197,8 +191,6 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 - the assimp PR has been merged, now point back to the official repo
 
 - need to support various texture format (rgba8, rgba_float32 etc) for hdr textures
-
-- really need to fix caching, copy, mutable data etc. Computer shaders are cheating by owning their "render target"
 
 - **Frame the scene's bounding box by default**, instead of defaulting `orbit` to a radius of 1. Loading a model whose units put it nowhere near that radius currently gives an empty or clipped frame, so every one of the [[3D Renderer]] model tests has to hand-tune an `orbit` in its `config.json5` just to see anything - and the 57 tests in `model_tests/_extras_with_no_refs/` have no tuning, so their committed references are mostly empty frames. Landing this means dropping those per-test `orbit` overrides and regenerating those references.
 	- Needs the importer to expose the scene's bounds, which is also what [[Decimate]]-style "the user loaded too big a mesh" heuristics would want.
@@ -262,10 +254,7 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 
 ### Runtime
 
-- The OpKind CPU/GPU is a bad system that doesn't really work. Need to find a better way to only flush gpu command encoder when needed. (cf for example the TODO(OpKind) in op_image_size.rs)
-- Need a much smarter caching strategy, don't cache every node, only cache those that matter, and that are at the end of a dependency chain, and that don't rerender every frame anyways
-  - we should know if a Function is pure or not (is it possible to cache or not), and if it wants/needs to be cached (is it slow to compute?)
-  - [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
+- [[Change-Group Caching]]: skip provably-dead attachment copies (LoadOp::Clear / runtime copy-on-write), and skip caching for cheap ops
 
 - Outputting to different screens / LED can also exposed as an IrGraph ? How do we handle different framerates ? (Maybe just we update at the rate of the fastest, and each screen always outputs the latest image, this way each output never has more than 1 frame of delay in worst case)
 
@@ -323,7 +312,6 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 
 - support running debug exe outside of the ide (node path problems)
 - investigate quality of hash used when choosing var id (important, saved in project file)
-- sometimes we use version(), sometimes we use hash, maybe always using hash is better? But how to handle "always changes"? (nb: that always/never/maybe enum is annoying because we often have to convert it to a single version number)
 - 14573 760
 Build a nice resolution picker, with presets and ability to save your own, and ability to scale (eg use 1080p, but then halve resolution)
 
