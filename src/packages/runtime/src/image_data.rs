@@ -1,5 +1,4 @@
-use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_pool::{PooledTexture, TexturePool, TextureSpec, max_mip_levels};
+use crate::gpu::texture_pool::{PooledTexture, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::future::Future;
@@ -153,11 +152,7 @@ impl ImageData {
     /// consuming op can write into the copy while the original stays intact.
     /// Only mip 0 of the copy is written - a caller that keeps the content must
     /// regenerate mipmaps. See `126-In-Place Attachment Mutation and Copy Insertion.md`.
-    pub fn deep_copy(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        ctx: &mut TextureContext<'_>,
-    ) -> Result<ImageData> {
+    pub fn deep_copy(&self, ctx: &mut TextureContext<'_>) -> Result<ImageData> {
         let source = self.as_gpu_texture(ctx)?;
         let size = ImageSize::new_clamped(source.width(), source.height());
         let destination = ctx.texture_pool.acquire(
@@ -177,7 +172,7 @@ impl ImageData {
         // `COPY_SRC`; depth sources always have it - see `OpUninitializedDepth` - since
         // depth formats can't blit).
         if source.usage().contains(wgpu::TextureUsages::COPY_SRC) {
-            encoder.copy_texture_to_texture(
+            ctx.frame.encoder().copy_texture_to_texture(
                 source.as_image_copy(),
                 destination.as_image_copy(),
                 wgpu::Extent3d {
@@ -192,7 +187,7 @@ impl ImageData {
                 .get_or_create(&ctx.gpu.device, source.format());
             blitter.blit(
                 &ctx.gpu.device,
-                encoder,
+                ctx.frame.encoder(),
                 &source.create_view(&Default::default()),
                 &destination.create_view(&wgpu::TextureViewDescriptor {
                     // Render attachment must target exactly one mip level
@@ -242,12 +237,7 @@ impl ImageData {
             .blitter_cache
             .get_or_create(&ctx.gpu.device, source.format());
 
-        let mut encoder = ctx
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ImageData::resized_gpu()"),
-            });
+        let encoder = ctx.frame.encoder();
 
         let dst_view = destination.create_view(&wgpu::TextureViewDescriptor {
             base_mip_level: 0,
@@ -280,7 +270,7 @@ impl ImageData {
 
         blitter.blit(
             &ctx.gpu.device,
-            &mut encoder,
+            encoder,
             &source.create_view(&Default::default()),
             &dst_view,
             BlitSettings {
@@ -289,11 +279,8 @@ impl ImageData {
                 src_is_srgb: false,
             },
         );
-
-        // Generate mipmaps
         ctx.mipmap_generator
-            .generate(&ctx.gpu.device, &mut encoder, &destination);
-        ctx.gpu.submit(encoder)?;
+            .generate(&ctx.gpu.device, encoder, &destination);
 
         Ok(ImageData::from_gpu(destination, self.color_space))
     }
@@ -354,13 +341,7 @@ impl ImageData {
         }
         if let Some(cpu) = &self.cpu {
             let format = self.color_space.default_texture_format();
-            let texture = convert_cpu_image_to_gpu(
-                ctx.gpu,
-                ctx.texture_pool,
-                ctx.mipmap_generator,
-                cpu,
-                format,
-            )?;
+            let texture = convert_cpu_image_to_gpu(ctx, cpu, format)?;
             cache.push(texture.clone());
             return Ok(texture);
         }
@@ -385,13 +366,7 @@ impl ImageData {
             return Ok(texture.clone());
         }
         if let Some(cpu) = &self.cpu {
-            let texture = convert_cpu_image_to_gpu(
-                ctx.gpu,
-                ctx.texture_pool,
-                ctx.mipmap_generator,
-                cpu,
-                format,
-            )?;
+            let texture = convert_cpu_image_to_gpu(ctx, cpu, format)?;
             cache.push(texture.clone());
             return Ok(texture);
         }
@@ -577,7 +552,8 @@ impl Future for PendingReadback {
     }
 }
 
-/// Submit GPU readback commands for an RGBA8 texture without blocking.
+/// Records a readback of `texture` as RGBA8 and submits the frame: the one
+/// explicit mid-pull submit, since the CPU can only map what was submitted.
 fn submit_gpu_readback(
     ctx: &mut TextureContext<'_>,
     texture: &wgpu::Texture,
@@ -599,15 +575,10 @@ fn submit_gpu_readback(
     let blitter = ctx
         .blitter_cache
         .get_or_create(&ctx.gpu.device, wgpu::TextureFormat::Rgba8Unorm);
-    let mut encoder = ctx
-        .gpu
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("submit_gpu_readback"),
-        });
+    let encoder = ctx.frame.encoder();
     blitter.blit(
         &ctx.gpu.device,
-        &mut encoder,
+        encoder,
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
         BlitSettings {
@@ -653,7 +624,7 @@ fn submit_gpu_readback(
         },
     );
 
-    ctx.gpu.submit(encoder)?;
+    ctx.frame.flush()?;
 
     Ok(PendingReadback {
         buffer,
@@ -666,9 +637,7 @@ fn submit_gpu_readback(
 }
 
 fn convert_cpu_image_to_gpu(
-    gpu: &GpuDevice,
-    texture_pool: &mut TexturePool,
-    mipmap_generator: &mut MipmapGenerator,
+    ctx: &mut TextureContext<'_>,
     img: &CpuImage,
     format: wgpu::TextureFormat,
 ) -> Result<PooledTexture> {
@@ -677,8 +646,8 @@ fn convert_cpu_image_to_gpu(
     let size = ImageSize::new_clamped(width, height);
     let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
     let mip_level_count = max_mip_levels(size);
-    let texture = texture_pool.acquire(
-        &gpu.device,
+    let texture = ctx.texture_pool.acquire(
+        &ctx.gpu.device,
         &TextureSpec {
             size,
             format,
@@ -688,38 +657,10 @@ fn convert_cpu_image_to_gpu(
             mip_level_count,
         },
     );
-    gpu.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &bytes,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(bytes_per_pixel * size.width()),
-            rows_per_image: Some(size.height()),
-        },
-        wgpu::Extent3d {
-            width: size.width(),
-            height: size.height(),
-            depth_or_array_layers: 1,
-        },
-    );
-
-    // Generate mipmaps via a one-off command encoder.
-    // This only runs when a CPU image is first uploaded to the GPU (then cached).
-    if mip_level_count > 1 {
-        let mut encoder = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Mipmap generation (CPU upload)"),
-            });
-        mipmap_generator.generate(&gpu.device, &mut encoder, &texture);
-        gpu.submit(encoder)?;
-    }
-
+    ctx.frame
+        .write_texture(&texture, &bytes, bytes_per_pixel * size.width(), size)?;
+    ctx.mipmap_generator
+        .generate(&ctx.gpu.device, ctx.frame.encoder(), &texture);
     Ok(texture)
 }
 

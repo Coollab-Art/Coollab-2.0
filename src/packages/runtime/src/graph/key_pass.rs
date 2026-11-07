@@ -2,7 +2,7 @@
 //! before a pull: an op is a pure function of its inputs, so its key is its
 //! configuration hash chained with its inputs' keys, and nothing per op is
 //! needed. The exceptions are listed here, in one exhaustive match, so a
-//! new op kind has to say where it belongs.
+//! new op kind has to say where it belongs. See `218-Keys and Pull Execution.md`.
 
 use crate::audio::AudioCapture;
 use crate::prelude::*;

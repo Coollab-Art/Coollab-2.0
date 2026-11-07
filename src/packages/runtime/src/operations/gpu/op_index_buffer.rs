@@ -90,10 +90,6 @@ impl Operation for OpIndexBufferDesc {
             format: self.data.format(),
         })])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 #[cfg(test)]

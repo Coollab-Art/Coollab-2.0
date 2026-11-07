@@ -47,10 +47,6 @@ impl Operation for OpAudioInputDesc {
             channels,
         ))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 /// Downsample each channel to the target count by averaging groups of consecutive samples.

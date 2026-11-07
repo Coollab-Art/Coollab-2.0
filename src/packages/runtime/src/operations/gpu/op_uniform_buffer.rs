@@ -87,10 +87,6 @@ impl Operation for OpUniformBuffer {
             });
         Ok(vec![Data::UniformBuffer(UniformBufferData { buffer })])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }
 
 #[derive(Debug)]

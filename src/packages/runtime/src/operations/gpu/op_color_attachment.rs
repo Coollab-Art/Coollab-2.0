@@ -52,8 +52,4 @@ impl Operation for OpColorAttachmentDesc {
             ops,
         })])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu // Resolving the attachment info doesn't queue GPU commands itself
-    }
 }

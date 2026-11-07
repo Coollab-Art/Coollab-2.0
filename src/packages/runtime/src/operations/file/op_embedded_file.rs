@@ -22,8 +22,4 @@ impl Operation for OpEmbeddedFileDesc {
     fn execute(&mut self, _ctx: &mut GpuContext) -> Result<Vec<Data>> {
         Ok(vec![Data::Bytes(BytesData(self.data.clone()))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

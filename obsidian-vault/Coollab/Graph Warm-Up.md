@@ -3,7 +3,7 @@ Running a graph once at set-time so the first *real* frame doesn't stall on work
 Until this lands, the first frame after `Runtime::simulate` - and the first frame after a [[Switcher]] scene change, since only the active subgraph executes - does the file read, the image decode and the texture upload inline.
 
 - **One real `execute` with side effects suppressed**, at graph-set time, over the whole tree including gated subgraphs (a scene nobody has selected yet is exactly what needs warming).
-	- Seeds `op_caches` with genuine versions for free, so nothing needs a private cache and a stale warm-up can't be mistaken for a current output - frame 1 recomputes `version()` and re-executes on a mismatch.
+	- Seeds the caches under genuine keys for free, so nothing needs a private cache and a stale warm-up can't be mistaken for a current output - frame 1 recomputes the keys and re-executes on a mismatch.
 	- Warms *pipeline compilation* too, which preload could never reach. That was `60-Lock Contention and Image Preloading.md`'s other named freeze cause ("adding scenes with slow-to-compile shaders") and is probably the bigger win.
 - Which side effects have to be suppressed, and how? `OpFrameHistoryWrite` would push a bogus entry into its ring; `OpSwitcher::on_before_frame` mutates variables. Is the list closed, or does every stateful op need an opt-out? A `warm_up: bool` on the context, versus a `fn has_side_effects()` classification, versus running with `on_before_frame` skipped entirely?
 	- Careful with `OpVideoPlayer` and `OpAudioInput` - "execute once early" may mean decoding a frame or opening a device at a surprising time.

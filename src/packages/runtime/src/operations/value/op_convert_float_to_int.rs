@@ -36,10 +36,6 @@ impl Operation for OpConvertFloatToIntDesc {
             self.rounding,
         ))))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 fn float_as_int(value: f64, rounding: RoundingMode) -> i64 {

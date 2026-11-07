@@ -223,8 +223,4 @@ impl Operation for OpShapeTextDesc {
             size: [max_x, max_y],
         }))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

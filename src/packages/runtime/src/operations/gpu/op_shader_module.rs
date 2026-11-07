@@ -47,10 +47,6 @@ impl Operation for OpShaderModule {
             entry_point: self.entry_point.clone(),
         }))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }
 
 /// Captures wgpu's async errors, which `create_shader_module` alone

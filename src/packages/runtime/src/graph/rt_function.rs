@@ -11,13 +11,15 @@ use crate::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use utils::unsupported_in_browser;
 use variables::prelude::{Blackboard, VariableStore};
+use wgpu::util::StagingBelt;
 
 /// The runtime's live, executable form of an `RtFunctionDesc`: its ops, each
 /// with the outputs it last produced and the key they were produced under.
 /// A pull computes every reachable op's key, then runs the ones whose key is
 /// not the cached one, in index order - operands come before their
 /// consumers, which `new` verifies. An op nobody reaches from the output or
-/// a sink never runs. See `85-IrGraph and OpList.md` and `graph/key_pass.rs`.
+/// a sink never runs. See `85-IrGraph and OpList.md`, `graph/key_pass.rs` and
+/// `218-Keys and Pull Execution.md`.
 #[derive(Debug)]
 pub struct RtFunction {
     desc: Arc<RtFunctionDesc>,
@@ -102,7 +104,7 @@ impl RtFunction {
         // run in is empty: no variables, no render size, fresh pools that
         // stay empty.
         let no_variables = Blackboard::default();
-        let mut encoder = None;
+        let mut frame = FrameEncoder::new(gpu.clone(), StagingBelt::new(gpu.device.clone(), 1));
         let mut texture_pool = TexturePool::default();
         let mut flat_colors = FlatColorLibrary::default();
         let mut mipmap_generator = MipmapGenerator::default();
@@ -112,7 +114,7 @@ impl RtFunction {
             pull: PullId(0),
             variables: &no_variables,
             render_size: None,
-            encoder: &mut encoder,
+            frame: &mut frame,
             texture_pool: &mut texture_pool,
             flat_colors: &mut flat_colors,
             mipmap_generator: &mut mipmap_generator,
@@ -130,11 +132,8 @@ impl RtFunction {
             self.execute_op(op, key, &[], &mut shared)?;
         }
         self.keys.fill(None);
-        // Opened for the Gpu-kind ops, with nothing recorded in it.
-        if let Some(encoder) = encoder {
-            gpu.submit(encoder)?;
-        }
-        Ok(())
+        // Nothing recorded: a device object is created, not drawn.
+        frame.flush()
     }
 
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
@@ -225,26 +224,6 @@ impl RtFunction {
         arguments: &[KeyedData],
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        // TODO(Runtime) Until the encoder redesign (step 3 of the runtime
-        // redesign): a Cpu op reading a Gpu op's output flushes the encoder.
-        let node_kind = self.ops[op.0].kind();
-        let needs_flush = node_kind == OpKind::Cpu
-            && shared.encoder.is_some()
-            && self.desc.operations[op.0]
-                .input_operations()
-                .iter()
-                .any(|dep| self.ops[dep.0].kind() == OpKind::Gpu);
-        if needs_flush && let Some(encoder) = shared.encoder.take() {
-            shared.gpu.submit(encoder)?;
-        }
-        if node_kind == OpKind::Gpu && shared.encoder.is_none() {
-            *shared.encoder = Some(shared.gpu.device.create_command_encoder(
-                &wgpu::CommandEncoderDescriptor {
-                    label: Some("RtFunction encoder"),
-                },
-            ));
-        }
-
         let outputs = {
             let inputs = OpInputs {
                 caches: &self.caches,
@@ -765,7 +744,10 @@ mod pull_tests {
         let runtime = Runtime::new_headless().unwrap();
         let mut function = RtFunction::new(runtime.gpu(), &desc).unwrap();
         let no_variables = Blackboard::default();
-        let mut encoder = None;
+        let mut frame = FrameEncoder::new(
+            runtime.gpu().clone(),
+            StagingBelt::new(runtime.gpu().device.clone(), 1),
+        );
         let mut texture_pool = TexturePool::default();
         let mut flat_colors = FlatColorLibrary::default();
         let mut mipmap_generator = MipmapGenerator::default();
@@ -775,7 +757,7 @@ mod pull_tests {
             pull: PullId(1),
             variables: &no_variables,
             render_size: None,
-            encoder: &mut encoder,
+            frame: &mut frame,
             texture_pool: &mut texture_pool,
             flat_colors: &mut flat_colors,
             mipmap_generator: &mut mipmap_generator,

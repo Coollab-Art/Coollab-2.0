@@ -160,8 +160,4 @@ impl Operation for OpGenerateGlyphAtlas {
             Data::GlyphInfoMap(Arc::new(self.glyph_infos.clone())),
         ])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

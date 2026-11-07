@@ -48,8 +48,4 @@ impl Operation for OpPlainTextToRichTextDesc {
             rich_chars,
         )))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

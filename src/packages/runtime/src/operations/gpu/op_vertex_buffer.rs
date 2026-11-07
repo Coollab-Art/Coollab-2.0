@@ -50,8 +50,4 @@ impl Operation for OpVertexBufferDesc {
             element_count: self.element_count,
         })])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

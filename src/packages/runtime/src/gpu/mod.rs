@@ -4,6 +4,7 @@
 //! `131-IrNode and Operation Folders.md`.
 
 pub mod blitter_cache;
+pub mod frame_encoder;
 pub mod mipmap_generator;
 pub mod texture_blitter;
 pub mod texture_pool;

@@ -38,10 +38,6 @@ impl Operation for OpConvertDesc {
         let value = ctx.resolve_value(self.input)?;
         Ok(vec![Data::Value(convert_value(&value, self.to)?)])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 /// Converts a CPU value to another data type, erroring on an unsupported pair.

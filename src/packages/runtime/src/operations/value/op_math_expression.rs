@@ -93,10 +93,6 @@ impl Operation for OpMathExpression {
         // Precision loss only happens here, at the f32 boundary.
         Ok(vec![Data::Value(Value::Float(FloatValue(result)))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 /// What the input at `index` is called inside the meval expression.

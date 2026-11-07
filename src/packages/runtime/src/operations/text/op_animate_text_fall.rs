@@ -62,8 +62,4 @@ impl Operation for OpAnimateTextFallDesc {
 
         Ok(vec![Data::Value(Value::RichText(RichTextValue(rich_text)))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

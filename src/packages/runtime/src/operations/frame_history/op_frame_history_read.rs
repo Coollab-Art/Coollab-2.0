@@ -83,8 +83,4 @@ impl Operation for OpFrameHistoryRead {
             .internal_context("FrameHistoryRead fallback produced no output")?;
         Ok(vec![data])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }

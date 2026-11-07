@@ -43,8 +43,4 @@ impl Operation for OpImageSizeFromComponentsDesc {
         )?;
         Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

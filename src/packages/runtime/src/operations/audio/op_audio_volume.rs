@@ -34,8 +34,4 @@ impl Operation for OpAudioVolumeDesc {
 
         Ok(vec![Data::Value(Value::Float(FloatValue(rms.into())))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

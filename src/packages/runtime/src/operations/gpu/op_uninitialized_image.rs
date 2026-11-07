@@ -45,8 +45,4 @@ impl Operation for OpUninitializedImageDesc {
             ColorSpace::LinearRgb,
         ))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }

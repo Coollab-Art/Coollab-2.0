@@ -43,8 +43,4 @@ impl Operation for OpBindGroupLayout {
             });
         Ok(vec![Data::BindGroupLayout(BindGroupLayoutData { layout })])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }

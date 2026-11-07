@@ -25,10 +25,6 @@ impl OpResizeImageDesc {
     }
 }
 
-// TODO(GPU) The CPU/GPU node distinction forces an encoder flush before this node runs;
-// ideally it would use the shared encoder when doing GPU work. This requires rethinking
-// how encoders are shared across nodes.
-
 pub type OpResizeImage = OpResizeImageDesc;
 
 impl Operation for OpResizeImageDesc {
@@ -54,9 +50,5 @@ impl Operation for OpResizeImageDesc {
 
         let resized = input_image.resized(target_size, behaviour, &mut ctx.texture_context())?;
         Ok(vec![Data::Image(resized)])
-    }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
     }
 }

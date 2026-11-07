@@ -58,8 +58,4 @@ impl Operation for OpOrbitCameraDesc {
             Data::Value(Value::Mat4(Mat4Value(inv_view_proj))),
         ])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

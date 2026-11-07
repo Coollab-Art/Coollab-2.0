@@ -56,10 +56,6 @@ impl Operation for OpFFT {
 
         Ok(vec![Data::Buffer(Arc::new(result))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 /// Applies a Hann window before the FFT to reduce spectral leakage.

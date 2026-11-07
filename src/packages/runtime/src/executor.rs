@@ -1,5 +1,6 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::flat_color_library::FlatColorLibrary;
+use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
 use crate::gpu::wgpu_context::GpuDevice;
@@ -16,6 +17,7 @@ use std::time::Duration;
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
+use wgpu::util::StagingBelt;
 
 /// What every simulation shares: the GPU device and the caches on it, the
 /// audio input. Holds no function of its own - each caller owns its
@@ -31,6 +33,9 @@ pub struct Runtime {
     mipmap_generator: MipmapGenerator,
     blitter_cache: BlitterCache,
     audio: AudioService,
+    /// The staging memory uploads go through, lent to each frame's encoder:
+    /// `None` while a frame holds it.
+    staging_belt: Option<StagingBelt>,
     /// How many pulls ran: what the next pull's `PullId` is.
     pull_count: u64,
     // TODO(Runtime) osc_manager
@@ -78,6 +83,10 @@ impl Runtime {
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         Self {
+            staging_belt: Some(StagingBelt::new(
+                wgpu.gpu.device.clone(),
+                STAGING_CHUNK_SIZE,
+            )),
             wgpu,
             window_output,
             texture_pool: TexturePool::default(),
@@ -127,6 +136,10 @@ impl Runtime {
         self.flat_colors = FlatColorLibrary::default();
         self.mipmap_generator = MipmapGenerator::default();
         self.blitter_cache = BlitterCache::default();
+        self.staging_belt = Some(StagingBelt::new(
+            self.wgpu.gpu.device.clone(),
+            STAGING_CHUNK_SIZE,
+        ));
     }
 
     pub fn list_audio_devices() -> Result<Vec<AudioDeviceInfo>> {
@@ -181,20 +194,38 @@ impl Runtime {
         &mut self.mipmap_generator
     }
 
-    pub fn texture_context(&mut self) -> TextureContext<'_> {
-        TextureContext {
+    /// GPU work between pulls - an upload, a resize, a readback - recorded
+    /// into a frame encoder of its own and submitted after `work`.
+    pub fn with_frame<T>(
+        &mut self,
+        work: impl FnOnce(&mut TextureContext<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut frame = FrameEncoder::new(self.wgpu.gpu.clone(), self.take_belt()?);
+        let result = work(&mut TextureContext {
             gpu: &self.wgpu.gpu,
             texture_pool: &mut self.texture_pool,
             mipmap_generator: &mut self.mipmap_generator,
             blitter_cache: &mut self.blitter_cache,
-        }
+            frame: &mut frame,
+        });
+        let flushed = frame.flush();
+        self.staging_belt = Some(frame.into_belt());
+        let value = result?;
+        flushed?;
+        Ok(value)
+    }
+
+    fn take_belt(&mut self) -> Result<StagingBelt> {
+        self.staging_belt
+            .take()
+            .internal_context("a frame is already in flight on this runtime")
     }
 
     pub fn as_gpu_texture(
         &mut self,
         image_data: &ImageData,
     ) -> Result<crate::gpu::texture_pool::PooledTexture> {
-        image_data.as_gpu_texture(&mut self.texture_context())
+        self.with_frame(|ctx| image_data.as_gpu_texture(ctx))
     }
 
     pub fn resize_image(
@@ -203,7 +234,7 @@ impl Runtime {
         target_size: ImageSize,
         behaviour: crate::operations::prelude::ResizeBehaviour,
     ) -> Result<ImageData> {
-        image_data.resized(target_size, behaviour, &mut self.texture_context())
+        self.with_frame(|ctx| image_data.resized(target_size, behaviour, ctx))
     }
 
     /// Delivers what the GPU has finished since the last call: the map
@@ -226,7 +257,7 @@ impl Runtime {
         &mut self,
         image_data: &ImageData,
     ) -> Result<crate::image_data::PendingReadback> {
-        image_data.submit_readback(&mut self.texture_context())
+        self.with_frame(|ctx| image_data.submit_readback(ctx))
     }
 
     /// Always go through this accessor instead of constructing a `TextureBlitter`
@@ -255,8 +286,6 @@ impl Runtime {
         variables: &dyn VariableStore,
         render_size: ImageSize,
     ) -> Result<ImageData> {
-        let output = self.execute(simulation, variables, Some(render_size))?;
-
         // Enforce the invariant that the graph always outputs an image at the
         // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
@@ -267,11 +296,23 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        match output {
-            Some(Data::Image(image_data)) => {
-                image_data.resized(render_size, fit_to_render_size, &mut self.texture_context())
-            }
-            Some(_) => Err(internal_error!("Output node should produce an Image")),
+        let fitted =
+            self.execute(
+                simulation,
+                variables,
+                Some(render_size),
+                |output, ctx| match output {
+                    Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
+                        render_size,
+                        fit_to_render_size,
+                        ctx,
+                    )?)),
+                    Some(_) => Err(internal_error!("Output node should produce an Image")),
+                    None => Ok(None),
+                },
+            )?;
+        match fitted {
+            Some(image) => Ok(image),
             // HACK: a graph with no output node has no image to return, so we return a
             // transparent image at render_size just to satisfy the requested dimensions.
             // The no-output-image case needs a proper design at some point.
@@ -287,7 +328,7 @@ impl Runtime {
         simulation: &mut Simulation,
         variables: &dyn VariableStore,
     ) -> Result<Option<Value>> {
-        match self.execute(simulation, variables, None)? {
+        match self.execute(simulation, variables, None, |output, _| Ok(output))? {
             Some(Data::Value(value)) => Ok(Some(value)),
             Some(_) => Err(internal_error!("Output node should produce a Value")),
             None => Ok(None),
@@ -296,18 +337,22 @@ impl Runtime {
 
     /// Downloads from GPU if the ImageData only has a GPU texture.
     pub fn to_cpu_image_rgba8(&mut self, image_data: &ImageData) -> Result<image::RgbaImage> {
-        image_data.to_cpu_image_rgba8(&mut self.texture_context())
+        self.with_frame(|ctx| image_data.to_cpu_image_rgba8(ctx))
     }
 
     /// Executes the graph, bracketed by the device-loss and uncaptured-error
     /// checks every frame needs. See `32-Device Loss Check in render().md`.
-    /// Returns `None` for side-effect-only graphs (no output node).
-    fn execute(
+    /// `then` runs on the output (`None` for a side-effect-only graph, with
+    /// no output node) inside the same frame, before its one submit: what
+    /// the boundary does to the output - fitting it to the render size - is
+    /// GPU work of the frame too.
+    fn execute<T>(
         &mut self,
         simulation: &mut Simulation,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-    ) -> Result<Option<Data>> {
+        then: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
+    ) -> Result<T> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
             return Err(error.attach(DeviceLost));
@@ -324,52 +369,61 @@ impl Runtime {
             return Err(error);
         }
 
-        let output = self.execute_graph(simulation, variables, render_size)?;
+        let result = self.execute_graph(simulation, variables, render_size, then)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return Err(error);
         }
-        Ok(output)
+        Ok(result)
     }
 
-    /// Returns `None` for side-effect-only graphs (no output node).
-    fn execute_graph(
+    fn execute_graph<T>(
         &mut self,
         simulation: &mut Simulation,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-    ) -> Result<Option<Data>> {
+        then: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
+    ) -> Result<T> {
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
         self.audio.poll();
 
         self.pull_count += 1;
-        let mut encoder: Option<wgpu::CommandEncoder> = None;
-        let mut shared = SharedContext {
-            gpu: &self.wgpu.gpu,
-            pull: PullId(self.pull_count),
-            variables,
-            render_size,
-            encoder: &mut encoder,
-            texture_pool: &mut self.texture_pool,
-            flat_colors: &mut self.flat_colors,
-            mipmap_generator: &mut self.mipmap_generator,
-            blitter_cache: &mut self.blitter_cache,
-            audio_capture: self.audio.capture(),
-            files_root: self.files_root.as_deref(),
-        };
-
-        simulation.function.execute(&[], &mut shared)?;
-
-        // Flush any remaining GPU work
-        if let Some(encoder) = encoder {
-            self.wgpu.gpu.submit(encoder)?;
-        }
+        let mut frame = FrameEncoder::new(self.wgpu.gpu.clone(), self.take_belt()?);
+        let result = (|| {
+            let mut shared = SharedContext {
+                gpu: &self.wgpu.gpu,
+                pull: PullId(self.pull_count),
+                variables,
+                render_size,
+                frame: &mut frame,
+                texture_pool: &mut self.texture_pool,
+                flat_colors: &mut self.flat_colors,
+                mipmap_generator: &mut self.mipmap_generator,
+                blitter_cache: &mut self.blitter_cache,
+                audio_capture: self.audio.capture(),
+                files_root: self.files_root.as_deref(),
+            };
+            simulation.function.execute(&[], &mut shared)?;
+            then(
+                simulation.function.output_data(),
+                &mut TextureContext {
+                    gpu: &self.wgpu.gpu,
+                    texture_pool: &mut self.texture_pool,
+                    mipmap_generator: &mut self.mipmap_generator,
+                    blitter_cache: &mut self.blitter_cache,
+                    frame: &mut frame,
+                },
+            )
+        })();
+        let flushed = frame.flush();
+        self.staging_belt = Some(frame.into_belt());
+        let value = result?;
+        flushed?;
 
         self.flat_colors.maybe_cleanup();
-
-        Ok(simulation.function.output_data())
+        Ok(value)
     }
 }
 

@@ -86,9 +86,4 @@ impl Operation for OpPerChannel {
             result_channels,
         ))])
     }
-
-    fn kind(&self) -> OpKind {
-        // The inner audio ops are CPU; PerChannel runs them on the CPU per channel.
-        OpKind::Cpu
-    }
 }

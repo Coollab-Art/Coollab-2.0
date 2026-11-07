@@ -4,7 +4,7 @@ On-demand deep-dive for the `compiler` crate and the runtime graph. Read before 
 
 ## Execution model
 
-- **Every node in an IR graph runs, consumers or not** - nothing is pulled from the output (`RtFunction`). So one producer can feed several consumers, none of which owns it, and a node nobody reads still costs its work.
+- **An op runs only when something reachable from the output or a sink needs it, and its key is not cached** (`RtFunction::execute`, `218-Keys and Pull Execution.md`). One producer can feed several consumers, none of which owns it; a node nobody reads costs nothing at run time, but is still emitted, so don't rely on that to prune: it is dead code the editor should flag.
 - **Conditionality is structural: gate a container's body, never an individual node.** Anything conditional lives in a gated container - the switcher's scenes and transition, a frame-history fallback, a `PerChannel` body - which holds its body unexpanded as a separate compilation unit (why: `135-Dtn Nodes and Compiler Phases.md`). So flatness is **per unit**: don't read a `dyn ErasedDataNode` in the Ir as a broken invariant. A container declares the signature it requires and `verify_signature` checks the body against it; a parameter is an explicit `DtnGraphInput` node, never an unconnected pin - **an unconnected pin is always a codegen error**, in a gated unit exactly as in the root.
 
 ## Pins, ops, and node creation

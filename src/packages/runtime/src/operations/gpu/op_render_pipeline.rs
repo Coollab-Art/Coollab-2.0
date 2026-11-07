@@ -90,10 +90,6 @@ impl Operation for OpRenderPipeline {
                 .collect(),
         }))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }
 
 impl OpRenderPipeline {

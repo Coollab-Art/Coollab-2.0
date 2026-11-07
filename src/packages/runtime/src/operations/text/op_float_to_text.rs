@@ -38,10 +38,6 @@ impl Operation for OpFloatToTextDesc {
             float_as_text(float.0, self.format),
         )))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 fn float_as_text(value: f64, format: FloatTextFormat) -> String {

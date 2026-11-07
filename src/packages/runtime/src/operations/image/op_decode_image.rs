@@ -53,8 +53,4 @@ impl Operation for OpDecodeImageDesc {
         let image_data = ImageData::from_cpu(CpuImage(Arc::new(image)), color_space);
         Ok(vec![Data::Image(image_data)])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

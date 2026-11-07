@@ -183,8 +183,4 @@ impl Operation for OpSampler {
         });
         Ok(vec![Data::Sampler(sampler)])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }

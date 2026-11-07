@@ -2,6 +2,8 @@
 
 *2026 June 16*
 
+*Superseded in part by [218-Keys and Pull Execution.md](218-Keys%20and%20Pull%20Execution.md): the per-op `version()` became one central key pass, keeping this file's purity rule and `OperationDesc::inputs()` as the single source of truth.*
+
 This started as "cheap operations like `ImageSize -> Vec2` shouldn't be cached, and the Source/Operation split is the wrong axis for caching." Pulling that thread led to a cleaner principle and a versioning simplification. The decisions below are implemented and validated (full ISF + irgraph snapshot suite, 174 assertions, SSIM 1.000).
 
 ## Alternatives considered

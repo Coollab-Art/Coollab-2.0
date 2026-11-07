@@ -109,8 +109,4 @@ impl Operation for OpBindGroup {
 
         Ok(vec![Data::BindGroup(BindGroupData { bind_group })])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }

@@ -83,10 +83,6 @@ impl Operation for OpTextMesher {
             }),
         ])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 /// `[position.xy, uv.xy, color.rgba]`.

@@ -2,22 +2,13 @@ use crate::graph::RtFunction;
 use crate::prelude::*;
 use variables::prelude::VariableStore;
 
-/// Where a node executes. Drives command-encoder batching: consecutive `Gpu`
-/// nodes share one `wgpu::CommandEncoder`, flushed only when a `Cpu` node
-/// reads a GPU node's output or at end-of-frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OpKind {
-    Cpu,
-    Gpu,
-}
-
 /// Per-frame contract every concrete `Op*` node implements. The runtime
 /// computes every op's key centrally (`graph/key_pass.rs`) and calls
 /// `execute()` on the ones whose cached outputs are not under that key. An
 /// op is a pure function of its input pins, resolved via the context
-/// (`ctx.resolve(&pin)`); the key pass lists the exceptions. `kind()`
-/// controls encoder batching; `on_before_frame()` runs each frame before
-/// `execute()`. New op kinds need a corresponding variant in
+/// (`ctx.resolve(&pin)`); the key pass lists the exceptions. GPU work is
+/// recorded into the pull's one encoder (`ctx.frame`); `on_before_frame()`
+/// runs each frame before `execute()`. New op kinds need a corresponding variant in
 /// `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md` and
 /// `98-Pure Operations and Derived Versioning.md`.
 pub trait Operation: Send + Sync + std::fmt::Debug {
@@ -28,10 +19,6 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     /// `Data` per output pin, in `output_pin_specs()` order.
     /// See `125-Multi-Output Operations.md`.
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>>;
-
-    /// Whether this op runs on the CPU or GPU, which drives command-encoder
-    /// batching (see [`OpKind`]).
-    fn kind(&self) -> OpKind;
 
     /// Called once per frame before execute(), with mutable variable access.
     /// The ops of [`Self::live_functions`] get it too, from the runtime.

@@ -10,13 +10,15 @@ use crate::prelude::*;
 use std::path::Path;
 use variables::prelude::VariableStore;
 
-/// GPU resources for texture-oriented `ImageData` operations (upload, resize, readback).
-/// Construct via `Runtime::texture_context` or `GpuContext::texture_context`.
+/// GPU resources for texture-oriented `ImageData` operations (upload, resize,
+/// readback), and the frame encoder they record into. From
+/// `GpuContext::texture_context` in an op, `Runtime::with_frame` outside a pull.
 pub struct TextureContext<'a> {
     pub gpu: &'a GpuDevice,
     pub texture_pool: &'a mut TexturePool,
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub blitter_cache: &'a mut BlitterCache,
+    pub frame: &'a mut FrameEncoder,
 }
 
 /// Shared resources that don't belong to any specific graph.
@@ -30,7 +32,8 @@ pub struct SharedContext<'a> {
     /// and asking for one is an error rather than a made-up default. See
     /// `159-Text Snapshot Tests.md`.
     pub render_size: Option<ImageSize>,
-    pub encoder: &'a mut Option<wgpu::CommandEncoder>,
+    /// Where every GPU command of the pull is recorded.
+    pub frame: &'a mut FrameEncoder,
     pub texture_pool: &'a mut TexturePool,
     pub flat_colors: &'a mut FlatColorLibrary,
     pub mipmap_generator: &'a mut MipmapGenerator,
@@ -49,7 +52,7 @@ impl<'a> SharedContext<'a> {
             pull: self.pull,
             variables: self.variables,
             render_size: self.render_size,
-            encoder: self.encoder,
+            frame: self.frame,
             texture_pool: self.texture_pool,
             flat_colors: self.flat_colors,
             mipmap_generator: self.mipmap_generator,
@@ -70,9 +73,9 @@ pub struct GpuContext<'a> {
     pub variables: &'a dyn VariableStore,
     /// `None` for a graph whose output is a CPU value - see `SharedContext`.
     pub render_size: Option<ImageSize>,
-    /// Shared command encoder for GPU ops, created lazily and flushed when a CPU
-    /// op needs GPU results or at end of frame.
-    pub encoder: &'a mut Option<wgpu::CommandEncoder>,
+    /// Where every GPU command of the pull is recorded: an op never creates
+    /// an encoder or calls `queue.write_*` itself.
+    pub frame: &'a mut FrameEncoder,
     /// Ops must acquire textures from here, never `device.create_texture()`.
     pub texture_pool: &'a mut TexturePool,
     pub flat_colors: &'a mut FlatColorLibrary,
@@ -95,7 +98,7 @@ impl<'a> GpuContext<'a> {
             pull: shared.pull,
             variables: shared.variables,
             render_size: shared.render_size,
-            encoder: shared.encoder,
+            frame: shared.frame,
             texture_pool: shared.texture_pool,
             flat_colors: shared.flat_colors,
             mipmap_generator: shared.mipmap_generator,
@@ -113,37 +116,13 @@ impl<'a> GpuContext<'a> {
             texture_pool: self.texture_pool,
             mipmap_generator: self.mipmap_generator,
             blitter_cache: self.blitter_cache,
+            frame: self.frame,
         }
     }
 
-    /// `texture_context` plus the frame encoder, for texture work that also
-    /// records GPU commands. Errors when no encoder is active (only GPU ops get one).
-    pub fn texture_context_and_encoder(
-        &mut self,
-    ) -> Result<(TextureContext<'_>, &mut wgpu::CommandEncoder)> {
-        let encoder = self
-            .encoder
-            .as_mut()
-            .internal_context("texture_context_and_encoder called without an encoder")?;
-        Ok((
-            TextureContext {
-                gpu: self.gpu,
-                texture_pool: self.texture_pool,
-                mipmap_generator: self.mipmap_generator,
-                blitter_cache: self.blitter_cache,
-            },
-            encoder,
-        ))
-    }
-
-    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
-        let device = &self.gpu.device;
-        let encoder = self
-            .encoder
-            .as_mut()
-            .internal_context("generate_mipmaps called without an encoder")?;
-        self.mipmap_generator.generate(device, encoder, texture);
-        Ok(())
+    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) {
+        self.mipmap_generator
+            .generate(&self.gpu.device, self.frame.encoder(), texture);
     }
 
     pub fn shared_context(&mut self) -> SharedContext<'_> {
@@ -152,7 +131,7 @@ impl<'a> GpuContext<'a> {
             pull: self.pull,
             variables: self.variables,
             render_size: self.render_size,
-            encoder: self.encoder,
+            frame: self.frame,
             texture_pool: self.texture_pool,
             flat_colors: self.flat_colors,
             mipmap_generator: self.mipmap_generator,

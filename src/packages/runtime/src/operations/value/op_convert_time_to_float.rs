@@ -50,10 +50,6 @@ impl Operation for OpConvertTimeToFloatDesc {
             time_component_as_f64(&time, self.component, self.unit),
         )))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 fn time_component_as_f64(time: &TimeValue, component: TimeComponent, unit: TimeUnit) -> f64 {

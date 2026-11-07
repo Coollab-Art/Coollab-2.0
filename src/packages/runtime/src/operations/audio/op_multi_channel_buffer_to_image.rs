@@ -57,25 +57,8 @@ impl Operation for OpMultiChannelBufferToImageDesc {
             }
         }
 
-        ctx.gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &pixel_data,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row as u32),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        ctx.frame
+            .write_texture(&texture, &pixel_data, bytes_per_row as u32, size)?;
 
         // TODO(Image) R32Float audio data isn't color - ImageData forcing a ColorSpace
         // is a model wart; LinearRgb is the least-wrong choice (no sRGB encode/decode
@@ -85,9 +68,5 @@ impl Operation for OpMultiChannelBufferToImageDesc {
             texture,
             ColorSpace::LinearRgb,
         ))])
-    }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
     }
 }

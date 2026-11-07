@@ -26,8 +26,4 @@ impl Operation for OpParseString {
             .context("ParseString failed to parse bytes as UTF-8")?;
         Ok(vec![Data::Value(Value::String(StringValue(string)))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

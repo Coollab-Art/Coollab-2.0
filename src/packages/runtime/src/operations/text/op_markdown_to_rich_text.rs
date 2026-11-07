@@ -35,10 +35,6 @@ impl Operation for OpMarkdownToRichTextDesc {
             rich_chars,
         )))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 /// Minimal inline-Markdown parser. Supports:

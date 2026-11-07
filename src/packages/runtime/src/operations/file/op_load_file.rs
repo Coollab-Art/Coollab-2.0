@@ -9,8 +9,8 @@ pub struct OpLoadFileDesc {
     pub label: Option<String>,
     pub path: InputPin<DtyPath>,
     // TODO(LoadFile) wire up file watcher and reload when this is true. That
-    // watcher is also where `version()` would stop being a pure function of the
-    // path pin and start folding in the file's own version.
+    // watcher is also where the op's key would stop being a pure function of
+    // the path pin and start folding in the file's own version.
     pub is_hot_reloaded: bool,
 }
 
@@ -37,10 +37,6 @@ impl Operation for OpLoadFileDesc {
         }
         let bytes = read_file(ctx.files_root, &path)?;
         Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
-    }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
     }
 }
 

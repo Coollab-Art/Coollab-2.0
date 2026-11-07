@@ -43,11 +43,4 @@ impl Operation for OpFrameHistoryWrite {
         // input before writing, see `126-In-Place Attachment Mutation and Copy Insertion.md`).
         Ok(vec![Data::Image(image)])
     }
-
-    fn kind(&self) -> OpKind {
-        // Retaining an `ImageData` (an Arc clone) issues no GPU command, but the
-        // input is a GPU texture; marking it `Gpu` keeps it in the same encoder
-        // batch as its producing render pass instead of forcing a flush.
-        OpKind::Gpu
-    }
 }

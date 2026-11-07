@@ -110,10 +110,7 @@ impl OpComputePassDesc {
             .unwrap_or(1);
 
         {
-            let encoder = ctx
-                .encoder
-                .as_mut()
-                .internal_context("a GPU node ran without an encoder: the runtime creates one before executing GPU nodes")?;
+            let encoder = ctx.frame.encoder();
             let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: self.label.as_deref(),
                 timestamp_writes: None,
@@ -132,7 +129,7 @@ impl OpComputePassDesc {
         // Mipmaps so downstream passes that sample these images get proper filtering.
         for image in &output_images {
             let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
-            ctx.generate_mipmaps(&texture)?;
+            ctx.generate_mipmaps(&texture);
         }
 
         Ok(output_images)
@@ -184,9 +181,5 @@ impl Operation for OpComputePass {
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         Ok(self.dispatch(ctx)?.into_iter().map(Data::Image).collect())
-    }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
     }
 }

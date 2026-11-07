@@ -44,8 +44,4 @@ impl Operation for OpUninitializedDepthDesc {
             ColorSpace::LinearRgb,
         ))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }

@@ -28,8 +28,4 @@ impl Operation for OpFlatColorImageDesc {
                 .get(color.r, color.g, color.b, color.a, size),
         )])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

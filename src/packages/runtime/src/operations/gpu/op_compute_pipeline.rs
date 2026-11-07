@@ -51,10 +51,6 @@ impl Operation for OpComputePipeline {
             pipeline,
         }))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
 }
 
 impl OpComputePipeline {

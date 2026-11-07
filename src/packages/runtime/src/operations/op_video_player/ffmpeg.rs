@@ -143,10 +143,6 @@ impl Operation for OpVideoPlayer {
 
         Ok(vec![Data::Image(image_data)])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
 
 enum DecodeError {

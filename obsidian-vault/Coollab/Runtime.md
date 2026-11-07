@@ -8,7 +8,7 @@
 
 ## Followups from [6-Uniform Buffer as RuntimeNode](../../post-mortems/6-Uniform%20Buffer%20as%20RuntimeNode.md)
 
-- **Node-managed caching** ([[Performance]]): With `&mut self`, each node could manage its own output cache. Runtime always calls `execute()` and lets the node decide. Simplifies the runtime loop (no version check phase = fewer borrow conflicts).
+- => NO to node-managed caching (each node deciding whether to re-run from `&mut self`): the executor keys every op centrally and pulls from the roots, `218-Keys and Pull Execution.md`.
 
 ## Followups from [8-Multipass ISF and Resource System](../../post-mortems/8-Multipass%20ISF%20and%20Resource%20System.md)
 
@@ -23,7 +23,7 @@
 
 ## Code-quality followups
 
-- **Split frame-execution state out of `SharedContext`** (`graph/gpu_context/mod.rs`). `SharedContext` bundles ambient resources (wgpu, variables, flat_colors, texture_pool, caches) with per-frame state (`render_size`, `encoder`). The original motivation (letting `preload` reuse a slimmed ambient context) is gone with `preload` itself (`148-Load Image Split.md`), but the separation still reads better than one bag - and [[Graph Warm-Up]] may want it back, since it needs the ambient half plus a render size it supplies itself.
+- **Split frame-execution state out of `SharedContext`** (`graph/gpu_context/mod.rs`). `SharedContext` bundles ambient resources (wgpu, variables, flat_colors, texture_pool, caches) with per-frame state (`render_size`, `frame`, `pull`). The original motivation (letting `preload` reuse a slimmed ambient context) is gone with `preload` itself (`148-Load Image Split.md`), but the separation still reads better than one bag - and [[Graph Warm-Up]] may want it back, since it needs the ambient half plus a render size it supplies itself.
 
 - `Runtime::render` on an empty `RtFunction` returns a transparent image rather than an error (the `HACK` in `executor.rs`), so "no graph loaded" and "a graph that produced nothing" look identical to the caller. Convenient for the [[Editor]]'s empty state, and wrong for anything that needs to tell a blank on purpose from a blank by accident. The no-output case wants a real design - an outcome enum rather than a made-up image?
 
@@ -43,7 +43,7 @@ Direction set while designing the [[Task]] system, landed as far as instances go
 ## Execution-model redesign
 - Planned in `C:\Users\fouch\.claude\plans\pasted-content-id-9750-context-calm-walrus.md` (outside the repo). Each step lands with its own post-mortem (`216-Shared Runtime and Simulation.md`, `217-Instantiation Off the UI Thread.md`); the section above is what step 1 implements.
 	- Step 1: a shared `Runtime` holding only resources, a caller-owned `Simulation` (the preview, each export, each test), a device generation, an audio lease.
-	- Step 3: content-hashed keys computed centrally, demand-driven execution from the roots, one `CacheStore` under a measured memory budget (textures, buffers, device objects, loaded assets), the encoder without `OpKind::Cpu`/`Gpu`.
+	- Step 3a landed (`218-Keys and Pull Execution.md`): keys, the pull, one encoder per pull. Left: 3b and 3c - one `CacheStore` under a measured memory budget (textures, buffers, device objects, loaded assets), the encoder without `OpKind::Cpu`/`Gpu`.
 	- Step 4: step/render split (render is pure), state out of the code into the `Simulation`, the flat `Module` of content-addressed functions called by the executor (the switcher, per-channel, frame-history fallbacks).
 	- Step 5: mutation in the IR (SSA resources, in place when safe), the generic state node, compute passes that stop owning their targets - see [[Execution Model]] and [[Compute Shader]].
 	- Step 6: async ops (`Ready | Wait`), `EvaluationMode::{Live, Await}`.

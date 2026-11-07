@@ -94,8 +94,4 @@ impl Operation for OpTextTemplate {
         }
         Ok(vec![Data::Value(Value::String(StringValue(text)))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }

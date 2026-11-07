@@ -155,10 +155,7 @@ impl OpRenderPassDesc {
 
         // Render pass + mipmap generation
         {
-            let encoder = ctx
-                .encoder
-                .as_mut()
-                .internal_context("a GPU node ran without an encoder: the runtime creates one before executing GPU nodes")?;
+            let encoder = ctx.frame.encoder();
 
             let mut wgpu_color_attachments = Vec::new();
             for (view, ops) in color_attachment_views
@@ -218,7 +215,7 @@ impl OpRenderPassDesc {
         // Generate mipmaps so downstream passes that sample this texture get proper filtering
         for image in &color_attachment_images {
             let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
-            ctx.generate_mipmaps(&texture)?;
+            ctx.generate_mipmaps(&texture);
         }
 
         Ok(color_attachment_images
@@ -239,9 +236,8 @@ fn consume_attachment(
     image: &ImageData,
     ctx: &mut GpuContext,
 ) -> Result<(ImageData, wgpu::TextureView)> {
-    let (mut texture_ctx, encoder) = ctx.texture_context_and_encoder()?;
-    let copy = image.deep_copy(encoder, &mut texture_ctx)?;
-    let texture = copy.as_gpu_texture(&mut texture_ctx)?;
+    let copy = image.deep_copy(&mut ctx.texture_context())?;
+    let texture = copy.as_gpu_texture(&mut ctx.texture_context())?;
     let view = texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: 0,
         mip_level_count: Some(1),
@@ -298,9 +294,5 @@ impl Operation for OpRenderPass {
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         Ok(self.render(ctx)?.into_iter().map(Data::Image).collect())
-    }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
     }
 }

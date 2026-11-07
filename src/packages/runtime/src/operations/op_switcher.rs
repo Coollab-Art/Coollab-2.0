@@ -279,10 +279,6 @@ impl Operation for OpSwitcher {
             .collect()
     }
 
-    fn kind(&self) -> OpKind {
-        OpKind::Gpu
-    }
-
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         if self.subgraphs.is_empty() {
             // A switcher with nothing to switch between still owes its consumer an

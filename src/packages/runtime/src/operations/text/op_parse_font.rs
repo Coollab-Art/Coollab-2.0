@@ -49,8 +49,4 @@ impl Operation for OpParseFont {
             FontSystem::new_with_locale_and_db(locale, db),
         )))])
     }
-
-    fn kind(&self) -> OpKind {
-        OpKind::Cpu
-    }
 }
