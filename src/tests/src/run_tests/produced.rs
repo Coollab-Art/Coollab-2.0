@@ -72,7 +72,8 @@ pub(super) fn produce_up_to_target_frame(
         Some(render_size) => {
             let image_data = runtime
                 .render(simulation, blackboard, render_size)
-                .context("Failed to render")?;
+                .context("Failed to render")?
+                .context("the graph has no output node, so it produced nothing to snapshot")?;
             let cpu_image = runtime
                 .to_cpu_image_rgba8(&image_data)
                 .context("Failed to get cpu data")?;

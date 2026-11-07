@@ -3,7 +3,6 @@ use crate::prelude::*;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use utils::ImageSize;
-use wgpu::util::DeviceExt;
 
 /// Turns a shaped layout plus the atlas's uv rects into the geometry a render
 /// pass draws: one textured quad per glyph, centered in the canvas, with each
@@ -52,22 +51,10 @@ impl Operation for OpTextMesher {
 
         let (vertices, indices) = build_geometry(&layout, &glyph_info, render_size);
 
-        let vertex_buffer = ctx
-            .gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Text vertices"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            });
-        let index_buffer = ctx
-            .gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Text indices"),
-                contents: bytemuck::cast_slice(&indices),
-                usage: wgpu::BufferUsages::INDEX,
-            });
+        let vertex_buffer =
+            ctx.buffer_with(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&vertices))?;
+        let index_buffer =
+            ctx.buffer_with(wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&indices))?;
 
         // In `TextMesherOutputs` field order - the compiler-side struct is the
         // mirror of this list, and `runtime` cannot see it to check.

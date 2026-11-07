@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, CommandEncoder, Device,
@@ -8,16 +7,21 @@ use wgpu::{
     TextureSampleType, TextureViewDescriptor, TextureViewDimension, VertexState, include_wgsl,
 };
 
-/// See `24-Mipmap Generation and LOD Bias.md`.
-struct MipmapPipeline {
+// TODO(GPU) Since ISF sampling reads mip 0 only (`132-Texture Sampling and VVISF
+// Parity.md`), mips are consumed solely by the blit's minification and by 3D
+// mipmapped bindings - yet they are regenerated after every write. Worth
+// profiling whether ISF-only chains should allocate single-mip textures instead.
+/// Generates a texture's mipmaps, for one format; the `CacheStore` keeps
+/// one per format. See `24-Mipmap Generation and LOD Bias.md`.
+pub struct MipmapPipeline {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,
 }
 
 impl MipmapPipeline {
-    fn new(device: &Device, format: TextureFormat) -> Self {
+    pub fn new(device: &Device, format: TextureFormat) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-            label: Some("MipmapGenerator::bind_group_layout"),
+            label: Some("MipmapPipeline::bind_group_layout"),
             entries: &[BindGroupLayoutEntry {
                 binding: 0,
                 visibility: ShaderStages::FRAGMENT,
@@ -33,14 +37,14 @@ impl MipmapPipeline {
         });
 
         let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
-            label: Some("MipmapGenerator::pipeline_layout"),
+            label: Some("MipmapPipeline::pipeline_layout"),
             bind_group_layouts: &[Some(&bind_group_layout)],
             immediate_size: 0,
         });
 
         let shader = device.create_shader_module(include_wgsl!("mipmap.wgsl"));
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: Some("MipmapGenerator::pipeline"),
+            label: Some("MipmapPipeline::pipeline"),
             layout: Some(&pipeline_layout),
             vertex: VertexState {
                 module: &shader,
@@ -76,7 +80,8 @@ impl MipmapPipeline {
         }
     }
 
-    fn generate(&self, device: &Device, encoder: &mut CommandEncoder, texture: &wgpu::Texture) {
+    /// No-op for textures with a single mip level.
+    pub fn generate(&self, device: &Device, encoder: &mut CommandEncoder, texture: &wgpu::Texture) {
         let mip_count = texture.mip_level_count();
         if mip_count <= 1 {
             return;
@@ -95,7 +100,7 @@ impl MipmapPipeline {
             });
 
             let bind_group = device.create_bind_group(&BindGroupDescriptor {
-                label: Some("MipmapGenerator::bind_group"),
+                label: Some("MipmapPipeline::bind_group"),
                 layout: &self.bind_group_layout,
                 entries: &[BindGroupEntry {
                     binding: 0,
@@ -104,7 +109,7 @@ impl MipmapPipeline {
             });
 
             let mut render_pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("MipmapGenerator"),
+                label: Some("MipmapPipeline"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &destination_view,
                     depth_slice: None,
@@ -124,43 +129,5 @@ impl MipmapPipeline {
             render_pass.set_bind_group(0, &bind_group, &[]);
             render_pass.draw(0..3, 0..1);
         }
-    }
-}
-
-#[derive(Default)]
-pub struct MipmapGenerator {
-    pipelines: HashMap<TextureFormat, MipmapPipeline>,
-}
-
-impl std::fmt::Debug for MipmapGenerator {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MipmapGenerator")
-            .field("pipeline_count", &self.pipelines.len())
-            .finish()
-    }
-}
-
-impl MipmapGenerator {
-    // TODO(GPU) Since ISF sampling reads mip 0 only (`132-Texture Sampling and VVISF
-    // Parity.md`), mips are consumed solely by the blit's minification and by 3D
-    // mipmapped bindings - yet they are regenerated after every write. Worth
-    // profiling whether ISF-only chains should allocate single-mip textures instead.
-
-    /// No-op for textures with a single mip level.
-    pub fn generate(
-        &mut self,
-        device: &Device,
-        encoder: &mut CommandEncoder,
-        texture: &wgpu::Texture,
-    ) {
-        if texture.mip_level_count() <= 1 {
-            return;
-        }
-        let format = texture.format();
-        let pipeline = self
-            .pipelines
-            .entry(format)
-            .or_insert_with(|| MipmapPipeline::new(device, format));
-        pipeline.generate(device, encoder, texture);
     }
 }

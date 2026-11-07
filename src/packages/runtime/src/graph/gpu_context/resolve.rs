@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::PooledTexture;
 use crate::prelude::*;
 use values::prelude::{EnumValueBridge, Value};
 
@@ -17,7 +16,7 @@ impl GpuContext<'_> {
     /// value key. What a function passes on when it calls another with it.
     pub fn input_key(&self, from: OutputPinRef) -> Result<Key> {
         self.inputs
-            .input_key(from, self.variables, self.render_size)
+            .input_key(from, self.shared.variables, self.shared.render_size)
     }
 
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a
@@ -25,7 +24,8 @@ impl GpuContext<'_> {
     /// type is a compiler bug, reported by `OpInputs::resolve`.
     #[track_caller]
     pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
-        self.inputs.resolve(pin, self.variables, self.render_size)
+        self.inputs
+            .resolve(pin, self.shared.variables, self.shared.render_size)
     }
 
     /// Resolve a pin whose type is only known at construction (an
@@ -90,6 +90,6 @@ impl GpuContext<'_> {
     /// instead.
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
         self.inputs
-            .resolve_data(from, self.variables, self.render_size)
+            .resolve_data(from, self.shared.variables, self.shared.render_size)
     }
 }

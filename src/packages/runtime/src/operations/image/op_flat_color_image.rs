@@ -23,9 +23,8 @@ impl Operation for OpFlatColorImageDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;
-        Ok(vec![Data::Image(
-            ctx.flat_colors
-                .get(color.r, color.g, color.b, color.a, size),
-        )])
+        Ok(vec![Data::Image(ImageData::flat_color(
+            color.r, color.g, color.b, color.a, size,
+        ))])
     }
 }

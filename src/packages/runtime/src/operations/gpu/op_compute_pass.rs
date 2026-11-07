@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 
 /// One `texture_storage_2d` the pass writes through. The pass **allocates** it
@@ -75,21 +74,18 @@ impl OpComputePassDesc {
         let mut output_views = Vec::with_capacity(self.storage_outputs.len());
         for slot in &self.storage_outputs {
             let size = ctx.resolve(&slot.size)?.0;
-            let texture = ctx.texture_pool.acquire(
-                &ctx.gpu.device,
-                &TextureSpec {
-                    size,
-                    format: slot.format,
-                    usage: wgpu::TextureUsages::STORAGE_BINDING
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        // Not for rendering into - `generate_mipmaps` renders the
-                        // mip chain below mip 0.
-                        | wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST,
-                    mip_level_count: max_mip_levels(size),
-                },
-            );
+            let texture = ctx.acquire_texture(&TextureSpec {
+                size,
+                format: slot.format,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    // Not for rendering into - `generate_mipmaps` renders the
+                    // mip chain below mip 0.
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::COPY_DST,
+                mip_level_count: max_mip_levels(size),
+            });
             // Storage bindings address a single mip level.
             output_views.push(texture.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: 0,
@@ -110,7 +106,7 @@ impl OpComputePassDesc {
             .unwrap_or(1);
 
         {
-            let encoder = ctx.frame.encoder();
+            let encoder = ctx.shared.frame.encoder();
             let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: self.label.as_deref(),
                 timestamp_writes: None,
@@ -158,7 +154,8 @@ impl OpComputePassDesc {
                 .collect();
             bind_groups.push((
                 *group_index,
-                ctx.gpu
+                ctx.shared
+                    .gpu
                     .device
                     .create_bind_group(&wgpu::BindGroupDescriptor {
                         layout: &layout,

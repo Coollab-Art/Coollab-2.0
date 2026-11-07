@@ -1,11 +1,11 @@
 //! End-to-end exercise of the render pass's copy-on-consume: it draws a yellow
 //! triangle *into* a blue `FlatColorImage` image (via a color attachment with
-//! `LoadOp::Load`). That image aliases the shared `FlatColorLibrary` cache and
-//! also feeds another reader, so the pass must render into a private deep copy
+//! `LoadOp::Load`). That image is the producer's cached output and also feeds
+//! another reader, so the pass must render into a private deep copy
 //! (`ImageData::deep_copy`), never into the producer's image. The output shows
 //! the pristine blue on the left and the triangle-over-blue on the right; a
 //! missing copy would show the triangle on both halves (and corrupt the
-//! library's cached flat color). See
+//! producer's cached image). See
 //! `126-In-Place Attachment Mutation and Copy Insertion.md`.
 
 use crate::Result;
@@ -22,7 +22,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let render_size = graph.add_node(DtnSquareRenderSize::new());
 
-    // The shared producer: a blue flat color (aliases the FlatColorLibrary cache).
+    // The shared producer: a blue flat color, cached and read twice.
     let blue = {
         let mut blue = DtnFlatColorImage::new();
         blue.color

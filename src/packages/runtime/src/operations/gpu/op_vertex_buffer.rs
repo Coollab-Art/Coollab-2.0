@@ -1,6 +1,5 @@
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
-use wgpu::util::DeviceExt;
 
 #[derive(Debug, Clone)]
 pub struct OpVertexBufferDesc {
@@ -37,14 +36,8 @@ impl Operation for OpVertexBufferDesc {
 
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let buffer = ctx
-            .gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: self.label.as_deref(),
-                contents: bytemuck::cast_slice(&self.data),
-                usage: wgpu::BufferUsages::VERTEX,
-            });
+        let buffer =
+            ctx.buffer_with(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&self.data))?;
 
         Ok(vec![Data::VertexBuffer(VertexBufferData {
             buffer,

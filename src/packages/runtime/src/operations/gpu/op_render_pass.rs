@@ -155,7 +155,7 @@ impl OpRenderPassDesc {
 
         // Render pass + mipmap generation
         {
-            let encoder = ctx.frame.encoder();
+            let encoder = ctx.shared.frame.encoder();
 
             let mut wgpu_color_attachments = Vec::new();
             for (view, ops) in color_attachment_views

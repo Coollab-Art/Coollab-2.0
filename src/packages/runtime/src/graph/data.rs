@@ -1,4 +1,5 @@
 use crate::audio::MultiChannelBufferData;
+use crate::gpu::cache_store::PooledBuffer;
 use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
@@ -68,7 +69,7 @@ pub struct BindGroupData {
 /// it without copying.
 #[derive(Clone, Debug)]
 pub struct UniformBufferData {
-    pub buffer: wgpu::Buffer,
+    pub buffer: PooledBuffer,
 }
 
 /// One compiled shader stage produced by `OpShaderModule`. `entry_point` is the

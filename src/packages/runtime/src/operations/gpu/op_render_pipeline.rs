@@ -51,7 +51,7 @@ impl Operation for OpRenderPipeline {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
-        let max_bind_groups = ctx.gpu.device.limits().max_bind_groups;
+        let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
             return Err(user_error!(
                 "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
@@ -75,7 +75,7 @@ impl Operation for OpRenderPipeline {
             .map(|layout| Some(layout.to_wgpu()))
             .collect();
         let pipeline = self.link(
-            ctx.gpu,
+            ctx.shared.gpu,
             &vertex,
             &fragment,
             &bind_group_layouts,

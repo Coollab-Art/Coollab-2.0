@@ -1,6 +1,5 @@
 use crate::index_buffer_data::IndexBufferData;
 use crate::prelude::*;
-use wgpu::util::DeviceExt;
 
 /// Index data in one of the two widths wgpu accepts, keeping the format and the
 /// bytes it describes in one value so they cannot disagree. The two variants are
@@ -75,14 +74,7 @@ impl Operation for OpIndexBufferDesc {
 
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let buffer = ctx
-            .gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: self.label.as_deref(),
-                contents: self.data.bytes(),
-                usage: wgpu::BufferUsages::INDEX,
-            });
+        let buffer = ctx.buffer_with(wgpu::BufferUsages::INDEX, self.data.bytes())?;
 
         Ok(vec![Data::IndexBuffer(IndexBufferData {
             buffer,

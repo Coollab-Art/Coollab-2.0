@@ -292,7 +292,12 @@ impl EditorState {
         };
         simulation.step(blackboard)?;
         let image = match runtime.render(simulation, blackboard, render_size) {
-            Ok(image) => image,
+            Ok(Some(image)) => image,
+            // A graph with no output node shows nothing.
+            Ok(None) => {
+                self.preview = None;
+                return Ok(());
+            }
             // The device was recreated: the graph compiles again, for the new
             // one, in the background - and a failure is the compile's error.
             Err(error) if error.find::<DeviceLost>().is_some() => {

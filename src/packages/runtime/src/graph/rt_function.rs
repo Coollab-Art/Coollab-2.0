@@ -1,6 +1,4 @@
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
-use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_pool::TexturePool;
 use crate::graph::key_pass::{KeyContext, op_key};
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 use crate::operations::OpVideoPlayer;
@@ -103,27 +101,21 @@ impl RtFunction {
         }
 
         // These ops read none of what a frame provides, so the context they
-        // run in is empty: no variables, no render size, fresh pools that
-        // stay empty.
+        // run in is empty: no variables, no render size, a store of its own
+        // that stays empty.
         let no_variables = Blackboard::default();
         let mut frame = FrameEncoder::new(
             gpu.clone(),
             StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
         );
-        let mut texture_pool = TexturePool::default();
-        let mut flat_colors = FlatColorLibrary::default();
-        let mut mipmap_generator = MipmapGenerator::default();
-        let mut blitter_cache = BlitterCache::default();
+        let store = CacheStore::default();
         let mut shared = SharedContext {
             gpu,
             pull: PullId(0),
             variables: &no_variables,
             render_size: None,
             frame: &mut frame,
-            texture_pool: &mut texture_pool,
-            flat_colors: &mut flat_colors,
-            mipmap_generator: &mut mipmap_generator,
-            blitter_cache: &mut blitter_cache,
+            store: &store,
             audio_capture: None,
             files_root: None,
         };
@@ -215,6 +207,7 @@ impl RtFunction {
             variables: shared.variables,
             render_size: shared.render_size,
             audio_capture: shared.audio_capture,
+            files_root: shared.files_root,
         }
     }
 
@@ -514,7 +507,10 @@ mod tests {
         simulation
             .step_by(blackboard, Duration::from_millis(16))
             .unwrap();
-        runtime.render(simulation, blackboard, size()).unwrap();
+        runtime
+            .render(simulation, blackboard, size())
+            .unwrap()
+            .unwrap();
         simulation.function.executed_ops().to_vec()
     }
 
@@ -702,20 +698,14 @@ mod tests {
             runtime.gpu().clone(),
             StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
         );
-        let mut texture_pool = TexturePool::default();
-        let mut flat_colors = FlatColorLibrary::default();
-        let mut mipmap_generator = MipmapGenerator::default();
-        let mut blitter_cache = BlitterCache::default();
+        let store = CacheStore::default();
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
             pull: PullId(1),
             variables: &no_variables,
             render_size: None,
             frame: &mut frame,
-            texture_pool: &mut texture_pool,
-            flat_colors: &mut flat_colors,
-            mipmap_generator: &mut mipmap_generator,
-            blitter_cache: &mut blitter_cache,
+            store: &store,
             audio_capture: None,
             files_root: None,
         };

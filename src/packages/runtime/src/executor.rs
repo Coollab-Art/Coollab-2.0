@@ -1,8 +1,5 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
-use crate::flat_color_library::FlatColorLibrary;
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
-use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_pool::TexturePool;
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::graph::*;
 use crate::image_data::ImageData;
@@ -25,10 +22,7 @@ use wgpu::util::StagingBelt;
 pub struct Runtime {
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
-    texture_pool: TexturePool,
-    flat_colors: FlatColorLibrary,
-    mipmap_generator: MipmapGenerator,
-    blitter_cache: BlitterCache,
+    store: CacheStore,
     audio: AudioService,
     /// The staging memory uploads go through, lent to each frame's encoder:
     /// `None` while a frame holds it.
@@ -86,10 +80,7 @@ impl Runtime {
             )),
             wgpu,
             window_output,
-            texture_pool: TexturePool::default(),
-            flat_colors: FlatColorLibrary::default(),
-            mipmap_generator: MipmapGenerator::default(),
-            blitter_cache: BlitterCache::default(),
+            store: CacheStore::default(),
             audio: AudioService::new(),
             pull_count: 0,
             files_root: None,
@@ -117,15 +108,10 @@ impl Runtime {
         RuntimeHandle::new(self.wgpu.gpu.clone(), self.audio.leases())
     }
 
-    /// Drops the texture pool and the other GPU-tied caches - `flat_colors`
-    /// included, since its `ImageData`s hold uploaded textures - for fair
+    /// Drops what the store holds and the staging memory, for fair
     /// benchmarking or after a device loss (`72-Benchmark Cache Reset.md`).
-    /// When adding a GPU-tied cache field on `Runtime`, add it here too.
     pub fn clear_gpu_caches(&mut self) {
-        self.texture_pool.clear();
-        self.flat_colors = FlatColorLibrary::default();
-        self.mipmap_generator = MipmapGenerator::default();
-        self.blitter_cache = BlitterCache::default();
+        self.store.clear();
         self.staging_belt = Some(StagingBelt::new(
             self.wgpu.gpu.device.clone(),
             STAGING_CHUNK_SIZE,
@@ -158,8 +144,10 @@ impl Runtime {
         &self.wgpu.gpu
     }
 
-    pub fn texture_pool_mut(&mut self) -> &mut TexturePool {
-        &mut self.texture_pool
+    /// A texture from the store's free list, for a caller outside any pull
+    /// (the editor's window capture).
+    pub fn acquire_texture(&self, spec: &TextureSpec) -> PooledTexture {
+        self.store.acquire_texture(&self.wgpu.gpu.device, spec)
     }
 
     /// GPU work between pulls - an upload, a readback - recorded into a
@@ -190,9 +178,7 @@ impl Runtime {
     fn texture_context<'a>(&'a mut self, frame: &'a mut FrameEncoder) -> TextureContext<'a> {
         TextureContext {
             gpu: &self.wgpu.gpu,
-            texture_pool: &mut self.texture_pool,
-            mipmap_generator: &mut self.mipmap_generator,
-            blitter_cache: &mut self.blitter_cache,
+            store: &self.store,
             frame,
         }
     }
@@ -203,10 +189,7 @@ impl Runtime {
             .internal_context("a frame is already in flight on this runtime")
     }
 
-    pub fn as_gpu_texture(
-        &mut self,
-        image_data: &ImageData,
-    ) -> Result<crate::gpu::texture_pool::PooledTexture> {
+    pub fn as_gpu_texture(&mut self, image_data: &ImageData) -> Result<PooledTexture> {
         self.with_frame(|ctx| image_data.as_gpu_texture(ctx))
     }
 
@@ -243,15 +226,16 @@ impl Runtime {
         Ok(())
     }
 
-    /// Renders one frame of `simulation`. Does NOT present to a window or
-    /// update time - the caller controls time explicitly
-    /// (`Simulation::step`). See `32-Device Loss Check in render().md`.
+    /// Renders one frame of `simulation`, fitted to `render_size`; `None` for
+    /// a graph with no output node, which has no image to show. Does NOT
+    /// present to a window or update time - the caller controls time
+    /// explicitly (`Simulation::step`). See `32-Device Loss Check in render().md`.
     pub fn render(
         &mut self,
         simulation: &mut Simulation,
         variables: &dyn VariableStore,
         render_size: ImageSize,
-    ) -> Result<ImageData> {
+    ) -> Result<Option<ImageData>> {
         // Enforce the invariant that the graph always outputs an image at the
         // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
@@ -262,28 +246,20 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        let fitted =
-            self.execute(
-                simulation,
-                variables,
-                Some(render_size),
-                |output, ctx| match output {
-                    Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
-                        render_size,
-                        fit_to_render_size,
-                        ctx,
-                    )?)),
-                    Some(_) => Err(internal_error!("Output node should produce an Image")),
-                    None => Ok(None),
-                },
-            )?;
-        match fitted {
-            Some(image) => Ok(image),
-            // HACK: a graph with no output node has no image to return, so we return a
-            // transparent image at render_size just to satisfy the requested dimensions.
-            // The no-output-image case needs a proper design at some point.
-            None => Ok(self.flat_colors.get(0., 0., 0., 0., render_size)),
-        }
+        self.execute(
+            simulation,
+            variables,
+            Some(render_size),
+            |output, ctx| match output {
+                Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
+                    render_size,
+                    fit_to_render_size,
+                    ctx,
+                )?)),
+                Some(_) => Err(internal_error!("Output node should produce an Image")),
+                None => Ok(None),
+            },
+        )
     }
 
     /// Runs a graph whose output is a CPU value rather than an image, and so has
@@ -364,10 +340,7 @@ impl Runtime {
                 variables,
                 render_size,
                 frame,
-                texture_pool: &mut runtime.texture_pool,
-                flat_colors: &mut runtime.flat_colors,
-                mipmap_generator: &mut runtime.mipmap_generator,
-                blitter_cache: &mut runtime.blitter_cache,
+                store: &runtime.store,
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
             };
@@ -377,7 +350,6 @@ impl Runtime {
                 &mut runtime.texture_context(frame),
             )
         })?;
-        self.flat_colors.maybe_cleanup();
         Ok(value)
     }
 }

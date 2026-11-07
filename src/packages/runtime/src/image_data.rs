@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::{PooledTexture, TextureSpec, max_mip_levels};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::future::Future;
@@ -81,6 +80,32 @@ impl ImageData {
         }
     }
 
+    /// A `size`-sized image of one color (0.0-1.0, sRGB, straight alpha),
+    /// built on the CPU and uploaded by its first GPU reader.
+    // TODO(Image) use a custom color type which supports all color spaces and alpha spaces
+    // TODO(Perf) for large uniforms, clear a GPU texture to the color instead of
+    // allocating + uploading a full CPU image.
+    pub fn flat_color(r: f32, g: f32, b: f32, a: f32, size: ImageSize) -> Self {
+        let pixel = image::Rgba([
+            (r * 255.).clamp(0., 255.) as u8,
+            (g * 255.).clamp(0., 255.) as u8,
+            (b * 255.).clamp(0., 255.) as u8,
+            (a * 255.).clamp(0., 255.) as u8,
+        ]);
+        Self::from_cpu(
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
+                image::RgbaImage::from_pixel(size.width(), size.height(), pixel),
+            ))),
+            ColorSpace::Srgb,
+        )
+    }
+
+    /// One transparent pixel: what stands for no image, transparent wherever
+    /// it is sampled or fitted.
+    pub fn transparent_pixel() -> Self {
+        Self::flat_color(0., 0., 0., 0., ImageSize::ONE)
+    }
+
     pub fn from_gpu(texture: PooledTexture, color_space: ColorSpace) -> Self {
         Self {
             cpu: None,
@@ -155,17 +180,14 @@ impl ImageData {
     pub fn deep_copy(&self, ctx: &mut TextureContext<'_>) -> Result<ImageData> {
         let source = self.as_gpu_texture(ctx)?;
         let size = ImageSize::new_clamped(source.width(), source.height());
-        let destination = ctx.texture_pool.acquire(
-            &ctx.gpu.device,
-            &TextureSpec {
-                size,
-                format: source.format(),
-                usage: source.usage()
-                    | wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                mip_level_count: source.mip_level_count(),
-            },
-        );
+        let destination = ctx.acquire_texture(&TextureSpec {
+            size,
+            format: source.format(),
+            usage: source.usage()
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            mip_level_count: source.mip_level_count(),
+        });
 
         // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
         // otherwise a blit render pass (library images are uploaded without
@@ -182,9 +204,7 @@ impl ImageData {
                 },
             );
         } else {
-            let blitter = ctx
-                .blitter_cache
-                .get_or_create(&ctx.gpu.device, source.format());
+            let blitter = ctx.blitter(source.format());
             blitter.blit(
                 &ctx.gpu.device,
                 ctx.frame.encoder(),
@@ -221,21 +241,16 @@ impl ImageData {
             .cloned()
             .internal_context("resized_gpu called but no GPU texture available")?;
 
-        let destination = ctx.texture_pool.acquire(
-            &ctx.gpu.device,
-            &TextureSpec {
-                size: target_size,
-                format: source.format(),
-                usage: source.usage()
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                mip_level_count: max_mip_levels(target_size),
-            },
-        );
+        let destination = ctx.acquire_texture(&TextureSpec {
+            size: target_size,
+            format: source.format(),
+            usage: source.usage()
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            mip_level_count: max_mip_levels(target_size),
+        });
 
-        let blitter = ctx
-            .blitter_cache
-            .get_or_create(&ctx.gpu.device, source.format());
+        let blitter = ctx.blitter(source.format());
 
         let encoder = ctx.frame.encoder();
 
@@ -279,8 +294,7 @@ impl ImageData {
                 src_is_srgb: false,
             },
         );
-        ctx.mipmap_generator
-            .generate(&ctx.gpu.device, encoder, &destination);
+        ctx.generate_mipmaps(&destination);
 
         Ok(ImageData::from_gpu(destination, self.color_space))
     }
@@ -562,19 +576,14 @@ fn submit_gpu_readback(
     let height = texture.height();
 
     // Copy to our texture to make sure it's in the right format
-    let staging_texture = ctx.texture_pool.acquire(
-        &ctx.gpu.device,
-        &TextureSpec {
-            size: ImageSize::new_clamped(width, height),
-            format: wgpu::TextureFormat::Rgba8Unorm, // Rgba8Unorm round-trips 8-bit values perfectly and is compatible with the TextureBlitter (which outputs vec4<f32>). Rgba8Uint would require a separate blit shader for no precision benefit.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            mip_level_count: 1,
-        },
-    );
+    let staging_texture = ctx.acquire_texture(&TextureSpec {
+        size: ImageSize::new_clamped(width, height),
+        format: wgpu::TextureFormat::Rgba8Unorm, // Rgba8Unorm round-trips 8-bit values perfectly and is compatible with the TextureBlitter (which outputs vec4<f32>). Rgba8Uint would require a separate blit shader for no precision benefit.
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        mip_level_count: 1,
+    });
 
-    let blitter = ctx
-        .blitter_cache
-        .get_or_create(&ctx.gpu.device, wgpu::TextureFormat::Rgba8Unorm);
+    let blitter = ctx.blitter(wgpu::TextureFormat::Rgba8Unorm);
     let encoder = ctx.frame.encoder();
     blitter.blit(
         &ctx.gpu.device,
@@ -646,21 +655,17 @@ fn convert_cpu_image_to_gpu(
     let size = ImageSize::new_clamped(width, height);
     let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
     let mip_level_count = max_mip_levels(size);
-    let texture = ctx.texture_pool.acquire(
-        &ctx.gpu.device,
-        &TextureSpec {
-            size,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::RENDER_ATTACHMENT, // Needed for mipmap generation
-            mip_level_count,
-        },
-    );
+    let texture = ctx.acquire_texture(&TextureSpec {
+        size,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::RENDER_ATTACHMENT, // Needed for mipmap generation
+        mip_level_count,
+    });
     ctx.frame
         .write_texture(&texture, &bytes, bytes_per_pixel * size.width(), size)?;
-    ctx.mipmap_generator
-        .generate(&ctx.gpu.device, ctx.frame.encoder(), &texture);
+    ctx.generate_mipmaps(&texture);
     Ok(texture)
 }
 

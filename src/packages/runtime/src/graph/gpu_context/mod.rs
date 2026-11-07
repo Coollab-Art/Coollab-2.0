@@ -4,8 +4,7 @@
 mod resolve;
 
 use crate::audio::AudioCapture;
-use crate::gpu::mipmap_generator::MipmapGenerator;
-use crate::gpu::texture_pool::TexturePool;
+use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
 use std::path::Path;
 use variables::prelude::VariableStore;
@@ -15,13 +14,32 @@ use variables::prelude::VariableStore;
 /// `GpuContext::texture_context` in an op, `Runtime::with_frame` outside a pull.
 pub struct TextureContext<'a> {
     pub gpu: &'a GpuDevice,
-    pub texture_pool: &'a mut TexturePool,
-    pub mipmap_generator: &'a mut MipmapGenerator,
-    pub blitter_cache: &'a mut BlitterCache,
+    pub store: &'a CacheStore,
     pub frame: &'a mut FrameEncoder,
 }
 
-/// Shared resources that don't belong to any specific graph.
+impl TextureContext<'_> {
+    /// Ops get textures from here, never `device.create_texture()`.
+    pub fn acquire_texture(&self, spec: &TextureSpec) -> PooledTexture {
+        self.store.acquire_texture(&self.gpu.device, spec)
+    }
+
+    pub fn blitter(&self, format: wgpu::TextureFormat) -> Arc<TextureBlitter> {
+        self.store.blitter(&self.gpu.device, format)
+    }
+
+    /// No-op for a texture with a single mip level.
+    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) {
+        if texture.mip_level_count() <= 1 {
+            return;
+        }
+        self.store
+            .mipmap_pipeline(&self.gpu.device, texture.format())
+            .generate(&self.gpu.device, self.frame.encoder(), texture);
+    }
+}
+
+/// What a pull runs in, shared by every op and every function it calls.
 pub struct SharedContext<'a> {
     pub gpu: &'a GpuDevice,
     /// Which pull this is: what an op that must run every pull keys on.
@@ -32,19 +50,17 @@ pub struct SharedContext<'a> {
     /// and asking for one is an error rather than a made-up default. See
     /// `159-Text Snapshot Tests.md`.
     pub render_size: Option<ImageSize>,
-    /// Where every GPU command of the pull is recorded.
+    /// Where every GPU command of the pull is recorded: an op never creates
+    /// an encoder or calls `queue.write_*` itself.
     pub frame: &'a mut FrameEncoder,
-    pub texture_pool: &'a mut TexturePool,
-    pub flat_colors: &'a mut FlatColorLibrary,
-    pub mipmap_generator: &'a mut MipmapGenerator,
-    pub blitter_cache: &'a mut BlitterCache,
+    pub store: &'a CacheStore,
     pub audio_capture: Option<&'a AudioCapture>,
     /// What a relative file path resolves against; `None`: the working
     /// directory.
     pub files_root: Option<&'a Path>,
 }
 
-impl<'a> SharedContext<'a> {
+impl SharedContext<'_> {
     /// Reborrow all fields with a shorter lifetime.
     pub fn reborrow(&mut self) -> SharedContext<'_> {
         SharedContext {
@@ -53,37 +69,20 @@ impl<'a> SharedContext<'a> {
             variables: self.variables,
             render_size: self.render_size,
             frame: self.frame,
-            texture_pool: self.texture_pool,
-            flat_colors: self.flat_colors,
-            mipmap_generator: self.mipmap_generator,
-            blitter_cache: self.blitter_cache,
+            store: self.store,
             audio_capture: self.audio_capture,
             files_root: self.files_root,
         }
     }
 }
 
-/// Context passed to each operation's `execute`. Carries this operation's
-/// resolved inputs (`OpInputs`) plus ambient GPU/resource state. The operation
-/// resolves its own typed pins via the `resolve_*` methods. See
+/// Context passed to each operation's `execute`: the pull's shared context,
+/// the function's frame-history rings, and this operation's inputs
+/// (`OpInputs`), which it resolves through the `resolve_*` methods. See
 /// `85-IrGraph and OpList.md`.
 pub struct GpuContext<'a> {
-    pub gpu: &'a GpuDevice,
-    pub pull: PullId,
-    pub variables: &'a dyn VariableStore,
-    /// `None` for a graph whose output is a CPU value - see `SharedContext`.
-    pub render_size: Option<ImageSize>,
-    /// Where every GPU command of the pull is recorded: an op never creates
-    /// an encoder or calls `queue.write_*` itself.
-    pub frame: &'a mut FrameEncoder,
-    /// Ops must acquire textures from here, never `device.create_texture()`.
-    pub texture_pool: &'a mut TexturePool,
-    pub flat_colors: &'a mut FlatColorLibrary,
+    pub shared: SharedContext<'a>,
     pub frame_histories: &'a mut FrameHistoryStore,
-    pub mipmap_generator: &'a mut MipmapGenerator,
-    pub blitter_cache: &'a mut BlitterCache,
-    pub audio_capture: Option<&'a AudioCapture>,
-    pub files_root: Option<&'a Path>,
     pub inputs: OpInputs<'a>,
 }
 
@@ -94,50 +93,46 @@ impl<'a> GpuContext<'a> {
         inputs: OpInputs<'a>,
     ) -> Self {
         Self {
-            gpu: shared.gpu,
-            pull: shared.pull,
-            variables: shared.variables,
-            render_size: shared.render_size,
-            frame: shared.frame,
-            texture_pool: shared.texture_pool,
-            flat_colors: shared.flat_colors,
-            mipmap_generator: shared.mipmap_generator,
-            blitter_cache: shared.blitter_cache,
+            shared,
             frame_histories,
-            audio_capture: shared.audio_capture,
-            files_root: shared.files_root,
             inputs,
         }
     }
 
     pub fn texture_context(&mut self) -> TextureContext<'_> {
         TextureContext {
-            gpu: self.gpu,
-            texture_pool: self.texture_pool,
-            mipmap_generator: self.mipmap_generator,
-            blitter_cache: self.blitter_cache,
-            frame: self.frame,
+            gpu: self.shared.gpu,
+            store: self.shared.store,
+            frame: self.shared.frame,
         }
+    }
+
+    /// Ops get textures from here, never `device.create_texture()`.
+    pub fn acquire_texture(&self, spec: &TextureSpec) -> PooledTexture {
+        self.shared
+            .store
+            .acquire_texture(&self.shared.gpu.device, spec)
+    }
+
+    /// A buffer holding `bytes`, from the free list, filled through the frame
+    /// encoder. `usage` is what the buffer is bound as; `COPY_DST` is added.
+    pub fn buffer_with(&mut self, usage: wgpu::BufferUsages, bytes: &[u8]) -> Result<PooledBuffer> {
+        let buffer = self.shared.store.acquire_buffer(
+            &self.shared.gpu.device,
+            &BufferSpec {
+                size: FrameEncoder::buffer_size_for(bytes.len()),
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+            },
+        );
+        self.shared.frame.write_buffer(&buffer, bytes)?;
+        Ok(buffer)
     }
 
     pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) {
-        self.mipmap_generator
-            .generate(&self.gpu.device, self.frame.encoder(), texture);
+        self.texture_context().generate_mipmaps(texture);
     }
 
     pub fn shared_context(&mut self) -> SharedContext<'_> {
-        SharedContext {
-            gpu: self.gpu,
-            pull: self.pull,
-            variables: self.variables,
-            render_size: self.render_size,
-            frame: self.frame,
-            texture_pool: self.texture_pool,
-            flat_colors: self.flat_colors,
-            mipmap_generator: self.mipmap_generator,
-            blitter_cache: self.blitter_cache,
-            audio_capture: self.audio_capture,
-            files_root: self.files_root,
-        }
+        self.shared.reborrow()
     }
 }

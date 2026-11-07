@@ -41,7 +41,7 @@ impl Operation for OpShaderModule {
             }
         };
 
-        let module = make_shader_module(ctx.gpu, source)?;
+        let module = make_shader_module(ctx.shared.gpu, source)?;
         Ok(vec![Data::Shader(Arc::new(CompiledShader {
             module,
             entry_point: self.entry_point.clone(),

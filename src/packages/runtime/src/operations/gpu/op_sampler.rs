@@ -169,18 +169,22 @@ impl Operation for OpSampler {
             .fix("set all three filters to linear, or set anisotropy to 1 (off)"));
         }
 
-        let sampler = ctx.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-            label: self.label.as_deref(),
-            address_mode_u,
-            address_mode_v,
-            address_mode_w,
-            mag_filter: magnification.to_wgpu(),
-            min_filter: minification.to_wgpu(),
-            mipmap_filter,
-            lod_max_clamp,
-            anisotropy_clamp: self.anisotropy,
-            ..Default::default()
-        });
+        let sampler = ctx
+            .shared
+            .gpu
+            .device
+            .create_sampler(&wgpu::SamplerDescriptor {
+                label: self.label.as_deref(),
+                address_mode_u,
+                address_mode_v,
+                address_mode_w,
+                mag_filter: magnification.to_wgpu(),
+                min_filter: minification.to_wgpu(),
+                mipmap_filter,
+                lod_max_clamp,
+                anisotropy_clamp: self.anisotropy,
+                ..Default::default()
+            });
         Ok(vec![Data::Sampler(sampler)])
     }
 }

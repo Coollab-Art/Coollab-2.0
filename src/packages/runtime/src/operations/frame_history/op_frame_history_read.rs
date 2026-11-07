@@ -56,7 +56,7 @@ impl Operation for OpFrameHistoryRead {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let frame_index = current_frame_index(ctx.variables)?;
+        let frame_index = current_frame_index(ctx.shared.variables)?;
         let frames_ago = ctx.resolve(&self.frames_ago)?.0;
 
         // `frames_ago < 1` is a runtime user error (the pin can be driven by any

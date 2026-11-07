@@ -60,7 +60,7 @@ impl Operation for OpBindGroup {
         // Phase 1: resolve every binding's resource into owned values that outlive
         // the bind-group entries (textures need &mut ctx for lazy CPU->GPU conversion).
         enum Resolved {
-            UniformBuffer(wgpu::Buffer),
+            UniformBuffer(PooledBuffer),
             Texture(wgpu::TextureView),
             Sampler(wgpu::Sampler),
         }
@@ -99,6 +99,7 @@ impl Operation for OpBindGroup {
             .collect();
 
         let bind_group = ctx
+            .shared
             .gpu
             .device
             .create_bind_group(&wgpu::BindGroupDescriptor {

@@ -3,7 +3,7 @@
 
 use super::EditorState;
 use crate::theme;
-use runtime::gpu::texture_pool::{PooledTexture, TextureSpec};
+use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
 use runtime::{ColorSpace, ImageData};
 use utils::ImageSize;
 
@@ -140,16 +140,13 @@ impl EditorState {
     /// Same size and format as the host's target, since egui's pipeline was
     /// built for that format.
     fn acquire_capture_target(&mut self, [width, height]: [u32; 2]) -> PooledTexture {
-        self.gpu_lane.runtime.texture_pool_mut().acquire(
-            &self.device,
-            &TextureSpec {
-                size: ImageSize::new_clamped(width, height),
-                format: self.target_format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC,
-                mip_level_count: 1,
-            },
-        )
+        self.gpu_lane.runtime.acquire_texture(&TextureSpec {
+            size: ImageSize::new_clamped(width, height),
+            format: self.target_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            mip_level_count: 1,
+        })
     }
 }

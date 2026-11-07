@@ -29,7 +29,7 @@ impl Operation for OpComputePipeline {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
-        let max_bind_groups = ctx.gpu.device.limits().max_bind_groups;
+        let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
             return Err(user_error!(
                 "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
@@ -46,7 +46,7 @@ impl Operation for OpComputePipeline {
             })
             .collect::<Result<Vec<_>>>()?;
         let compute = ctx.resolve(&self.compute_shader)?;
-        let pipeline = self.link(ctx.gpu, &compute, &bind_group_layouts)?;
+        let pipeline = self.link(ctx.shared.gpu, &compute, &bind_group_layouts)?;
         Ok(vec![Data::ComputePipeline(Arc::new(ComputePipelineData {
             pipeline,
         }))])

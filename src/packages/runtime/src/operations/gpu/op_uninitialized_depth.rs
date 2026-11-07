@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::TextureSpec;
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
@@ -24,20 +23,17 @@ impl Operation for OpUninitializedDepthDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = ctx.resolve(&self.size)?.0;
 
-        let texture = ctx.texture_pool.acquire(
-            &ctx.gpu.device,
-            &TextureSpec {
-                size,
-                format: self.format,
-                // COPY_SRC/COPY_DST so `ImageData::deep_copy` can duplicate a depth
-                // buffer via `copy_texture_to_texture` (depth formats can't blit).
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST,
-                mip_level_count: 1,
-            },
-        );
+        let texture = ctx.acquire_texture(&TextureSpec {
+            size,
+            format: self.format,
+            // COPY_SRC/COPY_DST so `ImageData::deep_copy` can duplicate a depth
+            // buffer via `copy_texture_to_texture` (depth formats can't blit).
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            mip_level_count: 1,
+        });
 
         Ok(vec![Data::Image(ImageData::from_gpu(
             texture,

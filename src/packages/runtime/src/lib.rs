@@ -23,7 +23,6 @@ extern crate self as runtime;
 
 mod audio;
 mod executor;
-mod flat_color_library;
 pub mod gpu;
 mod graph;
 mod image_data;

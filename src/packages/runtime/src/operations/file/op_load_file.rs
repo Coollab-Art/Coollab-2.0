@@ -35,7 +35,7 @@ impl Operation for OpLoadFileDesc {
         if path.raw().as_os_str().is_empty() {
             return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
         }
-        let bytes = read_file(ctx.files_root, &path)?;
+        let bytes = read_file(ctx.shared.files_root, &path)?;
         Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
     }
 }

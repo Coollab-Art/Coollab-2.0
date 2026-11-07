@@ -40,7 +40,12 @@ async fn render_preview_png(
             let simulation = preview.as_mut().ok_or_else(|| {
                 user_error!("nothing is compiled yet").fix("wait for the preview to compile")
             })?;
-            let image = runtime.render(simulation, &blackboard, size)?;
+            let image = runtime
+                .render(simulation, &blackboard, size)?
+                .ok_or_else(|| {
+                    user_error!("the graph has no output node, so there is no image to export")
+                        .fix("connect a node to the output")
+                })?;
             runtime.submit_image_readback(&image)
         })
         .await??;

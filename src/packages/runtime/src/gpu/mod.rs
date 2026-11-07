@@ -3,9 +3,8 @@
 //! that operation's file under `crate::operations` instead - see
 //! `131-IrNode and Operation Folders.md`.
 
-pub mod blitter_cache;
+pub mod cache_store;
 pub mod frame_encoder;
-pub mod mipmap_generator;
+pub mod mipmap_pipeline;
 pub mod texture_blitter;
-pub mod texture_pool;
 pub mod wgpu_context;

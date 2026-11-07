@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::TextureSpec;
 use crate::prelude::*;
 
 /// Uploads a multi-channel buffer (one row per channel, e.g. audio) to an
@@ -36,15 +35,12 @@ impl Operation for OpMultiChannelBufferToImageDesc {
         let size = ImageSize::new(width, height)
             .context("the multi-channel audio buffer has no data to make an image of")?;
 
-        let texture = ctx.texture_pool.acquire(
-            &ctx.gpu.device,
-            &TextureSpec {
-                size,
-                format: wgpu::TextureFormat::R32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                mip_level_count: 1,
-            },
-        );
+        let texture = ctx.acquire_texture(&TextureSpec {
+            size,
+            format: wgpu::TextureFormat::R32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            mip_level_count: 1,
+        });
 
         let bytes_per_row = width as usize * 4; // 1 channel (R) * 4 bytes (f32)
         let mut pixel_data = vec![0u8; bytes_per_row * height as usize];
@@ -57,7 +53,8 @@ impl Operation for OpMultiChannelBufferToImageDesc {
             }
         }
 
-        ctx.frame
+        ctx.shared
+            .frame
             .write_texture(&texture, &pixel_data, bytes_per_row as u32, size)?;
 
         // TODO(Image) R32Float audio data isn't color - ImageData forcing a ColorSpace

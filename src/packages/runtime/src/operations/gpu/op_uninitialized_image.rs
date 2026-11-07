@@ -1,4 +1,3 @@
-use crate::gpu::texture_pool::{TextureSpec, max_mip_levels};
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
@@ -24,21 +23,18 @@ impl Operation for OpUninitializedImageDesc {
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = ctx.resolve(&self.size)?.0;
 
-        let texture = ctx.texture_pool.acquire(
-            &ctx.gpu.device,
-            &TextureSpec {
-                size,
-                format: self.format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST,
-                // Mipmapped so downstream passes that sample this image (after a
-                // render pass wrote into it and regenerated the mips) get proper
-                // filtering.
-                mip_level_count: max_mip_levels(size),
-            },
-        );
+        let texture = ctx.acquire_texture(&TextureSpec {
+            size,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            // Mipmapped so downstream passes that sample this image (after a
+            // render pass wrote into it and regenerated the mips) get proper
+            // filtering.
+            mip_level_count: max_mip_levels(size),
+        });
 
         Ok(vec![Data::Image(ImageData::from_gpu(
             texture,

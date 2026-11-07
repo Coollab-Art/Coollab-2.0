@@ -34,13 +34,14 @@ impl Operation for OpBindGroupLayout {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let layout = ctx
-            .gpu
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                entries: &self.layout.entries,
-                label: None,
-            });
+        let layout =
+            ctx.shared
+                .gpu
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    entries: &self.layout.entries,
+                    label: None,
+                });
         Ok(vec![Data::BindGroupLayout(BindGroupLayoutData { layout })])
     }
 }

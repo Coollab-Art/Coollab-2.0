@@ -7,6 +7,7 @@
 use crate::audio::AudioCapture;
 use crate::prelude::*;
 use std::hash::Hash;
+use std::path::Path;
 use variables::prelude::VariableStore;
 
 /// What a pull's key pass reads: the function's inputs (with the keys
@@ -19,6 +20,7 @@ pub(crate) struct KeyContext<'a> {
     pub variables: &'a dyn VariableStore,
     pub render_size: Option<ImageSize>,
     pub audio_capture: Option<&'a AudioCapture>,
+    pub files_root: Option<&'a Path>,
 }
 
 /// The key of `op`'s outputs this pull.
@@ -38,6 +40,10 @@ pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) ->
             config,
             ctx.audio_capture.map(AudioCapture::version),
         ))),
+        // A relative path reads another file under another root.
+        // TODO(LoadFile) the file's content hash belongs in the key too, once
+        // the op reads a project asset (`208-Project Assets.md`).
+        OperationDesc::LoadFile(_) => Ok(Key::of(&(pure_key(config, desc, ctx)?, ctx.files_root))),
         OperationDesc::RenderPass(_)
         | OperationDesc::ComputePass(_)
         | OperationDesc::FrameHistoryWrite(_)
@@ -50,7 +56,6 @@ pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) ->
         | OperationDesc::FlatColorImage(_)
         | OperationDesc::UninitializedDepth(_)
         | OperationDesc::UninitializedImage(_)
-        | OperationDesc::LoadFile(_)
         | OperationDesc::EmbeddedFile(_)
         | OperationDesc::DecodeImage(_)
         | OperationDesc::VertexBuffer(_)
@@ -83,15 +88,19 @@ pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) ->
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)
         | OperationDesc::PerChannel(_)
-        | OperationDesc::VideoPlayer(_) => {
-            let mut hasher = KeyHasher::new();
-            config.hash(&mut hasher);
-            for from in desc.inputs() {
-                ctx.inputs
-                    .input_key(from, ctx.variables, ctx.render_size)?
-                    .hash(&mut hasher);
-            }
-            Ok(hasher.finish_key())
-        }
+        | OperationDesc::VideoPlayer(_) => pure_key(config, desc, ctx),
     }
+}
+
+/// An op that is a function of its inputs alone: its configuration chained
+/// with its inputs' keys.
+fn pure_key(config: Key, desc: &OperationDesc, ctx: &KeyContext<'_>) -> Result<Key> {
+    let mut hasher = KeyHasher::new();
+    config.hash(&mut hasher);
+    for from in desc.inputs() {
+        ctx.inputs
+            .input_key(from, ctx.variables, ctx.render_size)?
+            .hash(&mut hasher);
+    }
+    Ok(hasher.finish_key())
 }

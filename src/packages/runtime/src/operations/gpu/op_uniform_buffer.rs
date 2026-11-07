@@ -1,7 +1,6 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use values::prelude::*;
-use wgpu::util::DeviceExt;
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
@@ -73,14 +72,7 @@ impl Operation for OpUniformBuffer {
             buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
                 .copy_from_slice(&scratch);
         }
-        let buffer = ctx
-            .gpu
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(&self.label),
-                contents: &buffer_data,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let buffer = ctx.buffer_with(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
         Ok(vec![Data::UniformBuffer(UniformBufferData { buffer })])
     }
 }

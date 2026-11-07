@@ -113,6 +113,36 @@ impl FrameEncoder {
         Ok(())
     }
 
+    /// What a buffer holding `len` bytes is allocated as: a copy moves whole
+    /// 4-byte words, and an empty buffer is one word, since wgpu panics on a
+    /// zero-sized slice.
+    pub fn buffer_size_for(len: usize) -> wgpu::BufferAddress {
+        (len.max(1) as wgpu::BufferAddress).div_ceil(wgpu::COPY_BUFFER_ALIGNMENT)
+            * wgpu::COPY_BUFFER_ALIGNMENT
+    }
+
+    /// Writes `bytes` at the start of `buffer`, as a copy recorded in the
+    /// encoder, padded with zeros to `buffer_size_for`.
+    pub fn write_buffer(&mut self, buffer: &wgpu::Buffer, bytes: &[u8]) -> Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let size = wgpu::BufferSize::new(Self::buffer_size_for(bytes.len()))
+            .internal_context("writing an empty buffer")?;
+        let encoder = self.encoder.get_or_insert_with(|| {
+            self.gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("frame"),
+                })
+        });
+        let mut view = self.belt.write_buffer(encoder, buffer, 0, size);
+        view.slice(..bytes.len()).copy_from_slice(bytes);
+        view.slice(bytes.len()..)
+            .copy_from_slice(&vec![0; size.get() as usize - bytes.len()]);
+        Ok(())
+    }
+
     /// Submits what was recorded, nothing when nothing was, and hands the
     /// staging memory back to the belt once the GPU is done with it. With no
     /// encoder nothing was allocated either: every upload records a copy.

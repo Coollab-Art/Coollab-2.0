@@ -29,7 +29,7 @@ impl Operation for OpFrameHistoryWrite {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let frame_index = current_frame_index(ctx.variables)?;
+        let frame_index = current_frame_index(ctx.shared.variables)?;
         // The `ImageData`, not the `PooledTexture` `resolve_image` yields:
         // retaining it is what keeps the pooled texture alive across frames.
         let image = ctx.resolve(&self.image)?;
