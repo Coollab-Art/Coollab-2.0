@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{
-    DtnGenerateGlyphAtlas, DtnParseFont, DtnMarkdownToRichText, DtnPlainTextToRichText,
-    DtnShapeText, DtnLoadFile, IrGraph,
+    DtnGenerateGlyphAtlas, DtnLoadFile, DtnMarkdownToRichText, DtnParseFont,
+    DtnPlainTextToRichText, DtnShapeText, IrGraph,
 };
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use crate::text::DtnRenderText;
@@ -88,7 +88,7 @@ impl TypedDataNode for DtnText {
             file.is_hot_reloaded = false;
             file.path.connect(self.font_path.require_producer()?);
             let file_node = graph.add_node(file);
-            
+
             let mut font = DtnParseFont::new();
             font.data.connect(file_node);
             graph.add_node(font)

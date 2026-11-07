@@ -13,7 +13,7 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{
     AuthoredNode, Document, GraphNode, NewVersion, NodeId, Scene, SceneId, input_id, output_id,
 };
-use compiler_frontend::scene_library::SceneLibrary;
+use coollab_scenes::SceneLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
@@ -83,7 +83,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn title(&mut self, node: &GraphNode) -> String {
-        node.name(&self.document.catalog())
+        node.name(self.document.resolved_scenes())
     }
 
     /// The title, a badge when something is wrong on the node, a button when

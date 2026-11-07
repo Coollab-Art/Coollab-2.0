@@ -4,7 +4,7 @@
 use super::{NodeFileChange, read_node_file_changes, watch_node_folders};
 use crate::editor_state::EditorState;
 use crate::watching::keep_watching;
-use compiler_frontend::scene_library::Library;
+use coollab_scenes::Library;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -24,7 +24,7 @@ pub fn watch_node_files(
     roots: BTreeMap<Library, PathBuf>,
 ) -> Result<()> {
     // The first batch, every file already there, is the library's load.
-    keep_watching(tasks, watcher, "the node files", move |watcher| {
+    keep_watching(tasks, watcher, "the library files", move |watcher| {
         ReloadNodeFiles {
             watcher,
             roots: roots.clone(),
@@ -46,7 +46,7 @@ impl Task for StartWatchingNodeFiles {
     type Output = ();
 
     fn name(&self) -> String {
-        "Load the node files".to_owned()
+        "Load the library files".to_owned()
     }
 
     /// The node menu is empty until it is done.
@@ -81,7 +81,7 @@ impl Task for StartWatchingNodeFiles {
 
     fn user_cancel(&self) -> UserCancel {
         UserCancel::Refused {
-            why: "It loads the node files: cancelled, the node menu would offer only the builtin nodes".to_owned(),
+            why: "It loads the library files: cancelled, the nodes menu would offer only the builtin nodes".to_owned(),
         }
     }
 
@@ -94,7 +94,7 @@ impl Task for StartWatchingNodeFiles {
         let watched = task.blocking(move || watch_node_folders(&roots)).await?;
         task.main(|editor: &mut EditorState| match watched {
             Ok(watcher) => editor.watch_node_files(watcher),
-            // Where the user looks: with no node files, the node menu
+            // Where the user looks: with no library files, the nodes menu
             // offers only the builtins.
             // Reported here, where the fix is known; the task then ends `Ok`,
             // so it is not reported a second time as a failure nobody read.
@@ -110,7 +110,7 @@ impl Task for StartWatchingNodeFiles {
     }
 }
 
-/// Picks up what changed in the node files, once the changes have settled: the files are read and parsed on
+/// Picks up what changed in the library files, once the changes have settled: the files are read and parsed on
 /// the Blocking lane, and only the result is applied on the Main lane, where
 /// the library and the document are.
 struct ReloadNodeFiles {
@@ -128,7 +128,7 @@ impl Task for ReloadNodeFiles {
     type Output = ();
 
     fn name(&self) -> String {
-        "Reload the node files".to_owned()
+        "Reload the library files".to_owned()
     }
 
     /// The edited node is likely on screen; the trigger's deadline promotes
@@ -165,7 +165,7 @@ impl Task for ReloadNodeFiles {
 
     fn user_cancel(&self) -> UserCancel {
         UserCancel::Refused {
-            why: "It applies the node files just edited: cancelled, those edits would not show until the next one".to_owned(),
+            why: "It applies the library files just edited: cancelled, those edits would not show until the next one".to_owned(),
         }
     }
 

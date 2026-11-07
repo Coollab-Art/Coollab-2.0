@@ -5,26 +5,25 @@ mod watch;
 
 pub use watch::{StartWatchingNodeFiles, watch_node_files};
 
-use compiler_frontend::isf_source::is_isf_file;
-use compiler_frontend::scene_library::{
-    Library, LibraryEntry, LibraryEntryId, SceneLibrary, read_node_content,
-};
+use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use runtime::operations::image_file_extensions;
+use scene_format::SceneFormat;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, user_error};
 
-/// Where the node definitions we ship live. A debug build reads them from the
+/// Where the library we ship lives (`214-Scene Formats.md`: a folder of scenes
+/// of every format, organised by topic). A debug build reads them from the
 /// sources, so editing one shows up live. A release build looks where the
 /// packages put them first, then in the sources, for a release build run from
 /// its `target/` folder. See `201-Cross-Platform Release Builds.md`.
-pub fn shipped_nodes_folder() -> Result<PathBuf> {
-    let in_sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
+pub fn shipped_library_folder() -> Result<PathBuf> {
+    let in_sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Library");
     if cfg!(debug_assertions) {
         return Ok(in_sources);
     }
-    let packaged = packaged_resources_folder()?.join("Nodes");
+    let packaged = packaged_resources_folder()?.join("Library");
     if packaged.is_dir() {
         return Ok(packaged);
     }
@@ -33,7 +32,7 @@ pub fn shipped_nodes_folder() -> Result<PathBuf> {
     }
     // Only the packaged path: the sources one is the build machine's, meaningless to a user.
     Err(
-        user_error!("the node files are missing from {}", packaged.display())
+        user_error!("the library files are missing from {}", packaged.display())
             .fix("reinstall Coollab"),
     )
 }
@@ -55,7 +54,7 @@ fn packaged_resources_folder() -> Result<PathBuf> {
     })
 }
 
-/// Watches the libraries' folders for node files, making a missing folder
+/// Watches the libraries' folders for their files, making a missing folder
 /// first: the user's is created empty, so they can find where to put theirs.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
@@ -69,14 +68,14 @@ pub fn watch_node_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatc
     // What an ISF IMPORTs.
     extensions.extend(image_file_extensions());
     foldwatch::Watcher::new(roots.values().map(PathBuf::as_path), extensions)
-        .context("could not watch the node files")
+        .context("could not watch the library files")
         .fix("check the library folders exist and are readable")
 }
 
 /// The shipped library, loaded at once: what the editor loads in a task.
 #[cfg(test)]
 fn load_scene_library() -> SceneLibrary {
-    let nodes_root = shipped_nodes_folder().unwrap();
+    let nodes_root = shipped_library_folder().unwrap();
     let roots = BTreeMap::from([(Library::Shipped, nodes_root.clone())]);
     let watcher = watch_node_folders(&roots).unwrap();
     let mut scene_library = SceneLibrary::new(&nodes_root);
@@ -86,7 +85,7 @@ fn load_scene_library() -> SceneLibrary {
     scene_library
 }
 
-/// A node file that changed on disk, read and parsed: what the library takes
+/// A library file that changed on disk, read and parsed: what the library takes
 /// in [`apply_node_file_changes`].
 pub enum NodeFileChange {
     /// With what loaded differently from what the file asked for.
@@ -114,7 +113,7 @@ pub fn read_node_file_changes(
 ) -> (Vec<NodeFileChange>, Option<Error>) {
     let (events, watch_errors) = watcher.take_events();
     let watch_failure =
-        Error::merged("some node files could not be watched", watch_errors).map(|error| {
+        Error::merged("some library files could not be watched", watch_errors).map(|error| {
             error.fix("check the node folder is readable: changes to those files are not picked up")
         });
     let mut changes = Vec::new();
@@ -130,23 +129,16 @@ pub fn read_node_file_changes(
         else {
             continue;
         };
-        let is_node_file = is_isf_file(&path);
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
-                let parsed = if is_node_file {
-                    read_node_content(&path)
-                        .and_then(|content| LibraryEntry::parse(root, &id, &content))
-                } else {
-                    LibraryEntry::image(root, &id).map(|entry| (entry, Vec::new()))
-                };
-                match parsed {
+                match LibraryEntry::read(root, &id) {
                     Ok((entry, warnings)) => {
                         changes.push(NodeFileChange::Upsert { entry, warnings });
                     }
                     Err(error) => changes.push(NodeFileChange::Invalid {
                         id: id.clone(),
                         error: error
-                            .context(format!("the node file '{}' is invalid", path.display()))
+                            .context(format!("the library file '{}' is invalid", path.display()))
                             .fix("fix the file - the node keeps its last good version until then"),
                     }),
                 }
@@ -157,9 +149,9 @@ pub fn read_node_file_changes(
     (changes, watch_failure)
 }
 
-/// The entries `events` change: a node file or an image - itself an entry -
-/// and the node files reading a file that changed: the `.fs` beside a `.vs`,
-/// and for an image every node file of its library, since an IMPORTED path
+/// The entries `events` change: a scene file or an image - itself an entry -
+/// and the scene files reading a file that changed: the `.fs` beside a `.vs`,
+/// and for an image every scene file of its library, since an IMPORTED path
 /// may climb out of the node's folder.
 fn node_file_events(
     events: Vec<(PathBuf, foldwatch::Event)>,
@@ -198,9 +190,11 @@ fn node_file_events(
     node_events
 }
 
-/// The `<tab>/<category>/<name>.fs` files of the library at `root`. A folder
-/// that can't be read holds none: the watcher reports what kept it from
-/// being watched.
+/// The `<tab>/<category>/<name>.fs` files of the library at `root`: the
+/// scenes that may read an image. A folder that can't be read holds none:
+/// the watcher reports what kept it from being watched.
+// TODO(Scene) the formats should say which files they read and watch, so
+// this stops knowing that ISFs IMPORT images and nothing else does.
 fn node_files_in(root: &Path) -> Vec<PathBuf> {
     let children = |folder: &Path| utils::dir_entries(folder).unwrap_or_default();
     children(root)
@@ -209,7 +203,7 @@ fn node_files_in(root: &Path) -> Vec<PathBuf> {
         .flat_map(|tab| children(tab))
         .filter(|category| category.is_dir())
         .flat_map(|category| children(&category))
-        .filter(|file| is_isf_file(file))
+        .filter(|file| isf::Shader::is_file(file))
         .collect()
 }
 
@@ -235,8 +229,9 @@ pub fn apply_node_file_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler_frontend::scene_library::NodeConfig;
-    use compiler_frontend::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
+    use crate::document::{Document, Edit, NewVersion, SceneId, new_scene_id};
+    use coollab_formats::NodeConfig;
+    use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
 
     const GENERATOR: &str = r#"/*
 { "DESCRIPTION": "generator", "CATEGORIES": [], "INPUTS": [] }
@@ -286,23 +281,62 @@ void main() { gl_FragColor = vec4(1.0); }
         );
     }
 
+    /// Every entry of `library` placed in a fresh project, the way a command
+    /// places it: a project runs its own copies, never the library's files
+    /// (`211-Scenes and Library Copies.md`). Each entry's config, naming the
+    /// project's scenes, with the project to compile against.
+    fn placed_in_a_project(
+        library: &SceneLibrary,
+    ) -> (Document, Vec<(LibraryEntryId, NodeConfig<SceneId>)>) {
+        let mut document = Document::new();
+        let mut placed = Vec::new();
+        for entry in library.entries() {
+            // A builtin has nothing to copy; its config names no scene.
+            let scene = match NewVersion::of_entry(entry) {
+                Some(version) => {
+                    let (scene, edits) =
+                        document.scene_from(&entry.id.name, version, None).unwrap();
+                    for edit in edits {
+                        edit.apply(&mut document).unwrap();
+                    }
+                    let id = new_scene_id().unwrap();
+                    Edit::AddFileScene { id, scene }
+                        .apply(&mut document)
+                        .unwrap();
+                    Some(id)
+                }
+                None => None,
+            };
+            let config = entry
+                .default_config
+                .map_keys(|()| scene.expect("an entry placed as a scene has one to copy"));
+            placed.push((entry.id.clone(), config));
+        }
+        (document, placed)
+    }
+
     /// A switcher filled the way the user fills it - shipped generators as its
     /// scenes, a shipped transition to crossfade with - must compile. Placing
     /// one alone (the test below) only proves the *empty* case.
     #[test]
     fn a_switcher_of_shipped_nodes_compiles() {
         let scene_library = load_scene_library();
-        let scenes: Vec<LibraryEntryId> = scene_library
+        let (document, placed) = placed_in_a_project(&scene_library);
+        let scene_of = |id: &LibraryEntryId| match placed.iter().find(|(entry, _)| entry == id) {
+            Some((_, NodeConfig::Plain(scene))) => *scene,
+            _ => panic!("{} was not placed as a scene", id.name),
+        };
+        let scenes: Vec<SceneId> = scene_library
             .entries()
-            .filter(|entry| entry.definition.is_scene())
+            .filter(|entry| entry.definition.is_generator())
             .take(2)
-            .map(|entry| entry.id.clone())
+            .map(|entry| scene_of(&entry.id))
             .collect();
         assert_eq!(scenes.len(), 2, "we ship at least two generators");
         let transition = scene_library
             .entries()
             .find(|entry| entry.definition.is_transition())
-            .map(|entry| entry.id.clone())
+            .map(|entry| scene_of(&entry.id))
             .expect("we ship at least one transition");
 
         let ui_graph = UiGraph {
@@ -316,7 +350,7 @@ void main() { gl_FragColor = vec4(1.0); }
             connections: vec![],
             root: UiNodeIndex(0),
         };
-        let graph = build_data_graph(&ui_graph, &scene_library).unwrap();
+        let graph = build_data_graph(&ui_graph, document.resolved_scenes()).unwrap();
         compiler::compile(Box::new(graph)).unwrap();
     }
 
@@ -327,39 +361,40 @@ void main() { gl_FragColor = vec4(1.0); }
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
-        let definitions: Vec<(LibraryEntryId, NodeConfig)> = scene_library
-            .entries()
-            .map(|entry| (entry.id.clone(), entry.default_config()))
-            .collect();
+        let (document, placed) = placed_in_a_project(&scene_library);
         assert!(
-            !definitions.is_empty(),
+            !placed.is_empty(),
             "no nodes found under {}",
             scene_library.root(Library::Shipped).unwrap().display()
         );
 
-        let failures: Vec<String> = definitions
+        let failures: Vec<String> = placed
             .iter()
-            .filter_map(|(definition, config)| {
+            .filter_map(|(entry, config)| {
                 let ui_graph = UiGraph {
                     nodes: vec![UiNode {
-                        instance_label: definition.name.clone(),
+                        instance_label: entry.name.clone(),
                         config: config.clone(),
                     }],
                     connections: vec![],
                     root: UiNodeIndex(0),
                 };
-                build_data_graph(&ui_graph, &scene_library)
+                build_data_graph(&ui_graph, document.resolved_scenes())
                     .and_then(|graph| compiler::compile(Box::new(graph)))
                     .err()
-                    .map(|error| format!("{}: {error}", definition.name))
+                    .map(|error| format!("{}: {error}", entry.name))
             })
             .collect();
 
         assert!(
             failures.is_empty(),
-            "{} node(s) failed to compile:\n{}",
+            "{} node(s) failed to compile:
+{}",
             failures.len(),
-            failures.join("\n")
+            failures.join(
+                "
+"
+            )
         );
     }
 

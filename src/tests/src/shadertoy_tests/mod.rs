@@ -3,7 +3,7 @@ use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
-use compiler::shadertoy::DtnShadertoy;
+use shadertoy::DtnShadertoy;
 use std::path::Path;
 use utils::ResultExt;
 

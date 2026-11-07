@@ -1,0 +1,24 @@
+[package]
+edition = "2024"
+name = "isf"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+# Internal
+compiler = {path = "../../compiler"}
+glsl-utils = {path = "../../glsl-utils"}
+runtime = {path = "../../runtime"}
+scene-format = {path = "../../scene-format"}
+utils = {path = "../../utils"}
+values = {path = "../../values"}
+variables = {path = "../../variables"}
+# External
+schemars = {workspace = true, features = ["derive"]}
+naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+tracing = {workspace = true}
+
+[dev-dependencies]
+tempfile = {workspace = true}

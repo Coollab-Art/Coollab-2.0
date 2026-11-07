@@ -5,10 +5,9 @@
 //! again. Library entries are the library watcher's; these are the user's
 //! own files. See `208-Project Assets.md`.
 
-use crate::document::{AssetFile, AssetId, Document, Leaf, NewVersion, Origin, SceneId};
+use crate::document::{AssetFile, AssetId, Document, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
-use compiler_frontend::isf_source::{ImportedFile, IsfSource};
-use compiler_frontend::scene_library::{DefinitionSource, SceneLibrary};
+use coollab_scenes::{SceneLibrary, SceneSource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
@@ -53,8 +52,8 @@ impl Origins {
         }
         self.computed_at = Some(now);
         self.updates = document
-            .leaf_scenes()
-            .filter_map(|(id, _, _)| Some((id, document.library_update(id, library)?)))
+            .file_scenes()
+            .filter_map(|(id, _)| Some((id, document.library_update(id, library)?)))
             .chain(
                 self.file_updates
                     .iter()
@@ -115,8 +114,8 @@ pub struct FoundFile {
 /// and those its assets are.
 pub fn files_to_watch(document: &Document, folder: &Path) -> BTreeSet<PathBuf> {
     let origins = document
-        .leaf_scenes()
-        .filter_map(|(_, scene, _)| match scene.origin()? {
+        .file_scenes()
+        .filter_map(|(_, scene)| match scene.origin()? {
             Origin::File { path, .. } => Some(path.clone()),
             // The library watcher's.
             Origin::Library { .. } => None,
@@ -139,11 +138,9 @@ pub struct Check {
     changed: BTreeSet<PathBuf>,
 }
 
-/// A user's file a scene came from, what kind of scene it made, and what it
-/// held then.
+/// A user's file a scene came from, and what it held then.
 struct Watched {
     path: PathBuf,
-    is_isf: bool,
     content_hash: u64,
     /// When it was read last.
     read: Option<Stamp>,
@@ -167,15 +164,14 @@ pub fn gather(
     changed: BTreeSet<PathBuf>,
 ) -> Check {
     let watched_origins = document
-        .leaf_scenes()
-        .filter_map(|(id, scene, leaf)| {
+        .file_scenes()
+        .filter_map(|(id, scene)| {
             let Some(Origin::File { path, content_hash }) = scene.origin() else {
                 return None;
             };
             changed.contains(path).then(|| {
                 let watched = Watched {
                     path: path.clone(),
-                    is_isf: matches!(leaf, Leaf::Isf(_)),
                     content_hash: *content_hash,
                     read: origins.read.get(path).copied(),
                 };
@@ -267,14 +263,7 @@ fn check(check: Check) -> Found {
 /// What the file holds, read; `None` when it can't be.
 fn read(watched: &Watched) -> Option<NewVersion> {
     let path = &watched.path;
-    let source = if watched.is_isf {
-        DefinitionSource::Isf(IsfSource::read_file(path).ok()?)
-    } else {
-        DefinitionSource::Image(ImportedFile {
-            path: path.clone(),
-            content_hash: utils::hash_file(path).ok()??,
-        })
-    };
+    let source = SceneSource::read(path).ok()?;
     Some(NewVersion::of_file(path.clone(), source))
 }
 

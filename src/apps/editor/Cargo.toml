@@ -12,10 +12,14 @@ static-dxc = ["runtime/static-dxc"]
 [dependencies]
 # Internal
 compiler = {path = "../../packages/compiler"}
-compiler-frontend = {path = "../../packages/compiler-frontend"}
+coollab-formats = {path = "../../packages/scene-formats/coollab"}
+coollab-scenes = {path = "../../packages/coollab-scenes"}
+image-file = {path = "../../packages/scene-formats/image-file"}
+isf = {path = "../../packages/scene-formats/isf"}
 editor-session = {path = "../../packages/editor-session"}
 persistence = {path = "../../packages/persistence"}
 runtime = {path = "../../packages/runtime"}
+scene-format = {path = "../../packages/scene-format"}
 tasks = {path = "../../packages/tasks"}
 # runtime_desc = {path = "../../packages/runtime_desc"}
 utils = {path = "../../packages/utils"}

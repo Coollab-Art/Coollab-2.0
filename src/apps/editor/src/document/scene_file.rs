@@ -5,7 +5,7 @@
 //! (`211-Scenes and Library Copies.md`). Adding them to a project gives every
 //! node fresh ids, so the same ones can be added twice.
 
-use super::{Asset, AssetFile, AssetId, AuthoredNode, Document, LeafScene, NodeId, SceneId};
+use super::{Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, PortableScene, SceneId};
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
@@ -36,7 +36,7 @@ pub struct PortableNodes {
     /// Between the nodes only.
     pub wires: Vec<Wire<NodeId>>,
     /// The ones the nodes run, by the ids they name them by.
-    pub scenes: BTreeMap<SceneId, LeafScene>,
+    pub scenes: BTreeMap<SceneId, PortableScene>,
     /// The files those scenes use.
     pub assets: BTreeMap<AssetId, PortableAsset>,
 }
@@ -113,12 +113,13 @@ impl PortableNodes {
             .iter()
             .filter_map(|id| {
                 let scene = document.scene(*id)?;
-                let leaf = LeafScene {
+                let portable = PortableScene {
                     name: scene.name.clone(),
                     origin: scene.origin.clone(),
-                    leaf: scene.leaf()?.clone(),
+                    content: scene.content()?,
+                    files: scene.files().clone(),
                 };
-                Some((*id, leaf))
+                Some((*id, portable))
             })
             .collect();
         let assets = scenes

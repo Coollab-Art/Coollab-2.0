@@ -8,7 +8,7 @@ use utils::Result;
 
 /// Update every scene of the project whose origin - the library, or the file
 /// it was imported from - holds a newer version: what to run after editing
-/// node files. One undo step.
+/// library files. One undo step.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateAllFromOrigin;

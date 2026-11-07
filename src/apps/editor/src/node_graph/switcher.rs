@@ -1,8 +1,9 @@
 use crate::command::{CommandQueue, commands};
 use crate::document::{Document, NodeId, SceneId};
 use crate::nodes_menu::nodes_menu;
-use compiler_frontend::scene_library::{NodeDefinition, SceneLibrary};
+use coollab_scenes::SceneLibrary;
 use egui::{Color32, Ui};
+use scene_format::NodeDefinition;
 
 /// Palette used for switcher card accents. Borrowed from the Dioxus editor's
 /// `graph.rs` node-color list so the two editors feel consistent.
@@ -85,9 +86,9 @@ pub(super) fn draw_switcher_body(
     // `ui.rect_contains_pointer` on the canvas's transformed sublayer is not).
     let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::hover()), |ui| {
         ui.horizontal(|ui| {
-            let catalog = document.catalog();
+            let scenes = document.resolved_scenes();
             for (index, card) in switcher.cards.iter().enumerate() {
-                let name = catalog.name(card.scene);
+                let name = scenes.name(card.scene);
                 if draw_switcher_card(ui, card, name, active_card == Some(index)) {
                     commands.push(commands::switcher::SetActiveCard {
                         node: node_id,
@@ -120,7 +121,7 @@ pub(super) fn draw_switcher_body(
     // Painted rather than a `Button`, so it says what it is itself - to a
     // screen reader, and to `window.click`. So does each card (`draw_switcher_card`).
     plus_response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Add a scene"));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Add a card"));
 
     // Keep the button visible while the cursor is on it, even if the + sits
     // slightly outside `body_rect`.
@@ -162,7 +163,7 @@ pub(super) fn draw_switcher_body(
         .id(popup_id)
         .anchor(to_global * plus_rect)
         .show(|ui| {
-            if let Some(placing) = nodes_menu(ui, library, document, NodeDefinition::is_scene) {
+            if let Some(placing) = nodes_menu(ui, library, document, NodeDefinition::is_generator) {
                 commands.push(commands::switcher::AddCard {
                     node: node_id,
                     placing,
@@ -187,7 +188,10 @@ fn draw_transition_slot(
 ) {
     let scale = egui_noodle::content_scale(ui);
     let label = match switcher.transition {
-        Some(transition) => format!("Transition: {}", document.catalog().name(transition)),
+        Some(transition) => format!(
+            "Transition: {}",
+            document.resolved_scenes().name(transition)
+        ),
         None => "Transition: cut".to_owned(),
     };
     let response = ui.add(

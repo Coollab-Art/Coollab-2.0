@@ -58,4 +58,4 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - With the runtime redesign and [[Pin Semantic]]: a scene's interface (computed, never stored), placing a scene as a node in another (a called function), scene kinds beyond graphs (layers, timelines), switcher cards that are graph scenes.
 - Promote a scene to the library and fork it back, once a library scene can be placed; the `.coollab-scene` file then also carries the scenes it instances and a thumbnail.
 - Reorder the scene tabs: scenes carry an `order`, nothing sets it but adding one.
-- For the runtime redesign's `coollab-scenes` catalog: it starts from what phase 3 built - `compiler_frontend::scene_library::Catalog` (a translation looks definitions up through it, `SceneLibrary` and the editor's `ProjectCatalog` both implement it) and the project's copies with their origin.
+- The editor's `SceneContent { Graph, Isf, Image }` mirrors `coollab_scenes::Content { Isf, Image }` plus `Graph`, with a conversion match in `document/scene.rs` (`file_content`) and one in `store.rs`. It goes away once the graph is itself a format (step 4 of the [[Runtime]] redesign: scenes as called functions of a `Module`).

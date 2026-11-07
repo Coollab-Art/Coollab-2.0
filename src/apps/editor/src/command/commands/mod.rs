@@ -32,13 +32,14 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AuthoredNode, Edit, LeafScene, NewVersion, NodeId, PortableAsset,
-    PortableNodes, SceneId, SceneNode,
+    AssetFile, AssetId, AuthoredNode, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
+    PortableScene, SceneId, SceneNode, new_scene_id,
 };
 use crate::node_graph::SwitcherNode;
-use compiler_frontend::isf_source::ImportedFile;
-use compiler_frontend::scene_library::{LibraryEntryId, NodeConfig, NodeDefinition};
+use coollab_formats::NodeConfig;
+use coollab_scenes::{ImportedFile, LibraryEntryId};
 use egui_noodle::{InPin, OutPin, Wire};
+use scene_format::NodeDefinition;
 use schemars::JsonSchema;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -194,7 +195,7 @@ impl Placing {
 fn missing_definition(definition: &LibraryEntryId) -> Availability {
     Availability::Unavailable {
         reason: format!(
-            "no node named {} in the library - check the file exists under res/Nodes",
+            "no node named {} in the library - check the file exists under res/Library",
             definition.name
         ),
     }
@@ -213,17 +214,17 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<
     if let Some(existing) = ctx.document.existing_copy(&version.origin) {
         return Ok(existing);
     }
-    let (scene, edits) = ctx.document.leaf_of(&entry.id.name, version, None)?;
+    let (scene, edits) = ctx.document.scene_from(&entry.id.name, version, None)?;
     for edit in edits {
         ctx.apply(edit)?;
     }
-    add_leaf(ctx, scene)
+    add_file_scene(ctx, scene)
 }
 
 /// Adds `scene`, answering its new id.
-fn add_leaf(ctx: &mut CommandContext, scene: LeafScene) -> Result<SceneId> {
-    let id = SceneId::new()?;
-    ctx.apply(Edit::AddLeaf { id, scene })?;
+fn add_file_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
+    let id = new_scene_id()?;
+    ctx.apply(Edit::AddFileScene { id, scene })?;
     Ok(id)
 }
 
@@ -232,11 +233,17 @@ fn add_leaf(ctx: &mut CommandContext, scene: LeafScene) -> Result<SceneId> {
 /// place the mapping lives - a definition whose default needs structural
 /// state authored needs a node that can hold it.
 fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNode> {
-    let config = placing
-        .definition(ctx)
-        .with_context(|| format!("{} is gone", placing.name()))?
-        .default_config
-        .clone();
+    let config = match placing {
+        Placing::Library(entry) => ctx
+            .library
+            .find(entry)
+            .map(|entry| entry.default_config.clone()),
+        Placing::Scene(scene) => ctx
+            .document
+            .definition(*scene)
+            .map(|_| NodeConfig::Plain(())),
+    }
+    .with_context(|| format!("{} is gone", placing.name()))?;
     Ok(match config {
         NodeConfig::Plain(()) => AuthoredNode::Scene(SceneNode {
             scene: placing.scene(ctx)?,
@@ -262,22 +269,21 @@ fn add_portable_nodes(
         assets.insert(id, kept);
     }
     let mut scenes = BTreeMap::new();
-    for (id, mut leaf) in nodes.scenes {
-        leaf.leaf = leaf
-            .leaf
-            .with_assets_renamed(|asset| assets.get(&asset).copied().unwrap_or(asset));
+    for (id, portable) in nodes.scenes {
+        let portable =
+            portable.with_assets_renamed(|asset| assets.get(&asset).copied().unwrap_or(asset));
         let same_here = ctx
             .document
             .scene(id)
-            .is_some_and(|here| here.leaf() == Some(&leaf.leaf));
-        let shared = leaf
+            .is_some_and(|here| here.holds(&portable.content) && *here.files() == portable.files);
+        let shared = portable
             .origin
             .as_ref()
             .and_then(|origin| ctx.document.existing_copy(origin));
         let kept = match (same_here, shared) {
             (true, _) => id,
             (false, Some(shared)) => shared,
-            (false, None) => add_leaf(ctx, leaf)?,
+            (false, None) => add_file_scene(ctx, portable)?,
         };
         scenes.insert(id, kept);
     }

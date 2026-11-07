@@ -3,6 +3,9 @@ use crate::test_definition::TestDef;
 use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
 use utils::user_error;
 
+/// A kind of test. Its `serialize` string is a directory level twice over -
+/// `src/<kind>_tests/` and `refs/<kind>/` - so renaming one orphans every
+/// reference stored under the old name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, EnumIter, EnumString, Display)]
 pub enum Kind {
     #[strum(serialize = "isf")]

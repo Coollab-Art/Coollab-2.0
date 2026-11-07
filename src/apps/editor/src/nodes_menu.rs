@@ -2,7 +2,8 @@ use crate::command::commands::Placing;
 use crate::command::{CommandQueue, commands};
 use crate::document::Document;
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use compiler_frontend::scene_library::{LibraryEntry, NodeDefinition, SceneLibrary};
+use coollab_scenes::{LibraryEntry, SceneLibrary};
+use scene_format::NodeDefinition;
 
 /// The menu's two places nodes come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -57,7 +58,7 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
 /// if any.
 ///
 /// `accepts` is how a menu is constrained to a role: the canvas menu takes
-/// everything, a switcher's "+" takes only what can be a scene. It is a
+/// everything, a switcher's "+" takes only generators. It is a
 /// question about the node itself - its pins - rather than about which list it
 /// was filed under, so a node answers it whatever family it comes from.
 pub fn nodes_menu(

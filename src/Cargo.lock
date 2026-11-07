@@ -1180,7 +1180,7 @@ dependencies = [
  "asset-importer-sys",
  "derivative",
  "glam",
- "glsl-lang",
+ "glsl-utils",
  "ir_derive",
  "naga 30.0.1",
  "pastey 0.2.3",
@@ -1193,19 +1193,6 @@ dependencies = [
  "utils",
  "values",
  "variables",
-]
-
-[[package]]
-name = "compiler-frontend"
-version = "0.0.0"
-dependencies = [
- "compiler",
- "runtime",
- "schemars",
- "serde",
- "tempfile",
- "utils",
- "values",
 ]
 
 [[package]]
@@ -1265,6 +1252,34 @@ dependencies = [
  "serde_json",
  "time",
  "url",
+]
+
+[[package]]
+name = "coollab-formats"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "isf",
+ "runtime",
+ "scene-format",
+ "utils",
+ "values",
+]
+
+[[package]]
+name = "coollab-scenes"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "coollab-formats",
+ "image-file",
+ "isf",
+ "runtime",
+ "scene-format",
+ "schemars",
+ "serde",
+ "tempfile",
+ "utils",
 ]
 
 [[package]]
@@ -1744,7 +1759,8 @@ dependencies = [
  "base64",
  "chrono",
  "compiler",
- "compiler-frontend",
+ "coollab-formats",
+ "coollab-scenes",
  "dirs",
  "editor-session",
  "egui",
@@ -1758,6 +1774,8 @@ dependencies = [
  "getrandom 0.4.3",
  "harfrust 0.12.0",
  "image",
+ "image-file",
+ "isf",
  "libc",
  "loro",
  "okhsl",
@@ -1769,6 +1787,7 @@ dependencies = [
  "rmcp",
  "runtime",
  "rustls",
+ "scene-format",
  "schemars",
  "serde",
  "serde_json",
@@ -2754,6 +2773,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "glsl-utils"
+version = "0.0.0"
+dependencies = [
+ "glsl-lang",
+ "naga 30.0.1",
+ "runtime",
+ "utils",
+ "values",
+]
+
+[[package]]
 name = "glutin"
 version = "0.32.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3265,6 +3295,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-file"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "runtime",
+ "scene-format",
+ "schemars",
+ "serde",
+ "utils",
+ "values",
+]
+
+[[package]]
 name = "image-webp"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3356,6 +3399,25 @@ name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
+
+[[package]]
+name = "isf"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "glsl-utils",
+ "naga 30.0.1",
+ "runtime",
+ "scene-format",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "utils",
+ "values",
+ "variables",
+]
 
 [[package]]
 name = "itertools"
@@ -6189,6 +6251,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "scene-format"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "runtime",
+ "schemars",
+ "serde",
+ "serde_json",
+ "utils",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6401,6 +6475,19 @@ checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
 dependencies = [
  "digest",
  "keccak",
+]
+
+[[package]]
+name = "shadertoy"
+version = "0.0.0"
+dependencies = [
+ "compiler",
+ "glsl-utils",
+ "naga 30.0.1",
+ "runtime",
+ "utils",
+ "values",
+ "variables",
 ]
 
 [[package]]
@@ -6900,11 +6987,13 @@ dependencies = [
  "image",
  "image-compare",
  "indicatif",
+ "isf",
  "json5",
  "naga 30.0.1",
  "runtime",
  "serde",
  "serde_json",
+ "shadertoy",
  "strum",
  "utils",
  "values",

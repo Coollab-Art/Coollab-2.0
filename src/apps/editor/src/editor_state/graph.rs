@@ -15,7 +15,7 @@ use crate::preview::Preview;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{NodeFileChange, apply_node_file_changes};
 use compiler::data_graph::DataGraph;
-use compiler_frontend::ui_graph::{AtNode, build_data_graph};
+use coollab_formats::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
 use runtime::operations::prelude::{DataType, RtFunctionDesc};
 use runtime::{Runtime, register_system_variables};
@@ -137,7 +137,7 @@ impl EditorState {
                 .fix("turn off Fault: Compile error in the Debug menu");
             return self.fail_to_start_compile(error, Some(Location::node(root)));
         }
-        let started = build_data_graph(&ui_graph, &self.document.catalog())
+        let started = build_data_graph(&ui_graph, self.document.resolved_scenes())
             .and_then(|graph| self.tasks.spawn(PreviewCompile { graph }));
         match started {
             Ok(handle) => self.compiling = Some(Compiling { handle }),
@@ -298,7 +298,7 @@ impl EditorState {
         Ok(())
     }
 
-    /// Applies the node files read and parsed since the last time, added,
+    /// Applies the library files read and parsed since the last time, added,
     /// changed or removed on disk, and records whether the folder could be
     /// watched as the `NodeFolder` status. What `ReloadNodeFiles` does on the
     /// Main lane, once the slow part is done.
@@ -332,7 +332,7 @@ impl EditorState {
                 None => self.errors.clear_status(&key),
             }
         }
-        // The project runs its own copies: a node file it copied shows an
+        // The project runs its own copies: a library file it copied shows an
         // update on the nodes using it, which the user accepts or not.
         apply_node_file_changes(&mut self.scene_library, changes);
     }

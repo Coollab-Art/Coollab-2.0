@@ -4,10 +4,12 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Document, Leaf, LeafScene, NodeId, Origin, Person, SceneId, store,
+    Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PortableScene, SceneId, store,
 };
+use coollab_scenes::Content;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use utils::{OptionExt, Result, internal_error};
 use values::prelude::Value;
@@ -33,19 +35,20 @@ pub enum Edit {
         id: SceneId,
         name: String,
     },
-    /// A scene nodes run: a library entry's copy, a file imported. The assets
-    /// it reads must be there: what it runs is derived from them - with no
-    /// file read, so it is cheap.
-    AddLeaf {
+    /// A scene read from a file: a library entry's copy, a file imported. The
+    /// assets it reads must be there: what it runs is derived from them - with
+    /// no file read, so it is cheap.
+    AddFileScene {
         id: SceneId,
-        scene: LeafScene,
+        scene: PortableScene,
     },
-    /// What the leaf runs and where it came from replaced, its name and tags
-    /// kept: the newer version of its origin.
-    UpdateLeaf {
+    /// What the scene holds and where it came from replaced, its name and
+    /// tags kept: the newer version of its origin.
+    UpdateFileScene {
         id: SceneId,
         origin: Option<Origin>,
-        leaf: Leaf,
+        content: Content,
+        files: BTreeMap<String, AssetId>,
     },
     /// Its file must already be where `asset` says: an edit never touches a
     /// file, so undoing one leaves the files as they are.
@@ -137,9 +140,8 @@ impl Edit {
                 .graph_scene()
                 .with_internal_context(|| format!("{doing} scene {id}, which is no graph"))
         };
-        let verify_assets = |leaf: &Leaf, doing: &str| match leaf
-            .assets()
-            .into_iter()
+        let verify_assets = |files: &BTreeMap<String, AssetId>, doing: &str| match files
+            .values()
             .find(|asset| !document.assets.contains_key(asset))
         {
             Some(missing) => Err(internal_error!(
@@ -162,19 +164,33 @@ impl Edit {
                 verify_scene(id, "renaming")?;
                 store::rename_scene(loro, id, &name)?;
             }
-            Edit::AddLeaf { id, scene } => {
+            Edit::AddFileScene { id, scene } => {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                verify_assets(&scene.leaf, "adding")?;
-                store::insert_leaf(loro, id, &scene.name, scene.origin.as_ref(), &scene.leaf)?;
+                verify_assets(&scene.files, "adding")?;
+                store::insert_file_scene(
+                    loro,
+                    id,
+                    &scene.name,
+                    scene.origin.as_ref(),
+                    &scene.content,
+                    &scene.files,
+                )?;
             }
-            Edit::UpdateLeaf { id, origin, leaf } => {
-                verify_scene(id, "updating")?
-                    .leaf()
-                    .with_internal_context(|| format!("updating scene {id}, which is no leaf"))?;
-                verify_assets(&leaf, "updating")?;
-                store::update_leaf(loro, id, origin.as_ref(), &leaf)?;
+            Edit::UpdateFileScene {
+                id,
+                origin,
+                content,
+                files,
+            } => {
+                if verify_scene(id, "updating")?.content.has_editor() {
+                    return Err(internal_error!(
+                        "updating scene {id}, which was not read from a file"
+                    ));
+                }
+                verify_assets(&files, "updating")?;
+                store::update_file_scene(loro, id, origin.as_ref(), &content, &files)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {
@@ -288,6 +304,7 @@ impl Edit {
 mod tests {
     use super::*;
     use crate::command::History;
+    use crate::document::new_scene_id;
     use crate::document::test_support::*;
     use crate::document::{AssetFile, NodeIdMinter, input_id};
     use std::collections::BTreeSet;
@@ -304,7 +321,7 @@ mod tests {
                 .graph()
                 .nodes()
                 .map(|(id, node)| {
-                    let what = node.payload.name(&document.catalog());
+                    let what = node.payload.name(document.resolved_scenes());
                     let pin_values = format!("{:?}", node.payload.pin_values());
                     (id, node.pos, what, pin_values)
                 })
@@ -399,7 +416,7 @@ mod tests {
 
         let node = document.node(id).unwrap();
         assert_eq!(node.pos, Pos2::new(7.0, 8.0));
-        assert_eq!(node.payload.name(&document.catalog()), "post.fs");
+        assert_eq!(node.payload.name(document.resolved_scenes()), "post.fs");
     }
 
     /// The wires go with the node: an edit leaves no wire to a node that is
@@ -433,7 +450,7 @@ mod tests {
         assert_eq!(occupied.unwrap_err().kind(), utils::ErrorKind::Internal);
         assert_eq!(document.graph().wires().len(), 1, "nothing was fixed up");
 
-        let other_scene = SceneId::new().unwrap();
+        let other_scene = new_scene_id().unwrap();
         Edit::AddScene {
             id: other_scene,
             name: "Other".to_owned(),

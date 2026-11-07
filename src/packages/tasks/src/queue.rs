@@ -21,7 +21,8 @@ pub(crate) enum Entry {
     /// A task's future, woken and waiting to be polled.
     Future(Runnable<Arc<Record>>),
     /// A slice's closure waiting for the lane's resource. It runs as its task
-    /// says, so the entry holds the task.
+    /// says, so the entry holds the task: code looking for a task's own entry
+    /// matches `Future` only.
     Slice {
         task: Arc<Record>,
         slice: Arc<Slice>,

@@ -41,7 +41,7 @@ env:
   CARGO_TERM_COLOR: always
   APP_ID: com.coollab_art.Coollab
   RESOURCES: src/apps/editor/app-resources
-  NODES: src/apps/editor/res
+  RESOURCES: src/apps/editor/res
 
 jobs:
   gate:
@@ -154,7 +154,7 @@ jobs:
       - name: Package
         run: |
           cp src/target/release/editor.exe package/Coollab/Coollab.exe
-          cp -r "$NODES" package/Coollab/res
+          cp -r "$RESOURCES" package/Coollab/res
           curl -fsSL https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler/main/LICENSE.TXT -o package/Coollab/licenses/dxc.txt
           (cd package && 7z a -tzip "../Coollab-$VERSION-windows-x86_64.zip" Coollab)
       - uses: actions/upload-artifact@v7
@@ -200,7 +200,7 @@ jobs:
             src/target/x86_64-apple-darwin/release/editor
           sed -e "s/@VERSION@/$VERSION/" -e "s/@BUILD@/${{ github.run_number }}/" "$RESOURCES/Info.plist" > "$app/Info.plist"
           cp "$RESOURCES/icons/Coollab.icns" "$app/Resources/"
-          cp -r "$NODES" "$app/Resources/res"
+          cp -r "$RESOURCES" "$app/Resources/res"
           cp -r licenses/. "$app/Resources/"
       # Coollab v1's recipe, plus the entitlements the hardened runtime needs for audio input and the camera.
       - name: Sign and notarize
@@ -270,7 +270,7 @@ jobs:
           prefix=staging/Coollab
           mkdir -p "$prefix/bin" "$prefix/share/coollab" "$prefix/share/applications" "$prefix/share/metainfo" "$prefix/share/icons"
           install -m 755 src/target/release/editor "$prefix/bin/Coollab"
-          cp -r "$NODES" "$prefix/share/coollab/res"
+          cp -r "$RESOURCES" "$prefix/share/coollab/res"
           cp -r licenses/. "$prefix/share/coollab/"
           cp -r "$RESOURCES/icons/hicolor" "$prefix/share/icons/"
           cp "$RESOURCES/$APP_ID.desktop" "$prefix/share/applications/"

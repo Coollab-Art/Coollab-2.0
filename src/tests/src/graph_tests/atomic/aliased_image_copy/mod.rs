@@ -10,10 +10,10 @@
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::gpu_helpers::DtnSideBySide;
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
+use isf::DtnSideBySide;
 use runtime::operations::{prelude::ShaderStage, wgpu};
 use values::prelude::*;
 

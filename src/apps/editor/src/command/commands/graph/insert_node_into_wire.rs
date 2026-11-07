@@ -42,7 +42,7 @@ impl Command for InsertNodeIntoWire {
         };
         let id = ctx.node_ids.mint();
         let authored = placed_node(ctx, &self.placing)?;
-        let payload = GraphNode::new(&ctx.document.catalog(), authored.clone(), id);
+        let payload = GraphNode::new(ctx.document.resolved_scenes(), authored.clone(), id);
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the node is then drawn at.

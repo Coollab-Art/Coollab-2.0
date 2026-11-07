@@ -183,9 +183,9 @@ impl EditorState {
             };
             let users: Vec<SceneId> = self
                 .document
-                .leaf_scenes()
-                .filter(|(_, _, leaf)| leaf.assets().contains(asset))
-                .map(|(id, _, _)| id)
+                .file_scenes()
+                .filter(|(_, scene)| scene.assets().contains(asset))
+                .map(|(id, _)| id)
                 .collect();
             let nodes = self
                 .document

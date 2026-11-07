@@ -1,6 +1,6 @@
 //! Which tabs the editor has, how they are laid out, and what each one draws.
 
-use compiler_frontend::scene_library::SceneLibrary;
+use coollab_scenes::SceneLibrary;
 use std::time::Duration;
 use utils::ImageSize;
 

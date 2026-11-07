@@ -25,7 +25,7 @@ use crate::document::{Document, GraphNode, NodeId, SceneId};
 use crate::errors::{Errors, take_highlighted_node};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
-use compiler_frontend::scene_library::SceneLibrary;
+use coollab_scenes::SceneLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,

@@ -33,7 +33,8 @@ fn main(@builtin(vertex_index) in_vertex_index: u32) -> VertexOutput {
 ";
 
 /// [`FULLSCREEN_VERTEX_WGSL`] parsed once for the process rather than once per
-/// pass - the source is a constant, so every parse would produce the same module.
+/// pass - the source is a constant, so every parse would produce the same module
+/// (`naga::Module` is `Sync`, so one can be shared).
 static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(|| {
     naga::front::wgsl::parse_str(FULLSCREEN_VERTEX_WGSL)
         .context("the fullscreen vertex shader does not compile")

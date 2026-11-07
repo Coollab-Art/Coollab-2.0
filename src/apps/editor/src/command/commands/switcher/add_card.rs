@@ -34,10 +34,10 @@ impl Command for AddCard {
         let Some(definition) = self.placing.definition(ctx) else {
             return self.placing.require(ctx);
         };
-        if !definition.is_scene() {
+        if !definition.is_generator() {
             return Availability::Unavailable {
                 reason: format!(
-                    "{} takes an image, so it modifies a scene rather than being one - put it after the switcher instead",
+                    "{} takes an image, so it modifies one rather than generating one - put it after the switcher instead",
                     self.placing.name()
                 ),
             };

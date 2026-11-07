@@ -1,0 +1,15 @@
+[package]
+edition = "2024"
+name = "scene-format"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+# Internal
+compiler = {path = "../compiler"}
+runtime = {path = "../runtime"}
+utils = {path = "../utils"}
+# External
+schemars = {workspace = true, features = ["derive"]}
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}

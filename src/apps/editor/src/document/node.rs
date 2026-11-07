@@ -1,15 +1,17 @@
 //! A node the user placed - what they authored and the instance it makes -
 //! and the pin ids and helpers the commands place nodes with.
 
-use super::{NodeId, ProjectCatalog, SceneId};
+use super::{NodeId, SceneId};
 use crate::node_graph::{ACTIVE_SCENE, SwitcherNode};
 use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler::variable_id_of_unwired_pin;
-use compiler_frontend::scene_library::{NodeConfig, NodeDefinition, switcher_definition_id};
-use compiler_frontend::ui_graph::instantiate;
+use coollab_formats::NodeConfig;
+use coollab_formats::ui_graph::instantiate;
+use coollab_scenes::switcher_definition_id;
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
+use scene_format::{NodeDefinition, ResolvedScenes};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use utils::{Error, user_error};
@@ -32,7 +34,8 @@ pub struct GraphNode {
     /// a node's pin set can depend on what was authored on it. Derived, never
     /// edited: rebuilt through the same `instantiate` compilation uses, so the
     /// pins drawn and the pins compiled cannot disagree. `None` while the
-    /// definition is missing, which callers must read as "nothing known yet"
+    /// definition is missing or does not instantiate (its source no longer
+    /// parses), which callers must read as "nothing known yet"
     /// rather than "this node takes nothing".
     /// See `181-Pins Belong to the Node.md`.
     pub(super) instance: Option<Box<dyn ErasedDataNode>>,
@@ -89,9 +92,9 @@ pub struct SceneNode {
 impl GraphNode {
     /// `id` is what separates two instances of one definition - it becomes the
     /// instance label, which is the variable-ID scope.
-    pub fn new(catalog: &ProjectCatalog, authored: AuthoredNode, id: NodeId) -> Self {
+    pub fn new(scenes: &ResolvedScenes, authored: AuthoredNode, id: NodeId) -> Self {
         let mut node = Self::uninstantiated(authored, BTreeMap::new());
-        node.reinstantiate(catalog, id);
+        node.reinstantiate(scenes, id);
         node
     }
 
@@ -108,15 +111,15 @@ impl GraphNode {
         }
     }
 
-    pub(super) fn reinstantiate(&mut self, catalog: &ProjectCatalog, id: NodeId) {
-        self.instance_label = format!("{} #{}", self.name(catalog), id);
-        self.instance = instantiate(catalog, &self.config(), &self.instance_label).ok();
+    pub(super) fn reinstantiate(&mut self, scenes: &ResolvedScenes, id: NodeId) {
+        self.instance_label = format!("{} #{}", self.name(scenes), id);
+        self.instance = instantiate(scenes, &self.config(), &self.instance_label).ok();
     }
 
     /// What the node is called: its scene's name, or what it is.
-    pub fn name(&self, catalog: &ProjectCatalog) -> String {
+    pub fn name(&self, scenes: &ResolvedScenes) -> String {
         match &self.authored {
-            AuthoredNode::Scene(node) => catalog.name(node.scene).to_owned(),
+            AuthoredNode::Scene(node) => scenes.name(node.scene).to_owned(),
             AuthoredNode::Switcher(_) => switcher_definition_id().name,
         }
     }
@@ -197,7 +200,7 @@ impl GraphNode {
         self.authored.scenes()
     }
 
-    /// What the user authored, in the form `compiler-frontend` instantiates.
+    /// What the user authored, in the form `coollab-formats` instantiates.
     pub fn config(&self) -> NodeConfig<SceneId> {
         match &self.authored {
             AuthoredNode::Scene(node) => NodeConfig::Plain(node.scene),

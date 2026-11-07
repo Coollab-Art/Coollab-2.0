@@ -87,7 +87,7 @@ fn redo(editor: &mut TestEditor) {
 fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
     let scene = shown_scene(editor);
     let node = editor.node(AddNode {
-        placing: compiler_frontend::scene_library::switcher_definition_id().into(),
+        placing: coollab_scenes::switcher_definition_id().into(),
         scene,
         pos: Pos2::ZERO,
     });
@@ -104,12 +104,9 @@ fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
 
 /// `content` loaded as the node file `name`, as the watcher hands an edit on.
 fn reload_node_file(editor: &mut TestEditor, name: &str, content: &str) {
-    let (entry, warnings) = compiler_frontend::scene_library::LibraryEntry::parse(
-        std::path::Path::new("nodes"),
-        &def_id(name),
-        content,
-    )
-    .unwrap();
+    let (entry, warnings) =
+        coollab_scenes::LibraryEntry::parse(std::path::Path::new("nodes"), &def_id(name), content)
+            .unwrap();
     editor.apply_node_file_changes(
         vec![crate::scene_library::NodeFileChange::Upsert { entry, warnings }],
         None,

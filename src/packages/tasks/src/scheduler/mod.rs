@@ -121,6 +121,8 @@ pub(crate) struct Inner {
 pub struct Tasks(pub(crate) Arc<Inner>);
 
 impl Tasks {
+    /// On wasm it starts no workers: the app polls the Cpu and Blocking lanes
+    /// from its main thread too, with `&mut ()` as their resource.
     pub fn new(config: Config) -> Result<Self> {
         Self::with_clock(config, Arc::new(Instant::now))
     }
@@ -169,8 +171,9 @@ impl Tasks {
 
     /// Called, from whichever thread it happens on, with a snapshot of a
     /// task as it is spawned (`Queued`) and as it ends (`Done`, `Failed` or
-    /// `Cancelled`). What a client's event stream is fed from. Set once; a
-    /// second hook is ignored.
+    /// `Cancelled`). What a client's event stream is fed from. That thread
+    /// may be a worker inside the task's last poll, so keep the hook to a
+    /// send. Set once; a second hook is ignored.
     pub fn set_event_hook(&self, hook: impl Fn(TaskInfo) + Send + Sync + 'static) {
         let _ = self.0.event_hook.set(Box::new(hook));
     }
@@ -198,8 +201,8 @@ impl Tasks {
         ));
     }
 
-    /// Entering Perform cancels every running `InPerform::Hold` task and
-    /// holds the queued ones; leaving it releases them. Tasks that `Refuse`
+    /// Entering Perform cancels every started `InPerform::Hold` task and
+    /// holds the ones that never ran; leaving it releases them. Tasks that `Refuse`
     /// are the caller's to deal with before entering, from the snapshot.
     pub fn set_perform(&self, on: bool) {
         self.0.set_perform(on);

@@ -38,7 +38,7 @@ use crate::project::{Origins, Projects};
 use crate::quit::Quit;
 use crate::settings::Settings;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
-use compiler_frontend::scene_library::SceneLibrary;
+use coollab_scenes::SceneLibrary;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::collections::HashMap;

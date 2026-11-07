@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneFile, SceneId};
+use crate::document::{Edit, SceneFile, new_scene_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -22,7 +22,7 @@ pub struct AddExported {
 impl Command for AddExported {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let file = self.scene;
-        let scene = SceneId::new()?;
+        let scene = new_scene_id()?;
         ctx.apply(Edit::AddScene {
             id: scene,
             name: file.name,

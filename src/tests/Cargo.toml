@@ -7,7 +7,9 @@ publish = false
 [dependencies]
 # Internal
 compiler = {path = "../packages/compiler"}
+isf = {path = "../packages/scene-formats/isf"}
 runtime = {path = "../packages/runtime"}
+shadertoy = {path = "../packages/scene-formats/shadertoy"}
 utils = {path = "../packages/utils"}
 values = {path = "../packages/values"}
 variables = {path = "../packages/variables"}

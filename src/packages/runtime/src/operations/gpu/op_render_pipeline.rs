@@ -103,7 +103,8 @@ impl Operation for OpRenderPipeline {
 impl OpRenderPipeline {
     /// A `None` entry in `bind_group_layouts` is an empty `@group(N)` slot: it keeps
     /// the array index-aligned (slot N is `@group(N)`, a wgpu requirement) without
-    /// demanding a bind group be set at draw. Captures wgpu's async errors
+    /// demanding a bind group be set at draw - a `Some` slot demands one, even for
+    /// an entry-less layout. Captures wgpu's async errors
     /// (see `27-Wgpu Error Handling.md`); see
     /// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
     fn link(

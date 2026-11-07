@@ -1,64 +1,43 @@
-//! Leaves brought into the project from elsewhere: a library entry placed, a
+//! Scenes brought into the project from elsewhere: a library entry placed, a
 //! file of the user's imported, either's newer version. The project holds its
 //! own copy, so it keeps working whatever happens to where it came from, and
 //! only changes when the user accepts a newer version - or follows it. The
-//! files a leaf reads become assets, held by one rule ([`Document::asset_for`]),
+//! files a scene reads become assets, held by one rule ([`Document::asset_for`]),
 //! copied in afterwards (`project::CopyAssetFiles`): edits never touch files.
 //! See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{
-    Asset, AssetFile, AssetId, Document, Edit, ImageLeaf, IsfLeaf, Leaf, LeafScene, NewVersion,
-    Origin, SceneId,
+    Asset, AssetFile, AssetId, Document, Edit, NewVersion, Origin, PortableScene, SceneId,
 };
-use compiler_frontend::isf_source::ImportedFile;
-use compiler_frontend::scene_library::{DefinitionSource, SceneLibrary};
+use coollab_scenes::{ImportedFile, SceneLibrary};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
 
 impl Document {
-    /// The leaf scene of `version`, named `name`, and the edits its files need
+    /// The scene of `version`, named `name`, and the edits its files need
     /// before it is added - each held as [`Self::asset_for`] says, replacing
-    /// the one the scene at `previous` held in its place.
-    pub fn leaf_of(
+    /// the one the scene at `previous` held under the same name.
+    pub fn scene_from(
         &self,
         name: &str,
         version: NewVersion,
         previous: Option<SceneId>,
-    ) -> Result<(LeafScene, Vec<Edit>)> {
-        let previous_leaf = previous
+    ) -> Result<(PortableScene, Vec<Edit>)> {
+        let previous_files = previous
             .and_then(|scene| self.scenes.get(&scene))
-            .and_then(|scene| scene.leaf());
+            .map(|scene| scene.files());
         let mut edits = Vec::new();
-        let leaf = match &version.source {
-            DefinitionSource::Isf(source) => {
-                let mut imported = BTreeMap::new();
-                for (path, file) in &source.imported {
-                    let previous_asset = match previous_leaf {
-                        Some(Leaf::Isf(isf)) => isf.imported.get(path).copied(),
-                        _ => None,
-                    };
-                    let id = self.asset_for(file, previous_asset, previous, &mut edits)?;
-                    imported.insert(path.clone(), id);
-                }
-                Leaf::Isf(IsfLeaf {
-                    source: source.text.clone(),
-                    vertex_shader: source.vertex_shader.clone(),
-                    imported,
-                })
-            }
-            DefinitionSource::Image(file) => {
-                let previous_asset = match previous_leaf {
-                    Some(Leaf::Image(image)) => Some(image.asset),
-                    _ => None,
-                };
-                let asset = self.asset_for(file, previous_asset, previous, &mut edits)?;
-                Leaf::Image(ImageLeaf { asset })
-            }
-        };
-        let scene = LeafScene {
+        let mut files = BTreeMap::new();
+        for (file_name, file) in &version.source.files {
+            let previous_asset = previous_files.and_then(|files| files.get(file_name).copied());
+            let id = self.asset_for(file, previous_asset, previous, &mut edits)?;
+            files.insert(file_name.clone(), id);
+        }
+        let scene = PortableScene {
             name: name.to_owned(),
             origin: Some(version.origin),
-            leaf,
+            content: version.source.content,
+            files,
         };
         Ok((scene, edits))
     }
@@ -104,12 +83,12 @@ impl Document {
         Ok(id)
     }
 
-    /// The leaf of this origin the project already holds, to share it rather
+    /// The scene of this origin the project already holds, to share it rather
     /// than copy again.
     pub fn existing_copy(&self, origin: &Origin) -> Option<SceneId> {
-        self.leaf_scenes()
-            .find(|(_, scene, _)| scene.origin() == Some(origin))
-            .map(|(id, _, _)| id)
+        self.file_scenes()
+            .find(|(_, scene)| scene.origin() == Some(origin))
+            .map(|(id, _)| id)
     }
 
     /// The library's version of what the scene at `scene` was placed from,
@@ -130,11 +109,12 @@ impl Document {
             .with_internal_context(|| format!("updating scene {scene}, which is not there"))?
             .name()
             .to_owned();
-        let (updated, mut edits) = self.leaf_of(&name, version, Some(scene))?;
-        edits.push(Edit::UpdateLeaf {
+        let (updated, mut edits) = self.scene_from(&name, version, Some(scene))?;
+        edits.push(Edit::UpdateFileScene {
             id: scene,
             origin: updated.origin,
-            leaf: updated.leaf,
+            content: updated.content,
+            files: updated.files,
         });
         Ok(edits)
     }
@@ -152,8 +132,9 @@ impl Document {
 
     /// Whether a scene other than `scene` uses the asset.
     fn asset_used_elsewhere(&self, asset: AssetId, scene: Option<SceneId>) -> bool {
-        self.leaf_scenes()
-            .any(|(id, _, leaf)| Some(id) != scene && leaf.assets().contains(&asset))
+        self.scenes
+            .iter()
+            .any(|(id, held)| Some(*id) != scene && held.assets().contains(&asset))
     }
 }
 
@@ -161,7 +142,8 @@ impl Document {
 mod tests {
     use super::*;
     use crate::document::test_support::def_id;
-    use compiler_frontend::scene_library::LibraryEntry;
+    use crate::document::{Content, new_scene_id};
+    use coollab_scenes::LibraryEntry;
     use std::path::Path;
 
     const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
@@ -179,12 +161,13 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
     fn copy(document: &mut Document, entry: &LibraryEntry, previous: Option<SceneId>) -> SceneId {
         let version = NewVersion::of_entry(entry).unwrap();
-        let id = previous.unwrap_or_else(|| SceneId::new().unwrap());
+        let id = previous.unwrap_or_else(|| new_scene_id().unwrap());
         let edits = match previous {
             Some(scene) => document.update_edits(scene, version).unwrap(),
             None => {
-                let (scene, mut edits) = document.leaf_of(&entry.id.name, version, None).unwrap();
-                edits.push(Edit::AddLeaf { id, scene });
+                let (scene, mut edits) =
+                    document.scene_from(&entry.id.name, version, None).unwrap();
+                edits.push(Edit::AddFileScene { id, scene });
                 edits
             }
         };
@@ -195,10 +178,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
     }
 
     fn imported(document: &Document, scene: SceneId) -> AssetId {
-        let Some(Leaf::Isf(isf)) = document.scene(scene).unwrap().leaf() else {
-            panic!("scene {scene} is no ISF");
-        };
-        isf.imported["noise.png"]
+        let scene = document.scene(scene).unwrap();
+        assert!(matches!(scene.content(), Some(Content::Isf(_))), "no ISF");
+        scene.files()["noise.png"]
     }
 
     /// Updating one of two ISFs sharing an image to a new version of it

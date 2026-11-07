@@ -1,0 +1,16 @@
+[package]
+edition = "2024"
+name = "shadertoy"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+# Internal
+compiler = {path = "../../compiler"}
+glsl-utils = {path = "../../glsl-utils"}
+runtime = {path = "../../runtime"}
+utils = {path = "../../utils"}
+values = {path = "../../values"}
+variables = {path = "../../variables"}
+# External
+naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}

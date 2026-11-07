@@ -1,0 +1,21 @@
+[package]
+edition = "2024"
+name = "coollab-scenes"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# Internal
+compiler = {path = "../compiler"}
+coollab-formats = {path = "../scene-formats/coollab"}
+image-file = {path = "../scene-formats/image-file"}
+isf = {path = "../scene-formats/isf"}
+runtime = {path = "../runtime"}
+scene-format = {path = "../scene-format"}
+utils = {path = "../utils"}
+# External
+schemars = {workspace = true, features = ["derive"]}
+serde = {workspace = true, features = ["derive"]}
+
+[dev-dependencies]
+tempfile = {workspace = true}

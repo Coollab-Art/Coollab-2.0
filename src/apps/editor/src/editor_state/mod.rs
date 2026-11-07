@@ -45,7 +45,7 @@ use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
 
-use compiler_frontend::scene_library::SceneLibrary;
+use coollab_scenes::SceneLibrary;
 use runtime::{Runtime, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
@@ -102,7 +102,7 @@ pub struct EditorEnvironment {
     #[cfg(not(target_arch = "wasm32"))]
     pub library_events: LibraryEvents,
     pub scene_library: SceneLibrary,
-    /// Whether the node files under `scene_library`'s folders are loaded, off
+    /// Whether the library files under `scene_library`'s folders are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with
     /// them. `false` for a library that never changes.
     pub load_node_files: bool,

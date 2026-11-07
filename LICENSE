@@ -2,10 +2,11 @@ Coollab is made of applications and of libraries, under two licenses.
 
 Applications - GNU General Public License v3.0 or later (see LICENSE-GPL-3.0):
   src/apps/
-  src/packages/compiler-frontend/
+  src/packages/coollab-scenes/
+  src/packages/scene-formats/coollab/
 
 Libraries and tooling - Boost Software License 1.0 (see LICENSE-BSL-1.0):
-  src/packages/ (except compiler-frontend)
+  src/packages/ (except the two above)
   src/tests/
   src/xtask/
 

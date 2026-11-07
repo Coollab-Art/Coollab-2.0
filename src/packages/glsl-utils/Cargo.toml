@@ -1,0 +1,14 @@
+[package]
+edition = "2024"
+name = "glsl-utils"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+# Internal
+runtime = {path = "../runtime"}
+utils = {path = "../utils"}
+values = {path = "../values"}
+# External
+glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
+naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}

@@ -3,8 +3,9 @@
 //! the scene, so two peers' first nodes in it can't overwrite each other - a
 //! map of nodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A node is a map of what was authored, its position
-//! and, created with it, a map of its pin values. A leaf scene holds what it
-//! runs, each field under its own key. Each scene is contained: it is
+//! and, created with it, a map of its pin values. A scene read from a file
+//! holds what its format holds, each field under its own key, and the assets
+//! its files are. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
 //! the assets - the files they use - keyed by id, one of the sessions that
 //! wrote to the document - who each is - keyed by session, one of who misses
@@ -13,9 +14,8 @@
 //! and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
 //! Copies.md`.
 
-use super::{
-    Asset, AssetId, AuthoredNode, Field, ImageLeaf, IsfLeaf, Leaf, NodeId, Origin, Person, SceneId,
-};
+use super::{Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, SceneId};
+use coollab_scenes::Content;
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, Index, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -30,14 +30,15 @@ const NAME: &str = "name";
 const ORDER: &str = "order";
 const KIND: &str = "kind";
 const GRAPH: &str = "graph";
-const SOURCE: &str = "source";
+const FRAGMENT: &str = "fragment";
+const VERTEX: &str = "vertex";
+const FILES: &str = "files";
 const ORIGIN: &str = "origin";
 const NODES: &str = "nodes";
 const WIRES: &str = "wires";
 const AUTHORED: &str = "authored";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
-const ASSET: &str = "asset";
 const ASSETS: &str = "assets";
 const SESSIONS: &str = "sessions";
 const MISSING: &str = "missing";
@@ -45,8 +46,6 @@ const FILE: &str = "file";
 const COPY_FROM: &str = "copy_from";
 const REVISION: &str = "revision";
 const CONTENT_HASH: &str = "content_hash";
-const VERTEX_SHADER: &str = "vertex_shader";
-const IMPORTED: &str = "imported";
 const TAGS: &str = "tags";
 const FOLLOWS_ORIGIN: &str = "follows_origin";
 
@@ -59,11 +58,14 @@ pub(super) struct StoredScene {
     pub follows_origin: bool,
     pub origin: Option<Origin>,
     pub content: StoredContent,
+    /// The asset each file the content reads loads, by name.
+    pub files: BTreeMap<String, AssetId>,
 }
 
 pub(super) enum StoredContent {
     Graph(StoredGraph),
-    Leaf(Leaf),
+    /// What its format holds, for a scene read from a file.
+    File(Content),
 }
 
 pub(super) struct StoredGraph {
@@ -74,11 +76,12 @@ pub(super) struct StoredGraph {
     pub wires: BTreeSet<Wire<NodeId>>,
 }
 
-impl StoredScene {
-    pub fn leaf(&self) -> Option<&Leaf> {
-        match &self.content {
-            StoredContent::Leaf(leaf) => Some(leaf),
+impl StoredContent {
+    /// What its format holds, for a scene read from a file.
+    pub fn file_content(&self) -> Option<&Content> {
+        match self {
             StoredContent::Graph(_) => None,
+            StoredContent::File(content) => Some(content),
         }
     }
 }
@@ -93,15 +96,26 @@ struct SceneFields {
     follows_origin: bool,
     #[serde(default)]
     origin: Option<Origin>,
+    #[serde(default)]
+    files: BTreeMap<String, AssetId>,
     #[serde(flatten)]
     content: ContentFields,
 }
 
-/// The fields of each kind, told apart by `kind`: [`Leaf`]'s tag, and
-/// `graph`.
+/// The fields of each kind, told apart by `kind`: `graph`, or one of
+/// [`Content`]'s tags - the same `kind` field, read by the one enum that
+/// knows every format, through `untagged`, since a tag on a struct is written
+/// but never checked on read.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ContentFields {
+    Graph(GraphFields),
+    File(Content),
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum ContentFields {
+enum GraphFields {
     Graph {
         #[serde(default)]
         order: f64,
@@ -110,8 +124,6 @@ enum ContentFields {
         #[serde(default)]
         wires: BTreeMap<String, WireSource>,
     },
-    Isf(IsfLeaf),
-    Image(ImageLeaf),
 }
 
 /// A node as the document holds it.
@@ -144,15 +156,16 @@ pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -
     Ok(())
 }
 
-/// A leaf scene: its nodes name it.
-pub(super) fn insert_leaf(
+/// A scene read from a file: its nodes name it.
+pub(super) fn insert_file_scene(
     doc: &LoroDoc,
     id: SceneId,
     name: &str,
     origin: Option<&Origin>,
-    leaf: &Leaf,
+    content: &Content,
+    files: &BTreeMap<String, AssetId>,
 ) -> Result<()> {
-    write_leaf(&new_scene(doc, id, name)?, origin, leaf)
+    write_file_scene(&new_scene(doc, id, name)?, origin, content, files)
 }
 
 /// A scene, its tags made with it, so two peers' first tags on it can't
@@ -199,22 +212,31 @@ pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> R
     Ok(())
 }
 
-/// What the leaf at `id` runs and where it came from, replaced: the newer
+/// What the scene at `id` holds and where it came from, replaced: the newer
 /// version of its origin.
-pub(super) fn update_leaf(
+pub(super) fn update_file_scene(
     doc: &LoroDoc,
     id: SceneId,
     origin: Option<&Origin>,
-    leaf: &Leaf,
+    content: &Content,
+    files: &BTreeMap<String, AssetId>,
 ) -> Result<()> {
-    write_leaf(&scene(doc, id)?, origin, leaf)
+    write_file_scene(&scene(doc, id)?, origin, content, files)
 }
 
-fn write_leaf(scene: &LoroMap, origin: Option<&Origin>, leaf: &Leaf) -> Result<()> {
+fn write_file_scene(
+    scene: &LoroMap,
+    origin: Option<&Origin>,
+    content: &Content,
+    files: &BTreeMap<String, AssetId>,
+) -> Result<()> {
     scene
         .insert(ORIGIN, to_loro(&origin)?)
         .internal_context("could not write a scene")?;
-    write_fields(scene, leaf)
+    scene
+        .insert(FILES, to_loro(files)?)
+        .internal_context("could not write a scene")?;
+    write_fields(scene, content)
 }
 
 pub(super) fn insert_asset(doc: &LoroDoc, id: AssetId, asset: &Asset) -> Result<()> {
@@ -417,11 +439,11 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
         .into_iter()
         .map(|(id, fields)| {
             let content = match fields.content {
-                ContentFields::Graph {
+                ContentFields::Graph(GraphFields::Graph {
                     order,
                     nodes,
                     wires,
-                } => StoredContent::Graph(StoredGraph {
+                }) => StoredContent::Graph(StoredGraph {
                     order,
                     nodes: nodes
                         .into_iter()
@@ -432,8 +454,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                         .map(|(key, source)| parse_wire(&key, source))
                         .collect::<Result<_>>()?,
                 }),
-                ContentFields::Isf(isf) => StoredContent::Leaf(Leaf::Isf(isf)),
-                ContentFields::Image(image) => StoredContent::Leaf(Leaf::Image(image)),
+                ContentFields::File(content) => StoredContent::File(content),
             };
             let scene = StoredScene {
                 name: fields.name,
@@ -441,6 +462,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 follows_origin: fields.follows_origin,
                 origin: fields.origin,
                 content,
+                files: fields.files,
             };
             Ok((id.parse()?, scene))
         })
@@ -479,16 +501,7 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
     // A scene or a node the undo deleted loses a teammate's changes to it with
     // it: accepted, see 209.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
-        for field in [
-            NAME,
-            ORDER,
-            SOURCE,
-            VERTEX_SHADER,
-            IMPORTED,
-            ORIGIN,
-            ASSET,
-            FOLLOWS_ORIGIN,
-        ] {
+        for field in [NAME, ORDER, FRAGMENT, VERTEX, FILES, ORIGIN, FOLLOWS_ORIGIN] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
         if let (Some(old_nodes), Some(nodes)) =

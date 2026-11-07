@@ -65,8 +65,8 @@ impl Runtime {
         Self::create(wgpu, None)
     }
 
-    /// Create a Runtime that shares an existing wgpu device/queue/adapter.
-    /// Used to share GPU resources with an external renderer (e.g. Blitz/Vello).
+    /// Create a Runtime that shares an existing wgpu device/queue/adapter, which
+    /// must come from `request_gpu` (see `WgpuContext::new_from_existing`).
     pub fn new_from_existing(
         adapter: wgpu::Adapter,
         device: wgpu::Device,

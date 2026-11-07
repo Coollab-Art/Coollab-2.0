@@ -9,7 +9,7 @@ use serde_json::json;
 use utils::Result;
 
 /// What is wrong right now (`active`: the compile error over the preview, a
-/// node file that does not parse, ...) and everything reported this session
+/// library file that does not parse, ...) and everything reported this session
 /// (`history`, oldest first, with `cleared` on a condition since fixed).
 /// Each error says its `kind` - `user` can be fixed by the user, `internal`
 /// is a bug on our side, `unsupported` a feature we lack - its `fixes`, and

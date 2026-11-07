@@ -4,7 +4,7 @@ use crate::document::{Document, NodeId, input_id};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::quit::Quit;
-use compiler_frontend::scene_library::SceneLibrary;
+use coollab_scenes::SceneLibrary;
 use values::prelude::Value;
 use variables::prelude::VariableStore;
 

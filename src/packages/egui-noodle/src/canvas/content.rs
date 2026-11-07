@@ -7,8 +7,8 @@ use egui::{Color32, Ui};
 /// change - a value edited in a widget, a card clicked - it reports to the
 /// application through whatever channel the implementing type carries (a
 /// command queue, say), and the application applies it afterwards, exactly
-/// as it applies the canvas's own events. Why read-only: `6-Application Owns
-/// Identity.md`.
+/// as it applies the canvas's own events. Why read-only:
+/// `200-Application Owns Identity.md`.
 ///
 /// The `Ui` handed to each method is inside the node's frame, with its style
 /// pre-scaled so text stays crisp when zoomed in: sizes read from the `Ui`

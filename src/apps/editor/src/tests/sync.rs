@@ -12,8 +12,8 @@ use super::{connect, place, undo};
 use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_authored;
 use crate::document::{
-    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_definitions,
-    input_id, session_name,
+    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, input_id, resolve_scenes,
+    session_name,
 };
 use crate::project::{
     Heartbeat, ImportMode, ProjectFile, ReadFromOthers, read_document, write_heartbeat,
@@ -46,7 +46,7 @@ impl Teammate {
             index: 0,
         }
         .path(folder);
-        let definitions = derive_definitions(&loro).unwrap();
+        let definitions = resolve_scenes(&loro).unwrap();
         Self {
             document: Document::from_loro(loro, definitions).unwrap(),
             written: 0,

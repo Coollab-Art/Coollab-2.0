@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, SceneId};
+use crate::document::{Edit, new_scene_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -14,7 +14,7 @@ pub struct Add;
 
 impl Command for Add {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let id = SceneId::new()?;
+        let id = new_scene_id()?;
         let taken: Vec<&str> = ctx
             .document
             .graph_scenes()

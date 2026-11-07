@@ -122,7 +122,9 @@ impl WgpuContext {
         Self::create(&instance, None).await
     }
 
-    /// For sharing GPU resources with an external renderer (e.g. Blitz/Vello).
+    /// Adopts a device the host created, for sharing GPU resources with it. The
+    /// device must come from `request_gpu`, which asks for the features we need.
+    /// Replaces the host's uncaptured-error and device-lost callbacks.
     pub fn new_from_existing(
         adapter: wgpu::Adapter,
         device: wgpu::Device,

@@ -8,8 +8,8 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::flat_color_fallback;
 use compiler::ir::*;
-use compiler::shadertoy::DtnShadertoy;
 use runtime::operations::prelude::FrameHistoryId;
+use shadertoy::DtnShadertoy;
 use values::prelude::*;
 
 // TODO(Text) the test image should be showing the frame index as text in the middle of the image. This makes it a lot easier to visually confirm the thing is working as expected.

@@ -54,7 +54,7 @@ impl DtnUniformBuffer {
     /// Feeds each producer into the field pin of the same name. Errs when a name
     /// is unknown or the producer's type differs from the reflected field type -
     /// it never converts, because **whoever collects a producer inserts the
-    /// explicit convert** (`convert_to_if_needed`, compiler-frontend), so a
+    /// explicit convert** (`convert_to_if_needed`), so a
     /// conversion is always a visible graph node rather than something a wiring
     /// loop slips in.
     pub fn connect_uniforms(&mut self, uniforms: UniformProducers) -> Result<()> {

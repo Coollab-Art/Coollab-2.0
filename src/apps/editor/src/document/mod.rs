@@ -1,6 +1,6 @@
-//! The document the user authors: its scenes - node graphs, and the leaves
-//! their nodes run - and their translation into the UI-agnostic `UiGraph`
-//! that `compiler-frontend` compiles. View state - pan, zoom, selection, what
+//! The document the user authors: its scenes - node graphs, and the scenes
+//! read from files their nodes run - and their translation into the
+//! UI-agnostic `UiGraph` that `coollab-formats` compiles. View state - pan, zoom, selection, what
 //! the preview shows - lives in `node_graph`, not here.
 //!
 //! The graph is private: the only way to change it is an [`Edit`], applied
@@ -11,12 +11,11 @@
 //! Here, `Document`; a scene of any kind in `scene`; how they are projected
 //! from the Loro document in `projection`, the layout of that document in
 //! `store`, the edits in `edit`, what compilation reads in `translation`, a
-//! node in `node`, its id in `node_id`, what a leaf runs in `catalog`, leaves
-//! brought in from elsewhere in `copy`, the files the project uses in
-//! `asset`, a scene on its own in `scene_file`.
+//! node in `node`, its id in `node_id`, what a scene read from a file runs
+//! in `resolve`, scenes brought in from elsewhere in `copy`, the files the
+//! project uses in `asset`, a scene on its own in `scene_file`.
 
 mod asset;
-mod catalog;
 mod conflicts;
 mod copy;
 mod edit;
@@ -24,6 +23,7 @@ mod node;
 mod node_id;
 mod person;
 mod projection;
+mod resolve;
 mod scene;
 mod scene_file;
 mod store;
@@ -32,18 +32,21 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
-pub use catalog::{ProjectCatalog, SceneDefinition, derive_definitions};
 pub use conflicts::{Conflict, Field};
 pub use edit::Edit;
 pub use node::*;
-pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId};
+pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
 pub use person::{Person, session_name};
+pub use resolve::resolve_scenes;
 pub use scene::*;
 pub use scene_file::*;
 
-use compiler_frontend::scene_library::NodeDefinition;
+pub use coollab_scenes::Content;
 use egui_noodle::{Graph, Node};
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
+#[cfg(test)]
+use scene_format::SceneFormat;
+use scene_format::{NodeDefinition, ResolvedScenes};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Result, ResultExt};
 
@@ -63,10 +66,10 @@ pub struct Document {
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each node as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// What each leaf scene runs - derived, never stored: when its scene or
-    /// one of its assets changes, or off the UI thread when the project
-    /// opens (`derive_definitions`).
-    definitions: BTreeMap<SceneId, SceneDefinition>,
+    /// What each scene read from a file runs - derived, never stored: when
+    /// its scene or one of its assets changes, or off the UI thread when the
+    /// project opens (`resolve_scenes`).
+    resolved: ResolvedScenes,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
     /// Who each session that wrote to the document is, by session.
@@ -115,7 +118,7 @@ impl Document {
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
-            definitions: BTreeMap::new(),
+            resolved: ResolvedScenes::new(),
             assets: BTreeMap::new(),
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
@@ -129,16 +132,14 @@ impl Document {
     }
 
     /// What the nodes are instantiated and compiled with.
-    pub fn catalog(&self) -> ProjectCatalog<'_> {
-        ProjectCatalog {
-            definitions: &self.definitions,
-        }
+    pub fn resolved_scenes(&self) -> &ResolvedScenes {
+        &self.resolved
     }
 
     /// What a node running `scene` runs; `None` when it is not there, or
     /// does not load.
     pub fn definition(&self, scene: SceneId) -> Option<&NodeDefinition> {
-        self.definitions.get(&scene)?.definition.as_ref().ok()
+        self.resolved.definition(scene).ok()
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -153,9 +154,9 @@ impl Document {
             assets: Vec::new(),
         };
         let mut used_assets = BTreeSet::new();
-        for (id, scene, leaf) in self.leaf_scenes() {
+        for (id, scene) in self.file_scenes() {
             if used_scenes.contains(&id) {
-                used_assets.extend(leaf.assets());
+                used_assets.extend(scene.assets());
             } else if scene.is_imported() {
                 unused.imported.push(id);
             } else {
@@ -175,8 +176,7 @@ impl Document {
     pub fn assets_of(&self, scene: SceneId) -> Vec<AssetId> {
         self.scenes
             .get(&scene)
-            .and_then(Scene::leaf)
-            .map(Leaf::assets)
+            .map(Scene::assets)
             .unwrap_or_default()
     }
 
@@ -224,11 +224,12 @@ impl Document {
             .find(|person| person.machine_id == machine_id)
     }
 
-    /// The scenes nodes run, which hold no graph.
-    pub fn leaf_scenes(&self) -> impl Iterator<Item = (SceneId, &Scene, &Leaf)> {
+    /// The scenes read from files, which nodes run.
+    pub fn file_scenes(&self) -> impl Iterator<Item = (SceneId, &Scene)> {
         self.scenes
             .iter()
-            .filter_map(|(id, scene)| Some((*id, scene, scene.leaf()?)))
+            .filter(|(_, scene)| !scene.content.has_editor())
+            .map(|(id, scene)| (*id, scene))
     }
 
     /// The scenes the user brought into the project, not those placed from a
@@ -236,9 +237,9 @@ impl Document {
     /// runs, sorted by name.
     pub fn imported_scenes(&self) -> Vec<(SceneId, &Scene, &NodeDefinition)> {
         let mut imported: Vec<_> = self
-            .leaf_scenes()
-            .filter(|(_, scene, _)| scene.is_imported())
-            .filter_map(|(id, scene, _)| Some((id, scene, self.definition(id)?)))
+            .file_scenes()
+            .filter(|(_, scene)| scene.is_imported())
+            .filter_map(|(id, scene)| Some((id, scene, self.definition(id)?)))
             .collect();
         imported.sort_by_key(|(_, scene, _)| scene.name());
         imported
@@ -268,29 +269,23 @@ impl Document {
         self.scenes.contains_key(&id)
     }
 
-    /// The graph of `scene`; `None` for a leaf, or a scene that is not there.
+    /// The graph of `scene`; `None` for a scene read from a file, or one that is not there.
     pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<GraphNode, NodeId>> {
         Some(self.scenes.get(&scene)?.graph_scene()?.graph())
     }
 
     /// The ISF scenes, for a test.
     #[cfg(test)]
-    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &Scene, &IsfLeaf)> {
-        self.leaf_scenes()
-            .filter_map(|(id, scene, leaf)| match leaf {
-                Leaf::Isf(isf) => Some((id, scene, isf)),
-                Leaf::Image(_) => None,
-            })
+    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &Scene)> {
+        self.file_scenes()
+            .filter(|(_, scene)| matches!(scene.content, SceneContent::Isf(_)))
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
-    pub fn images(&self) -> impl Iterator<Item = (SceneId, &Scene, &ImageLeaf)> {
-        self.leaf_scenes()
-            .filter_map(|(id, scene, leaf)| match leaf {
-                Leaf::Image(image) => Some((id, scene, image)),
-                Leaf::Isf(_) => None,
-            })
+    pub fn images(&self) -> impl Iterator<Item = (SceneId, &Scene)> {
+        self.file_scenes()
+            .filter(|(_, scene)| matches!(scene.content, SceneContent::Image(_)))
     }
 
     /// The graph of the document's one graph scene, for a test that made one.
@@ -332,14 +327,11 @@ impl Document {
         &self.loro
     }
 
-    /// The document a project file holds, with its leaves derived off the UI
-    /// thread (`derive_definitions`).
-    pub fn from_loro(
-        loro: LoroDoc,
-        definitions: BTreeMap<SceneId, SceneDefinition>,
-    ) -> Result<Self> {
+    /// The document a project file holds, with its scenes read from files
+    /// resolved off the UI thread (`resolve_scenes`).
+    pub fn from_loro(loro: LoroDoc, resolved: ResolvedScenes) -> Result<Self> {
         let mut document = Self::of(loro);
-        document.definitions = definitions;
+        document.resolved = resolved;
         document.project()?;
         Ok(document)
     }
@@ -455,7 +447,7 @@ mod tests {
     use super::test_support::*;
     use super::*;
     use crate::node_graph::{SwitcherCard, SwitcherNode};
-    use compiler_frontend::scene_library::NodeConfig;
+    use coollab_formats::NodeConfig;
 
     fn document() -> (Document, NodeIdMinter) {
         (Document::new(), NodeIdMinter::new().unwrap())
@@ -679,13 +671,20 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        let image = SceneId::new().unwrap();
-        Edit::AddLeaf {
+        let image = new_scene_id().unwrap();
+        let content = Content::Image(image_file::ImageFile {});
+        let files = content
+            .file_names()
+            .into_iter()
+            .map(|name| (name, asset_id))
+            .collect();
+        Edit::AddFileScene {
             id: image,
-            scene: LeafScene {
+            scene: PortableScene {
                 name: "sunset.png".to_owned(),
                 origin: None,
-                leaf: Leaf::Image(ImageLeaf { asset: asset_id }),
+                content,
+                files,
             },
         }
         .apply(&mut document)

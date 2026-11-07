@@ -3,7 +3,9 @@ use crate::ir::{DtnOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use crate::renderer_3d::model_parsing::parse_model;
 use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
-use runtime::operations::prelude::{DataType, DtyBool, DtyFloat, DtyImage, DtyImageSize, DtyPath, DtyVec3};
+use runtime::operations::prelude::{
+    DataType, DtyBool, DtyFloat, DtyImage, DtyImageSize, DtyPath, DtyVec3,
+};
 use std::path::PathBuf;
 use utils::Result;
 use values::prelude::{BoolMetadata, FloatMetadata, PathMetadata, ValueMetadata, Vec3Metadata};

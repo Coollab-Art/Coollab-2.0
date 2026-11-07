@@ -6,10 +6,10 @@
 
 use crate::command::schema;
 use crate::document::{Asset, AssetFile, AssetId, SceneId};
-use compiler_frontend::isf_source::{ImportedFile, IsfSource, is_isf_file};
-use compiler_frontend::scene_library::DefinitionSource;
+use coollab_scenes::{Content, SceneSource};
 use egui::Pos2;
 use runtime::operations::is_image_file;
+use scene_format::SceneFormat;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -56,10 +56,7 @@ pub enum ImportedContent {
     /// What the file at `path` holds, copied in afterwards as a library
     /// entry's files are - an image, an ISF with what it reads - and offering
     /// its updates.
-    Copied {
-        path: PathBuf,
-        source: DefinitionSource,
-    },
+    Copied { path: PathBuf, source: SceneSource },
     /// An image already where the project reads it: moved into its assets,
     /// or linked. Nothing to update it from.
     Placed { asset: (AssetId, Asset) },
@@ -94,8 +91,8 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
         // Named after the folders from the one picked down, that one included.
         let base = picked.parent().unwrap_or(picked);
         for path in files {
-            let is_isf = is_isf_file(&path);
-            if !is_isf && !is_image_file(&path) {
+            let is_isf = !is_image_file(&path);
+            if !Content::is_file(&path) {
                 skipped.push(path);
                 continue;
             }
@@ -183,28 +180,23 @@ fn import_content(
 ) -> Result<ImportedContent> {
     let path = &candidate.path;
     if candidate.is_isf {
-        let source = DefinitionSource::Isf(IsfSource::read_file(path)?);
         return Ok(ImportedContent::Copied {
             path: path.clone(),
-            source,
+            source: SceneSource::read(path)?,
         });
     }
-    let content_hash =
-        utils::hash_file(path)?.with_context(|| format!("'{}' is gone", path.display()))?;
     let file = match mode {
         ImportMode::Copy => {
-            let source = DefinitionSource::Image(ImportedFile {
-                path: path.clone(),
-                content_hash,
-            });
             return Ok(ImportedContent::Copied {
                 path: path.clone(),
-                source,
+                source: SceneSource::read(path)?,
             });
         }
         ImportMode::Link => AssetFile::linked(path, folder, machine_id)?,
         ImportMode::Move => AssetFile::stored_like(path),
     };
+    let content_hash =
+        utils::hash_file(path)?.with_context(|| format!("'{}' is gone", path.display()))?;
     let id = AssetId::new()?;
     let asset = Asset {
         file,

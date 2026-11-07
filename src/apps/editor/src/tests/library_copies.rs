@@ -9,7 +9,7 @@ use crate::document::NodeId;
 use crate::document::test_support::{POST_PROCESS_REORDERED, def_id};
 use crate::scene_library::NodeFileChange;
 use crate::test_harness::TestEditor;
-use compiler_frontend::scene_library::LibraryEntry;
+use coollab_scenes::LibraryEntry;
 use egui::Pos2;
 
 fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
@@ -133,7 +133,9 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     red_image(library.path(), "logo.png");
-    let entry = LibraryEntry::image(library.path(), &def_id("logo.png")).unwrap();
+    let entry = LibraryEntry::read(library.path(), &def_id("logo.png"))
+        .unwrap()
+        .0;
     editor.apply_node_file_changes(
         vec![NodeFileChange::Upsert {
             entry,
@@ -160,7 +162,9 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     let load = |editor: &mut TestEditor| {
-        let entry = LibraryEntry::image(library.path(), &def_id("logo.png")).unwrap();
+        let entry = LibraryEntry::read(library.path(), &def_id("logo.png"))
+            .unwrap()
+            .0;
         editor.apply_node_file_changes(
             vec![NodeFileChange::Upsert {
                 entry,
@@ -184,7 +188,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
         image::Rgba([255, 0, 0, 255])
     );
 
-    let (scene, _, _) = editor.document().images().next().unwrap();
+    let (scene, _) = editor.document().images().next().unwrap();
     editor
         .run_command(scene::UpdateFromOrigin { scene })
         .unwrap();

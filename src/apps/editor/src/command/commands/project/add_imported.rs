@@ -4,9 +4,11 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{
-    AuthoredNode, Edit, ImageLeaf, Leaf, LeafScene, NewVersion, NodeId, SceneId, SceneNode,
+    AuthoredNode, Content, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode,
+    new_scene_id,
 };
 use crate::project::{Imported, ImportedContent, PlaceAt};
+use scene_format::SceneFormat;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -85,7 +87,7 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
     let scene = match content {
         ImportedContent::Copied { path, source } => {
             let version = NewVersion::of_file(path, source);
-            let (scene, edits) = ctx.document.leaf_of(&name, version, None)?;
+            let (scene, edits) = ctx.document.scene_from(&name, version, None)?;
             for edit in edits {
                 ctx.apply(edit)?;
             }
@@ -93,15 +95,23 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
         }
         ImportedContent::Placed { asset: (id, asset) } => {
             ctx.apply(Edit::AddAsset { id, asset })?;
-            LeafScene {
+            // An image reads one file, whatever its format names it.
+            let content = Content::Image(image_file::ImageFile {});
+            let files = content
+                .file_names()
+                .into_iter()
+                .map(|name| (name, id))
+                .collect();
+            PortableScene {
                 name,
                 origin: None,
-                leaf: Leaf::Image(ImageLeaf { asset: id }),
+                content,
+                files,
             }
         }
     };
-    let id = SceneId::new()?;
-    ctx.apply(Edit::AddLeaf { id, scene })?;
+    let id = new_scene_id()?;
+    ctx.apply(Edit::AddFileScene { id, scene })?;
     if !tags.is_empty() {
         ctx.apply(Edit::SetTags { scene: id, tags })?;
     }

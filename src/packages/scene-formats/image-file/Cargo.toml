@@ -1,0 +1,16 @@
+[package]
+edition = "2024"
+name = "image-file"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+# Internal
+compiler = {path = "../../compiler"}
+runtime = {path = "../../runtime"}
+scene-format = {path = "../../scene-format"}
+utils = {path = "../../utils"}
+values = {path = "../../values"}
+# External
+schemars = {workspace = true, features = ["derive"]}
+serde = {workspace = true, features = ["derive"]}

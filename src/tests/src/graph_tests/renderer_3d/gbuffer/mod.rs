@@ -9,11 +9,12 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
     DtnConstantSampler, DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, DtnSideBySide, NO_ANISOTROPY,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
 };
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
+use isf::DtnSideBySide;
 use runtime::operations::prelude::{
     DtyImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
 };

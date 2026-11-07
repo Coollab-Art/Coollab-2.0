@@ -3,4 +3,4 @@
 - Ask Killian, Guillaume and Marex-coder for a written "yes" to their contributions being GPL-3.0-or-later (apps) / BSL-1.0 (libraries). Not blocking, cheap insurance.
 - Notices cargo-about doesn't cover:
 	- The editor embeds the Satoshi fonts (Fontshare's license - check it allows redistribution inside an app) and Roboto / Roboto Mono, with none of their license files shipped.
-	- `res/Nodes` ships third-party ISF shaders whose licenses nobody tracks. And the `Test ISF` folder probably shouldn't ship in a release at all?
+	- `res/Library` ships third-party ISF shaders whose licenses nobody tracks. And the `Test ISF` folder probably shouldn't ship in a release at all?

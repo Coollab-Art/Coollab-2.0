@@ -1,9 +1,8 @@
 use super::folder::{self, Manifest, Opened, Snapshot};
 use crate::command::CommandOutput;
-use crate::document::derive_definitions;
+use crate::document::resolve_scenes;
 use crate::editor_state::EditorState;
 use crate::random::random_id;
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -122,7 +121,7 @@ async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
         id.chars().take(4).collect::<String>()
     ));
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(folder, true, Opened::new(id), BTreeMap::new())
+        editor.install_project(folder, true, Opened::new(id), Default::default())
     })
     .await?
 }
@@ -133,7 +132,7 @@ async fn open(task: &TaskContext, folder: PathBuf, untitled_folder: PathBuf) -> 
             let folder = folder.clone();
             move || {
                 let opened = folder::open(&folder)?;
-                let definitions = derive_definitions(&opened.loro)?;
+                let definitions = resolve_scenes(&opened.loro)?;
                 Ok::<_, utils::Error>((opened, definitions))
             }
         })

@@ -1357,7 +1357,6 @@ mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
     use crate::data_graph::ErasedDataNode;
-    use crate::gpu_helpers::DtnSideBySide;
     use values::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
     use variables::prelude::VariableId;
 
@@ -1762,19 +1761,32 @@ mod tests {
         assert!(compile(Box::new(graph)).is_err());
     }
 
-    /// `(startImage, endImage, progress) -> image`, blending by putting the two
-    /// side by side - enough to exercise the unit boundary, where the picture is
-    /// the snapshot suite's business.
+    /// `(startImage, endImage, progress) -> image`, a placeholder pass drawing
+    /// over `startImage` - enough to exercise the unit boundary, where the
+    /// picture is the snapshot suite's business.
     fn transition_body() -> DataGraph {
         let mut transition = DataGraph::new();
         let start = transition.add_input::<DtyImage>("startImage");
-        let end = transition.add_input::<DtyImage>("endImage");
+        transition.add_input::<DtyImage>("endImage");
         transition.add_input::<DtyFloat>("progress");
-        let mut side_by_side = DtnSideBySide::new();
-        side_by_side.add_image(start);
-        side_by_side.add_image(end);
-        let blended = transition.add_node(side_by_side);
-        transition.set_output(blended);
+        let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+        let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+        let pipeline = {
+            let mut pipeline = DtnRenderPipeline::new();
+            pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+            pipeline.vertex_shader.connect(vertex);
+            pipeline.fragment_shader.connect(fragment);
+            transition.add_node(pipeline)
+        };
+        let mut color_attachment = DtnColorAttachment::new();
+        color_attachment.image.connect(start);
+        let color_attachment = transition.add_node(color_attachment);
+        let mut render_pass = DtnRenderPass::new();
+        render_pass.pipeline.connect(pipeline);
+        render_pass.set_vertex_end(transition.add_node(DtnConstant::new(IntValue(3))));
+        render_pass.add_color_attachment("attachment_0", color_attachment);
+        let drawn = transition.add_node(render_pass);
+        transition.set_output(drawn.output_pin().unwrap());
         transition
     }
 

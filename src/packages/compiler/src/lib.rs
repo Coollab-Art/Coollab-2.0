@@ -1,9 +1,10 @@
 //! The app-agnostic compiler: it turns a graph of nodes into the flat,
-//! executable `RtFunctionDesc` the `runtime` crate runs. Both halves live here -
-//! the source-language frontends (`isf`, `shadertoy`, `glsl`) and the IR backend
-//! (`ir`, `ir::codegen`). Nothing in this crate knows about Coollab; the
-//! app-specific side (the node library, layers, switchers) is
-//! `compiler-frontend`.
+//! executable `RtFunctionDesc` the `runtime` crate runs. A pure backend: it
+//! takes a `DataGraph` and knows no scene format - the ISF and Shadertoy
+//! importers are the `isf` and `shadertoy` crates, built on the node
+//! vocabulary this crate exports. Nothing in this crate knows about Coollab;
+//! the app-specific side (the node library, the graph the user authors) is
+//! `coollab-scenes` and `coollab-formats`.
 //!
 //! The phases have exact names:
 //!
@@ -27,9 +28,9 @@
 //!   plumbing (`DtnFullscreenPass`, `DtnMeshPass`, `DtnInitialColorAttachment`,
 //!   ...) or for an image-domain operation (`DtnLoadImage`,
 //!   `DtnSquareRenderSize`). They expand away.
-//! - `isf` / `shadertoy` / `renderer_3d` - composites standing for a whole
-//!   renderer or an imported shader format. They expand away too; most of those
-//!   modules is parsing and shader authoring.
+//! - `renderer_3d` / `text` - composites standing for a whole renderer. They
+//!   expand away too. (The `isf` and `shadertoy` crates add the imported shader
+//!   formats, the same way.)
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IR nodes a pass
@@ -39,7 +40,7 @@
 //! `135-Dtn Nodes and Compiler Phases.md`, and `145-Compiler Crate Merge.md`
 //! (why one crate, and why the module tree is shaped this way).
 
-// So the absolute `::compiler::ir::*` paths the `DataNode` derive emits
+// So the absolute `::compiler::` paths the `DataNode` derive emits
 // resolve here too, not only in the crates that depend on us.
 extern crate self as compiler;
 
@@ -47,7 +48,6 @@ mod color_spaces;
 mod compile;
 mod convert;
 mod convgraph;
-mod glsl;
 mod parsing;
 mod plug_inputs;
 
@@ -55,12 +55,11 @@ pub mod data_graph;
 pub mod gpu_helpers;
 pub mod image;
 pub mod ir;
-pub mod isf;
 pub mod pin;
 pub mod renderer_3d;
 pub mod shader_interface;
-pub mod shadertoy;
 pub mod text;
 
 pub use compile::{compile, expand, verify_signature};
+pub use convert::convert_to_if_needed;
 pub use plug_inputs::*;

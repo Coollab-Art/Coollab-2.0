@@ -2,7 +2,7 @@
 
 use super::is_shown;
 use crate::test_harness::TestEditor;
-use compiler_frontend::scene_library::switcher_definition_id;
+use coollab_scenes::switcher_definition_id;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 
@@ -16,10 +16,10 @@ fn switcher(editor: &mut TestEditor) {
 }
 
 #[test]
-fn a_switcher_offers_only_scenes_as_cards() {
+fn a_switcher_offers_only_generators_as_cards() {
     let mut editor = TestEditor::new();
     switcher(&mut editor);
-    editor.ui().get_by_label("Add a scene").click_accesskit();
+    editor.ui().get_by_label("Add a card").click_accesskit();
     editor.settle();
 
     assert!(is_shown(&editor, "generator.fs"));

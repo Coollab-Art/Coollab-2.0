@@ -68,9 +68,8 @@ impl<'a> ResolveContext<'a> {
     }
 
     /// Hash every input pin's contribution into `hasher` - the reusable core for
-    /// any op whose version depends on its inputs. Extend-style ops (e.g.
-    /// `LoadImage`) call this, then fold their external dependency into the same
-    /// hasher.
+    /// any op whose version depends on its inputs. An op with an external
+    /// dependency calls this, then folds that dependency into the same hasher.
     pub fn hash_inputs(&self, inputs: &[OutputPinRef], hasher: &mut DefaultHasher) -> Result<()> {
         for &from in inputs {
             self.hash_input(from, hasher)?;

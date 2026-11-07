@@ -4,7 +4,7 @@
 //! `editor_state/`; the window that hosts it in `editor_window`.
 //!
 //! UI-only - anything that other apps (MapGyver, Chataigne) might also want
-//! belongs in `compiler-frontend`, `compiler`, `runtime`, or a shared
+//! belongs in `coollab-formats`, `compiler`, `runtime`, or a shared
 //! package, not here. The legacy
 //! `editor-dioxus` crate is deprecated; do not add features there.
 
@@ -73,8 +73,8 @@ use crate::directories::Directories;
 use crate::editor_state::EditorEnvironment;
 use crate::editor_window::{EditorWindow, WindowMode};
 use crate::errors::Errors;
-use crate::scene_library::shipped_nodes_folder;
-use compiler_frontend::scene_library::SceneLibrary;
+use crate::scene_library::shipped_library_folder;
+use coollab_scenes::SceneLibrary;
 
 /// Must match the names of the `.desktop` file and the icons in `app-resources/`
 /// (and `APP_ID` in `scripts/generate_icons.py`): Linux desktops find our icon
@@ -170,7 +170,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 .expect("Failed to create window"),
         );
         let started = (|| -> Result<EditorWindow> {
-            let scene_library = SceneLibrary::new(shipped_nodes_folder()?);
+            let scene_library = SceneLibrary::new(shipped_library_folder()?);
             let environment = EditorEnvironment {
                 directories: self.directories.clone()?,
                 log: self

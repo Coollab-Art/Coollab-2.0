@@ -40,3 +40,12 @@ Direction set while designing the [[Task]] system: the `Runtime` holding one `Rt
 - Per-instance state (frame history, switcher, video players) stays in the instance.
 - Who delivers GPU completions once there are several render loops (output windows on their own threads, as `runtime::render_loop` did for `editor-dioxus`): today the editor's frame calls `Runtime::poll_device` after the Gpu lane, because a `map_async` callback (every `PendingReadback`) only fires when some thread submits or polls the device, and a cached frame submits nothing (`192-Task System.md`). With one shared device, any loop's poll delivers every callback, so several loops make it easier, not harder - but which thread owns the Gpu lane, and whether the poll moves into the `Runtime` (one "reactor step" per frame of whoever renders), is decided with the shared `Runtime` itself. Until then the editor's one call stays.
 - Planned together with the update/render split, IR mutation and the cache redesign: [[Runtime Redesign]].
+
+## Execution-model redesign
+- Planned in `C:\Users\fouch\.claude\plans\pasted-content-id-9750-context-calm-walrus.md` (outside the repo). Each step lands with its own post-mortem; the section above is what step 1 implements.
+	- Step 1: a shared `Runtime` holding only resources, a caller-owned `Simulation` (the preview, each export, each test), a device generation, an audio lease.
+	- Step 2: warm-up of device objects (shader modules, pipelines) at instantiation, off the UI thread - see [[Graph Warm-Up]].
+	- Step 3: content-hashed keys computed centrally, demand-driven execution from the roots, one `CacheStore` under a measured memory budget (textures, buffers, device objects, loaded assets), the encoder without `OpKind::Cpu`/`Gpu`.
+	- Step 4: step/render split (render is pure), state out of the code into the `Simulation`, the flat `Module` of content-addressed functions called by the executor (the switcher, per-channel, frame-history fallbacks).
+	- Step 5: mutation in the IR (SSA resources, in place when safe), the generic state node, compute passes that stop owning their targets - see [[Execution Model]] and [[Compute Shader]].
+	- Step 6: async ops (`Ready | Wait`), `EvaluationMode::{Live, Await}`.

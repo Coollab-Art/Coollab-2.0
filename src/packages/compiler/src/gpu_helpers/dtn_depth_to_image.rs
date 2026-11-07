@@ -9,7 +9,7 @@ use utils::Result;
 /// Visualizes a depth texture as a grayscale color image, so depth can be
 /// inspected / snapshot-tested / fed into an image consumer (a depth texture
 /// can't be one directly - it is not filterable-float and can't go through the
-/// ISF sampling path `DtnSideBySide` uses). The output image takes the depth
+/// sampling path an ISF uses). The output image takes the depth
 /// texture's own size.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnDepthToImage {

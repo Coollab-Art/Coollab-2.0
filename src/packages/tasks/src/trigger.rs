@@ -47,7 +47,9 @@ impl Coalesce {
 
 /// Arms a task of type `T`, built by the factory each time one is needed.
 /// Cheap to clone, so whatever changes - a file watcher's callback on its
-/// own thread - holds one and arms it from there.
+/// own thread - holds one and arms it from there. The factory lives as long
+/// as that holder: when the holder is owned by what the factory captures,
+/// capture it `Weak`, or the two never drop.
 pub struct Trigger<T: Task> {
     inner: Arc<TriggerInner<T>>,
 }

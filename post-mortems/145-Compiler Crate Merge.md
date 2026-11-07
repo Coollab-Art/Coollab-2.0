@@ -2,6 +2,8 @@
 
 *2026 August 8*
 
+*Partly superseded by [214-Scene Formats.md](214-Scene%20Formats.md) - the ISF and Shadertoy importers and the GLSL plumbing are crates of their own again (`scene-formats/`, `glsl-utils`), for the physical reasons the first paragraph below asked for; `compiler` keeps the IR, codegen and the composite helpers.*
+
 `93-Compiler Frontend Backend Split.md` split one compiler crate into `compiler-frontend` (app-specific) and `compiler-backend` (app-agnostic, shareable). Two years of nodes later the boundary no longer tracked anything: `glsl/`, `isf/`, `shadertoy/`, `uniforms.rs`, `plug_inputs.rs`, `bind_group_layouts.rs` and every composite helper (`DtnFullscreenPass`, `DtnInitialColorAttachment`, `DtnDepthToImage`, `DtnSquareRenderSize`, ...) sat in the "app-specific" crate while touching no editor type, no project format, no node-library format. Only `nodeslib.rs` and the two disabled layer-stack files were genuinely Coollab-specific. The split had also grown a backwards edge: `glsl/reflect.rs` (frontend) returned `compiler_backend::ir::UboLayout`, so the lower crate's types flowed up while the upper crate's reflection flowed down. Everything app-agnostic is now one `compiler` crate; `compiler-frontend` keeps its name and holds `nodeslib` plus the disabled switcher/linker. 234 snapshot assertions unchanged.
 
 ## Alternatives considered

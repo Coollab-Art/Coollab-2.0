@@ -1,10 +1,11 @@
-//! A scene of the project, whatever its kind: a node graph the user authors,
-//! or a leaf - an ISF, an image - that nodes run. Every kind has a name, tags
-//! and, unless the user authored it, the origin it came from. See
-//! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
+//! A scene of the project, whatever its format: a node graph the user authors,
+//! an ISF, an image. Every kind has a name, tags and, unless the user authored
+//! it, the origin it came from; a scene read from a file names the files it
+//! reads as assets of the project, so nothing it reads stays where it came
+//! from. See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{AssetId, GraphNode, NodeId};
-use compiler_frontend::scene_library::{DefinitionSource, LibraryEntry, LibraryEntryId};
+use coollab_scenes::{Content, LibraryEntry, LibraryEntryId, SceneSource};
 use egui_noodle::{Graph, Wire};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,11 +22,18 @@ pub struct Scene {
     /// update it from.
     pub(super) origin: Option<Origin>,
     pub(super) content: SceneContent,
+    /// The asset each file the content reads loads, by the name the content
+    /// reads it by. Empty for a graph.
+    pub(super) files: BTreeMap<String, AssetId>,
 }
 
+/// One variant per format. A graph is the editor's own, mergeable structure;
+/// the others are what their format holds, replaced whole. See
+/// `214-Scene Formats.md`.
 pub enum SceneContent {
     Graph(GraphScene),
-    Leaf(Leaf),
+    Isf(isf::Shader),
+    Image(image_file::ImageFile),
 }
 
 /// A node graph the user authors, as the canvas shows it.
@@ -39,38 +47,16 @@ pub struct GraphScene {
     pub(super) stored_wires: BTreeSet<Wire<NodeId>>,
 }
 
-/// What a scene with no graph inside runs, its files named as assets of the
-/// project so nothing it reads stays where it came from.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Leaf {
-    Isf(IsfLeaf),
-    /// No input, the image as its output.
-    Image(ImageLeaf),
-}
-
-/// An ISF as one block: its vertex shader inline, its IMPORTED images as
-/// assets, never listed on their own.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct IsfLeaf {
-    pub source: String,
-    pub vertex_shader: Option<String>,
-    /// The asset each IMPORTED `PATH` loads.
-    pub imported: BTreeMap<String, AssetId>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ImageLeaf {
-    pub asset: AssetId,
-}
-
-/// A leaf scene as it travels: what an edit adds, what the clipboard carries.
+/// A scene read from a file as it travels: what an edit adds, what the
+/// clipboard carries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct LeafScene {
+pub struct PortableScene {
     pub name: String,
     pub origin: Option<Origin>,
-    pub leaf: Leaf,
+    pub content: Content,
+    /// The asset each file the content reads loads, by name.
+    pub files: BTreeMap<String, AssetId>,
 }
 
 /// Where a scene that was not authored comes from, and what it held then:
@@ -98,7 +84,7 @@ pub enum Origin {
 #[derive(Clone, Debug)]
 pub struct NewVersion {
     pub origin: Origin,
-    pub source: DefinitionSource,
+    pub source: SceneSource,
 }
 
 impl Scene {
@@ -118,24 +104,74 @@ impl Scene {
         self.origin.as_ref()
     }
 
-    pub fn leaf(&self) -> Option<&Leaf> {
-        match &self.content {
-            SceneContent::Leaf(leaf) => Some(leaf),
-            SceneContent::Graph(_) => None,
-        }
+    /// What its format holds, for a scene read from a file; `None` for a
+    /// graph.
+    pub fn content(&self) -> Option<Content> {
+        self.content.file_content()
+    }
+
+    /// Whether it holds `content`, without cloning either.
+    pub fn holds(&self, content: &Content) -> bool {
+        self.content.holds(content)
     }
 
     pub fn graph_scene(&self) -> Option<&GraphScene> {
         match &self.content {
             SceneContent::Graph(graph) => Some(graph),
-            SceneContent::Leaf(_) => None,
+            SceneContent::Isf(_) | SceneContent::Image(_) => None,
         }
     }
 
-    /// Whether the user brought it in, rather than placed it from a library:
-    /// what the Project lists.
+    /// The assets the files it reads load, by the names it reads them by.
+    pub fn files(&self) -> &BTreeMap<String, AssetId> {
+        &self.files
+    }
+
+    /// The files a node running it reads.
+    pub fn assets(&self) -> Vec<AssetId> {
+        self.files.values().copied().collect()
+    }
+
+    /// Whether the user brought it in, rather than authored it here or placed
+    /// it from a library: what the Project lists.
     pub fn is_imported(&self) -> bool {
-        self.leaf().is_some() && !matches!(self.origin, Some(Origin::Library { .. }))
+        !self.content.has_editor() && !matches!(self.origin, Some(Origin::Library { .. }))
+    }
+}
+
+impl SceneContent {
+    /// Whether Coollab edits scenes of this format, as against reading them
+    /// from a file.
+    pub fn has_editor(&self) -> bool {
+        match self {
+            SceneContent::Graph(_) => true,
+            SceneContent::Isf(_) | SceneContent::Image(_) => false,
+        }
+    }
+
+    /// What its format holds, for a scene read from a file.
+    pub fn file_content(&self) -> Option<Content> {
+        match self {
+            SceneContent::Graph(_) => None,
+            SceneContent::Isf(shader) => Some(Content::Isf(shader.clone())),
+            SceneContent::Image(image) => Some(Content::Image(image.clone())),
+        }
+    }
+
+    pub fn from_file_content(content: Content) -> Self {
+        match content {
+            Content::Isf(shader) => SceneContent::Isf(shader),
+            Content::Image(image) => SceneContent::Image(image),
+        }
+    }
+
+    /// Whether this is `content`, without cloning either.
+    pub fn holds(&self, content: &Content) -> bool {
+        match (self, content) {
+            (SceneContent::Isf(mine), Content::Isf(other)) => mine == other,
+            (SceneContent::Image(mine), Content::Image(other)) => mine == other,
+            (SceneContent::Graph(_) | SceneContent::Isf(_) | SceneContent::Image(_), _) => false,
+        }
     }
 }
 
@@ -146,24 +182,11 @@ impl GraphScene {
     }
 }
 
-impl Leaf {
-    /// The files a node running it reads.
-    pub fn assets(&self) -> Vec<AssetId> {
-        match self {
-            Leaf::Isf(isf) => isf.imported.values().copied().collect(),
-            Leaf::Image(image) => vec![image.asset],
-        }
-    }
-
-    /// The same leaf, each asset named through `rename`.
+impl PortableScene {
+    /// The same scene, each asset named through `rename`.
     pub fn with_assets_renamed(mut self, rename: impl Fn(AssetId) -> AssetId) -> Self {
-        match &mut self {
-            Leaf::Isf(isf) => {
-                for asset in isf.imported.values_mut() {
-                    *asset = rename(*asset);
-                }
-            }
-            Leaf::Image(image) => image.asset = rename(image.asset),
+        for asset in self.files.values_mut() {
+            *asset = rename(*asset);
         }
         self
     }
@@ -192,7 +215,7 @@ impl NewVersion {
     /// What a library entry holds; `None` for a builtin, which is never
     /// copied.
     pub fn of_entry(entry: &LibraryEntry) -> Option<Self> {
-        let source = entry.definition.source()?.clone();
+        let source = entry.source()?.clone();
         let origin = Origin::Library {
             entry: entry.id.clone(),
             content_hash: source.content_hash(),
@@ -200,8 +223,8 @@ impl NewVersion {
         Some(Self { origin, source })
     }
 
-    /// What the user's file at `path` holds: `source`.
-    pub fn of_file(path: PathBuf, source: DefinitionSource) -> Self {
+    /// What the user's file at `path` holds.
+    pub fn of_file(path: PathBuf, source: SceneSource) -> Self {
         let origin = Origin::File {
             path,
             content_hash: source.content_hash(),

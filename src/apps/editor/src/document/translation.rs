@@ -1,9 +1,9 @@
 //! What compilation reads of the document: the graph upstream of a node, in
-//! the form `compiler-frontend` compiles, and the keys that tell whether it
+//! the form `coollab-formats` compiles, and the keys that tell whether it
 //! changed.
 
-use super::{Document, NodeId, SceneId};
-use compiler_frontend::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use super::{Document, NodeId};
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use utils::{OptionExt, Result};
@@ -26,10 +26,11 @@ impl Document {
             id.hash(&mut hasher);
             node.payload.authored().hash(&mut hasher);
         }
-        // What the nodes run: each leaf, and the revisions of its files.
-        for (id, derived) in &self.definitions {
+        // What the nodes run: each scene read from a file, and the revisions
+        // of its files.
+        for (id, key) in self.resolved.keys() {
             id.hash(&mut hasher);
-            derived.key.hash(&mut hasher);
+            key.hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -44,11 +45,11 @@ impl Document {
         hasher.finish()
     }
 
-    /// The graph upstream of `root`, in the UI-agnostic form `compiler-frontend`
+    /// The graph upstream of `root`, in the UI-agnostic form `coollab-formats`
     /// compiles.
     /// Also the node each `UiNodeIndex` stands for, so an error the build
     /// attaches to an index (`AtNode`) finds its node again.
-    pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph<SceneId>, Vec<NodeId>)> {
+    pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph, Vec<NodeId>)> {
         let graph = self
             .graph_of(root)
             .with_internal_context(|| format!("compiling node {root}, which is in no scene"))?;

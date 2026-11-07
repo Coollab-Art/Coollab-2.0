@@ -1,11 +1,10 @@
 //! How the document's scenes are kept in line with its Loro document: what
 //! every edit, undo and merge ends with.
 
-use super::catalog::{definition_key, scene_definition};
+use super::resolve::refresh_resolved;
 use super::store::{StoredContent, StoredGraph};
 use super::{
-    Changes, Document, GraphNode, GraphScene, NodeId, ProjectCatalog, Scene, SceneContent, SceneId,
-    store,
+    Changes, Document, GraphNode, GraphScene, NodeId, Scene, SceneContent, SceneId, store,
 };
 use egui_noodle::{Graph, Wire};
 use std::collections::BTreeSet;
@@ -29,31 +28,7 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
-        // The leaves whose definition changed, gone ones included: the nodes
-        // running them are instantiated anew.
-        let mut changed_leaves: BTreeSet<SceneId> = self
-            .definitions
-            .keys()
-            .filter(|id| stored.get(id).and_then(|scene| scene.leaf()).is_none())
-            .copied()
-            .collect();
-        self.definitions
-            .retain(|id, _| !changed_leaves.contains(id));
-        for (id, scene) in &stored {
-            let Some(leaf) = scene.leaf() else {
-                continue;
-            };
-            let key = definition_key(&scene.name, leaf, &self.assets);
-            if self
-                .definitions
-                .get(id)
-                .is_none_or(|derived| derived.key != key)
-            {
-                self.definitions
-                    .insert(*id, scene_definition(&scene.name, leaf, &self.assets));
-                changed_leaves.insert(*id);
-            }
-        }
+        let changed_leaves = refresh_resolved(&mut self.resolved, &stored, &self.assets);
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -95,13 +70,14 @@ impl Document {
                 follows_origin,
                 origin,
                 content,
+                files,
             } = stored_scene;
             let renamed = self
                 .scenes
                 .get(&id)
                 .is_some_and(|previous| previous.name != name);
             let content = match content {
-                StoredContent::Leaf(leaf) => SceneContent::Leaf(leaf),
+                StoredContent::File(content) => SceneContent::from_file_content(content),
                 StoredContent::Graph(graph) => {
                     let projected = self.project_graph(id, graph, &mut changes, &changed_leaves)?;
                     SceneContent::Graph(projected)
@@ -118,6 +94,7 @@ impl Document {
                     follows_origin,
                     origin,
                     content,
+                    files,
                 },
             );
         }
@@ -190,9 +167,7 @@ impl Document {
         // Instantiated from the project's leaves: a node the document brought
         // or changed, and a node whose leaf changed - an update, a file
         // relinked.
-        let catalog = ProjectCatalog {
-            definitions: &self.definitions,
-        };
+        let resolved = &self.resolved;
         for (node_id, node) in scene.graph.nodes_mut() {
             let leaf_changed = node
                 .payload
@@ -200,7 +175,7 @@ impl Document {
                 .iter()
                 .any(|scene| changed_leaves.contains(scene));
             if node.payload.instance.is_none() || leaf_changed {
-                node.payload.reinstantiate(&catalog, node_id);
+                node.payload.reinstantiate(resolved, node_id);
                 changes.nodes.insert(node_id);
             }
         }

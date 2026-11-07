@@ -34,7 +34,7 @@ impl ConvertNode {
 /// ```
 /// Whether the `from -> to` conversion is supported is validated at codegen time
 /// (`is_convertible`). When the target type is only known at runtime, reify it
-/// with `convert_to` (compiler-frontend). See `120-Convert Redesign.md`.
+/// with `convert_to`. See `120-Convert Redesign.md`.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug, Clone)]
 #[data_node(no_default)]

@@ -40,7 +40,9 @@ impl Lane {
 /// What happens to the task once nothing wants it any more. A task's
 /// interests are its handles (the spawner's and every `Dedup` joiner's) and
 /// its parent; a `Cancel` task is cancelled when the last is withdrawn, a
-/// `Continue` one is an interest of its own (`192-Task System.md`). Separate from [`OnQuit`]:
+/// `Continue` one is an interest of its own (`192-Task System.md`). A parent
+/// that ends withdraws its interest from its children rather than cancelling
+/// them. Separate from [`OnQuit`]:
 /// "the awaiter left" and "the app is closing" are different questions with
 /// different answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,7 +66,7 @@ pub enum UserCancel {
     /// something silently, like hot-reload.
     Refused {
         /// What the task does and what cancelling it would break, shown to
-        /// whoever finds Cancel unavailable: "It loads the node files:
+        /// whoever finds Cancel unavailable: "It loads the library files:
         /// cancelled, the node menu would offer only the builtin nodes".
         why: String,
     },
@@ -87,7 +89,9 @@ pub enum InPerform {
     /// Cannot start while in Perform, and entering Perform asks to cancel it
     /// or to stay out: an export.
     Refuse,
-    /// Stays queued while in Perform; a running one is cancelled on entering.
+    /// Stays queued while in Perform if it never ran; one that started (polled
+    /// once, even if queued again since) is cancelled on entering, since
+    /// holding it would keep its memory.
     /// Derived, keyed work the consumer asks for again: thumbnails, warm-up.
     Hold,
     /// Runs regardless: the preview's compile, a command's answer, autosave.
@@ -117,7 +121,9 @@ pub enum KeyPolicy {
 }
 
 /// Identifies "the same work" across spawns. Built by the task, unique within
-/// the app: `"preview_compile"`, `"thumbnail/<node>/<hash>"`.
+/// the app: `"preview_compile"`, `"thumbnail/<node>/<hash>"`. Together with
+/// the output type: a spawn with the same key but another output type is a
+/// task of its own, neither joined by `Dedup` nor cancelled by `Supersede`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TaskKey(pub String);
 

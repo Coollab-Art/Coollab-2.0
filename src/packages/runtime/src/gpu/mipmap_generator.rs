@@ -143,7 +143,7 @@ impl std::fmt::Debug for MipmapGenerator {
 impl MipmapGenerator {
     // TODO(GPU) Since ISF sampling reads mip 0 only (`132-Texture Sampling and VVISF
     // Parity.md`), mips are consumed solely by the blit's minification and by 3D
-    // `Trilinear` bindings - yet they are regenerated after every write. Worth
+    // mipmapped bindings - yet they are regenerated after every write. Worth
     // profiling whether ISF-only chains should allocate single-mip textures instead.
 
     /// No-op for textures with a single mip level.

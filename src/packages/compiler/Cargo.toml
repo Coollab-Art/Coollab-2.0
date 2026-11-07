@@ -14,7 +14,6 @@ variables = {path = "../variables"}
 # External
 derivative = {workspace = true}
 glam = {workspace = true}
-glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
 naga = {workspace = true, features = ["wgsl-in", "glsl-in", "wgsl-out", "termcolor"]}# TODO do we really need wgsl-out? We probably want to stay at the naga::IR level
 pastey = {workspace = true}
 petgraph = {workspace = true}
@@ -33,4 +32,5 @@ asset-importer-sys = {workspace = true}
 ignored = ["asset-importer-sys"]
 
 [dev-dependencies]
+glsl-utils = {path = "../glsl-utils"}
 tempfile = {workspace = true}

@@ -256,6 +256,10 @@ fn float_component_count(
     }
 }
 
+/// The byte layout of the uniform block `block_name`, read off the shader rather
+/// than assumed: naga's `span` is the end of the last member, not rounded up to
+/// std140's 16 (a `{ float; int; }` block spans 8). The buffer is written from
+/// this same layout, so it agrees with the shader either way.
 pub fn reflect_ubo_layout(module: &naga::Module, block_name: &str) -> Result<UboLayout> {
     for (_, ty) in module.types.iter() {
         if ty.name.as_deref() == Some(block_name)
@@ -409,7 +413,9 @@ fn storage_access(
 /// naga's `StorageFormat` and wgpu's `TextureFormat` are two unrelated enums
 /// here (the workspace naga fork is a different version from the one wgpu
 /// bundles - see `guidelines/glsl.md`), so the mapping is spelled out. The names
-/// match one-for-one, both being the WebGPU spec's, hence the macro.
+/// match one-for-one, both being the WebGPU spec's, hence the macro. Keep it
+/// exhaustive, with no catch-all arm: a naga bump that adds a format then fails
+/// to compile instead of erroring at reflection on a legitimate shader.
 macro_rules! map_storage_formats {
     ($($variant:ident),* $(,)?) => {
         fn storage_format_to_wgpu(format: naga::ir::StorageFormat) -> wgpu::TextureFormat {
@@ -574,7 +580,7 @@ fn reflect_global(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::glsl::glsl_to_naga_module;
+    use glsl_utils::glsl_to_naga_module;
 
     fn parse(stage: naga::ShaderStage, code: &str) -> naga::Module {
         glsl_to_naga_module(code, stage, naga::FastHashMap::default())

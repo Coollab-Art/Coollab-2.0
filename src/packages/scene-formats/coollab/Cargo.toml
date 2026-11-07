@@ -1,0 +1,16 @@
+[package]
+edition = "2024"
+name = "coollab-formats"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# Internal
+compiler = {path = "../../compiler"}
+runtime = {path = "../../runtime"}
+scene-format = {path = "../../scene-format"}
+utils = {path = "../../utils"}
+values = {path = "../../values"}
+
+[dev-dependencies]
+isf = {path = "../isf"}

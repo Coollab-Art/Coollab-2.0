@@ -13,7 +13,10 @@ use variables::prelude::VariableStore;
 
 /// The runtime's live, executable form of an `RtFunctionDesc`: a graph of
 /// operations (executed + cached in topological order) plus a pool of sources
-/// (resolved on reference). See `85-IrGraph and OpList.md`.
+/// (resolved on reference). Every operation is visited each frame in one
+/// forward pass - nothing is pulled from the output, so an operation nobody
+/// reads still executes whenever its version changes. Conditional work lives in
+/// a gated container's own function. See `85-IrGraph and OpList.md`.
 #[derive(Debug)]
 pub struct RtFunction {
     graph: DiGraph<Box<dyn Operation>, ()>,

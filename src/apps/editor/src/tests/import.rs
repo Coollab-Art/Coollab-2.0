@@ -51,7 +51,7 @@ fn a_folder_comes_in_under_tags() {
     .unwrap();
 
     import(&mut editor, vec![picked.path().join("Clips")], None);
-    let images: Vec<_> = editor.document().images().map(|(id, _, _)| id).collect();
+    let images: Vec<_> = editor.document().images().map(|(id, _)| id).collect();
     assert_eq!(images.len(), 1);
     let tags = editor.document().scene(images[0]).unwrap().tags();
     assert!(tags.contains("Clips/Day 1"));
@@ -102,8 +102,8 @@ fn a_big_file_waits_for_the_users_answer() {
     assert_eq!(editor.document().images().count(), 0);
 
     import(&mut editor, vec![path], Some(ImportMode::Link));
-    let (_, _, image) = editor.document().images().next().unwrap();
-    let asset = editor.document().assets()[&image.asset].clone();
+    let (_, image) = editor.document().images().next().unwrap();
+    let asset = editor.document().assets()[&image.files()["image"]].clone();
     assert!(matches!(asset.file, AssetFile::Linked { .. }));
 }
 
@@ -121,9 +121,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
     .unwrap();
 
     import(&mut editor, vec![picked.path().join("textured.fs")], None);
-    let (_, scene, isf) = editor.document().isfs().next().unwrap();
+    let (_, scene) = editor.document().isfs().next().unwrap();
     assert!(scene.is_imported());
-    assert_eq!(isf.imported.len(), 1);
+    assert_eq!(scene.files().len(), 1);
 }
 
 /// Dropped on the canvas, each file's scene gets a node where it was dropped.
@@ -146,7 +146,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
         })
         .unwrap();
     editor.settle();
-    let (image, _, _) = editor.document().images().next().unwrap();
+    let (image, _) = editor.document().images().next().unwrap();
     let placed = editor
         .document()
         .nodes()
@@ -190,7 +190,7 @@ fn a_changed_file_offers_its_update() {
     let path = picked.path().join("painting.png");
     red_png(&path);
     let node = import_and_place(&mut editor, &path);
-    let (scene, _, _) = editor.document().images().next().unwrap();
+    let (scene, _) = editor.document().images().next().unwrap();
 
     solid_png(&path, [0, 0, 255, 255]);
     editor.step_until("the change is noticed", |editor| {
@@ -218,8 +218,8 @@ fn a_scene_following_its_file_updates_by_itself() {
     let path = picked.path().join("painting.png");
     red_png(&path);
     let node = import_and_place(&mut editor, &path);
-    let (scene, _, image) = editor.document().images().next().unwrap();
-    let asset = image.asset;
+    let (scene, image) = editor.document().images().next().unwrap();
+    let asset = image.files()["image"];
     editor
         .run_command(scene::SetFollowsOrigin {
             scene,
@@ -265,8 +265,8 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
         image::Rgba([255, 0, 0, 255])
     );
 
-    let (_, _, leaf) = editor.document().isfs().next().unwrap();
-    let asset = leaf.imported["noise.png"];
+    let (_, textured) = editor.document().isfs().next().unwrap();
+    let asset = textured.files()["noise.png"];
     let elsewhere = tempfile::tempdir().unwrap();
     let found = elsewhere.path().join("noise.png");
     solid_png(&found, [0, 0, 255, 255]);

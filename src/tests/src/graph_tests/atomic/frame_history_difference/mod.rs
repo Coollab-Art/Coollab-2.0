@@ -11,9 +11,9 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::flat_color_fallback;
 use compiler::ir::*;
-use compiler::isf::{DtnIsf, IsfFiles};
-use compiler::shadertoy::DtnShadertoy;
+use isf::{DtnIsf, IsfFiles};
 use runtime::operations::prelude::FrameHistoryId;
+use shadertoy::DtnShadertoy;
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

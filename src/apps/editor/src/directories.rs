@@ -12,7 +12,7 @@ pub struct Directories {
     /// This computer only: its own settings (its id among them), the recent
     /// projects, the untitled projects (`projects/`), the logs.
     pub machine: PathBuf,
-    /// The user's library: the node files they add, read next to the ones we
+    /// The user's library: the scene files they add, read next to the ones we
     /// ship. In their documents, where they can find it and put it in a
     /// shared folder (`212-Settings Files and App Folders.md`).
     pub library: PathBuf,

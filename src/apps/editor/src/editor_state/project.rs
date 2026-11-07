@@ -4,12 +4,13 @@
 use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
-use crate::document::{AssetId, Document, Edit, SceneDefinition, SceneId};
+use crate::document::{AssetId, Document, Edit, new_scene_id};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::{
     FolderState, Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
 };
+use scene_format::ResolvedScenes;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{Error, Result};
@@ -22,7 +23,7 @@ impl EditorState {
         folder: PathBuf,
         is_untitled: bool,
         opened: Opened,
-        definitions: BTreeMap<SceneId, SceneDefinition>,
+        definitions: ResolvedScenes,
     ) -> Result<()> {
         let Opened {
             id,
@@ -44,7 +45,7 @@ impl EditorState {
         }];
         if document.graph_scene_count() == 0 {
             first.push(Edit::AddScene {
-                id: SceneId::new()?,
+                id: new_scene_id()?,
                 name: "Scene 1".to_owned(),
             });
         }

@@ -38,14 +38,17 @@ pub trait Operation: Send + Sync + std::fmt::Debug {
     /// See `125-Multi-Output Operations.md`.
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>>;
 
-    /// Whether this op runs on the CPU or GPU.
-    /// Used by `Runtime::update()` in `runtime.rs` for command encoder batching:
-    /// consecutive GPU ops share a single encoder, which gets flushed when a CPU
-    /// op depends on GPU results or at the end of the frame.
+    /// Whether this op runs on the CPU or GPU, which drives command-encoder
+    /// batching (see [`OpKind`]).
     fn kind(&self) -> OpKind;
 
-    /// Hash of everything affecting this op's output: each input pin (via
-    /// `ctx.hash_input`) plus variable versions, render size, etc.
+    /// Hash of everything affecting this op's output - forget a dependency and
+    /// its output goes stale. Ambient values (render size, variables, time)
+    /// reach an op through its input pins, so a pure op is just
+    /// `ctx.version_from_inputs(..)`, and one with no input pins is
+    /// `NeverChanges`. Only an op reading genuinely external state hashes it on
+    /// top of `ctx.hash_inputs`, or returns `AlwaysChanges`.
+    /// See `98-Pure Operations and Derived Versioning.md`.
     fn version(&self, ctx: &ResolveContext) -> Result<OpVersion>;
 
     /// Called once per frame before execute(), with mutable variable access.

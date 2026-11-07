@@ -2,7 +2,7 @@
 //! command tests.
 
 use super::*;
-use compiler_frontend::scene_library::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
 
@@ -130,12 +130,12 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
     if let Some(id) = document.existing_copy(&version.origin) {
         return id;
     }
-    let (scene, edits) = document.leaf_of(name, version, None).unwrap();
+    let (scene, edits) = document.scene_from(name, version, None).unwrap();
     for edit in edits {
         edit.apply(document).unwrap();
     }
-    let id = SceneId::new().unwrap();
-    Edit::AddLeaf { id, scene }.apply(document).unwrap();
+    let id = new_scene_id().unwrap();
+    Edit::AddFileScene { id, scene }.apply(document).unwrap();
     id
 }
 
@@ -143,9 +143,9 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
 /// library's newer version does.
 pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     let scene = document
-        .leaf_scenes()
-        .find(|(_, scene, _)| scene.origin().and_then(Origin::entry) == Some(&def_id(name)))
-        .map(|(id, _, _)| id)
+        .file_scenes()
+        .find(|(_, scene)| scene.origin().and_then(Origin::entry) == Some(&def_id(name)))
+        .map(|(id, _)| id)
         .unwrap();
     let (entry, _) =
         LibraryEntry::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
@@ -182,7 +182,7 @@ pub fn scene(document: &mut Document) -> SceneId {
     if let Some((id, _, _)) = document.graph_scenes().next() {
         return id;
     }
-    let id = SceneId::new().unwrap();
+    let id = new_scene_id().unwrap();
     Edit::AddScene {
         id,
         name: "Scene 1".to_owned(),

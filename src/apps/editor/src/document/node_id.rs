@@ -1,4 +1,5 @@
 use crate::random::random_u64;
+pub use scene_format::SceneId;
 use utils::{Error, OptionExt, Result, ResultExt};
 
 /// Identifies a node for as long as the document exists, across saves and
@@ -137,12 +138,12 @@ macro_rules! random_id {
     };
 }
 
-random_id!(
-    /// Identifies a scene of the project, for as long as it exists. See
-    /// `211-Scenes and Library Copies.md`.
-    SceneId,
-    "scene"
-);
+/// A fresh [`SceneId`], drawn at random like the ids above.
+pub fn new_scene_id() -> Result<SceneId> {
+    Ok(SceneId::from_raw(
+        random_u64().context("could not draw a random id for the scene")?,
+    ))
+}
 
 random_id!(
     /// Identifies a file of the project - what its file in the project's
