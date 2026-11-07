@@ -2,6 +2,12 @@
 //! console, a header saying what build runs on what machine, and a marker
 //! that says whether the last session ended cleanly. The file is the one
 //! record a bug report relies on, and what `log.read` reads for an agent.
+//!
+//! Each session holds an OS lock on its `<log>.running` marker and removes it
+//! on a clean exit (`Logging::exit_cleanly`). The OS drops the lock with the
+//! process, so a marker the next launch can lock was left by a crash, and one
+//! it can't belongs to an editor still running, whose log is never pruned.
+//!
 //! Native only: a browser has no file to write, so there the console is all
 //! there is.
 

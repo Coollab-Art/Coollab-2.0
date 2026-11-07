@@ -364,7 +364,10 @@ impl Drop for TestEditor {
 }
 
 /// Hands kittest's texture changes to the editor's own renderer, which
-/// paints in `TestEditor::paint`.
+/// paints in `TestEditor::paint`. kittest gives each frame's
+/// `textures_delta` to its renderer and drops it from `output()`, so without
+/// this the editor's own paint (`window.screenshot`) misses the font atlas
+/// and every image.
 struct DeltaCollector(Arc<Mutex<egui::TexturesDelta>>);
 
 impl egui_kittest::TestRenderer for DeltaCollector {

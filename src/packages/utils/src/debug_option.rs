@@ -61,8 +61,11 @@ impl DebugOption {
 }
 
 /// Declares debug options as statics, each described by its doc comment, plus
-/// `ALL`, every option of the block in declaration order. A `#[cfg(...)]` after
-/// the doc comment leaves the option out of the builds where it can't work:
+/// `ALL`, every option of the block in declaration order. The id is what an
+/// option is saved and set by, so renaming it forgets the saved value. A
+/// package declares its own options with this macro, and the app chains its
+/// `ALL` into its own list. A `#[cfg(...)]` after the doc comment leaves the
+/// option out of the builds where it can't work:
 ///
 /// ```
 /// utils::debug_options! {

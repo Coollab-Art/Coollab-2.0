@@ -10,7 +10,8 @@ use egui::{Button, Response, Ui};
 
 /// `button` with the command's chords as its shortcut text, issuing the
 /// command when clicked. Greyed, with why on hover, while the command can't
-/// run - as the palette greys its row.
+/// run - as the palette greys its row. Availability is judged once the
+/// frame's commands have run, so it lags by a frame.
 pub fn command_button<C: Command + CommandId + Default + 'static>(
     ui: &mut Ui,
     commands: &mut CommandQueue,

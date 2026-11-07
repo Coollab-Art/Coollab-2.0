@@ -9,6 +9,13 @@
 //! that its owner clears when the cause is fixed: the compile error over the
 //! preview goes away with the edit that fixes it, not with the next
 //! unrelated error. See `204-Error Reporting.md`.
+//!
+//! `main` creates the sink right after the log and reports into it as each
+//! startup failure happens, so it is logged even when the editor then fails
+//! to start; `EditorEnvironment::errors` hands it to the editor, which shows
+//! it first. The sink asks egui for a frame whenever what it shows changes:
+//! an error from a task while the app is idle would otherwise wait for the
+//! pointer to move.
 
 mod widget;
 mod window;

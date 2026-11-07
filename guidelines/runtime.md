@@ -18,7 +18,11 @@ Reach for the project's helper instead of the raw/std one.
 - **A compiler or scene builder never injects a resize node to match the render size** - `Runtime::render` fits the final output to the requested `render_size` at the output boundary, so every producer may output its own size. Only the final returned image is guaranteed to equal `render_size`. See `81-Render Size at the Output Boundary.md`
   - The boundary uses `Fit` (preserve aspect ratio + letterbox), so a producer whose output is *resolution-independent* and meant to FILL the frame must already be render-size - otherwise it gets centered with transparent bars (a 1x1 uniform becomes a centered square). Give such a producer a `size` pin fed by `DtnRenderSize`. See `103-FlatColor Output Size Pin.md`.
 
+- **A detached thread with no caller hands what goes wrong to its owner rather than logging it** (`guidelines/GENERAL.md`, "When to log"): the render loop keeps its last frame's failure for its owner to read as a status (`RenderLoop::failure`); the audio callback counts and flags, and the frame logs.
+
 ## Gotchas
+
+- **The wgpu we build is the crates.io one, not `src-external/wgpu`** - `src/Cargo.toml` takes only `naga` from that vendored checkout. When investigating wgpu behavior, read the registry source (`~/.cargo/registry/src/*/wgpu-core-<version>/`); a fork citation reads as authoritative when it isn't.
 
 - **On DX12, wgpu compiles shaders with FXC unless DXC is available**, and FXC fails on the 3D renderer's shaders (`error X3511: unable to unroll loop`). Releases and Windows CI link DXC through `runtime`'s `static-dxc` feature; see `201-Cross-Platform Release Builds.md`.
 - **`wgpu::Instance::default()` ignores `WGPU_BACKEND`** - only `InstanceDescriptor::from_env_or_default()` reads it, and `WgpuContext` uses the default, so setting the variable to pick a backend does nothing.

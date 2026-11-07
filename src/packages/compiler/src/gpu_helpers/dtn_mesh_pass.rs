@@ -18,6 +18,10 @@ use utils::{Result, ResultExt, internal_error};
 /// `@location` outputs become the color targets `add_color_target` feeds by name.
 /// Outputs one image per color target, plus `depth` when the pass depth-tests.
 ///
+/// Baked and per-frame geometry are the same node: `add_baked_vertex_buffer`
+/// and `add_vertex_buffer` differ only in where the buffer comes from, and mix
+/// freely (`163-Self-Describing Geometry Buffers.md`).
+///
 /// It also builds the pipeline, layouts and bind groups it needs, but it is named
 /// for what it hands back rather than that machinery - see `144-Mesh Pass Naming.md`.
 /// ```ignore

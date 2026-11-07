@@ -12,6 +12,7 @@ use egui::{
 };
 use std::collections::HashMap;
 
+/// Every font family lists it after its own fonts, or its emoji stay blank.
 pub const FONT_NAME: &str = "NotoColorEmoji";
 static FONT: &[u8] = include_bytes!("../res/fonts/NotoColorEmoji.ttf");
 

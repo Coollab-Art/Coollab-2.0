@@ -1,5 +1,9 @@
-//! Adding a debug option is one entry in the `debug_options!` block below;
-//! see `guidelines/editor.md`. Why it is shaped this way:
+//! Adding a debug option is one entry in the `debug_options!` block below: a
+//! doc comment (its description everywhere), a static, a kind (`Toggle`, read
+//! with `is_on()`; or `Window`, drawn in `windows.rs`'s `show_debug_views`)
+//! and a dotted id prefixed by what it acts on, like command ids. It then
+//! appears in the Debug menu, the palette, `debug_options.list` and
+//! `debug_options.set`, and is saved. Why it is shaped this way:
 //! `185-Debug Options.md`.
 
 mod dummy_task;

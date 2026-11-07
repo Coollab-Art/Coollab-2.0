@@ -73,7 +73,11 @@ impl History {
     /// Commits the command's edits as one entry. A command that changed
     /// nothing leaves nothing to undo, and a coalescing command merges into
     /// the previous entry when the key matches and, if there is an idle
-    /// timeout, it has not elapsed.
+    /// timeout, it has not elapsed. Decided here, right before
+    /// `LoroDoc::commit`, not in `begin_entry`: Loro's `group_start` only
+    /// marks where a group begins and the group holds what is *committed*
+    /// while it is open, so deciding earlier would close a gesture's group for
+    /// a command that turns out to change nothing.
     pub(crate) fn commit_entry(
         &mut self,
         document: &Document,

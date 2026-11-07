@@ -3,6 +3,12 @@
 //! explicit state, never as globals (`185-Debug Options.md`). Each lives in a
 //! file of its own, versioned (`persistence`), in the folder matching whom it
 //! belongs to (`Directories`). Why: `212-Settings Files and App Folders.md`.
+//!
+//! Read on the UI thread, in `EditorState::new` - the one exception to "no
+//! file I/O on the UI thread": tiny local files needed before the first
+//! frame. Saving is a task behind a `Trigger` per file (`save`). A file
+//! refuses unknown keys, so a field renamed without its migration fails on
+//! the fixtures in `fixtures/` rather than losing the user's value.
 
 mod save;
 

@@ -176,7 +176,8 @@ impl<T: ErasedOutputs> ErasedOutputs for Result<T> {
 /// type and an output slot are each declared exactly once (the field's
 /// identifier, its type, its position). That is what makes "one producer per
 /// declared output" structural rather than a convention. A node then reaches
-/// these through `impl_ir_node!`'s multi-output form.
+/// these through `impl_ir_node!`'s multi-output form. (A blanket impl from this
+/// trait is out of reach: it would overlap `ErasedOutputs`' per-shape impls.)
 /// See `142-Typed Multi-Output Nodes.md`.
 pub trait StaticOutputs: ErasedOutputs + Sized {
     fn descriptors() -> Vec<OutputPinSpec>;

@@ -2,9 +2,9 @@
 
 Renders ISF shaders, Shadertoy shaders, 3D models and Rust-defined data graphs, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text and compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
 
-For the development workflow this enables (build a feature here first, then integrate it into the editor) and the rules a test should follow, see [guidelines/testing.md](../../../guidelines/testing.md).
+For the development workflow this enables (build a feature here first, then integrate it into the editor) and the rules a test should follow, see [guidelines/testing.md](../../guidelines/testing.md).
 
-Design rationale: [29-Snapshot Test Infrastructure.md](../../../post-mortems/29-Snapshot%20Test%20Infrastructure.md), [77-CI Tests and Release Builds.md](../../../post-mortems/77-CI%20Tests%20and%20Release%20Builds.md), and [80-Runtime Graph Snapshot Tests.md](../../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md) (the runtime-graph extension).
+Design rationale: [29-Snapshot Test Infrastructure.md](../../post-mortems/29-Snapshot%20Test%20Infrastructure.md), [77-CI Tests and Release Builds.md](../../post-mortems/77-CI%20Tests%20and%20Release%20Builds.md), and [80-Runtime Graph Snapshot Tests.md](../../post-mortems/80-Runtime%20Graph%20Snapshot%20Tests.md) (the runtime-graph extension).
 
 ## Quick Start
 
@@ -48,7 +48,7 @@ cargo run -p tests -- --test box_textured --graph 2 --graph-ignore Constant
 
 ## Directory Structure
 
-Each test *kind* lives in its own `src/<kind>_tests/` folder exposing a single `pub fn tests() -> Result<Vec<TestDef>>`, and registers itself as a `Kind` variant in `test_kind.rs`. Adding a new one (Lua, Python, ...) is a few local steps - see the "How to set up the test" section of [guidelines/testing.md](../../../guidelines/testing.md).
+Each test *kind* lives in its own `src/<kind>_tests/` folder exposing a single `pub fn tests() -> Result<Vec<TestDef>>`, and registers itself as a `Kind` variant in `test_kind.rs`. Adding a new one (Lua, Python, ...) is a few local steps - see the "How to set up the test" section of [guidelines/testing.md](../../guidelines/testing.md).
 
 Every test is exactly three levels deep - `src/<kind>_tests/<group>/<test>` - and is either **one file**, keeping its own name, or **a folder named after the test** whose entry file and config use fixed names:
 
@@ -129,7 +129,7 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    group named for a *subject area* (`text/`, `math/`) is the shape to prefer
    for a new one: it holds both the isolated tests and the combined ones, so
    the tier stops being a directory (see
-   [guidelines/testing.md](../../../guidelines/testing.md)).
+   [guidelines/testing.md](../../guidelines/testing.md)).
 2. Create `src/graph_tests/<group>/<test_name>.rs` (snake_case file
    name - it becomes the test name globally), or
    `src/graph_tests/<group>/<test_name>/mod.rs` once it needs a second file
