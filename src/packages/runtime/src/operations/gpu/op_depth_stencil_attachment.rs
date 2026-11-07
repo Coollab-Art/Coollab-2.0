@@ -4,13 +4,13 @@ use crate::prelude::*;
 /// for the render pass. Mirror of `OpColorAttachment`. See
 /// `128-Depth-Stencil Attachment.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpDepthStencilAttachmentDesc {
+pub struct OpDepthStencilAttachment {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
     pub clear_depth: Option<InputPin<DtyFloat>>,
 }
 
-impl OpDepthStencilAttachmentDesc {
+impl OpDepthStencilAttachment {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut res = vec![self.depth.from];
         if let Some(clear_depth) = &self.clear_depth {
@@ -20,9 +20,7 @@ impl OpDepthStencilAttachmentDesc {
     }
 }
 
-pub type OpDepthStencilAttachment = OpDepthStencilAttachmentDesc;
-
-impl Operation for OpDepthStencilAttachmentDesc {
+impl Execute for OpDepthStencilAttachment {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("DepthStencilAttachment")
     }

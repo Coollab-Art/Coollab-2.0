@@ -2,26 +2,24 @@ use crate::audio::MultiChannelBufferData;
 use crate::prelude::*;
 use std::time::Duration;
 
+/// Runtime materialization of `OpAudioInput`. Reads from the runtime's
+/// active `AudioCapture` and outputs a `MultiChannelBufferData` of recent
+/// samples. See `56-ISF Audio.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpAudioInputDesc {
+pub struct OpAudioInput {
     pub label: Option<String>,
     pub input_duration: Duration,
     pub output_sample_count: Option<u32>,
 }
 
-impl OpAudioInputDesc {
+impl OpAudioInput {
     /// No input pins - reads the audio device ambiently (impure; see `version()`).
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![]
     }
 }
 
-/// Runtime materialization of `OpAudioInputDesc`. Reads from the runtime's
-/// active `AudioCapture` and outputs a `MultiChannelBufferData` of recent
-/// samples. See `56-ISF Audio.md`.
-pub type OpAudioInput = OpAudioInputDesc;
-
-impl Operation for OpAudioInputDesc {
+impl Execute for OpAudioInput {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("AudioInput")
     }

@@ -84,6 +84,11 @@ impl FrameHistoryStore {
     pub fn get(&self, path: CallPath, id: FrameHistoryId) -> Option<&FrameHistory> {
         self.histories.get(&(path, id))
     }
+
+    #[cfg(test)]
+    pub fn ring_count(&self) -> usize {
+        self.histories.len()
+    }
 }
 
 #[cfg(test)]

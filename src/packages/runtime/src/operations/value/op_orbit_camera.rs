@@ -3,22 +3,20 @@ use glam::dcamera::rh;
 use values::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpOrbitCameraDesc {
+pub struct OpOrbitCamera {
     pub label: Option<String>,
     pub orbit: InputPin<DtyVec3>,
     pub target: InputPin<DtyVec3>,
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl OpOrbitCameraDesc {
+impl OpOrbitCamera {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.orbit.from, self.target.from, self.render_size.from]
     }
 }
 
-pub type OpOrbitCamera = OpOrbitCameraDesc;
-
-impl Operation for OpOrbitCameraDesc {
+impl Execute for OpOrbitCamera {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Orbit Camera")
     }

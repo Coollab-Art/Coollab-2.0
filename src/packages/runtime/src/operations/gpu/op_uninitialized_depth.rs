@@ -1,21 +1,19 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpUninitializedDepthDesc {
+pub struct OpUninitializedDepth {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpUninitializedDepthDesc {
+impl OpUninitializedDepth {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.size.from]
     }
 }
 
-pub type OpUninitializedDepth = OpUninitializedDepthDesc;
-
-impl Operation for OpUninitializedDepthDesc {
+impl Execute for OpUninitializedDepth {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("UninitializedDepth")
     }

@@ -70,7 +70,7 @@ impl Simulation {
         update_frame_index(variables);
         update_date(variables);
         // HACK(Switcher) A scene entered with a reset gets its Time and
-        // FrameIndex back to zero, a step late (`OpSwitcherDesc`).
+        // FrameIndex back to zero, a step late (`OpSwitcher`).
         for switcher in self.state.switchers.values_mut() {
             if let Some(scene) = switcher.reset_pending.take() {
                 reset_clocks(variables, &self.module.module().variables_of(scene));

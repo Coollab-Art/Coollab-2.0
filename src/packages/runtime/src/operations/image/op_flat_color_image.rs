@@ -1,21 +1,19 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpFlatColorImageDesc {
+pub struct OpFlatColorImage {
     pub label: Option<String>,
     pub color: InputPin<DtyColor>,
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpFlatColorImageDesc {
+impl OpFlatColorImage {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.color.from, self.size.from]
     }
 }
 
-pub type OpFlatColorImage = OpFlatColorImageDesc;
-
-impl Operation for OpFlatColorImageDesc {
+impl Execute for OpFlatColorImage {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("FlatColorImage")
     }

@@ -38,7 +38,7 @@ pub struct LoadedModule {
 
 #[derive(Debug)]
 struct LoadedFunction {
-    desc: Arc<RtFunctionDesc>,
+    desc: Arc<Function>,
     /// Each op's configuration key, computed once.
     config_keys: Vec<Key>,
     /// Each `Source::Constant`'s key, computed once; `None` for other sources.
@@ -524,12 +524,12 @@ pub struct CallScope<'a> {
 }
 
 impl LoadedFunction {
-    fn new(desc: Arc<RtFunctionDesc>) -> Result<Self> {
+    fn new(desc: Arc<Function>) -> Result<Self> {
         verify_operand_order(&desc)?;
         if desc
             .operations
             .iter()
-            .any(|operation| matches!(operation, OperationDesc::VideoPlayer(_)))
+            .any(|operation| matches!(operation, Operation::VideoPlayer(_)))
             && let Some(error) = crate::operations::video_player_unsupported()
         {
             return Err(error);
@@ -653,7 +653,7 @@ impl LoadedFunction {
 /// The ops instantiation may run: warmable kinds whose inputs are all
 /// constants or other such ops. In index order, so an op's inputs are
 /// classified before it.
-fn warmable_ops(desc: &RtFunctionDesc) -> Vec<bool> {
+fn warmable_ops(desc: &Function) -> Vec<bool> {
     let mut warmable = vec![false; desc.operations.len()];
     for (index, operation) in desc.operations.iter().enumerate() {
         warmable[index] = operation.is_warmable()
@@ -668,9 +668,9 @@ fn warmable_ops(desc: &RtFunctionDesc) -> Vec<bool> {
 }
 
 impl ExecutionPlan {
-    fn new(desc: &RtFunctionDesc) -> Self {
+    fn new(desc: &Function) -> Self {
         let count = desc.operations.len();
-        let mut is_root: Vec<bool> = desc.operations.iter().map(OperationDesc::is_sink).collect();
+        let mut is_root: Vec<bool> = desc.operations.iter().map(Operation::is_sink).collect();
         if let Some(OutputPinRef::Operation { op, .. }) = desc.output {
             is_root[op.0] = true;
         }
@@ -722,7 +722,7 @@ impl ExecutionPlan {
         // In index order, so an op's operands are done before it.
         let mut reads_files = vec![false; count];
         for (index, operation) in desc.operations.iter().enumerate() {
-            reads_files[index] = matches!(operation, OperationDesc::LoadFile(_))
+            reads_files[index] = matches!(operation, Operation::LoadFile(_))
                 || operation
                     .input_operations()
                     .iter()
@@ -750,9 +750,9 @@ fn source_leaf(source: &Source) -> Option<Leaf> {
 }
 
 /// Every operand must come before its consumer, and every index must be in
-/// range: what codegen guarantees (`RtFunctionDesc::add_operation`) and the
+/// range: what codegen guarantees (`Function::add_operation`) and the
 /// executor relies on, so a violation is a compiler bug.
-fn verify_operand_order(desc: &RtFunctionDesc) -> Result<()> {
+fn verify_operand_order(desc: &Function) -> Result<()> {
     let verify = |from: OutputPinRef, consumer: usize| match from {
         OutputPinRef::Operation { op, .. } if op.0 >= consumer => Err(internal_error!(
             "operation {consumer} reads operation {}, which comes after it (compiler bug)",
@@ -776,7 +776,7 @@ fn verify_operand_order(desc: &RtFunctionDesc) -> Result<()> {
 }
 
 /// Which ops a root depends on: the ones a pull may run.
-fn reachable_ops(desc: &RtFunctionDesc, is_root: &[bool]) -> Vec<bool> {
+fn reachable_ops(desc: &Function, is_root: &[bool]) -> Vec<bool> {
     let mut reachable = is_root.to_vec();
     // Operands come before consumers, so a reverse walk marks every
     // dependency before passing it.
@@ -793,11 +793,11 @@ fn reachable_ops(desc: &RtFunctionDesc, is_root: &[bool]) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operations::{OpShaderModuleDesc, ShaderLanguage, ShaderStage};
+    use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 
-    fn shader_module_desc(code: &str) -> RtFunctionDesc {
-        RtFunctionDesc {
-            operations: vec![OperationDesc::ShaderModule(OpShaderModuleDesc {
+    fn shader_module_desc(code: &str) -> Function {
+        Function {
+            operations: vec![Operation::ShaderModule(OpShaderModule {
                 label: None,
                 code: code.to_owned(),
                 language: ShaderLanguage::Wgsl,
@@ -811,12 +811,12 @@ mod tests {
     }
 
     /// A module of `entry` alone.
-    fn module_of(entry: RtFunctionDesc) -> Arc<Module> {
+    fn module_of(entry: Function) -> Arc<Module> {
         Arc::new(Module::new(ModuleBuilder::new(), entry).unwrap())
     }
 
     /// A module of `entry` alone, loaded against a store of its own.
-    fn function(runtime: &Runtime, entry: RtFunctionDesc) -> Result<LoadedModule> {
+    fn function(runtime: &Runtime, entry: Function) -> Result<LoadedModule> {
         LoadedModule::load(
             &InstantiationContext {
                 gpu: runtime.gpu(),
@@ -856,8 +856,8 @@ mod tests {
     }
     use crate::operations::input_pin::InputPin;
     use crate::operations::{
-        OpAudioVolumeDesc, OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc,
-        OpLoadFileDesc, OpSwitcherDesc,
+        OpAudioVolume, OpDecodeImage, OpFlatColorImage, OpImageSize,
+        OpLoadFile, OpSwitcher,
     };
     use crate::{Runtime, Simulation, register_system_variables};
     use std::time::Duration;
@@ -889,8 +889,8 @@ mod tests {
         ImageSize::new(4, 4).unwrap()
     }
 
-    fn flat_color(color: OutputPinRef, size: OutputPinRef) -> OperationDesc {
-        OperationDesc::FlatColorImage(OpFlatColorImageDesc {
+    fn flat_color(color: OutputPinRef, size: OutputPinRef) -> Operation {
+        Operation::FlatColorImage(OpFlatColorImage {
             label: None,
             color: InputPin::new(color),
             size: InputPin::new(size),
@@ -924,7 +924,7 @@ mod tests {
         let mut sources = Vec::new();
         let color = constant(&mut sources, red());
         let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-        let desc = RtFunctionDesc {
+        let desc = Function {
             operations: vec![flat_color(color, size)],
             sources,
             output: Some(output_of(0)),
@@ -942,16 +942,16 @@ mod tests {
     /// size: `1` is warmed and published (`2` depends on the variable, which
     /// `1` does not), `0` is not (its only reader `1` re-runs only when `0`
     /// changes), and `2`, the output, is.
-    fn constant_size_variable_color() -> RtFunctionDesc {
+    fn constant_size_variable_color() -> Function {
         let mut sources = Vec::new();
         let color = constant(&mut sources, red());
         let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
         sources.push(Source::Variable(VariableId("tint".to_owned())));
         let tint = OutputPinRef::Source(SourceIndex(sources.len() - 1));
-        RtFunctionDesc {
+        Function {
             operations: vec![
                 flat_color(color, size),
-                OperationDesc::ImageSize(OpImageSizeDesc {
+                Operation::ImageSize(OpImageSize {
                     label: None,
                     image: InputPin::new(output_of(0)),
                 }),
@@ -977,10 +977,10 @@ mod tests {
         let tint = OutputPinRef::Source(SourceIndex(0));
         let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
         let color = constant(&mut sources, red());
-        let desc = RtFunctionDesc {
+        let desc = Function {
             operations: vec![
                 flat_color(tint, size),
-                OperationDesc::ImageSize(OpImageSizeDesc {
+                Operation::ImageSize(OpImageSize {
                     label: None,
                     image: InputPin::new(output_of(0)),
                 }),
@@ -1085,6 +1085,91 @@ mod tests {
         );
     }
 
+    /// One function - two switcher scenes with the same code - called from
+    /// two places: each call keeps its own ring.
+    #[test]
+    fn the_same_function_called_from_two_places_keeps_two_rings() {
+        let scene = {
+            let mut sources = Vec::new();
+            let color = constant(&mut sources, red());
+            let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+            Function {
+                operations: vec![
+                    flat_color(color, size),
+                    Operation::FrameHistoryWrite(OpFrameHistoryWrite {
+                        history_id: FrameHistoryId(7),
+                        max_frames_ago: 1,
+                        image: InputPin::new(output_of(0)),
+                    }),
+                ],
+                sources,
+                output: Some(output_of(0)),
+                variables: vec![],
+            }
+        };
+        let mut scenes = ModuleBuilder::new();
+        let scene = scenes.add(scene.clone()).unwrap();
+        assert_eq!(scenes.add(scene_function_again()).unwrap(), scene);
+        let mut sources = vec![Source::Variable(VariableId("scene".to_owned()))];
+        let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
+        let desc = Function {
+            operations: vec![Operation::Switcher(OpSwitcher {
+                label: None,
+                active_scene: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
+                reset_time_on_scene_change: InputPin::new(reset),
+                scenes: vec![scene, scene],
+                transition: None,
+            })],
+            sources,
+            output: Some(output_of(0)),
+            variables: vec![],
+        };
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut simulation = runtime
+            .instantiate(Arc::new(Module::new(scenes, desc).unwrap()))
+            .unwrap();
+        let mut blackboard = blackboard();
+        blackboard.register(
+            VariableId("scene".to_owned()),
+            NamedVariable {
+                name: "scene".to_owned(),
+                value: ValueWithMetadata::Int(IntValue(0), IntMetadata::default()),
+            },
+        );
+        frame(&mut runtime, &mut simulation, &mut blackboard);
+        let ValueWithMetadata::Int(selected, _) = &mut blackboard
+            .get_mut(VariableIdRef::new("scene"))
+            .unwrap()
+            .value
+        else {
+            panic!("the scene is an int");
+        };
+        *selected = IntValue(1);
+        frame(&mut runtime, &mut simulation, &mut blackboard);
+        assert_eq!(simulation.state.frame_histories.ring_count(), 2);
+    }
+
+    /// The scene of `the_same_function_called_from_two_places_keeps_two_rings`,
+    /// built anew: the same code is the same function.
+    fn scene_function_again() -> Function {
+        let mut sources = Vec::new();
+        let color = constant(&mut sources, red());
+        let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+        Function {
+            operations: vec![
+                flat_color(color, size),
+                Operation::FrameHistoryWrite(OpFrameHistoryWrite {
+                    history_id: FrameHistoryId(7),
+                    max_frames_ago: 1,
+                    image: InputPin::new(output_of(0)),
+                }),
+            ],
+            sources,
+            output: Some(output_of(0)),
+            variables: vec![],
+        }
+    }
+
     /// Scene 1 loads a file that does not exist: were it pulled, the render
     /// would fail.
     #[test]
@@ -1093,7 +1178,7 @@ mod tests {
             let mut sources = Vec::new();
             let color = constant(&mut sources, red());
             let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-            RtFunctionDesc {
+            Function {
                 operations: vec![flat_color(color, size)],
                 sources,
                 output: Some(output_of(0)),
@@ -1106,15 +1191,15 @@ mod tests {
                 &mut sources,
                 Value::Path(PathValue::new("/this/file/does/not/exist.png")),
             );
-            RtFunctionDesc {
+            Function {
                 operations: vec![
-                    OperationDesc::LoadFile(OpLoadFileDesc {
+                    Operation::LoadFile(OpLoadFile {
                         label: None,
                         path: InputPin::new(path),
                         is_hot_reloaded: false,
                         content_hash: None,
                     }),
-                    OperationDesc::DecodeImage(OpDecodeImageDesc {
+                    Operation::DecodeImage(OpDecodeImage {
                         label: None,
                         data: InputPin::new(output_of(0)),
                     }),
@@ -1129,8 +1214,8 @@ mod tests {
         let mut sources = Vec::new();
         let active = constant(&mut sources, Value::Int(IntValue(0)));
         let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
-        let desc = RtFunctionDesc {
-            operations: vec![OperationDesc::Switcher(OpSwitcherDesc {
+        let desc = Function {
+            operations: vec![Operation::Switcher(OpSwitcher {
                 label: None,
                 active_scene: InputPin::new(active),
                 reset_time_on_scene_change: InputPin::new(reset),
@@ -1159,8 +1244,8 @@ mod tests {
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
             )),
         );
-        module_of(RtFunctionDesc {
-            operations: vec![OperationDesc::LoadFile(OpLoadFileDesc {
+        module_of(Function {
+            operations: vec![Operation::LoadFile(OpLoadFile {
                 label: None,
                 path: InputPin::new(path),
                 is_hot_reloaded: false,
@@ -1188,9 +1273,9 @@ mod tests {
         let mut sources = Vec::new();
         let color = constant(&mut sources, red());
         let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-        let desc = RtFunctionDesc {
+        let desc = Function {
             operations: vec![
-                OperationDesc::ImageSize(OpImageSizeDesc {
+                Operation::ImageSize(OpImageSize {
                     label: None,
                     image: InputPin::new(output_of(1)),
                 }),
@@ -1208,8 +1293,8 @@ mod tests {
     /// argument recomputes, and with the same one again does nothing.
     #[test]
     fn a_call_with_another_argument_recomputes() {
-        let desc = RtFunctionDesc {
-            operations: vec![OperationDesc::AudioVolume(OpAudioVolumeDesc {
+        let desc = Function {
+            operations: vec![Operation::AudioVolume(OpAudioVolume {
                 label: None,
                 audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
             })],

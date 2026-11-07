@@ -10,21 +10,19 @@ pub enum RoundingMode {
 }
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpConvertFloatToIntDesc {
+pub struct OpConvertFloatToInt {
     pub label: Option<String>,
     pub rounding: RoundingMode,
     pub float: InputPin<DtyFloat>,
 }
 
-impl OpConvertFloatToIntDesc {
+impl OpConvertFloatToInt {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.float.from]
     }
 }
 
-pub type OpConvertFloatToInt = OpConvertFloatToIntDesc;
-
-impl Operation for OpConvertFloatToIntDesc {
+impl Execute for OpConvertFloatToInt {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Float to Int")
     }

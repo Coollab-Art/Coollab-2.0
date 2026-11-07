@@ -1,28 +1,26 @@
 use crate::prelude::*;
 use realfft::{RealFftPlanner, RealToComplex};
 
+/// FFT of a single-channel Buffer. Use PerChannel to apply to multi-channel data.
 #[derive(Debug, Clone, Hash)]
-pub struct OpFftDesc {
+pub struct OpFft {
     pub label: Option<String>,
     pub audio: InputPin<DtyBuffer>,
     /// How many frequency bins to output.
     pub output_sample_count: u32,
 }
 
-impl OpFftDesc {
+impl OpFft {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.audio.from]
     }
 }
 
-/// FFT of a single-channel Buffer. Use PerChannel to apply to multi-channel data.
-pub type OpFFT = OpFftDesc;
-
 /// A forward FFT of one length: planning it is the expensive part, so every
 /// FFT of that length shares one, through the store.
 struct FftPlan(Arc<dyn RealToComplex<f32>>);
 
-impl Operation for OpFftDesc {
+impl Execute for OpFft {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("FFT")
     }

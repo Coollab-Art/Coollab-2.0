@@ -7,14 +7,14 @@ use crate::prelude::*;
 /// output is fit to the requested render size - the runtime does that at the
 /// output boundary. See `81-Render Size at the Output Boundary.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpResizeImageDesc {
+pub struct OpResizeImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
     pub target_size: InputPin<DtyImageSize>,
     pub behaviour: ResizeBehaviourDesc,
 }
 
-impl OpResizeImageDesc {
+impl OpResizeImage {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![
             self.image.from,
@@ -25,9 +25,7 @@ impl OpResizeImageDesc {
     }
 }
 
-pub type OpResizeImage = OpResizeImageDesc;
-
-impl Operation for OpResizeImageDesc {
+impl Execute for OpResizeImage {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("ResizeImage")
     }

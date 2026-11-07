@@ -8,21 +8,19 @@ use values::prelude::*;
 /// A cached operation despite being cheap - see why in `97-ImageSize Value and
 /// Conversions.md` and `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpConvertDesc {
+pub struct OpConvert {
     pub label: Option<String>,
     pub input: UntypedInputPin,
     pub to: DataType,
 }
 
-impl OpConvertDesc {
+impl OpConvert {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.input.from]
     }
 }
 
-pub type OpConvert = OpConvertDesc;
-
-impl Operation for OpConvertDesc {
+impl Execute for OpConvert {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Convert")
     }

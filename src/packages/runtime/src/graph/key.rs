@@ -66,7 +66,7 @@ mod tests {
 
     #[test]
     fn a_desc_hash_is_its_configuration_not_its_pin_addresses() {
-        let plugged_into = |op: usize| OpImageSizeDesc {
+        let plugged_into = |op: usize| OpImageSize {
             label: None,
             image: InputPin::new(OutputPinRef::Operation {
                 op: OpIndex(op),
@@ -74,7 +74,7 @@ mod tests {
             }),
         };
         assert_eq!(Key::of(&plugged_into(0)), Key::of(&plugged_into(1)));
-        let labelled = OpImageSizeDesc {
+        let labelled = OpImageSize {
             label: Some("size".to_owned()),
             ..plugged_into(0)
         };

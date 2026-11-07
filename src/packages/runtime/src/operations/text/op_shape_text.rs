@@ -28,7 +28,7 @@ impl TextAlign {
 const BASE_FONT_SIZE: f32 = 16.0;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpShapeTextDesc {
+pub struct OpShapeText {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,
     pub text: InputPin<DtyRichText>,
@@ -45,7 +45,7 @@ pub struct OpShapeTextDesc {
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl OpShapeTextDesc {
+impl OpShapeText {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![
             self.font_system.from,
@@ -61,9 +61,7 @@ impl OpShapeTextDesc {
     }
 }
 
-pub type OpShapeText = OpShapeTextDesc;
-
-impl Operation for OpShapeTextDesc {
+impl Execute for OpShapeText {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Shape Text")
     }

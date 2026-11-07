@@ -24,22 +24,20 @@ pub enum TimeUnit {
 }
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpConvertTimeToFloatDesc {
+pub struct OpConvertTimeToFloat {
     pub label: Option<String>,
     pub input: InputPin<DtyTime>,
     pub component: TimeComponent,
     pub unit: TimeUnit,
 }
 
-impl OpConvertTimeToFloatDesc {
+impl OpConvertTimeToFloat {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.input.from]
     }
 }
 
-pub type OpConvertTimeToFloat = OpConvertTimeToFloatDesc;
-
-impl Operation for OpConvertTimeToFloatDesc {
+impl Execute for OpConvertTimeToFloat {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Time to Float")
     }

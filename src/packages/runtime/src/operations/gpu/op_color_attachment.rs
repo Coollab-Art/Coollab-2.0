@@ -1,13 +1,13 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpColorAttachmentDesc {
+pub struct OpColorAttachment {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
     pub clear_color: Option<InputPin<DtyColor>>,
 }
 
-impl OpColorAttachmentDesc {
+impl OpColorAttachment {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut res = vec![self.image.from];
         if let Some(c) = &self.clear_color {
@@ -17,9 +17,7 @@ impl OpColorAttachmentDesc {
     }
 }
 
-pub type OpColorAttachment = OpColorAttachmentDesc;
-
-impl Operation for OpColorAttachmentDesc {
+impl Execute for OpColorAttachment {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("ColorAttachment")
     }

@@ -1,4 +1,4 @@
-The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is lowered to a flat **`RtFunctionDesc`** that the runtime instantiates into a live `RtFunction` of `Operation`s. Implemented and shipped; decisions + rejected alternatives are the durable record in `85-IrGraph and OpList.md`. Below is only what is still open or deferred.
+The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is lowered to a flat **`Function`** that the runtime instantiates into a live `RtFunction` of `Operation`s. Implemented and shipped; decisions + rejected alternatives are the durable record in `85-IrGraph and OpList.md`. Below is only what is still open or deferred.
 
 ## Deferred until the editor or a driver exists
 - Editor authoring/editing UI for the IrGraph (+ its debug printer), "everything is a Variable during edit", and the explicit export-time freeze pass that turns chosen Variables into Constants - all wait on the editor front-end and a [[Coollab Player]] / [[Perform Mode]] driver.
@@ -25,7 +25,7 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 - `Source::RenderSize` / `Source::Date` exist in the lowered `Source` enum but the IR doesn't emit them yet - render size still flows through `UniformSourceDesc` ambiently.
 
 ## Typed operation pins follow-ups (see `87-Typed Operation Pins.md`)
-- Flatten `ResizeImage`'s Desc - drop the `behaviour: ResizeBehaviourDesc` nesting and put `placement`/`filter` directly on `OpResizeImageDesc` - so it becomes same-shape and `GenerateDesc`-able (currently hand-written). Pairs with the `ResizeTarget`-as-value-pin cleanup above.
+- Flatten `ResizeImage`'s Desc - drop the `behaviour: ResizeBehaviourDesc` nesting and put `placement`/`filter` directly on `OpResizeImage` - so it becomes same-shape and `GenerateDesc`-able (currently hand-written). Pairs with the `ResizeTarget`-as-value-pin cleanup above.
 - The "every pin must be plugged or it's a lowering error" invariant (settled 2026 June 14, see `85-IrGraph and OpList.md`) has one latent exception: the inner `Fft`/`AudioVolume` op wrapped inside a `PerChannel` decorator has its `audio` pin left unplugged (`InputPin::new("audio")` in `isf/inputs.rs`). It "compiles" only because `build_per_channel_inner` in `ir/lower.rs` special-cases it - never calling `resolve_pin` on that pin, re-deriving the audio source from a fresh `GraphInput` slot fed each iteration. So the inner pin violates the invariant but never errors. Left as-is for now. Revisit if the invariant is ever made strict at *construction* time (not just at lower time): maybe model the inner op's audio pin as not-a-real-pin, or make the `PerChannel` inner a distinct template type that carries no normal input pin.
 
 ## Construction-model redesign follow-ups (see `105-Graph as Node and Ir Wrapper.md`)

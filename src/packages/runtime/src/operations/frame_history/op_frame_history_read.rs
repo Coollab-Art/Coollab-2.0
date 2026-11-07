@@ -4,24 +4,23 @@ use crate::system_variables::current_frame_index;
 /// Serves a frame from the history ring `history_id`, `frames_ago` back. On a miss
 /// (warmup, or `frames_ago` beyond the ring's capacity) it calls `fallback`, a
 /// generator function, like a `Switcher` scene.
+///
+/// The ring lives in the simulation, under the call the op runs in, reached
+/// through the context.
 #[derive(Debug, Clone, Hash)]
-pub struct OpFrameHistoryReadDesc {
+pub struct OpFrameHistoryRead {
     pub history_id: FrameHistoryId,
     pub frames_ago: InputPin<DtyInt>,
     pub fallback: FunctionId,
 }
 
-impl OpFrameHistoryReadDesc {
+impl OpFrameHistoryRead {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.frames_ago.from]
     }
 }
 
-/// The ring lives in the simulation, under the call the op runs in, reached
-/// through the context.
-pub type OpFrameHistoryRead = OpFrameHistoryReadDesc;
-
-impl Operation for OpFrameHistoryRead {
+impl Execute for OpFrameHistoryRead {
     fn label(&self) -> &str {
         "FrameHistoryRead"
     }

@@ -7,7 +7,7 @@ use std::borrow::Cow;
 /// module flows out as `Data::Shader` for `OpRenderPipeline` to link. See
 /// `109-Baked Shader Source.md` and `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpShaderModuleDesc {
+pub struct OpShaderModule {
     pub label: Option<String>,
     pub code: String,
     pub language: ShaderLanguage,
@@ -15,16 +15,14 @@ pub struct OpShaderModuleDesc {
     pub entry_point: String,
 }
 
-impl OpShaderModuleDesc {
+impl OpShaderModule {
     /// No pins - all config is baked.
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![]
     }
 }
 
-pub type OpShaderModule = OpShaderModuleDesc;
-
-impl Operation for OpShaderModule {
+impl Execute for OpShaderModule {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("ShaderModule")
     }

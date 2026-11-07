@@ -6,21 +6,19 @@ use values::prelude::{FloatValue, Value};
 /// function `Buffer -> Buffer` (or a Float value), its one `GraphInput` fed
 /// the channel buffer. See `57-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpPerChannelDesc {
+pub struct OpPerChannel {
     pub label: Option<String>,
     pub audio: InputPin<DtyMultiChannelBuffer>,
     pub inner: FunctionId,
 }
 
-impl OpPerChannelDesc {
+impl OpPerChannel {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.audio.from]
     }
 }
 
-pub type OpPerChannel = OpPerChannelDesc;
-
-impl Operation for OpPerChannel {
+impl Execute for OpPerChannel {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("PerChannel")
     }

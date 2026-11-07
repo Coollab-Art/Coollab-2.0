@@ -8,7 +8,7 @@ use std::sync::Mutex;
 /// decoder and its cursor are the simulation's (`Playback`), kept per call:
 /// the op itself is plain data. CPU-only - the render loop must call
 /// `as_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
-impl Operation for OpVideoPlayerDesc {
+impl Execute for OpVideoPlayer {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("VideoPlayer")
     }
@@ -34,7 +34,7 @@ struct CachedFrame {
     image_data: ImageData,
 }
 
-impl OpVideoPlayerDesc {
+impl OpVideoPlayer {
     fn play(&self, playback: &mut Playback, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Playback time (seconds) flows in through the time pin.
         let time_seconds = ctx.resolve(&self.time)?.0;

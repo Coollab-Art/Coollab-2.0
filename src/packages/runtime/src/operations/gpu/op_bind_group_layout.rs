@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-/// One bind group's layout shape, baked as config on `OpBindGroupLayoutDesc`.
+/// One bind group's layout shape, baked as config on `OpBindGroupLayout`.
 /// Name-free: the shader-side names were consumed at graph build (codegen
 /// `DtnBindGroup`) and the runtime binds positionally. See
 /// `114-Positional Runtime Bind Groups.md`.
@@ -15,20 +15,18 @@ pub struct BindGroupLayoutDesc {
 /// pipeline that links against it (`OpRenderPipeline`) and the bind groups
 /// built from it (`OpBindGroup`).
 #[derive(Debug, Clone, Hash)]
-pub struct OpBindGroupLayoutDesc {
+pub struct OpBindGroupLayout {
     pub label: Option<String>,
     pub layout: BindGroupLayoutDesc,
 }
 
-impl OpBindGroupLayoutDesc {
+impl OpBindGroupLayout {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![]
     }
 }
 
-pub type OpBindGroupLayout = OpBindGroupLayoutDesc;
-
-impl Operation for OpBindGroupLayout {
+impl Execute for OpBindGroupLayout {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("BindGroupLayout")
     }

@@ -7,14 +7,14 @@
 //! An `IrNode` is one of the `ir_nodes` atomics, erased into this enum; nothing
 //! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`, `isf`,
 //! `shadertoy`) live outside this module. An `IrGraph`'s input pins are its
-//! `RtFunction`'s **parameters**, resolved at codegen: the producer a parent
+//! `Function`'s **parameters**, resolved at codegen: the producer a parent
 //! wired when the graph is spliced in, or a `Source::GraphInput` the container
 //! supplies per call at the top of its own unit.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
 //! `105-Graph as Node and Ir Wrapper.md` (the graph-as-node model; its `Ir`
 //! wrapper is gone - a unit's blackboard declarations now ride on the
-//! `DtnVariable` nodes that read them, and land on its `RtFunctionDesc`),
+//! `DtnVariable` nodes that read them, and land on its `Function`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
 mod codegen;
@@ -37,7 +37,7 @@ use runtime::operations::prelude::*;
 
 /// Every node in the editable IR - operations and sources alike, with no
 /// distinction between them (that is `codegen`'s job: operations become ordered
-/// `OperationDesc`s, sources become the resolved-on-reference pool, a nested
+/// `Operation`s, sources become the resolved-on-reference pool, a nested
 /// `Graph` is inlined away).
 #[derive(Debug, Clone)]
 pub enum IrNode {

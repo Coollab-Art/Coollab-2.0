@@ -18,7 +18,7 @@ pub struct StorageOutputDesc {
 /// this op owns those textures. Codegen guarantees the two sets together cover
 /// the pipeline's layout slots exactly once each.
 #[derive(Debug, Clone, Hash)]
-pub struct OpComputePassDesc {
+pub struct OpComputePass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,
     /// Already-built bind groups, each paired with the `@group(N)` index it is
@@ -34,7 +34,7 @@ pub struct OpComputePassDesc {
     pub workgroup_count_z: Option<InputPin<DtyInt>>,
 }
 
-impl OpComputePassDesc {
+impl OpComputePass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.pipeline.from];
         inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
@@ -172,9 +172,7 @@ impl OpComputePassDesc {
     }
 }
 
-pub type OpComputePass = OpComputePassDesc;
-
-impl Operation for OpComputePass {
+impl Execute for OpComputePass {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("ComputePass")
     }

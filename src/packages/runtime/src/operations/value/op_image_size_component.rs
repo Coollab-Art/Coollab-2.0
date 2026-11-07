@@ -8,21 +8,19 @@ pub enum ImageSizeComponent {
 }
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpImageSizeComponentDesc {
+pub struct OpImageSizeComponent {
     pub label: Option<String>,
     pub component: ImageSizeComponent,
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpImageSizeComponentDesc {
+impl OpImageSizeComponent {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.size.from]
     }
 }
 
-pub type OpImageSizeComponent = OpImageSizeComponentDesc;
-
-impl Operation for OpImageSizeComponentDesc {
+impl Execute for OpImageSizeComponent {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or(match self.component {
             ImageSizeComponent::Width => "Width",

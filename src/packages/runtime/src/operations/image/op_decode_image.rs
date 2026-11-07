@@ -1,18 +1,16 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpDecodeImageDesc {
+pub struct OpDecodeImage {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
 }
 
-impl OpDecodeImageDesc {
+impl OpDecodeImage {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.data.from]
     }
 }
-
-pub type OpDecodeImage = OpDecodeImageDesc;
 
 /// The extensions of the image files `OpDecodeImage` can decode, lowercase
 /// and without the dot.
@@ -29,7 +27,7 @@ pub fn is_image_file(path: &std::path::Path) -> bool {
         .is_some_and(|extension| image_file_extensions().contains(&extension.as_str()))
 }
 
-impl Operation for OpDecodeImageDesc {
+impl Execute for OpDecodeImage {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("DecodeImage")
     }

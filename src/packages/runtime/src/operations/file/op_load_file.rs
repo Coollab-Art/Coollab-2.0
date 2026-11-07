@@ -4,8 +4,11 @@ use std::path::Path;
 use utils::desktop_only;
 use values::prelude::PathValue;
 
+/// Read again when its content hash changes, or, without one, by every new
+/// function instance (`KeyKind::UnhashedFile`). See
+/// `148-Load Image Split.md` and `219-Cache Store.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpLoadFileDesc {
+pub struct OpLoadFile {
     pub label: Option<String>,
     pub path: InputPin<DtyPath>,
     // TODO(LoadFile) wire up file watcher and reload when this is true. That
@@ -18,18 +21,13 @@ pub struct OpLoadFileDesc {
     pub content_hash: Option<u64>,
 }
 
-impl OpLoadFileDesc {
+impl OpLoadFile {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.path.from]
     }
 }
 
-/// Read again when its content hash changes, or, without one, by every new
-/// function instance (`KeyKind::UnhashedFile`). See
-/// `148-Load Image Split.md` and `219-Cache Store.md`.
-pub type OpLoadFile = OpLoadFileDesc;
-
-impl Operation for OpLoadFileDesc {
+impl Execute for OpLoadFile {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("LoadFile")
     }

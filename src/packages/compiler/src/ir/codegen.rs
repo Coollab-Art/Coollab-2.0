@@ -1,4 +1,4 @@
-//! Generates the flat, executable `RtFunctionDesc` from one unit's `IrGraph`.
+//! Generates the flat, executable `Function` from one unit's `IrGraph`.
 //! Each IR node resolves to an `OutputPinRef` - operations append to the ordered
 //! execution list, sources to the resolved-on-reference pool - and a graph input
 //! becomes this function's *parameter* (`Source::GraphInput`). A **gated
@@ -31,9 +31,9 @@ pub fn codegen(root: &IrGraph) -> Result<Module> {
 
 /// `codegen`, for one unit of a module being built: the functions it calls
 /// are added to `module`.
-pub(crate) fn codegen_unit(root: &IrGraph, module: &mut ModuleBuilder) -> Result<RtFunctionDesc> {
+pub(crate) fn codegen_unit(root: &IrGraph, module: &mut ModuleBuilder) -> Result<Function> {
     let mut codegen = Codegen {
-        out: RtFunctionDesc::default(),
+        out: Function::default(),
         module,
     };
     let outputs = codegen.flatten_graph(root, &[])?;
@@ -42,7 +42,7 @@ pub(crate) fn codegen_unit(root: &IrGraph, module: &mut ModuleBuilder) -> Result
 }
 
 struct Codegen<'a> {
-    out: RtFunctionDesc,
+    out: Function,
     /// Where the functions this unit calls go.
     module: &'a mut ModuleBuilder,
 }
@@ -182,8 +182,8 @@ impl Codegen<'_> {
                     self.resolve_optional_pin(view, memo, &render_pass.instance_end)?;
                 let instance_start =
                     self.resolve_optional_pin(view, memo, &render_pass.instance_start)?;
-                op_ref(self.out.add_operation(OperationDesc::RenderPass(Box::new(
-                    OpRenderPassDesc {
+                op_ref(self.out.add_operation(Operation::RenderPass(Box::new(
+                    OpRenderPass {
                         label: render_pass.label.clone(),
                         pipeline,
                         bind_groups,
@@ -250,8 +250,8 @@ impl Codegen<'_> {
                     self.resolve_optional_pin(view, memo, &compute_pass.workgroup_count_y)?;
                 let workgroup_count_z =
                     self.resolve_optional_pin(view, memo, &compute_pass.workgroup_count_z)?;
-                op_ref(self.out.add_operation(OperationDesc::ComputePass(Box::new(
-                    OpComputePassDesc {
+                op_ref(self.out.add_operation(Operation::ComputePass(Box::new(
+                    OpComputePass {
                         label: compute_pass.label.clone(),
                         pipeline,
                         bind_groups,
@@ -265,8 +265,8 @@ impl Codegen<'_> {
             }
             IrNode::FrameHistoryWrite(node) => {
                 let image = self.resolve_pin(view, memo, &node.image)?;
-                op_ref(self.out.add_operation(OperationDesc::FrameHistoryWrite(
-                    OpFrameHistoryWriteDesc {
+                op_ref(self.out.add_operation(Operation::FrameHistoryWrite(
+                    OpFrameHistoryWrite {
                         history_id: node.history_id,
                         max_frames_ago: node.max_frames_ago,
                         image: InputPin::new(image),
@@ -279,8 +279,8 @@ impl Codegen<'_> {
                 // self-contained sequence - like a Switcher scene.
                 verify_signature(node.fallback.as_ref(), &[], &[DataType::Image])?;
                 let fallback = compile_unit(node.fallback.clone_box(), self.module)?;
-                op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
-                    OpFrameHistoryReadDesc {
+                op_ref(self.out.add_operation(Operation::FrameHistoryRead(
+                    OpFrameHistoryRead {
                         history_id: node.history_id,
                         frames_ago: InputPin::new(frames_ago),
                         fallback,
@@ -288,7 +288,7 @@ impl Codegen<'_> {
                 )))
             }
             IrNode::ShaderModule(node) => op_ref(self.out.add_operation(
-                OperationDesc::ShaderModule(OpShaderModuleDesc {
+                Operation::ShaderModule(OpShaderModule {
                     label: node.label.clone(),
                     code: node.code.clone(),
                     language: node.language,
@@ -297,14 +297,14 @@ impl Codegen<'_> {
                 }),
             )),
             IrNode::BindGroupLayout(node) => op_ref(self.out.add_operation(
-                OperationDesc::BindGroupLayout(OpBindGroupLayoutDesc {
+                Operation::BindGroupLayout(OpBindGroupLayout {
                     label: node.label.clone(),
                     layout: node.layout.clone(),
                 }),
             )),
             IrNode::BindGroup(bind_group) => {
                 let desc = self.codegen_bind_group(view, memo, bind_group)?;
-                op_ref(self.out.add_operation(OperationDesc::BindGroup(desc)))
+                op_ref(self.out.add_operation(Operation::BindGroup(desc)))
             }
             IrNode::Sampler(node) => {
                 let magnification =
@@ -317,7 +317,7 @@ impl Codegen<'_> {
                 let address_mode_w = self.resolve_optional_pin(view, memo, &node.address_mode_w)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::Sampler(OpSamplerDesc {
+                        .add_operation(Operation::Sampler(OpSampler {
                             label: node.label.clone(),
                             magnification,
                             minification,
@@ -334,8 +334,8 @@ impl Codegen<'_> {
                 let fragment_shader = self.resolve_pin(view, memo, &node.fragment_shader)?;
                 let bind_group_layouts =
                     self.codegen_pipeline_layouts(view, memo, &node.bind_group_layouts)?;
-                op_ref(self.out.add_operation(OperationDesc::RenderPipeline(
-                    OpRenderPipelineDesc {
+                op_ref(self.out.add_operation(Operation::RenderPipeline(
+                    OpRenderPipeline {
                         label: node.label.clone(),
                         vertex_shader: InputPin::new(vertex_shader),
                         fragment_shader: InputPin::new(fragment_shader),
@@ -351,8 +351,8 @@ impl Codegen<'_> {
                 let compute_shader = self.resolve_pin(view, memo, &node.compute_shader)?;
                 let bind_group_layouts =
                     self.codegen_pipeline_layouts(view, memo, &node.bind_group_layouts)?;
-                op_ref(self.out.add_operation(OperationDesc::ComputePipeline(
-                    OpComputePipelineDesc {
+                op_ref(self.out.add_operation(Operation::ComputePipeline(
+                    OpComputePipeline {
                         label: node.label.clone(),
                         compute_shader: InputPin::new(compute_shader),
                         bind_group_layouts,
@@ -362,8 +362,8 @@ impl Codegen<'_> {
             IrNode::FlatColorImage(op) => {
                 let color = self.resolve_pin(view, memo, &op.color)?;
                 let size = self.resolve_pin(view, memo, &op.size)?;
-                op_ref(self.out.add_operation(OperationDesc::FlatColorImage(
-                    OpFlatColorImageDesc {
+                op_ref(self.out.add_operation(Operation::FlatColorImage(
+                    OpFlatColorImage {
                         label: op.label.clone(),
                         color: InputPin::new(color),
                         size: InputPin::new(size),
@@ -372,8 +372,8 @@ impl Codegen<'_> {
             }
             IrNode::UninitializedDepth(op) => {
                 let size = self.resolve_pin(view, memo, &op.size)?;
-                op_ref(self.out.add_operation(OperationDesc::UninitializedDepth(
-                    OpUninitializedDepthDesc {
+                op_ref(self.out.add_operation(Operation::UninitializedDepth(
+                    OpUninitializedDepth {
                         label: op.label.clone(),
                         format: op.format,
                         size: InputPin::new(size),
@@ -382,8 +382,8 @@ impl Codegen<'_> {
             }
             IrNode::UninitializedImage(op) => {
                 let size = self.resolve_pin(view, memo, &op.size)?;
-                op_ref(self.out.add_operation(OperationDesc::UninitializedImage(
-                    OpUninitializedImageDesc {
+                op_ref(self.out.add_operation(Operation::UninitializedImage(
+                    OpUninitializedImage {
                         label: op.label.clone(),
                         format: op.format,
                         size: InputPin::new(size),
@@ -393,8 +393,8 @@ impl Codegen<'_> {
             IrNode::ColorAttachment(op) => {
                 let image = self.resolve_pin(view, memo, &op.image)?;
                 let clear_color = self.resolve_optional_pin(view, memo, &op.clear_color)?;
-                op_ref(self.out.add_operation(OperationDesc::ColorAttachment(
-                    OpColorAttachmentDesc {
+                op_ref(self.out.add_operation(Operation::ColorAttachment(
+                    OpColorAttachment {
                         label: op.label.clone(),
                         image: InputPin::new(image),
                         clear_color,
@@ -406,8 +406,8 @@ impl Codegen<'_> {
                 let clear_depth = self.resolve_optional_pin(view, memo, &op.clear_depth)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::DepthStencilAttachment(
-                            OpDepthStencilAttachmentDesc {
+                        .add_operation(Operation::DepthStencilAttachment(
+                            OpDepthStencilAttachment {
                                 label: op.label.clone(),
                                 depth: InputPin::new(depth),
                                 clear_depth,
@@ -419,7 +419,7 @@ impl Codegen<'_> {
                 let path = self.resolve_pin(view, memo, &op.path)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::LoadFile(OpLoadFileDesc {
+                        .add_operation(Operation::LoadFile(OpLoadFile {
                             label: op.label.clone(),
                             path: InputPin::new(path),
                             is_hot_reloaded: op.is_hot_reloaded,
@@ -428,7 +428,7 @@ impl Codegen<'_> {
                 )
             }
             IrNode::EmbeddedFile(op) => op_ref(self.out.add_operation(
-                OperationDesc::EmbeddedFile(OpEmbeddedFileDesc {
+                Operation::EmbeddedFile(OpEmbeddedFile {
                     label: op.label.clone(),
                     data: op.data.clone(),
                 }),
@@ -437,21 +437,21 @@ impl Codegen<'_> {
                 let data = self.resolve_pin(view, memo, &op.data)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::DecodeImage(OpDecodeImageDesc {
+                        .add_operation(Operation::DecodeImage(OpDecodeImage {
                             label: op.label.clone(),
                             data: InputPin::new(data),
                         })),
                 )
             }
             IrNode::VertexBuffer(op) => op_ref(self.out.add_operation(
-                OperationDesc::VertexBuffer(OpVertexBufferDesc {
+                Operation::VertexBuffer(OpVertexBuffer {
                     label: op.label.clone(),
                     data: op.data.clone(),
                     element_count: op.element_count,
                 }),
             )),
-            IrNode::IndexBuffer(op) => op_ref(self.out.add_operation(OperationDesc::IndexBuffer(
-                OpIndexBufferDesc {
+            IrNode::IndexBuffer(op) => op_ref(self.out.add_operation(Operation::IndexBuffer(
+                OpIndexBuffer {
                     label: op.label.clone(),
                     data: op.data.clone(),
                 },
@@ -487,7 +487,7 @@ impl Codegen<'_> {
                 }
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::UniformBuffer(OpUniformBufferDesc {
+                        .add_operation(Operation::UniformBuffer(OpUniformBuffer {
                             label: op.label.clone(),
                             size: op.layout.size,
                             uniforms,
@@ -505,8 +505,8 @@ impl Codegen<'_> {
                         })
                     })
                     .collect::<Result<Vec<_>>>()?;
-                op_ref(self.out.add_operation(OperationDesc::MathExpression(
-                    OpMathExpressionDesc {
+                op_ref(self.out.add_operation(Operation::MathExpression(
+                    OpMathExpression {
                         label: op.label.clone(),
                         expression: op.expression.clone(),
                         named_inputs,
@@ -517,7 +517,7 @@ impl Codegen<'_> {
                 let float = self.resolve_pin(view, memo, &op.float)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::FloatToText(OpFloatToTextDesc {
+                        .add_operation(Operation::FloatToText(OpFloatToText {
                             label: op.label.clone(),
                             format: op.format,
                             float: InputPin::new(float),
@@ -537,7 +537,7 @@ impl Codegen<'_> {
                     .collect::<Result<Vec<_>>>()?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::TextTemplate(OpTextTemplateDesc {
+                        .add_operation(Operation::TextTemplate(OpTextTemplate {
                             label: op.label.clone(),
                             template: op.template.clone(),
                             named_inputs,
@@ -548,7 +548,7 @@ impl Codegen<'_> {
                 let data = self.resolve_pin(view, memo, &op.data)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::ParseFont(OpParseFontDesc {
+                        .add_operation(Operation::ParseFont(OpParseFont {
                             label: op.label.clone(),
                             data: InputPin::new(data),
                         })),
@@ -558,7 +558,7 @@ impl Codegen<'_> {
                 let data = self.resolve_pin(view, memo, &op.data)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::ParseString(OpParseStringDesc {
+                        .add_operation(Operation::ParseString(OpParseString {
                             label: op.label.clone(),
                             data: InputPin::new(data),
                         })),
@@ -573,8 +573,8 @@ impl Codegen<'_> {
                     &op.font_unit,
                     &op.color,
                 )?;
-                op_ref(self.out.add_operation(OperationDesc::PlainTextToRichText(
-                    OpPlainTextToRichTextDesc {
+                op_ref(self.out.add_operation(Operation::PlainTextToRichText(
+                    OpPlainTextToRichText {
                         label: op.label.clone(),
                         text: InputPin::new(text),
                         style,
@@ -590,8 +590,8 @@ impl Codegen<'_> {
                     &op.font_unit,
                     &op.color,
                 )?;
-                op_ref(self.out.add_operation(OperationDesc::MarkdownToRichText(
-                    OpMarkdownToRichTextDesc {
+                op_ref(self.out.add_operation(Operation::MarkdownToRichText(
+                    OpMarkdownToRichText {
                         label: op.label.clone(),
                         text: InputPin::new(text),
                         style,
@@ -604,8 +604,8 @@ impl Codegen<'_> {
                 let duration = self.resolve_pin(view, memo, &op.duration)?;
                 let delay_per_char = self.resolve_pin(view, memo, &op.delay_per_char)?;
                 let fall_distance = self.resolve_pin(view, memo, &op.fall_distance)?;
-                op_ref(self.out.add_operation(OperationDesc::AnimateTextFall(
-                    OpAnimateTextFallDesc {
+                op_ref(self.out.add_operation(Operation::AnimateTextFall(
+                    OpAnimateTextFall {
                         label: op.label.clone(),
                         text: InputPin::new(text),
                         time: InputPin::new(time),
@@ -621,8 +621,8 @@ impl Codegen<'_> {
                 let duration = self.resolve_pin(view, memo, &op.duration)?;
                 let delay_per_char = self.resolve_pin(view, memo, &op.delay_per_char)?;
                 let rotation_distance = self.resolve_pin(view, memo, &op.rotation_distance)?;
-                op_ref(self.out.add_operation(OperationDesc::AnimateTextRotate(
-                    OpAnimateTextRotateDesc {
+                op_ref(self.out.add_operation(Operation::AnimateTextRotate(
+                    OpAnimateTextRotate {
                         label: op.label.clone(),
                         text: InputPin::new(text),
                         time: InputPin::new(time),
@@ -639,8 +639,8 @@ impl Codegen<'_> {
                 let delay_per_char = self.resolve_pin(view, memo, &op.delay_per_char)?;
                 let start_scale = self.resolve_pin(view, memo, &op.start_scale)?;
                 let end_scale = self.resolve_pin(view, memo, &op.end_scale)?;
-                op_ref(self.out.add_operation(OperationDesc::AnimateTextScale(
-                    OpAnimateTextScaleDesc {
+                op_ref(self.out.add_operation(Operation::AnimateTextScale(
+                    OpAnimateTextScale {
                         label: op.label.clone(),
                         text: InputPin::new(text),
                         time: InputPin::new(time),
@@ -664,7 +664,7 @@ impl Codegen<'_> {
                 let render_size = self.resolve_pin(view, memo, &op.render_size)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::ShapeText(OpShapeTextDesc {
+                        .add_operation(Operation::ShapeText(OpShapeText {
                             label: op.label.clone(),
                             font_system: InputPin::new(font_system),
                             text: InputPin::new(text),
@@ -681,8 +681,8 @@ impl Codegen<'_> {
             IrNode::GenerateGlyphAtlas(op) => {
                 let font_system = self.resolve_pin(view, memo, &op.font_system)?;
                 let layout = self.resolve_pin(view, memo, &op.layout)?;
-                op_ref(self.out.add_operation(OperationDesc::GenerateGlyphAtlas(
-                    OpGenerateGlyphAtlasDesc {
+                op_ref(self.out.add_operation(Operation::GenerateGlyphAtlas(
+                    OpGenerateGlyphAtlas {
                         label: op.label.clone(),
                         font_system: InputPin::new(font_system),
                         layout: InputPin::new(layout),
@@ -695,7 +695,7 @@ impl Codegen<'_> {
                 let render_size = self.resolve_pin(view, memo, &op.render_size)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::TextMesher(OpTextMesherDesc {
+                        .add_operation(Operation::TextMesher(OpTextMesher {
                             label: op.label.clone(),
                             layout: InputPin::new(layout),
                             glyph_info: InputPin::new(glyph_info),
@@ -710,7 +710,7 @@ impl Codegen<'_> {
                 let target_size = self.resolve_pin(view, memo, &op.target_size)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::ResizeImage(OpResizeImageDesc {
+                        .add_operation(Operation::ResizeImage(OpResizeImage {
                             label: op.label.clone(),
                             image: InputPin::new(image),
                             target_size: InputPin::new(target_size),
@@ -731,7 +731,7 @@ impl Codegen<'_> {
                 let image = self.resolve_pin(view, memo, &op.image)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::ImageSize(OpImageSizeDesc {
+                        .add_operation(Operation::ImageSize(OpImageSize {
                             label: op.label.clone(),
                             image: InputPin::new(image),
                         })),
@@ -739,8 +739,8 @@ impl Codegen<'_> {
             }
             IrNode::ImageSizeComponent(op) => {
                 let size = self.resolve_pin(view, memo, &op.size)?;
-                op_ref(self.out.add_operation(OperationDesc::ImageSizeComponent(
-                    OpImageSizeComponentDesc {
+                op_ref(self.out.add_operation(Operation::ImageSizeComponent(
+                    OpImageSizeComponent {
                         label: op.label.clone(),
                         component: op.component,
                         size: InputPin::new(size),
@@ -752,8 +752,8 @@ impl Codegen<'_> {
                 let height = self.resolve_pin(view, memo, &op.height)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::ImageSizeFromComponents(
-                            OpImageSizeFromComponentsDesc {
+                        .add_operation(Operation::ImageSizeFromComponents(
+                            OpImageSizeFromComponents {
                                 label: op.label.clone(),
                                 width: InputPin::new(width),
                                 height: InputPin::new(height),
@@ -765,8 +765,8 @@ impl Codegen<'_> {
                 let buffer = self.resolve_pin(view, memo, &op.buffer)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::MultiChannelBufferToImage(
-                            OpMultiChannelBufferToImageDesc {
+                        .add_operation(Operation::MultiChannelBufferToImage(
+                            OpMultiChannelBufferToImage {
                                 label: op.label.clone(),
                                 buffer: InputPin::new(buffer),
                             },
@@ -784,7 +784,7 @@ impl Codegen<'_> {
                 let input = self.resolve_pin(view, memo, &op.input)?; // ConvertNode keeps a bare erased pin
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::Convert(OpConvertDesc {
+                        .add_operation(Operation::Convert(OpConvert {
                             label: None,
                             input: UntypedInputPin { from: input },
                             to: op.to,
@@ -824,7 +824,7 @@ impl Codegen<'_> {
                     self.resolve_pin(view, memo, &switcher.reset_time_on_scene_change)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::Switcher(OpSwitcherDesc {
+                        .add_operation(Operation::Switcher(OpSwitcher {
                             label: switcher.label.clone(),
                             active_scene: InputPin::new(active_scene),
                             reset_time_on_scene_change: InputPin::new(reset_time_on_scene_change),
@@ -833,8 +833,8 @@ impl Codegen<'_> {
                         })),
                 )
             }
-            IrNode::AudioInput(op) => op_ref(self.out.add_operation(OperationDesc::AudioInput(
-                OpAudioInputDesc {
+            IrNode::AudioInput(op) => op_ref(self.out.add_operation(Operation::AudioInput(
+                OpAudioInput {
                     label: op.label.clone(),
                     input_duration: op.input_duration,
                     output_sample_count: op.output_sample_count,
@@ -842,8 +842,8 @@ impl Codegen<'_> {
             ))),
             IrNode::ConvertTimeToFloat(op) => {
                 let time = self.resolve_pin(view, memo, &op.time)?;
-                op_ref(self.out.add_operation(OperationDesc::ConvertTimeToFloat(
-                    OpConvertTimeToFloatDesc {
+                op_ref(self.out.add_operation(Operation::ConvertTimeToFloat(
+                    OpConvertTimeToFloat {
                         label: op.label.clone(),
                         input: InputPin::new(time),
                         component: op.component,
@@ -853,8 +853,8 @@ impl Codegen<'_> {
             }
             IrNode::ConvertFloatToInt(op) => {
                 let float = self.resolve_pin(view, memo, &op.float)?;
-                op_ref(self.out.add_operation(OperationDesc::ConvertFloatToInt(
-                    OpConvertFloatToIntDesc {
+                op_ref(self.out.add_operation(Operation::ConvertFloatToInt(
+                    OpConvertFloatToInt {
                         label: op.label.clone(),
                         rounding: op.rounding,
                         float: InputPin::new(float),
@@ -867,7 +867,7 @@ impl Codegen<'_> {
                 let render_size = self.resolve_pin(view, memo, &op.render_size)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::OrbitCamera(OpOrbitCameraDesc {
+                        .add_operation(Operation::OrbitCamera(OpOrbitCamera {
                             label: op.label.clone(),
                             orbit: InputPin::new(orbit),
                             target: InputPin::new(target),
@@ -877,7 +877,7 @@ impl Codegen<'_> {
             }
             IrNode::Fft(op) => {
                 let audio = self.resolve_pin(view, memo, &op.audio)?;
-                op_ref(self.out.add_operation(OperationDesc::Fft(OpFftDesc {
+                op_ref(self.out.add_operation(Operation::Fft(OpFft {
                     label: op.label.clone(),
                     audio: InputPin::new(audio),
                     output_sample_count: op.output_sample_count,
@@ -887,7 +887,7 @@ impl Codegen<'_> {
                 let audio = self.resolve_pin(view, memo, &op.audio)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::AudioVolume(OpAudioVolumeDesc {
+                        .add_operation(Operation::AudioVolume(OpAudioVolume {
                             label: op.label.clone(),
                             audio: InputPin::new(audio),
                         })),
@@ -895,7 +895,7 @@ impl Codegen<'_> {
             }
             IrNode::PerChannel(op) => {
                 let audio = self.resolve_pin(view, memo, &op.audio)?;
-                // The first real user of `RtFunction` parameters: the inner is
+                // The first real user of `Function` parameters: the inner is
                 // a function Buffer -> Buffer, called once per channel with a
                 // different argument.
                 verify_signature(op.inner.as_ref(), &[DataType::Buffer], &[DataType::Buffer])?;
@@ -904,7 +904,7 @@ impl Codegen<'_> {
                 let inner = self.module.add(inner)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::PerChannel(OpPerChannelDesc {
+                        .add_operation(Operation::PerChannel(OpPerChannel {
                             label: Some(label),
                             audio: InputPin::new(audio),
                             inner,
@@ -915,7 +915,7 @@ impl Codegen<'_> {
                 let time = self.resolve_pin(view, memo, &op.time)?;
                 op_ref(
                     self.out
-                        .add_operation(OperationDesc::VideoPlayer(OpVideoPlayerDesc {
+                        .add_operation(Operation::VideoPlayer(OpVideoPlayer {
                             label: op.label.clone(),
                             path: op.path.clone(),
                             time: InputPin::new(time),
@@ -1031,7 +1031,7 @@ impl Codegen<'_> {
         view: &GraphView,
         memo: &mut Memo,
         bind_group: &DtnBindGroup,
-    ) -> Result<OpBindGroupDesc> {
+    ) -> Result<OpBindGroup> {
         // Resolve every entry pin up front: the layout-desc lookup below borrows
         // `self.out`, which `resolve_pin` mutates.
         let mut resolved = Vec::with_capacity(bind_group.entries.len());
@@ -1048,7 +1048,7 @@ impl Codegen<'_> {
                 "a bind group's 'layout' pin must be fed by a BindGroupLayout"
             ));
         };
-        let OperationDesc::BindGroupLayout(layout_desc) = &self.out.operations[op.0] else {
+        let Operation::BindGroupLayout(layout_desc) = &self.out.operations[op.0] else {
             return Err(internal_error!(
                 "a bind group's 'layout' pin must be fed by a BindGroupLayout"
             ));
@@ -1132,7 +1132,7 @@ impl Codegen<'_> {
                     .join(", ")
             ));
         }
-        Ok(OpBindGroupDesc {
+        Ok(OpBindGroup {
             label: bind_group.label.clone(),
             layout,
             entries,
@@ -1181,7 +1181,7 @@ impl Codegen<'_> {
                 "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
             ));
         };
-        let OperationDesc::ComputePipeline(pipeline_desc) = &self.out.operations[op.0] else {
+        let Operation::ComputePipeline(pipeline_desc) = &self.out.operations[op.0] else {
             return Err(internal_error!(
                 "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
             ));
@@ -1213,7 +1213,7 @@ impl Codegen<'_> {
                     "a compute pass's bind-group pins must be fed by BindGroups"
                 ));
             };
-            let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
+            let Operation::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
                 return Err(internal_error!(
                     "a compute pass's bind-group pins must be fed by BindGroups"
                 ));
@@ -1254,7 +1254,7 @@ impl Codegen<'_> {
                 "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
             ));
         };
-        let OperationDesc::RenderPipeline(pipeline_desc) = &self.out.operations[op.0] else {
+        let Operation::RenderPipeline(pipeline_desc) = &self.out.operations[op.0] else {
             return Err(internal_error!(
                 "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
             ));
@@ -1267,7 +1267,7 @@ impl Codegen<'_> {
                     "a render pass's bind-group pins must be fed by BindGroups"
                 ));
             };
-            let OperationDesc::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
+            let Operation::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
                 return Err(internal_error!(
                     "a render pass's bind-group pins must be fed by BindGroups"
                 ));
@@ -1450,7 +1450,7 @@ mod tests {
     }
 
     /// Index of the single operation matching `matches`; panics on 0 or 2+.
-    fn op_index_where(seq: &RtFunctionDesc, matches: impl Fn(&OperationDesc) -> bool) -> usize {
+    fn op_index_where(seq: &Function, matches: impl Fn(&Operation) -> bool) -> usize {
         let indices: Vec<usize> = seq
             .operations
             .iter()
@@ -1474,7 +1474,7 @@ mod tests {
         let module = codegen(&graph).unwrap();
         let seq = module.entry_function();
 
-        let pass_op = op_index_where(&seq, |op| matches!(op, OperationDesc::RenderPass(_)));
+        let pass_op = op_index_where(&seq, |op| matches!(op, Operation::RenderPass(_)));
         assert_eq!(
             seq.output,
             Some(OutputPinRef::Operation {
@@ -1502,26 +1502,26 @@ mod tests {
         let seq = module.entry_function();
 
         let uninit = op_index_where(&seq, |op| {
-            matches!(op, OperationDesc::UninitializedImage(_))
+            matches!(op, Operation::UninitializedImage(_))
         });
         let uninit_ref = OutputPinRef::Operation {
             op: OpIndex(uninit),
             output: 0,
         };
-        let attachment = op_index_where(&seq, |op| matches!(op, OperationDesc::ColorAttachment(_)));
-        let OperationDesc::ColorAttachment(attachment_desc) = &seq.operations[attachment] else {
+        let attachment = op_index_where(&seq, |op| matches!(op, Operation::ColorAttachment(_)));
+        let Operation::ColorAttachment(attachment_desc) = &seq.operations[attachment] else {
             unreachable!()
         };
         assert_eq!(attachment_desc.image.from, uninit_ref);
-        let image_size = op_index_where(&seq, |op| matches!(op, OperationDesc::ImageSize(_)));
-        let OperationDesc::ImageSize(image_size_desc) = &seq.operations[image_size] else {
+        let image_size = op_index_where(&seq, |op| matches!(op, Operation::ImageSize(_)));
+        let Operation::ImageSize(image_size_desc) = &seq.operations[image_size] else {
             unreachable!()
         };
         assert_eq!(image_size_desc.image.from, uninit_ref);
     }
 
     /// The typed convert builder returns a statically-typed handle and codegens
-    /// to an `OpConvertDesc` targeting its `To`, fed by the resolved producer.
+    /// to an `OpConvert` targeting its `To`, fed by the resolved producer.
     #[test]
     fn convert_node_codegens_with_its_target_type() {
         let mut graph = IrGraph::new();
@@ -1536,7 +1536,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::Convert(desc) => Some(desc),
+                Operation::Convert(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a Convert operation");
@@ -1562,7 +1562,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::ConvertTimeToFloat(desc) => Some(desc),
+                Operation::ConvertTimeToFloat(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a ConvertTimeToFloat operation");
@@ -1749,7 +1749,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|operation| match operation {
-                OperationDesc::Switcher(switcher) => Some(switcher),
+                Operation::Switcher(switcher) => Some(switcher),
                 _ => None,
             })
             .expect("the switcher is an operation of the root unit");
@@ -1885,7 +1885,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::FrameHistoryWrite(desc) => Some(desc),
+                Operation::FrameHistoryWrite(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a FrameHistoryWrite operation");
@@ -1896,7 +1896,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::FrameHistoryRead(desc) => Some(desc),
+                Operation::FrameHistoryRead(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a FrameHistoryRead operation");
@@ -1908,12 +1908,12 @@ mod tests {
             fallback
                 .operations
                 .iter()
-                .any(|op| matches!(op, OperationDesc::FlatColorImage(_)))
+                .any(|op| matches!(op, Operation::FlatColorImage(_)))
         );
     }
 
     /// Two rings named distinctly stay distinct after a subgraph is inlined into
-    /// its parent (both share one `RtFunction` / ring store). Ids are derived
+    /// its parent (both run in one call, with one ring store). Ids are derived
     /// from what the ring *is*, so nesting can't collide them and nothing has to
     /// offset them per inline.
     #[test]
@@ -1957,7 +1957,7 @@ mod tests {
             .operations
             .iter()
             .filter_map(|op| match op {
-                OperationDesc::FrameHistoryWrite(desc) => Some(desc.history_id.0),
+                Operation::FrameHistoryWrite(desc) => Some(desc.history_id.0),
                 _ => None,
             })
             .collect();
@@ -1990,19 +1990,19 @@ mod tests {
         let module = codegen(&graph).unwrap();
         let seq = module.entry_function();
 
-        let load_op = op_index_where(&seq, |op| matches!(op, OperationDesc::LoadFile(_)));
-        let decode_op = op_index_where(&seq, |op| matches!(op, OperationDesc::DecodeImage(_)));
+        let load_op = op_index_where(&seq, |op| matches!(op, Operation::LoadFile(_)));
+        let decode_op = op_index_where(&seq, |op| matches!(op, Operation::DecodeImage(_)));
 
         assert_eq!(
             seq.sources.len(),
             1,
             "the path constant folded into the pool"
         );
-        let OperationDesc::LoadFile(load) = &seq.operations[load_op] else {
+        let Operation::LoadFile(load) = &seq.operations[load_op] else {
             unreachable!()
         };
         assert_eq!(load.path.from, OutputPinRef::Source(SourceIndex(0)));
-        let OperationDesc::DecodeImage(decode) = &seq.operations[decode_op] else {
+        let Operation::DecodeImage(decode) = &seq.operations[decode_op] else {
             unreachable!()
         };
         assert_eq!(
@@ -2065,7 +2065,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::RenderPass(desc) => Some(desc),
+                Operation::RenderPass(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a RenderPass operation");
@@ -2075,7 +2075,7 @@ mod tests {
         else {
             panic!("pipeline pin should be fed by an operation");
         };
-        let OperationDesc::RenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0] else {
+        let Operation::RenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0] else {
             panic!("pipeline pin should reference a RenderPipeline op");
         };
 
@@ -2089,7 +2089,7 @@ mod tests {
             };
             assert!(matches!(
                 seq.operations[op.0],
-                OperationDesc::ShaderModule(_)
+                Operation::ShaderModule(_)
             ));
         }
     }
@@ -2199,7 +2199,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::RenderPass(desc) => Some(desc),
+                Operation::RenderPass(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a RenderPass operation");
@@ -2214,7 +2214,7 @@ mod tests {
         else {
             panic!("bind-group pin should be fed by an operation");
         };
-        let OperationDesc::BindGroup(bind_group_desc) = &seq.operations[bind_group_op.0] else {
+        let Operation::BindGroup(bind_group_desc) = &seq.operations[bind_group_op.0] else {
             panic!("bind-group pin should reference a BindGroup op");
         };
 
@@ -2240,7 +2240,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::RenderPipeline(desc) => Some(desc),
+                Operation::RenderPipeline(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a RenderPipeline operation");
@@ -2256,7 +2256,7 @@ mod tests {
         };
         assert!(matches!(
             seq.operations[layout_op.0],
-            OperationDesc::BindGroupLayout(_)
+            Operation::BindGroupLayout(_)
         ));
     }
 
@@ -2403,7 +2403,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::RenderPass(desc) => Some(desc),
+                Operation::RenderPass(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a RenderPass operation");
@@ -2540,7 +2540,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::BindGroup(desc) => Some(desc),
+                Operation::BindGroup(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a BindGroup operation");
@@ -2592,7 +2592,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| {
-                if let OperationDesc::UniformBuffer(desc) = op {
+                if let Operation::UniformBuffer(desc) = op {
                     Some(desc)
                 } else {
                     None
@@ -2671,7 +2671,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::MathExpression(desc) => Some(desc),
+                Operation::MathExpression(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a MathExpression operation");
@@ -2722,7 +2722,7 @@ mod tests {
             .operations
             .iter()
             .filter_map(|op| match op {
-                OperationDesc::ImageSizeComponent(desc) => Some(desc),
+                Operation::ImageSizeComponent(desc) => Some(desc),
                 _ => None,
             })
             .collect();
@@ -2737,7 +2737,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::ImageSizeFromComponents(desc) => Some(desc),
+                Operation::ImageSizeFromComponents(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected an ImageSizeFromComponents operation");
@@ -2771,7 +2771,7 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                OperationDesc::ConvertFloatToInt(desc) => Some(desc),
+                Operation::ConvertFloatToInt(desc) => Some(desc),
                 _ => None,
             })
             .expect("expected a ConvertFloatToInt operation");

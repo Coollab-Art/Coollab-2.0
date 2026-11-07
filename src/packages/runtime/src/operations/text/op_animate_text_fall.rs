@@ -3,7 +3,7 @@ use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpAnimateTextFallDesc {
+pub struct OpAnimateTextFall {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     /// Time in seconds.
@@ -15,7 +15,7 @@ pub struct OpAnimateTextFallDesc {
     pub fall_distance: InputPin<DtyFloat>,
 }
 
-impl OpAnimateTextFallDesc {
+impl OpAnimateTextFall {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![
             self.text.from,
@@ -27,9 +27,7 @@ impl OpAnimateTextFallDesc {
     }
 }
 
-pub type OpAnimateTextFall = OpAnimateTextFallDesc;
-
-impl Operation for OpAnimateTextFallDesc {
+impl Execute for OpAnimateTextFall {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Animate Text Fall")
     }

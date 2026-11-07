@@ -6,13 +6,13 @@ use crate::prelude::*;
 /// at dispatch) - the same layout objects the bind groups are built from, shared
 /// by identity. The render twin is `OpRenderPipeline`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpComputePipelineDesc {
+pub struct OpComputePipeline {
     pub label: Option<String>,
     pub compute_shader: InputPin<DtyShader>,
     pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
 }
 
-impl OpComputePipelineDesc {
+impl OpComputePipeline {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.compute_shader.from];
         inputs.extend(self.bind_group_layouts.iter().flatten().map(|pin| pin.from));
@@ -20,9 +20,7 @@ impl OpComputePipelineDesc {
     }
 }
 
-pub type OpComputePipeline = OpComputePipelineDesc;
-
-impl Operation for OpComputePipeline {
+impl Execute for OpComputePipeline {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("ComputePipeline")
     }

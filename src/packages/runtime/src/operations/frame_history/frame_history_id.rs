@@ -7,7 +7,7 @@ pub struct FrameHistoryId(pub u64);
 impl FrameHistoryId {
     /// Derive an id from what the ring *is*, so it survives recompilation - the
     /// same scheme as `VariableId::stable`. Only has to be unique within one
-    /// compilation unit, since each `RtFunction` owns its `FrameHistoryStore`.
+    /// compilation unit, since a ring is kept per call (`CallPath`).
     ///
     /// TODO(Variables) `scope` is a human-authored label, so two nodes sharing
     /// one collide silently and end up sharing a ring. Same root cause as the

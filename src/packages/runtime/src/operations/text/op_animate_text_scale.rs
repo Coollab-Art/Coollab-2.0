@@ -3,7 +3,7 @@ use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpAnimateTextScaleDesc {
+pub struct OpAnimateTextScale {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     /// Time in seconds.
@@ -15,7 +15,7 @@ pub struct OpAnimateTextScaleDesc {
     pub end_scale: InputPin<DtyFloat>,
 }
 
-impl OpAnimateTextScaleDesc {
+impl OpAnimateTextScale {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![
             self.text.from,
@@ -28,9 +28,7 @@ impl OpAnimateTextScaleDesc {
     }
 }
 
-pub type OpAnimateTextScale = OpAnimateTextScaleDesc;
-
-impl Operation for OpAnimateTextScaleDesc {
+impl Execute for OpAnimateTextScale {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Animate Text Scale")
     }

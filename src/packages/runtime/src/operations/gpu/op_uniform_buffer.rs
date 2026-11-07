@@ -14,14 +14,19 @@ pub struct UniformDesc {
     pub shader_type: ShaderType,
 }
 
+/// Takes a buffer from the store's free list each time it runs - which is
+/// when a uniform's value changed - rather than writing into the last one:
+/// an output cached under a key has to stay what it was for whoever still
+/// reads it under that key, and holding it is what keeps the buffer out of
+/// reuse. See `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpUniformBufferDesc {
+pub struct OpUniformBuffer {
     pub label: Option<String>,
     pub size: u32,
     pub uniforms: Vec<UniformDesc>,
 }
 
-impl OpUniformBufferDesc {
+impl OpUniformBuffer {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         self.uniforms
             .iter()
@@ -30,14 +35,7 @@ impl OpUniformBufferDesc {
     }
 }
 
-/// Takes a buffer from the store's free list each time it runs - which is
-/// when a uniform's value changed - rather than writing into the last one:
-/// an output cached under a key has to stay what it was for whoever still
-/// reads it under that key, and holding it is what keeps the buffer out of
-/// reuse. See `6-Uniform Buffer as RuntimeNode.md`.
-pub type OpUniformBuffer = OpUniformBufferDesc;
-
-impl Operation for OpUniformBuffer {
+impl Execute for OpUniformBuffer {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("UniformBuffer")
     }

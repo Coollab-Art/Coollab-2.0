@@ -2,20 +2,18 @@ use crate::prelude::*;
 use values::prelude::{ImageSizeValue, Value};
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpImageSizeDesc {
+pub struct OpImageSize {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
 }
 
-impl OpImageSizeDesc {
+impl OpImageSize {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.image.from]
     }
 }
 
-pub type OpImageSize = OpImageSizeDesc;
-
-impl Operation for OpImageSizeDesc {
+impl Execute for OpImageSize {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("ImageSize")
     }

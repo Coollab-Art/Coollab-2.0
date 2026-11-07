@@ -2,7 +2,7 @@ use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpRenderPassDesc {
+pub struct OpRenderPass {
     pub label: Option<String>,
     /// The linked pipeline to render with. Carries the output format. See
     /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
@@ -25,7 +25,7 @@ pub struct OpRenderPassDesc {
     pub instance_end: Option<InputPin<DtyInt>>,
 }
 
-impl OpRenderPassDesc {
+impl OpRenderPass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = Vec::new();
         inputs.push(self.pipeline.from);
@@ -251,7 +251,7 @@ fn consume_attachment(
     Ok((copy, view))
 }
 
-impl OpRenderPassDesc {
+impl OpRenderPass {
     /// How many elements the buffers of one step mode hold, for an absent
     /// `vertex_end` / `instance_end`. They must agree: two buffers advancing at
     /// the same rate but holding different counts cannot both be drawn in full,
@@ -289,9 +289,7 @@ impl OpRenderPassDesc {
     }
 }
 
-pub type OpRenderPass = OpRenderPassDesc;
-
-impl Operation for OpRenderPass {
+impl Execute for OpRenderPass {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("RenderPass")
     }

@@ -7,20 +7,18 @@ use crate::prelude::*;
 /// functions the compiler generates. See `56-ISF Audio.md` and
 /// `111-Audio as Image Node.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpMultiChannelBufferToImageDesc {
+pub struct OpMultiChannelBufferToImage {
     pub label: Option<String>,
     pub buffer: InputPin<DtyMultiChannelBuffer>,
 }
 
-impl OpMultiChannelBufferToImageDesc {
+impl OpMultiChannelBufferToImage {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.buffer.from]
     }
 }
 
-pub type OpMultiChannelBufferToImage = OpMultiChannelBufferToImageDesc;
-
-impl Operation for OpMultiChannelBufferToImageDesc {
+impl Execute for OpMultiChannelBufferToImage {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("MultiChannelBufferToImage")
     }

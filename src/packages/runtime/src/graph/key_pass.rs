@@ -73,62 +73,62 @@ pub(crate) enum Leaf {
     FilesRoot,
 }
 
-pub(crate) fn key_kind(desc: &OperationDesc) -> KeyKind {
+pub(crate) fn key_kind(desc: &Operation) -> KeyKind {
     match desc {
-        OperationDesc::Switcher(_) | OperationDesc::FrameHistoryRead(_) => KeyKind::PerPull,
-        OperationDesc::AudioInput(_) => KeyKind::AudioCapture,
-        OperationDesc::LoadFile(desc) if desc.content_hash.is_none() => KeyKind::UnhashedFile,
-        OperationDesc::LoadFile(_)
-        | OperationDesc::GenerateGlyphAtlas(_)
-        | OperationDesc::RenderPass(_)
-        | OperationDesc::ComputePass(_)
-        | OperationDesc::FrameHistoryWrite(_)
-        | OperationDesc::ShaderModule(_)
-        | OperationDesc::BindGroupLayout(_)
-        | OperationDesc::BindGroup(_)
-        | OperationDesc::Sampler(_)
-        | OperationDesc::RenderPipeline(_)
-        | OperationDesc::ComputePipeline(_)
-        | OperationDesc::FlatColorImage(_)
-        | OperationDesc::UninitializedDepth(_)
-        | OperationDesc::UninitializedImage(_)
-        | OperationDesc::EmbeddedFile(_)
-        | OperationDesc::DecodeImage(_)
-        | OperationDesc::VertexBuffer(_)
-        | OperationDesc::IndexBuffer(_)
-        | OperationDesc::UniformBuffer(_)
-        | OperationDesc::ColorAttachment(_)
-        | OperationDesc::DepthStencilAttachment(_)
-        | OperationDesc::MathExpression(_)
-        | OperationDesc::FloatToText(_)
-        | OperationDesc::TextTemplate(_)
-        | OperationDesc::ParseFont(_)
-        | OperationDesc::ParseString(_)
-        | OperationDesc::PlainTextToRichText(_)
-        | OperationDesc::MarkdownToRichText(_)
-        | OperationDesc::AnimateTextFall(_)
-        | OperationDesc::AnimateTextRotate(_)
-        | OperationDesc::AnimateTextScale(_)
-        | OperationDesc::ShapeText(_)
-        | OperationDesc::TextMesher(_)
-        | OperationDesc::ResizeImage(_)
-        | OperationDesc::ImageSize(_)
-        | OperationDesc::ImageSizeComponent(_)
-        | OperationDesc::ImageSizeFromComponents(_)
-        | OperationDesc::MultiChannelBufferToImage(_)
-        | OperationDesc::Convert(_)
-        | OperationDesc::ConvertTimeToFloat(_)
-        | OperationDesc::ConvertFloatToInt(_)
-        | OperationDesc::OrbitCamera(_)
-        | OperationDesc::Fft(_)
-        | OperationDesc::AudioVolume(_)
-        | OperationDesc::PerChannel(_)
-        | OperationDesc::VideoPlayer(_) => KeyKind::Pure,
+        Operation::Switcher(_) | Operation::FrameHistoryRead(_) => KeyKind::PerPull,
+        Operation::AudioInput(_) => KeyKind::AudioCapture,
+        Operation::LoadFile(desc) if desc.content_hash.is_none() => KeyKind::UnhashedFile,
+        Operation::LoadFile(_)
+        | Operation::GenerateGlyphAtlas(_)
+        | Operation::RenderPass(_)
+        | Operation::ComputePass(_)
+        | Operation::FrameHistoryWrite(_)
+        | Operation::ShaderModule(_)
+        | Operation::BindGroupLayout(_)
+        | Operation::BindGroup(_)
+        | Operation::Sampler(_)
+        | Operation::RenderPipeline(_)
+        | Operation::ComputePipeline(_)
+        | Operation::FlatColorImage(_)
+        | Operation::UninitializedDepth(_)
+        | Operation::UninitializedImage(_)
+        | Operation::EmbeddedFile(_)
+        | Operation::DecodeImage(_)
+        | Operation::VertexBuffer(_)
+        | Operation::IndexBuffer(_)
+        | Operation::UniformBuffer(_)
+        | Operation::ColorAttachment(_)
+        | Operation::DepthStencilAttachment(_)
+        | Operation::MathExpression(_)
+        | Operation::FloatToText(_)
+        | Operation::TextTemplate(_)
+        | Operation::ParseFont(_)
+        | Operation::ParseString(_)
+        | Operation::PlainTextToRichText(_)
+        | Operation::MarkdownToRichText(_)
+        | Operation::AnimateTextFall(_)
+        | Operation::AnimateTextRotate(_)
+        | Operation::AnimateTextScale(_)
+        | Operation::ShapeText(_)
+        | Operation::TextMesher(_)
+        | Operation::ResizeImage(_)
+        | Operation::ImageSize(_)
+        | Operation::ImageSizeComponent(_)
+        | Operation::ImageSizeFromComponents(_)
+        | Operation::MultiChannelBufferToImage(_)
+        | Operation::Convert(_)
+        | Operation::ConvertTimeToFloat(_)
+        | Operation::ConvertFloatToInt(_)
+        | Operation::OrbitCamera(_)
+        | Operation::Fft(_)
+        | Operation::AudioVolume(_)
+        | Operation::PerChannel(_)
+        | Operation::VideoPlayer(_) => KeyKind::Pure,
     }
 }
 
 /// The key of `op`'s outputs this pull.
-pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) -> Result<Key> {
+pub(crate) fn op_key(op: OpIndex, desc: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
     let config = ctx.config_keys[op.0];
     match key_kind(desc) {
         KeyKind::Pure => pure_key(config, desc, ctx),
@@ -147,7 +147,7 @@ pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) ->
 
 /// An op that is a function of its inputs alone: its configuration chained
 /// with its inputs' keys.
-fn pure_key(config: Key, desc: &OperationDesc, ctx: &KeyContext<'_>) -> Result<Key> {
+fn pure_key(config: Key, desc: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
     let mut hasher = KeyHasher::new();
     config.hash(&mut hasher);
     for from in desc.inputs() {

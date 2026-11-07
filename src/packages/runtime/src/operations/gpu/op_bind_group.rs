@@ -26,13 +26,13 @@ pub enum BindingResourceDesc {
 /// `114-Positional Runtime Bind Groups.md` and
 /// `149-Bind Group Slots on Pins.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpBindGroupDesc {
+pub struct OpBindGroup {
     pub label: Option<String>,
     pub layout: InputPin<DtyBindGroupLayout>,
     pub entries: Vec<BindGroupEntryDesc>,
 }
 
-impl OpBindGroupDesc {
+impl OpBindGroup {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.layout.from];
         for entry in &self.entries {
@@ -47,9 +47,7 @@ impl OpBindGroupDesc {
     }
 }
 
-pub type OpBindGroup = OpBindGroupDesc;
-
-impl Operation for OpBindGroup {
+impl Execute for OpBindGroup {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("BindGroup")
     }

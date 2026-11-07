@@ -6,7 +6,7 @@ use values::prelude::*;
 /// See `54-Switcher Node.md`. Each scene is a function it calls; only the
 /// active one runs, except while a transition is under way.
 #[derive(Debug, Clone, Hash)]
-pub struct OpSwitcherDesc {
+pub struct OpSwitcher {
     pub label: Option<String>,
     pub active_scene: InputPin<DtyInt>,
     /// Whether Time/FrameIndex reset on scene change.
@@ -28,7 +28,7 @@ pub struct TransitionDesc {
     pub duration: InputPin<DtyFloat>,
 }
 
-impl OpSwitcherDesc {
+impl OpSwitcher {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.active_scene.from, self.reset_time_on_scene_change.from];
         if let Some(transition) = &self.transition {
@@ -70,7 +70,7 @@ pub(crate) struct SwitcherState {
     crossfade: Option<Crossfade>,
 }
 
-impl OpSwitcherDesc {
+impl OpSwitcher {
     /// Wraps an out-of-range index rather than erroring: the selector is a live
     /// control (a MIDI pad, an OSC message), and a button with nothing mapped
     /// to it must not black the output out. See `54-Switcher Node.md`.
@@ -145,7 +145,7 @@ impl OpSwitcherDesc {
     }
 }
 
-impl Operation for OpSwitcherDesc {
+impl Execute for OpSwitcher {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Switcher")
     }

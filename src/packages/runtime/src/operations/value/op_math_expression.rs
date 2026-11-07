@@ -6,7 +6,7 @@ use values::prelude::*;
 /// inputs by `{name}` placeholder (`floor({width}/2.0)`).
 /// See `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpMathExpressionDesc {
+pub struct OpMathExpression {
     pub label: Option<String>,
     /// Raw expression, placeholders included (e.g. `"floor({width}/2.0)"`).
     pub expression: String,
@@ -22,7 +22,7 @@ pub struct MathExpressionInput {
     pub pin: InputPin<DtyFloat>,
 }
 
-impl OpMathExpressionDesc {
+impl OpMathExpression {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         self.named_inputs
             .iter()
@@ -31,9 +31,7 @@ impl OpMathExpressionDesc {
     }
 }
 
-pub type OpMathExpression = OpMathExpressionDesc;
-
-impl OpMathExpressionDesc {
+impl OpMathExpression {
     /// The expression with every `{name}` rewritten to `meval_variable` of
     /// the input feeding it, checked to parse: what meval evaluates. Done
     /// when the op runs, which is when an input changed - a few
@@ -65,7 +63,7 @@ impl OpMathExpressionDesc {
     }
 }
 
-impl Operation for OpMathExpression {
+impl Execute for OpMathExpression {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Math Expression")
     }
@@ -111,8 +109,8 @@ fn meval_variable(index: usize) -> String {
 mod tests {
     use super::*;
 
-    fn desc(expression: &str, names: &[&str]) -> OpMathExpressionDesc {
-        OpMathExpressionDesc {
+    fn desc(expression: &str, names: &[&str]) -> OpMathExpression {
+        OpMathExpression {
             label: None,
             expression: expression.to_owned(),
             named_inputs: names

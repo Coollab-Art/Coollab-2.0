@@ -7,7 +7,7 @@ use values::prelude::*;
 /// conversion node that owns that type's formatting options (`OpFloatToText`).
 /// See `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpTextTemplateDesc {
+pub struct OpTextTemplate {
     pub label: Option<String>,
     /// Raw template, placeholders included (e.g. `"{width} x {height} px"`).
     pub template: String,
@@ -23,7 +23,7 @@ pub struct TextTemplateInput {
     pub pin: InputPin<DtyString>,
 }
 
-impl OpTextTemplateDesc {
+impl OpTextTemplate {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         self.named_inputs
             .iter()
@@ -41,9 +41,7 @@ enum ResolvedSegment {
     Placeholder(usize),
 }
 
-pub type OpTextTemplate = OpTextTemplateDesc;
-
-impl OpTextTemplateDesc {
+impl OpTextTemplate {
     /// The template parsed and matched to its inputs. This is also where a
     /// malformed template is reported: the node derives no pins from one, so
     /// nothing before this point had a reason to complain. Done when the op
@@ -70,7 +68,7 @@ impl OpTextTemplateDesc {
     }
 }
 
-impl Operation for OpTextTemplate {
+impl Execute for OpTextTemplate {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Text Template")
     }

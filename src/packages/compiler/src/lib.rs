@@ -1,5 +1,5 @@
 //! The app-agnostic compiler: it turns a graph of nodes into the flat,
-//! executable `RtFunctionDesc` the `runtime` crate runs. A pure backend: it
+//! executable `Function` the `runtime` crate runs. A pure backend: it
 //! takes a `DataGraph` and knows no scene format - the ISF and Shadertoy
 //! importers are the `isf` and `shadertoy` crates, built on the node
 //! vocabulary this crate exports. Nothing in this crate knows about Coollab;
@@ -10,16 +10,16 @@
 //!
 //! ```text
 //!                     compiler                      |            runtime
-//! DataGraph --expand--> IrGraph --codegen--> RtFunctionDesc --instantiate--> RtFunction
+//! DataGraph --expand--> IrGraph --codegen--> Module --instantiate--> Simulation
 //! ```
 //!
 //! **expand** turns a node into nodes in an `IrGraph` (a composite becomes
 //! atomics) - that is what `graph.add_node(node)` does, for every node;
-//! **codegen** turns one built graph into the executable desc; **`compile`** is
-//! the composition, run once per compilation unit (the root, plus each *gated*
-//! container, which `codegen` re-enters `compile` for). **Compilation ends at
-//! the desc** - instantiation is the runtime's side of the `Desc` boundary, not
-//! a compiler phase.
+//! **codegen** turns one built graph into a `Function` of the `Module`;
+//! **`compile`** is the composition, run once for the root and once per
+//! *gated* container's body (`compile_unit`), each a function the container
+//! calls. **Compilation ends at the module** - instantiation is the runtime's
+//! side, not a compiler phase.
 //!
 //! Nodes come in three families:
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring

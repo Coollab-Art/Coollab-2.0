@@ -1,23 +1,21 @@
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
 
+/// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to
+/// apply to multi-channel data. See `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpAudioVolumeDesc {
+pub struct OpAudioVolume {
     pub label: Option<String>,
     pub audio: InputPin<DtyBuffer>,
 }
 
-impl OpAudioVolumeDesc {
+impl OpAudioVolume {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.audio.from]
     }
 }
 
-/// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to
-/// apply to multi-channel data. See `61-Volume Node and FloatNumber.md`.
-pub type OpAudioVolume = OpAudioVolumeDesc;
-
-impl Operation for OpAudioVolumeDesc {
+impl Execute for OpAudioVolume {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Audio Volume")
     }

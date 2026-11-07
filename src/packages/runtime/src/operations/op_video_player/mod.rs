@@ -10,20 +10,18 @@ mod ffmpeg;
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpVideoPlayerDesc {
+pub struct OpVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
     /// Playback time in seconds (fed by a `Time` source).
     pub time: InputPin<DtyFloat>,
 }
 
-impl OpVideoPlayerDesc {
+impl OpVideoPlayer {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.time.from]
     }
 }
-
-pub type OpVideoPlayer = OpVideoPlayerDesc;
 
 /// Why a video player cannot run in this build, if it cannot: checked when a
 /// module is loaded, so it fails at instantiation rather than mid-show.
@@ -46,7 +44,7 @@ pub(crate) fn video_player_unsupported() -> Option<Error> {
 }
 
 #[cfg(not(all(feature = "video", not(target_arch = "wasm32"))))]
-impl Operation for OpVideoPlayerDesc {
+impl Execute for OpVideoPlayer {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("VideoPlayer")
     }

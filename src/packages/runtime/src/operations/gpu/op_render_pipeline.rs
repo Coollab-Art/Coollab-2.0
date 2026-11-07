@@ -23,7 +23,7 @@ impl VertexBufferLayoutDesc {
 /// no bind group at draw) - the same layout objects the bind groups are built
 /// from, shared by identity. See `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct OpRenderPipelineDesc {
+pub struct OpRenderPipeline {
     pub label: Option<String>,
     pub vertex_shader: InputPin<DtyShader>,
     pub fragment_shader: InputPin<DtyShader>,
@@ -34,7 +34,7 @@ pub struct OpRenderPipelineDesc {
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
 
-impl OpRenderPipelineDesc {
+impl OpRenderPipeline {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.vertex_shader.from, self.fragment_shader.from];
         inputs.extend(self.bind_group_layouts.iter().flatten().map(|pin| pin.from));
@@ -42,9 +42,7 @@ impl OpRenderPipelineDesc {
     }
 }
 
-pub type OpRenderPipeline = OpRenderPipelineDesc;
-
-impl Operation for OpRenderPipeline {
+impl Execute for OpRenderPipeline {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("RenderPipeline")
     }

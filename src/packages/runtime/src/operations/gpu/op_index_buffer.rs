@@ -54,20 +54,18 @@ impl IndexData {
 }
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpIndexBufferDesc {
+pub struct OpIndexBuffer {
     pub label: Option<String>,
     pub data: IndexData,
 }
 
-impl OpIndexBufferDesc {
+impl OpIndexBuffer {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![]
     }
 }
 
-pub type OpIndexBuffer = OpIndexBufferDesc;
-
-impl Operation for OpIndexBufferDesc {
+impl Execute for OpIndexBuffer {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("IndexBuffer")
     }

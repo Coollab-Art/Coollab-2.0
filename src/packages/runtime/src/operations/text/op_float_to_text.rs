@@ -13,21 +13,19 @@ pub enum FloatTextFormat {
 }
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpFloatToTextDesc {
+pub struct OpFloatToText {
     pub label: Option<String>,
     pub format: FloatTextFormat,
     pub float: InputPin<DtyFloat>,
 }
 
-impl OpFloatToTextDesc {
+impl OpFloatToText {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.float.from]
     }
 }
 
-pub type OpFloatToText = OpFloatToTextDesc;
-
-impl Operation for OpFloatToTextDesc {
+impl Execute for OpFloatToText {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Float to Text")
     }

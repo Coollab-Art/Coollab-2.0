@@ -73,7 +73,7 @@ impl SamplerAddressMode {
 
 /// One wrapping mode per texture axis, for callers that bake all three at once
 /// rather than driving them from pins. Its `Default` is also what an unset
-/// `OpSamplerDesc` axis resolves to, so the two can't drift.
+/// `OpSampler` axis resolves to, so the two can't drift.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SamplerAddressModes {
     pub u: SamplerAddressMode,
@@ -93,7 +93,7 @@ impl Default for SamplerAddressModes {
 }
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpSamplerDesc {
+pub struct OpSampler {
     pub label: Option<String>,
     /// Filtering when a fragment covers less than one texel.
     pub magnification: InputPin<DtySamplerFilter>,
@@ -109,7 +109,7 @@ pub struct OpSamplerDesc {
     pub anisotropy: u16,
 }
 
-impl OpSamplerDesc {
+impl OpSampler {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![
             self.magnification.from,
@@ -130,9 +130,7 @@ impl OpSamplerDesc {
     }
 }
 
-pub type OpSampler = OpSamplerDesc;
-
-impl Operation for OpSampler {
+impl Execute for OpSampler {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Sampler")
     }

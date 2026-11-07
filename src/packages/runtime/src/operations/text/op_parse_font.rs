@@ -3,20 +3,18 @@ use cosmic_text::FontSystem;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpParseFontDesc {
+pub struct OpParseFont {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
 }
 
-impl OpParseFontDesc {
+impl OpParseFont {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.data.from]
     }
 }
 
-pub type OpParseFont = OpParseFontDesc;
-
-impl Operation for OpParseFont {
+impl Execute for OpParseFont {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Parse Font")
     }

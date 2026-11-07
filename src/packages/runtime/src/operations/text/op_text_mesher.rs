@@ -17,7 +17,7 @@ use utils::ImageSize;
 // transform attribute) would fix that if glyph counts ever hurt; the shader is a
 // passthrough today precisely because nothing needs it yet.
 #[derive(Debug, Clone, Hash)]
-pub struct OpTextMesherDesc {
+pub struct OpTextMesher {
     pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
@@ -26,7 +26,7 @@ pub struct OpTextMesherDesc {
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl OpTextMesherDesc {
+impl OpTextMesher {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![
             self.layout.from,
@@ -36,9 +36,7 @@ impl OpTextMesherDesc {
     }
 }
 
-pub type OpTextMesher = OpTextMesherDesc;
-
-impl Operation for OpTextMesher {
+impl Execute for OpTextMesher {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("TextMesher")
     }

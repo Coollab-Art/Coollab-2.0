@@ -1,14 +1,18 @@
 use crate::image_data::{ColorSpace, CpuImage, ImageData};
 use crate::prelude::*;
 
+/// Packs the glyphs of a layout into one image, in the order the layout
+/// meets them: its output is a function of its inputs, so it is cached by
+/// its key like any op, and two simulations showing the same text share it.
+/// A changed text packs anew.
 #[derive(Debug, Clone, Hash)]
-pub struct OpGenerateGlyphAtlasDesc {
+pub struct OpGenerateGlyphAtlas {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,
     pub layout: InputPin<DtyTextLayout>,
 }
 
-impl OpGenerateGlyphAtlasDesc {
+impl OpGenerateGlyphAtlas {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.font_system.from, self.layout.from]
     }
@@ -16,13 +20,7 @@ impl OpGenerateGlyphAtlasDesc {
 
 const ATLAS_SIZE: i32 = 1024;
 
-/// Packs the glyphs of a layout into one image, in the order the layout
-/// meets them: its output is a function of its inputs, so it is cached by
-/// its key like any op, and two simulations showing the same text share it.
-/// A changed text packs anew.
-pub type OpGenerateGlyphAtlas = OpGenerateGlyphAtlasDesc;
-
-impl Operation for OpGenerateGlyphAtlasDesc {
+impl Execute for OpGenerateGlyphAtlas {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Generate Glyph Atlas")
     }

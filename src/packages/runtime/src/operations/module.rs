@@ -20,14 +20,14 @@ pub struct FunctionId(Key);
 /// call cannot dangle (`add`).
 #[derive(Debug, Clone)]
 pub struct Module {
-    functions: HashMap<FunctionId, Arc<RtFunctionDesc>>,
+    functions: HashMap<FunctionId, Arc<Function>>,
     entry: FunctionId,
-    entry_function: Arc<RtFunctionDesc>,
+    entry_function: Arc<Function>,
 }
 
 impl Module {
     /// A module of `entry` and the functions `callees` already gathered.
-    pub fn new(callees: ModuleBuilder, entry: RtFunctionDesc) -> Result<Self> {
+    pub fn new(callees: ModuleBuilder, entry: Function) -> Result<Self> {
         let mut builder = callees;
         let entry = builder.add(entry)?;
         let entry_function = builder.functions[&entry].clone();
@@ -42,17 +42,17 @@ impl Module {
         self.entry
     }
 
-    pub fn entry_function(&self) -> &Arc<RtFunctionDesc> {
+    pub fn entry_function(&self) -> &Arc<Function> {
         &self.entry_function
     }
 
-    pub fn function(&self, id: FunctionId) -> Result<&Arc<RtFunctionDesc>> {
+    pub fn function(&self, id: FunctionId) -> Result<&Arc<Function>> {
         self.functions
             .get(&id)
             .ok_or_else(|| internal_error!("the module has no function {id:?}"))
     }
 
-    pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &Arc<RtFunctionDesc>)> {
+    pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &Arc<Function>)> {
         self.functions.iter().map(|(id, function)| (*id, function))
     }
 
@@ -62,7 +62,7 @@ impl Module {
         self.functions
             .values()
             .flat_map(|function| function.operations.iter())
-            .filter_map(OperationDesc::audio_input_duration)
+            .filter_map(Operation::audio_input_duration)
             .max()
     }
 
@@ -102,7 +102,7 @@ impl Module {
 /// every function it calls is, so a module can never call a missing one.
 #[derive(Debug, Default)]
 pub struct ModuleBuilder {
-    functions: HashMap<FunctionId, Arc<RtFunctionDesc>>,
+    functions: HashMap<FunctionId, Arc<Function>>,
 }
 
 impl ModuleBuilder {
@@ -112,7 +112,7 @@ impl ModuleBuilder {
 
     /// Adds `function`, by its content: adding the same code twice adds it
     /// once.
-    pub fn add(&mut self, function: RtFunctionDesc) -> Result<FunctionId> {
+    pub fn add(&mut self, function: Function) -> Result<FunctionId> {
         for operation in &function.operations {
             for callee in operation.called_functions() {
                 if !self.functions.contains_key(&callee) {
@@ -125,5 +125,41 @@ impl ModuleBuilder {
         let id = FunctionId(Key::of(&function));
         self.functions.entry(id).or_insert_with(|| Arc::new(function));
         Ok(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn calling(callee: FunctionId) -> Function {
+        Function {
+            operations: vec![Operation::PerChannel(OpPerChannel {
+                label: None,
+                audio: crate::operations::input_pin::InputPin::new(OutputPinRef::Source(
+                    SourceIndex(0),
+                )),
+                inner: callee,
+            })],
+            sources: vec![Source::GraphInput { slot: 0 }],
+            output: None,
+            variables: vec![],
+        }
+    }
+
+    #[test]
+    fn a_call_to_a_function_not_added_is_refused() {
+        let missing = FunctionId(Key::of(&"missing"));
+        assert!(ModuleBuilder::new().add(calling(missing)).is_err());
+    }
+
+    #[test]
+    fn the_same_code_added_twice_is_one_function() {
+        let mut module = ModuleBuilder::new();
+        let callee = module.add(Function::default()).unwrap();
+        assert_eq!(module.add(Function::default()).unwrap(), callee);
+        let caller = module.add(calling(callee)).unwrap();
+        assert_ne!(caller, callee);
+        assert_eq!(module.functions.len(), 2);
     }
 }

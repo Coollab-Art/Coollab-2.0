@@ -1,20 +1,18 @@
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpEmbeddedFileDesc {
+pub struct OpEmbeddedFile {
     pub label: Option<String>,
     pub data: Arc<Vec<u8>>,
 }
 
-impl OpEmbeddedFileDesc {
+impl OpEmbeddedFile {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![]
     }
 }
 
-pub type OpEmbeddedFile = OpEmbeddedFileDesc;
-
-impl Operation for OpEmbeddedFileDesc {
+impl Execute for OpEmbeddedFile {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("EmbeddedFile")
     }

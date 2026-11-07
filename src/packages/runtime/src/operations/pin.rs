@@ -1,8 +1,8 @@
-/// Index of an operation in `RtFunctionDesc::operations` (topological order).
+/// Index of an operation in `Function::operations` (topological order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpIndex(pub usize);
 
-/// Index of a source in `RtFunctionDesc::sources` (an unordered pool).
+/// Index of a source in `Function::sources` (an unordered pool).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SourceIndex(pub usize);
 

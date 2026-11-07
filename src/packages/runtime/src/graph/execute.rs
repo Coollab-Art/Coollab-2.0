@@ -8,9 +8,9 @@ use crate::prelude::*;
 /// nothing between executes: what lasts is state of the simulation, reached
 /// through the context. GPU work is recorded into the pull's one encoder
 /// (`ctx.frame`). New op kinds need a corresponding variant in
-/// `crate::operations::OperationDesc`. See `85-IrGraph and OpList.md`,
+/// `crate::operations::Operation`. See `85-IrGraph and OpList.md`,
 /// `98-Pure Operations and Derived Versioning.md` and `222-Flat Module.md`.
-pub trait Operation: Send + Sync + std::fmt::Debug {
+pub trait Execute: Send + Sync + std::fmt::Debug {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
 

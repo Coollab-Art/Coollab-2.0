@@ -2,7 +2,7 @@ use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 
 #[derive(Debug, Clone)]
-pub struct OpVertexBufferDesc {
+pub struct OpVertexBuffer {
     pub label: Option<String>,
     pub data: Vec<f32>,
     /// How many vertices (or instances) `data` holds. Not derivable here - it
@@ -13,7 +13,7 @@ pub struct OpVertexBufferDesc {
 }
 
 /// By hand because `f32` has no `Hash`: the vertices go in by their bytes.
-impl std::hash::Hash for OpVertexBufferDesc {
+impl std::hash::Hash for OpVertexBuffer {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         self.label.hash(hasher);
         hasher.write(bytemuck::cast_slice::<f32, u8>(&self.data));
@@ -21,15 +21,13 @@ impl std::hash::Hash for OpVertexBufferDesc {
     }
 }
 
-impl OpVertexBufferDesc {
+impl OpVertexBuffer {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![]
     }
 }
 
-pub type OpVertexBuffer = OpVertexBufferDesc;
-
-impl Operation for OpVertexBufferDesc {
+impl Execute for OpVertexBuffer {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("VertexBuffer")
     }

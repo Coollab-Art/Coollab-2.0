@@ -3,7 +3,7 @@ use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpAnimateTextRotateDesc {
+pub struct OpAnimateTextRotate {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     /// Time in seconds.
@@ -17,7 +17,7 @@ pub struct OpAnimateTextRotateDesc {
     pub rotation_distance: InputPin<DtyFloat>,
 }
 
-impl OpAnimateTextRotateDesc {
+impl OpAnimateTextRotate {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![
             self.text.from,
@@ -29,9 +29,7 @@ impl OpAnimateTextRotateDesc {
     }
 }
 
-pub type OpAnimateTextRotate = OpAnimateTextRotateDesc;
-
-impl Operation for OpAnimateTextRotateDesc {
+impl Execute for OpAnimateTextRotate {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Animate Text Rotate")
     }

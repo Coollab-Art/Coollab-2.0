@@ -3,13 +3,13 @@ use crate::prelude::*;
 use values::prelude::{FontUnit, RichChar, RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpMarkdownToRichTextDesc {
+pub struct OpMarkdownToRichText {
     pub label: Option<String>,
     pub text: InputPin<DtyString>,
     pub style: RichTextStyle,
 }
 
-impl OpMarkdownToRichTextDesc {
+impl OpMarkdownToRichText {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.text.from];
         inputs.extend(self.style.inputs());
@@ -17,9 +17,7 @@ impl OpMarkdownToRichTextDesc {
     }
 }
 
-pub type OpMarkdownToRichText = OpMarkdownToRichTextDesc;
-
-impl Operation for OpMarkdownToRichTextDesc {
+impl Execute for OpMarkdownToRichText {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Markdown to Rich Text")
     }

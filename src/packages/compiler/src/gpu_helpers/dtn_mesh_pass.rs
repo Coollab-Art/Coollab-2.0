@@ -486,7 +486,7 @@ mod tests {
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
     use crate::ir::{DtnRenderSize, codegen};
-    use runtime::operations::prelude::{IndexData, MipmapMode, OperationDesc, SamplerFilter};
+    use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, Mat4Value, PathValue, Vec4Value};
 
     const VERTEX: &str = r"
@@ -1046,7 +1046,7 @@ fn main() -> GBuffer {
             .operations
             .iter()
             .filter_map(|op| match op {
-                OperationDesc::VertexBuffer(desc) => Some(desc.element_count),
+                Operation::VertexBuffer(desc) => Some(desc.element_count),
                 _ => None,
             })
             .collect();

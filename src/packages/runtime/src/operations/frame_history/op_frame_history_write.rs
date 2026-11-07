@@ -3,14 +3,17 @@ use crate::system_variables::current_frame_index;
 
 /// Captures its input image into the frame-history ring `history_id`. Owns
 /// `max_frames_ago` - how far back a paired `FrameHistoryRead` may look.
+///
+/// The ring lives in the simulation, under the call the op runs in, reached
+/// through the context.
 #[derive(Debug, Clone, Hash)]
-pub struct OpFrameHistoryWriteDesc {
+pub struct OpFrameHistoryWrite {
     pub history_id: FrameHistoryId,
     pub max_frames_ago: usize,
     pub image: InputPin<DtyImage>,
 }
 
-impl OpFrameHistoryWriteDesc {
+impl OpFrameHistoryWrite {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         // The frame index is read ambiently (not a version-contributing input), so
         // only the image counts: an unchanged image means an unchanged capture, so
@@ -19,11 +22,7 @@ impl OpFrameHistoryWriteDesc {
     }
 }
 
-/// The ring lives in the simulation, under the call the op runs in, reached
-/// through the context.
-pub type OpFrameHistoryWrite = OpFrameHistoryWriteDesc;
-
-impl Operation for OpFrameHistoryWrite {
+impl Execute for OpFrameHistoryWrite {
     fn label(&self) -> &str {
         "FrameHistoryWrite" // TODO(Feedback) maybe nice to show the history_id in the label?
     }

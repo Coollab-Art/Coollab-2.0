@@ -1,7 +1,7 @@
 //! Runs compiled functions. A `Runtime` holds what every function shares:
 //! the GPU device and the caches on it, the audio input (`216-Shared Runtime
 //! and Simulation.md`). `Runtime::instantiate`, or a `RuntimeHandle` on a
-//! worker, instantiates a `crate::operations::RtFunctionDesc` into a
+//! worker, instantiates a `crate::operations::Function` into a
 //! `Simulation` - the live ops, their state and clock - which its owner (the
 //! preview, an export, a test) steps and renders through the `Runtime`
 //! (`217-Instantiation Off the UI Thread.md`). A render is a pull: every op
@@ -10,12 +10,6 @@
 //! (`218-Keys and Pull Execution.md`). App-agnostic: every app (editor,
 //! MapGyver, future tools) drives the same `Runtime`. See
 //! `85-IrGraph and OpList.md`.
-
-// An `Operation` is `Send + Sync`, and the operations that own an `RtFunction`
-// (the switcher's scenes and transition, `PerChannel`'s inner) make proving
-// that recurse back through `Box<dyn Operation>` and on into wgpu's types.
-// The default limit of 128 is not enough to unfold it.
-#![recursion_limit = "256"]
 
 // Lets the `EnumDataType` derive's emitted `::runtime::...` paths resolve when
 // the deriving enum is defined inside this crate.

@@ -1,4 +1,4 @@
-How long [[Compiler]] takes to turn a graph into a `RtFunctionDesc`. Distinct from [[Benchmarking]], which times rendering. It matters because the editor recompiles on every graph edit, so this is interactive latency rather than a batch cost.
+How long [[Compiler]] takes to turn a graph into a `Function`. Distinct from [[Benchmarking]], which times rendering. It matters because the editor recompiles on every graph edit, so this is interactive latency rather than a batch cost.
 
 - Nothing here has ever been profiled - we have no idea where the time actually goes. **Measure before optimizing anything below.** Raised 2026-08-08 while looking at [[DtnAllInOneMeshPass]] reflecting its shaders once per mesh.
 - Suspected costs, in guessed order, none confirmed:

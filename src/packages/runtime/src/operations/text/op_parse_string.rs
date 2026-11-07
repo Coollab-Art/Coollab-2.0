@@ -2,20 +2,18 @@ use crate::prelude::*;
 use values::prelude::{StringValue, Value};
 
 #[derive(Debug, Clone, Hash)]
-pub struct OpParseStringDesc {
+pub struct OpParseString {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
 }
 
-impl OpParseStringDesc {
+impl OpParseString {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.data.from]
     }
 }
 
-pub type OpParseString = OpParseStringDesc;
-
-impl Operation for OpParseString {
+impl Execute for OpParseString {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("Parse String")
     }
