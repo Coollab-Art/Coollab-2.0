@@ -25,12 +25,12 @@ A chunk is worth extracting only if it is **substantial and cohesive** AND **sep
 
 ## 3. Choose the layout
 
-Default to the folder pattern from `guidelines/GENERAL.md` (see `compiler/src/isf/`, `compiler/src/glsl/`, and `post-mortems/78-ISF Compiler Split.md`):
+Default to the folder pattern from `guidelines/GENERAL.md` (see `compiler/src/shader_interface/` and `post-mortems/78-ISF Compiler Split.md`):
 
 - Create a folder named after the file: `foo.rs` -> `foo/`, with `foo/mod.rs`.
 - Each extracted chunk becomes a private `foo/chunk_name.rs`, declared `mod chunk_name;` in `mod.rs`.
 - `mod.rs` re-exports only the public surface via `pub use chunk::{...}` (or `pub use chunk::*;` to flatten when the submodule name adds no disambiguation - follow the "Flatten submodules" rule in `guidelines/GENERAL.md`).
-- `mod.rs` keeps a `//!` block: one paragraph saying what the cluster is for and its public entry point (match the existing `isf/mod.rs` / `glsl/mod.rs` style). Keep glue/shared private helpers that everything uses directly in `mod.rs`.
+- `mod.rs` keeps a `//!` block: one paragraph saying what the cluster is for and its public entry point (match the existing `shader_interface/mod.rs` style). Keep glue/shared private helpers that everything uses directly in `mod.rs`.
 - The parent module's declaration is unchanged conceptually: `mod foo;` still resolves to `foo/mod.rs`. Keep it `pub mod foo;` vs `mod foo;` exactly as it was before.
 
 Edge case: if the chunks are genuinely **independent** helpers (not a small-public-API cluster), `guidelines/GENERAL.md` prefers **flat sibling files** at the crate root over a folder. Pick the layout that fits and say why in the report. If the file already sits in a folder of sibling files (several `impl` blocks of one type, like `editor_state/`), the chunk becomes one more sibling there.

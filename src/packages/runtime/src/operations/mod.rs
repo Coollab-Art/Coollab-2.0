@@ -4,7 +4,7 @@
 //! `RtFunctionDesc`) live in the `compiler` crate. These hold no live wgpu
 //! handles (the runtime materializes them), and are kept structurally separate
 //! from the wgpu execution code elsewhere in `runtime`. See "Desc Pattern" in
-//! CLAUDE.md, `85-IrGraph and OpList.md`, and `92-IR Layer in Compiler.md` (why
+//! `AGENTS.md`, `85-IrGraph and OpList.md`, and `92-IR Layer in Compiler.md` (why
 //! the IR moved to `compiler`).
 //!
 //! Operations are grouped by domain into the folders below, mirroring

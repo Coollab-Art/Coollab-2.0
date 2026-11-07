@@ -204,7 +204,7 @@ impl Frame<'_> {
         // Get the image (and blit rect, which may differ from viewport when letterboxing)
         let (image_data, blit_rect) = match source {
             Source::Direct => {
-                // Lock ordering: Runtime first, then Blackboard. See `Editor architecture` in CLAUDE.md.
+                // Lock ordering: Runtime first, then Blackboard. See `60-Lock Contention and Image Preloading.md`.
                 let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
                 // Update all system variables (time, date) and snapshot Blackboard.
                 // The lock is held only briefly for the update + clone.

@@ -75,7 +75,7 @@ error (LNK1104: cannot open file 'avformat.lib').
       Restart your computer. Plain `cargo` commands and rust-analyzer
       will then both work without xtask.
 
-See CLAUDE.md and post-mortems/68-xtask Build Wrapper.md for details."
+See GETTING_STARTED.md and post-mortems/68-xtask Build Wrapper.md for details."
         ),
     );
 }
@@ -97,7 +97,7 @@ libraries on {target_os}.
 {blue}Install:{reset}
   {install_hint}
 
-See CLAUDE.md and post-mortems/68-xtask Build Wrapper.md for details."
+See GETTING_STARTED.md and post-mortems/68-xtask Build Wrapper.md for details."
         ),
     );
 }
@@ -119,7 +119,7 @@ link on {target_os}.
 {blue}Install:{reset}
   {install_hint}
 
-See CLAUDE.md and post-mortems/68-xtask Build Wrapper.md for details."
+See GETTING_STARTED.md and post-mortems/68-xtask Build Wrapper.md for details."
         ),
     );
 }

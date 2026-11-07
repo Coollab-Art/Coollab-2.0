@@ -8,6 +8,7 @@
 - `editor.md` - the `editor` app (egui/winit UI, docking, node graph)
 - `testing.md` - the `tests` app: TDD workflow, shaping a test, reference-image rules
 - `build-ci.md` - build tooling / CI
+- `tasks.md` - the `tasks` package and everything that completes later
 
 `comments.md` is a different flavor: cross-cutting detailed comment-quality rules, applied strictly by `/code-review` and `/dev-doc` rather than read before coding.
 

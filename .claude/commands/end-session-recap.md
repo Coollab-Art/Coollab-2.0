@@ -43,12 +43,11 @@ AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `g
 
 1. **Repo layout.** Did any top-level folder appear, disappear, or get renamed? Are the descriptions still accurate?
 2. **Apps and packages.** Is each listed app still present in `src/apps/`, with the right status (active / deprecated / local-only)? Are the listed `src/packages/` entries complete? Is the "only create a new package when..." rule still phrased correctly given current usage?
-3. **Common commands** (AGENTS.md). Are the `cargo build` / `cargo run` / `cargo run -p tests` examples still correct?
-4. **Architecture description** (Three Big Components, Desc Pattern). Does the description still match the workspace? Are component file paths and key types current? Are the active vs deprecated app statuses correct?
-5. **Coding Guidelines** (`guidelines/`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error.rs`" is only useful if that file still exists and exports those types.)
-6. **Gotchas** (`guidelines/`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
-7. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, system packages, the optional FFmpeg for `video`). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
-8. **`guidelines/testing.md`** explains the workflow of using the test framework to develop new features, plus the rules a test should follow. Are the steps still up to date? Is how the test framework works still described accurately?
+3. **Architecture description** (Three Big Components, Desc Pattern). Does the description still match the workspace? Are component file paths and key types current? Are the active vs deprecated app statuses correct?
+4. **Coding Guidelines** (`guidelines/`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error/`" is only useful if that file still exists and exports those types.)
+5. **Gotchas** (`guidelines/`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly).
+6. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, system packages, the optional FFmpeg for `video`). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
+7. **`guidelines/testing.md`** explains the workflow of using the test framework to develop new features, plus the rules a test should follow. Are the steps still up to date? Is how the test framework works still described accurately?
 
 Update stale entries in the same recap pass - don't defer. If an entry is wrong but you're not sure of the fix, surface it to the user rather than leaving stale text in place.
 
@@ -62,7 +61,7 @@ Tell the user, in this order:
 ## 4. Test sweep
 
 1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests -- --ignore-group "_extras*"` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
-2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `RuntimeGraphDesc` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
+2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `RtFunctionDesc` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
 
 ## 5. Code review
 

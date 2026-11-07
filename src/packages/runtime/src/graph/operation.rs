@@ -4,8 +4,7 @@ use variables::prelude::VariableStore;
 
 /// Where a node executes. Drives command-encoder batching: consecutive `Gpu`
 /// nodes share one `wgpu::CommandEncoder`, flushed only when a `Cpu` node
-/// reads a GPU node's output or at end-of-frame. See "Command encoder
-/// batching" in CLAUDE.md.
+/// reads a GPU node's output or at end-of-frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpKind {
     Cpu,

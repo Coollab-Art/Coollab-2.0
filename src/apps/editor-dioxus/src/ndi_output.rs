@@ -183,7 +183,7 @@ fn run_ndi_thread(
         }
 
         // 3. Render current frame
-        // Lock ordering: Runtime first, then Blackboard. See `Editor architecture` in CLAUDE.md.
+        // Lock ordering: Runtime first, then Blackboard. See `60-Lock Contention and Image Preloading.md`.
         let mut rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
         let blackboard_snapshot = if is_time_driver {
             let mut bb = blackboard.lock().unwrap_or_else(|e| e.into_inner());

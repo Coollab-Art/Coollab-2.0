@@ -12,7 +12,7 @@ description: Survey all ideas, TODOs, plans, research notes, and in-code TODO/HA
 **Code TODOs and HACKs** (the source tree, excluding `src-external/`):
 - Topic-tagged comments: `// TODO(Audio)`, `// HACK(Audio)`.
 - Comments that mention the topic by name without the tag.
-- TODOs/HACKs in source files that clearly belong to the topic (e.g. anything in `runtime/src/audio_capture.rs` for Audio).
+- TODOs/HACKs in source files that clearly belong to the topic (e.g. anything in `runtime/src/audio/` for Audio).
 
 Cast a wide net - false positives are easy to skim past, but missing items defeats the survey.
 
