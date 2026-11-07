@@ -1,3 +1,6 @@
+//! Shadertoy shaders as a scene format. Entry point: [`DtnShadertoy`], the
+//! composite node built from a shader's `mainImage` source.
+
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::{
     DtnConstant, DtnConvertTimeToFloat, DtnRenderSize, DtnVariable, IrGraph, UniformProducers,
