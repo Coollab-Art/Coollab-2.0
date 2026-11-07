@@ -18,7 +18,7 @@ If you find yourself writing more than a paragraph in any of these, the content 
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Decision record (alternatives considered, what we chose, why we rejected)        | `post-mortems/` - run `/post-mortem`                             |
 | Coding rule, naming convention, style guideline                                  | the `guidelines/` folder - run `/learnings`                      |
-| Surprising library behavior, hidden invariant, gotcha                            | a `## Gotchas` section in `guidelines/` - run `/learnings`       |
+| Surprising behavior of external code (a library, a tool)                         | a `## Gotchas` section in `guidelines/` - run `/learnings`       |
 | TODO or HACK tied to a specific line or block of code                            | Add a `// TODO` or `// HACK` comment in the source file itself   |
 | TODO, future work, idea-for-later, open question (not tied to one specific spot) | `obsidian-vault/Coollab/` - run `/obsidian-note`                 |
 | Operational / how-to ("how to run X", "how to build Y")                          | Edit (or create) a `README.md` colocated with the tool or script |
@@ -26,7 +26,9 @@ If you find yourself writing more than a paragraph in any of these, the content 
 | Per-feature data flow ("when the user clicks X, then Y, then Z")                 | Usually a Post-Mortem - run `/post-mortem`                       |
 | "How a module is structured: key types and what they're for"                     | The `///` doc comments on each of those types                    |
 
-If you spot one of those, redirect.
+If you spot one of those, redirect. The full map of where each kind of fact lives is in `guidelines/README.md`.
+
+An invariant our own type owns **does** belong here, on that type, even when it reads like a gotcha ("hold Runtime before Blackboard", "regenerate mipmaps after every write"). A guideline may point at it, never restate it.
 
 ## Determining the target
 

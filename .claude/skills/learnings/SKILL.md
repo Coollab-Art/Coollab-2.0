@@ -2,14 +2,15 @@
 description: Record things we learned in the project coding guidelines - coding rules we want to follow, or surprising library behavior we have to work around. Routes between the main guidelines and the subsystem deep-dive files.
 ---
 
-The coding rules and gotchas live in the `guidelines/` folder: `GENERAL.md` is always-on (auto-loaded via `@guidelines/GENERAL.md` in `AGENTS.md`); the other files are on-demand subsystem deep-dives. That folder is the destination for everything below.
+The coding rules and gotchas live in the `guidelines/` folder: `GENERAL.md` is always-on (auto-loaded via `@guidelines/GENERAL.md` in `AGENTS.md`); the other files are on-demand subsystem deep-dives. That folder is the destination for everything below. Each fact has one home - the table in `guidelines/README.md` says which; when a fact's home is elsewhere, link to it rather than restating it.
 
 ## Routing: rule or gotcha?
 
 Two flavors:
 
 - **Coding rule we want to follow** - style, naming, error handling, type choice, code organization, Rust-specific patterns. Triggers: "we should always do X", "prefer A over B", "avoid Y". Goes in a `## Coding Guidelines` subsection (main file) or the rules section of an area file.
-- **Surprising external behavior we have to work around** - library quirks, hidden invariants, non-obvious failure modes. Triggers: "library Z does this surprising thing", "this API panics if", "this pattern requires X". Goes in a `## Gotchas` section.
+- **Surprising external behavior we have to work around** - library quirks, non-obvious failure modes of code we don't own. Triggers: "library Z does this surprising thing", "this API panics if". Goes in a `## Gotchas` section.
+  - An invariant of **our own** code is not a gotcha: it goes on the type that owns it, via `/dev-doc`. The exception is an invariant broken in *new* code far from its owner ("a new texture write path must regenerate mipmaps"): a one-line gotcha pointing at the owner, which holds the full statement.
 
 When ambiguous (a rule whose existence is justified by an external quirk), surface to the user and let them decide.
 
@@ -21,6 +22,9 @@ When ambiguous (a rule whose existence is justified by an external quirk), surfa
   - runtime (GPU, video, execution, output, render loop) -> `runtime.md`
   - shader compilation (GLSL AST, naga reflection, Y-flip) -> `glsl.md`
   - build tooling / CI (cargo wrappers, build scripts, sccache, GitHub Actions) -> `build-ci.md`
+  - the `editor` app (widgets, docking, node graph, commands) -> `editor.md`
+  - the `tests` app (TDD workflow, shaping a test, references) -> `testing.md`
+  - the `tasks` package and anything that completes later -> `tasks.md`
 - **Comment quality** (doc comments, `//!` blocks, placement, post-mortem citations) -> `comments.md`. Only the write-time core (preserve existing comments, brevity, TODO tagging) stays in `GENERAL.md`.
 - If a rule/gotcha is subsystem-specific but no area file fits, surface to the user - a new area file may be warranted.
 
@@ -59,7 +63,7 @@ Match the existing style of each section.
 
 **Gotcha flavor** - `## Gotchas` section:
 - `- **short name / library / API** - explanation`. Include a pointer to a post-mortem or design doc when one exists (e.g. `see \`27-Wgpu Error Handling.md\``).
-- Stay terse. Gotchas are reference material; readers skim until they find theirs.
+- The trigger, the rule and the citation - nothing else. How it was found, source line numbers and the reasoning stay in the post-mortem. Readers skim until they find theirs.
 
 ## Keeping the always-on file lean
 

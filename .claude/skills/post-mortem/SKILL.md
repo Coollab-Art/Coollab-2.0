@@ -37,7 +37,7 @@ Before writing, read the most recent one or two files in `post-mortems/` and mir
 
 A post-mortem captures **one** kind of content:
 
-- **Hard decisions** - alternatives considered and rejected, and why we chose what we chose. Don't be verbose or bullshit, only list the pros and cons that actually truly matter, and if there are none it's okay to not write anything. We want a complete list of all the things we discussed and agreed upon. Don't invent new things after the fact. Also sometimes keep quotes of the things the user has said on those topics (but only in the rare cases when it was a long thought, and only when it adds something compared to what you already wrote).
+- **Hard decisions** - alternatives considered and rejected, and why we chose what we chose. The investigation behind a decision is part of it: what we measured, tried or found that made one option win (why the fix for a library trap has the shape it has, while the guideline keeps only the trap and the rule). Don't be verbose or bullshit, only list the pros and cons that actually truly matter, and if there are none it's okay to not write anything. We want a complete list of all the things we discussed and agreed upon. Don't invent new things after the fact. Also sometimes keep quotes of the things the user has said on those topics (but only in the rare cases when it was a long thought, and only when it adds something compared to what you already wrote).
 
 That's it. If a section isn't a decision record, it doesn't belong here.
 
@@ -49,8 +49,9 @@ For every section you're tempted to write, ask: *"Is this a decision record?"* I
 | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | TODO or HACK tied to a specific line or block of code                                             | Add a `// TODO` or `// HACK` comment in the source file itself                                                   |
 | TODOs, future work, unfinished ideas, notes-for-later (not tied to one specific spot in the code) | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                                                          |
-| Research / investigation findings (even when no choice is yet made)                               | `obsidian-vault/Coollab/` - run `/obsidian-note` to add                                                          |
-| Coding rule we want to follow, OR gotcha / surprising library behavior                            | the `guidelines/` folder (right file/subsection, or a `## Gotchas`) - run `/learnings` to add                    |
+| Research while the question is still open (comparing libraries before picking one)                | `obsidian-vault/Coollab/` - run `/obsidian-note` to add. Once the question settles, the findings that justify the choice move into the post-mortem with it, and the vault note shrinks to a pointer |
+| Coding rule we want to follow, OR surprising behavior of external code                            | the `guidelines/` folder (right file/subsection, or a `## Gotchas`) - run `/learnings` to add                    |
+| An invariant our own type owns                                                                    | The `///` on that type - run `/dev-doc` to add                                                                   |
 | Architecture / code-structure explanation                                                         | Crate `lib.rs` `//!`, co-located `README.md`, or doc comments on the relevant type/trait - run `/dev-doc` to add |
 | Feature inventory ("here's everything that was added")                                            | Drop entirely - the code is the inventory                                                                        |
 | Operational/how-to ("how to run X", "how to update Y")                                            | Edit (or create) a `README.md` colocated with the tool or script                                                 |
