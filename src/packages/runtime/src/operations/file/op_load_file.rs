@@ -25,7 +25,7 @@ impl OpLoadFileDesc {
 }
 
 /// Read again when its content hash changes, or, without one, by every new
-/// function instance (`KeyKind::PureInInstanceUnderFilesRoot`). See
+/// function instance (`KeyKind::UnhashedFile`). See
 /// `148-Load Image Split.md` and `219-Cache Store.md`.
 pub type OpLoadFile = OpLoadFileDesc;
 

@@ -359,6 +359,7 @@ impl OperationDesc {
             | OperationDesc::AnimateTextRotate(_)
             | OperationDesc::AnimateTextScale(_)
             | OperationDesc::ShapeText(_)
+            | OperationDesc::GenerateGlyphAtlas(_)
             | OperationDesc::TextMesher(_)
             | OperationDesc::ResizeImage(_)
             | OperationDesc::ImageSize(_)
@@ -373,7 +374,6 @@ impl OperationDesc {
             | OperationDesc::AudioVolume(_) => true,
             OperationDesc::FrameHistoryRead(_)
             | OperationDesc::FrameHistoryWrite(_)
-            | OperationDesc::GenerateGlyphAtlas(_)
             | OperationDesc::Switcher(_)
             | OperationDesc::AudioInput(_)
             | OperationDesc::PerChannel(_)

@@ -16,7 +16,7 @@ use variables::prelude::{VariableId, VariableStore};
 pub(crate) struct KeyContext<'a> {
     pub inputs: OpInputs<'a>,
     pub config_keys: &'a [Key],
-    /// The instance the function is: see `KeyKind::PureInInstance`.
+    /// The instance the function is: see `KeyKind::UnhashedFile`.
     pub instance: u64,
     pub pull: PullId,
     pub variables: &'a dyn VariableStore,
@@ -40,16 +40,12 @@ pub(crate) enum KeyKind {
     /// The audio capture's version: whether new samples arrived. Audio is a
     /// stepped value in step 4.
     AudioCapture,
-    /// `Pure` within one function instance: the op's output also depends
-    /// on what it computed before (the glyph atlas's packing), so two
-    /// instances may not share it, nor anything downstream.
-    PureInInstance,
-    /// `PureInInstance` and the files root, for a file read with no content
-    /// hash: a relative path reads another file under another root, and an
-    /// instance re-reads its files - a recompile is how an edit on disk
-    /// reaches the graph. A hashed file is `Pure`: the hash is in its
+    /// A file read with no content hash: `Pure`, plus the function instance
+    /// and the files root. A relative path reads another file under another
+    /// root, and an instance re-reads its files - a recompile is how an edit
+    /// on disk reaches the graph. A hashed file is `Pure`: the hash is in its
     /// configuration.
-    PureInInstanceUnderFilesRoot,
+    UnhashedFile,
 }
 
 impl KeyKind {
@@ -57,10 +53,10 @@ impl KeyKind {
     /// the function; `None` when nothing does.
     pub(crate) fn leaf(self) -> Option<Leaf> {
         match self {
-            KeyKind::Pure | KeyKind::PureInInstance => None,
+            KeyKind::Pure => None,
             KeyKind::PerPull => Some(Leaf::Pull),
             KeyKind::AudioCapture => Some(Leaf::AudioCapture),
-            KeyKind::PureInInstanceUnderFilesRoot => Some(Leaf::FilesRoot),
+            KeyKind::UnhashedFile => Some(Leaf::FilesRoot),
         }
     }
 }
@@ -81,11 +77,9 @@ pub(crate) fn key_kind(desc: &OperationDesc) -> KeyKind {
     match desc {
         OperationDesc::Switcher(_) | OperationDesc::FrameHistoryRead(_) => KeyKind::PerPull,
         OperationDesc::AudioInput(_) => KeyKind::AudioCapture,
-        OperationDesc::LoadFile(desc) if desc.content_hash.is_none() => {
-            KeyKind::PureInInstanceUnderFilesRoot
-        }
-        OperationDesc::GenerateGlyphAtlas(_) => KeyKind::PureInInstance,
+        OperationDesc::LoadFile(desc) if desc.content_hash.is_none() => KeyKind::UnhashedFile,
         OperationDesc::LoadFile(_)
+        | OperationDesc::GenerateGlyphAtlas(_)
         | OperationDesc::RenderPass(_)
         | OperationDesc::ComputePass(_)
         | OperationDesc::FrameHistoryWrite(_)
@@ -143,8 +137,7 @@ pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) ->
             config,
             ctx.audio_capture.map(AudioCapture::version),
         ))),
-        KeyKind::PureInInstance => Ok(Key::of(&(pure_key(config, desc, ctx)?, ctx.instance))),
-        KeyKind::PureInInstanceUnderFilesRoot => Ok(Key::of(&(
+        KeyKind::UnhashedFile => Ok(Key::of(&(
             pure_key(config, desc, ctx)?,
             ctx.instance,
             ctx.files_root,

@@ -1,6 +1,5 @@
 use crate::prelude::*;
-use derivative::Derivative;
-use realfft::RealFftPlanner;
+use realfft::{RealFftPlanner, RealToComplex};
 
 #[derive(Debug, Clone, Hash)]
 pub struct OpFftDesc {
@@ -17,42 +16,34 @@ impl OpFftDesc {
 }
 
 /// FFT of a single-channel Buffer. Use PerChannel to apply to multi-channel data.
-#[derive(Derivative)]
-#[derivative(Debug)]
-pub struct OpFFT {
-    desc: OpFftDesc,
-    #[derivative(Debug = "ignore")]
-    planner: RealFftPlanner<f32>,
-}
+pub type OpFFT = OpFftDesc;
 
-impl OpFFT {
-    pub fn new(desc: &OpFftDesc) -> Self {
-        Self {
-            desc: desc.clone(),
-            planner: RealFftPlanner::new(),
-        }
-    }
-}
+/// A forward FFT of one length: planning it is the expensive part, so every
+/// FFT of that length shares one, through the store.
+struct FftPlan(Arc<dyn RealToComplex<f32>>);
 
-impl Operation for OpFFT {
+impl Operation for OpFftDesc {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("FFT")
+        self.label.as_deref().unwrap_or("FFT")
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let samples = ctx.resolve(&self.desc.audio)?;
+        let samples = ctx.resolve(&self.audio)?;
 
         if samples.is_empty() {
             return Ok(vec![Data::Buffer(Arc::new(vec![
                 0.0;
-                self.desc.output_sample_count
+                self.output_sample_count
                     as usize
             ]))]);
         }
 
-        let fft = self.planner.plan_fft_forward(samples.len());
-        let magnitudes = compute_fft_magnitude(samples.as_slice(), &fft)?;
-        let result = max_downsample(&magnitudes, self.desc.output_sample_count as usize);
+        let length = samples.len();
+        let plan = ctx.shared.store.memo(Key::of(&length), || {
+            FftPlan(RealFftPlanner::new().plan_fft_forward(length))
+        });
+        let magnitudes = compute_fft_magnitude(samples.as_slice(), &plan.0)?;
+        let result = max_downsample(&magnitudes, self.output_sample_count as usize);
 
         Ok(vec![Data::Buffer(Arc::new(result))])
     }
@@ -61,7 +52,7 @@ impl Operation for OpFFT {
 /// Applies a Hann window before the FFT to reduce spectral leakage.
 fn compute_fft_magnitude(
     samples: &[f32],
-    fft: &std::sync::Arc<dyn realfft::RealToComplex<f32>>,
+    fft: &Arc<dyn RealToComplex<f32>>,
 ) -> Result<Vec<f32>> {
     let n = samples.len();
 

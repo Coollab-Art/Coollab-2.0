@@ -3,8 +3,8 @@ use crate::graph::key_pass::{KeyContext, Leaf, key_kind, op_key};
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 use crate::operations::OpVideoPlayer;
 use crate::operations::{
-    OpFFT, OpFrameHistoryRead, OpGenerateGlyphAtlas, OpMathExpression, OpParseFont, OpPerChannel,
-    OpSwitcher, OpTextTemplate, OpUniformBuffer,
+    OpFrameHistoryRead, OpMathExpression, OpParseFont, OpPerChannel, OpSwitcher, OpTextTemplate,
+    OpUniformBuffer,
 };
 use crate::prelude::*;
 use std::collections::HashSet;
@@ -37,8 +37,8 @@ pub struct RtFunction {
     desc: Arc<RtFunctionDesc>,
     /// Indexed by `OpIndex`, like `desc.operations`.
     ops: Vec<Box<dyn Operation>>,
-    /// This instance among all the runtime's: what an op whose output depends
-    /// on its own past keys itself on (`KeyKind::PureInInstance`).
+    /// This instance among all the runtime's: what a file read with no
+    /// content hash keys itself on (`KeyKind::UnhashedFile`).
     instance: u64,
     /// Each op's configuration key, computed once.
     config_keys: Vec<Key>,
@@ -630,7 +630,7 @@ fn build_operation(
         OperationDesc::AnimateTextRotate(desc) => Box::new(desc.clone()),
         OperationDesc::AnimateTextScale(desc) => Box::new(desc.clone()),
         OperationDesc::ShapeText(desc) => Box::new(desc.clone()),
-        OperationDesc::GenerateGlyphAtlas(desc) => Box::new(OpGenerateGlyphAtlas::new(desc)),
+        OperationDesc::GenerateGlyphAtlas(desc) => Box::new(desc.clone()),
         OperationDesc::TextMesher(desc) => Box::new(desc.clone()),
         OperationDesc::ResizeImage(desc) => Box::new(desc.clone()),
         OperationDesc::ImageSize(desc) => Box::new(desc.clone()),
@@ -647,7 +647,7 @@ fn build_operation(
         OperationDesc::DepthStencilAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(context, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
-        OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),
+        OperationDesc::Fft(desc) => Box::new(desc.clone()),
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
         OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(context, desc)?),
         #[cfg(all(feature = "video", not(target_arch = "wasm32")))]

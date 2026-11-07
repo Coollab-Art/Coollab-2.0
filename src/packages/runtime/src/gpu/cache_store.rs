@@ -2,6 +2,7 @@ use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
 use derivative::Derivative;
+use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::hash::Hash;
 use std::marker::PhantomData;
@@ -50,8 +51,9 @@ const LIFETIME_IN_PULLS: u64 = 120;
 
 /// The runtime's one memory manager, shared by every simulation and by the
 /// threads that instantiate them: the published op outputs by key, the free
-/// lists of textures and buffers, and the pipelines the blit and the mipmap
-/// generation build per format. Cheap to clone. The entries and the free
+/// lists of textures and buffers, and the memos - what is expensive to build
+/// and shared by whoever needs the same one, a blit pipeline per format, an
+/// FFT plan per length. Cheap to clone. The entries and the free
 /// lists have a lock each, held for a lookup, an insert or a sweep: an
 /// allocation or a pipeline is created outside them, after a miss, and a
 /// pooled allocation released while the entries are locked returns to its
@@ -73,8 +75,13 @@ struct Shared {
     /// The pull the runtime is in: what an entry is stamped with when it is
     /// published or read.
     current_pull: PullId,
-    blitters: HashMap<wgpu::TextureFormat, Arc<TextureBlitter>>,
-    mipmap_pipelines: HashMap<wgpu::TextureFormat, Arc<MipmapPipeline>>,
+    /// By the memo's type and key: two types may build one key.
+    memos: HashMap<(TypeId, Key), Memo>,
+}
+
+struct Memo {
+    value: Arc<dyn Any + Send + Sync>,
+    last_used: PullId,
 }
 
 struct Entry {
@@ -126,18 +133,31 @@ impl CacheStore {
     /// for `LIFETIME_IN_PULLS`; whoever still holds an entry's outputs keeps
     /// them.
     pub fn sweep(&self) {
-        let swept: Vec<Entry> = {
+        let swept: (Vec<Entry>, Vec<Memo>) = {
             let mut shared = lock(&self.shared);
             let PullId(current) = shared.current_pull;
+            let is_old = |last_used: PullId| last_used.0 + LIFETIME_IN_PULLS < current;
             let old: Vec<Key> = shared
                 .entries
                 .iter()
-                .filter(|(_, entry)| entry.last_used.0 + LIFETIME_IN_PULLS < current)
+                .filter(|(_, entry)| is_old(entry.last_used))
                 .map(|(key, _)| *key)
                 .collect();
-            old.iter()
-                .filter_map(|key| shared.entries.remove(key))
-                .collect()
+            let old_memos: Vec<(TypeId, Key)> = shared
+                .memos
+                .iter()
+                .filter(|(_, memo)| is_old(memo.last_used))
+                .map(|(key, _)| *key)
+                .collect();
+            (
+                old.iter()
+                    .filter_map(|key| shared.entries.remove(key))
+                    .collect(),
+                old_memos
+                    .iter()
+                    .filter_map(|key| shared.memos.remove(key))
+                    .collect(),
+            )
         };
         drop(swept);
         let mut free_lists = lock(&self.free_lists);
@@ -247,11 +267,7 @@ impl CacheStore {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
     ) -> Arc<TextureBlitter> {
-        self.per_format(
-            |shared| &mut shared.blitters,
-            format,
-            || TextureBlitter::new(device, format),
-        )
+        self.memo(Key::of(&format), || TextureBlitter::new(device, format))
     }
 
     /// The pipeline generating `format`'s mipmaps, built once per format.
@@ -260,29 +276,45 @@ impl CacheStore {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
     ) -> Arc<MipmapPipeline> {
-        self.per_format(
-            |shared| &mut shared.mipmap_pipelines,
-            format,
-            || MipmapPipeline::new(device, format),
-        )
+        self.memo(Key::of(&format), || MipmapPipeline::new(device, format))
     }
 
-    /// The `format` entry of `map`, built by `build` outside the lock on a
-    /// miss.
-    fn per_format<Value>(
+    /// The `Value` under `key`, built by `build` on a miss - outside the
+    /// lock, so a slow build never blocks another thread's frame. `key` says
+    /// everything the value is built from; a caller building the same kind
+    /// of memo from several places goes through one function building both
+    /// (`blitter`), so they cannot disagree.
+    pub fn memo<Value: Send + Sync + 'static>(
         &self,
-        map: impl Fn(&mut Shared) -> &mut HashMap<wgpu::TextureFormat, Arc<Value>>,
-        format: wgpu::TextureFormat,
+        key: Key,
         build: impl FnOnce() -> Value,
     ) -> Arc<Value> {
-        if let Some(value) = map(&mut lock(&self.shared)).get(&format) {
-            return value.clone();
-        }
-        let value = Arc::new(build());
-        map(&mut lock(&self.shared))
-            .entry(format)
-            .or_insert(value)
-            .clone()
+        let key = (TypeId::of::<Value>(), key);
+        let found = {
+            let mut shared = lock(&self.shared);
+            let pull = shared.current_pull;
+            shared.memos.get_mut(&key).map(|memo| {
+                memo.last_used = pull;
+                memo.value.clone()
+            })
+        };
+        let value = found.unwrap_or_else(|| {
+            let built: Arc<dyn Any + Send + Sync> = Arc::new(build());
+            let mut shared = lock(&self.shared);
+            let last_used = shared.current_pull;
+            shared
+                .memos
+                .entry(key)
+                .or_insert(Memo {
+                    value: built,
+                    last_used,
+                })
+                .value
+                .clone()
+        });
+        #[expect(clippy::unwrap_used, reason = "stored under its own type's id")]
+        let value = value.downcast::<Value>().ok().unwrap();
+        value
     }
 
     /// Drops everything the store holds - after a device loss, all of it
@@ -549,6 +581,17 @@ mod tests {
         drop(reacquired);
         frame.submitted();
         assert_eq!(std::thread::spawn(other_thread).join().unwrap(), released);
+    }
+
+    /// A key is built once per type: another type under the same key is
+    /// another memo.
+    #[test]
+    fn a_memo_is_built_once_per_type_and_key() {
+        let store = CacheStore::default();
+        let key = Key::of(&1u64);
+        let first = store.memo(key, || 1u32);
+        assert!(Arc::ptr_eq(&first, &store.memo(key, || 2u32)));
+        assert_eq!(*store.memo(key, || 3u64), 3);
     }
 
     /// After a device loss, what was lent before belongs to the lost device.

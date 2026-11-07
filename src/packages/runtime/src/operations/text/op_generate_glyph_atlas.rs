@@ -16,59 +16,34 @@ impl OpGenerateGlyphAtlasDesc {
 
 const ATLAS_SIZE: i32 = 1024;
 
-pub struct OpGenerateGlyphAtlas {
-    desc: OpGenerateGlyphAtlasDesc,
-    // The atlas accumulates across frames: a glyph is rasterized and packed
-    // once, then reused as long as this op lives.
-    allocator: etagere::AtlasAllocator,
-    image: image::RgbaImage,
-    swash_cache: cosmic_text::SwashCache,
-    glyph_infos: GlyphInfoMap,
-    last_atlas_data: Option<ImageData>,
-}
+/// Packs the glyphs of a layout into one image, in the order the layout
+/// meets them: its output is a function of its inputs, so it is cached by
+/// its key like any op, and two simulations showing the same text share it.
+/// A changed text packs anew.
+pub type OpGenerateGlyphAtlas = OpGenerateGlyphAtlasDesc;
 
-impl std::fmt::Debug for OpGenerateGlyphAtlas {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("OpGenerateGlyphAtlas")
-            .field("desc", &self.desc)
-            .finish()
-    }
-}
-
-impl OpGenerateGlyphAtlas {
-    pub fn new(desc: &OpGenerateGlyphAtlasDesc) -> Self {
-        Self {
-            desc: desc.clone(),
-            allocator: etagere::AtlasAllocator::new(etagere::size2(ATLAS_SIZE, ATLAS_SIZE)),
-            image: image::RgbaImage::new(ATLAS_SIZE as u32, ATLAS_SIZE as u32),
-            swash_cache: cosmic_text::SwashCache::new(),
-            glyph_infos: GlyphInfoMap::new(),
-            last_atlas_data: None,
-        }
-    }
-}
-
-impl Operation for OpGenerateGlyphAtlas {
+impl Operation for OpGenerateGlyphAtlasDesc {
     fn label(&self) -> &str {
-        self.desc.label.as_deref().unwrap_or("Generate Glyph Atlas")
+        self.label.as_deref().unwrap_or("Generate Glyph Atlas")
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let font_system = ctx.resolve(&self.desc.font_system)?;
-        let layout = ctx.resolve(&self.desc.layout)?;
+        let font_system = ctx.resolve(&self.font_system)?;
+        let layout = ctx.resolve(&self.layout)?;
 
         let mut font_system = font_system.lock().map_err(|_| {
             internal_error!("Generate-Glyph-Atlas: the font system mutex was poisoned")
         })?;
-        let mut is_dirty = false;
+        let mut allocator = etagere::AtlasAllocator::new(etagere::size2(ATLAS_SIZE, ATLAS_SIZE));
+        let mut atlas = image::RgbaImage::new(ATLAS_SIZE as u32, ATLAS_SIZE as u32);
+        let mut swash_cache = cosmic_text::SwashCache::new();
+        let mut glyph_infos = GlyphInfoMap::new();
 
         for glyph in &layout.glyphs {
-            if self.glyph_infos.contains_key(&glyph.cache_key) {
+            if glyph_infos.contains_key(&glyph.cache_key) {
                 continue;
             }
-            let Some(image) = self
-                .swash_cache
-                .get_image_uncached(&mut font_system, glyph.cache_key)
+            let Some(image) = swash_cache.get_image_uncached(&mut font_system, glyph.cache_key)
             else {
                 continue;
             };
@@ -79,8 +54,7 @@ impl Operation for OpGenerateGlyphAtlas {
             }
 
             // 1px padding around each glyph prevents linear-filter bleed.
-            let allocation = self
-                .allocator
+            let allocation = allocator
                 .allocate(etagere::size2(width + 2, height + 2))
                 .context("the glyph atlas is full")
                 .fix("use fewer distinct glyph sizes and styles, or a smaller font size")?;
@@ -117,13 +91,12 @@ impl Operation for OpGenerateGlyphAtlas {
                             image::Rgba([255, 255, 255, image.data[i]])
                         }
                     };
-                    self.image
-                        .put_pixel((ox + x) as u32, (oy + y) as u32, color);
+                    atlas.put_pixel((ox + x) as u32, (oy + y) as u32, color);
                 }
             }
 
             // UVs of the actual glyph area (inside the padding).
-            self.glyph_infos.insert(
+            glyph_infos.insert(
                 glyph.cache_key,
                 GlyphInfo {
                     uv: [
@@ -138,26 +111,18 @@ impl Operation for OpGenerateGlyphAtlas {
                     height: image.placement.height,
                 },
             );
-            is_dirty = true;
         }
 
-        let atlas_image = match (&self.last_atlas_data, is_dirty) {
-            (Some(image), false) => image.clone(),
-            _ => {
-                let cpu_image = CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
-                    self.image.clone(),
-                )));
-                let image = ImageData::from_cpu(cpu_image, ColorSpace::LinearRgb);
-                self.last_atlas_data = Some(image.clone());
-                image
-            }
-        };
+        let atlas_image = ImageData::from_cpu(
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(atlas))),
+            ColorSpace::LinearRgb,
+        );
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the
         // mirror of this list, and `runtime` cannot see it to check.
         Ok(vec![
             Data::Image(atlas_image),
-            Data::GlyphInfoMap(Arc::new(self.glyph_infos.clone())),
+            Data::GlyphInfoMap(Arc::new(glyph_infos)),
         ])
     }
 }
