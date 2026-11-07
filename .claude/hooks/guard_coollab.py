@@ -6,26 +6,38 @@ A failing check prints why on stderr and exits 2; the harness hands that text ba
 
 import json
 import re
+import shlex
 import sys
 
-NON_ASCII_DASHES = "–—→"
+NON_ASCII_DASHES = {"–": "an en dash", "—": "an em dash", "→": "an arrow"}
 
 
 def main():
     event = json.load(sys.stdin)
     tool_input = event.get("tool_input", {})
     if sys.argv[1] == "pre-bash":
-        command = tool_input.get("command", "")
-        if re.search(r"\bcargo\s+fmt\b", command) and ("--all" in command or not re.search(r"\s(-p|--package)\s", command)):
-            fail("`cargo fmt --all` (and bare `cargo fmt` from `src/`) also reformats the naga fork. Format only your changed files with the `rustfmt --edition 2024` recipe from /end-session-recap, or `cargo fmt -p <crate>`.")
-        if re.search(r"\bcargo\s+run\b.*-p\s+tests\b.*--release", command):
-            fail("Run tests in debug, never `--release`: debug catches overflow and `debug_assert!`s, and CI runs debug.")
+        for tokens in cargo_invocations(tool_input.get("command", "")):
+            if tokens[:1] == ["fmt"] and ("--all" in tokens or not {"-p", "--package"} & set(tokens)):
+                fail("`cargo fmt --all` (and bare `cargo fmt` from `src/`) also reformats the naga fork. Format only your changed files with the `rustfmt --edition 2024` recipe from /end-session-recap, or `cargo fmt -p <crate>`.")
+            if tokens[:1] == ["run"] and "tests" in tokens and "--release" in tokens:
+                fail("Run tests in debug, never `--release`: debug catches overflow and `debug_assert!`s, and CI runs debug.")
     elif sys.argv[1] == "post-edit":
         added = tool_input.get("content") or tool_input.get("new_string") or ""
         removed = tool_input.get("old_string") or ""
-        introduced = [character for character in NON_ASCII_DASHES if added.count(character) > removed.count(character)]
+        introduced = [name for character, name in NON_ASCII_DASHES.items() if added.count(character) > removed.count(character)]
         if introduced:
-            fail(f"{tool_input.get('file_path', 'The file')} now contains {' '.join(introduced)}: use `-` for en/em dashes and `->` for arrows (basic ASCII, `guidelines/GENERAL.md`). Fix it unless the text quotes the character on purpose.")
+            fail(f"{tool_input.get('file_path', 'The file')} now contains {' and '.join(introduced)}: use `-` for en/em dashes and `->` for arrows (basic ASCII, `guidelines/GENERAL.md`). Fix it unless the text quotes the character on purpose.")
+
+
+def cargo_invocations(command):
+    """Yield the arguments after `cargo` for each cargo command in a shell line, quoted text excluded."""
+    for segment in re.split(r"&&|\|\||;|\||\n", command):
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            tokens = segment.split()
+        if tokens[:1] == ["cargo"]:
+            yield tokens[1:]
 
 
 def fail(reason):
