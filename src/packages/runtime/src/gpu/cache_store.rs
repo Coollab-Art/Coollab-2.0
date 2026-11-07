@@ -33,11 +33,18 @@ pub struct BufferSpec {
     pub usage: wgpu::BufferUsages,
 }
 
+/// How many pulls an entry nobody reads survives.
+// TODO(Runtime) A provisional bound, replaced (not extended) by step 3c's
+// measured memory budget and LRU with pinning: without any bound, every
+// size a graph was ever rendered at would stay in VRAM.
+const ENTRY_LIFETIME_IN_PULLS: u64 = 120;
+
 /// The runtime's one memory manager, shared by every simulation and by the
-/// threads that instantiate them: the free lists of textures and buffers,
-/// and the pipelines the blit and the mipmap generation build per format.
-/// Cheap to clone. Its lock is held for a lookup or an insert only: an
-/// allocation or a pipeline is created outside it, after a miss.
+/// threads that instantiate them: the published op outputs by key, the free
+/// lists of textures and buffers, and the pipelines the blit and the mipmap
+/// generation build per format. Cheap to clone. Its lock is held for a
+/// lookup or an insert only: an allocation or a pipeline is created outside
+/// it, after a miss. See `219-Cache Store.md`.
 #[derive(Clone, Default, Derivative)]
 #[derivative(Debug)]
 pub struct CacheStore {
@@ -47,13 +54,60 @@ pub struct CacheStore {
 
 #[derive(Default)]
 struct Contents {
+    entries: HashMap<Key, Entry>,
+    /// The pull the runtime is in: what an entry published outside any pull
+    /// (an instantiation's warm-up) is stamped with.
+    current_pull: PullId,
     free_textures: HashMap<TextureSpec, Vec<wgpu::Texture>>,
     free_buffers: HashMap<BufferSpec, Vec<wgpu::Buffer>>,
     blitters: HashMap<wgpu::TextureFormat, Arc<TextureBlitter>>,
     mipmap_pipelines: HashMap<wgpu::TextureFormat, Arc<MipmapPipeline>>,
 }
 
+struct Entry {
+    outputs: Arc<KeyedOutputs>,
+    last_used: PullId,
+}
+
 impl CacheStore {
+    /// The published outputs under `key`, marked as used this pull.
+    pub fn entry(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
+        let mut contents = lock(&self.contents);
+        let pull = contents.current_pull;
+        let entry = contents.entries.get_mut(&key)?;
+        entry.last_used = pull;
+        Some(entry.outputs.clone())
+    }
+
+    /// Whether outputs are published under `key`, marking them as used.
+    pub fn contains(&self, key: Key) -> bool {
+        self.entry(key).is_some()
+    }
+
+    /// Keeps `outputs` for whoever asks for their key next, this pull or a
+    /// later one, in this simulation or another.
+    pub fn publish(&self, outputs: Arc<KeyedOutputs>) {
+        let mut contents = lock(&self.contents);
+        let last_used = contents.current_pull;
+        contents
+            .entries
+            .insert(outputs.key, Entry { outputs, last_used });
+    }
+
+    pub fn begin_pull(&self, pull: PullId) {
+        lock(&self.contents).current_pull = pull;
+    }
+
+    /// Drops the entries nobody read for `ENTRY_LIFETIME_IN_PULLS`; whoever
+    /// still holds their outputs keeps them.
+    pub fn sweep(&self) {
+        let mut contents = lock(&self.contents);
+        let PullId(current) = contents.current_pull;
+        contents
+            .entries
+            .retain(|_, entry| entry.last_used.0 + ENTRY_LIFETIME_IN_PULLS >= current);
+    }
+
     /// A texture of `spec`, from the free list or new. Its contents are
     /// whatever its last user left: treat them as garbage.
     pub fn acquire_texture(&self, device: &wgpu::Device, spec: &TextureSpec) -> PooledTexture {

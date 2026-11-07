@@ -1,5 +1,5 @@
 use crate::audio::MultiChannelBufferData;
-use crate::gpu::cache_store::PooledBuffer;
+use crate::gpu::cache_store::{PooledBuffer, PooledTexture};
 use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
@@ -62,6 +62,11 @@ pub struct BindGroupLayoutData {
 #[derive(Clone, Debug)]
 pub struct BindGroupData {
     pub bind_group: wgpu::BindGroup,
+    /// The pooled allocations the bind group binds: a view or a binding does
+    /// not keep them out of reuse, so a cached bind group holds them itself -
+    /// else releasing their producer's output would hand them to the next
+    /// acquire while this still binds them.
+    pub _bound: (Vec<PooledTexture>, Vec<PooledBuffer>),
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is

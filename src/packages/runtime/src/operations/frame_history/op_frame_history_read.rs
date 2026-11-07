@@ -1,4 +1,4 @@
-use crate::graph::RtFunction;
+use crate::graph::{Instantiation, RtFunction};
 use crate::prelude::*;
 use crate::system_variables::current_frame_index;
 
@@ -28,11 +28,14 @@ pub struct OpFrameHistoryRead {
 }
 
 impl OpFrameHistoryRead {
-    pub fn new(gpu: &GpuDevice, desc: &OpFrameHistoryReadDesc) -> Result<Self> {
+    pub(crate) fn new(
+        instantiation: &Instantiation,
+        desc: &OpFrameHistoryReadDesc,
+    ) -> Result<Self> {
         Ok(Self {
             history_id: desc.history_id,
             frames_ago: desc.frames_ago,
-            fallback: RtFunction::new(gpu, Arc::new(desc.fallback.clone()))?,
+            fallback: RtFunction::new(instantiation, Arc::new(desc.fallback.clone()))?,
             frames_ago_warning: None,
         })
     }

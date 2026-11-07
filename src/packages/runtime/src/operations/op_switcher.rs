@@ -1,6 +1,6 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
-use crate::graph::RtFunction;
+use crate::graph::{Instantiation, RtFunction};
 use crate::prelude::*;
 use values::prelude::*;
 use variables::prelude::*;
@@ -91,10 +91,13 @@ pub struct OpSwitcher {
 }
 
 impl OpSwitcher {
-    pub fn new(gpu: &GpuDevice, desc: &OpSwitcherDesc) -> Result<Self> {
+    pub(crate) fn new(instantiation: &Instantiation, desc: &OpSwitcherDesc) -> Result<Self> {
         let mut subgraphs = Vec::with_capacity(desc.scenes.len());
         for scene_desc in &desc.scenes {
-            subgraphs.push(RtFunction::new(gpu, Arc::new(scene_desc.clone()))?);
+            subgraphs.push(RtFunction::new(
+                instantiation,
+                Arc::new(scene_desc.clone()),
+            )?);
         }
         Ok(Self {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
@@ -106,7 +109,10 @@ impl OpSwitcher {
                 .as_ref()
                 .map(|transition| {
                     Ok::<_, utils::Error>(Transition {
-                        function: RtFunction::new(gpu, Arc::new(transition.function.clone()))?,
+                        function: RtFunction::new(
+                            instantiation,
+                            Arc::new(transition.function.clone()),
+                        )?,
                         time: transition.time,
                         duration: transition.duration,
                     })

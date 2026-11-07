@@ -1,8 +1,9 @@
 use crate::audio::AudioLeases;
 use crate::gpu::wgpu_context::GpuDevice;
-use crate::graph::RtFunction;
+use crate::graph::{Instantiation, RtFunction};
 use crate::prelude::*;
 use crate::simulation::Simulation;
+use std::path::PathBuf;
 
 /// What instantiating a simulation needs, clonable to any thread: the
 /// `Runtime` stays on the thread that renders, and hands this to the task
@@ -15,11 +16,23 @@ use crate::simulation::Simulation;
 pub struct RuntimeHandle {
     gpu: GpuDevice,
     audio: AudioLeases,
+    store: CacheStore,
+    files_root: Option<PathBuf>,
 }
 
 impl RuntimeHandle {
-    pub(crate) fn new(gpu: GpuDevice, audio: AudioLeases) -> Self {
-        Self { gpu, audio }
+    pub(crate) fn new(
+        gpu: GpuDevice,
+        audio: AudioLeases,
+        store: CacheStore,
+        files_root: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            gpu,
+            audio,
+            store,
+            files_root,
+        }
     }
 
     /// Instantiates `desc` into a simulation of its own, for its owner to
@@ -34,7 +47,14 @@ impl RuntimeHandle {
         let audio = desc
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
-        let function = RtFunction::new(&self.gpu, desc)?;
+        let function = RtFunction::new(
+            &Instantiation {
+                gpu: &self.gpu,
+                store: &self.store,
+                files_root: self.files_root.as_deref(),
+            },
+            desc,
+        )?;
         Ok(Simulation::new(function, self.gpu.generation, audio))
     }
 }

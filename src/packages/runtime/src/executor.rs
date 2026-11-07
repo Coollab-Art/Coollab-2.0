@@ -105,7 +105,12 @@ impl Runtime {
 
     /// What instantiating a simulation needs, clonable to any thread.
     pub fn handle(&self) -> RuntimeHandle {
-        RuntimeHandle::new(self.wgpu.gpu.clone(), self.audio.leases())
+        RuntimeHandle::new(
+            self.wgpu.gpu.clone(),
+            self.audio.leases(),
+            self.store.clone(),
+            self.files_root.clone(),
+        )
     }
 
     /// Drops what the store holds and the staging memory, for fair
@@ -333,6 +338,7 @@ impl Runtime {
 
         self.pull_count += 1;
         let pull = PullId(self.pull_count);
+        self.store.begin_pull(pull);
         let value = self.in_frame(|runtime, frame| {
             let mut shared = SharedContext {
                 gpu: &runtime.wgpu.gpu,
@@ -350,6 +356,7 @@ impl Runtime {
                 &mut runtime.texture_context(frame),
             )
         })?;
+        self.store.sweep();
         Ok(value)
     }
 }

@@ -1,5 +1,5 @@
 use crate::audio::MultiChannelBufferData;
-use crate::graph::RtFunction;
+use crate::graph::{Instantiation, RtFunction};
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
 
@@ -30,12 +30,12 @@ pub struct OpPerChannel {
 }
 
 impl OpPerChannel {
-    pub fn new(gpu: &GpuDevice, desc: &OpPerChannelDesc) -> Result<Self> {
+    pub(crate) fn new(instantiation: &Instantiation, desc: &OpPerChannelDesc) -> Result<Self> {
         let label = format!("PerChannel({})", desc.inner.output_label().unwrap_or("?"));
         Ok(Self {
             label,
             audio: desc.audio,
-            inner: RtFunction::new(gpu, Arc::new(desc.inner.clone()))?,
+            inner: RtFunction::new(instantiation, Arc::new(desc.inner.clone()))?,
         })
     }
 }

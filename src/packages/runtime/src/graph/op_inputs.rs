@@ -2,13 +2,16 @@ use crate::prelude::*;
 use values::prelude::{ImageSizeValue, Value, hash_value};
 use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
-/// What an operation reads while it executes: the cached outputs and this
-/// pull's keys of the ops before it, the function's source pool, and the
+/// What an operation reads while it executes: the outputs of the ops before
+/// it (this pull's transients, the function's roots, the store's published
+/// entries, found by this pull's keys), the function's source pool, and the
 /// arguments the function was called with (`GraphInput` sources). An
 /// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct OpInputs<'a> {
-    pub(crate) caches: &'a [Option<Arc<KeyedOutputs>>],
+    pub(crate) transients: &'a HashMap<OpIndex, Arc<KeyedOutputs>>,
+    pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
+    pub(crate) store: &'a CacheStore,
     pub(crate) keys: &'a [Option<Key>],
     pub(crate) sources: &'a [Source],
     pub(crate) constant_keys: &'a [Option<Key>],
@@ -17,9 +20,9 @@ pub struct OpInputs<'a> {
 
 impl<'a> OpInputs<'a> {
     /// One specific output of a producing operation.
-    pub fn operation_output(&self, op: OpIndex, output: usize) -> Result<&Data> {
+    pub fn operation_output(&self, op: OpIndex, output: usize) -> Result<Data> {
         let outputs = self.operation_outputs(op)?;
-        outputs.outputs.get(output).with_internal_context(|| {
+        outputs.outputs.get(output).cloned().with_internal_context(|| {
             format!(
                 "operation {op:?} has {} outputs but output {output} was requested (compiler bug)",
                 outputs.outputs.len()
@@ -27,13 +30,21 @@ impl<'a> OpInputs<'a> {
         })
     }
 
-    fn operation_outputs(&self, op: OpIndex) -> Result<&KeyedOutputs> {
-        self.caches
-            .get(op.0)
-            .and_then(Option::as_ref)
-            .map(Arc::as_ref)
+    fn operation_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
+        let key = self.keys.get(op.0).copied().flatten();
+        if let Some(outputs) = self.transients.get(&op) {
+            return Ok(outputs.clone());
+        }
+        if let Some(outputs) = self.root_outputs.get(op.0).and_then(Option::as_ref)
+            && Some(outputs.key) == key
+        {
+            return Ok(outputs.clone());
+        }
+        key.and_then(|key| self.store.entry(key))
             .with_internal_context(|| {
-                format!("operation {op:?} has no cached output (operand order invariant violated)")
+                format!(
+                    "operation {op:?} has no output this pull (operand order invariant violated)"
+                )
             })
     }
 
@@ -102,9 +113,7 @@ impl<'a> OpInputs<'a> {
         render_size: Option<ImageSize>,
     ) -> Result<Data> {
         match from {
-            OutputPinRef::Operation { op, output } => {
-                Ok(self.operation_output(op, output)?.clone())
-            }
+            OutputPinRef::Operation { op, output } => self.operation_output(op, output),
             OutputPinRef::Source(index) => match self.source(index)? {
                 Source::Constant(value) => Ok(Data::Value(value.clone())),
                 Source::Variable(id) => Ok(Data::Value(variable(variables, id)?.value.to_value())),

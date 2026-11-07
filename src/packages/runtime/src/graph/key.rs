@@ -17,7 +17,7 @@ impl Key {
 
 /// One pull's number, unique for the runtime's lifetime: what an op that
 /// must run every pull keys itself on (`graph/key_pass.rs`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PullId(pub u64);
 
 /// The one hasher keys come from: SipHash-1-3 with fixed keys, 128-bit out.

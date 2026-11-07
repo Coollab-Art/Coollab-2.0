@@ -1,5 +1,5 @@
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
-use crate::graph::key_pass::{KeyContext, op_key};
+use crate::graph::key_pass::{KeyContext, Leaf, key_kind, op_key};
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 use crate::operations::OpVideoPlayer;
 use crate::operations::{
@@ -7,18 +7,30 @@ use crate::operations::{
     OpSwitcher, OpTextTemplate, OpUniformBuffer,
 };
 use crate::prelude::*;
+use std::collections::HashSet;
+use std::path::Path;
 #[cfg(target_arch = "wasm32")]
 use utils::unsupported_in_browser;
 use variables::prelude::{Blackboard, VariableStore};
 use wgpu::util::StagingBelt;
 
-/// The runtime's live, executable form of an `RtFunctionDesc`: its ops, each
-/// with the outputs it last produced and the key they were produced under.
-/// A pull computes every reachable op's key, then runs the ones whose key is
-/// not the cached one, in index order - operands come before their
-/// consumers, which `new` verifies. An op nobody reaches from the output or
-/// a sink never runs. See `85-IrGraph and OpList.md`, `graph/key_pass.rs` and
-/// `218-Keys and Pull Execution.md`.
+/// What instantiating a function needs: the device it builds for, the store
+/// its warm-up publishes into, and the files root a relative path reads
+/// under.
+pub(crate) struct Instantiation<'a> {
+    pub gpu: &'a GpuDevice,
+    pub store: &'a CacheStore,
+    pub files_root: Option<&'a Path>,
+}
+
+/// The runtime's live, executable form of an `RtFunctionDesc`. A pull
+/// computes every reachable op's key, then runs, in index order, the ones
+/// whose output is not at hand - operands come before their consumers,
+/// which `new` verifies. An output worth reusing is published in the
+/// `CacheStore`, where any later pull of any simulation finds it by key;
+/// the others are dropped after their last reader. An op nobody reaches from
+/// the output or a sink never runs. See `85-IrGraph and OpList.md`,
+/// `graph/key_pass.rs`, `218-Keys and Pull Execution.md` and `219-Cache Store.md`.
 #[derive(Debug)]
 pub struct RtFunction {
     desc: Arc<RtFunctionDesc>,
@@ -28,25 +40,54 @@ pub struct RtFunction {
     config_keys: Vec<Key>,
     /// Each `Source::Constant`'s key, computed once; `None` for other sources.
     constant_keys: Vec<Option<Key>>,
-    /// Whether the output or a sink depends on the op, by index.
-    reachable: Vec<bool>,
-    /// Each op's outputs from the last time it ran, with their key.
-    /// `Arc` so a reader clones a pointer, not the outputs.
-    caches: Vec<Option<Arc<KeyedOutputs>>>,
+    plan: ExecutionPlan,
+    /// The last outputs of the output op and of the sinks: what
+    /// `output_data` reads, and what tells a sink its effect - writing this
+    /// simulation's ring - already happened for its key, which no other
+    /// simulation's entry can say.
+    root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
+    /// This pull's outputs no later pull will ask for, until their last
+    /// reader ran.
+    transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
     /// This pull's keys; `None` for an unreachable op.
     keys: Vec<Option<Key>>,
-    /// The ops that ran in the last pull, in index order.
+    /// The ops that ran in the last pull (or the warm-up), in index order.
     executed: Vec<OpIndex>,
     frame_histories: FrameHistoryStore,
 }
 
+/// What `RtFunction::new` derives from the desc, so a pull only reads it:
+/// which ops a pull may run, which outputs outlive it, and when the others
+/// are dropped. The runtime computes it rather than trusting the desc: a
+/// wrong answer here frees a texture something still reads.
+#[derive(Debug)]
+struct ExecutionPlan {
+    /// The output or a sink depends on the op.
+    reachable: Vec<bool>,
+    /// The output op, or a sink.
+    is_root: Vec<bool>,
+    /// The op's output is kept in the store: some consumer depends on a leaf
+    /// the op does not, so the consumer re-runs while this output stays
+    /// valid. A consumer whose leaves are all the op's only re-runs when the
+    /// op changed too, so it would never read an older output
+    /// (`219-Cache Store.md`).
+    published: Vec<bool>,
+    /// The consumer with the highest index: after it ran, an unpublished
+    /// output is dropped and its memory free for the next op.
+    last_reader: Vec<Option<OpIndex>>,
+    /// The op's key depends on the files root: its result can fail for a
+    /// reason that comes and goes - a missing file, in a scene not shown -
+    /// so a warm-up failure is left for the frame that needs it.
+    reads_files: Vec<bool>,
+}
+
 impl RtFunction {
-    pub fn new(gpu: &GpuDevice, desc: Arc<RtFunctionDesc>) -> Result<Self> {
+    pub(crate) fn new(instantiation: &Instantiation, desc: Arc<RtFunctionDesc>) -> Result<Self> {
         verify_operand_order(&desc)?;
         let ops = desc
             .operations
             .iter()
-            .map(|operation| build_operation(gpu, operation))
+            .map(|operation| build_operation(instantiation, operation))
             .collect::<Result<Vec<_>>>()?;
         let config_keys = desc.operations.iter().map(Key::of).collect();
         let constant_keys = desc
@@ -61,8 +102,9 @@ impl RtFunction {
             })
             .collect();
         let mut function = Self {
-            reachable: reachable_ops(&desc),
-            caches: vec![None; desc.operations.len()],
+            plan: ExecutionPlan::new(&desc),
+            root_outputs: vec![None; desc.operations.len()],
+            transients: HashMap::new(),
             keys: vec![None; desc.operations.len()],
             executed: Vec::new(),
             desc,
@@ -71,24 +113,24 @@ impl RtFunction {
             constant_keys,
             frame_histories: FrameHistoryStore::default(),
         };
-        function.warm_up(gpu)?;
+        function.warm_up(instantiation)?;
         Ok(function)
     }
 
-    /// Runs every op that only creates a device object - a shader module, a
-    /// pipeline, a layout, a sampler - from constants alone, so the first
-    /// render finds them cached and the shader compiles (100 ms+ for a big
-    /// graph, seconds through DX12's compiler) happen where `new` is called:
-    /// on a worker, for the editor. Creating a device object has no side
-    /// effect, so running it early is safe; nothing else runs (the vault's
-    /// `Graph Warm-Up.md`, `217-Instantiation Off the UI Thread.md`).
-    fn warm_up(&mut self, gpu: &GpuDevice) -> Result<()> {
+    /// Runs every warmable op whose inputs are constants (`is_warmable`), so
+    /// the first render finds them done and the slow ones - a shader
+    /// compile, 100 ms+ for a big graph and seconds through DX12's compiler,
+    /// a file read, an image decode - happen where `new` is called: on a
+    /// worker, for the editor. What another simulation already published is
+    /// not run again. See the vault's `Graph Warm-Up.md`,
+    /// `217-Instantiation Off the UI Thread.md` and `219-Cache Store.md`.
+    fn warm_up(&mut self, instantiation: &Instantiation) -> Result<()> {
         // An `Arc` clone, to read the desc while the loop mutates `self`.
         let desc = self.desc.clone();
         // In index order, so an op's inputs are classified before it.
         let mut warmable = vec![false; desc.operations.len()];
         for (index, operation) in desc.operations.iter().enumerate() {
-            warmable[index] = operation.creates_device_object_only()
+            warmable[index] = operation.is_warmable()
                 && operation.inputs().iter().all(|from| match from {
                     OutputPinRef::Operation { op, .. } => warmable[op.0],
                     OutputPinRef::Source(source) => {
@@ -100,37 +142,86 @@ impl RtFunction {
             return Ok(());
         }
 
-        // These ops read none of what a frame provides, so the context they
-        // run in is empty: no variables, no render size, a store of its own
-        // that stays empty.
+        // These ops read nothing a frame provides: no variables, no render
+        // size.
         let no_variables = Blackboard::default();
+        let gpu = instantiation.gpu;
         let mut frame = FrameEncoder::new(
             gpu.clone(),
             StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
         );
-        let store = CacheStore::default();
         let mut shared = SharedContext {
             gpu,
-            pull: PullId(0),
+            pull: PullId::default(),
             variables: &no_variables,
             render_size: None,
             frame: &mut frame,
-            store: &store,
+            store: instantiation.store,
             audio_capture: None,
-            files_root: None,
+            files_root: instantiation.files_root,
         };
-        for (index, operation) in desc.operations.iter().enumerate() {
-            if !warmable[index] {
-                continue;
+        let warmed = (|| {
+            for (index, operation) in desc.operations.iter().enumerate() {
+                if warmable[index] && self.plan.reachable[index] {
+                    let key = op_key(OpIndex(index), operation, &self.key_context(&[], &shared))?;
+                    self.keys[index] = Some(key);
+                }
             }
-            let op = OpIndex(index);
-            let key = op_key(op, operation, &self.key_context(&[], &shared))?;
-            self.keys[index] = Some(key);
-            self.execute_op(op, key, &[], &mut shared)?;
-        }
+            // What runs, as in a pull: an output worth keeping that is not
+            // at hand - published, or a root - and the warmable operands it
+            // needs that are not either. A transient nothing kept needs is
+            // left alone.
+            let mut runs = vec![false; desc.operations.len()];
+            for index in (0..desc.operations.len()).rev() {
+                let Some(key) = self.keys[index] else {
+                    continue;
+                };
+                if (self.plan.published[index] || self.plan.is_root[index])
+                    && !self.has_output(index, key, shared.store)
+                {
+                    runs[index] = true;
+                }
+                if !runs[index] {
+                    continue;
+                }
+                for operand in desc.operations[index].input_operations() {
+                    if let Some(operand_key) = self.keys[operand.0]
+                        && !self.has_output(operand.0, operand_key, shared.store)
+                    {
+                        runs[operand.0] = true;
+                    }
+                }
+            }
+            for (index, &runs) in runs.iter().enumerate() {
+                let Some(key) = self.keys[index] else {
+                    continue;
+                };
+                if !runs {
+                    continue;
+                }
+                // An operand whose warm-up failed was left cold: so is this.
+                if desc.operations[index]
+                    .input_operations()
+                    .iter()
+                    .any(|operand| self.keys[operand.0].is_none())
+                {
+                    self.keys[index] = None;
+                    continue;
+                }
+                match self.execute_op(OpIndex(index), key, &[], &mut shared) {
+                    Ok(()) => {}
+                    // Left cold: the frame that needs it runs it, and reports it.
+                    Err(_) if self.plan.reads_files[index] => self.keys[index] = None,
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(())
+        })();
         self.keys.fill(None);
-        // Nothing recorded: a device object is created, not drawn.
-        frame.flush()
+        self.transients.clear();
+        let flushed = frame.flush();
+        warmed?;
+        flushed
     }
 
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
@@ -152,13 +243,11 @@ impl RtFunction {
         }
     }
 
-    /// One pull: computes every reachable op's key, then runs the ones whose
-    /// cached outputs are not under that key, in index order. A hit's
-    /// operands all hit too (its key chains theirs), so a hit skips its
-    /// whole upstream. `arguments` are what the function was called with,
-    /// read by its `GraphInput` sources (the top-level function passes
-    /// `&[]`; a `PerChannel` passes the channel buffer; a transition its
-    /// two images and the progress).
+    /// One pull: computes every reachable op's key, then runs the ops whose
+    /// output is not at hand, in index order. `arguments` are what the
+    /// function was called with, read by its `GraphInput` sources (the
+    /// top-level function passes `&[]`; a `PerChannel` passes the channel
+    /// buffer; a transition its two images and the progress).
     pub(crate) fn execute(
         &mut self,
         arguments: &[KeyedData],
@@ -169,7 +258,7 @@ impl RtFunction {
         // An `Arc` clone, to read the desc while the loop mutates `self`.
         let desc = self.desc.clone();
         for (index, operation) in desc.operations.iter().enumerate() {
-            if !self.reachable[index] {
+            if !self.plan.reachable[index] {
                 continue;
             }
             let key = op_key(
@@ -180,19 +269,54 @@ impl RtFunction {
             .with_context(|| format!("Operation \"{}\" failed", self.ops[index].label()))?;
             self.keys[index] = Some(key);
         }
-        for index in 0..desc.operations.len() {
+
+        // What runs: a root whose output is not at hand, then each operand of
+        // something that runs whose output is not at hand either. A consumer
+        // comes after its operands, so one walk back from the end decides it;
+        // an output at hand cuts its whole upstream.
+        let mut runs = vec![false; desc.operations.len()];
+        for index in (0..desc.operations.len()).rev() {
             let Some(key) = self.keys[index] else {
                 continue;
             };
-            if self.caches[index]
-                .as_ref()
-                .is_some_and(|cached| cached.key == key)
-            {
+            if self.plan.is_root[index] && !self.has_output(index, key, shared.store) {
+                runs[index] = true;
+            }
+            if !runs[index] {
                 continue;
             }
-            self.execute_op(OpIndex(index), key, arguments, shared)?;
+            for operand in desc.operations[index].input_operations() {
+                if let Some(operand_key) = self.keys[operand.0]
+                    && !self.has_output(operand.0, operand_key, shared.store)
+                {
+                    runs[operand.0] = true;
+                }
+            }
         }
-        Ok(())
+
+        let result = (|| {
+            for (index, &runs) in runs.iter().enumerate() {
+                let Some(key) = self.keys[index] else {
+                    continue;
+                };
+                if runs {
+                    self.execute_op(OpIndex(index), key, arguments, shared)?;
+                }
+            }
+            Ok(())
+        })();
+        // What a reader that did not run left behind.
+        self.transients.clear();
+        result
+    }
+
+    /// Whether `index`'s output under `key` is at hand: a root's last
+    /// output, or a published entry of the store.
+    fn has_output(&self, index: usize, key: Key, store: &CacheStore) -> bool {
+        self.root_outputs[index]
+            .as_ref()
+            .is_some_and(|outputs| outputs.key == key)
+            || (self.plan.published[index] && store.contains(key))
     }
 
     fn key_context<'a>(
@@ -201,7 +325,7 @@ impl RtFunction {
         shared: &'a SharedContext<'_>,
     ) -> KeyContext<'a> {
         KeyContext {
-            inputs: self.inputs(arguments),
+            inputs: self.inputs(arguments, shared.store),
             config_keys: &self.config_keys,
             pull: shared.pull,
             variables: shared.variables,
@@ -211,9 +335,11 @@ impl RtFunction {
         }
     }
 
-    fn inputs<'a>(&'a self, arguments: &'a [KeyedData]) -> OpInputs<'a> {
+    fn inputs<'a>(&'a self, arguments: &'a [KeyedData], store: &'a CacheStore) -> OpInputs<'a> {
         OpInputs {
-            caches: &self.caches,
+            transients: &self.transients,
+            root_outputs: &self.root_outputs,
+            store,
             keys: &self.keys,
             sources: &self.desc.sources,
             constant_keys: &self.constant_keys,
@@ -221,8 +347,9 @@ impl RtFunction {
         }
     }
 
-    /// Runs one op and caches its outputs under `key`. Its operands must
-    /// already be cached.
+    /// Runs one op and keeps its outputs under `key` - in the store, as the
+    /// function's root, or until its last reader - then drops the operands
+    /// it was the last reader of. Its operands' outputs must be at hand.
     fn execute_op(
         &mut self,
         op: OpIndex,
@@ -230,9 +357,12 @@ impl RtFunction {
         arguments: &[KeyedData],
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
+        let store = shared.store;
         let outputs = {
             let inputs = OpInputs {
-                caches: &self.caches,
+                transients: &self.transients,
+                root_outputs: &self.root_outputs,
+                store,
                 keys: &self.keys,
                 sources: &self.desc.sources,
                 constant_keys: &self.constant_keys,
@@ -244,26 +374,39 @@ impl RtFunction {
                 .execute(&mut ctx)
                 .with_context(|| format!("Operation \"{}\" failed", operation.label()))?
         };
-        self.caches[op.0] = Some(Arc::new(KeyedOutputs { key, outputs }));
+        let outputs = Arc::new(KeyedOutputs { key, outputs });
+        if self.plan.is_root[op.0] {
+            self.root_outputs[op.0] = Some(outputs.clone());
+        }
+        if self.plan.published[op.0] {
+            store.publish(outputs);
+        } else if !self.plan.is_root[op.0] {
+            self.transients.insert(op, outputs);
+        }
+        for operand in self.desc.operations[op.0].input_operations() {
+            if self.plan.last_reader[operand.0] == Some(op) {
+                self.transients.remove(&operand);
+            }
+        }
         self.executed.push(op);
         Ok(())
     }
 
     pub(crate) fn output_data(&self) -> Option<Data> {
         match self.desc.output? {
-            OutputPinRef::Operation { op, output } => self.caches[op.0]
+            OutputPinRef::Operation { op, output } => self.root_outputs[op.0]
                 .as_ref()
-                .and_then(|cached| cached.outputs.get(output).cloned()),
+                .and_then(|outputs| outputs.outputs.get(output).cloned()),
             // A sequence's output is always an operation; a bare source output is degenerate.
             OutputPinRef::Source(_) => None,
         }
     }
 
-    /// The key the output was produced under in the last pull.
+    /// The key the output was produced under.
     pub(crate) fn output_key(&self) -> Option<Key> {
         match self.desc.output? {
             OutputPinRef::Operation { op, .. } => {
-                self.caches[op.0].as_ref().map(|cached| cached.key)
+                self.root_outputs[op.0].as_ref().map(|outputs| outputs.key)
             }
             OutputPinRef::Source(_) => None,
         }
@@ -277,9 +420,10 @@ impl RtFunction {
         })
     }
 
-    /// The ops that ran in the last pull, in index order: what a cache miss
-    /// cost. A debug window listing it is the viewer `Debug Option.md` wants
-    /// for the executor, built the first time someone needs to see it.
+    /// The ops that ran in the last pull, or in the warm-up before the first,
+    /// in index order: what a cache miss cost. A debug window listing it is
+    /// the viewer `Debug Option.md` wants for the executor, built the first
+    /// time someone needs to see it.
     #[cfg(test)]
     pub(crate) fn executed_ops(&self) -> &[OpIndex] {
         &self.executed
@@ -287,6 +431,85 @@ impl RtFunction {
 
     pub(crate) fn desc(&self) -> &Arc<RtFunctionDesc> {
         &self.desc
+    }
+}
+
+impl ExecutionPlan {
+    fn new(desc: &RtFunctionDesc) -> Self {
+        let count = desc.operations.len();
+        let reachable = reachable_ops(desc);
+        let mut is_root: Vec<bool> = desc.operations.iter().map(OperationDesc::is_sink).collect();
+        if let Some(OutputPinRef::Operation { op, .. }) = desc.output {
+            is_root[op.0] = true;
+        }
+        // In index order, so an op's operands are done before it.
+        let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
+        for operation in &desc.operations {
+            let mut own: HashSet<Leaf> = key_kind(operation).leaf().into_iter().collect();
+            for from in operation.inputs() {
+                match from {
+                    OutputPinRef::Operation { op, .. } => own.extend(leaves[op.0].iter().cloned()),
+                    OutputPinRef::Source(source) => {
+                        own.extend(source_leaf(&desc.sources[source.0]))
+                    }
+                }
+            }
+            leaves.push(own);
+        }
+        let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); count];
+        for (index, operation) in desc.operations.iter().enumerate() {
+            if reachable[index] {
+                for operand in operation.input_operations() {
+                    consumers[operand.0].push(OpIndex(index));
+                }
+            }
+        }
+        let published = (0..count)
+            .map(|index| {
+                let operation = &desc.operations[index];
+                reachable[index]
+                    && !operation.is_sink()
+                    && operation.is_publishable()
+                    // A key unique to its pull is never asked for again.
+                    && !leaves[index].contains(&Leaf::Pull)
+                    && (is_root[index]
+                        || consumers[index]
+                            .iter()
+                            .any(|consumer| !leaves[consumer.0].is_subset(&leaves[index])))
+            })
+            .collect();
+        let last_reader = consumers
+            .iter()
+            .map(|consumers| {
+                consumers
+                    .iter()
+                    .map(|consumer| consumer.0)
+                    .max()
+                    .map(OpIndex)
+            })
+            .collect();
+        let reads_files = leaves
+            .iter()
+            .map(|leaves| leaves.contains(&Leaf::FilesRoot))
+            .collect();
+        Self {
+            reachable,
+            is_root,
+            published,
+            last_reader,
+            reads_files,
+        }
+    }
+}
+
+fn source_leaf(source: &Source) -> Option<Leaf> {
+    match source {
+        Source::Constant(_) => None,
+        Source::Variable(id) => Some(Leaf::Variable(id.clone())),
+        Source::RenderSize => Some(Leaf::RenderSize),
+        Source::GraphInput { slot } => Some(Leaf::Argument(*slot)),
+        // TODO(Runtime) Date source not produced yet.
+        Source::Date => None,
     }
 }
 
@@ -344,11 +567,16 @@ fn reachable_ops(desc: &RtFunctionDesc) -> Vec<bool> {
     reachable
 }
 
-fn build_operation(gpu: &GpuDevice, desc: &OperationDesc) -> Result<Box<dyn Operation>> {
+fn build_operation(
+    instantiation: &Instantiation,
+    desc: &OperationDesc,
+) -> Result<Box<dyn Operation>> {
     Ok(match desc {
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
         OperationDesc::ComputePass(desc) => Box::new(desc.as_ref().clone()),
-        OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(gpu, desc)?),
+        OperationDesc::FrameHistoryRead(desc) => {
+            Box::new(OpFrameHistoryRead::new(instantiation, desc)?)
+        }
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
         OperationDesc::BindGroupLayout(desc) => Box::new(desc.clone()),
@@ -389,11 +617,11 @@ fn build_operation(gpu: &GpuDevice, desc: &OperationDesc) -> Result<Box<dyn Oper
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::DepthStencilAttachment(desc) => Box::new(desc.clone()),
-        OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(gpu, desc)?),
+        OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(instantiation, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
-        OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(gpu, desc)?),
+        OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(instantiation, desc)?),
         #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
         #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
@@ -427,22 +655,32 @@ mod tests {
                 entry_point: "main".to_owned(),
             })],
             sources: vec![],
-            output: None,
+            output: Some(output_of(0)),
             variables: vec![],
         }
+    }
+
+    /// A function of its own, against a store of its own.
+    fn function(runtime: &Runtime, desc: RtFunctionDesc) -> Result<RtFunction> {
+        RtFunction::new(
+            &Instantiation {
+                gpu: runtime.gpu(),
+                store: &CacheStore::default(),
+                files_root: None,
+            },
+            Arc::new(desc),
+        )
     }
 
     #[test]
     fn a_constant_shader_module_is_built_by_new() {
         let runtime = Runtime::new_headless().unwrap();
-        let function = RtFunction::new(
-            runtime.gpu(),
-            Arc::new(shader_module_desc(
-                "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }",
-            )),
+        let function = function(
+            &runtime,
+            shader_module_desc("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }"),
         )
         .unwrap();
-        assert!(function.caches[0].is_some());
+        assert_eq!(function.executed_ops(), [OpIndex(0)]);
     }
 
     #[test]
@@ -521,7 +759,7 @@ mod tests {
     }
 
     #[test]
-    fn a_static_graph_executes_nothing_on_the_second_frame() {
+    fn a_constant_graph_runs_at_instantiation_and_never_again() {
         let mut sources = Vec::new();
         let color = constant(&mut sources, red());
         let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
@@ -533,22 +771,23 @@ mod tests {
         };
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime.instantiate(Arc::new(desc)).unwrap();
+        assert_eq!(simulation.function.executed_ops(), [OpIndex(0)]);
         let mut blackboard = blackboard();
-        assert_eq!(
-            frame(&mut runtime, &mut simulation, &mut blackboard),
-            [OpIndex(0)]
-        );
+        assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
         assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
     }
 
-    #[test]
-    fn a_variable_change_reruns_only_its_consumers() {
+    /// `0` constant, `1` its size, `2` a color read from a variable at that
+    /// size: `1` is warmed and published (`2` depends on the variable, which
+    /// `1` does not), `0` is not (its only reader `1` re-runs only when `0`
+    /// changes).
+    fn constant_size_variable_color() -> RtFunctionDesc {
         let mut sources = Vec::new();
         let color = constant(&mut sources, red());
         let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
         sources.push(Source::Variable(VariableId("tint".to_owned())));
         let tint = OutputPinRef::Source(SourceIndex(sources.len() - 1));
-        let desc = RtFunctionDesc {
+        RtFunctionDesc {
             operations: vec![
                 flat_color(color, size),
                 OperationDesc::ImageSize(OpImageSizeDesc {
@@ -560,9 +799,62 @@ mod tests {
             sources,
             output: Some(output_of(2)),
             variables: vec![],
+        }
+    }
+
+    #[test]
+    fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
+        let runtime = Runtime::new_headless().unwrap();
+        let function = function(&runtime, constant_size_variable_color()).unwrap();
+        assert_eq!(function.plan.published, [false, true, true]);
+    }
+
+    #[test]
+    fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
+        let mut sources = Vec::new();
+        sources.push(Source::Variable(VariableId("tint".to_owned())));
+        let tint = OutputPinRef::Source(SourceIndex(0));
+        let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+        let color = constant(&mut sources, red());
+        let desc = RtFunctionDesc {
+            operations: vec![
+                flat_color(tint, size),
+                OperationDesc::ImageSize(OpImageSizeDesc {
+                    label: None,
+                    image: InputPin::new(output_of(0)),
+                }),
+                flat_color(color, output_of(1)),
+            ],
+            sources,
+            output: Some(output_of(2)),
+            variables: vec![],
         };
+        let runtime = Runtime::new_headless().unwrap();
+        let function = function(&runtime, desc).unwrap();
+        assert_eq!(function.plan.published, [false, false, true]);
+    }
+
+    /// The store is the runtime's: a second simulation of the same desc finds
+    /// what the first warmed.
+    #[test]
+    fn a_second_simulation_of_a_desc_warms_nothing() {
+        let runtime = Runtime::new_headless().unwrap();
+        let first = runtime
+            .instantiate(Arc::new(constant_size_variable_color()))
+            .unwrap();
+        assert_eq!(first.function.executed_ops(), [OpIndex(0), OpIndex(1)]);
+        let second = runtime
+            .instantiate(Arc::new(constant_size_variable_color()))
+            .unwrap();
+        assert_eq!(second.function.executed_ops(), []);
+    }
+
+    #[test]
+    fn a_variable_change_reruns_only_its_consumers() {
         let mut runtime = Runtime::new_headless().unwrap();
-        let mut simulation = runtime.instantiate(Arc::new(desc)).unwrap();
+        let mut simulation = runtime
+            .instantiate(Arc::new(constant_size_variable_color()))
+            .unwrap();
         let mut blackboard = blackboard();
         blackboard.register(
             VariableId("tint".to_owned()),
@@ -581,7 +873,7 @@ mod tests {
         );
         assert_eq!(
             frame(&mut runtime, &mut simulation, &mut blackboard),
-            [OpIndex(0), OpIndex(1), OpIndex(2)]
+            [OpIndex(2)]
         );
         let ValueWithMetadata::Color(tint, _) = &mut blackboard
             .get_mut(VariableIdRef::new("tint"))
@@ -675,7 +967,7 @@ mod tests {
             variables: vec![],
         };
         let runtime = Runtime::new_headless().unwrap();
-        assert!(RtFunction::new(runtime.gpu(), Arc::new(desc)).is_err());
+        assert!(function(&runtime, desc).is_err());
     }
 
     /// What `OpPerChannel` relies on: a function called with another
@@ -692,13 +984,21 @@ mod tests {
             variables: vec![],
         };
         let runtime = Runtime::new_headless().unwrap();
-        let mut function = RtFunction::new(runtime.gpu(), Arc::new(desc)).unwrap();
+        let store = CacheStore::default();
+        let mut function = RtFunction::new(
+            &Instantiation {
+                gpu: runtime.gpu(),
+                store: &store,
+                files_root: None,
+            },
+            Arc::new(desc),
+        )
+        .unwrap();
         let no_variables = Blackboard::default();
         let mut frame = FrameEncoder::new(
             runtime.gpu().clone(),
             StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
         );
-        let store = CacheStore::default();
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
             pull: PullId(1),

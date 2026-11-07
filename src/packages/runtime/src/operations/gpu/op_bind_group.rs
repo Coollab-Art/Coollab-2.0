@@ -65,6 +65,7 @@ impl Operation for OpBindGroup {
             Sampler(wgpu::Sampler),
         }
         let mut resolved: Vec<(u32, Resolved)> = Vec::with_capacity(self.entries.len());
+        let mut bound_textures = Vec::new();
         for entry in &self.entries {
             let resource = match &entry.resource {
                 BindingResourceDesc::UniformBuffer(pin) => {
@@ -72,13 +73,17 @@ impl Operation for OpBindGroup {
                 }
                 BindingResourceDesc::Texture(pin) => {
                     let texture = ctx.resolve_image(pin)?;
-                    Resolved::Texture(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+                    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                    bound_textures.push(texture);
+                    Resolved::Texture(view)
                 }
                 // Identical to `Texture` on purpose: the split exists for
                 // graph-build validation, not for execution.
                 BindingResourceDesc::DepthTexture(pin) => {
                     let texture = ctx.resolve_image(pin)?;
-                    Resolved::Texture(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+                    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                    bound_textures.push(texture);
+                    Resolved::Texture(view)
                 }
                 BindingResourceDesc::Sampler(pin) => Resolved::Sampler(ctx.resolve(pin)?),
             };
@@ -108,6 +113,16 @@ impl Operation for OpBindGroup {
                 label: self.label.as_deref(),
             });
 
-        Ok(vec![Data::BindGroup(BindGroupData { bind_group })])
+        let bound_buffers = resolved
+            .into_iter()
+            .filter_map(|(_, resource)| match resource {
+                Resolved::UniformBuffer(buffer) => Some(buffer),
+                Resolved::Texture(_) | Resolved::Sampler(_) => None,
+            })
+            .collect();
+        Ok(vec![Data::BindGroup(BindGroupData {
+            bind_group,
+            _bound: (bound_textures, bound_buffers),
+        })])
     }
 }

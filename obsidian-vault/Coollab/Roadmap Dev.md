@@ -29,18 +29,6 @@ details = what do we collect?
 
 ### Profiling / Benchmark
 
-do a first profiling pass and find things to improve
-
-- The --benchmark of the tests does average all frames of a test into one value, which is good, unless there is big variance. We should measure variance and report each frame separately if the variance is too big
-- Setup profiling, get a nice graph of what happens on all threads (notably each render loop thread)
-- Profiler that tells the user for each Operation the perf, to help users and devs find problems in their project (ideally also show benchmark result of the UI nodes (aggregate if 1 UI node generated many runtime Operations))
-  - The true thing is we should see the generated RtFunction, and then each Op has its profiling info. This is what is truly happening, no weird "mapping 1 or many ops to 1 or many IrNode"
-- Tests like at Smode that assert the perfs of something haven't gotten worse? Both for UI and Runtime?
-
-#### GPU debug tools
-
-- a command that triggers a RenderDoc frame capture, and a window listing live GPU resources and memory use. Leaks in long VJ sessions only show up after an hour.
-
 ### New runtime data model, pin semantic etc
 
 Same guideline for Coollab as for module authors: prefer 64 bit float and int, but if you really can't support them (like shader uniforms) then declare that you take 32 bit, and we will convert or whatever policy we decide

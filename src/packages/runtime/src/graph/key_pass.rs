@@ -1,14 +1,14 @@
 //! The key of every op output and every source, computed by the executor
 //! before a pull: an op is a pure function of its inputs, so its key is its
 //! configuration hash chained with its inputs' keys, and nothing per op is
-//! needed. The exceptions are listed here, in one exhaustive match, so a
-//! new op kind has to say where it belongs. See `218-Keys and Pull Execution.md`.
+//! needed. The exceptions are listed here, in one exhaustive match
+//! (`key_kind`), so a new op kind has to say where it belongs. See `218-Keys and Pull Execution.md`.
 
 use crate::audio::AudioCapture;
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
-use variables::prelude::VariableStore;
+use variables::prelude::{VariableId, VariableStore};
 
 /// What a pull's key pass reads: the function's inputs (with the keys
 /// computed so far - every operand's, since operands come first), each op's
@@ -23,27 +23,58 @@ pub(crate) struct KeyContext<'a> {
     pub files_root: Option<&'a Path>,
 }
 
-/// The key of `op`'s outputs this pull.
-pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) -> Result<Key> {
-    let config = ctx.config_keys[op.0];
-    match desc {
-        // Until step 4 of the runtime redesign makes state a source: the
-        // switcher owns clocks and crossfade state, and a frame-history read
-        // depends on a ring the executor cannot see before its producer ran.
-        // Both run every pull. See `Graph Warm-Up.md` and `Feedback.md`.
-        OperationDesc::Switcher(_) | OperationDesc::FrameHistoryRead(_) => {
-            Ok(Key::of(&(config, ctx.pull)))
+/// How an op's key is made. Every op but a handful is `Pure`; the others
+/// read something the key pass has to fold in itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyKind {
+    /// Its configuration chained with its inputs' keys.
+    Pure,
+    /// Unique to the pull. Until step 4 of the runtime redesign makes state
+    /// a source: the switcher owns clocks and crossfade state, and a
+    /// frame-history read depends on a ring the executor cannot see before
+    /// its producer ran. Both run every pull. See `Graph Warm-Up.md` and
+    /// `Feedback.md`.
+    PerPull,
+    /// The audio capture's version: whether new samples arrived. Audio is a
+    /// stepped value in step 4.
+    AudioCapture,
+    /// `Pure` and the files root: a relative path reads another file under
+    /// another root.
+    // TODO(LoadFile) the file's content hash belongs in the key too, once
+    // the op reads a project asset (`208-Project Assets.md`).
+    PureUnderFilesRoot,
+}
+
+impl KeyKind {
+    /// What the key reads beyond the op's inputs: what the publish rule
+    /// counts among the op's leaves (`RtFunction`'s plan).
+    pub(crate) fn leaf(self) -> Option<Leaf> {
+        match self {
+            KeyKind::Pure => None,
+            KeyKind::PerPull => Some(Leaf::Pull),
+            KeyKind::AudioCapture => Some(Leaf::AudioCapture),
+            KeyKind::PureUnderFilesRoot => Some(Leaf::FilesRoot),
         }
-        // Audio is a stepped value in step 4; until then the capture's own
-        // version says whether new samples arrived.
-        OperationDesc::AudioInput(_) => Ok(Key::of(&(
-            config,
-            ctx.audio_capture.map(AudioCapture::version),
-        ))),
-        // A relative path reads another file under another root.
-        // TODO(LoadFile) the file's content hash belongs in the key too, once
-        // the op reads a project asset (`208-Project Assets.md`).
-        OperationDesc::LoadFile(_) => Ok(Key::of(&(pure_key(config, desc, ctx)?, ctx.files_root))),
+    }
+}
+
+/// What a key depends on that changes from outside the function: a source
+/// read by a pin, or what an exceptional `KeyKind` folds in.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Leaf {
+    Variable(VariableId),
+    RenderSize,
+    Argument(usize),
+    Pull,
+    AudioCapture,
+    FilesRoot,
+}
+
+pub(crate) fn key_kind(desc: &OperationDesc) -> KeyKind {
+    match desc {
+        OperationDesc::Switcher(_) | OperationDesc::FrameHistoryRead(_) => KeyKind::PerPull,
+        OperationDesc::AudioInput(_) => KeyKind::AudioCapture,
+        OperationDesc::LoadFile(_) => KeyKind::PureUnderFilesRoot,
         OperationDesc::RenderPass(_)
         | OperationDesc::ComputePass(_)
         | OperationDesc::FrameHistoryWrite(_)
@@ -88,7 +119,21 @@ pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) ->
         | OperationDesc::Fft(_)
         | OperationDesc::AudioVolume(_)
         | OperationDesc::PerChannel(_)
-        | OperationDesc::VideoPlayer(_) => pure_key(config, desc, ctx),
+        | OperationDesc::VideoPlayer(_) => KeyKind::Pure,
+    }
+}
+
+/// The key of `op`'s outputs this pull.
+pub(crate) fn op_key(op: OpIndex, desc: &OperationDesc, ctx: &KeyContext<'_>) -> Result<Key> {
+    let config = ctx.config_keys[op.0];
+    match key_kind(desc) {
+        KeyKind::Pure => pure_key(config, desc, ctx),
+        KeyKind::PerPull => Ok(Key::of(&(config, ctx.pull))),
+        KeyKind::AudioCapture => Ok(Key::of(&(
+            config,
+            ctx.audio_capture.map(AudioCapture::version),
+        ))),
+        KeyKind::PureUnderFilesRoot => Ok(Key::of(&(pure_key(config, desc, ctx)?, ctx.files_root))),
     }
 }
 
