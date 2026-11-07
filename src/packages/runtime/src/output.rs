@@ -55,11 +55,11 @@ impl WindowOutput {
             .surface
             .as_ref()
             .internal_context("a window output needs a GPU context with a surface")?;
-        let swapchain_capabilities = surface.get_capabilities(&ctx.adapter);
+        let swapchain_capabilities = surface.get_capabilities(&ctx.gpu.adapter);
         let swapchain_format = prefer_non_srgb_surface_format(&swapchain_capabilities.formats);
 
         Ok(Self {
-            output_blitter: TextureBlitter::new(&ctx.device, swapchain_format),
+            output_blitter: TextureBlitter::new(&ctx.gpu.device, swapchain_format),
         })
     }
 }
@@ -90,13 +90,14 @@ impl Output for WindowOutput {
             }
         };
         let mut encoder = ctx
+            .gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Output"),
             });
 
         self.output_blitter.blit(
-            &ctx.device,
+            &ctx.gpu.device,
             &mut encoder,
             &output_texture_view,
             &frame
@@ -109,8 +110,8 @@ impl Output for WindowOutput {
             },
         );
 
-        ctx.submit(encoder)?;
-        ctx.queue.present(frame);
+        ctx.gpu.submit(encoder)?;
+        ctx.gpu.queue.present(frame);
         Ok(PresentOutcome::Presented)
     }
 }

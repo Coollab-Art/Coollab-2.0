@@ -169,7 +169,7 @@ impl Operation for OpSampler {
             .fix("set all three filters to linear, or set anisotropy to 1 (off)"));
         }
 
-        let sampler = ctx.wgpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        let sampler = ctx.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: self.label.as_deref(),
             address_mode_u,
             address_mode_v,

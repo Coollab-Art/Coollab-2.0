@@ -25,7 +25,7 @@ impl Operation for OpUninitializedDepthDesc {
         let size = ctx.resolve(&self.size)?.0;
 
         let texture = ctx.texture_pool.acquire(
-            &ctx.wgpu.device,
+            &ctx.gpu.device,
             &TextureSpec {
                 size,
                 format: self.format,

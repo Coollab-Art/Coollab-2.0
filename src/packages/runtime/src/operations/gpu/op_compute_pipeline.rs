@@ -29,7 +29,7 @@ impl Operation for OpComputePipeline {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
-        let max_bind_groups = ctx.wgpu.device.limits().max_bind_groups;
+        let max_bind_groups = ctx.gpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
             return Err(user_error!(
                 "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
@@ -46,7 +46,7 @@ impl Operation for OpComputePipeline {
             })
             .collect::<Result<Vec<_>>>()?;
         let compute = ctx.resolve(&self.compute_shader)?;
-        let pipeline = self.link(ctx.wgpu, &compute, &bind_group_layouts)?;
+        let pipeline = self.link(ctx.gpu, &compute, &bind_group_layouts)?;
         Ok(vec![Data::ComputePipeline(Arc::new(ComputePipelineData {
             pipeline,
         }))])
@@ -65,7 +65,7 @@ impl OpComputePipeline {
     /// Captures wgpu's async errors (see `27-Wgpu Error Handling.md`).
     fn link(
         &self,
-        ctx: &WgpuContext,
+        ctx: &GpuDevice,
         compute: &CompiledShader,
         bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
     ) -> Result<wgpu::ComputePipeline> {
@@ -83,7 +83,6 @@ impl OpComputePipeline {
                         immediate_size: 0,
                     });
 
-            // TODO(Runtime) Built on the UI thread at the first render after each recompile; build it while instantiating, inside the compile task, like the shader modules.
             ctx.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: None,

@@ -84,7 +84,7 @@ impl Operation for OpUniformBuffer {
                     uniform.write_bytes(ctx, &mut scratch)?;
                     // TODO(GPU) use a staging buffer? (https://sotrh.github.io/learn-wgpu/beginner/tutorial6-uniforms/#a-controller-for-our-camera)
                     // TODO(GPU) if 3 variables changed, we will call write_buffer 3 times, isn't it a perf problem? Can we batch that?
-                    ctx.wgpu
+                    ctx.gpu
                         .queue
                         .write_buffer(buffer, uniform.offset as u64, &scratch);
                 }
@@ -99,7 +99,7 @@ impl Operation for OpUniformBuffer {
                 buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
                     .copy_from_slice(&scratch);
             }
-            self.cached_buffer = Some(ctx.wgpu.device.create_buffer_init(
+            self.cached_buffer = Some(ctx.gpu.device.create_buffer_init(
                 &wgpu::util::BufferInitDescriptor {
                     label: Some(&self.label),
                     contents: &buffer_data,

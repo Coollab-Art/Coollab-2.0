@@ -20,7 +20,7 @@ use coollab_formats::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::prelude::{DataType, RtFunctionDesc};
-use runtime::{Runtime, register_system_variables};
+use runtime::{Runtime, RuntimeHandle, Simulation, register_system_variables};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,8 +40,12 @@ fn node_location(error: &Error, node_ids: &[NodeId]) -> Option<Location> {
 
 /// The preview's compile in flight.
 pub(super) struct Compiling {
-    handle: TaskHandle<RtFunctionDesc>,
+    handle: TaskHandle<Compiled>,
 }
+
+/// What a finished compile hands the preview: the simulation, with the desc
+/// it came from to simulate it again if the device is lost.
+type Compiled = (Simulation, Arc<RtFunctionDesc>);
 
 impl Compiling {
     /// For the spinner, which waits a moment before showing.
@@ -50,10 +54,13 @@ impl Compiling {
     }
 }
 
-/// Compiles the preview's graph. One at a time: a newer edit supersedes a
+/// Compiles the preview's graph and instantiates it, so the shader compiles
+/// happen off the UI thread (`217-Instantiation Off the UI Thread.md`).
+/// One at a time: a newer edit supersedes a
 /// compile still running, since its result would be stale on arrival.
 struct PreviewCompile {
     graph: DataGraph,
+    runtime: RuntimeHandle,
 }
 
 impl std::fmt::Debug for PreviewCompile {
@@ -67,7 +74,7 @@ impl std::fmt::Debug for PreviewCompile {
 }
 
 impl Task for PreviewCompile {
-    type Output = RtFunctionDesc;
+    type Output = Compiled;
 
     fn name(&self) -> String {
         "Compile the preview".to_owned()
@@ -111,9 +118,12 @@ impl Task for PreviewCompile {
         Some((TaskKey("preview_compile".to_owned()), KeyPolicy::Supersede))
     }
 
-    /// One sync chunk: the body already runs on the Cpu lane.
-    async fn run(self, _task: TaskContext) -> Result<RtFunctionDesc> {
-        compiler::compile(Box::new(self.graph))
+    /// Two sync chunks: the body already runs on the Cpu lane.
+    async fn run(self, task: TaskContext) -> Result<Compiled> {
+        let desc = Arc::new(compiler::compile(Box::new(self.graph))?);
+        task.checkpoint()?;
+        let simulation = self.runtime.simulate(&desc)?;
+        Ok((simulation, desc))
     }
 }
 
@@ -140,8 +150,13 @@ impl EditorState {
                 .fix("turn off Fault: Compile error in the Debug menu");
             return self.fail_to_start_compile(error, Some(Location::node(root)));
         }
-        let started = build_data_graph(&ui_graph, self.document.resolved_scenes())
-            .and_then(|graph| self.tasks.spawn(PreviewCompile { graph }));
+        let started =
+            build_data_graph(&ui_graph, self.document.resolved_scenes()).and_then(|graph| {
+                self.tasks.spawn(PreviewCompile {
+                    graph,
+                    runtime: self.gpu.runtime.handle(),
+                })
+            });
         match started {
             Ok(handle) => self.compiling = Some(Compiling { handle }),
             Err(error) => {
@@ -158,7 +173,7 @@ impl EditorState {
         self.errors.set_status(StatusKey::Compile, error, location);
     }
 
-    /// Simulates a finished compile for the preview, and records how it went
+    /// Installs a finished compile as the preview, and records how it went
     /// as the `Compile` status: a compile that lands clears it. Nothing
     /// happens while none has finished.
     pub(super) fn apply_finished_compile(&mut self) {
@@ -178,9 +193,9 @@ impl EditorState {
             return;
         };
         match end {
-            TaskEnd::Done(desc) => {
-                let applied = self.apply_compiled(Arc::new(desc));
-                self.errors.set_status_from(StatusKey::Compile, applied);
+            TaskEnd::Done((simulation, desc)) => {
+                self.apply_compiled(simulation, desc);
+                self.errors.clear_status(&StatusKey::Compile);
             }
             // Cancelled from the monitor: the preview stays as it is until
             // the next edit. A superseded compile never gets here, since its
@@ -192,8 +207,9 @@ impl EditorState {
         }
     }
 
-    fn apply_compiled(&mut self, desc: Arc<RtFunctionDesc>) -> Result<()> {
-        let simulation = self.gpu.runtime.simulate(&desc)?;
+    /// A simulation built for a device lost since is installed too: the
+    /// next render refuses it, and simulates the desc again.
+    fn apply_compiled(&mut self, simulation: Simulation, desc: Arc<RtFunctionDesc>) {
         self.gpu.preview = Some((simulation, desc.clone()));
 
         // Seed the blackboard from the freshly declared variables: from here
@@ -205,7 +221,6 @@ impl EditorState {
         }
         self.gpu.blackboard = blackboard;
         self.project_authored_values();
-        Ok(())
     }
 
     /// Fills the variables the graph reads its unwired value pins through

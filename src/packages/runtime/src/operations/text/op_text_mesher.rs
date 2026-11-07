@@ -53,7 +53,7 @@ impl Operation for OpTextMesher {
         let (vertices, indices) = build_geometry(&layout, &glyph_info, render_size);
 
         let vertex_buffer = ctx
-            .wgpu
+            .gpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Text vertices"),
@@ -61,7 +61,7 @@ impl Operation for OpTextMesher {
                 usage: wgpu::BufferUsages::VERTEX,
             });
         let index_buffer = ctx
-            .wgpu
+            .gpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Text indices"),

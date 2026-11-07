@@ -99,7 +99,7 @@ impl Operation for OpBindGroup {
             .collect();
 
         let bind_group = ctx
-            .wgpu
+            .gpu
             .device
             .create_bind_group(&wgpu::BindGroupDescriptor {
                 layout: &layout,

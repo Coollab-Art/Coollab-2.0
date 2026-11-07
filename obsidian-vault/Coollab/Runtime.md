@@ -41,9 +41,8 @@ Direction set while designing the [[Task]] system, landed as far as instances go
 - Planned together with the update/render split, IR mutation and the cache redesign: [[Runtime Redesign]].
 
 ## Execution-model redesign
-- Planned in `C:\Users\fouch\.claude\plans\pasted-content-id-9750-context-calm-walrus.md` (outside the repo). Each step lands with its own post-mortem; the section above is what step 1 implements.
+- Planned in `C:\Users\fouch\.claude\plans\pasted-content-id-9750-context-calm-walrus.md` (outside the repo). Each step lands with its own post-mortem (`216-Shared Runtime and Simulation.md`, `217-Instantiation Off the UI Thread.md`); the section above is what step 1 implements.
 	- Step 1: a shared `Runtime` holding only resources, a caller-owned `Simulation` (the preview, each export, each test), a device generation, an audio lease.
-	- Step 2: warm-up of device objects (shader modules, pipelines) at instantiation, off the UI thread - see [[Graph Warm-Up]].
 	- Step 3: content-hashed keys computed centrally, demand-driven execution from the roots, one `CacheStore` under a measured memory budget (textures, buffers, device objects, loaded assets), the encoder without `OpKind::Cpu`/`Gpu`.
 	- Step 4: step/render split (render is pure), state out of the code into the `Simulation`, the flat `Module` of content-addressed functions called by the executor (the switcher, per-channel, frame-history fallbacks).
 	- Step 5: mutation in the IR (SSA resources, in place when safe), the generic state node, compute passes that stop owning their targets - see [[Execution Model]] and [[Compute Shader]].

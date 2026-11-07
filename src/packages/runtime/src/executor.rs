@@ -2,12 +2,13 @@ use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::flat_color_library::FlatColorLibrary;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
-use crate::gpu::wgpu_context::catch_device_errors;
+use crate::gpu::wgpu_context::GpuDevice;
 use crate::graph::*;
 use crate::image_data::ImageData;
 use crate::output::*;
 use crate::prelude::*;
-use crate::simulation::{DeviceGeneration, DeviceLost, Simulation};
+use crate::runtime_handle::RuntimeHandle;
+use crate::simulation::{DeviceLost, Simulation};
 use derivative::Derivative;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::path::{Path, PathBuf};
@@ -24,8 +25,6 @@ use variables::prelude::*;
 #[derivative(Debug)]
 pub struct Runtime {
     wgpu: WgpuContext,
-    /// Bumped each time the device is recreated after a loss.
-    generation: DeviceGeneration,
     window_output: Option<WindowOutput>,
     texture_pool: TexturePool,
     flat_colors: FlatColorLibrary,
@@ -78,7 +77,6 @@ impl Runtime {
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         Self {
             wgpu,
-            generation: DeviceGeneration(0),
             window_output,
             texture_pool: TexturePool::default(),
             flat_colors: FlatColorLibrary::default(),
@@ -99,15 +97,15 @@ impl Runtime {
     }
 
     /// Instantiates `desc` into a simulation of its own, for the caller to
-    /// step and render. Leases the audio input if the function reads it.
-    #[instrument(level = "debug", skip_all)]
-    pub fn simulate(&mut self, desc: &RtFunctionDesc) -> Result<Simulation> {
-        // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
-        // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
-        // See `85-IrGraph and OpList.md`.
-        let function = RtFunction::new(&self.wgpu, desc)?;
-        let audio = max_audio_input_duration(desc).map(|duration| self.audio.lease(duration));
-        Ok(Simulation::new(function, self.generation, audio))
+    /// step and render, on this thread. [`Self::handle`] does the same from
+    /// a worker.
+    pub fn simulate(&self, desc: &RtFunctionDesc) -> Result<Simulation> {
+        self.handle().simulate(desc)
+    }
+
+    /// What instantiating a simulation needs, clonable to any thread.
+    pub fn handle(&self) -> RuntimeHandle {
+        RuntimeHandle::new(self.wgpu.gpu.clone(), self.audio.leaser())
     }
 
     /// Drops the texture pool and the other GPU-tied caches: for fair
@@ -163,13 +161,13 @@ impl Runtime {
         what_failed: &str,
         callback: impl FnOnce(&mut Runtime) -> T,
     ) -> Result<T> {
-        let device = self.wgpu.device.clone();
-        catch_device_errors(&device, what_failed, || callback(self))
+        let gpu = self.wgpu.gpu.clone();
+        gpu.catch_errors(what_failed, || callback(self))
     }
 
     // TODO(Runtime) we should not expose wgpu
-    pub fn wgpu(&self) -> &WgpuContext {
-        &self.wgpu
+    pub fn gpu(&self) -> &GpuDevice {
+        &self.wgpu.gpu
     }
 
     pub fn texture_pool_mut(&mut self) -> &mut TexturePool {
@@ -182,7 +180,7 @@ impl Runtime {
 
     pub fn texture_context(&mut self) -> TextureContext<'_> {
         TextureContext {
-            wgpu: &self.wgpu,
+            gpu: &self.wgpu.gpu,
             texture_pool: &mut self.texture_pool,
             mipmap_generator: &mut self.mipmap_generator,
             blitter_cache: &mut self.blitter_cache,
@@ -212,6 +210,7 @@ impl Runtime {
     /// before would wait forever (`192-Task System.md`).
     pub fn poll_device(&self) -> Result<()> {
         self.wgpu
+            .gpu
             .device
             .poll(wgpu::PollType::Poll)
             .map(|_| ())
@@ -230,13 +229,13 @@ impl Runtime {
     /// Always go through this accessor instead of constructing a `TextureBlitter`
     /// directly - compiling the blit shader and pipeline is expensive, so they are cached.
     pub fn get_or_create_blitter(&mut self, format: wgpu::TextureFormat) -> Arc<TextureBlitter> {
-        self.blitter_cache.get_or_create(&self.wgpu.device, format)
+        self.blitter_cache
+            .get_or_create(&self.wgpu.gpu.device, format)
     }
 
     // See `27-Wgpu Error Handling.md`
     fn recover_from_device_loss(&mut self) -> Result<()> {
         self.wgpu.recreate_device()?;
-        self.generation = DeviceGeneration(self.generation.0 + 1);
         if self.wgpu.surface.is_some() {
             self.window_output = Some(WindowOutput::new(&self.wgpu)?);
         }
@@ -310,7 +309,7 @@ impl Runtime {
             self.recover_from_device_loss()?;
             return Err(error.attach(DeviceLost));
         }
-        if simulation.generation != self.generation {
+        if simulation.generation != self.wgpu.gpu.generation {
             return Err(internal_error!(
                 "the simulation was built for a GPU device that was lost since: instantiate it again"
             )
@@ -344,7 +343,7 @@ impl Runtime {
 
         let mut encoder: Option<wgpu::CommandEncoder> = None;
         let mut shared = SharedContext {
-            wgpu: &self.wgpu,
+            gpu: &self.wgpu.gpu,
             variables,
             render_size,
             encoder: &mut encoder,
@@ -360,7 +359,7 @@ impl Runtime {
 
         // Flush any remaining GPU work
         if let Some(encoder) = encoder {
-            self.wgpu.submit(encoder)?;
+            self.wgpu.gpu.submit(encoder)?;
         }
 
         self.flat_colors.maybe_cleanup();
@@ -369,7 +368,7 @@ impl Runtime {
     }
 }
 
-fn max_audio_input_duration(desc: &RtFunctionDesc) -> Option<Duration> {
+pub(crate) fn max_audio_input_duration(desc: &RtFunctionDesc) -> Option<Duration> {
     desc.operations
         .iter()
         .filter_map(operation_audio_input_duration)

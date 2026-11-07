@@ -29,7 +29,7 @@ impl Operation for OpVertexBufferDesc {
     #[instrument(level = "trace", skip_all)]
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer = ctx
-            .wgpu
+            .gpu
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: self.label.as_deref(),

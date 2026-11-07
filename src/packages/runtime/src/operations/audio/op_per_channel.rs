@@ -30,12 +30,12 @@ pub struct OpPerChannel {
 }
 
 impl OpPerChannel {
-    pub fn new(wgpu: &WgpuContext, desc: &OpPerChannelDesc) -> Result<Self> {
+    pub fn new(gpu: &GpuDevice, desc: &OpPerChannelDesc) -> Result<Self> {
         let label = format!("PerChannel({})", desc.inner.output_label().unwrap_or("?"));
         Ok(Self {
             label,
             audio: desc.audio,
-            inner: RtFunction::new(wgpu, &desc.inner)?,
+            inner: RtFunction::new(gpu, &desc.inner)?,
         })
     }
 }

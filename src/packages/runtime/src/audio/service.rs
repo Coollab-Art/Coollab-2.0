@@ -21,6 +21,36 @@ impl Leases {
     }
 }
 
+/// Takes leases on the audio input from any thread: what a `RuntimeHandle`
+/// carries.
+#[derive(Clone)]
+pub struct AudioLeaser {
+    leases: Arc<Mutex<Leases>>,
+}
+
+impl AudioLeaser {
+    /// Registers a need for `duration` of audio, kept until the lease is
+    /// dropped. Cheap and thread-safe: the device opens on the next poll.
+    pub fn lease(&self, duration: Duration) -> AudioLease {
+        let mut leases = utils::lock(&self.leases);
+        let id = leases.next_id;
+        leases.next_id += 1;
+        leases.durations.push((id, duration));
+        AudioLease {
+            id,
+            leases: Arc::downgrade(&self.leases),
+        }
+    }
+}
+
+impl std::fmt::Debug for AudioLeaser {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AudioLeaser")
+            .finish_non_exhaustive()
+    }
+}
+
 /// Keeps an [`AudioLease`]'s need registered for as long as it lives.
 pub struct AudioLease {
     id: u64,
@@ -70,16 +100,10 @@ impl AudioService {
         Self::default()
     }
 
-    /// Registers a need for `duration` of audio, kept until the lease is
-    /// dropped. Cheap and thread-safe: the device opens on the next poll.
-    pub fn lease(&self, duration: Duration) -> AudioLease {
-        let mut leases = utils::lock(&self.leases);
-        let id = leases.next_id;
-        leases.next_id += 1;
-        leases.durations.push((id, duration));
-        AudioLease {
-            id,
-            leases: Arc::downgrade(&self.leases),
+    /// Takes leases, from any thread.
+    pub fn leaser(&self) -> AudioLeaser {
+        AudioLeaser {
+            leases: self.leases.clone(),
         }
     }
 

@@ -94,10 +94,10 @@ pub struct OpSwitcher {
 }
 
 impl OpSwitcher {
-    pub fn new(wgpu: &WgpuContext, desc: &OpSwitcherDesc) -> Result<Self> {
+    pub fn new(gpu: &GpuDevice, desc: &OpSwitcherDesc) -> Result<Self> {
         let mut subgraphs = Vec::with_capacity(desc.scenes.len());
         for scene_desc in &desc.scenes {
-            subgraphs.push(RtFunction::new(wgpu, scene_desc)?);
+            subgraphs.push(RtFunction::new(gpu, scene_desc)?);
         }
         Ok(Self {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
@@ -109,7 +109,7 @@ impl OpSwitcher {
                 .as_ref()
                 .map(|transition| {
                     Ok::<_, utils::Error>(Transition {
-                        function: RtFunction::new(wgpu, &transition.function)?,
+                        function: RtFunction::new(gpu, &transition.function)?,
                         time: transition.time,
                         duration: transition.duration,
                     })

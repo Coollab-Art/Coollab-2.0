@@ -13,7 +13,7 @@ use variables::prelude::VariableStore;
 /// GPU resources for texture-oriented `ImageData` operations (upload, resize, readback).
 /// Construct via `Runtime::texture_context` or `GpuContext::texture_context`.
 pub struct TextureContext<'a> {
-    pub wgpu: &'a WgpuContext,
+    pub gpu: &'a GpuDevice,
     pub texture_pool: &'a mut TexturePool,
     pub mipmap_generator: &'a mut MipmapGenerator,
     pub blitter_cache: &'a mut BlitterCache,
@@ -21,7 +21,7 @@ pub struct TextureContext<'a> {
 
 /// Shared resources that don't belong to any specific graph.
 pub struct SharedContext<'a> {
-    pub wgpu: &'a WgpuContext,
+    pub gpu: &'a GpuDevice,
     pub variables: &'a dyn VariableStore,
     /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
     pub render_size: Option<ImageSize>,
@@ -40,7 +40,7 @@ impl<'a> SharedContext<'a> {
     /// Reborrow all fields with a shorter lifetime.
     pub fn reborrow(&mut self) -> SharedContext<'_> {
         SharedContext {
-            wgpu: self.wgpu,
+            gpu: self.gpu,
             variables: self.variables,
             render_size: self.render_size,
             encoder: self.encoder,
@@ -59,7 +59,7 @@ impl<'a> SharedContext<'a> {
 /// resolves its own typed pins via the `resolve_*` methods. See
 /// `85-IrGraph and OpList.md`.
 pub struct GpuContext<'a> {
-    pub wgpu: &'a WgpuContext,
+    pub gpu: &'a GpuDevice,
     pub variables: &'a dyn VariableStore,
     /// `None` for a graph whose output is a CPU value - see `ResolveContext`.
     pub render_size: Option<ImageSize>,
@@ -84,7 +84,7 @@ impl<'a> GpuContext<'a> {
         inputs: OpInputs<'a>,
     ) -> Self {
         Self {
-            wgpu: shared.wgpu,
+            gpu: shared.gpu,
             variables: shared.variables,
             render_size: shared.render_size,
             encoder: shared.encoder,
@@ -101,7 +101,7 @@ impl<'a> GpuContext<'a> {
 
     pub fn texture_context(&mut self) -> TextureContext<'_> {
         TextureContext {
-            wgpu: self.wgpu,
+            gpu: self.gpu,
             texture_pool: self.texture_pool,
             mipmap_generator: self.mipmap_generator,
             blitter_cache: self.blitter_cache,
@@ -119,7 +119,7 @@ impl<'a> GpuContext<'a> {
             .internal_context("texture_context_and_encoder called without an encoder")?;
         Ok((
             TextureContext {
-                wgpu: self.wgpu,
+                gpu: self.gpu,
                 texture_pool: self.texture_pool,
                 mipmap_generator: self.mipmap_generator,
                 blitter_cache: self.blitter_cache,
@@ -129,7 +129,7 @@ impl<'a> GpuContext<'a> {
     }
 
     pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
-        let device = &self.wgpu.device;
+        let device = &self.gpu.device;
         let encoder = self
             .encoder
             .as_mut()
@@ -140,7 +140,7 @@ impl<'a> GpuContext<'a> {
 
     pub fn shared_context(&mut self) -> SharedContext<'_> {
         SharedContext {
-            wgpu: self.wgpu,
+            gpu: self.gpu,
             variables: self.variables,
             render_size: self.render_size,
             encoder: self.encoder,

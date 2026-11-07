@@ -29,11 +29,11 @@ pub struct OpFrameHistoryRead {
 }
 
 impl OpFrameHistoryRead {
-    pub fn new(wgpu: &WgpuContext, desc: &OpFrameHistoryReadDesc) -> Result<Self> {
+    pub fn new(gpu: &GpuDevice, desc: &OpFrameHistoryReadDesc) -> Result<Self> {
         Ok(Self {
             history_id: desc.history_id,
             frames_ago: desc.frames_ago,
-            fallback: RtFunction::new(wgpu, &desc.fallback)?,
+            fallback: RtFunction::new(gpu, &desc.fallback)?,
             frames_ago_warning: None,
         })
     }

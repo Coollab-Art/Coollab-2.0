@@ -262,8 +262,8 @@ impl EditorState {
             clock,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
-        let device = runtime.wgpu().device.clone();
-        let queue = runtime.wgpu().queue.clone();
+        let device = runtime.gpu().device.clone();
+        let queue = runtime.gpu().queue.clone();
 
         egui_extras::install_image_loaders(egui_ctx);
         theme::apply(egui_ctx, &theme::Palette::dark());
@@ -519,7 +519,7 @@ impl GpuLane {
         what_failed: &str,
         callback: impl FnOnce(&mut GpuLane) -> T,
     ) -> Result<T> {
-        let device = self.runtime.wgpu().device.clone();
-        runtime::catch_device_errors(&device, what_failed, || callback(self))
+        let gpu = self.runtime.gpu().clone();
+        gpu.catch_errors(what_failed, || callback(self))
     }
 }

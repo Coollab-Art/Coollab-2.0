@@ -51,7 +51,7 @@ impl Operation for OpRenderPipeline {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
-        let max_bind_groups = ctx.wgpu.device.limits().max_bind_groups;
+        let max_bind_groups = ctx.gpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
             return Err(user_error!(
                 "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
@@ -75,7 +75,7 @@ impl Operation for OpRenderPipeline {
             .map(|layout| Some(layout.to_wgpu()))
             .collect();
         let pipeline = self.link(
-            ctx.wgpu,
+            ctx.gpu,
             &vertex,
             &fragment,
             &bind_group_layouts,
@@ -109,7 +109,7 @@ impl OpRenderPipeline {
     /// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
     fn link(
         &self,
-        ctx: &WgpuContext,
+        ctx: &GpuDevice,
         vertex: &CompiledShader,
         fragment: &CompiledShader,
         bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
@@ -132,7 +132,6 @@ impl OpRenderPipeline {
             let targets: Vec<Option<wgpu::ColorTargetState>> =
                 self.color_targets.iter().map(|t| Some(t.clone())).collect();
 
-            // TODO(Runtime) Built on the UI thread at the first render after each recompile; build it while instantiating, inside the compile task, like the shader modules.
             ctx.device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: None, // TODO(GPU) add Label param, and reuse it as the frag and vert label (with suffix)

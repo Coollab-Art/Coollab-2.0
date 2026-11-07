@@ -35,7 +35,7 @@ impl Operation for OpBindGroupLayout {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let layout = ctx
-            .wgpu
+            .gpu
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 entries: &self.layout.entries,

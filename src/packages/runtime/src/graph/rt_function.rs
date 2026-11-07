@@ -1,3 +1,5 @@
+use crate::gpu::mipmap_generator::MipmapGenerator;
+use crate::gpu::texture_pool::TexturePool;
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 use crate::operations::OpVideoPlayer;
 use crate::operations::{
@@ -9,7 +11,7 @@ use petgraph::graph::{DiGraph, NodeIndex};
 use std::collections::HashMap;
 #[cfg(target_arch = "wasm32")]
 use utils::unsupported_in_browser;
-use variables::prelude::VariableStore;
+use variables::prelude::{Blackboard, VariableStore};
 
 /// The runtime's live, executable form of an `RtFunctionDesc`: a graph of
 /// operations (executed + cached in topological order) plus a pool of sources
@@ -34,12 +36,12 @@ pub struct RtFunction {
 }
 
 impl RtFunction {
-    pub fn new(wgpu: &WgpuContext, desc: &RtFunctionDesc) -> Result<Self> {
+    pub fn new(gpu: &GpuDevice, desc: &RtFunctionDesc) -> Result<Self> {
         let mut graph = DiGraph::new();
 
         // 1. Add operations (graph node index == OpIndex == position in `operations`).
         for operation_desc in &desc.operations {
-            graph.add_node(build_operation(wgpu, operation_desc)?);
+            graph.add_node(build_operation(gpu, operation_desc)?);
         }
 
         // 2. Dependency edges (producer -> consumer).
@@ -58,7 +60,7 @@ impl RtFunction {
         let execution_order = petgraph::algo::toposort(&graph, None)
             .map_err(|cycle| internal_error!("Cycle detected in RtFunction: {cycle:?}"))?;
 
-        Ok(Self {
+        let mut function = Self {
             graph,
             execution_order,
             op_caches: vec![None; desc.operations.len()],
@@ -66,7 +68,67 @@ impl RtFunction {
             sources: desc.sources.clone(),
             output: desc.output,
             frame_histories: FrameHistoryStore::default(),
-        })
+        };
+        function.warm_up(gpu, desc)?;
+        Ok(function)
+    }
+
+    /// Runs every op that only creates a device object - a shader module, a
+    /// pipeline, a layout, a sampler - from constants alone, so the first
+    /// render finds them in `op_caches` and the shader compiles (100 ms+ for
+    /// a big graph, seconds through DX12's compiler) happen where `new` is
+    /// called: on a worker, for the editor. Creating a device object has no
+    /// side effect, so running it early is safe; nothing else runs (the
+    /// vault's `Graph Warm-Up.md`, `217-Instantiation Off the UI Thread.md`).
+    fn warm_up(&mut self, gpu: &GpuDevice, desc: &RtFunctionDesc) -> Result<()> {
+        // In execution order, so an op's inputs are classified before it.
+        let mut constant = vec![false; desc.operations.len()];
+        for &node_idx in &self.execution_order {
+            let operation = &desc.operations[node_idx.index()];
+            constant[node_idx.index()] = creates_device_object_only(operation)
+                && operation.inputs().iter().all(|from| match from {
+                    OutputPinRef::Operation { op, .. } => constant[op.0],
+                    OutputPinRef::Source(source) => {
+                        matches!(desc.sources[source.0], Source::Constant(_))
+                    }
+                });
+        }
+        if !constant.iter().any(|&constant| constant) {
+            return Ok(());
+        }
+
+        // These ops read none of what a frame provides, so the context they
+        // run in is empty: no variables, no render size, fresh pools that
+        // stay empty.
+        let no_variables = Blackboard::default();
+        let mut encoder = None;
+        let mut texture_pool = TexturePool::default();
+        let mut flat_colors = FlatColorLibrary::default();
+        let mut mipmap_generator = MipmapGenerator::default();
+        let mut blitter_cache = BlitterCache::default();
+        let mut shared = SharedContext {
+            gpu,
+            variables: &no_variables,
+            render_size: None,
+            encoder: &mut encoder,
+            texture_pool: &mut texture_pool,
+            flat_colors: &mut flat_colors,
+            mipmap_generator: &mut mipmap_generator,
+            blitter_cache: &mut blitter_cache,
+            audio_capture: None,
+            files_root: None,
+        };
+        for i in 0..self.execution_order.len() {
+            let node_idx = self.execution_order[i];
+            if constant[node_idx.index()] {
+                self.execute_op(node_idx, &[], &mut shared)?;
+            }
+        }
+        // Opened for the Gpu-kind ops, with nothing recorded in it.
+        if let Some(encoder) = encoder {
+            gpu.submit(encoder)?;
+        }
+        Ok(())
     }
 
     pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
@@ -104,9 +166,21 @@ impl RtFunction {
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         for i in 0..self.execution_order.len() {
-            let node_idx = self.execution_order[i];
-            let op_index = OpIndex(node_idx.index());
+            self.execute_op(self.execution_order[i], inputs, shared)?;
+        }
+        Ok(())
+    }
 
+    /// One op of [`Self::execute`]: runs it if its version moved since its
+    /// cached output, which its upstream ops must already have.
+    fn execute_op(
+        &mut self,
+        node_idx: NodeIndex,
+        inputs: &[&VersionedData],
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        let op_index = OpIndex(node_idx.index());
+        {
             // Gather this op's upstream operation outputs (owned Arc clones
             // release the borrow on op_caches before the &mut self phases below).
             let mut operation_outputs: HashMap<OpIndex, Arc<VersionedOutputs>> = HashMap::new();
@@ -155,16 +229,16 @@ impl RtFunction {
                 (OpVersion::DependsOn(v), Some(cached)) => *v != cached.version,
             };
             if !should_execute {
-                continue;
+                return Ok(());
             }
 
             let label = self.graph[node_idx].label().to_owned();
 
             if needs_flush && let Some(encoder) = shared.encoder.take() {
-                shared.wgpu.submit(encoder)?;
+                shared.gpu.submit(encoder)?;
             }
             if node_kind == OpKind::Gpu && shared.encoder.is_none() {
-                *shared.encoder = Some(shared.wgpu.device.create_command_encoder(
+                *shared.encoder = Some(shared.gpu.device.create_command_encoder(
                     &wgpu::CommandEncoderDescriptor {
                         label: Some("RtFunction encoder"),
                     },
@@ -190,7 +264,6 @@ impl RtFunction {
             };
             self.op_caches[op_index.0] = Some(Arc::new(VersionedOutputs { outputs, version }));
         }
-
         Ok(())
     }
 
@@ -205,11 +278,11 @@ impl RtFunction {
     }
 }
 
-fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn Operation>> {
+fn build_operation(gpu: &GpuDevice, desc: &OperationDesc) -> Result<Box<dyn Operation>> {
     Ok(match desc {
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
         OperationDesc::ComputePass(desc) => Box::new(desc.as_ref().clone()),
-        OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(wgpu, desc)?),
+        OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(gpu, desc)?),
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
         OperationDesc::BindGroupLayout(desc) => Box::new(desc.clone()),
@@ -250,11 +323,11 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::DepthStencilAttachment(desc) => Box::new(desc.clone()),
-        OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(wgpu, desc)?),
+        OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(gpu, desc)?),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
         OperationDesc::Fft(desc) => Box::new(OpFFT::new(desc)),
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
-        OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(wgpu, desc)?),
+        OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(gpu, desc)?),
         #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
         #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
@@ -271,4 +344,105 @@ fn build_operation(wgpu: &WgpuContext, desc: &OperationDesc) -> Result<Box<dyn O
         #[cfg(target_arch = "wasm32")]
         OperationDesc::VideoPlayer(_) => return Err(unsupported_in_browser!("Video playback")),
     })
+}
+
+/// Whether the op does nothing but create a GPU object from its inputs: what
+/// [`RtFunction::warm_up`] may run early. Every other op reads a frame's
+/// state, allocates from the pools or has a side effect.
+fn creates_device_object_only(desc: &OperationDesc) -> bool {
+    match desc {
+        OperationDesc::ShaderModule(_)
+        | OperationDesc::BindGroupLayout(_)
+        | OperationDesc::Sampler(_)
+        | OperationDesc::RenderPipeline(_)
+        | OperationDesc::ComputePipeline(_) => true,
+        OperationDesc::RenderPass(_)
+        | OperationDesc::ComputePass(_)
+        | OperationDesc::FrameHistoryRead(_)
+        | OperationDesc::FrameHistoryWrite(_)
+        | OperationDesc::BindGroup(_)
+        | OperationDesc::FlatColorImage(_)
+        | OperationDesc::UninitializedDepth(_)
+        | OperationDesc::UninitializedImage(_)
+        | OperationDesc::LoadFile(_)
+        | OperationDesc::EmbeddedFile(_)
+        | OperationDesc::DecodeImage(_)
+        | OperationDesc::VertexBuffer(_)
+        | OperationDesc::IndexBuffer(_)
+        | OperationDesc::UniformBuffer(_)
+        | OperationDesc::ColorAttachment(_)
+        | OperationDesc::DepthStencilAttachment(_)
+        | OperationDesc::MathExpression(_)
+        | OperationDesc::FloatToText(_)
+        | OperationDesc::TextTemplate(_)
+        | OperationDesc::ParseFont(_)
+        | OperationDesc::ParseString(_)
+        | OperationDesc::PlainTextToRichText(_)
+        | OperationDesc::MarkdownToRichText(_)
+        | OperationDesc::AnimateTextFall(_)
+        | OperationDesc::AnimateTextRotate(_)
+        | OperationDesc::AnimateTextScale(_)
+        | OperationDesc::ShapeText(_)
+        | OperationDesc::GenerateGlyphAtlas(_)
+        | OperationDesc::TextMesher(_)
+        | OperationDesc::ResizeImage(_)
+        | OperationDesc::ImageSize(_)
+        | OperationDesc::ImageSizeComponent(_)
+        | OperationDesc::ImageSizeFromComponents(_)
+        | OperationDesc::MultiChannelBufferToImage(_)
+        | OperationDesc::Convert(_)
+        | OperationDesc::ConvertTimeToFloat(_)
+        | OperationDesc::ConvertFloatToInt(_)
+        | OperationDesc::Switcher(_)
+        | OperationDesc::OrbitCamera(_)
+        | OperationDesc::AudioInput(_)
+        | OperationDesc::Fft(_)
+        | OperationDesc::AudioVolume(_)
+        | OperationDesc::PerChannel(_)
+        | OperationDesc::VideoPlayer(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Runtime;
+    use crate::operations::{OpShaderModuleDesc, ShaderLanguage, ShaderStage};
+
+    fn shader_module_desc(code: &str) -> RtFunctionDesc {
+        RtFunctionDesc {
+            operations: vec![OperationDesc::ShaderModule(OpShaderModuleDesc {
+                label: None,
+                code: code.to_owned(),
+                language: ShaderLanguage::Wgsl,
+                stage: ShaderStage::Fragment,
+                entry_point: "main".to_owned(),
+            })],
+            sources: vec![],
+            output: None,
+            variables: vec![],
+        }
+    }
+
+    #[test]
+    fn a_constant_shader_module_is_built_by_new() {
+        let runtime = Runtime::new_headless().unwrap();
+        let function = RtFunction::new(
+            runtime.gpu(),
+            &shader_module_desc("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }"),
+        )
+        .unwrap();
+        assert!(function.op_caches[0].is_some());
+    }
+
+    #[test]
+    fn a_shader_the_gpu_rejects_fails_simulate_on_a_worker_thread() {
+        let runtime = Runtime::new_headless().unwrap();
+        let handle = runtime.handle();
+        let desc = shader_module_desc("this is not WGSL");
+        let simulated = std::thread::spawn(move || handle.simulate(&desc))
+            .join()
+            .unwrap();
+        assert!(simulated.is_err());
+    }
 }

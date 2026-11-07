@@ -76,7 +76,7 @@ impl OpComputePassDesc {
         for slot in &self.storage_outputs {
             let size = ctx.resolve(&slot.size)?.0;
             let texture = ctx.texture_pool.acquire(
-                &ctx.wgpu.device,
+                &ctx.gpu.device,
                 &TextureSpec {
                     size,
                     format: slot.format,
@@ -161,7 +161,7 @@ impl OpComputePassDesc {
                 .collect();
             bind_groups.push((
                 *group_index,
-                ctx.wgpu
+                ctx.gpu
                     .device
                     .create_bind_group(&wgpu::BindGroupDescriptor {
                         layout: &layout,

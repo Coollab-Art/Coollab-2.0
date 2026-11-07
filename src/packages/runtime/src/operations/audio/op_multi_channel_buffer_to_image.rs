@@ -37,7 +37,7 @@ impl Operation for OpMultiChannelBufferToImageDesc {
             .context("the multi-channel audio buffer has no data to make an image of")?;
 
         let texture = ctx.texture_pool.acquire(
-            &ctx.wgpu.device,
+            &ctx.gpu.device,
             &TextureSpec {
                 size,
                 format: wgpu::TextureFormat::R32Float,
@@ -57,7 +57,7 @@ impl Operation for OpMultiChannelBufferToImageDesc {
             }
         }
 
-        ctx.wgpu.queue.write_texture(
+        ctx.gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &texture,
                 mip_level: 0,

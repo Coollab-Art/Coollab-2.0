@@ -6,19 +6,55 @@ use std::sync::Mutex;
 use utils::lock;
 use wgpu::{ExperimentalFeatures, MemoryHints, Trace};
 
-/// Owns the wgpu adapter, device, queue, and (optionally) a surface. Created
-/// once per `Runtime` and threaded through every GPU node. Sets up custom
-/// error handlers so device-loss and uncaptured wgpu errors surface as
-/// `Result`s instead of panicking, and owns `submit()`, the single flush point
-/// where deferred command-encoder errors are captured - see `27-Wgpu Error
-/// Handling.md`, `150-Encoder Submit Error Scope.md` and
-/// `32-Device Loss Check in render().md`.
-// TODO(GPU) splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
-#[derive(Debug)]
-pub struct WgpuContext {
+/// A number that moves each time the device is recreated, so a simulation
+/// built for the old one is refused rather than run against the new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceGeneration(u64);
+
+/// The device, its queue and the adapter it came from: what creating a GPU
+/// object needs. Clonable to any thread - a `RuntimeHandle` carries one, so a
+/// simulation is instantiated on a worker - and stamped with which creation
+/// of the device it is. Owns `submit()`, the single flush point where deferred
+/// command-encoder errors are captured - see `27-Wgpu Error Handling.md`,
+/// `150-Encoder Submit Error Scope.md` and `32-Device Loss Check in render().md`.
+#[derive(Debug, Clone)]
+pub struct GpuDevice {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    pub generation: DeviceGeneration,
+}
+
+impl GpuDevice {
+    /// Turns the async wgpu errors `callback` provokes into an `Err`, phrased as
+    /// "GPU failed to {what_failed}". wgpu reports most GPU failures out-of-band
+    /// rather than returning them, so any call that can fail asynchronously
+    /// (resource creation, command submission) belongs inside one of these.
+    /// The error scopes are per thread, so a worker's errors are its own.
+    /// See `27-Wgpu Error Handling.md`.
+    pub fn catch_errors<T>(&self, what_failed: &str, callback: impl FnOnce() -> T) -> Result<T> {
+        catch_device_errors(&self.device, what_failed, callback)
+    }
+
+    /// The only place render-pass validation errors can be caught: wgpu defers them
+    /// (draw calls, bind-group compatibility, vertex-buffer limits) to `finish()`, so
+    /// a scope around the render pass itself catches nothing. Always flush through
+    /// here rather than `queue.submit([encoder.finish()])`.
+    /// See `150-Encoder Submit Error Scope.md`.
+    pub fn submit(&self, encoder: wgpu::CommandEncoder) -> Result<()> {
+        self.catch_errors("record commands", || self.queue.submit([encoder.finish()]))?;
+        Ok(())
+    }
+}
+
+/// The [`GpuDevice`] with its error handlers and (optionally) a surface.
+/// Created once per `Runtime`. Sets up custom error handlers so device-loss
+/// and uncaptured wgpu errors surface as `Result`s instead of panicking -
+/// see `27-Wgpu Error Handling.md` and `32-Device Loss Check in render().md`.
+// TODO(GPU) splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
+#[derive(Debug)]
+pub struct WgpuContext {
+    pub gpu: GpuDevice,
     pub surface: Option<wgpu::Surface<'static>>, // TODO(GPU) do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
     pub surface_config: Option<wgpu::SurfaceConfiguration>,
     /// Checked and cleared by `take_device_lost_error()`.
@@ -106,10 +142,10 @@ impl WgpuContext {
             .context("creating the window's surface")?;
         let mut context = Self::create(&instance, Some(&surface)).await?;
 
-        let surface_capabilities = surface.get_capabilities(&context.adapter);
+        let surface_capabilities = surface.get_capabilities(&context.gpu.adapter);
         let surface_config = configure_default_surface(
             &surface,
-            &context.device,
+            &context.gpu.device,
             &surface_capabilities,
             window_size,
         );
@@ -137,9 +173,12 @@ impl WgpuContext {
         setup_device_error_handlers(&device, &device_lost_message, &uncaptured_error);
 
         WgpuContext {
-            adapter,
-            device,
-            queue,
+            gpu: GpuDevice {
+                adapter,
+                device,
+                queue,
+                generation: DeviceGeneration(0),
+            },
             surface: None,
             surface_config: None,
             device_lost_message,
@@ -159,9 +198,12 @@ impl WgpuContext {
         setup_device_error_handlers(&device, &device_lost_message, &uncaptured_error);
 
         Ok(WgpuContext {
-            adapter,
-            device,
-            queue,
+            gpu: GpuDevice {
+                adapter,
+                device,
+                queue,
+                generation: DeviceGeneration(0),
+            },
             surface: None,
             surface_config: None,
             device_lost_message,
@@ -169,7 +211,9 @@ impl WgpuContext {
         })
     }
 
-    /// The adapter and surface survive device loss; only device + queue need replacement.
+    /// The adapter and surface survive device loss; only device + queue need
+    /// replacement, and the generation moves so that what was built for the
+    /// lost device is refused.
     pub fn recreate_device(&mut self) -> Result<()> {
         // TODO(Web) a browser can't block on the device request.
         #[allow(
@@ -177,8 +221,9 @@ impl WgpuContext {
             reason = "TODO(Web): a browser cannot block on the device request"
         )]
         let (device, queue) = pollster::block_on(
-            self.adapter
-                .request_device(&device_descriptor(&self.adapter)),
+            self.gpu
+                .adapter
+                .request_device(&device_descriptor(&self.gpu.adapter)),
         )
         .context("Failed to recreate GPU device")?;
 
@@ -187,8 +232,12 @@ impl WgpuContext {
         if let (Some(surface), Some(surface_config)) = (&self.surface, &self.surface_config) {
             surface.configure(&device, surface_config);
         }
-        self.device = device;
-        self.queue = queue;
+        self.gpu = GpuDevice {
+            adapter: self.gpu.adapter.clone(),
+            device,
+            queue,
+            generation: DeviceGeneration(self.gpu.generation.0 + 1),
+        };
         Ok(())
     }
 
@@ -200,25 +249,6 @@ impl WgpuContext {
         lock(&self.uncaptured_error).take()
     }
 
-    /// Turns the async wgpu errors `callback` provokes into an `Err`, phrased as
-    /// "GPU failed to {what_failed}". wgpu reports most GPU failures out-of-band
-    /// rather than returning them, so any call that can fail asynchronously
-    /// (resource creation, command submission) belongs inside one of these.
-    /// See `27-Wgpu Error Handling.md`.
-    pub fn catch_errors<T>(&self, what_failed: &str, callback: impl FnOnce() -> T) -> Result<T> {
-        catch_device_errors(&self.device, what_failed, callback)
-    }
-
-    /// The only place render-pass validation errors can be caught: wgpu defers them
-    /// (draw calls, bind-group compatibility, vertex-buffer limits) to `finish()`, so
-    /// a scope around the render pass itself catches nothing. Always flush through
-    /// here rather than `queue.submit([encoder.finish()])`.
-    /// See `150-Encoder Submit Error Scope.md`.
-    pub fn submit(&self, encoder: wgpu::CommandEncoder) -> Result<()> {
-        self.catch_errors("record commands", || self.queue.submit([encoder.finish()]))?;
-        Ok(())
-    }
-
     pub fn resize(&mut self, size: ImageSize) {
         let Some(surface_config) = &mut self.surface_config else {
             return;
@@ -226,14 +256,13 @@ impl WgpuContext {
         surface_config.width = size.width();
         surface_config.height = size.height();
         if let Some(surface) = &self.surface {
-            surface.configure(&self.device, surface_config);
+            surface.configure(&self.gpu.device, surface_config);
         }
     }
 }
 
-/// [`WgpuContext::catch_errors`] on a device the caller holds apart from its
-/// context, so the callback may borrow the context's owner mutably.
-pub fn catch_device_errors<T>(
+/// [`GpuDevice::catch_errors`].
+fn catch_device_errors<T>(
     device: &wgpu::Device,
     what_failed: &str,
     callback: impl FnOnce() -> T,

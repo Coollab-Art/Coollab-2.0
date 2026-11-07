@@ -10,6 +10,9 @@
 
 // No console window next to a released Coollab. Debug builds keep it, for the logs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Proving a `Simulation` is `Send` (the compile task hands one over) unfolds
+// wgpu's types deeper than the default limit of 128, as in `runtime`.
+#![recursion_limit = "256"]
 
 mod cleanup_prompt;
 mod color_emoji;

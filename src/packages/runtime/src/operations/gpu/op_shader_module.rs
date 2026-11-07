@@ -41,7 +41,7 @@ impl Operation for OpShaderModule {
             }
         };
 
-        let module = make_shader_module(ctx.wgpu, source)?;
+        let module = make_shader_module(ctx.gpu, source)?;
         Ok(vec![Data::Shader(Arc::new(CompiledShader {
             module,
             entry_point: self.entry_point.clone(),
@@ -61,8 +61,7 @@ impl Operation for OpShaderModule {
 
 /// Captures wgpu's async errors, which `create_shader_module` alone
 /// would not surface (see `27-Wgpu Error Handling.md`).
-// TODO(Runtime) Built on the UI thread, at the first render after each recompile - 100ms+ for a big graph, seconds with DX12's shader compiler. Build it while instantiating, inside the compile task (the vault's `Graph Warm-Up.md`).
-fn make_shader_module(ctx: &WgpuContext, source: wgpu::ShaderSource) -> Result<wgpu::ShaderModule> {
+fn make_shader_module(ctx: &GpuDevice, source: wgpu::ShaderSource) -> Result<wgpu::ShaderModule> {
     ctx.catch_errors("compile shader", || {
         ctx.device
             .create_shader_module(wgpu::ShaderModuleDescriptor {

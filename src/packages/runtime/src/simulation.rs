@@ -5,6 +5,7 @@
 //! the `Runtime`.
 
 use crate::audio::AudioLease;
+use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::RtFunction;
 use crate::prelude::*;
 use std::time::Duration;
@@ -16,11 +17,6 @@ use web_time::Instant;
 /// has to be instantiated again, against the recreated device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceLost;
-
-/// A number that moves each time the device is recreated, so a simulation
-/// built for the old one is refused rather than run against the new.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DeviceGeneration(pub(crate) u64);
 
 /// A live function with its clock and the state its ops keep, owned by
 /// whoever renders it: the preview, an export, a test (`216-Shared Runtime
