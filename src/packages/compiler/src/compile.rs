@@ -2,21 +2,32 @@
 //! against the body it holds.
 
 use crate::data_graph::{DataNode, ErasedDataNode};
-use crate::ir::{IrGraph, codegen};
-use runtime::operations::prelude::{DataType, RtFunctionDesc};
+use crate::ir::{IrGraph, codegen, codegen_unit};
+use runtime::operations::prelude::{DataType, FunctionId, Module, ModuleBuilder};
 use utils::Result;
 use utils::internal_error;
 
-/// **The whole compiler for one compilation unit**: expand `node` into a fresh
-/// `IrGraph`, then codegen that into the executable desc. Run once for the root
-/// and once per *gated* container body (a switcher scene, a frame-history
-/// fallback, a `PerChannel` inner) - which is why `codegen` re-enters here.
-/// The unit's own blackboard variables travel on the desc it returns (each
-/// `DtnVariable` carries its declaration), so a gated unit declares variables
-/// like any other.
-/// See `135-Dtn Nodes and Compiler Phases.md` and `85-IrGraph and OpList.md`.
-pub fn compile(node: Box<dyn ErasedDataNode>) -> Result<RtFunctionDesc> {
+/// **The whole compiler**: expand `node` into a fresh `IrGraph`, then codegen
+/// that into the module the runtime runs, `node` its entry function. Each
+/// *gated* container body (a switcher scene, a frame-history fallback, a
+/// `PerChannel` inner) is a compilation unit of its own (`compile_unit`), a
+/// function of the module its container calls. A unit's own blackboard
+/// variables travel on its function (each `DtnVariable` carries its
+/// declaration), so a gated unit declares variables like any other.
+/// See `135-Dtn Nodes and Compiler Phases.md`, `85-IrGraph and OpList.md` and
+/// `222-Flat Module.md`.
+pub fn compile(node: Box<dyn ErasedDataNode>) -> Result<Module> {
     codegen(&expand(node)?)
+}
+
+/// One gated body: compiled into a function of `module`, with the functions
+/// it calls in turn.
+pub(crate) fn compile_unit(
+    node: Box<dyn ErasedDataNode>,
+    module: &mut ModuleBuilder,
+) -> Result<FunctionId> {
+    let function = codegen_unit(&expand(node)?, module)?;
+    module.add(function)
 }
 
 /// The **expand** phase on its own: `node` into a fresh `IrGraph`, its output

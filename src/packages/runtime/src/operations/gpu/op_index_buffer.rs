@@ -73,7 +73,7 @@ impl Operation for OpIndexBufferDesc {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::INDEX, self.data.bytes())?;
 
         Ok(vec![Data::IndexBuffer(IndexBufferData {

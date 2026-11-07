@@ -30,7 +30,7 @@ impl Operation for OpParseFont {
         self.desc.label.as_deref().unwrap_or("Parse Font")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bytes = ctx.resolve(&self.desc.data)?.0;
 
         // Only runs when the bytes changed (`version`), so this is a new font.

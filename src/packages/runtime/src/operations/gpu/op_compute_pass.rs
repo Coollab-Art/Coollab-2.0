@@ -180,7 +180,7 @@ impl Operation for OpComputePass {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         Ok(self.dispatch(ctx)?.into_iter().map(Data::Image).collect())
     }
 }

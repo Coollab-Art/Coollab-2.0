@@ -3,8 +3,8 @@ use crate::graph::key_pass::{KeyContext, Leaf, key_kind, op_key};
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 use crate::operations::OpVideoPlayer;
 use crate::operations::{
-    OpFrameHistoryRead, OpMathExpression, OpParseFont, OpPerChannel, OpSwitcher, OpTextTemplate,
-    OpUniformBuffer,
+    FunctionId, Module, OpMathExpression, OpParseFont, OpTextTemplate, OpUniformBuffer,
+    SwitcherState,
 };
 use crate::prelude::*;
 use std::collections::HashSet;
@@ -12,10 +12,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(target_arch = "wasm32")]
 use utils::unsupported_in_browser;
-use variables::prelude::{Blackboard, VariableStore};
+use variables::prelude::Blackboard;
 use wgpu::util::StagingBelt;
 
-/// What instantiating a function needs: the device it builds for, the store
+/// What instantiating a module needs: the device it builds for, the store
 /// its warm-up publishes into, and the files root a relative path reads
 /// under.
 pub(crate) struct InstantiationContext<'a> {
@@ -24,54 +24,136 @@ pub(crate) struct InstantiationContext<'a> {
     pub files_root: Option<&'a Path>,
 }
 
-/// The runtime's live, executable form of an `RtFunctionDesc`. A pull
-/// computes every reachable op's key, then runs, in index order, the ones
-/// whose output is not at hand - operands come before their consumers,
-/// which `new` verifies. An output a later pull can reuse is published in
-/// the `CacheStore`, where any pull of any simulation finds it by key; the
-/// others are dropped after their last reader. An op nobody reaches from the
-/// output or a sink never runs. See `85-IrGraph and OpList.md`,
-/// `graph/key_pass.rs`, `218-Keys and Pull Execution.md` and `219-Cache Store.md`.
+/// A `Module` ready to run: each function's ops built and planned, its
+/// constant ops warmed. A pull of a function computes every reachable op's
+/// key, then runs, in index order, the ones whose output is not at hand -
+/// operands come before their consumers, which loading verifies. An output a
+/// later pull can reuse is published in the `CacheStore`, where any pull of
+/// any simulation finds it by key; the others are dropped after their last
+/// reader. An op nobody reaches from the output or a sink never runs. A call
+/// pulls the function it calls, the same way. See `85-IrGraph and
+/// OpList.md`, `graph/key_pass.rs`, `218-Keys and Pull Execution.md`,
+/// `219-Cache Store.md` and `222-Flat Module.md`.
 #[derive(Debug)]
-pub struct RtFunction {
+pub struct LoadedModule {
+    module: Arc<Module>,
+    functions: HashMap<FunctionId, LoadedFunction>,
+    /// The ops the warm-up ran, by function.
+    warmed: Vec<(FunctionId, OpIndex)>,
+}
+
+#[derive(Debug)]
+struct LoadedFunction {
     desc: Arc<RtFunctionDesc>,
     /// Indexed by `OpIndex`, like `desc.operations`.
     ops: Vec<Box<dyn Operation>>,
-    /// This instance among all the runtime's: what a file read with no
-    /// content hash keys itself on (`KeyKind::UnhashedFile`).
-    instance: u64,
     /// Each op's configuration key, computed once.
     config_keys: Vec<Key>,
     /// Each `Source::Constant`'s key, computed once; `None` for other sources.
     constant_keys: Vec<Option<Key>>,
     plan: ExecutionPlan,
-    /// The last outputs of the output op and of the sinks: what
-    /// `output_data` reads, and what tells a sink its effect - writing this
-    /// simulation's ring - already happened for its key, which no other
-    /// simulation's entry can say.
+}
+
+/// Where a call is, from the entry function: a hash chain of the call sites
+/// that led to it. What a call's state is kept under, so the same function
+/// called from two places keeps two states.
+// TODO(Runtime) A call site is its op's index and a slot in the op, which a
+// recompile may move: state carried over across recompiles needs the
+// authored node's id instead (`222-Flat Module.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CallPath(Key);
+
+impl CallPath {
+    pub(crate) fn entry() -> Self {
+        Self(Key::of(&"entry"))
+    }
+
+    /// The call `op` makes, the `slot`-th of its calls (a switcher's scene,
+    /// a per-channel body's channel).
+    pub(crate) fn call(self, op: OpIndex, slot: usize) -> Self {
+        Self(Key::of(&(self.0, op.0, slot)))
+    }
+}
+
+/// What a simulation keeps between pulls: per call, its roots' last outputs
+/// and keys; its frame-history rings; its switchers' selection.
+#[derive(Debug)]
+pub(crate) struct SimulationState {
+    /// This simulation among all the runtime's: what a file read with no
+    /// content hash keys itself on (`KeyKind::UnhashedFile`).
+    pub instance: u64,
+    calls: HashMap<CallPath, CallMemory>,
+    pub frame_histories: FrameHistoryStore,
+    // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
+    // redesigns it (`222-Flat Module.md`).
+    pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
+    /// The ops that ran in the last pull of the entry, calls included.
+    // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
+    // wants for the executor, built the first time someone needs to see it.
+    executed: Vec<(CallPath, OpIndex)>,
+}
+
+impl SimulationState {
+    pub fn new() -> Self {
+        static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(0);
+        Self {
+            instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
+            calls: HashMap::new(),
+            frame_histories: FrameHistoryStore::default(),
+            switchers: HashMap::new(),
+            executed: Vec::new(),
+        }
+    }
+
+    pub fn begin_pull(&mut self) {
+        self.executed.clear();
+    }
+
+    /// The ops of the entry function that ran in the last pull.
+    #[cfg(test)]
+    pub fn executed_ops(&self) -> Vec<OpIndex> {
+        self.executed
+            .iter()
+            .filter(|(path, _)| *path == CallPath::entry())
+            .map(|(_, op)| *op)
+            .collect()
+    }
+}
+
+/// What a call keeps between pulls.
+#[derive(Debug)]
+struct CallMemory {
+    /// The last outputs of the output op and of the sinks: what the call
+    /// returns, and what tells a sink its effect - writing this simulation's
+    /// ring - already happened for its key, which no other simulation's
+    /// entry can say.
     root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
-    /// This pull's outputs that are not kept past it, held until their last
-    /// reader ran.
-    transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
-    /// This pull's keys; `None` for an op that is unreachable, or that the
-    /// warm-up left cold.
-    keys: Vec<Option<Key>>,
     /// The last pull's keys: an output is published only when its key is
     /// the same as last pull's, since a key that changes every pull is never
     /// asked for again.
     previous_keys: Vec<Option<Key>>,
-    /// The ops that ran in the last pull, or in the warm-up before the first,
-    /// in index order.
-    // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
-    // wants for the executor, built the first time someone needs to see it.
-    executed: Vec<OpIndex>,
-    frame_histories: FrameHistoryStore,
 }
 
-/// What `RtFunction::new` derives from the desc, so a pull only reads it:
-/// which ops a pull may run, which outputs may outlive it, and when the
+impl CallMemory {
+    fn new(op_count: usize) -> Self {
+        Self {
+            root_outputs: vec![None; op_count],
+            previous_keys: vec![None; op_count],
+        }
+    }
+}
+
+/// What a call returned: its output, keyed, and what degrades it.
+#[derive(Debug, Clone)]
+pub(crate) struct CallOutput {
+    pub data: KeyedData,
+    pub warnings: Vec<Error>,
+}
+
+/// What `LoadedModule::load` derives from a function, so a pull only reads
+/// it: which ops a pull may run, which outputs may outlive it, and when the
 /// others are dropped. The runtime computes it rather than trusting the
-/// desc: a wrong answer here frees a texture something still reads.
+/// module: a wrong answer here frees a texture something still reads.
 #[derive(Debug)]
 struct ExecutionPlan {
     /// The output or a sink depends on the op.
@@ -92,14 +174,365 @@ struct ExecutionPlan {
     reads_files: Vec<bool>,
 }
 
-impl RtFunction {
-    pub(crate) fn new(context: &InstantiationContext, desc: Arc<RtFunctionDesc>) -> Result<Self> {
-        static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(0);
+/// One pull of one call: its keys and its transients, which live only as
+/// long as the pull.
+struct Pull<'a> {
+    function: &'a LoadedFunction,
+    path: CallPath,
+    arguments: &'a [KeyedData],
+    memory: CallMemory,
+    /// This pull's outputs that are not kept past it, held until their last
+    /// reader ran.
+    transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
+    /// This pull's keys; `None` for an op that is unreachable, or that the
+    /// warm-up left cold.
+    keys: Vec<Option<Key>>,
+}
+
+impl LoadedModule {
+    pub(crate) fn load(context: &InstantiationContext, module: Arc<Module>) -> Result<Self> {
+        let functions = module
+            .functions()
+            .map(|(id, desc)| Ok((id, LoadedFunction::new(desc.clone())?)))
+            .collect::<Result<HashMap<_, _>>>()?;
+        let mut loaded = Self {
+            module,
+            functions,
+            warmed: Vec::new(),
+        };
+        let mut warmed = Vec::new();
+        for (&id, function) in &loaded.functions {
+            warmed.extend(
+                function
+                    .warm_up(&loaded, context)?
+                    .into_iter()
+                    .map(|op| (id, op)),
+            );
+        }
+        loaded.warmed = warmed;
+        Ok(loaded)
+    }
+
+    pub fn module(&self) -> &Arc<Module> {
+        &self.module
+    }
+
+    /// The ops of the entry function the warm-up ran.
+    #[cfg(test)]
+    pub(crate) fn warmed_ops(&self) -> Vec<OpIndex> {
+        self.warmed
+            .iter()
+            .filter(|(function, _)| *function == self.module.entry())
+            .map(|(_, op)| *op)
+            .collect()
+    }
+
+    fn function(&self, id: FunctionId) -> Result<&LoadedFunction> {
+        self.functions
+            .get(&id)
+            .ok_or_else(|| internal_error!("the module has no function {id:?}"))
+    }
+
+    /// One pull of the entry function.
+    pub(crate) fn pull_entry(
+        &self,
+        state: &mut SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Option<CallOutput>> {
+        state.begin_pull();
+        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
+    }
+
+    /// One pull of `function`, called at `path` with `arguments` - what its
+    /// `GraphInput` sources read (the entry passes `&[]`; a `PerChannel` the
+    /// channel buffer; a transition its two images and the progress).
+    /// Computes every reachable op's key, then runs the ops whose output is
+    /// not at hand, in index order.
+    pub(crate) fn pull(
+        &self,
+        state: &mut SimulationState,
+        function: FunctionId,
+        path: CallPath,
+        arguments: &[KeyedData],
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Option<CallOutput>> {
+        let function = self.function(function)?;
+        let op_count = function.desc.operations.len();
+        let mut memory = state
+            .calls
+            .remove(&path)
+            .unwrap_or_else(|| CallMemory::new(op_count));
+        let previous_keys = std::mem::replace(&mut memory.previous_keys, vec![None; op_count]);
+        let mut pull = Pull {
+            function,
+            path,
+            arguments,
+            memory,
+            transients: HashMap::new(),
+            keys: vec![None; op_count],
+        };
+        let result = pull.run(self, state, shared, &previous_keys);
+        pull.memory.previous_keys = pull.keys.clone();
+        let output = pull.output();
+        state.calls.insert(path, pull.memory);
+        result?;
+        Ok(output)
+    }
+}
+
+impl Pull<'_> {
+    fn run(
+        &mut self,
+        module: &LoadedModule,
+        state: &mut SimulationState,
+        shared: &mut SharedContext<'_>,
+        previous_keys: &[Option<Key>],
+    ) -> Result<()> {
+        let function = self.function;
+        let desc = &function.desc;
+        for (index, operation) in desc.operations.iter().enumerate() {
+            if !function.plan.reachable[index] {
+                continue;
+            }
+            let key = op_key(
+                OpIndex(index),
+                operation,
+                &self.key_context(state.instance, shared),
+            )
+            .with_context(|| format!("Operation \"{}\" failed", function.ops[index].label()))?;
+            self.keys[index] = Some(key);
+            if !function.plan.publishes[index] {
+                continue;
+            }
+            if function.plan.is_root[index] {
+                let root = OpIndex(index);
+                match shared.store.get(key) {
+                    Some(published) => self.adopt_published_root(root, published),
+                    None => self.publish_root_once_stable(root, key, previous_keys, shared.frame),
+                }
+            } else {
+                // What this simulation uses stays in the store, read this
+                // pull or not: an op upstream of a hit is never asked for.
+                shared.store.touch(key);
+            }
+        }
+
+        let runs = self.ops_to_run(|op| function.plan.is_root[op.0], shared.store);
+        let result = (|| {
+            for (index, &runs) in runs.iter().enumerate() {
+                let (Some(key), true) = (self.keys[index], runs) else {
+                    continue;
+                };
+                let op = OpIndex(index);
+                let outputs = self.execute_op(module, state, op, key, shared)?;
+                // Kept for later pulls only when its key held still: one
+                // that changes every pull would fill the store with outputs
+                // nobody asks for again.
+                if function.plan.publishes[index] && previous_keys[index] == Some(key) {
+                    shared.frame.publish_on_submit(outputs);
+                }
+                for operand in desc.operations[index].input_operations() {
+                    if function.plan.last_reader[operand.0] == Some(op) {
+                        self.transients.remove(&operand);
+                    }
+                }
+            }
+            Ok(())
+        })();
+        // What a reader that did not run left behind.
+        self.transients.clear();
+        result
+    }
+
+    /// Takes what another simulation, or this call before a recompile,
+    /// published under the root's key.
+    fn adopt_published_root(&mut self, root: OpIndex, published: Arc<KeyedOutputs>) {
+        let own = &mut self.memory.root_outputs[root.0];
+        if own
+            .as_ref()
+            .is_none_or(|outputs| outputs.key != published.key)
+        {
+            *own = Some(published);
+        }
+    }
+
+    /// Publishes the root's own output once its key held still: a root
+    /// does not run while its output is at hand, so its execution alone
+    /// would never publish it.
+    fn publish_root_once_stable(
+        &self,
+        root: OpIndex,
+        key: Key,
+        previous_keys: &[Option<Key>],
+        frame: &mut FrameEncoder,
+    ) {
+        if let Some(own) = &self.memory.root_outputs[root.0]
+            && own.key == key
+            && previous_keys[root.0] == Some(key)
+        {
+            frame.publish_on_submit(own.clone());
+        }
+    }
+
+    /// Which ops run: a `wanted` op whose output is not at hand, then each
+    /// operand of something that runs whose output is not at hand either.
+    /// A consumer comes after its operands, so one walk back from the end
+    /// decides it; an output at hand cuts its whole upstream.
+    fn ops_to_run(&self, wanted: impl Fn(OpIndex) -> bool, store: &CacheStore) -> Vec<bool> {
+        let operations = &self.function.desc.operations;
+        let mut runs = vec![false; operations.len()];
+        for index in (0..operations.len()).rev() {
+            let Some(key) = self.keys[index] else {
+                continue;
+            };
+            let op = OpIndex(index);
+            if wanted(op) && !self.has_output(op, key, store) {
+                runs[index] = true;
+            }
+            if !runs[index] {
+                continue;
+            }
+            for operand in operations[index].input_operations() {
+                if let Some(operand_key) = self.keys[operand.0]
+                    && !self.has_output(operand, operand_key, store)
+                {
+                    runs[operand.0] = true;
+                }
+            }
+        }
+        runs
+    }
+
+    /// Whether `op`'s output under `key` is at hand: a root's last output, or
+    /// a published entry of the store.
+    fn has_output(&self, op: OpIndex, key: Key, store: &CacheStore) -> bool {
+        self.memory.root_outputs[op.0]
+            .as_ref()
+            .is_some_and(|outputs| outputs.key == key)
+            || (self.function.plan.publishes[op.0] && store.get(key).is_some())
+    }
+
+    fn inputs<'b>(&'b self, store: &'b CacheStore) -> OpInputs<'b> {
+        OpInputs {
+            transients: &self.transients,
+            root_outputs: &self.memory.root_outputs,
+            store,
+            keys: &self.keys,
+            sources: &self.function.desc.sources,
+            constant_keys: &self.function.constant_keys,
+            arguments: self.arguments,
+        }
+    }
+
+    fn key_context<'b>(&'b self, instance: u64, shared: &'b SharedContext<'_>) -> KeyContext<'b> {
+        KeyContext {
+            inputs: self.inputs(shared.store),
+            config_keys: &self.function.config_keys,
+            instance,
+            pull: shared.pull,
+            variables: shared.variables,
+            render_size: shared.render_size,
+            audio_capture: shared.audio_capture,
+            files_root: shared.files_root,
+        }
+    }
+
+    /// Runs one op and keeps its outputs under `key` - as the call's root, or
+    /// as a transient until its last reader - and returns them, for the
+    /// caller to publish. Its operands' outputs must be at hand. What
+    /// degrades them comes along: the op's own warnings, its calls' and its
+    /// operands'.
+    fn execute_op(
+        &mut self,
+        module: &LoadedModule,
+        state: &mut SimulationState,
+        op: OpIndex,
+        key: Key,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Arc<KeyedOutputs>> {
+        let operation = &*self.function.ops[op.0];
+        let (outputs, mut warnings) = {
+            let inputs = self.inputs(shared.store);
+            let scope = CallScope {
+                module,
+                state: &mut *state,
+                path: self.path,
+                op,
+            };
+            let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, key);
+            let outputs = operation
+                .execute(&mut ctx)
+                .with_context(|| format!("Operation \"{}\" failed", operation.label()))?;
+            (outputs, ctx.take_warnings())
+        };
+        {
+            let inputs = self.inputs(shared.store);
+            for operand in self.function.desc.operations[op.0].input_operations() {
+                if let Ok(operand) = inputs.operation_outputs(operand) {
+                    warnings.extend(operand.warnings.iter().cloned());
+                }
+            }
+        }
+        let outputs = Arc::new(KeyedOutputs {
+            key,
+            outputs,
+            warnings: deduplicated(warnings),
+        });
+        if self.function.plan.is_root[op.0] {
+            self.memory.root_outputs[op.0] = Some(outputs.clone());
+        } else {
+            // Read from here this pull even when it is published: the store
+            // may not take it.
+            self.transients.insert(op, outputs.clone());
+        }
+        state.executed.push((self.path, op));
+        Ok(outputs)
+    }
+
+    /// The call's output, with its key and what degrades it.
+    fn output(&self) -> Option<CallOutput> {
+        let OutputPinRef::Operation { op, output } = self.function.desc.output? else {
+            // A function's output is always an operation; a bare source
+            // output is degenerate.
+            return None;
+        };
+        let outputs = self.memory.root_outputs[op.0].as_ref()?;
+        Some(CallOutput {
+            data: KeyedData {
+                key: Key::of(&(outputs.key, output)),
+                data: outputs.outputs.get(output)?.clone(),
+            },
+            warnings: outputs.warnings.clone(),
+        })
+    }
+}
+
+/// `warnings`, each once: two operands degraded by the same upstream cause
+/// both carry it.
+fn deduplicated(warnings: Vec<Error>) -> Vec<Error> {
+    let mut seen = HashSet::new();
+    warnings
+        .into_iter()
+        .filter(|warning| seen.insert(format!("{warning:?}")))
+        .collect()
+}
+
+/// What an op running inside a call reaches of its simulation: the module
+/// to call into, and the state kept under its call path.
+pub struct CallScope<'a> {
+    pub(crate) module: &'a LoadedModule,
+    pub(crate) state: &'a mut SimulationState,
+    pub(crate) path: CallPath,
+    pub(crate) op: OpIndex,
+}
+
+impl LoadedFunction {
+    fn new(desc: Arc<RtFunctionDesc>) -> Result<Self> {
         verify_operand_order(&desc)?;
         let ops = desc
             .operations
             .iter()
-            .map(|operation| build_operation(context, operation))
+            .map(build_operation)
             .collect::<Result<Vec<_>>>()?;
         let config_keys = desc.operations.iter().map(Key::of).collect();
         let constant_keys = desc
@@ -113,42 +546,36 @@ impl RtFunction {
                 | Source::GraphInput { .. } => None,
             })
             .collect();
-        let mut function = Self {
+        Ok(Self {
             plan: ExecutionPlan::new(&desc),
-            instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
-            root_outputs: vec![None; desc.operations.len()],
-            transients: HashMap::new(),
-            keys: vec![None; desc.operations.len()],
-            previous_keys: vec![None; desc.operations.len()],
-            executed: Vec::new(),
             desc,
             ops,
             config_keys,
             constant_keys,
-            frame_histories: FrameHistoryStore::default(),
-        };
-        function.warm_up(context)?;
-        Ok(function)
+        })
     }
 
     /// Runs the ops of constant inputs (`is_warmable`) whose output is kept,
     /// published or a root, and not already in the store, with the operands
     /// they need. The first render finds them done, and the slow ones (a
     /// shader compile, 100 ms+ for a big graph and seconds through DX12's
-    /// compiler, a file read, an image decode) happen where `new` is called:
-    /// on a worker, for the editor. What another simulation already
+    /// compiler, a file read, an image decode) happen where the module is
+    /// loaded: on a worker, for the editor. What another simulation already
     /// published is not run again. See the vault's `Graph Warm-Up.md`,
     /// `217-Instantiation Off the UI Thread.md` and `219-Cache Store.md`.
-    fn warm_up(&mut self, context: &InstantiationContext) -> Result<()> {
-        // An `Arc` clone, to read the desc while the loop mutates `self`.
-        let desc = self.desc.clone();
-        let warmable = warmable_ops(&desc);
+    fn warm_up(
+        &self,
+        module: &LoadedModule,
+        context: &InstantiationContext,
+    ) -> Result<Vec<OpIndex>> {
+        let warmable = warmable_ops(&self.desc);
         if !warmable.iter().any(|&warmable| warmable) {
-            return Ok(());
+            return Ok(Vec::new());
         }
         // These ops read nothing a frame provides: no variables, no render
-        // size.
+        // size, no state.
         let no_variables = Blackboard::default();
+        let mut state = SimulationState::new();
         let gpu = context.gpu;
         let store = context.store;
         let mut frame = FrameEncoder::new(
@@ -166,31 +593,43 @@ impl RtFunction {
             audio_capture: None,
             files_root: context.files_root,
         };
+        let mut pull = Pull {
+            function: self,
+            path: CallPath::entry(),
+            arguments: &[],
+            memory: CallMemory::new(self.desc.operations.len()),
+            transients: HashMap::new(),
+            keys: vec![None; self.desc.operations.len()],
+        };
         let warmed = (|| {
-            for (index, operation) in desc.operations.iter().enumerate() {
+            for (index, operation) in self.desc.operations.iter().enumerate() {
                 if warmable[index] && self.plan.reachable[index] {
-                    let key = op_key(OpIndex(index), operation, &self.key_context(&[], &shared))?;
-                    self.keys[index] = Some(key);
+                    let key = op_key(
+                        OpIndex(index),
+                        operation,
+                        &pull.key_context(state.instance, &shared),
+                    )?;
+                    pull.keys[index] = Some(key);
                 }
             }
-            let runs = self.ops_to_run(
+            let runs = pull.ops_to_run(
                 |op| self.plan.publishes[op.0] || self.plan.is_root[op.0],
                 store,
             );
             for (index, &runs) in runs.iter().enumerate() {
-                let (Some(key), true) = (self.keys[index], runs) else {
+                let (Some(key), true) = (pull.keys[index], runs) else {
                     continue;
                 };
                 // An operand whose warm-up failed was left cold: so is this.
-                if desc.operations[index]
+                if self.desc.operations[index]
                     .input_operations()
                     .iter()
-                    .any(|operand| self.keys[operand.0].is_none())
+                    .any(|operand| pull.keys[operand.0].is_none())
                 {
-                    self.keys[index] = None;
+                    pull.keys[index] = None;
                     continue;
                 }
-                match self.execute_op(OpIndex(index), key, &[], &mut shared) {
+                match pull.execute_op(module, &mut state, OpIndex(index), key, &mut shared) {
                     // Without the held-still check: a warmed op's inputs are
                     // constants, so its key cannot move.
                     Ok(outputs) if self.plan.publishes[index] => {
@@ -198,269 +637,17 @@ impl RtFunction {
                     }
                     Ok(_) => {}
                     // Left cold: the frame that needs it runs it, and reports it.
-                    Err(_) if self.plan.reads_files[index] => self.keys[index] = None,
+                    Err(_) if self.plan.reads_files[index] => pull.keys[index] = None,
                     Err(error) => return Err(error),
                 }
             }
             Ok(())
         })();
-        self.transients.clear();
-        self.keys.fill(None);
+        drop(pull);
         let flushed = frame.flush();
         warmed?;
-        flushed
-    }
-
-    pub fn on_before_frame(&mut self, variables: &mut dyn VariableStore) {
-        for operation in &mut self.ops {
-            operation.on_before_frame(variables);
-            for function in operation.live_functions_mut() {
-                function.on_before_frame(variables);
-            }
-        }
-    }
-
-    /// Every operation's current warnings, nested functions' included.
-    pub fn collect_warnings(&self, warnings: &mut Vec<Error>) {
-        for operation in &self.ops {
-            operation.collect_warnings(warnings);
-            for function in operation.live_functions() {
-                function.collect_warnings(warnings);
-            }
-        }
-    }
-
-    /// One pull: computes every reachable op's key, then runs the ops whose
-    /// output is not at hand, in index order. `arguments` are what the
-    /// function was called with, read by its `GraphInput` sources (the
-    /// top-level function passes `&[]`; a `PerChannel` passes the channel
-    /// buffer; a transition its two images and the progress).
-    pub(crate) fn execute(
-        &mut self,
-        arguments: &[KeyedData],
-        shared: &mut SharedContext<'_>,
-    ) -> Result<()> {
-        self.executed.clear();
-        std::mem::swap(&mut self.keys, &mut self.previous_keys);
-        self.keys.fill(None);
-        // An `Arc` clone, to read the desc while the loop mutates `self`.
-        let desc = self.desc.clone();
-        for (index, operation) in desc.operations.iter().enumerate() {
-            if !self.plan.reachable[index] {
-                continue;
-            }
-            let key = op_key(
-                OpIndex(index),
-                operation,
-                &self.key_context(arguments, shared),
-            )
-            .with_context(|| format!("Operation \"{}\" failed", self.ops[index].label()))?;
-            self.keys[index] = Some(key);
-            if !self.plan.publishes[index] {
-                continue;
-            }
-            if self.plan.is_root[index] {
-                let root = OpIndex(index);
-                match shared.store.get(key) {
-                    Some(published) => self.adopt_published_root(root, published),
-                    None => self.publish_root_once_stable(root, key, shared.frame),
-                }
-            } else {
-                // What this simulation uses stays in the store, read this
-                // pull or not: an op upstream of a hit is never asked for.
-                shared.store.touch(key);
-            }
-        }
-
-        let runs = self.ops_to_run(|op| self.plan.is_root[op.0], shared.store);
-        let result = (|| {
-            for (index, &runs) in runs.iter().enumerate() {
-                let (Some(key), true) = (self.keys[index], runs) else {
-                    continue;
-                };
-                let op = OpIndex(index);
-                let outputs = self.execute_op(op, key, arguments, shared)?;
-                // Kept for later pulls only when its key held still: one
-                // that changes every pull would fill the store with outputs
-                // nobody asks for again.
-                if self.plan.publishes[index] && self.previous_keys[index] == Some(key) {
-                    shared.frame.publish_on_submit(outputs);
-                }
-                for operand in desc.operations[index].input_operations() {
-                    if self.plan.last_reader[operand.0] == Some(op) {
-                        self.transients.remove(&operand);
-                    }
-                }
-            }
-            Ok(())
-        })();
-        // What a reader that did not run left behind.
-        self.transients.clear();
-        result
-    }
-
-    /// Takes what another simulation, or this function's instance before a
-    /// recompile, published under the root's key.
-    fn adopt_published_root(&mut self, root: OpIndex, published: Arc<KeyedOutputs>) {
-        let own = &mut self.root_outputs[root.0];
-        if own
-            .as_ref()
-            .is_none_or(|outputs| outputs.key != published.key)
-        {
-            *own = Some(published);
-        }
-    }
-
-    /// Publishes the root's own output once its key held still: a root
-    /// does not run while its output is at hand, so its execution alone
-    /// would never publish it.
-    fn publish_root_once_stable(&self, root: OpIndex, key: Key, frame: &mut FrameEncoder) {
-        if let Some(own) = &self.root_outputs[root.0]
-            && own.key == key
-            && self.previous_keys[root.0] == Some(key)
-        {
-            frame.publish_on_submit(own.clone());
-        }
-    }
-
-    /// Which ops run: a `wanted` op whose output is not at hand, then each
-    /// operand of something that runs whose output is not at hand either.
-    /// A consumer comes after its operands, so one walk back from the end
-    /// decides it; an output at hand cuts its whole upstream.
-    fn ops_to_run(&self, wanted: impl Fn(OpIndex) -> bool, store: &CacheStore) -> Vec<bool> {
-        let mut runs = vec![false; self.desc.operations.len()];
-        for index in (0..self.desc.operations.len()).rev() {
-            let Some(key) = self.keys[index] else {
-                continue;
-            };
-            let op = OpIndex(index);
-            if wanted(op) && !self.has_output(op, key, store) {
-                runs[index] = true;
-            }
-            if !runs[index] {
-                continue;
-            }
-            for operand in self.desc.operations[index].input_operations() {
-                if let Some(operand_key) = self.keys[operand.0]
-                    && !self.has_output(operand, operand_key, store)
-                {
-                    runs[operand.0] = true;
-                }
-            }
-        }
-        runs
-    }
-
-    /// Whether `op`'s output under `key` is at hand: a root's last output, or
-    /// a published entry of the store.
-    fn has_output(&self, op: OpIndex, key: Key, store: &CacheStore) -> bool {
-        self.root_outputs[op.0]
-            .as_ref()
-            .is_some_and(|outputs| outputs.key == key)
-            || (self.plan.publishes[op.0] && store.get(key).is_some())
-    }
-
-    fn key_context<'a>(
-        &'a self,
-        arguments: &'a [KeyedData],
-        shared: &'a SharedContext<'_>,
-    ) -> KeyContext<'a> {
-        KeyContext {
-            inputs: OpInputs {
-                transients: &self.transients,
-                root_outputs: &self.root_outputs,
-                store: shared.store,
-                keys: &self.keys,
-                sources: &self.desc.sources,
-                constant_keys: &self.constant_keys,
-                arguments,
-            },
-            config_keys: &self.config_keys,
-            instance: self.instance,
-            pull: shared.pull,
-            variables: shared.variables,
-            render_size: shared.render_size,
-            audio_capture: shared.audio_capture,
-            files_root: shared.files_root,
-        }
-    }
-
-    /// Runs one op and keeps its outputs under `key` - as the function's
-    /// root, or as a transient until its last reader - and returns them, for
-    /// the caller to publish. Its operands' outputs must be at hand.
-    fn execute_op(
-        &mut self,
-        op: OpIndex,
-        key: Key,
-        arguments: &[KeyedData],
-        shared: &mut SharedContext<'_>,
-    ) -> Result<Arc<KeyedOutputs>> {
-        let outputs = {
-            // Field by field rather than through `key_context`: the op itself
-            // is borrowed mutably alongside.
-            let inputs = OpInputs {
-                transients: &self.transients,
-                root_outputs: &self.root_outputs,
-                store: shared.store,
-                keys: &self.keys,
-                sources: &self.desc.sources,
-                constant_keys: &self.constant_keys,
-                arguments,
-            };
-            let operation = &mut *self.ops[op.0];
-            let mut ctx =
-                GpuContext::new(shared.reborrow(), &mut self.frame_histories, inputs, key);
-            operation
-                .execute(&mut ctx)
-                .with_context(|| format!("Operation \"{}\" failed", operation.label()))?
-        };
-        let outputs = Arc::new(KeyedOutputs { key, outputs });
-        if self.plan.is_root[op.0] {
-            self.root_outputs[op.0] = Some(outputs.clone());
-        } else {
-            // Read from here this pull even when it is published: the store
-            // may not take it.
-            self.transients.insert(op, outputs.clone());
-        }
-        self.executed.push(op);
-        Ok(outputs)
-    }
-
-    pub(crate) fn output_data(&self) -> Option<Data> {
-        match self.desc.output? {
-            OutputPinRef::Operation { op, output } => self.root_outputs[op.0]
-                .as_ref()
-                .and_then(|outputs| outputs.outputs.get(output).cloned()),
-            // A sequence's output is always an operation; a bare source output is degenerate.
-            OutputPinRef::Source(_) => None,
-        }
-    }
-
-    /// The key the output was produced under.
-    pub(crate) fn output_key(&self) -> Option<Key> {
-        match self.desc.output? {
-            OutputPinRef::Operation { op, .. } => {
-                self.root_outputs[op.0].as_ref().map(|outputs| outputs.key)
-            }
-            OutputPinRef::Source(_) => None,
-        }
-    }
-
-    /// The output with its key, as one value to pass to another function.
-    pub(crate) fn keyed_output(&self) -> Option<KeyedData> {
-        Some(KeyedData {
-            key: self.output_key()?,
-            data: self.output_data()?,
-        })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn executed_ops(&self) -> &[OpIndex] {
-        &self.executed
-    }
-
-    pub(crate) fn desc(&self) -> &Arc<RtFunctionDesc> {
-        &self.desc
+        flushed?;
+        Ok(state.executed.into_iter().map(|(_, op)| op).collect())
     }
 }
 
@@ -604,14 +791,11 @@ fn reachable_ops(desc: &RtFunctionDesc, is_root: &[bool]) -> Vec<bool> {
     reachable
 }
 
-fn build_operation(
-    context: &InstantiationContext,
-    desc: &OperationDesc,
-) -> Result<Box<dyn Operation>> {
+fn build_operation(desc: &OperationDesc) -> Result<Box<dyn Operation>> {
     Ok(match desc {
         OperationDesc::RenderPass(desc) => Box::new(desc.as_ref().clone()),
         OperationDesc::ComputePass(desc) => Box::new(desc.as_ref().clone()),
-        OperationDesc::FrameHistoryRead(desc) => Box::new(OpFrameHistoryRead::new(context, desc)?),
+        OperationDesc::FrameHistoryRead(desc) => Box::new(desc.clone()),
         OperationDesc::FrameHistoryWrite(desc) => Box::new(desc.clone()),
         OperationDesc::ShaderModule(desc) => Box::new(desc.clone()),
         OperationDesc::BindGroupLayout(desc) => Box::new(desc.clone()),
@@ -652,11 +836,11 @@ fn build_operation(
         OperationDesc::UninitializedImage(desc) => Box::new(desc.clone()),
         OperationDesc::ColorAttachment(desc) => Box::new(desc.clone()),
         OperationDesc::DepthStencilAttachment(desc) => Box::new(desc.clone()),
-        OperationDesc::Switcher(desc) => Box::new(OpSwitcher::new(context, desc)?),
+        OperationDesc::Switcher(desc) => Box::new(desc.clone()),
         OperationDesc::AudioInput(desc) => Box::new(desc.clone()),
         OperationDesc::Fft(desc) => Box::new(desc.clone()),
         OperationDesc::AudioVolume(desc) => Box::new(desc.clone()),
-        OperationDesc::PerChannel(desc) => Box::new(OpPerChannel::new(context, desc)?),
+        OperationDesc::PerChannel(desc) => Box::new(desc.clone()),
         #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
         OperationDesc::VideoPlayer(desc) => Box::new(OpVideoPlayer::new(desc)),
         #[cfg(all(not(feature = "video"), not(target_arch = "wasm32")))]
@@ -695,16 +879,27 @@ mod tests {
         }
     }
 
-    /// A function of its own, against a store of its own.
-    fn function(runtime: &Runtime, desc: RtFunctionDesc) -> Result<RtFunction> {
-        RtFunction::new(
+    /// A module of `entry` alone.
+    fn module_of(entry: RtFunctionDesc) -> Arc<Module> {
+        Arc::new(Module::new(ModuleBuilder::new(), entry).unwrap())
+    }
+
+    /// A module of `entry` alone, loaded against a store of its own.
+    fn function(runtime: &Runtime, entry: RtFunctionDesc) -> Result<LoadedModule> {
+        LoadedModule::load(
             &InstantiationContext {
                 gpu: runtime.gpu(),
                 store: &CacheStore::default(),
                 files_root: None,
             },
-            Arc::new(desc),
+            Arc::new(Module::new(ModuleBuilder::new(), entry)?),
         )
+    }
+
+    impl LoadedModule {
+        fn entry_plan(&self) -> &ExecutionPlan {
+            &self.functions[&self.module.entry()].plan
+        }
     }
 
     #[test]
@@ -715,7 +910,7 @@ mod tests {
             shader_module_desc("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }"),
         )
         .unwrap();
-        assert_eq!(function.executed_ops(), [OpIndex(0)]);
+        assert_eq!(function.warmed_ops(), [OpIndex(0)]);
     }
 
     #[test]
@@ -723,7 +918,7 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let handle = runtime.handle();
         let desc = shader_module_desc("this is not WGSL");
-        let instantiated = std::thread::spawn(move || handle.instantiate(Arc::new(desc)))
+        let instantiated = std::thread::spawn(move || handle.instantiate(module_of(desc)))
             .join()
             .unwrap();
         assert!(instantiated.is_err());
@@ -784,7 +979,7 @@ mod tests {
             .render(simulation, blackboard, size())
             .unwrap()
             .unwrap();
-        simulation.function.executed_ops().to_vec()
+        simulation.state.executed_ops()
     }
 
     fn blackboard() -> Blackboard {
@@ -805,8 +1000,8 @@ mod tests {
             variables: vec![],
         };
         let mut runtime = Runtime::new_headless().unwrap();
-        let mut simulation = runtime.instantiate(Arc::new(desc)).unwrap();
-        assert_eq!(simulation.function.executed_ops(), [OpIndex(0)]);
+        let mut simulation = runtime.instantiate(module_of(desc)).unwrap();
+        assert_eq!(simulation.module.warmed_ops(), [OpIndex(0)]);
         let mut blackboard = blackboard();
         assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
         assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
@@ -841,7 +1036,7 @@ mod tests {
     fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
         let runtime = Runtime::new_headless().unwrap();
         let function = function(&runtime, constant_size_variable_color()).unwrap();
-        assert_eq!(function.plan.publishes, [false, true, true]);
+        assert_eq!(function.entry_plan().publishes, [false, true, true]);
     }
 
     #[test]
@@ -866,7 +1061,7 @@ mod tests {
         };
         let runtime = Runtime::new_headless().unwrap();
         let function = function(&runtime, desc).unwrap();
-        assert_eq!(function.plan.publishes, [false, false, true]);
+        assert_eq!(function.entry_plan().publishes, [false, false, true]);
     }
 
     /// The store is the runtime's: a second simulation of the same desc finds
@@ -875,13 +1070,13 @@ mod tests {
     fn a_second_simulation_of_a_desc_warms_nothing() {
         let runtime = Runtime::new_headless().unwrap();
         let first = runtime
-            .instantiate(Arc::new(constant_size_variable_color()))
+            .instantiate(module_of(constant_size_variable_color()))
             .unwrap();
-        assert_eq!(first.function.executed_ops(), [OpIndex(0), OpIndex(1)]);
+        assert_eq!(first.module.warmed_ops(), [OpIndex(0), OpIndex(1)]);
         let second = runtime
-            .instantiate(Arc::new(constant_size_variable_color()))
+            .instantiate(module_of(constant_size_variable_color()))
             .unwrap();
-        assert_eq!(second.function.executed_ops(), []);
+        assert_eq!(second.module.warmed_ops(), []);
     }
 
     /// The output is published once its key held still, so a recompile of
@@ -906,7 +1101,7 @@ mod tests {
             },
         );
         let mut first = runtime
-            .instantiate(Arc::new(constant_size_variable_color()))
+            .instantiate(module_of(constant_size_variable_color()))
             .unwrap();
         assert_eq!(
             frame(&mut runtime, &mut first, &mut blackboard),
@@ -914,7 +1109,7 @@ mod tests {
         );
         assert_eq!(frame(&mut runtime, &mut first, &mut blackboard), []);
         let mut recompiled = runtime
-            .instantiate(Arc::new(constant_size_variable_color()))
+            .instantiate(module_of(constant_size_variable_color()))
             .unwrap();
         assert_eq!(frame(&mut runtime, &mut recompiled, &mut blackboard), []);
     }
@@ -923,7 +1118,7 @@ mod tests {
     fn a_variable_change_reruns_only_its_consumers() {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(Arc::new(constant_size_variable_color()))
+            .instantiate(module_of(constant_size_variable_color()))
             .unwrap();
         let mut blackboard = blackboard();
         blackboard.register(
@@ -998,6 +1193,8 @@ mod tests {
                 variables: vec![],
             }
         };
+        let mut scenes = ModuleBuilder::new();
+        let scenes_ids = vec![scenes.add(scene_0).unwrap(), scenes.add(scene_1).unwrap()];
         let mut sources = Vec::new();
         let active = constant(&mut sources, Value::Int(IntValue(0)));
         let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
@@ -1006,7 +1203,7 @@ mod tests {
                 label: None,
                 active_scene: InputPin::new(active),
                 reset_time_on_scene_change: InputPin::new(reset),
-                scenes: vec![scene_0, scene_1],
+                scenes: scenes_ids,
                 transition: None,
             })],
             sources,
@@ -1014,14 +1211,16 @@ mod tests {
             variables: vec![],
         };
         let mut runtime = Runtime::new_headless().unwrap();
-        let mut simulation = runtime.instantiate(Arc::new(desc)).unwrap();
+        let mut simulation = runtime
+            .instantiate(Arc::new(Module::new(scenes, desc).unwrap()))
+            .unwrap();
         let mut blackboard = blackboard();
         frame(&mut runtime, &mut simulation, &mut blackboard);
         frame(&mut runtime, &mut simulation, &mut blackboard);
     }
 
     /// This crate's manifest, read with `content_hash`.
-    fn load_manifest(content_hash: Option<u64>) -> Arc<RtFunctionDesc> {
+    fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
         let mut sources = Vec::new();
         let path = constant(
             &mut sources,
@@ -1029,7 +1228,7 @@ mod tests {
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
             )),
         );
-        Arc::new(RtFunctionDesc {
+        module_of(RtFunctionDesc {
             operations: vec![OperationDesc::LoadFile(OpLoadFileDesc {
                 label: None,
                 path: InputPin::new(path),
@@ -1045,14 +1244,7 @@ mod tests {
     #[test]
     fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes() {
         let runtime = Runtime::new_headless().unwrap();
-        let warmed = |desc| {
-            runtime
-                .instantiate(desc)
-                .unwrap()
-                .function
-                .executed_ops()
-                .to_vec()
-        };
+        let warmed = |module| runtime.instantiate(module).unwrap().module.warmed_ops();
         assert_eq!(warmed(load_manifest(Some(1))), [OpIndex(0)]);
         assert_eq!(warmed(load_manifest(Some(1))), []);
         assert_eq!(warmed(load_manifest(Some(2))), [OpIndex(0)]);
@@ -1096,15 +1288,8 @@ mod tests {
         };
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
-        let mut function = RtFunction::new(
-            &InstantiationContext {
-                gpu: runtime.gpu(),
-                store: &store,
-                files_root: None,
-            },
-            Arc::new(desc),
-        )
-        .unwrap();
+        let module = function(&runtime, desc).unwrap();
+        let mut state = SimulationState::new();
         let no_variables = Blackboard::default();
         let mut frame = FrameEncoder::new(
             runtime.gpu().clone(),
@@ -1125,21 +1310,28 @@ mod tests {
             key: Key::of(&key),
             data: Data::Buffer(Arc::new(samples)),
         };
-        function
-            .execute(&[argument(vec![0.5; 8], 1)], &mut shared)
-            .unwrap();
-        assert_eq!(function.executed_ops(), [OpIndex(0)]);
-        function
-            .execute(&[argument(vec![0.25; 8], 2)], &mut shared)
-            .unwrap();
-        assert_eq!(function.executed_ops(), [OpIndex(0)]);
-        let Some(Data::Value(Value::Float(FloatValue(volume)))) = function.output_data() else {
+        let mut call = |argument: KeyedData, state: &mut SimulationState| {
+            state.begin_pull();
+            module
+                .pull(
+                    state,
+                    module.module().entry(),
+                    CallPath::entry(),
+                    &[argument],
+                    &mut shared,
+                )
+                .unwrap()
+                .unwrap()
+        };
+        call(argument(vec![0.5; 8], 1), &mut state);
+        assert_eq!(state.executed_ops(), [OpIndex(0)]);
+        let output = call(argument(vec![0.25; 8], 2), &mut state);
+        assert_eq!(state.executed_ops(), [OpIndex(0)]);
+        let Data::Value(Value::Float(FloatValue(volume))) = output.data.data else {
             panic!("a volume is a float");
         };
         assert!((volume - 0.25).abs() < 1e-6);
-        function
-            .execute(&[argument(vec![0.25; 8], 2)], &mut shared)
-            .unwrap();
-        assert_eq!(function.executed_ops(), []);
+        call(argument(vec![0.25; 8], 2), &mut state);
+        assert_eq!(state.executed_ops(), []);
     }
 }

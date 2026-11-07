@@ -56,31 +56,33 @@ impl FrameHistory {
     }
 }
 
-/// All frame-history rings owned by an `RtFunction`, keyed by `FrameHistoryId`.
-/// `FrameHistoryWrite` ops populate them; `FrameHistoryRead` ops query them.
-/// See `102-Frame History Feedback.md`.
+/// A simulation's frame-history rings, by the call they belong to and their
+/// `FrameHistoryId`: the same function called from two places keeps two
+/// rings. `FrameHistoryWrite` ops populate them; `FrameHistoryRead` ops query
+/// them. See `102-Frame History Feedback.md`.
 #[derive(Debug, Default)]
 pub struct FrameHistoryStore {
-    histories: HashMap<FrameHistoryId, FrameHistory>,
+    histories: HashMap<(CallPath, FrameHistoryId), FrameHistory>,
 }
 
 impl FrameHistoryStore {
     /// Record `image` for `id` (creating the ring with `max_frames_ago` on first use).
     pub fn write(
         &mut self,
+        path: CallPath,
         id: FrameHistoryId,
         max_frames_ago: usize,
         frame_index: i64,
         image: ImageData,
     ) {
         self.histories
-            .entry(id)
+            .entry((path, id))
             .or_insert_with(|| FrameHistory::new(max_frames_ago))
             .write(frame_index, image);
     }
 
-    pub fn get(&self, id: FrameHistoryId) -> Option<&FrameHistory> {
-        self.histories.get(&id)
+    pub fn get(&self, path: CallPath, id: FrameHistoryId) -> Option<&FrameHistory> {
+        self.histories.get(&(path, id))
     }
 }
 
@@ -105,13 +107,13 @@ mod tests {
         let mut store = FrameHistoryStore::default();
         let id = FrameHistoryId(0);
         // Capacity large enough that nothing is evicted during this test.
-        assert!(store.get(id).is_none());
+        assert!(store.get(CallPath::entry(), id).is_none());
 
-        store.write(id, 100, 0, dummy_image());
+        store.write(CallPath::entry(), id, 100, 0, dummy_image());
         // A gap: nothing written at frames 1 and 2 (content unchanged), frame 3 differs.
-        store.write(id, 100, 3, dummy_image());
+        store.write(CallPath::entry(), id, 100, 3, dummy_image());
 
-        let history = store.get(id).unwrap();
+        let history = store.get(CallPath::entry(), id).unwrap();
         assert!(history.sample(-1).is_none()); // before any entry
         assert_eq!(history.sample(0).unwrap().frame_index, 0);
         assert_eq!(history.sample(2).unwrap().frame_index, 0); // largest <= 2 is frame 0
@@ -129,9 +131,9 @@ mod tests {
         let mut store = FrameHistoryStore::default();
         let id = FrameHistoryId(0);
         // Frame 4 (last frame), then frame 5 (this frame) written first.
-        store.write(id, 1, 4, dummy_image());
-        store.write(id, 1, 5, dummy_image());
-        let history = store.get(id).unwrap();
+        store.write(CallPath::entry(), id, 1, 4, dummy_image());
+        store.write(CallPath::entry(), id, 1, 5, dummy_image());
+        let history = store.get(CallPath::entry(), id).unwrap();
         // "1 frame ago" from current frame 5 -> target 4 -> last frame, not 5. And
         // crucially the write at frame 5 did NOT evict frame 4 (the entry the read
         // needs) - eviction keeps everything back to `frame_index - max_frames_ago`.
@@ -140,8 +142,8 @@ mod tests {
         // And with only this frame written (no last frame yet), a 1-ago read misses
         // entirely - the current write never masquerades as "1 frame ago".
         let mut store = FrameHistoryStore::default();
-        store.write(id, 1, 5, dummy_image());
-        assert!(store.get(id).unwrap().sample(5 - 1).is_none());
+        store.write(CallPath::entry(), id, 1, 5, dummy_image());
+        assert!(store.get(CallPath::entry(), id).unwrap().sample(5 - 1).is_none());
     }
 
     /// Old entries that can no longer answer a `frames_ago <= max_frames_ago` lookup
@@ -152,9 +154,9 @@ mod tests {
         let id = FrameHistoryId(0);
         let max_frames_ago = 2;
         for frame in 0..10 {
-            store.write(id, max_frames_ago, frame, dummy_image());
+            store.write(CallPath::entry(), id, max_frames_ago, frame, dummy_image());
         }
-        let history = store.get(id).unwrap();
+        let history = store.get(CallPath::entry(), id).unwrap();
         // At frame 9 with max_frames_ago 2, the boundary is frame 7. Eviction is
         // tight on both sides: frame 6 (one below the boundary) IS evicted, so we
         // never keep more than needed; frame 7 (the furthest-back read, target 7)

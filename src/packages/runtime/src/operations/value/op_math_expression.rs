@@ -74,7 +74,7 @@ impl Operation for OpMathExpression {
         self.desc.label.as_deref().unwrap_or("Math Expression")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
         context.func("ceil", f64::ceil);

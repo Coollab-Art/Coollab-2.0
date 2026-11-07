@@ -329,6 +329,7 @@ impl ImageData {
                 texture.clone(),
                 self.color_space,
             ))],
+            warnings: Vec::new(),
         });
         if ctx.store.was_uploaded_before(key) {
             ctx.frame.publish_on_submit(upload);

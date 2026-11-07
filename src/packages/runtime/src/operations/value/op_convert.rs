@@ -27,7 +27,7 @@ impl Operation for OpConvertDesc {
         self.label.as_deref().unwrap_or("Convert")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let value = ctx.resolve_value(self.input.from)?;
         Ok(vec![Data::Value(convert_value(&value, self.to)?)])
     }

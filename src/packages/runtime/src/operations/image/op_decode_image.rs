@@ -35,7 +35,7 @@ impl Operation for OpDecodeImageDesc {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let bytes = ctx.resolve(&self.data)?.0;
         // TODO(Runtime) Decodes on the UI thread, inside the render: a Cpu-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
         let image = image::load_from_memory(&bytes)

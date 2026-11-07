@@ -32,7 +32,7 @@ impl Operation for OpFloatToTextDesc {
         self.label.as_deref().unwrap_or("Float to Text")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let float = ctx.resolve(&self.float)?;
         Ok(vec![Data::Value(Value::String(StringValue(
             float_as_text(float.0, self.format),

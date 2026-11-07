@@ -23,7 +23,7 @@ impl Operation for OpOrbitCameraDesc {
         self.label.as_deref().unwrap_or("Orbit Camera")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let orbit = ctx.resolve(&self.orbit)?.0;
         let target = ctx.resolve(&self.target)?.0;
         let render_size = ctx.resolve(&self.render_size)?;

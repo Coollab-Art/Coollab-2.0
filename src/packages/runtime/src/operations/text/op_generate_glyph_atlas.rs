@@ -27,7 +27,7 @@ impl Operation for OpGenerateGlyphAtlasDesc {
         self.label.as_deref().unwrap_or("Generate Glyph Atlas")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let font_system = ctx.resolve(&self.font_system)?;
         let layout = ctx.resolve(&self.layout)?;
 

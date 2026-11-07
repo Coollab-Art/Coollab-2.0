@@ -1,6 +1,6 @@
 use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
-use crate::graph::RtFunction;
+use crate::graph::{LoadedModule, SimulationState};
 use crate::prelude::*;
 use std::time::Duration;
 use values::prelude::*;
@@ -12,14 +12,18 @@ use web_time::Instant;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceLost;
 
-/// A function the `Runtime` runs, with everything that is its own and not
-/// the runtime's: its instantiated ops and their state, its clock, the audio
-/// it leases, and which GPU device it was built for. Owned by whoever renders
-/// it - the preview, an export, a test - which steps it and renders it
-/// through the `Runtime` (`216-Shared Runtime and Simulation.md`).
+/// A module the `Runtime` runs, with everything that is its own and not the
+/// runtime's: the module loaded, its state (frame-history rings, each call's
+/// last outputs), its clock, the audio it leases, and which GPU device it was
+/// built for. Owned by whoever renders it - the preview, an export, a test -
+/// which steps it and renders it through the `Runtime` (`216-Shared Runtime
+/// and Simulation.md`, `222-Flat Module.md`).
 #[derive(Debug)]
 pub struct Simulation {
-    pub(crate) function: RtFunction,
+    pub(crate) module: LoadedModule,
+    pub(crate) state: SimulationState,
+    /// What degrades the last render without failing it.
+    pub(crate) warnings: Vec<Error>,
     pub(crate) generation: DeviceGeneration,
     /// Held for as long as the function reads audio.
     _audio: Option<AudioLease>,
@@ -30,12 +34,14 @@ pub struct Simulation {
 
 impl Simulation {
     pub(crate) fn new(
-        function: RtFunction,
+        module: LoadedModule,
         generation: DeviceGeneration,
         audio: Option<AudioLease>,
     ) -> Self {
         Self {
-            function,
+            module,
+            state: SimulationState::new(),
+            warnings: Vec::new(),
             generation,
             _audio: audio,
             last_step: None,
@@ -43,9 +49,8 @@ impl Simulation {
     }
 
     /// Advances Time by the real time elapsed since the last call (none on
-    /// the first), FrameIndex by one, and Date to the wall clock; then lets
-    /// the ops do what they do once per frame. Call once per frame, before
-    /// rendering.
+    /// the first), FrameIndex by one, and Date to the wall clock. Call once
+    /// per frame, before rendering.
     pub fn step(&mut self, variables: &mut dyn VariableStore) -> Result<()> {
         let now = Instant::now();
         let real_delta = self.last_step.map_or(Duration::ZERO, |last| now - last);
@@ -64,23 +69,40 @@ impl Simulation {
         update_time(variables, real_delta.as_nanos() as i64)?;
         update_frame_index(variables);
         update_date(variables);
-        self.function.on_before_frame(variables);
+        // HACK(Switcher) A scene entered with a reset gets its Time and
+        // FrameIndex back to zero, a step late (`OpSwitcherDesc`).
+        for switcher in self.state.switchers.values_mut() {
+            if let Some(scene) = switcher.reset_pending.take() {
+                reset_clocks(variables, &self.module.module().variables_of(scene));
+            }
+        }
         // TODO(Runtime) Event
         Ok(())
     }
 
     /// What the simulation was instantiated from: what to instantiate again
     /// after a device loss.
-    pub fn desc(&self) -> &Arc<RtFunctionDesc> {
-        self.function.desc()
+    pub fn module(&self) -> &Arc<Module> {
+        self.module.module()
     }
 
-    /// What degrades the render right now without failing it: read it every
+    /// What degrades the last render without failing it: read it every
     /// frame, a warning goes away with its cause.
     pub fn warnings(&self) -> Vec<Error> {
-        let mut warnings = Vec::new();
-        self.function.collect_warnings(&mut warnings);
-        warnings
+        self.warnings.clone()
+    }
+}
+
+fn reset_clocks(variables: &mut dyn VariableStore, ids: &[VariableId]) {
+    for id in ids {
+        let Some(named_variable) = variables.get_mut(id) else {
+            continue;
+        };
+        match &mut named_variable.value {
+            ValueWithMetadata::Time(value, _) => value.reset(),
+            ValueWithMetadata::FrameIndex(value, _) => value.reset(),
+            _ => {}
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 use crate::audio::AudioLeases;
 use crate::gpu::wgpu_context::GpuDevice;
-use crate::graph::{InstantiationContext, RtFunction};
+use crate::graph::{InstantiationContext, LoadedModule};
 use crate::prelude::*;
 use crate::simulation::Simulation;
 use std::path::PathBuf;
@@ -36,26 +36,26 @@ impl RuntimeHandle {
         }
     }
 
-    /// Instantiates `desc` into a simulation of its own, for its owner to
+    /// Instantiates `module` into a simulation of its own, for its owner to
     /// step and render: builds every op, and every shader module and
-    /// pipeline the function's constants determine, so the first render
-    /// finds them ready. Leases the audio input if the function reads it.
+    /// pipeline the module's constants determine, so the first render finds
+    /// them ready. Leases the audio input if the module reads it.
     #[instrument(level = "debug", skip_all)]
-    pub fn instantiate(&self, desc: Arc<RtFunctionDesc>) -> Result<Simulation> {
-        // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
-        // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
-        // See `85-IrGraph and OpList.md`.
-        let audio = desc
+    pub fn instantiate(&self, module: Arc<Module>) -> Result<Simulation> {
+        // The runtime consumes the generated `Module`; a frontend builds the
+        // `IrGraph` that `compiler::compile` turns into it. See
+        // `85-IrGraph and OpList.md`.
+        let audio = module
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
-        let function = RtFunction::new(
+        let module = LoadedModule::load(
             &InstantiationContext {
                 gpu: &self.gpu,
                 store: &self.store,
                 files_root: self.files_root.as_deref(),
             },
-            desc,
+            module,
         )?;
-        Ok(Simulation::new(function, self.gpu.generation, audio))
+        Ok(Simulation::new(module, self.gpu.generation, audio))
     }
 }

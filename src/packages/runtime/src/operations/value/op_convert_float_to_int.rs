@@ -29,7 +29,7 @@ impl Operation for OpConvertFloatToIntDesc {
         self.label.as_deref().unwrap_or("Float to Int")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let float = ctx.resolve(&self.float)?;
         Ok(vec![Data::Value(Value::Int(IntValue(float_as_int(
             float.0,

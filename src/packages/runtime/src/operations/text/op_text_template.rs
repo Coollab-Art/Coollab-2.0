@@ -81,7 +81,7 @@ impl Operation for OpTextTemplate {
         self.desc.label.as_deref().unwrap_or("Text Template")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let mut text = String::new();
         for segment in &self.segments {
             match segment {

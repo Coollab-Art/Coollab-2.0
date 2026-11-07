@@ -27,7 +27,7 @@ impl Operation for OpFftDesc {
         self.label.as_deref().unwrap_or("FFT")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let samples = ctx.resolve(&self.audio)?;
 
         if samples.is_empty() {

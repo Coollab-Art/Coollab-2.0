@@ -35,7 +35,7 @@ impl Operation for OpLoadFileDesc {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let path = ctx.resolve(&self.path)?;
         if path.raw().as_os_str().is_empty() {
             return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);

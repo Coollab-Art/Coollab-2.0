@@ -1,9 +1,9 @@
-//! `RtFunctionDesc`: the compiler's wgpu-free, flat, topologically-ordered
-//! output that the runtime instantiates into a live `RtFunction`. Operations are
-//! the executed/cached sequence; sources are an unordered pool resolved on
-//! reference. Nesting is flattened away before this form, except for a *gated*
-//! container's body, which is its own compilation unit and so its own nested
-//! desc. See `85-IrGraph and OpList.md`.
+//! `RtFunctionDesc`: one function of a `Module`, the compiler's wgpu-free,
+//! flat, topologically-ordered output. Operations are the executed/cached
+//! sequence; sources are an unordered pool resolved on reference. A *gated*
+//! container's body is its own compilation unit, a function of the module
+//! the container calls by id. See `85-IrGraph and OpList.md` and
+//! `222-Flat Module.md`.
 
 use crate::operations::prelude::*;
 use variables::prelude::{NamedVariable, VariableId};
@@ -33,34 +33,6 @@ impl std::hash::Hash for RtFunctionDesc {
 }
 
 impl RtFunctionDesc {
-    /// The longest audio buffer this desc or a function nested in it reads:
-    /// what a simulation of it leases from the audio input.
-    pub fn max_audio_input_duration(&self) -> Option<std::time::Duration> {
-        self.operations
-            .iter()
-            .flat_map(|operation| {
-                operation.audio_input_duration().into_iter().chain(
-                    operation
-                        .nested_functions()
-                        .into_iter()
-                        .filter_map(RtFunctionDesc::max_audio_input_duration),
-                )
-            })
-            .max()
-    }
-
-    /// Every variable this desc and its nested units declare - what the app seeds
-    /// the blackboard from.
-    pub fn all_variables(&self) -> Vec<&(VariableId, NamedVariable)> {
-        let mut all: Vec<&(VariableId, NamedVariable)> = self.variables.iter().collect();
-        for operation in &self.operations {
-            for nested in operation.nested_functions() {
-                all.extend(nested.all_variables());
-            }
-        }
-        all
-    }
-
     pub fn add_operation(&mut self, operation: OperationDesc) -> OpIndex {
         let index = OpIndex(self.operations.len());
         self.operations.push(operation);

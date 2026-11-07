@@ -65,7 +65,7 @@ impl Operation for OpUniformBuffer {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let mut buffer_data = vec![0u8; self.size as usize];
         let mut scratch = Vec::<u8>::new();
         for uniform in &self.uniforms {

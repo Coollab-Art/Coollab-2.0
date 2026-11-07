@@ -25,7 +25,7 @@ impl Operation for OpMultiChannelBufferToImageDesc {
         self.label.as_deref().unwrap_or("MultiChannelBufferToImage")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let buffer = ctx.resolve(&self.buffer)?;
 
         // TODO(Audio) the samples-as-width / channels-as-height layout is fixed for

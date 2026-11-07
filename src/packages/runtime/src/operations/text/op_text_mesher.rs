@@ -44,7 +44,7 @@ impl Operation for OpTextMesher {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let layout = ctx.resolve(&self.layout)?;
         let glyph_info = ctx.resolve(&self.glyph_info)?;
         let render_size = ctx.resolve(&self.render_size)?.0;

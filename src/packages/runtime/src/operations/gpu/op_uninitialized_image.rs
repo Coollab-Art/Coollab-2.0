@@ -20,7 +20,7 @@ impl Operation for OpUninitializedImageDesc {
         self.label.as_deref().unwrap_or("UninitializedImage")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = ctx.resolve(&self.size)?.0;
 
         let texture = ctx.acquire_texture(&TextureSpec {

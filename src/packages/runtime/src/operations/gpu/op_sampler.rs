@@ -137,7 +137,7 @@ impl Operation for OpSampler {
         self.label.as_deref().unwrap_or("Sampler")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let magnification: SamplerFilter = ctx.resolve_enum(&self.magnification)?;
         let minification: SamplerFilter = ctx.resolve_enum(&self.minification)?;
         let mipmap_mode: MipmapMode = ctx.resolve_enum(&self.mipmap_mode)?;

@@ -1040,7 +1040,8 @@ fn main() -> GBuffer {
         let pass = graph.add_node(pass).unwrap();
         graph.set_output(pass.output_pin_named("out").unwrap());
 
-        let desc = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let desc = module.entry_function();
         let counts: Vec<u32> = desc
             .operations
             .iter()

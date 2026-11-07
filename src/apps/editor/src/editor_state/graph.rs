@@ -116,9 +116,9 @@ impl Task for PreviewCompile {
 
     /// Two sync chunks: the body already runs on the Cpu lane.
     async fn run(self, task: TaskContext) -> Result<Simulation> {
-        let desc = Arc::new(compiler::compile(Box::new(self.graph))?);
+        let module = Arc::new(compiler::compile(Box::new(self.graph))?);
         task.checkpoint()?;
-        self.runtime.instantiate(desc)
+        self.runtime.instantiate(module)
     }
 }
 
@@ -212,7 +212,7 @@ impl EditorState {
         // the blackboard owns them, and the document provides their values.
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
-        for (id, variable) in simulation.desc().all_variables() {
+        for (id, variable) in simulation.module().all_variables() {
             blackboard.register(id.clone(), variable.clone());
         }
         self.gpu_lane.preview = Some(simulation);

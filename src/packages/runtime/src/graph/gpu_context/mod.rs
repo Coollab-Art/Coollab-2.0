@@ -5,6 +5,7 @@ mod resolve;
 
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
+use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
 use variables::prelude::VariableStore;
@@ -77,30 +78,102 @@ impl SharedContext<'_> {
 }
 
 /// Context passed to each operation's `execute`: the pull's shared context,
-/// the function's frame-history rings, and this operation's inputs
-/// (`OpInputs`), which it resolves through the `resolve_*` methods. See
-/// `85-IrGraph and OpList.md`.
+/// the call it runs in (to call other functions, and reach the state kept
+/// under the call's path), and this operation's inputs (`OpInputs`), which
+/// it resolves through the `resolve_*` methods. See `85-IrGraph and
+/// OpList.md` and `222-Flat Module.md`.
 pub struct GpuContext<'a> {
     pub shared: SharedContext<'a>,
-    pub frame_histories: &'a mut FrameHistoryStore,
+    pub(crate) scope: CallScope<'a>,
     pub inputs: OpInputs<'a>,
     /// The running op's key.
     op_key: Key,
+    /// What degrades the op's output: its own warnings, and those of the
+    /// calls it made.
+    warnings: Vec<Error>,
 }
 
 impl<'a> GpuContext<'a> {
-    pub fn new(
+    pub(crate) fn new(
         shared: SharedContext<'a>,
-        frame_histories: &'a mut FrameHistoryStore,
+        scope: CallScope<'a>,
         inputs: OpInputs<'a>,
         op_key: Key,
     ) -> Self {
         Self {
             shared,
-            frame_histories,
+            scope,
             inputs,
             op_key,
+            warnings: Vec::new(),
         }
+    }
+
+    /// Calls `function` with `arguments`, as the `slot`-th call this op
+    /// makes (a switcher's scene, a channel): each slot keeps a state of its
+    /// own. Its warnings become the op's.
+    pub fn call(
+        &mut self,
+        slot: usize,
+        function: FunctionId,
+        arguments: &[KeyedData],
+    ) -> Result<KeyedData> {
+        let path = self.scope.path.call(self.scope.op, slot);
+        let output = self
+            .scope
+            .module
+            .pull(
+                self.scope.state,
+                function,
+                path,
+                arguments,
+                &mut self.shared.reborrow(),
+            )?
+            .internal_context("a called function has no output")?;
+        self.warnings.extend(output.warnings);
+        Ok(output.data)
+    }
+
+    /// Something that degrades the op's output without failing it: it
+    /// travels with the output, to whoever shows it.
+    pub fn warn(&mut self, warning: Error) {
+        self.warnings.push(warning);
+    }
+
+    pub(crate) fn take_warnings(&mut self) -> Vec<Error> {
+        std::mem::take(&mut self.warnings)
+    }
+
+    /// The frame-history rings of the call the op runs in.
+    pub fn frame_history(&self, id: FrameHistoryId) -> Option<&FrameHistory> {
+        self.scope.state.frame_histories.get(self.scope.path, id)
+    }
+
+    /// Records `image` as the ring `id`'s frame `frame_index`.
+    pub fn write_frame_history(
+        &mut self,
+        id: FrameHistoryId,
+        max_frames_ago: usize,
+        frame_index: i64,
+        image: ImageData,
+    ) {
+        self.scope.state.frame_histories.write(
+            self.scope.path,
+            id,
+            max_frames_ago,
+            frame_index,
+            image,
+        );
+    }
+
+    // HACK(Switcher) Until its PinSemantic redesign, a switcher keeps a state
+    // of its own, under its call path and position.
+    pub(crate) fn switcher_state(&mut self) -> &mut SwitcherState {
+        self.scope
+            .state
+            .switchers
+            .entry((self.scope.path, self.scope.op))
+            .or_default()
     }
 
     /// The key of the running op's output at `index`: what an image the op

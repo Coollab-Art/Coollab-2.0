@@ -8,7 +8,7 @@
 //! unplugged pin is a codegen error. See `85-IrGraph and OpList.md`.
 
 use super::*;
-use crate::compile::{compile, verify_signature};
+use crate::compile::{compile_unit, verify_signature};
 #[cfg(test)]
 use crate::ir;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
@@ -23,16 +23,28 @@ use utils::{Result, internal_error};
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way). The
 /// node has no parent inputs; its primary output is the sequence output. See
 /// `107-Ir Holds a Node.md`.
-pub fn codegen(root: &IrGraph) -> Result<RtFunctionDesc> {
-    let mut codegen = Codegen::default();
+pub fn codegen(root: &IrGraph) -> Result<Module> {
+    let mut callees = ModuleBuilder::new();
+    let entry = codegen_unit(root, &mut callees)?;
+    Module::new(callees, entry)
+}
+
+/// `codegen`, for one unit of a module being built: the functions it calls
+/// are added to `module`.
+pub(crate) fn codegen_unit(root: &IrGraph, module: &mut ModuleBuilder) -> Result<RtFunctionDesc> {
+    let mut codegen = Codegen {
+        out: RtFunctionDesc::default(),
+        module,
+    };
     let outputs = codegen.flatten_graph(root, &[])?;
     codegen.out.output = outputs.first().copied();
     Ok(codegen.out)
 }
 
-#[derive(Default)]
-struct Codegen {
+struct Codegen<'a> {
     out: RtFunctionDesc,
+    /// Where the functions this unit calls go.
+    module: &'a mut ModuleBuilder,
 }
 
 /// Immutable view of the node list currently being flattened.
@@ -61,7 +73,7 @@ struct Memo {
     nodes: HashMap<NodeIndex, GeneratedNode>,
 }
 
-impl Codegen {
+impl Codegen<'_> {
     /// Force-resolve every operation node (preserves side-effecting / unreferenced
     /// ones), in node order; sources are added lazily when first referenced.
     fn flatten_nodes(&mut self, view: &GraphView, memo: &mut Memo) -> Result<()> {
@@ -266,7 +278,7 @@ impl Codegen {
                 // The fallback is a generator (no parent inputs), generated as its own
                 // self-contained sequence - like a Switcher scene.
                 verify_signature(node.fallback.as_ref(), &[], &[DataType::Image])?;
-                let fallback = compile(node.fallback.clone_box())?;
+                let fallback = compile_unit(node.fallback.clone_box(), self.module)?;
                 op_ref(self.out.add_operation(OperationDesc::FrameHistoryRead(
                     OpFrameHistoryReadDesc {
                         history_id: node.history_id,
@@ -786,7 +798,7 @@ impl Codegen {
                     .iter()
                     .map(|scene| {
                         verify_signature(scene.as_ref(), &[], &[DataType::Image])?;
-                        compile(scene.clone_box())
+                        compile_unit(scene.clone_box(), self.module)
                     })
                     .collect::<Result<Vec<_>>>()?;
                 // The transition takes the two images it blends and how far
@@ -800,7 +812,7 @@ impl Codegen {
                             &[DataType::Image],
                         )?;
                         Some(TransitionDesc {
-                            function: compile(body.clone_box())?,
+                            function: compile_unit(body.clone_box(), self.module)?,
                             time: InputPin::new(self.resolve_pin(view, memo, time)?),
                             duration: InputPin::new(self.resolve_pin(view, memo, duration)?),
                         })
@@ -887,12 +899,15 @@ impl Codegen {
                 // a function Buffer -> Buffer, called once per channel with a
                 // different argument.
                 verify_signature(op.inner.as_ref(), &[DataType::Buffer], &[DataType::Buffer])?;
-                let inner_seq = compile(op.inner.clone_box())?;
+                let inner = codegen_unit(&crate::compile::expand(op.inner.clone_box())?, self.module)?;
+                let label = format!("PerChannel({})", inner.output_label().unwrap_or("?"));
+                let inner = self.module.add(inner)?;
                 op_ref(
                     self.out
                         .add_operation(OperationDesc::PerChannel(OpPerChannelDesc {
+                            label: Some(label),
                             audio: InputPin::new(audio),
-                            inner: inner_seq,
+                            inner,
                         })),
                 )
             }
@@ -1456,7 +1471,8 @@ mod tests {
         let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
         graph.set_output(pass.output_pin_named("attachment_1").unwrap());
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
 
         let pass_op = op_index_where(&seq, |op| matches!(op, OperationDesc::RenderPass(_)));
         assert_eq!(
@@ -1482,7 +1498,8 @@ mod tests {
         graph.add_node(DtnImageSize::new(image));
         graph.set_output(pass.output_pin_named("attachment_0").unwrap());
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
 
         let uninit = op_index_where(&seq, |op| {
             matches!(op, OperationDesc::UninitializedImage(_))
@@ -1513,7 +1530,8 @@ mod tests {
         convert.input.connect(producer).unwrap();
         let converted: OutputPin<DtyVec2> = graph.add_node(convert);
         graph.set_output(converted);
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
         let convert = seq
             .operations
             .iter()
@@ -1538,7 +1556,8 @@ mod tests {
             graph.add_node(node)
         };
         graph.set_output(node);
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
         let desc = seq
             .operations
             .iter()
@@ -1623,8 +1642,8 @@ mod tests {
         };
 
         assert_eq!(
-            format!("{:?}", codegen(&typed).unwrap().sources),
-            format!("{:?}", codegen(&dynamic).unwrap().sources),
+            format!("{:?}", codegen(&typed).unwrap().entry_function().sources),
+            format!("{:?}", codegen(&dynamic).unwrap().entry_function().sources),
         );
     }
 
@@ -1688,7 +1707,8 @@ mod tests {
         let switcher = graph.add_node(switcher);
         graph.set_output(switcher);
 
-        let desc = compile(Box::new(graph)).unwrap();
+        let module = crate::compile::compile(Box::new(graph)).unwrap();
+        let desc = module.entry_function();
 
         assert!(
             !desc
@@ -1698,7 +1718,8 @@ mod tests {
             "the scene's variable belongs to the scene's unit, not the parent's"
         );
         assert!(
-            desc.all_variables()
+            module
+                .all_variables()
                 .iter()
                 .any(|(id, _)| id.as_str() == "scene color"),
             "and it is reachable from the root, for seeding the blackboard"
@@ -1721,7 +1742,8 @@ mod tests {
         let switcher = graph.add_node(switcher);
         graph.set_output(switcher);
 
-        let desc = compile(Box::new(graph)).unwrap();
+        let module = crate::compile::compile(Box::new(graph)).unwrap();
+        let desc = module.entry_function();
 
         let switcher_desc = desc
             .operations
@@ -1759,7 +1781,7 @@ mod tests {
         let switcher = graph.add_node(switcher);
         graph.set_output(switcher);
 
-        assert!(compile(Box::new(graph)).is_err());
+        assert!(crate::compile::compile(Box::new(graph)).is_err());
     }
 
     /// `(startImage, endImage, progress) -> image`, a placeholder pass drawing
@@ -1856,7 +1878,8 @@ mod tests {
 
         graph.set_output(read);
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
 
         let write_desc = seq
             .operations
@@ -1878,11 +1901,11 @@ mod tests {
             })
             .expect("expected a FrameHistoryRead operation");
         assert_eq!(read_desc.history_id, history_id);
-        // The fallback is a self-contained sub-sequence with its own output.
-        assert!(read_desc.fallback.output.is_some());
+        // The fallback is a function of the module, with its own output.
+        let fallback = module.function(read_desc.fallback).unwrap();
+        assert!(fallback.output.is_some());
         assert!(
-            read_desc
-                .fallback
+            fallback
                 .operations
                 .iter()
                 .any(|op| matches!(op, OperationDesc::FlatColorImage(_)))
@@ -1927,7 +1950,8 @@ mod tests {
         let subgraph = parent.add_node(inner).unwrap();
         parent.set_output(subgraph.output_pin().unwrap());
 
-        let seq = codegen(&parent).unwrap();
+        let module = codegen(&parent).unwrap();
+        let seq = module.entry_function();
 
         let history_ids: Vec<u64> = seq
             .operations
@@ -1963,7 +1987,8 @@ mod tests {
         };
         graph.set_output(decode);
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
 
         let load_op = op_index_where(&seq, |op| matches!(op, OperationDesc::LoadFile(_)));
         let decode_op = op_index_where(&seq, |op| matches!(op, OperationDesc::DecodeImage(_)));
@@ -2032,7 +2057,8 @@ mod tests {
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
 
         // The render pass's pipeline pin -> a RenderPipeline op.
         let render_pass_desc = seq
@@ -2166,7 +2192,8 @@ mod tests {
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
 
         let render_pass_desc = seq
             .operations
@@ -2370,8 +2397,9 @@ mod tests {
             codegen(&graph)
         };
 
-        let seq = build(false).unwrap();
-        let render_pass_desc = seq
+        let module = build(false).unwrap();
+        let render_pass_desc = module
+            .entry_function()
             .operations
             .iter()
             .find_map(|op| match op {
@@ -2506,8 +2534,9 @@ mod tests {
         assert!(build(float, Producer::Depth).is_err());
 
         // The matched pairs land on distinct resource variants.
-        let seq = build(depth, Producer::Depth).unwrap();
-        let bind_group_desc = seq
+        let module = build(depth, Producer::Depth).unwrap();
+        let bind_group_desc = module
+            .entry_function()
             .operations
             .iter()
             .find_map(|op| match op {
@@ -2557,7 +2586,8 @@ mod tests {
         };
         graph.set_output(ubo);
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
         let desc = seq
             .operations
             .iter()
@@ -2635,7 +2665,8 @@ mod tests {
         };
         graph.set_output(expression);
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
         let desc = seq
             .operations
             .iter()
@@ -2685,7 +2716,8 @@ mod tests {
         };
         graph.set_output(size);
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
         let components: Vec<_> = seq
             .operations
             .iter()
@@ -2733,7 +2765,8 @@ mod tests {
         };
         graph.set_output(rounded);
 
-        let seq = codegen(&graph).unwrap();
+        let module = codegen(&graph).unwrap();
+        let seq = module.entry_function();
         let desc = seq
             .operations
             .iter()

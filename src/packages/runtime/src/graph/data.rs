@@ -6,6 +6,7 @@ use crate::index_buffer_data::IndexBufferData;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::{Arc, Mutex};
+use utils::Error;
 use values::prelude::Value;
 
 /// The universal data type that flows between operations.
@@ -197,4 +198,8 @@ pub struct KeyedData {
 pub struct KeyedOutputs {
     pub key: Key,
     pub outputs: Vec<Data>,
+    /// What degrades the outputs without failing them, read by whoever
+    /// shows them: it goes away with its cause, since an output computed
+    /// without the cause carries none.
+    pub warnings: Vec<Error>,
 }

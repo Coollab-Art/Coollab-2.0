@@ -33,7 +33,7 @@ impl Operation for OpBindGroupLayout {
         self.label.as_deref().unwrap_or("BindGroupLayout")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let layout =
             ctx.shared
                 .gpu

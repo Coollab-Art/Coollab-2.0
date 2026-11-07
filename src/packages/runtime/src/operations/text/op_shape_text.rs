@@ -68,7 +68,7 @@ impl Operation for OpShapeTextDesc {
         self.label.as_deref().unwrap_or("Shape Text")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let font_system = ctx.resolve(&self.font_system)?;
         let rich_text = ctx.resolve(&self.text)?.0;
         let line_height_multiplier = ctx.resolve(&self.line_height_multiplier)?.0 as f32;

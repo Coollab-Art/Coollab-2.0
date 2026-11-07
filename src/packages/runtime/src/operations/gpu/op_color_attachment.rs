@@ -24,7 +24,7 @@ impl Operation for OpColorAttachmentDesc {
         self.label.as_deref().unwrap_or("ColorAttachment")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Resolve image
         let image = ctx.resolve(&self.image)?;
 

@@ -54,7 +54,7 @@ impl Operation for OpBindGroup {
         self.label.as_deref().unwrap_or("BindGroup")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let layout = ctx.resolve(&self.layout)?.layout;
 
         // Phase 1: resolve every binding's resource into owned values that outlive

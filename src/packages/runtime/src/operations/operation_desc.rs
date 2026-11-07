@@ -127,22 +127,23 @@ impl OperationDesc {
             OperationDesc::AudioInput(desc) => desc.label.as_deref(),
             OperationDesc::Fft(desc) => desc.label.as_deref(),
             OperationDesc::AudioVolume(desc) => desc.label.as_deref(),
-            OperationDesc::PerChannel(desc) => desc.inner.output_label(),
+            OperationDesc::PerChannel(desc) => desc.label.as_deref(),
             OperationDesc::VideoPlayer(desc) => desc.label.as_deref(),
         }
     }
 
-    /// The compilation units nested in this op - a *gated* container's body,
-    /// which `compile` produced separately. Every other op has none.
-    pub fn nested_functions(&self) -> Vec<&RtFunctionDesc> {
+    /// The functions this op calls - a *gated* container's body, which
+    /// `compile` produced separately. Every other op calls none.
+    pub fn called_functions(&self) -> Vec<FunctionId> {
         match self {
             OperationDesc::Switcher(desc) => desc
                 .scenes
                 .iter()
-                .chain(desc.transition.as_ref().map(|t| &t.function))
+                .copied()
+                .chain(desc.transition.as_ref().map(|transition| transition.function))
                 .collect(),
-            OperationDesc::FrameHistoryRead(desc) => vec![&desc.fallback],
-            OperationDesc::PerChannel(desc) => vec![&desc.inner],
+            OperationDesc::FrameHistoryRead(desc) => vec![desc.fallback],
+            OperationDesc::PerChannel(desc) => vec![desc.inner],
             OperationDesc::RenderPass(_)
             | OperationDesc::ComputePass(_)
             | OperationDesc::FrameHistoryWrite(_)

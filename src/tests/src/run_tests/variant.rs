@@ -14,7 +14,7 @@ use crate::test_definition::{TestOutput, Variant};
 use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
-use runtime::operations::prelude::RtFunctionDesc;
+use runtime::operations::prelude::Module;
 use runtime::{Runtime, register_system_variables};
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -38,7 +38,7 @@ pub(super) fn run_single_variant(
 ) -> (Vec<TestResult>, VariantTiming) {
     let SourceRun {
         test,
-        desc,
+        module,
         name: source,
         role,
         output,
@@ -82,7 +82,7 @@ pub(super) fn run_single_variant(
 
     let instantiate_start = config.benchmark.then(Instant::now);
 
-    let mut blackboard = match build_test_blackboard(desc, variant) {
+    let mut blackboard = match build_test_blackboard(module, variant) {
         Ok(b) => b,
         Err(e) => {
             results.push(failed(None, describe_error(&e)));
@@ -90,7 +90,7 @@ pub(super) fn run_single_variant(
         }
     };
 
-    let mut simulation = match runtime.instantiate(desc.clone()) {
+    let mut simulation = match runtime.instantiate(module.clone()) {
         Ok(simulation) => simulation,
         Err(e) => {
             results.push(failed(
@@ -252,12 +252,12 @@ fn render_size(
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
 /// the variant's variable overrides.
-fn build_test_blackboard(desc: &RtFunctionDesc, variant: &Variant) -> Result<Blackboard> {
+fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboard> {
     let mut blackboard = Blackboard::default();
 
     register_system_variables(&mut blackboard);
     // Every unit's declarations, the root's and each gated body's.
-    for (id, variable) in desc.all_variables() {
+    for (id, variable) in module.all_variables() {
         blackboard.register(id.clone(), variable.clone());
     }
     blackboard.for_each_mut(&mut |_, named_variable| {

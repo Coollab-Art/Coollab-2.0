@@ -24,7 +24,7 @@ impl Operation for OpImageSizeFromComponentsDesc {
         self.label.as_deref().unwrap_or("Image Size")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let resolve = |pin: &InputPin<DtyInt>, name: &str| -> Result<u32> {
             let component = ctx.resolve(pin)?;
             // The pin is a signed 64-bit `Int`, so it can hold values no image

@@ -30,7 +30,7 @@ impl Operation for OpImageSizeComponentDesc {
         })
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = ctx.resolve(&self.size)?;
         let component = match self.component {
             ImageSizeComponent::Width => size.0.width(),

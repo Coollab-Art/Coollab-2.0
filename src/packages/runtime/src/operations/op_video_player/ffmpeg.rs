@@ -6,7 +6,11 @@ use std::sync::Mutex;
 
 /// Runtime materialization of `OpVideoPlayerDesc`. Owns an ffmpeg
 /// `VideoDecoder` and outputs one `ImageData` per execute call, keyed off the
-/// configured Time variable. CPU-only - the render loop must call
+/// configured Time variable. The decoder's cursor is the simulation's: a
+/// loaded module is its simulation's alone.
+// TODO(Runtime) The cursor moves to a memo of the simulation, keyed by call
+// path, once ops are plain data shared between simulations
+// (`222-Flat Module.md`). CPU-only - the render loop must call
 /// `as_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
 pub struct OpVideoPlayer {
     desc: OpVideoPlayerDesc,
@@ -53,13 +57,7 @@ impl Operation for OpVideoPlayer {
         &self.label
     }
 
-    fn collect_warnings(&self, warnings: &mut Vec<Error>) {
-        if let Some(decoder) = utils::lock(&self.decoder).as_ref() {
-            warnings.extend(decoder.frame_rate_warning.clone());
-        }
-    }
-
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Playback time (seconds) flows in through the time pin.
         let time_seconds = ctx.resolve(&self.desc.time)?.0;
 
@@ -73,6 +71,9 @@ impl Operation for OpVideoPlayer {
         let decoder = decoder_guard
             .as_mut()
             .internal_context("the video decoder was opened just above")?;
+        if let Some(warning) = decoder.frame_rate_warning.clone() {
+            ctx.warn(warning);
+        }
 
         // Compute target frame from time
         let video_time = if decoder.duration_seconds > 0.0 {

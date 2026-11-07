@@ -19,8 +19,8 @@ impl OpFrameHistoryWriteDesc {
     }
 }
 
-/// The ring lives in the `RtFunction`'s `FrameHistoryStore`, reached through the
-/// context.
+/// The ring lives in the simulation, under the call the op runs in, reached
+/// through the context.
 pub type OpFrameHistoryWrite = OpFrameHistoryWriteDesc;
 
 impl Operation for OpFrameHistoryWrite {
@@ -28,12 +28,12 @@ impl Operation for OpFrameHistoryWrite {
         "FrameHistoryWrite" // TODO(Feedback) maybe nice to show the history_id in the label?
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.shared.variables)?;
         // The `ImageData`, not the `PooledTexture` `resolve_image` yields:
         // retaining it is what keeps the pooled texture alive across frames.
         let image = ctx.resolve(&self.image)?;
-        ctx.frame_histories.write(
+        ctx.write_frame_history(
             self.history_id,
             self.max_frames_ago,
             frame_index,

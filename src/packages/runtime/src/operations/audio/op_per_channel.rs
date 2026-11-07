@@ -1,15 +1,15 @@
 use crate::audio::MultiChannelBufferData;
-use crate::graph::{InstantiationContext, RtFunction};
 use crate::prelude::*;
 use values::prelude::{FloatValue, Value};
 
-/// Runs `inner` once per channel of its multi-channel audio input. `inner` is a
-/// mini sequence whose single `GraphInput` is fed the channel buffer each
-/// iteration. See `57-PerChannel Decorator Node.md`.
+/// Calls `inner` once per channel of its multi-channel audio input: a
+/// function `Buffer -> Buffer` (or a Float value), its one `GraphInput` fed
+/// the channel buffer. See `57-PerChannel Decorator Node.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct OpPerChannelDesc {
+    pub label: Option<String>,
     pub audio: InputPin<DtyMultiChannelBuffer>,
-    pub inner: RtFunctionDesc,
+    pub inner: FunctionId,
 }
 
 impl OpPerChannelDesc {
@@ -18,59 +18,26 @@ impl OpPerChannelDesc {
     }
 }
 
-/// Applies an inner operation (Buffer -> Buffer or Buffer -> a Float value) to
-/// each channel of a MultiChannelBuffer. The inner is a one-operation
-/// `RtFunction` whose single `GraphInput` is fed the channel buffer each
-/// iteration. See `57-PerChannel Decorator Node.md`.
-#[derive(Debug)]
-pub struct OpPerChannel {
-    label: String,
-    audio: InputPin<DtyMultiChannelBuffer>,
-    inner: RtFunction,
-}
-
-impl OpPerChannel {
-    pub(crate) fn new(context: &InstantiationContext, desc: &OpPerChannelDesc) -> Result<Self> {
-        let label = format!("PerChannel({})", desc.inner.output_label().unwrap_or("?"));
-        Ok(Self {
-            label,
-            audio: desc.audio,
-            inner: RtFunction::new(context, Arc::new(desc.inner.clone()))?,
-        })
-    }
-}
+pub type OpPerChannel = OpPerChannelDesc;
 
 impl Operation for OpPerChannel {
     fn label(&self) -> &str {
-        &self.label
+        self.label.as_deref().unwrap_or("PerChannel")
     }
 
-    fn live_functions(&self) -> Vec<&RtFunction> {
-        vec![&self.inner]
-    }
-
-    fn live_functions_mut(&mut self) -> Vec<&mut RtFunction> {
-        vec![&mut self.inner]
-    }
-
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let audio_key = ctx.input_key(self.audio.from)?;
         let channels = ctx.resolve(&self.audio)?.into_channels();
 
         let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(channels.len());
         for (index, channel) in channels.into_iter().enumerate() {
-            // Keyed per channel, so the inner function's ops run for each.
+            // Keyed per channel, so the inner function's ops run for each,
+            // and called per channel, so each keeps its own state.
             let argument = KeyedData {
                 key: Key::of(&(audio_key, index)),
                 data: Data::Buffer(channel),
             };
-            self.inner
-                .execute(&[argument], &mut ctx.shared.reborrow())?;
-            match self
-                .inner
-                .output_data()
-                .internal_context("PerChannel inner sequence has no output")?
-            {
+            match ctx.call(index, self.inner, &[argument])?.data {
                 Data::Buffer(buffer) => result_channels.push(buffer),
                 Data::Value(Value::Float(FloatValue(value))) => {
                     result_channels.push(Arc::new(vec![value as f32]))

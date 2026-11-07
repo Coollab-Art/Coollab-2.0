@@ -1,15 +1,14 @@
-use crate::graph::{InstantiationContext, RtFunction};
 use crate::prelude::*;
 use crate::system_variables::current_frame_index;
 
 /// Serves a frame from the history ring `history_id`, `frames_ago` back. On a miss
-/// (warmup, or `frames_ago` beyond the ring's capacity) it runs `fallback`, a
-/// generator sub-sequence generated like a `Switcher` scene.
+/// (warmup, or `frames_ago` beyond the ring's capacity) it calls `fallback`, a
+/// generator function, like a `Switcher` scene.
 #[derive(Debug, Clone, Hash)]
 pub struct OpFrameHistoryReadDesc {
     pub history_id: FrameHistoryId,
     pub frames_ago: InputPin<DtyInt>,
-    pub fallback: RtFunctionDesc,
+    pub fallback: FunctionId,
 }
 
 impl OpFrameHistoryReadDesc {
@@ -18,72 +17,37 @@ impl OpFrameHistoryReadDesc {
     }
 }
 
-#[derive(Debug)]
-pub struct OpFrameHistoryRead {
-    history_id: FrameHistoryId,
-    frames_ago: InputPin<DtyInt>,
-    fallback: RtFunction,
-    /// Set while `frames_ago` asks for no past frame at all.
-    frames_ago_warning: Option<Error>,
-}
-
-impl OpFrameHistoryRead {
-    pub(crate) fn new(
-        context: &InstantiationContext,
-        desc: &OpFrameHistoryReadDesc,
-    ) -> Result<Self> {
-        Ok(Self {
-            history_id: desc.history_id,
-            frames_ago: desc.frames_ago,
-            fallback: RtFunction::new(context, Arc::new(desc.fallback.clone()))?,
-            frames_ago_warning: None,
-        })
-    }
-}
+/// The ring lives in the simulation, under the call the op runs in, reached
+/// through the context.
+pub type OpFrameHistoryRead = OpFrameHistoryReadDesc;
 
 impl Operation for OpFrameHistoryRead {
     fn label(&self) -> &str {
         "FrameHistoryRead"
     }
 
-    fn collect_warnings(&self, warnings: &mut Vec<Error>) {
-        warnings.extend(self.frames_ago_warning.clone());
-    }
-
-    fn live_functions(&self) -> Vec<&RtFunction> {
-        vec![&self.fallback]
-    }
-
-    fn live_functions_mut(&mut self) -> Vec<&mut RtFunction> {
-        vec![&mut self.fallback]
-    }
-
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.shared.variables)?;
         let frames_ago = ctx.resolve(&self.frames_ago)?.0;
 
         // `frames_ago < 1` is a runtime user error (the pin can be driven by any
         // variable), not a compiler bug - treat it as a miss and serve the fallback
         // rather than failing the whole render, and say so.
-        self.frames_ago_warning = (frames_ago < 1).then(|| {
-            user_error!("a frame history is read {frames_ago} frames ago: it shows its fallback")
-                .fix("read it 1 frame ago or more")
-        });
-        if frames_ago >= 1
-            && let Some(entry) = ctx
-                .frame_histories
-                .get(self.history_id)
-                .and_then(|history| history.sample(frame_index - frames_ago))
+        if frames_ago < 1 {
+            ctx.warn(
+                user_error!(
+                    "a frame history is read {frames_ago} frames ago: it shows its fallback"
+                )
+                .fix("read it 1 frame ago or more"),
+            );
+        } else if let Some(entry) = ctx
+            .frame_history(self.history_id)
+            .and_then(|history| history.sample(frame_index - frames_ago))
         {
             return Ok(vec![Data::Image(entry.image.clone())]);
         }
 
-        // Miss (warmup, out of range, or frames_ago < 1): run the fallback generator.
-        self.fallback.execute(&[], &mut ctx.shared.reborrow())?;
-        let data = self
-            .fallback
-            .output_data()
-            .internal_context("FrameHistoryRead fallback produced no output")?;
-        Ok(vec![data])
+        // Miss (warmup, out of range, or frames_ago < 1): call the fallback generator.
+        Ok(vec![ctx.call(0, self.fallback, &[])?.data])
     }
 }

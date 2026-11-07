@@ -24,7 +24,7 @@ impl Operation for OpPlainTextToRichTextDesc {
         self.label.as_deref().unwrap_or("Plain Text to Rich Text")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let text = ctx.resolve(&self.text)?;
         let style = self.style.resolve(ctx)?;
 

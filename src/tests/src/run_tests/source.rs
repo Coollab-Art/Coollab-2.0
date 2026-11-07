@@ -13,7 +13,7 @@ use compiler::expand;
 use compiler::ir::codegen;
 use indicatif::ProgressBar;
 use runtime::Runtime;
-use runtime::operations::prelude::{DataType, RtFunctionDesc};
+use runtime::operations::prelude::{DataType, Module};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -166,8 +166,8 @@ fn run_single_source(
     let build_and_expand_duration = compile_start.map(|start| start.elapsed());
 
     let codegen_start = config.benchmark.then(Instant::now);
-    let desc = match codegen(&graph) {
-        Ok(desc) => Arc::new(desc),
+    let module = match codegen(&graph) {
+        Ok(module) => Arc::new(module),
         Err(message) => return fail_early(describe(&message)),
     };
     let compile_duration = build_and_expand_duration.map(|build_and_expand| {
@@ -176,7 +176,7 @@ fn run_single_source(
 
     let source_run = SourceRun {
         test,
-        desc: &desc,
+        module: &module,
         name: source_name.as_deref(),
         role,
         output,
@@ -212,7 +212,7 @@ fn run_single_source(
 /// by `run_single_source` and read, never rebuilt, per variant.
 pub(super) struct SourceRun<'a> {
     pub(super) test: &'a TestDef,
-    pub(super) desc: &'a Arc<RtFunctionDesc>,
+    pub(super) module: &'a Arc<Module>,
     pub(super) name: Option<&'a str>,
     pub(super) role: ReferenceRole<'a>,
     pub(super) output: TestOutput,

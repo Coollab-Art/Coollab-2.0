@@ -27,7 +27,7 @@ impl Operation for OpDepthStencilAttachmentDesc {
         self.label.as_deref().unwrap_or("DepthStencilAttachment")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let image = ctx.resolve(&self.depth)?;
 
         // A connected clear value clears the depth to it; otherwise the pass loads

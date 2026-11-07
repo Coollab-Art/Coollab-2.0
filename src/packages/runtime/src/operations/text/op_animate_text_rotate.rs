@@ -36,7 +36,7 @@ impl Operation for OpAnimateTextRotateDesc {
         self.label.as_deref().unwrap_or("Animate Text Rotate")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let rich_text = ctx.resolve(&self.text)?;
         let time = ctx.resolve(&self.time)?.0 as f32;
         let duration = ctx.resolve(&self.duration)?.0 as f32;

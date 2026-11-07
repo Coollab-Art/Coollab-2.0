@@ -29,7 +29,7 @@ impl Operation for OpShaderModule {
         self.label.as_deref().unwrap_or("ShaderModule")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let source = match self.language {
             ShaderLanguage::Wgsl => wgpu::ShaderSource::Wgsl(Cow::Borrowed(&self.code)),
             // TODO(Shader) Wire Vulkan-GLSL: compile GLSL -> naga -> ShaderSource

@@ -30,7 +30,7 @@ impl<'a> OpInputs<'a> {
         })
     }
 
-    fn operation_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
+    pub(crate) fn operation_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
         let key = self.keys.get(op.0).copied().flatten();
         if let Some(outputs) = self.transients.get(&op) {
             return Ok(outputs.clone());

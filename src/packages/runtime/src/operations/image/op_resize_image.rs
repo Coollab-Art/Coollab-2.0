@@ -32,7 +32,7 @@ impl Operation for OpResizeImageDesc {
         self.label.as_deref().unwrap_or("ResizeImage")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
             placement: ctx.resolve_enum(&self.behaviour.placement)?,

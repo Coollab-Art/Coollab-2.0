@@ -20,7 +20,7 @@ impl Operation for OpImageSizeDesc {
         self.label.as_deref().unwrap_or("ImageSize")
     }
 
-    fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = ctx.resolve(&self.image)?.size()?;
         Ok(vec![Data::Value(Value::ImageSize(ImageSizeValue(size)))])
     }

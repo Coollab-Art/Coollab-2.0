@@ -19,6 +19,7 @@ pub use crate::operations::gpu::{
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc};
 pub use crate::operations::interpolation_filter::*;
+pub use crate::operations::module::{FunctionId, Module, ModuleBuilder};
 pub use crate::operations::op_video_player::OpVideoPlayerDesc;
 pub use crate::operations::operation_desc::*;
 pub use crate::operations::pin::*;

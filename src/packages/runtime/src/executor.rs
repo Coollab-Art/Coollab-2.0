@@ -103,8 +103,8 @@ impl Runtime {
     /// Instantiates `desc` into a simulation of its own, for the caller to
     /// step and render, on this thread. [`Self::handle`] does the same from
     /// a worker.
-    pub fn instantiate(&self, desc: Arc<RtFunctionDesc>) -> Result<Simulation> {
-        self.handle().instantiate(desc)
+    pub fn instantiate(&self, module: Arc<Module>) -> Result<Simulation> {
+        self.handle().instantiate(module)
     }
 
     /// What instantiating a simulation needs, clonable to any thread. It
@@ -373,11 +373,15 @@ impl Runtime {
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
             };
-            simulation.function.execute(&[], &mut shared)?;
-            finish_output(
-                simulation.function.output_data(),
-                &mut runtime.texture_context(frame),
-            )
+            let output = simulation
+                .module
+                .pull_entry(&mut simulation.state, &mut shared)?;
+            let (output, warnings) = match output {
+                Some(output) => (Some(output.data.data), output.warnings),
+                None => (None, Vec::new()),
+            };
+            simulation.warnings = warnings;
+            finish_output(output, &mut runtime.texture_context(frame))
         });
         // A pull that fails still published what it ran.
         let caps = self

@@ -832,6 +832,7 @@ mod tests {
                 texture,
                 ColorSpace::Srgb,
             ))],
+            warnings: Vec::new(),
         }));
         key
     }
@@ -846,6 +847,7 @@ mod tests {
         store.publish(Arc::new(KeyedOutputs {
             key: on_cpu,
             outputs: vec![Data::Bytes(BytesData(Arc::new(vec![1, 2, 3])))],
+            warnings: Vec::new(),
         }));
         let on_gpu = publish_texture(&store, runtime.gpu(), 2);
         store.forget_device();
