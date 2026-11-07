@@ -94,7 +94,7 @@ impl OpSwitcher {
     pub fn new(gpu: &GpuDevice, desc: &OpSwitcherDesc) -> Result<Self> {
         let mut subgraphs = Vec::with_capacity(desc.scenes.len());
         for scene_desc in &desc.scenes {
-            subgraphs.push(RtFunction::new(gpu, scene_desc)?);
+            subgraphs.push(RtFunction::new(gpu, Arc::new(scene_desc.clone()))?);
         }
         Ok(Self {
             label: desc.label.clone().unwrap_or_else(|| "Switcher".to_owned()),
@@ -106,7 +106,7 @@ impl OpSwitcher {
                 .as_ref()
                 .map(|transition| {
                     Ok::<_, utils::Error>(Transition {
-                        function: RtFunction::new(gpu, &transition.function)?,
+                        function: RtFunction::new(gpu, Arc::new(transition.function.clone()))?,
                         time: transition.time,
                         duration: transition.duration,
                     })

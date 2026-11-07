@@ -13,24 +13,11 @@ impl GpuContext<'_> {
             .as_gpu_texture(&mut self.texture_context())
     }
 
-    /// The producer's `ImageData` plus its key - what `OpFrameHistoryWrite`
-    /// stores in its ring: the `ImageData` rather than the `PooledTexture`
-    /// `resolve_image` yields (retaining it is what keeps the pooled texture
-    /// alive across frames, Arc-backed, no blit), and the key to tell
-    /// distinct frames apart.
-    #[track_caller]
-    pub fn resolve_image_with_key(&self, pin: &InputPin<DtyImage>) -> Result<(ImageData, Key)> {
-        Ok((
-            self.resolve(pin)?,
-            self.inputs
-                .key_of(pin.from, self.variables, self.render_size)?,
-        ))
-    }
-
     /// The key of what feeds a pin this pull: the producer's, or the source's
     /// value key. What a function passes on when it calls another with it.
-    pub fn key_of(&self, from: OutputPinRef) -> Result<Key> {
-        self.inputs.key_of(from, self.variables, self.render_size)
+    pub fn input_key(&self, from: OutputPinRef) -> Result<Key> {
+        self.inputs
+            .input_key(from, self.variables, self.render_size)
     }
 
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a

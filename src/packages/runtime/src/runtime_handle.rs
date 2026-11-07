@@ -1,15 +1,12 @@
-//! What instantiating a simulation needs, clonable to any thread: the
-//! `Runtime` stays on the thread that renders, and hands a `RuntimeHandle`
-//! to the task that compiles.
-
-use crate::audio::AudioLeaser;
-use crate::executor::max_audio_input_duration;
+use crate::audio::AudioLeases;
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::graph::RtFunction;
 use crate::prelude::*;
 use crate::simulation::Simulation;
 
-/// The `Runtime`'s shareable part: `simulate` on a worker is what keeps the
+/// What instantiating a simulation needs, clonable to any thread: the
+/// `Runtime` stays on the thread that renders, and hands this to the task
+/// that compiles. Instantiating on a worker is what keeps the
 /// shader compiles off the UI thread (`217-Instantiation Off the UI
 /// Thread.md`).
 /// Stamped with the device generation it was taken under: a simulation
@@ -17,11 +14,11 @@ use crate::simulation::Simulation;
 #[derive(Debug, Clone)]
 pub struct RuntimeHandle {
     gpu: GpuDevice,
-    audio: AudioLeaser,
+    audio: AudioLeases,
 }
 
 impl RuntimeHandle {
-    pub(crate) fn new(gpu: GpuDevice, audio: AudioLeaser) -> Self {
+    pub(crate) fn new(gpu: GpuDevice, audio: AudioLeases) -> Self {
         Self { gpu, audio }
     }
 
@@ -30,12 +27,14 @@ impl RuntimeHandle {
     /// pipeline the function's constants determine, so the first render
     /// finds them ready. Leases the audio input if the function reads it.
     #[instrument(level = "debug", skip_all)]
-    pub fn simulate(&self, desc: &RtFunctionDesc) -> Result<Simulation> {
+    pub fn instantiate(&self, desc: Arc<RtFunctionDesc>) -> Result<Simulation> {
         // The runtime consumes the generated `RtFunctionDesc`; a frontend builds
         // the `IrGraph` that `compiler::ir::codegen` turns into this desc.
         // See `85-IrGraph and OpList.md`.
+        let audio = desc
+            .max_audio_input_duration()
+            .map(|duration| self.audio.lease(duration));
         let function = RtFunction::new(&self.gpu, desc)?;
-        let audio = max_audio_input_duration(desc).map(|duration| self.audio.lease(duration));
         Ok(Simulation::new(function, self.gpu.generation, audio))
     }
 }

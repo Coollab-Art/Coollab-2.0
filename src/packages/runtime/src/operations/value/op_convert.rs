@@ -1,3 +1,4 @@
+use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use values::prelude::*;
 
@@ -6,24 +7,16 @@ use values::prelude::*;
 /// `convert_value` is the single source of truth for which conversions exist.
 /// A cached operation despite being cheap - see why in `97-ImageSize Value and
 /// Conversions.md` and `98-Pure Operations and Derived Versioning.md`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct OpConvertDesc {
     pub label: Option<String>,
-    pub input: OutputPinRef,
+    pub input: UntypedInputPin,
     pub to: DataType,
-}
-
-/// Configuration only: `input` is an address (see `InputPin`'s `Hash`).
-impl std::hash::Hash for OpConvertDesc {
-    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        self.label.hash(hasher);
-        self.to.hash(hasher);
-    }
 }
 
 impl OpConvertDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.input]
+        vec![self.input.from]
     }
 }
 
@@ -35,7 +28,7 @@ impl Operation for OpConvertDesc {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let value = ctx.resolve_value(self.input)?;
+        let value = ctx.resolve_value(self.input.from)?;
         Ok(vec![Data::Value(convert_value(&value, self.to)?)])
     }
 }

@@ -1,9 +1,3 @@
-//! A function the `Runtime` runs, with everything that is its own and not the
-//! runtime's: its instantiated ops and their state, its clock, the audio it
-//! leases, and which GPU device it was built for. Owned by whoever runs it -
-//! the preview, an export, a test - which steps it and renders it through
-//! the `Runtime`.
-
 use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::RtFunction;
@@ -18,9 +12,11 @@ use web_time::Instant;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceLost;
 
-/// A live function with its clock and the state its ops keep, owned by
-/// whoever renders it: the preview, an export, a test (`216-Shared Runtime
-/// and Simulation.md`).
+/// A function the `Runtime` runs, with everything that is its own and not
+/// the runtime's: its instantiated ops and their state, its clock, the audio
+/// it leases, and which GPU device it was built for. Owned by whoever renders
+/// it - the preview, an export, a test - which steps it and renders it
+/// through the `Runtime` (`216-Shared Runtime and Simulation.md`).
 #[derive(Debug)]
 pub struct Simulation {
     pub(crate) function: RtFunction,
@@ -46,9 +42,10 @@ impl Simulation {
         }
     }
 
-    /// Advances Time, FrameIndex and Date by the real time elapsed since the
-    /// last call (none on the first), and lets the ops do what they do once
-    /// per frame. Call once per frame, before rendering.
+    /// Advances Time by the real time elapsed since the last call (none on
+    /// the first), FrameIndex by one, and Date to the wall clock; then lets
+    /// the ops do what they do once per frame. Call once per frame, before
+    /// rendering.
     pub fn step(&mut self, variables: &mut dyn VariableStore) -> Result<()> {
         let now = Instant::now();
         let real_delta = self.last_step.map_or(Duration::ZERO, |last| now - last);
@@ -72,14 +69,10 @@ impl Simulation {
         Ok(())
     }
 
-    /// The ops of the top-level function that ran in the last frame, with
-    /// their labels: what the frame cost, for a debug window.
-    pub fn executed_ops_last_frame(&self) -> Vec<(OpIndex, &str)> {
-        self.function
-            .executed_ops()
-            .iter()
-            .map(|&op| (op, self.function.op_label(op)))
-            .collect()
+    /// What the simulation was instantiated from: what to instantiate again
+    /// after a device loss.
+    pub fn desc(&self) -> &Arc<RtFunctionDesc> {
+        self.function.desc()
     }
 
     /// What degrades the render right now without failing it: read it every

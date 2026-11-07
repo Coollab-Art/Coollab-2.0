@@ -29,7 +29,7 @@ impl EditorState {
         let placed = self.document.node(node)?;
         let pin = placed.payload.input_pin(input_id(pin))?;
         let variable = placed.payload.unwired_pin_variable(pin);
-        Some(self.gpu.blackboard.get(&variable)?.value.to_value())
+        Some(self.gpu_lane.blackboard.get(&variable)?.value.to_value())
     }
 
     pub fn history(&self) -> &History {

@@ -30,13 +30,14 @@ impl Operation for OpFrameHistoryWrite {
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let frame_index = current_frame_index(ctx.variables)?;
-        let (image, key) = ctx.resolve_image_with_key(&self.image)?;
+        // The `ImageData`, not the `PooledTexture` `resolve_image` yields:
+        // retaining it is what keeps the pooled texture alive across frames.
+        let image = ctx.resolve(&self.image)?;
         ctx.frame_histories.write(
             self.history_id,
             self.max_frames_ago,
             frame_index,
             image.clone(),
-            key,
         );
         // Pass the image through (the ring retains it; that's safe because no op
         // ever mutates its input - the render pass deep-copies any attachment

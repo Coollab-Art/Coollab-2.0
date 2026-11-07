@@ -16,6 +16,7 @@ use runtime::Runtime;
 use runtime::operations::prelude::{DataType, RtFunctionDesc};
 use std::collections::HashSet;
 use std::ffi::OsString;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use utils::user_error;
 
@@ -166,7 +167,7 @@ fn run_single_source(
 
     let codegen_start = config.benchmark.then(Instant::now);
     let desc = match codegen(&graph) {
-        Ok(desc) => desc,
+        Ok(desc) => Arc::new(desc),
         Err(message) => return fail_early(describe(&message)),
     };
     let compile_duration = build_and_expand_duration.map(|build_and_expand| {
@@ -211,7 +212,7 @@ fn run_single_source(
 /// by `run_single_source` and read, never rebuilt, per variant.
 pub(super) struct SourceRun<'a> {
     pub(super) test: &'a TestDef,
-    pub(super) desc: &'a RtFunctionDesc,
+    pub(super) desc: &'a Arc<RtFunctionDesc>,
     pub(super) name: Option<&'a str>,
     pub(super) role: ReferenceRole<'a>,
     pub(super) output: TestOutput,

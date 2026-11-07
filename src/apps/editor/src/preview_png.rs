@@ -37,7 +37,7 @@ async fn render_preview_png(
             let GpuLane {
                 runtime, preview, ..
             } = lane;
-            let (simulation, _) = preview.as_mut().ok_or_else(|| {
+            let simulation = preview.as_mut().ok_or_else(|| {
                 user_error!("nothing is compiled yet").fix("wait for the preview to compile")
             })?;
             let image = runtime.render(simulation, &blackboard, size)?;

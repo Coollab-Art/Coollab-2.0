@@ -1,7 +1,6 @@
-use crate::graph::key_pass::source_key;
 use crate::prelude::*;
-use values::prelude::{ImageSizeValue, Value};
-use variables::prelude::VariableStore;
+use values::prelude::{ImageSizeValue, Value, hash_value};
+use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
 /// What an operation reads while it executes: the cached outputs and this
 /// pull's keys of the ops before it, the function's source pool, and the
@@ -38,10 +37,9 @@ impl<'a> OpInputs<'a> {
             })
     }
 
-    pub fn source(&self, index: SourceIndex) -> Result<Source> {
+    fn source(&self, index: SourceIndex) -> Result<&Source> {
         self.sources
             .get(index.0)
-            .cloned()
             .with_internal_context(|| format!("source {index:?} out of range"))
     }
 
@@ -52,8 +50,9 @@ impl<'a> OpInputs<'a> {
     }
 
     /// The key of what feeds a pin this pull: the producing op's, or the
-    /// source's value key.
-    pub fn key_of(
+    /// source's, which is its value's - a constant and a variable holding the
+    /// same value key the same, which is what lets a cache serve both.
+    pub fn input_key(
         &self,
         from: OutputPinRef,
         variables: &dyn VariableStore,
@@ -68,13 +67,27 @@ impl<'a> OpInputs<'a> {
                 .with_internal_context(|| {
                     format!("operation {op:?} has no key (operand order invariant violated)")
                 }),
-            OutputPinRef::Source(index) => source_key(
-                &self.source(index)?,
-                self.constant_keys.get(index.0).copied().flatten(),
-                variables,
-                render_size,
-                self.arguments,
-            ),
+            OutputPinRef::Source(index) => match self.source(index)? {
+                Source::Constant(_) => self
+                    .constant_keys
+                    .get(index.0)
+                    .copied()
+                    .flatten()
+                    .internal_context("a constant source has no key"),
+                Source::Variable(id) => {
+                    let mut hasher = KeyHasher::new();
+                    hash_value(variable(variables, id)?.value.value(), &mut hasher);
+                    Ok(hasher.finish_key())
+                }
+                Source::RenderSize => Ok(Key::of(&Value::ImageSize(ImageSizeValue(
+                    render_size_of_image_graph(render_size)?,
+                )))),
+                Source::GraphInput { slot } => Ok(self.argument(*slot)?.key),
+                // TODO(Runtime) Date source not produced yet.
+                source @ Source::Date => Err(internal_error!(
+                    "pin fed by source {source:?} (compiler bug)"
+                )),
+            },
         }
     }
 
@@ -93,21 +106,15 @@ impl<'a> OpInputs<'a> {
                 Ok(self.operation_output(op, output)?.clone())
             }
             OutputPinRef::Source(index) => match self.source(index)? {
-                Source::Constant(value) => Ok(Data::Value(value)),
-                Source::Variable(id) => variables
-                    .get(&id)
-                    .map(|named| Data::Value(named.value.to_value()))
-                    .with_context(|| format!("value pin's variable '{id}' not found")),
-                // See `97-ImageSize Value and Conversions.md`.
-                Source::RenderSize => {
-                    let render_size = render_size
-                        .context("this graph reads the render size, but it produces a value rather than an image, so it has no render size")
-                        .fix("output an image, or drop the render-size node")?;
-                    Ok(Data::Value(Value::ImageSize(ImageSizeValue(render_size))))
-                }
+                Source::Constant(value) => Ok(Data::Value(value.clone())),
+                Source::Variable(id) => Ok(Data::Value(variable(variables, id)?.value.to_value())),
+                Source::RenderSize => Ok(Data::Value(Value::ImageSize(ImageSizeValue(
+                    render_size_of_image_graph(render_size)?,
+                )))),
                 // A value this unit was called with - a transition's progress,
                 // say. The caller supplies it per invocation.
-                Source::GraphInput { slot } => Ok(self.argument(slot)?.data.clone()),
+                Source::GraphInput { slot } => Ok(self.argument(*slot)?.data.clone()),
+                // TODO(Runtime) Date source not produced yet.
                 source @ Source::Date => Err(internal_error!(
                     "pin fed by source {source:?} (compiler bug)"
                 )),
@@ -127,6 +134,21 @@ impl<'a> OpInputs<'a> {
     ) -> Result<T::Output> {
         into_pin_type(pin, self.resolve_data(pin.from, variables, render_size)?)
     }
+}
+
+fn variable<'a>(variables: &'a dyn VariableStore, id: &VariableId) -> Result<&'a NamedVariable> {
+    variables
+        .get(id)
+        .with_context(|| format!("value pin's variable '{id}' not found"))
+}
+
+/// A graph producing a value rather than an image has no render size, so
+/// reading one is an error rather than a made-up default. See
+/// `97-ImageSize Value and Conversions.md` and `159-Text Snapshot Tests.md`.
+fn render_size_of_image_graph(render_size: Option<ImageSize>) -> Result<ImageSize> {
+    render_size
+        .context("this graph reads the render size, but it produces a value rather than an image, so it has no render size")
+        .fix("output an image, or drop the render-size node")
 }
 
 /// `data`, resolved for `pin`, as the pin type's payload. The one place a pin

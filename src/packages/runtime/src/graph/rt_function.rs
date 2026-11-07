@@ -1,6 +1,7 @@
+use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::gpu::mipmap_generator::MipmapGenerator;
 use crate::gpu::texture_pool::TexturePool;
-use crate::graph::key_pass::{KeyContext, is_sink, op_key};
+use crate::graph::key_pass::{KeyContext, op_key};
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 use crate::operations::OpVideoPlayer;
 use crate::operations::{
@@ -25,8 +26,8 @@ pub struct RtFunction {
     desc: Arc<RtFunctionDesc>,
     /// Indexed by `OpIndex`, like `desc.operations`.
     ops: Vec<Box<dyn Operation>>,
-    /// Each op's configuration hash, computed once.
-    config_hashes: Vec<Key>,
+    /// Each op's configuration key, computed once.
+    config_keys: Vec<Key>,
     /// Each `Source::Constant`'s key, computed once; `None` for other sources.
     constant_keys: Vec<Option<Key>>,
     /// Whether the output or a sink depends on the op, by index.
@@ -42,14 +43,14 @@ pub struct RtFunction {
 }
 
 impl RtFunction {
-    pub fn new(gpu: &GpuDevice, desc: &RtFunctionDesc) -> Result<Self> {
-        verify_operand_order(desc)?;
+    pub fn new(gpu: &GpuDevice, desc: Arc<RtFunctionDesc>) -> Result<Self> {
+        verify_operand_order(&desc)?;
         let ops = desc
             .operations
             .iter()
             .map(|operation| build_operation(gpu, operation))
             .collect::<Result<Vec<_>>>()?;
-        let config_hashes = desc.operations.iter().map(Key::of).collect();
+        let config_keys = desc.operations.iter().map(Key::of).collect();
         let constant_keys = desc
             .sources
             .iter()
@@ -62,13 +63,13 @@ impl RtFunction {
             })
             .collect();
         let mut function = Self {
-            reachable: reachable_ops(desc),
+            reachable: reachable_ops(&desc),
             caches: vec![None; desc.operations.len()],
             keys: vec![None; desc.operations.len()],
             executed: Vec::new(),
-            desc: Arc::new(desc.clone()),
+            desc,
             ops,
-            config_hashes,
+            config_keys,
             constant_keys,
             frame_histories: FrameHistoryStore::default(),
         };
@@ -84,19 +85,20 @@ impl RtFunction {
     /// effect, so running it early is safe; nothing else runs (the vault's
     /// `Graph Warm-Up.md`, `217-Instantiation Off the UI Thread.md`).
     fn warm_up(&mut self, gpu: &GpuDevice) -> Result<()> {
+        // An `Arc` clone, to read the desc while the loop mutates `self`.
         let desc = self.desc.clone();
         // In index order, so an op's inputs are classified before it.
-        let mut constant = vec![false; desc.operations.len()];
+        let mut warmable = vec![false; desc.operations.len()];
         for (index, operation) in desc.operations.iter().enumerate() {
-            constant[index] = creates_device_object_only(operation)
+            warmable[index] = operation.creates_device_object_only()
                 && operation.inputs().iter().all(|from| match from {
-                    OutputPinRef::Operation { op, .. } => constant[op.0],
+                    OutputPinRef::Operation { op, .. } => warmable[op.0],
                     OutputPinRef::Source(source) => {
                         matches!(desc.sources[source.0], Source::Constant(_))
                     }
                 });
         }
-        if !constant.iter().any(|&constant| constant) {
+        if !warmable.iter().any(|&warmable| warmable) {
             return Ok(());
         }
 
@@ -104,7 +106,10 @@ impl RtFunction {
         // run in is empty: no variables, no render size, fresh pools that
         // stay empty.
         let no_variables = Blackboard::default();
-        let mut frame = FrameEncoder::new(gpu.clone(), StagingBelt::new(gpu.device.clone(), 1));
+        let mut frame = FrameEncoder::new(
+            gpu.clone(),
+            StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
+        );
         let mut texture_pool = TexturePool::default();
         let mut flat_colors = FlatColorLibrary::default();
         let mut mipmap_generator = MipmapGenerator::default();
@@ -123,7 +128,7 @@ impl RtFunction {
             files_root: None,
         };
         for (index, operation) in desc.operations.iter().enumerate() {
-            if !constant[index] {
+            if !warmable[index] {
                 continue;
             }
             let op = OpIndex(index);
@@ -169,6 +174,7 @@ impl RtFunction {
     ) -> Result<()> {
         self.executed.clear();
         self.keys.fill(None);
+        // An `Arc` clone, to read the desc while the loop mutates `self`.
         let desc = self.desc.clone();
         for (index, operation) in desc.operations.iter().enumerate() {
             if !self.reachable[index] {
@@ -203,15 +209,22 @@ impl RtFunction {
         shared: &'a SharedContext<'_>,
     ) -> KeyContext<'a> {
         KeyContext {
+            inputs: self.inputs(arguments),
+            config_keys: &self.config_keys,
             pull: shared.pull,
             variables: shared.variables,
             render_size: shared.render_size,
             audio_capture: shared.audio_capture,
-            arguments,
+        }
+    }
+
+    fn inputs<'a>(&'a self, arguments: &'a [KeyedData]) -> OpInputs<'a> {
+        OpInputs {
+            caches: &self.caches,
+            keys: &self.keys,
             sources: &self.desc.sources,
             constant_keys: &self.constant_keys,
-            config_hashes: &self.config_hashes,
-            keys: &self.keys,
+            arguments,
         }
     }
 
@@ -272,13 +285,15 @@ impl RtFunction {
     }
 
     /// The ops that ran in the last pull, in index order: what a cache miss
-    /// cost, for a test or a debug window.
-    pub fn executed_ops(&self) -> &[OpIndex] {
+    /// cost. A debug window listing it is the viewer `Debug Option.md` wants
+    /// for the executor, built the first time someone needs to see it.
+    #[cfg(test)]
+    pub(crate) fn executed_ops(&self) -> &[OpIndex] {
         &self.executed
     }
 
-    pub fn op_label(&self, op: OpIndex) -> &str {
-        self.ops[op.0].label()
+    pub(crate) fn desc(&self) -> &Arc<RtFunctionDesc> {
+        &self.desc
     }
 }
 
@@ -315,7 +330,7 @@ fn reachable_ops(desc: &RtFunctionDesc) -> Vec<bool> {
         .operations
         .iter()
         .enumerate()
-        .filter(|(_, operation)| is_sink(operation))
+        .filter(|(_, operation)| operation.is_sink())
         .map(|(index, _)| OpIndex(index))
         .collect();
     if let Some(OutputPinRef::Operation { op, .. }) = desc.output {
@@ -404,67 +419,9 @@ fn build_operation(gpu: &GpuDevice, desc: &OperationDesc) -> Result<Box<dyn Oper
     })
 }
 
-/// Whether the op does nothing but create a GPU object from its inputs: what
-/// [`RtFunction::warm_up`] may run early. Every other op reads a frame's
-/// state, allocates from the pools or has a side effect.
-fn creates_device_object_only(desc: &OperationDesc) -> bool {
-    match desc {
-        OperationDesc::ShaderModule(_)
-        | OperationDesc::BindGroupLayout(_)
-        | OperationDesc::Sampler(_)
-        | OperationDesc::RenderPipeline(_)
-        | OperationDesc::ComputePipeline(_) => true,
-        OperationDesc::RenderPass(_)
-        | OperationDesc::ComputePass(_)
-        | OperationDesc::FrameHistoryRead(_)
-        | OperationDesc::FrameHistoryWrite(_)
-        | OperationDesc::BindGroup(_)
-        | OperationDesc::FlatColorImage(_)
-        | OperationDesc::UninitializedDepth(_)
-        | OperationDesc::UninitializedImage(_)
-        | OperationDesc::LoadFile(_)
-        | OperationDesc::EmbeddedFile(_)
-        | OperationDesc::DecodeImage(_)
-        | OperationDesc::VertexBuffer(_)
-        | OperationDesc::IndexBuffer(_)
-        | OperationDesc::UniformBuffer(_)
-        | OperationDesc::ColorAttachment(_)
-        | OperationDesc::DepthStencilAttachment(_)
-        | OperationDesc::MathExpression(_)
-        | OperationDesc::FloatToText(_)
-        | OperationDesc::TextTemplate(_)
-        | OperationDesc::ParseFont(_)
-        | OperationDesc::ParseString(_)
-        | OperationDesc::PlainTextToRichText(_)
-        | OperationDesc::MarkdownToRichText(_)
-        | OperationDesc::AnimateTextFall(_)
-        | OperationDesc::AnimateTextRotate(_)
-        | OperationDesc::AnimateTextScale(_)
-        | OperationDesc::ShapeText(_)
-        | OperationDesc::GenerateGlyphAtlas(_)
-        | OperationDesc::TextMesher(_)
-        | OperationDesc::ResizeImage(_)
-        | OperationDesc::ImageSize(_)
-        | OperationDesc::ImageSizeComponent(_)
-        | OperationDesc::ImageSizeFromComponents(_)
-        | OperationDesc::MultiChannelBufferToImage(_)
-        | OperationDesc::Convert(_)
-        | OperationDesc::ConvertTimeToFloat(_)
-        | OperationDesc::ConvertFloatToInt(_)
-        | OperationDesc::Switcher(_)
-        | OperationDesc::OrbitCamera(_)
-        | OperationDesc::AudioInput(_)
-        | OperationDesc::Fft(_)
-        | OperationDesc::AudioVolume(_)
-        | OperationDesc::PerChannel(_)
-        | OperationDesc::VideoPlayer(_) => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Runtime;
     use crate::operations::{OpShaderModuleDesc, ShaderLanguage, ShaderStage};
 
     fn shader_module_desc(code: &str) -> RtFunctionDesc {
@@ -487,7 +444,9 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let function = RtFunction::new(
             runtime.gpu(),
-            &shader_module_desc("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }"),
+            Arc::new(shader_module_desc(
+                "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }",
+            )),
         )
         .unwrap();
         assert!(function.caches[0].is_some());
@@ -498,16 +457,11 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let handle = runtime.handle();
         let desc = shader_module_desc("this is not WGSL");
-        let simulated = std::thread::spawn(move || handle.simulate(&desc))
+        let simulated = std::thread::spawn(move || handle.instantiate(Arc::new(desc)))
             .join()
             .unwrap();
         assert!(simulated.is_err());
     }
-}
-
-#[cfg(test)]
-mod pull_tests {
-    use super::*;
     use crate::operations::input_pin::InputPin;
     use crate::operations::{
         OpAudioVolumeDesc, OpDecodeImageDesc, OpFlatColorImageDesc, OpImageSizeDesc,
@@ -582,7 +536,7 @@ mod pull_tests {
             variables: vec![],
         };
         let mut runtime = Runtime::new_headless().unwrap();
-        let mut simulation = runtime.simulate(&desc).unwrap();
+        let mut simulation = runtime.instantiate(Arc::new(desc)).unwrap();
         let mut blackboard = blackboard();
         assert_eq!(
             frame(&mut runtime, &mut simulation, &mut blackboard),
@@ -612,7 +566,7 @@ mod pull_tests {
             variables: vec![],
         };
         let mut runtime = Runtime::new_headless().unwrap();
-        let mut simulation = runtime.simulate(&desc).unwrap();
+        let mut simulation = runtime.instantiate(Arc::new(desc)).unwrap();
         let mut blackboard = blackboard();
         blackboard.register(
             VariableId("tint".to_owned()),
@@ -701,7 +655,7 @@ mod pull_tests {
             variables: vec![],
         };
         let mut runtime = Runtime::new_headless().unwrap();
-        let mut simulation = runtime.simulate(&desc).unwrap();
+        let mut simulation = runtime.instantiate(Arc::new(desc)).unwrap();
         let mut blackboard = blackboard();
         frame(&mut runtime, &mut simulation, &mut blackboard);
         frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -725,7 +679,7 @@ mod pull_tests {
             variables: vec![],
         };
         let runtime = Runtime::new_headless().unwrap();
-        assert!(RtFunction::new(runtime.gpu(), &desc).is_err());
+        assert!(RtFunction::new(runtime.gpu(), Arc::new(desc)).is_err());
     }
 
     /// What `OpPerChannel` relies on: a function called with another
@@ -742,11 +696,11 @@ mod pull_tests {
             variables: vec![],
         };
         let runtime = Runtime::new_headless().unwrap();
-        let mut function = RtFunction::new(runtime.gpu(), &desc).unwrap();
+        let mut function = RtFunction::new(runtime.gpu(), Arc::new(desc)).unwrap();
         let no_variables = Blackboard::default();
         let mut frame = FrameEncoder::new(
             runtime.gpu().clone(),
-            StagingBelt::new(runtime.gpu().device.clone(), 1),
+            StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
         );
         let mut texture_pool = TexturePool::default();
         let mut flat_colors = FlatColorLibrary::default();

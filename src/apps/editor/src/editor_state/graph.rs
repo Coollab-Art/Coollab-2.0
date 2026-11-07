@@ -19,7 +19,7 @@ use compiler::data_graph::DataGraph;
 use coollab_formats::ui_graph::{AtNode, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
-use runtime::operations::prelude::{DataType, RtFunctionDesc};
+use runtime::operations::prelude::DataType;
 use runtime::{Runtime, RuntimeHandle, Simulation, register_system_variables};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -40,12 +40,8 @@ fn node_location(error: &Error, node_ids: &[NodeId]) -> Option<Location> {
 
 /// The preview's compile in flight.
 pub(super) struct Compiling {
-    handle: TaskHandle<Compiled>,
+    handle: TaskHandle<Simulation>,
 }
-
-/// What a finished compile hands the preview: the simulation, with the desc
-/// it came from to simulate it again if the device is lost.
-type Compiled = (Simulation, Arc<RtFunctionDesc>);
 
 impl Compiling {
     /// For the spinner, which waits a moment before showing.
@@ -74,7 +70,7 @@ impl std::fmt::Debug for PreviewCompile {
 }
 
 impl Task for PreviewCompile {
-    type Output = Compiled;
+    type Output = Simulation;
 
     fn name(&self) -> String {
         "Compile the preview".to_owned()
@@ -119,11 +115,10 @@ impl Task for PreviewCompile {
     }
 
     /// Two sync chunks: the body already runs on the Cpu lane.
-    async fn run(self, task: TaskContext) -> Result<Compiled> {
+    async fn run(self, task: TaskContext) -> Result<Simulation> {
         let desc = Arc::new(compiler::compile(Box::new(self.graph))?);
         task.checkpoint()?;
-        let simulation = self.runtime.simulate(&desc)?;
-        Ok((simulation, desc))
+        self.runtime.instantiate(desc)
     }
 }
 
@@ -154,7 +149,7 @@ impl EditorState {
             build_data_graph(&ui_graph, self.document.resolved_scenes()).and_then(|graph| {
                 self.tasks.spawn(PreviewCompile {
                     graph,
-                    runtime: self.gpu.runtime.handle(),
+                    runtime: self.gpu_lane.runtime.handle(),
                 })
             });
         match started {
@@ -193,8 +188,8 @@ impl EditorState {
             return;
         };
         match end {
-            TaskEnd::Done((simulation, desc)) => {
-                self.apply_compiled(simulation, desc);
+            TaskEnd::Done(simulation) => {
+                self.apply_compiled(simulation);
                 self.errors.clear_status(&StatusKey::Compile);
             }
             // Cancelled from the monitor: the preview stays as it is until
@@ -208,18 +203,17 @@ impl EditorState {
     }
 
     /// A simulation built for a device lost since is installed too: the
-    /// next render refuses it, and simulates the desc again.
-    fn apply_compiled(&mut self, simulation: Simulation, desc: Arc<RtFunctionDesc>) {
-        self.gpu.preview = Some((simulation, desc.clone()));
-
+    /// next render refuses it, and the graph compiles again.
+    fn apply_compiled(&mut self, simulation: Simulation) {
         // Seed the blackboard from the freshly declared variables: from here
         // the blackboard owns them, and the document provides their values.
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
-        for (id, variable) in desc.all_variables() {
+        for (id, variable) in simulation.desc().all_variables() {
             blackboard.register(id.clone(), variable.clone());
         }
-        self.gpu.blackboard = blackboard;
+        self.gpu_lane.preview = Some(simulation);
+        self.gpu_lane.blackboard = blackboard;
         self.project_authored_values();
     }
 
@@ -249,7 +243,7 @@ impl EditorState {
                 }
                 // Not compiled - upstream of nothing the preview shows.
                 let Some(variable) = self
-                    .gpu
+                    .gpu_lane
                     .blackboard
                     .get_mut(&node.payload.unwired_pin_variable(pin))
                 else {
@@ -286,23 +280,24 @@ impl EditorState {
         };
         self.project_authored_values();
         if let Some(project) = &self.projects.current {
-            self.gpu.runtime.set_files_root(project.folder());
+            self.gpu_lane.runtime.set_files_root(project.folder());
         }
         let GpuLane {
             runtime,
             preview,
             blackboard,
-        } = &mut self.gpu;
-        let Some((simulation, _)) = preview else {
+        } = &mut self.gpu_lane;
+        let Some(simulation) = preview else {
             return Ok(()); // Nothing compiled yet.
         };
         simulation.step(blackboard)?;
         let image = match runtime.render(simulation, blackboard, render_size) {
             Ok(image) => image,
-            // The device was recreated: the simulation has to be built for the
-            // new one, from the desc kept for that.
+            // The device was recreated: the graph compiles again, for the new
+            // one, in the background - and a failure is the compile's error.
             Err(error) if error.find::<DeviceLost>().is_some() => {
-                self.resimulate_after_device_loss();
+                *preview = None;
+                self.last_compiled = None;
                 return Err(error);
             }
             Err(error) => return Err(error),
@@ -371,21 +366,6 @@ impl EditorState {
         // The project runs its own copies: a library file it copied shows an
         // update on the nodes using it, which the user accepts or not.
         apply_node_file_changes(&mut self.scene_library, changes);
-    }
-
-    /// Builds the preview's simulation again, for the recreated device, from
-    /// the desc the last compile produced. A failure is the next frame's
-    /// render error.
-    fn resimulate_after_device_loss(&mut self) {
-        if let Some((_, desc)) = &self.gpu.preview {
-            let desc = desc.clone();
-            self.gpu.preview = self
-                .gpu
-                .runtime
-                .simulate(&desc)
-                .ok()
-                .map(|simulation| (simulation, desc));
-        }
     }
 
     /// Everything the compiled function depends on. Moving a node is not in

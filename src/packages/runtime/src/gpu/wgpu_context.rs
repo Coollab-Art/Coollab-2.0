@@ -14,8 +14,8 @@ pub struct DeviceGeneration(u64);
 /// The device, its queue and the adapter it came from: what creating a GPU
 /// object needs. Clonable to any thread - a `RuntimeHandle` carries one, so a
 /// simulation is instantiated on a worker - and stamped with which creation
-/// of the device it is. Owns `submit()`, the single flush point where deferred
-/// command-encoder errors are captured - see `27-Wgpu Error Handling.md`,
+/// of the device it is. Owns `submit()`, the one place a command encoder is
+/// submitted and its deferred errors captured - see `27-Wgpu Error Handling.md`,
 /// `150-Encoder Submit Error Scope.md` and `32-Device Loss Check in render().md`.
 #[derive(Debug, Clone)]
 pub struct GpuDevice {
@@ -51,7 +51,7 @@ impl GpuDevice {
 /// Created once per `Runtime`. Sets up custom error handlers so device-loss
 /// and uncaptured wgpu errors surface as `Result`s instead of panicking -
 /// see `27-Wgpu Error Handling.md` and `32-Device Loss Check in render().md`.
-// TODO(GPU) splitting WgpuContext into a base GPU context (adapter/device/queue) and a windowed context (surface) would be cleaner, especially for the headless mode
+// TODO(GPU) the surface half wants a type of its own, so a headless context holds no `Option<Surface>` and `WindowOutput::new` takes the windowed one
 #[derive(Debug)]
 pub struct WgpuContext {
     pub gpu: GpuDevice,

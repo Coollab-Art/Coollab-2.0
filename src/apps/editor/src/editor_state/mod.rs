@@ -47,7 +47,6 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use coollab_scenes::SceneLibrary;
-use runtime::operations::prelude::RtFunctionDesc;
 use runtime::{Runtime, Simulation, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
@@ -187,7 +186,7 @@ pub struct EditorState {
     compiling: Option<Compiling>,
     /// The runtime, the preview's simulation and its variables: what the
     /// Gpu lane's slices are handed.
-    gpu: GpuLane,
+    gpu_lane: GpuLane,
     preview: Option<Preview>,
     /// The size the Preview tab had last frame - an input to rendering, known
     /// before anything has been rendered and kept when a compile fails.
@@ -391,7 +390,7 @@ impl EditorState {
             watch_looked_for_at: None,
             tasks,
             compiling: None,
-            gpu: GpuLane {
+            gpu_lane: GpuLane {
                 runtime,
                 preview: None,
                 blackboard,
@@ -497,22 +496,16 @@ fn load_debug_options(user_directory: &Path, errors: &mut Errors, toasts: &mut T
 
 /// What a Gpu-lane slice is handed: the shared `Runtime`, and the preview's
 /// simulation with the variables it renders with, for a job that renders the
-/// preview itself (an export). The simulation is kept with the desc it came
-/// from, to simulate it again if the device is lost; `None` until a compile
-/// landed. One owned struct because the lane's resource must be `'static`
+/// preview itself (an export). `preview` is `None` until a compile landed.
+/// One owned struct because the lane's resource must be `'static`
 /// (`216-Shared Runtime and Simulation.md`).
 pub struct GpuLane {
     pub runtime: Runtime,
-    pub preview: Option<(Simulation, Arc<RtFunctionDesc>)>,
+    pub preview: Option<Simulation>,
     pub blackboard: Blackboard,
 }
 
 impl GpuLane {
-    /// The preview's simulation, to render it.
-    pub fn simulation(&mut self) -> Option<&mut Simulation> {
-        self.preview.as_mut().map(|(simulation, _)| simulation)
-    }
-
     /// `Runtime::catch_errors`, around a callback that needs the whole lane.
     pub fn catch_errors<T>(
         &mut self,

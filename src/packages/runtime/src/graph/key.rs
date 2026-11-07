@@ -1,10 +1,8 @@
-//! The content key of an op output or a call argument, and what hashes it.
-
 use siphasher::sip128::{Hasher128, SipHasher13};
 use std::hash::{Hash, Hasher};
 
 /// A 128-bit content hash: of an op's configuration and its inputs' keys,
-/// of a source's value, of a call argument. Deterministic across processes
+/// of a source's value, of a call argument - computed by `graph/key_pass.rs`. Deterministic across processes
 /// (fixed hasher keys), so a store may persist it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Key(u128);

@@ -35,7 +35,7 @@ impl OpPerChannel {
         Ok(Self {
             label,
             audio: desc.audio,
-            inner: RtFunction::new(gpu, &desc.inner)?,
+            inner: RtFunction::new(gpu, Arc::new(desc.inner.clone()))?,
         })
     }
 }
@@ -54,7 +54,7 @@ impl Operation for OpPerChannel {
     }
 
     fn execute(&mut self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let audio_key = ctx.key_of(self.audio.from)?;
+        let audio_key = ctx.input_key(self.audio.from)?;
         let channels = ctx.resolve(&self.audio)?.into_channels();
 
         let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(channels.len());

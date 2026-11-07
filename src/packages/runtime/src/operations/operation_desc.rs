@@ -265,4 +265,175 @@ impl OperationDesc {
         }
         deps
     }
+
+    /// Whether the op is a root of a pull though nothing reads it: it writes
+    /// something a later pull reads.
+    pub fn is_sink(&self) -> bool {
+        match self {
+            OperationDesc::FrameHistoryWrite(_) => true,
+            OperationDesc::RenderPass(_)
+            | OperationDesc::ComputePass(_)
+            | OperationDesc::FrameHistoryRead(_)
+            | OperationDesc::ShaderModule(_)
+            | OperationDesc::BindGroupLayout(_)
+            | OperationDesc::BindGroup(_)
+            | OperationDesc::Sampler(_)
+            | OperationDesc::RenderPipeline(_)
+            | OperationDesc::ComputePipeline(_)
+            | OperationDesc::FlatColorImage(_)
+            | OperationDesc::UninitializedDepth(_)
+            | OperationDesc::UninitializedImage(_)
+            | OperationDesc::LoadFile(_)
+            | OperationDesc::EmbeddedFile(_)
+            | OperationDesc::DecodeImage(_)
+            | OperationDesc::VertexBuffer(_)
+            | OperationDesc::IndexBuffer(_)
+            | OperationDesc::UniformBuffer(_)
+            | OperationDesc::ColorAttachment(_)
+            | OperationDesc::DepthStencilAttachment(_)
+            | OperationDesc::MathExpression(_)
+            | OperationDesc::FloatToText(_)
+            | OperationDesc::TextTemplate(_)
+            | OperationDesc::ParseFont(_)
+            | OperationDesc::ParseString(_)
+            | OperationDesc::PlainTextToRichText(_)
+            | OperationDesc::MarkdownToRichText(_)
+            | OperationDesc::AnimateTextFall(_)
+            | OperationDesc::AnimateTextRotate(_)
+            | OperationDesc::AnimateTextScale(_)
+            | OperationDesc::ShapeText(_)
+            | OperationDesc::GenerateGlyphAtlas(_)
+            | OperationDesc::TextMesher(_)
+            | OperationDesc::ResizeImage(_)
+            | OperationDesc::ImageSize(_)
+            | OperationDesc::ImageSizeComponent(_)
+            | OperationDesc::ImageSizeFromComponents(_)
+            | OperationDesc::MultiChannelBufferToImage(_)
+            | OperationDesc::Convert(_)
+            | OperationDesc::ConvertTimeToFloat(_)
+            | OperationDesc::ConvertFloatToInt(_)
+            | OperationDesc::Switcher(_)
+            | OperationDesc::OrbitCamera(_)
+            | OperationDesc::AudioInput(_)
+            | OperationDesc::Fft(_)
+            | OperationDesc::AudioVolume(_)
+            | OperationDesc::PerChannel(_)
+            | OperationDesc::VideoPlayer(_) => false,
+        }
+    }
+
+    /// Whether the op does nothing but create a GPU object from its inputs:
+    /// what instantiation may run early (`RtFunction::new`'s warm-up). Every
+    /// other op reads a frame's state, allocates from the pools or has a side
+    /// effect.
+    pub fn creates_device_object_only(&self) -> bool {
+        match self {
+            OperationDesc::ShaderModule(_)
+            | OperationDesc::BindGroupLayout(_)
+            | OperationDesc::Sampler(_)
+            | OperationDesc::RenderPipeline(_)
+            | OperationDesc::ComputePipeline(_) => true,
+            OperationDesc::RenderPass(_)
+            | OperationDesc::ComputePass(_)
+            | OperationDesc::FrameHistoryRead(_)
+            | OperationDesc::FrameHistoryWrite(_)
+            | OperationDesc::BindGroup(_)
+            | OperationDesc::FlatColorImage(_)
+            | OperationDesc::UninitializedDepth(_)
+            | OperationDesc::UninitializedImage(_)
+            | OperationDesc::LoadFile(_)
+            | OperationDesc::EmbeddedFile(_)
+            | OperationDesc::DecodeImage(_)
+            | OperationDesc::VertexBuffer(_)
+            | OperationDesc::IndexBuffer(_)
+            | OperationDesc::UniformBuffer(_)
+            | OperationDesc::ColorAttachment(_)
+            | OperationDesc::DepthStencilAttachment(_)
+            | OperationDesc::MathExpression(_)
+            | OperationDesc::FloatToText(_)
+            | OperationDesc::TextTemplate(_)
+            | OperationDesc::ParseFont(_)
+            | OperationDesc::ParseString(_)
+            | OperationDesc::PlainTextToRichText(_)
+            | OperationDesc::MarkdownToRichText(_)
+            | OperationDesc::AnimateTextFall(_)
+            | OperationDesc::AnimateTextRotate(_)
+            | OperationDesc::AnimateTextScale(_)
+            | OperationDesc::ShapeText(_)
+            | OperationDesc::GenerateGlyphAtlas(_)
+            | OperationDesc::TextMesher(_)
+            | OperationDesc::ResizeImage(_)
+            | OperationDesc::ImageSize(_)
+            | OperationDesc::ImageSizeComponent(_)
+            | OperationDesc::ImageSizeFromComponents(_)
+            | OperationDesc::MultiChannelBufferToImage(_)
+            | OperationDesc::Convert(_)
+            | OperationDesc::ConvertTimeToFloat(_)
+            | OperationDesc::ConvertFloatToInt(_)
+            | OperationDesc::Switcher(_)
+            | OperationDesc::OrbitCamera(_)
+            | OperationDesc::AudioInput(_)
+            | OperationDesc::Fft(_)
+            | OperationDesc::AudioVolume(_)
+            | OperationDesc::PerChannel(_)
+            | OperationDesc::VideoPlayer(_) => false,
+        }
+    }
+
+    /// How much audio the op itself reads, if it reads the audio input. Its
+    /// nested functions answer for themselves
+    /// (`RtFunctionDesc::max_audio_input_duration`).
+    pub fn audio_input_duration(&self) -> Option<std::time::Duration> {
+        match self {
+            OperationDesc::AudioInput(desc) => Some(desc.input_duration),
+            OperationDesc::RenderPass(_)
+            | OperationDesc::ComputePass(_)
+            | OperationDesc::FrameHistoryRead(_)
+            | OperationDesc::FrameHistoryWrite(_)
+            | OperationDesc::ShaderModule(_)
+            | OperationDesc::BindGroupLayout(_)
+            | OperationDesc::BindGroup(_)
+            | OperationDesc::Sampler(_)
+            | OperationDesc::RenderPipeline(_)
+            | OperationDesc::ComputePipeline(_)
+            | OperationDesc::FlatColorImage(_)
+            | OperationDesc::UninitializedDepth(_)
+            | OperationDesc::UninitializedImage(_)
+            | OperationDesc::LoadFile(_)
+            | OperationDesc::EmbeddedFile(_)
+            | OperationDesc::DecodeImage(_)
+            | OperationDesc::VertexBuffer(_)
+            | OperationDesc::IndexBuffer(_)
+            | OperationDesc::UniformBuffer(_)
+            | OperationDesc::ColorAttachment(_)
+            | OperationDesc::DepthStencilAttachment(_)
+            | OperationDesc::MathExpression(_)
+            | OperationDesc::FloatToText(_)
+            | OperationDesc::TextTemplate(_)
+            | OperationDesc::ParseFont(_)
+            | OperationDesc::ParseString(_)
+            | OperationDesc::PlainTextToRichText(_)
+            | OperationDesc::MarkdownToRichText(_)
+            | OperationDesc::AnimateTextFall(_)
+            | OperationDesc::AnimateTextRotate(_)
+            | OperationDesc::AnimateTextScale(_)
+            | OperationDesc::ShapeText(_)
+            | OperationDesc::GenerateGlyphAtlas(_)
+            | OperationDesc::TextMesher(_)
+            | OperationDesc::ResizeImage(_)
+            | OperationDesc::ImageSize(_)
+            | OperationDesc::ImageSizeComponent(_)
+            | OperationDesc::ImageSizeFromComponents(_)
+            | OperationDesc::MultiChannelBufferToImage(_)
+            | OperationDesc::Convert(_)
+            | OperationDesc::ConvertTimeToFloat(_)
+            | OperationDesc::ConvertFloatToInt(_)
+            | OperationDesc::Switcher(_)
+            | OperationDesc::OrbitCamera(_)
+            | OperationDesc::Fft(_)
+            | OperationDesc::AudioVolume(_)
+            | OperationDesc::PerChannel(_)
+            | OperationDesc::VideoPlayer(_) => None,
+        }
+    }
 }

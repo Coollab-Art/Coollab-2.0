@@ -13,6 +13,7 @@ pub struct OpVertexBufferDesc {
     pub element_count: u32,
 }
 
+/// By hand because `f32` has no `Hash`: the vertices go in by their bytes.
 impl std::hash::Hash for OpVertexBufferDesc {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         self.label.hash(hasher);

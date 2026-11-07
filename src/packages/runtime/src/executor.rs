@@ -10,10 +10,8 @@ use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::simulation::{DeviceLost, Simulation};
-use derivative::Derivative;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
@@ -23,8 +21,7 @@ use wgpu::util::StagingBelt;
 /// audio input. Holds no function of its own - each caller owns its
 /// [`Simulation`]s and runs them through here (`216-Shared Runtime and
 /// Simulation.md`). See the vault's `Runtime.md`.
-#[derive(Derivative)]
-#[derivative(Debug)]
+#[derive(Debug)]
 pub struct Runtime {
     wgpu: WgpuContext,
     window_output: Option<WindowOutput>,
@@ -111,26 +108,19 @@ impl Runtime {
     /// Instantiates `desc` into a simulation of its own, for the caller to
     /// step and render, on this thread. [`Self::handle`] does the same from
     /// a worker.
-    pub fn simulate(&self, desc: &RtFunctionDesc) -> Result<Simulation> {
-        self.handle().simulate(desc)
+    pub fn instantiate(&self, desc: Arc<RtFunctionDesc>) -> Result<Simulation> {
+        self.handle().instantiate(desc)
     }
 
     /// What instantiating a simulation needs, clonable to any thread.
     pub fn handle(&self) -> RuntimeHandle {
-        RuntimeHandle::new(self.wgpu.gpu.clone(), self.audio.leaser())
+        RuntimeHandle::new(self.wgpu.gpu.clone(), self.audio.leases())
     }
 
-    /// Drops the texture pool and the other GPU-tied caches: for fair
-    /// benchmarking, or to rebuild a runtime a caller panicked while holding.
-    /// See `29-Snapshot Test Infrastructure.md` and `72-Benchmark Cache Reset.md`.
-    ///
-    /// `flat_colors` is included on purpose: its cached `ImageData`s hold
-    /// uploaded textures (`ImageData::gpu_cache`) that would otherwise survive
-    /// across benchmark runs. Keeping them alive makes the first test to use
-    /// each one pay the upload cost while later tests don't, contaminating
-    /// cross-test comparisons. Cold caches per test keeps every benchmark
-    /// run apples-to-apples. When adding a new GPU-tied cache field on
-    /// Runtime, add it here too.
+    /// Drops the texture pool and the other GPU-tied caches - `flat_colors`
+    /// included, since its `ImageData`s hold uploaded textures - for fair
+    /// benchmarking or after a device loss (`72-Benchmark Cache Reset.md`).
+    /// When adding a GPU-tied cache field on `Runtime`, add it here too.
     pub fn clear_gpu_caches(&mut self) {
         self.texture_pool.clear();
         self.flat_colors = FlatColorLibrary::default();
@@ -163,24 +153,6 @@ impl Runtime {
         self.audio.failure()
     }
 
-    pub fn resize(&mut self, new_window_size: ImageSize) {
-        self.wgpu.resize(new_window_size);
-        self.texture_pool.clear(); // We probably won't need any of those textures at the old resolution anymore
-    }
-
-    /// Runs `callback` in its own GPU error scopes, so what the GPU refuses
-    /// during it fails it, rather than whatever reads the uncaptured errors
-    /// next - the live frame. For work an app runs between its frames: a
-    /// background job's GPU step.
-    pub fn catch_errors<T>(
-        &mut self,
-        what_failed: &str,
-        callback: impl FnOnce(&mut Runtime) -> T,
-    ) -> Result<T> {
-        let gpu = self.wgpu.gpu.clone();
-        gpu.catch_errors(what_failed, || callback(self))
-    }
-
     // TODO(Runtime) we should not expose wgpu
     pub fn gpu(&self) -> &GpuDevice {
         &self.wgpu.gpu
@@ -190,29 +162,39 @@ impl Runtime {
         &mut self.texture_pool
     }
 
-    pub fn mipmap_generator_mut(&mut self) -> &mut MipmapGenerator {
-        &mut self.mipmap_generator
-    }
-
-    /// GPU work between pulls - an upload, a resize, a readback - recorded
-    /// into a frame encoder of its own and submitted after `work`.
+    /// GPU work between pulls - an upload, a readback - recorded into a
+    /// frame encoder of its own and submitted after `work`.
     pub fn with_frame<T>(
         &mut self,
         work: impl FnOnce(&mut TextureContext<'_>) -> Result<T>,
     ) -> Result<T> {
+        self.in_frame(|runtime, frame| work(&mut runtime.texture_context(frame)))
+    }
+
+    /// Runs `work` with a frame encoder of its own, then submits what it
+    /// recorded - even when `work` failed, so the staging belt always comes
+    /// back for the next frame.
+    fn in_frame<T>(
+        &mut self,
+        work: impl FnOnce(&mut Self, &mut FrameEncoder) -> Result<T>,
+    ) -> Result<T> {
         let mut frame = FrameEncoder::new(self.wgpu.gpu.clone(), self.take_belt()?);
-        let result = work(&mut TextureContext {
-            gpu: &self.wgpu.gpu,
-            texture_pool: &mut self.texture_pool,
-            mipmap_generator: &mut self.mipmap_generator,
-            blitter_cache: &mut self.blitter_cache,
-            frame: &mut frame,
-        });
+        let result = work(self, &mut frame);
         let flushed = frame.flush();
         self.staging_belt = Some(frame.into_belt());
         let value = result?;
         flushed?;
         Ok(value)
+    }
+
+    fn texture_context<'a>(&'a mut self, frame: &'a mut FrameEncoder) -> TextureContext<'a> {
+        TextureContext {
+            gpu: &self.wgpu.gpu,
+            texture_pool: &mut self.texture_pool,
+            mipmap_generator: &mut self.mipmap_generator,
+            blitter_cache: &mut self.blitter_cache,
+            frame,
+        }
     }
 
     fn take_belt(&mut self) -> Result<StagingBelt> {
@@ -226,15 +208,6 @@ impl Runtime {
         image_data: &ImageData,
     ) -> Result<crate::gpu::texture_pool::PooledTexture> {
         self.with_frame(|ctx| image_data.as_gpu_texture(ctx))
-    }
-
-    pub fn resize_image(
-        &mut self,
-        image_data: &ImageData,
-        target_size: ImageSize,
-        behaviour: crate::operations::prelude::ResizeBehaviour,
-    ) -> Result<ImageData> {
-        self.with_frame(|ctx| image_data.resized(target_size, behaviour, ctx))
     }
 
     /// Delivers what the GPU has finished since the last call: the map
@@ -258,13 +231,6 @@ impl Runtime {
         image_data: &ImageData,
     ) -> Result<crate::image_data::PendingReadback> {
         self.with_frame(|ctx| image_data.submit_readback(ctx))
-    }
-
-    /// Always go through this accessor instead of constructing a `TextureBlitter`
-    /// directly - compiling the blit shader and pipeline is expensive, so they are cached.
-    pub fn get_or_create_blitter(&mut self, format: wgpu::TextureFormat) -> Arc<TextureBlitter> {
-        self.blitter_cache
-            .get_or_create(&self.wgpu.gpu.device, format)
     }
 
     // See `27-Wgpu Error Handling.md`
@@ -342,16 +308,16 @@ impl Runtime {
 
     /// Executes the graph, bracketed by the device-loss and uncaptured-error
     /// checks every frame needs. See `32-Device Loss Check in render().md`.
-    /// `then` runs on the output (`None` for a side-effect-only graph, with
-    /// no output node) inside the same frame, before its one submit: what
-    /// the boundary does to the output - fitting it to the render size - is
-    /// GPU work of the frame too.
+    /// `finish_output` runs on the output (`None` for a side-effect-only
+    /// graph, with no output node) inside the same frame, before its one
+    /// submit: what the boundary does to the output - fitting it to the
+    /// render size - is GPU work of the frame too.
     fn execute<T>(
         &mut self,
         simulation: &mut Simulation,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        then: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
     ) -> Result<T> {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             self.recover_from_device_loss()?;
@@ -369,7 +335,7 @@ impl Runtime {
             return Err(error);
         }
 
-        let result = self.execute_graph(simulation, variables, render_size, then)?;
+        let result = self.execute_graph(simulation, variables, render_size, finish_output)?;
 
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
@@ -383,112 +349,35 @@ impl Runtime {
         simulation: &mut Simulation,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        then: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<Data>, &mut TextureContext<'_>) -> Result<T>,
     ) -> Result<T> {
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
         self.audio.poll();
 
         self.pull_count += 1;
-        let mut frame = FrameEncoder::new(self.wgpu.gpu.clone(), self.take_belt()?);
-        let result = (|| {
+        let pull = PullId(self.pull_count);
+        let value = self.in_frame(|runtime, frame| {
             let mut shared = SharedContext {
-                gpu: &self.wgpu.gpu,
-                pull: PullId(self.pull_count),
+                gpu: &runtime.wgpu.gpu,
+                pull,
                 variables,
                 render_size,
-                frame: &mut frame,
-                texture_pool: &mut self.texture_pool,
-                flat_colors: &mut self.flat_colors,
-                mipmap_generator: &mut self.mipmap_generator,
-                blitter_cache: &mut self.blitter_cache,
-                audio_capture: self.audio.capture(),
-                files_root: self.files_root.as_deref(),
+                frame,
+                texture_pool: &mut runtime.texture_pool,
+                flat_colors: &mut runtime.flat_colors,
+                mipmap_generator: &mut runtime.mipmap_generator,
+                blitter_cache: &mut runtime.blitter_cache,
+                audio_capture: runtime.audio.capture(),
+                files_root: runtime.files_root.as_deref(),
             };
             simulation.function.execute(&[], &mut shared)?;
-            then(
+            finish_output(
                 simulation.function.output_data(),
-                &mut TextureContext {
-                    gpu: &self.wgpu.gpu,
-                    texture_pool: &mut self.texture_pool,
-                    mipmap_generator: &mut self.mipmap_generator,
-                    blitter_cache: &mut self.blitter_cache,
-                    frame: &mut frame,
-                },
+                &mut runtime.texture_context(frame),
             )
-        })();
-        let flushed = frame.flush();
-        self.staging_belt = Some(frame.into_belt());
-        let value = result?;
-        flushed?;
-
+        })?;
         self.flat_colors.maybe_cleanup();
         Ok(value)
-    }
-}
-
-pub(crate) fn max_audio_input_duration(desc: &RtFunctionDesc) -> Option<Duration> {
-    desc.operations
-        .iter()
-        .filter_map(operation_audio_input_duration)
-        .max()
-}
-
-fn operation_audio_input_duration(operation: &OperationDesc) -> Option<Duration> {
-    match operation {
-        OperationDesc::AudioInput(audio) => Some(audio.input_duration),
-        // Recurse into nested sequences (alternative scenes / per-channel inner).
-        OperationDesc::Switcher(switcher) => switcher
-            .scenes
-            .iter()
-            .filter_map(max_audio_input_duration)
-            .max(),
-        OperationDesc::PerChannel(per_channel) => max_audio_input_duration(&per_channel.inner),
-        OperationDesc::FrameHistoryRead(read) => max_audio_input_duration(&read.fallback),
-        OperationDesc::FrameHistoryWrite(_)
-        | OperationDesc::RenderPass(_)
-        | OperationDesc::ComputePass(_)
-        | OperationDesc::ShaderModule(_)
-        | OperationDesc::BindGroupLayout(_)
-        | OperationDesc::BindGroup(_)
-        | OperationDesc::Sampler(_)
-        | OperationDesc::RenderPipeline(_)
-        | OperationDesc::ComputePipeline(_)
-        | OperationDesc::FlatColorImage(_)
-        | OperationDesc::UninitializedDepth(_)
-        | OperationDesc::UninitializedImage(_)
-        | OperationDesc::ColorAttachment(_)
-        | OperationDesc::DepthStencilAttachment(_)
-        | OperationDesc::LoadFile(_)
-        | OperationDesc::EmbeddedFile(_)
-        | OperationDesc::DecodeImage(_)
-        | OperationDesc::VertexBuffer(_)
-        | OperationDesc::IndexBuffer(_)
-        | OperationDesc::UniformBuffer(_)
-        | OperationDesc::MathExpression(_)
-        | OperationDesc::FloatToText(_)
-        | OperationDesc::TextTemplate(_)
-        | OperationDesc::ResizeImage(_)
-        | OperationDesc::ImageSize(_)
-        | OperationDesc::ImageSizeComponent(_)
-        | OperationDesc::ImageSizeFromComponents(_)
-        | OperationDesc::MultiChannelBufferToImage(_)
-        | OperationDesc::Convert(_)
-        | OperationDesc::ConvertTimeToFloat(_)
-        | OperationDesc::ConvertFloatToInt(_)
-        | OperationDesc::OrbitCamera(_)
-        | OperationDesc::Fft(_)
-        | OperationDesc::AudioVolume(_)
-        | OperationDesc::PlainTextToRichText(_)
-        | OperationDesc::MarkdownToRichText(_)
-        | OperationDesc::AnimateTextFall(_)
-        | OperationDesc::AnimateTextRotate(_)
-        | OperationDesc::AnimateTextScale(_)
-        | OperationDesc::VideoPlayer(_)
-        | OperationDesc::ParseFont(_)
-        | OperationDesc::ParseString(_)
-        | OperationDesc::ShapeText(_)
-        | OperationDesc::GenerateGlyphAtlas(_)
-        | OperationDesc::TextMesher(_) => None,
     }
 }

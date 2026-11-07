@@ -1,7 +1,7 @@
 pub use crate::flat_color_library::FlatColorLibrary;
 pub use crate::gpu::blitter_cache::BlitterCache;
 pub use crate::gpu::frame_encoder::FrameEncoder;
-pub use crate::gpu::texture_blitter::{BlitSettings, TextureBlitter};
+pub use crate::gpu::texture_blitter::BlitSettings;
 pub use crate::gpu::wgpu_context::{GpuDevice, WgpuContext};
 pub use crate::graph::*;
 pub use crate::image_data::*;

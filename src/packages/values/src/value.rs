@@ -186,8 +186,12 @@ impl Hash for Value {
     }
 }
 
+/// The variant first, by name rather than by position (a key outlives a
+/// reordering of the variants), so `Int(0)` and `Float(0.0)` differ.
 pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
-    match value.into() {
+    let value = value.into();
+    hasher.write(value.variant_name().as_bytes());
+    match value {
         ValueRef::Enum(value) => value.hash_into(hasher),
         ValueRef::Float(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Int(value) => hasher.write(bytemuck::bytes_of(&value.0)),
@@ -314,6 +318,27 @@ mod tests {
         // has to lead with the type name and stay grammatical after a colon.
         assert!(error.starts_with("Time "), "{error}");
         assert_eq!(value_as_f64(&Value::Float(FloatValue(5.0))).ok(), Some(5.0));
+    }
+
+    /// A content-addressed cache keys on the hash alone, so two values of
+    /// different types that share their bytes must not collide.
+    #[test]
+    fn values_of_different_types_hash_differently() {
+        fn hash_of(value: &Value) -> u64 {
+            let mut hasher = DefaultHasher::new();
+            hash_value(value, &mut hasher);
+            hasher.finish()
+        }
+        let zeros = [
+            Value::Int(IntValue(0)),
+            Value::Float(FloatValue(0.0)),
+            Value::Bool(BoolValue(false)),
+        ];
+        for (i, a) in zeros.iter().enumerate() {
+            for b in &zeros[i + 1..] {
+                assert_ne!(hash_of(a), hash_of(b), "{a:?} and {b:?}");
+            }
+        }
     }
 
     #[test]

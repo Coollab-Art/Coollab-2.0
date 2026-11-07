@@ -275,7 +275,7 @@ impl AudioCapture {
     }
 
     /// Version counter, incremented each time new audio data arrives.
-    /// TODO(Audio) Wire up consumers (cache invalidation / change detection).
+    /// What `AudioInput` is keyed on (`graph/key_pass.rs`).
     pub fn version(&self) -> u64 {
         self.version.load(Ordering::Relaxed)
     }

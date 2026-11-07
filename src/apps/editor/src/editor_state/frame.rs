@@ -27,6 +27,7 @@ use crate::toasts::show_toasts;
 use crate::whos_here::show_whos_here;
 use crate::widgets::{self, Enabled};
 use egui::{Button, Key, Modifiers};
+use runtime::Simulation;
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
@@ -85,9 +86,10 @@ impl EditorState {
         self.errors.set_status_from(StatusKey::Render, rendered);
         let warning = Error::merged(
             "the preview renders with warnings",
-            self.gpu
-                .simulation()
-                .map(|simulation| simulation.warnings())
+            self.gpu_lane
+                .preview
+                .as_ref()
+                .map(Simulation::warnings)
                 .unwrap_or_default(),
         );
         let warning =
@@ -100,18 +102,22 @@ impl EditorState {
             .set_status_from(StatusKey::RenderWarning, warning);
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
-        self.tasks.poll(Lane::Gpu, &mut self.gpu, Budget::Count(1));
+        self.tasks
+            .poll(Lane::Gpu, &mut self.gpu_lane, Budget::Count(1));
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
-        let polled =
-            debug_options::or_pretend(&FAULT_GPU_DEVICE, self.gpu.runtime.poll_device(), || {
+        let polled = debug_options::or_pretend(
+            &FAULT_GPU_DEVICE,
+            self.gpu_lane.runtime.poll_device(),
+            || {
                 utils::user_error!("the GPU device was lost (pretend, from the Debug menu)")
                     .fix("turn off Fault: Gpu device lost in the Debug menu")
-            });
+            },
+        );
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
         let audio = debug_options::or_pretend(
             &FAULT_AUDIO_DEVICE,
-            self.gpu.runtime.audio_failure().map_or(Ok(()), Err),
+            self.gpu_lane.runtime.audio_failure().map_or(Ok(()), Err),
             || {
                 utils::user_error!("the audio input can't be opened (pretend, from the Debug menu)")
                     .fix("turn off Fault: Audio device in the Debug menu")
@@ -144,8 +150,8 @@ impl EditorState {
         let nodes_menu_request = &mut self.nodes_menu_request;
         let preview = self.preview.as_ref();
         let mut preview_source = RuntimePreview {
-            runtime: &mut self.gpu.runtime,
-            blackboard: &self.gpu.blackboard,
+            runtime: &mut self.gpu_lane.runtime,
+            blackboard: &self.gpu_lane.blackboard,
             preview,
         };
         let preview_size = &mut self.preview_size;

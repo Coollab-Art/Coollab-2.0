@@ -90,7 +90,7 @@ pub(super) fn run_single_variant(
         }
     };
 
-    let mut simulation = match runtime.simulate(desc) {
+    let mut simulation = match runtime.instantiate(desc.clone()) {
         Ok(simulation) => simulation,
         Err(e) => {
             results.push(failed(

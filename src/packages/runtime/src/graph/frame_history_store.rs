@@ -1,20 +1,17 @@
 use crate::prelude::*;
 use std::collections::HashMap;
 
-/// One captured frame in a ring: the image plus the frame index it was made in
-/// and the key it was produced under (so a reader can tell distinct frames
-/// apart).
+/// One captured frame in a ring: the image and the frame index it was made in.
 #[derive(Debug, Clone)]
 pub struct FrameHistoryEntry {
     pub frame_index: i64,
     pub image: ImageData,
-    pub key: Key,
 }
 
 /// A sparse, bounded ring of recent frames for one `FrameHistoryId`. Entries are
 /// kept in ascending `frame_index` order. It's sparse - one entry per content
-/// change - because the caller (`OpFrameHistoryWrite`) is gated by its `version()`
-/// and so only writes when the captured image actually changed; a frame with
+/// change - because the caller (`OpFrameHistoryWrite`) only runs when its key
+/// changes, so it only writes when the captured image actually changed; a frame with
 /// unchanged content leaves no entry (it equals the previous one). Owns
 /// `max_frames_ago` (the furthest back a reader may look).
 #[derive(Debug)]
@@ -33,12 +30,8 @@ impl FrameHistory {
 
     /// Append this frame, then evict entries too old to ever answer a
     /// `frames_ago <= max_frames_ago` lookup.
-    fn write(&mut self, frame_index: i64, image: ImageData, key: Key) {
-        self.entries.push(FrameHistoryEntry {
-            frame_index,
-            image,
-            key,
-        });
+    fn write(&mut self, frame_index: i64, image: ImageData) {
+        self.entries.push(FrameHistoryEntry { frame_index, image });
         // Future lookups query `target` in `[frame_index - max_frames_ago, frame_index - 1]`
         // and resolve to the largest entry `<= target`. So we may drop everything
         // strictly older than the largest entry `<= frame_index - max_frames_ago`.
@@ -79,12 +72,11 @@ impl FrameHistoryStore {
         max_frames_ago: usize,
         frame_index: i64,
         image: ImageData,
-        key: Key,
     ) {
         self.histories
             .entry(id)
             .or_insert_with(|| FrameHistory::new(max_frames_ago))
-            .write(frame_index, image, key);
+            .write(frame_index, image);
     }
 
     pub fn get(&self, id: FrameHistoryId) -> Option<&FrameHistory> {
@@ -114,9 +106,9 @@ mod tests {
         // Capacity large enough that nothing is evicted during this test.
         assert!(store.get(id).is_none());
 
-        store.write(id, 100, 0, dummy_image(), Key::of(&1u64));
+        store.write(id, 100, 0, dummy_image());
         // A gap: nothing written at frames 1 and 2 (content unchanged), frame 3 differs.
-        store.write(id, 100, 3, dummy_image(), Key::of(&2u64));
+        store.write(id, 100, 3, dummy_image());
 
         let history = store.get(id).unwrap();
         assert!(history.sample(-1).is_none()); // before any entry
@@ -136,8 +128,8 @@ mod tests {
         let mut store = FrameHistoryStore::default();
         let id = FrameHistoryId(0);
         // Frame 4 (last frame), then frame 5 (this frame) written first.
-        store.write(id, 1, 4, dummy_image(), Key::of(&1u64));
-        store.write(id, 1, 5, dummy_image(), Key::of(&2u64));
+        store.write(id, 1, 4, dummy_image());
+        store.write(id, 1, 5, dummy_image());
         let history = store.get(id).unwrap();
         // "1 frame ago" from current frame 5 -> target 4 -> last frame, not 5. And
         // crucially the write at frame 5 did NOT evict frame 4 (the entry the read
@@ -147,7 +139,7 @@ mod tests {
         // And with only this frame written (no last frame yet), a 1-ago read misses
         // entirely - the current write never masquerades as "1 frame ago".
         let mut store = FrameHistoryStore::default();
-        store.write(id, 1, 5, dummy_image(), Key::of(&1u64));
+        store.write(id, 1, 5, dummy_image());
         assert!(store.get(id).unwrap().sample(5 - 1).is_none());
     }
 
@@ -159,13 +151,7 @@ mod tests {
         let id = FrameHistoryId(0);
         let max_frames_ago = 2;
         for frame in 0..10 {
-            store.write(
-                id,
-                max_frames_ago,
-                frame,
-                dummy_image(),
-                Key::of(&(frame as u64 + 1)),
-            );
+            store.write(id, max_frames_ago, frame, dummy_image());
         }
         let history = store.get(id).unwrap();
         // At frame 9 with max_frames_ago 2, the boundary is frame 7. Eviction is

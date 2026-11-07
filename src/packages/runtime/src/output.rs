@@ -50,7 +50,7 @@ pub struct WindowOutput {
 
 impl WindowOutput {
     pub fn new(ctx: &WgpuContext) -> Result<Self> {
-        // TODO(Runtime) splitting WgpuContext into a base GPU context and a windowed context would make this error impossible
+        // TODO(Runtime) a windowed context type of its own (the surface half of `WgpuContext`, `GpuDevice` being the other) would make this error impossible
         let surface = ctx
             .surface
             .as_ref()

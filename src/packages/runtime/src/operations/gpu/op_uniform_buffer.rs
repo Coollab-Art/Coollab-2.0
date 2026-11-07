@@ -1,25 +1,18 @@
+use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use values::prelude::*;
 use wgpu::util::DeviceExt;
 
-/// One field of a uniform buffer: where its value comes from (`from`) and the
-/// byte offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
-#[derive(Debug, Clone)]
+/// One field of a uniform buffer: where its value comes from and the byte
+/// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
+#[derive(Debug, Clone, Hash)]
 pub struct UniformDesc {
     /// Byte offset inside the buffer.
     pub offset: u32,
-    pub from: OutputPinRef,
+    pub value: UntypedInputPin,
     /// What the shader declared this field as - the encoding the resolved value
     /// is narrowed into. Reflected off the shader, not inferred from the value.
     pub shader_type: ShaderType,
-}
-
-/// Configuration only: `from` is an address (see `InputPin`'s `Hash`).
-impl std::hash::Hash for UniformDesc {
-    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        self.offset.hash(hasher);
-        self.shader_type.hash(hasher);
-    }
 }
 
 #[derive(Debug, Clone, Hash)]
@@ -31,7 +24,10 @@ pub struct OpUniformBufferDesc {
 
 impl OpUniformBufferDesc {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.uniforms.iter().map(|uniform| uniform.from).collect()
+        self.uniforms
+            .iter()
+            .map(|uniform| uniform.value.from)
+            .collect()
     }
 }
 
@@ -100,7 +96,7 @@ impl Uniform {
     fn new(desc: &UniformDesc) -> Self {
         Self {
             offset: desc.offset,
-            from: desc.from,
+            from: desc.value.from,
             shader_type: desc.shader_type,
         }
     }

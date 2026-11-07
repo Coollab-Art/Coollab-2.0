@@ -418,7 +418,7 @@ cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_wit
 
 - **Setup**, paid once per test: `compile` (building the node, expanding it and
   running codegen - for a model test this is where the mesh and its textures are
-  read off disk) plus `instantiate` (the blackboard and `Runtime::simulate`,
+  read off disk) plus `instantiate` (the blackboard and `Runtime::instantiate`,
   summed over the test's variants).
 - **Render**, per frame: the time inside `runtime.render()`.
 

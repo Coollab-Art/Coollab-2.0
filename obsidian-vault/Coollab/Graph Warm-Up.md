@@ -1,6 +1,6 @@
 Running a graph once at set-time so the first *real* frame doesn't stall on work that could have happened earlier. `Operation::preload` used to do a weak version of this and was deleted (`148-Load Image Split.md`) - it walked the same topological order as the executor but couldn't resolve an upstream op's output, couldn't compute a `version()` (no render size), couldn't touch GPU state, and had nowhere to put its result but a private field on each op. Every fix for those gaps was another step towards re-implementing `execute`, so the replacement is to just run `execute`.
 
-Until this lands, the first frame after `Runtime::simulate` - and the first frame after a [[Switcher]] scene change, since only the active subgraph executes - does the file read, the image decode and the texture upload inline.
+Until this lands, the first frame after `Runtime::instantiate` - and the first frame after a [[Switcher]] scene change, since only the active subgraph executes - does the file read, the image decode and the texture upload inline.
 
 - **One real `execute` with side effects suppressed**, at graph-set time, over the whole tree including gated subgraphs (a scene nobody has selected yet is exactly what needs warming).
 	- Seeds the caches under genuine keys for free, so nothing needs a private cache and a stale warm-up can't be mistaken for a current output - frame 1 recomputes the keys and re-executes on a mismatch.

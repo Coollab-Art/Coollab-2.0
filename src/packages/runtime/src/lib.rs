@@ -1,9 +1,15 @@
-//! Materializes a `crate::operations::RtFunctionDesc` into actual GPU/CPU
-//! resources (textures, pipelines, audio captures, video decoders, NDI senders)
-//! and runs the operation sequence each frame. `Runtime::render` is the
-//! per-frame entry. App-agnostic: every app (editor, MapGyver, future tools)
-//! drives the same `Runtime`. See `85-IrGraph and OpList.md` and
-//! `5-Node Output Caching.md`.
+//! Runs compiled functions. A `Runtime` holds what every function shares:
+//! the GPU device and the caches on it, the audio input (`216-Shared Runtime
+//! and Simulation.md`). `Runtime::instantiate`, or a `RuntimeHandle` on a
+//! worker, instantiates a `crate::operations::RtFunctionDesc` into a
+//! `Simulation` - the live ops, their state and clock - which its owner (the
+//! preview, an export, a test) steps and renders through the `Runtime`
+//! (`217-Instantiation Off the UI Thread.md`). A render is a pull: every op
+//! output has a content key, and only the ops whose key is not cached run,
+//! all their GPU work recorded into one encoder submitted once
+//! (`218-Keys and Pull Execution.md`). App-agnostic: every app (editor,
+//! MapGyver, future tools) drives the same `Runtime`. See
+//! `85-IrGraph and OpList.md`.
 
 // An `Operation` is `Send + Sync`, and the operations that own an `RtFunction`
 // (the switcher's scenes and transition, `PerChannel`'s inner) make proving

@@ -32,7 +32,7 @@ impl OpFrameHistoryRead {
         Ok(Self {
             history_id: desc.history_id,
             frames_ago: desc.frames_ago,
-            fallback: RtFunction::new(gpu, &desc.fallback)?,
+            fallback: RtFunction::new(gpu, Arc::new(desc.fallback.clone()))?,
             frames_ago_warning: None,
         })
     }

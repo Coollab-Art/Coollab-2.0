@@ -1,6 +1,3 @@
-//! One pull's GPU work: the command encoder, opened by whoever first
-//! records, and the uploads that must land in it in order, submitted once.
-
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::prelude::*;
 use wgpu::util::StagingBelt;
@@ -10,13 +7,14 @@ use wgpu::util::StagingBelt;
 /// memory alive for the next frame.
 pub const STAGING_CHUNK_SIZE: wgpu::BufferAddress = 1 << 20;
 
-/// The encoder of one pull. Every GPU command of the pull is recorded here,
-/// the uploads among them as copies from staging memory, so a texture
-/// uploaded after a command that reads what it replaces lands after it.
-/// `flush` submits the lot: the single flush point, where wgpu reports the
-/// render-pass validation errors it defers to `finish()` (`150-Encoder
-/// Submit Error Scope.md`). A readback flushes early, as the one explicit
-/// mid-pull submit. See `218-Keys and Pull Execution.md`.
+/// One submit's worth of GPU work: a pull's, mostly, and also the work an
+/// app does between pulls (an upload, a readback - `Runtime::with_frame`)
+/// and an instantiation's warm-up. The command encoder is opened by whoever
+/// first records, and uploads go in as copies from staging memory, so a
+/// texture uploaded after a command that reads what it replaces lands after
+/// it. `flush` submits the lot through `GpuDevice::submit`; a readback
+/// flushes early, the one explicit mid-pull submit. See `218-Keys and Pull
+/// Execution.md`.
 pub struct FrameEncoder {
     gpu: GpuDevice,
     belt: StagingBelt,
@@ -54,6 +52,15 @@ impl FrameEncoder {
     ) -> Result<()> {
         let padded_bytes_per_row = bytes_per_row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
             * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let expected_len = bytes_per_row as usize * size.height() as usize;
+        if rows.len() != expected_len {
+            return Err(internal_error!(
+                "uploading {} bytes to a {}x{} texture of {bytes_per_row} bytes a row, which takes {expected_len}",
+                rows.len(),
+                size.width(),
+                size.height()
+            ));
+        }
         let padded_len = padded_bytes_per_row as u64 * size.height() as u64;
         let staging_len = wgpu::BufferSize::new(padded_len)
             .internal_context("uploading an empty image to a texture")?;
@@ -107,20 +114,14 @@ impl FrameEncoder {
     }
 
     /// Submits what was recorded, nothing when nothing was, and hands the
-    /// staging memory back to the belt once the GPU is done with it.
+    /// staging memory back to the belt once the GPU is done with it. With no
+    /// encoder nothing was allocated either: every upload records a copy.
     pub fn flush(&mut self) -> Result<()> {
-        match self.encoder.take() {
-            Some(encoder) => {
-                self.belt.finish_and_recall_on_submit(&encoder);
-                self.gpu.submit(encoder)
-            }
-            None => {
-                // Nothing allocated either, since every upload records a copy.
-                self.belt.finish();
-                self.belt.recall();
-                Ok(())
-            }
-        }
+        let Some(encoder) = self.encoder.take() else {
+            return Ok(());
+        };
+        self.belt.finish_and_recall_on_submit(&encoder);
+        self.gpu.submit(encoder)
     }
 
     /// The belt, to keep for the next frame.

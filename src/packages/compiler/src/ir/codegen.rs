@@ -13,7 +13,7 @@ use crate::compile::{compile, verify_signature};
 use crate::ir;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
-use runtime::operations::input_pin::InputPin;
+use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use runtime::operations::wgpu;
 use std::collections::HashMap;
 use utils::OptionExt;
@@ -468,7 +468,7 @@ impl Codegen {
                     let from = self.resolve_pin(view, memo, pin)?;
                     uniforms.push(UniformDesc {
                         offset: field.offset,
-                        from,
+                        value: UntypedInputPin { from },
                         shader_type: field.shader_type,
                     });
                 }
@@ -773,7 +773,7 @@ impl Codegen {
                     self.out
                         .add_operation(OperationDesc::Convert(OpConvertDesc {
                             label: None,
-                            input,
+                            input: UntypedInputPin { from: input },
                             to: op.to,
                         })),
                 )

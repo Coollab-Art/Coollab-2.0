@@ -29,3 +29,17 @@ impl<T> InputPin<T> {
         }
     }
 }
+
+/// An input whose data type is only known when the op is built - an
+/// `OpConvert`'s source, a uniform field: an [`InputPin`] without the type
+/// parameter, read with `GpuContext::resolve_value`. A desc never holds a bare
+/// `OutputPinRef`, so its derived `Hash` never keys on an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UntypedInputPin {
+    pub from: OutputPinRef,
+}
+
+/// Hashes nothing, like [`InputPin`].
+impl std::hash::Hash for UntypedInputPin {
+    fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {}
+}
