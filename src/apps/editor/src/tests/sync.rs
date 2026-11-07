@@ -144,6 +144,15 @@ impl Teammate {
     }
 }
 
+/// A test editor whose project is on disk: a new one is created by its first
+/// change.
+fn editor_on_disk() -> TestEditor {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::new(-500.0, 0.0));
+    editor.settle();
+    editor
+}
+
 fn node_pos(editor: &TestEditor, node: NodeId) -> Pos2 {
     editor.document().node(node).unwrap().pos
 }
@@ -212,7 +221,7 @@ fn a_session_records_who_it_is() {
 /// last heartbeat is old.
 #[test]
 fn a_teammate_is_here_while_their_heartbeat_is_fresh() {
-    let mut editor = TestEditor::new();
+    let mut editor = editor_on_disk();
     let mut teammate = Teammate::join(&folder(&editor));
     teammate.introduce("Bob (laptop)");
     teammate.beat(0);
@@ -237,7 +246,7 @@ fn a_teammate_is_here_while_their_heartbeat_is_fresh() {
 /// A session says it is here with a file of its own, never one rewritten.
 #[test]
 fn a_session_writes_its_heartbeat() {
-    let mut editor = TestEditor::new();
+    let mut editor = editor_on_disk();
     let session = editor
         .projects()
         .current
@@ -485,7 +494,7 @@ fn a_session_writes_a_new_segment_once_the_current_one_is_old() {
 /// ones they build on, then both show.
 #[test]
 fn segments_arriving_out_of_order_show_once_both_are_there() {
-    let mut editor = TestEditor::new();
+    let mut editor = editor_on_disk();
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
     let scene = editor.document().graph_scenes().next().unwrap().0;
@@ -920,7 +929,7 @@ fn a_pin_value_both_set_is_offered_and_settled() {
 /// renames it.
 #[test]
 fn a_scene_both_renamed_is_offered_and_settled() {
-    let mut editor = TestEditor::new();
+    let mut editor = editor_on_disk();
     let scene = editor.document().graph_scenes().next().unwrap().0;
     let mut teammate = Teammate::join(&folder(&editor));
     editor

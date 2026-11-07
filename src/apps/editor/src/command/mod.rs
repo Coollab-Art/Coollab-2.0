@@ -575,6 +575,12 @@ impl<'a> CommandContext<'a> {
 /// the entry - or rolls its edits back if the command failed part-way, so a
 /// failed batch leaves the document untouched. One call, one undo entry.
 pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+    // What it would edit is the placeholder the opening project replaces.
+    if ctx.projects.current.is_none() && command.risk() == Risk::Undoable {
+        return Ok(CommandCompletion::Unavailable {
+            reason: "the project is still opening".to_owned(),
+        });
+    }
     let coalesce = command.coalesce();
     let now = ctx.now_in_seconds();
     ctx.history.begin_entry(ctx.document);

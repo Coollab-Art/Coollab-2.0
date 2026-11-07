@@ -70,7 +70,8 @@ impl EditorState {
             self.last_compiled = None;
         }
         let compile_key = self.compile_key();
-        if self.last_compiled != Some(compile_key) {
+        self.copying_assets.retain(|copy| !copy.is_finished());
+        if self.last_compiled != Some(compile_key) && self.copying_assets.is_empty() {
             if LOG_RECOMPILES.is_on() {
                 tracing::info!(
                     "recompiling the preview - changed: {}",

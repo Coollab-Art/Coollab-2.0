@@ -22,7 +22,7 @@ pub struct Session {
     /// Its name in the project's folder.
     name: String,
     presence: Presence,
-    /// `None` once the session ended.
+    /// `None` until the session started, and once it ended.
     heartbeats: Option<TaskHandle<()>>,
     /// Of the others' files; `None` until built, off the UI thread.
     watcher: Option<Arc<foldwatch::Watcher>>,
@@ -42,30 +42,17 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts the session `name` of the project in `folder`: says it is here,
-    /// and starts watching the others. `heard_from` is the newest heartbeat
-    /// of each session found as the project opened.
-    pub fn start(
-        tasks: &Tasks,
-        folder: &Path,
+    /// The session `name`, not started yet. `heard_from` is the newest
+    /// heartbeat of each session found as the project opened.
+    pub fn new(
         name: String,
         heard_from: Vec<(String, Heartbeat)>,
         consolidation: Option<Consolidation>,
-    ) -> Result<Self> {
-        let presence = Presence::default();
-        let heartbeats = tasks.spawn(WriteHeartbeats {
-            folder: folder.to_owned(),
-            session: name.clone(),
-            presence: presence.clone(),
-        })?;
-        tasks.spawn(StartWatchingSessions {
-            folder: folder.to_owned(),
-            session: name.clone(),
-        })?;
+    ) -> Self {
         let mut session = Self {
             name,
-            presence,
-            heartbeats: Some(heartbeats),
+            presence: Presence::default(),
+            heartbeats: None,
             watcher: None,
             heard_from: BTreeMap::new(),
             consolidation,
@@ -77,7 +64,22 @@ impl Session {
         for (other, heartbeat) in heard_from {
             session.heard_from(other, heartbeat);
         }
-        Ok(session)
+        session
+    }
+
+    /// Starts it, in the project in `folder`, which is on disk: says it is
+    /// here, and starts watching the others.
+    pub fn start(&mut self, tasks: &Tasks, folder: &Path) -> Result<()> {
+        self.heartbeats = Some(tasks.spawn(WriteHeartbeats {
+            folder: folder.to_owned(),
+            session: self.name.clone(),
+            presence: self.presence.clone(),
+        })?);
+        tasks.spawn(StartWatchingSessions {
+            folder: folder.to_owned(),
+            session: self.name.clone(),
+        })?;
+        Ok(())
     }
 
     pub fn name(&self) -> &str {
@@ -201,7 +203,7 @@ impl Session {
 
     /// Ends the session of the project in `folder`: its heartbeats stop, and
     /// are removed so the others take it for gone at once. Once; ending it
-    /// again does nothing.
+    /// again, or one that never started, does nothing.
     pub fn end(&mut self, tasks: &Tasks, folder: &Path) -> Result<()> {
         let Some(heartbeats) = self.heartbeats.take() else {
             return Ok(());

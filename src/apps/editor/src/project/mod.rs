@@ -16,7 +16,7 @@ mod shared_files;
 mod switch;
 
 pub use asset_files::{CopyAssetFiles, files_to_copy};
-pub use folder::{MANIFEST, Opened, session};
+pub use folder::{MANIFEST, Manifest, Opened, session};
 pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]
 pub use import::{find_candidates, import, large};
@@ -39,6 +39,7 @@ pub(crate) use sessions::{Heartbeat, write_heartbeat};
 
 use crate::document::Document;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tasks::{Coalesce, Tasks, Trigger};
 use utils::{OptionExt, Result, ResultExt};
@@ -84,10 +85,16 @@ impl Projects {
     /// Has the changes of this session `document` holds that the project's
     /// folder does not saved, if there are any. Once a frame.
     pub fn save_soon(&self, document: &Document) -> Result<()> {
-        let unsaved = self
-            .current
-            .as_ref()
-            .is_some_and(|project| document.own_change_count() != project.written);
+        // A save that failed is tried again with the next change, not every
+        // frame.
+        let unsaved = self.current.as_ref().is_some_and(|project| {
+            let count = document.own_change_count();
+            let untouched = match project.folder_state {
+                FolderState::Created => false,
+                FolderState::NotCreatedYet { opened_with } => count == opened_with,
+            };
+            count != project.written && project.failed_at != Some(count) && !untouched
+        });
         // A save in progress may not have them: it arms again the frame after.
         if unsaved && !self.saver.is_armed() {
             self.saver
@@ -117,22 +124,50 @@ impl Projects {
             project.segment_index += 1;
             project.segment_started = now;
         }
+        let create = match project.folder_state {
+            FolderState::Created => None,
+            FolderState::NotCreatedYet { .. } => Some(Manifest::new(project.id.clone())),
+        };
         Ok(Some(UnsavedChanges {
+            folder: project.folder.clone(),
+            create,
+            writes: project.writes.clone(),
             segment: project.segment(),
             changes,
             written_before: std::mem::replace(&mut project.written, count),
         }))
     }
 
-    /// The changes `take_unsaved` handed out did not reach `segment`: the
-    /// next save writes them again, unless the project is another one by
-    /// now.
-    pub fn saving_failed(&mut self, segment: &Path, written_before: i32) {
-        if let Some(project) = &mut self.current
-            && segment.starts_with(&project.folder)
-        {
-            project.written = written_before;
-        }
+    /// The changes `take_unsaved` handed out did not reach the project in
+    /// `folder`: the next save writes them again. Whether that project is
+    /// still the open one: one saved elsewhere since has them in its
+    /// snapshot, and its failure concerns nobody.
+    pub fn saving_failed(&mut self, folder: &Path, written_before: i32) -> bool {
+        let Some(project) = self
+            .current
+            .as_mut()
+            .filter(|project| project.folder == folder)
+        else {
+            return false;
+        };
+        project.failed_at = Some(project.written);
+        project.written = written_before;
+        true
+    }
+
+    /// The first save created the folder of the project in `folder`: its
+    /// session starts. Whether that project is still the open one.
+    pub fn created(&mut self, tasks: &Tasks, folder: &Path) -> Result<bool> {
+        let Some(project) = self
+            .current
+            .as_mut()
+            .filter(|project| project.folder == folder)
+        else {
+            return Ok(false);
+        };
+        project.folder_state = FolderState::Created;
+        project.session.start(tasks, folder)?;
+        Ok(true)
     }
 
     pub fn prepare_save_as(&self, document: &Document) -> Result<SavingAs> {
@@ -146,6 +181,7 @@ impl Projects {
             id: project.id.clone(),
             snapshot: folder::Snapshot::of(document.loro())?,
             written: document.own_change_count(),
+            writes: project.writes.clone(),
         })
     }
 }
@@ -156,8 +192,22 @@ impl Projects {
 /// on Google Drive, `207-Project Document and Sync.md`).
 const SEGMENT_LIFETIME: Duration = Duration::from_secs(30);
 
+/// Whether a project's folder is on disk yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderState {
+    Created,
+    /// A new project: its first change creates the folder, so one left
+    /// untouched leaves nothing behind. What Coollab writes by itself as it
+    /// opens a project is no change: `opened_with` counts this session's
+    /// changes once it did.
+    NotCreatedYet {
+        opened_with: i32,
+    },
+}
+
 pub struct Project {
     folder: PathBuf,
+    folder_state: FolderState,
     /// One of the machine's untitled projects: "Save as" moves it out.
     is_untitled: bool,
     id: String,
@@ -168,13 +218,22 @@ pub struct Project {
     /// How many of this session's changes the folder holds, so a save
     /// appends only what is new.
     written: i32,
+    /// How many of this session's changes there were when a save last
+    /// failed: none is tried again until there is another.
+    failed_at: Option<i32>,
+    /// Held while a save appends to the folder, and while "Save as" removes
+    /// an untitled one: a save never recreates a folder that is going away.
+    writes: Arc<Mutex<()>>,
 }
 
 impl Project {
     /// The project in `folder`, which holds `written` of this session's
     /// changes, as `session` sees it, from `now`.
+    // Independent facts about the project, not a configuration to bundle.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         folder: PathBuf,
+        folder_state: FolderState,
         is_untitled: bool,
         id: String,
         session: Session,
@@ -183,12 +242,15 @@ impl Project {
     ) -> Self {
         Self {
             folder,
+            folder_state,
             is_untitled,
             id,
             session,
             segment_index: 0,
             segment_started: now,
             written,
+            failed_at: None,
+            writes: Arc::default(),
         }
     }
 
@@ -228,11 +290,9 @@ impl Project {
         .path(&self.folder)
     }
 
-    /// For the menu: the folder's name, or that it has none.
+    /// For the menu: the folder's name - an untitled project's says when it
+    /// was started.
     pub fn name(&self) -> String {
-        if self.is_untitled {
-            return "Untitled".to_owned();
-        }
         utils::display_filename(&self.folder)
     }
 }

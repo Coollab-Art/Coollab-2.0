@@ -5,6 +5,7 @@ use crate::editor_state::EditorState;
 use crate::random::random_id;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
@@ -110,15 +111,16 @@ impl Task for SwitchProject {
     }
 }
 
+/// A new project, untitled: named after when it was started, so the recent
+/// projects tell several apart. Its folder is created by its first change.
 async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
     let id = new_id()?;
-    let folder = untitled_folder.join(format!("untitled-{id}"));
-    let manifest = Manifest::new(id.clone());
-    task.blocking({
-        let folder = folder.clone();
-        move || folder::create(&folder, &manifest, None)
-    })
-    .await??;
+    let started = chrono::Local::now().format("%Y-%m-%d %H.%M");
+    // The id's start tells apart two started in the same minute.
+    let folder = untitled_folder.join(format!(
+        "Untitled {started} {}",
+        id.chars().take(4).collect::<String>()
+    ));
     task.main(move |editor: &mut EditorState| {
         editor.install_project(folder, true, Opened::new(id), BTreeMap::new())
     })
@@ -162,7 +164,9 @@ async fn save_as(task: &TaskContext, folder: PathBuf) -> Result<()> {
             folder::create(&folder, &manifest, Some(&snapshot))?;
             folder::bring_assets(&from, &folder, saving.from_untitled)?;
             if saving.from_untitled {
-                utils::remove_path(&from).context(
+                let _writing = utils::lock(&saving.writes);
+                // An untitled project nobody changed was never written.
+                utils::remove_if_exists(&from).context(
                     "the project was saved, but its untitled folder could not be removed",
                 )?;
             }
@@ -189,6 +193,8 @@ pub struct SavingAs {
     pub snapshot: Snapshot,
     /// How many of this session's changes the snapshot holds.
     pub written: i32,
+    /// The project's lock on its folder (`Project::writes`).
+    pub writes: Arc<Mutex<()>>,
 }
 
 fn new_id() -> Result<String> {

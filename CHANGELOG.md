@@ -57,7 +57,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ When you and a teammate changed the same thing at the same time, Coollab shows both versions and lets you pick, instead of silently keeping one
 - ✨ A linked file a teammate can't find on their computer is copied into the project by whoever linked it, or by anyone who has it with "Copy in" in the Project tab
 - 🤏 A project saved by a newer Coollab is refused with the version it needs, instead of being misread
-- ✨ Projects are saved as you work, every change the moment you make it, and the project you had open reopens at the next launch. File > New project, Open project..., Open recent and Save project as... (a new project lives in Coollab's own folder until you save it somewhere)
+- ✨ Projects are saved as you work, every change the moment you make it, and the project you had open reopens at the next launch. File > New project, Open project..., Open recent and Save project as... (a new project is named after when you started it, lives in Coollab's own folder until you save it somewhere, and leaves nothing behind if you never change it)
 - ✨ A change cut short by a crash is the only one lost, and Coollab says so when the project reopens
 - 🤏 Undo and redo select the nodes they changed
 - 🤏 Tools and AI agents can set the value of a node's parameters (`graph.set_pin_value` over HTTP and MCP), undoable like any edit

@@ -34,9 +34,9 @@ impl EditorState {
         if files.is_empty() {
             return;
         }
-        // `WhenUnwanted::Continue`: dropping the handle leaves it running.
-        if let Err(error) = self.tasks.spawn(CopyAssetFiles { files }) {
-            self.errors.report(error, None);
+        match self.tasks.spawn(CopyAssetFiles { files }) {
+            Ok(copy) => self.copying_assets.push(copy),
+            Err(error) => self.errors.report(error, None),
         }
     }
 

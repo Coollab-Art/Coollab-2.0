@@ -1,11 +1,14 @@
+use super::MANIFEST;
+use super::folder::{self, Manifest};
 use crate::editor_state::EditorState;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
     WhenUnwanted,
 };
-use utils::Result;
+use utils::{Result, user_error};
 
 /// Appends this session's changes the project's folder does not hold yet,
 /// as one record. One run at a time, so records land in the order the changes were
@@ -15,6 +18,14 @@ pub struct SaveProject;
 
 /// What one run writes.
 pub struct UnsavedChanges {
+    /// The project's.
+    pub folder: PathBuf,
+    /// What makes `folder` a project first, when the project is not on disk
+    /// yet: these are its first changes.
+    pub create: Option<Manifest>,
+    /// Held while appending, so the folder is not removed meanwhile
+    /// (`Project::writes`).
+    pub writes: Arc<Mutex<()>>,
     pub segment: PathBuf,
     pub changes: Vec<u8>,
     /// How many of this session's changes the folder held before, to go
@@ -75,19 +86,51 @@ impl Task for SaveProject {
         let Some(unsaved) = unsaved else {
             return Ok(());
         };
-        let (segment, changes) = (unsaved.segment.clone(), unsaved.changes);
+        let UnsavedChanges {
+            folder,
+            create,
+            writes,
+            segment,
+            changes,
+            written_before,
+        } = unsaved;
+        let creates = create.is_some();
         let written = task
-            .blocking(move || persistence::append_record(&segment, &changes))
+            .blocking({
+                let folder = folder.clone();
+                move || {
+                    let _writing = utils::lock(&writes);
+                    let Some(manifest) = create else {
+                        // Never brought back to life by a save: one moved
+                        // by "Save as" is saved where it went.
+                        if !folder.join(MANIFEST).is_file() {
+                            return Err(user_error!(
+                                "the project's folder '{}' is gone",
+                                folder.display()
+                            ));
+                        }
+                        return persistence::append_record(&segment, &changes);
+                    };
+                    // The manifest last, so a folder holding one always
+                    // holds the document.
+                    persistence::append_record(&segment, &changes)?;
+                    folder::write_manifest(&folder, &manifest)
+                }
+            })
             .await?;
+        if creates && written.is_ok() {
+            task.main(move |editor: &mut EditorState| editor.project_created(&folder))
+                .await?;
+            return Ok(());
+        }
         // Reported from here rather than returned: nobody awaits a trigger's
         // task.
         if let Err(error) = written {
-            let error = error
-                .context("could not save the project")
-                .fix("check the project's folder is writable");
+            let error = error.context("could not save the project").fix(
+                "check the project's folder is there and writable, or save the project elsewhere",
+            );
             task.main(move |editor: &mut EditorState| {
-                editor.saving_failed(&unsaved.segment, unsaved.written_before);
-                editor.errors.report(error, None);
+                editor.saving_failed(&folder, written_before, error)
             })
             .await?;
         }

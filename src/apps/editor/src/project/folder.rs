@@ -189,6 +189,13 @@ pub fn create(folder: &Path, manifest: &Manifest, snapshot: Option<&Snapshot>) -
         // First, so a folder holding a manifest always holds the document.
         snapshot.write(folder)?;
     }
+    write_manifest(folder, manifest)
+}
+
+/// Makes `folder` a project, whatever it holds already: a new project's
+/// first save, written after its first changes and the files they brought
+/// in.
+pub fn write_manifest(folder: &Path, manifest: &Manifest) -> Result<()> {
     persistence::write(
         &folder.join(MANIFEST),
         &persistence::encode_versioned(MANIFEST_MIGRATIONS, manifest)?,
@@ -217,6 +224,9 @@ pub fn bring_assets(from: &Path, to: &Path, moving: bool) -> Result<()> {
 /// A project as opening it found it.
 pub struct Opened {
     pub id: String,
+    /// Whether its folder exists: a new project's is created by its first
+    /// change, so one left empty leaves nothing behind.
+    pub on_disk: bool,
     pub loro: LoroDoc,
     /// What the user should know although the project opened: a change lost
     /// to a crash, history that could not be tidied up.
@@ -228,10 +238,11 @@ pub struct Opened {
 }
 
 impl Opened {
-    /// A project with nothing in it yet.
+    /// A project with nothing in it yet, not on disk.
     pub fn new(id: String) -> Self {
         Self {
             id,
+            on_disk: false,
             loro: LoroDoc::new(),
             warnings: Vec::new(),
             heartbeats: Vec::new(),
@@ -393,6 +404,7 @@ pub fn open(folder: &Path) -> Result<Opened> {
     };
     Ok(Opened {
         id: manifest.id,
+        on_disk: true,
         loro,
         warnings,
         heartbeats,

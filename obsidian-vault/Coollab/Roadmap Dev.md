@@ -47,6 +47,8 @@ details = what do we collect?
 
 ### New runtime data model, pin semantic etc
 
+Same guideline for Coollab as for module authors: prefer 64 bit float and int, but if you really can't support them (like shader uniforms) then declare that you take 32 bit, and we will convert or whatever policy we decide
+
 ### Perform mode / Play mode
 
 - to distinguish "editing a slider in the editor" vs "editing the value during a show, like via midi or osc or timeline or script or trigger etc" maybe we have a Play mode like unity ? This would also prevent people from forgetting to switch to perfmor mode / on-air before a show. This clarifies : you can edit varaibles during a show, and when you stop it everything is back to initial state, ready to be played again from the beginning. The thing to avoid : it's confusing in Unity when you edit something during Play, and then at the end of play you lose your edits. Maybe we have two separate panels: everything changed in the editor, even during play, is persisted, and you have a separate Perform panel whose edits are only for one Play session ?

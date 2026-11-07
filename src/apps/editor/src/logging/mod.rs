@@ -202,9 +202,17 @@ fn filter(verbose: bool) -> EnvFilter {
     let directives = std::iter::once("info".to_owned())
         .chain(OUR_TARGETS.iter().map(|target| format!("{target}={ours}")))
         .chain(
-            ["wgpu", "wgpu_core", "wgpu_hal", "naga", "winit"]
-                .iter()
-                .map(|target| format!("{target}=warn")),
+            // Loro describes every block it encodes at `info`: each save.
+            [
+                "wgpu",
+                "wgpu_core",
+                "wgpu_hal",
+                "naga",
+                "winit",
+                "loro_internal",
+            ]
+            .iter()
+            .map(|target| format!("{target}=warn")),
         );
     EnvFilter::new(directives.collect::<Vec<_>>().join(","))
 }

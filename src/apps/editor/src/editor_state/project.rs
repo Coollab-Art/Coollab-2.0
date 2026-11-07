@@ -8,11 +8,11 @@ use crate::document::{AssetId, Document, Edit, SceneDefinition, SceneId};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::{
-    Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
+    FolderState, Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use utils::Result;
+use utils::{Error, Result};
 
 impl EditorState {
     /// Replaces the document with the project in `folder`, which holds
@@ -26,6 +26,7 @@ impl EditorState {
     ) -> Result<()> {
         let Opened {
             id,
+            on_disk,
             loro,
             warnings,
             heartbeats,
@@ -48,15 +49,29 @@ impl EditorState {
             });
         }
         document.apply_unrecorded(first)?;
-        let session = Session::start(
-            &self.tasks,
-            &folder,
-            session_name,
-            heartbeats,
-            consolidation,
-        )?;
-        let project = Project::new(folder, is_untitled, id, session, written, self.tasks.now());
-        self.settings.remember_project(project.folder(), None)?;
+        let mut session = Session::new(session_name, heartbeats, consolidation);
+        let folder_state = match on_disk {
+            true => {
+                session.start(&self.tasks, &folder)?;
+                FolderState::Created
+            }
+            false => FolderState::NotCreatedYet {
+                opened_with: document.own_change_count(),
+            },
+        };
+        let project = Project::new(
+            folder,
+            folder_state,
+            is_untitled,
+            id,
+            session,
+            written,
+            self.tasks.now(),
+        );
+        // A project not on disk is not one to open again yet.
+        if on_disk {
+            self.settings.remember_project(project.folder(), None)?;
+        }
         self.end_session();
         self.history = History::new(&document);
         self.document = document;
@@ -107,8 +122,27 @@ impl EditorState {
         self.projects.take_unsaved(&self.document, self.tasks.now())
     }
 
-    pub fn saving_failed(&mut self, segment: &Path, written_before: i32) {
-        self.projects.saving_failed(segment, written_before);
+    /// The first save of the project in `folder` created it: it starts
+    /// being one to open again.
+    pub fn project_created(&mut self, folder: &Path) {
+        let created =
+            self.projects
+                .created(&self.tasks, folder)
+                .and_then(|is_open| match is_open {
+                    true => self.settings.remember_project(folder, None),
+                    false => Ok(()),
+                });
+        if let Err(error) = created {
+            self.errors.report(error, None);
+        }
+    }
+
+    /// A save of the project in `folder` failed with `error`: reported while
+    /// that project is the open one (`Projects::saving_failed`).
+    pub fn saving_failed(&mut self, folder: &Path, written_before: i32, error: Error) {
+        if self.projects.saving_failed(folder, written_before) {
+            self.errors.report(error, None);
+        }
     }
 
     pub fn prepare_save_as(&self) -> Result<SavingAs> {
@@ -128,18 +162,14 @@ impl EditorState {
         self.settings
             .remember_project(&folder, moved_from.as_deref())?;
         self.end_session();
-        let mut session = Session::start(
-            &self.tasks,
-            &folder,
-            session(self.document.loro()),
-            Vec::new(),
-            None,
-        )?;
+        let mut session = Session::new(session(self.document.loro()), Vec::new(), None);
+        session.start(&self.tasks, &folder)?;
         if let Some(previous) = &mut self.projects.current {
             session.carry_conflicts(previous.session_mut());
         }
         self.projects.current = Some(Project::new(
             folder,
+            FolderState::Created,
             false,
             id,
             session,

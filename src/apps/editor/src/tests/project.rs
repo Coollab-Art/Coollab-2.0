@@ -148,7 +148,7 @@ fn a_new_project_is_empty_and_the_last_one_stays_recent() {
     editor.run_command(project::New).unwrap();
     assert_eq!(editor.document().graph().nodes().count(), 0);
     assert_ne!(folder(&editor), first);
-    assert_eq!(editor.settings().recent_projects[1], first);
+    assert_eq!(editor.settings().recent_projects[0], first);
 
     editor
         .run_command(project::Open {
@@ -156,6 +156,30 @@ fn a_new_project_is_empty_and_the_last_one_stays_recent() {
         })
         .unwrap();
     assert_eq!(editor.document().graph().nodes().count(), 1);
+}
+
+/// A new project is written by its first change: one left untouched leaves
+/// no folder behind, and is no project to open again.
+#[test]
+fn an_untouched_new_project_leaves_nothing_behind() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let first = folder(&editor);
+    editor.run_command(project::New).unwrap();
+    let untouched = folder(&editor);
+    editor.settle();
+    assert!(!untouched.exists());
+
+    let mut editor = editor.restart();
+    assert_eq!(folder(&editor), first);
+    assert!(!untouched.exists());
+
+    editor.run_command(project::New).unwrap();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    assert!(folder(&editor).join(MANIFEST).is_file());
+    assert_eq!(editor.settings().recent_projects[0], folder(&editor));
 }
 
 /// "Save as" on an untitled project moves it: what was made there is in the
@@ -186,6 +210,24 @@ fn saving_an_untitled_project_as_moves_it() {
 }
 
 /// A project is never written over.
+/// A save never brings a project's folder back once it is gone - "Save as"
+/// moving an untitled one away, the user deleting it: the open project says
+/// it can't be saved instead.
+#[test]
+fn a_save_never_recreates_a_folder_that_is_gone() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let gone = folder(&editor);
+    std::fs::remove_dir_all(&gone).unwrap();
+
+    place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
+    editor.settle();
+    assert!(!gone.exists());
+    assert!(editor.take_error().is_some());
+    while editor.take_error().is_some() {}
+}
+
 #[test]
 fn saving_as_into_a_folder_that_holds_something_is_refused() {
     let mut editor = TestEditor::new();

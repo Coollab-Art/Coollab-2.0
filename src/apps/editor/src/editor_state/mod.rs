@@ -153,6 +153,12 @@ pub struct EditorState {
     copied_assets: BTreeMap<AssetId, u64>,
     /// The document's revision the assets to copy were last looked for at.
     copies_looked_for_at: Option<u64>,
+    /// The copies of assets' files in flight: the preview compiles once they
+    /// landed, rather than report as missing a file still on its way.
+    // TODO(Assets) show a node whose file is on its way as loading, and
+    // compile meanwhile: a big file copied in holds every edit's preview
+    // until it lands.
+    copying_assets: Vec<tasks::TaskHandle<()>>,
     /// Which scenes' origins hold a newer version, and which files the
     /// project misses.
     origins: Origins,
@@ -372,6 +378,7 @@ impl EditorState {
             last_compiled: None,
             copied_assets: BTreeMap::new(),
             copies_looked_for_at: None,
+            copying_assets: Vec::new(),
             large_import: None,
             cleanup: None,
             origins: Origins::default(),

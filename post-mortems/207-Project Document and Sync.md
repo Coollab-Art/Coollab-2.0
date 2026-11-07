@@ -2,7 +2,7 @@
 
 *2026 October 25*
 
-*Status: implemented through phase 6, shared-folder sync (2026 November 1-2, below), but for history trimming and the format-upgrade epoch, deferred. Still to build: LAN live editing (phase 7).*
+*Status: implemented through phase 6, shared-folder sync (2026 November 1-2, below), but for history trimming and the format-upgrade epoch, deferred. LAN live editing (phase 7) deferred by the user until using Coollab shows the need for it.*
 
 How a project is stored, and how several people edit it. Prompted by a 4-person project that should run on Google Drive, by autosave (`193-Autosave.md`), and by the fact that the editor saved nothing yet. The design: a project is a folder holding one Loro CRDT document, written as per-session append-only segments that any file sync can carry.
 
@@ -97,3 +97,7 @@ A spike measured Google Drive for desktop before the protocol picked its timings
 **One `Session` per project session, vs. its state spread over the editor.** The heartbeat task, the watcher of the others, what they said, the pending consolidation, the conflicts and who is here live in one `project::Session`, started with the project and ended once - another project opened, the project saved elsewhere, the editor quitting. Spread over `EditorState` fields compared by `(folder, session)` each frame, the save-as from a titled project never said goodbye. Its work is driven by events (a heartbeat or segment arriving, a check of the project's files, a task sleeping until a session would go stale), never polled per frame. A heartbeat write and the goodbye share a lock, so no heartbeat lands after the goodbye: cancelling the heartbeat task alone could not promise it, since a write already on a worker finishes anyway.
 
 **A session writes only its own peer's changes, vs. counting the others' as written.** Saving exports this session's span of the log (`ExportMode::updates_in_range`) past what it wrote, a single counter, rather than everything since a version vector into which the others' merged changes had to be folded by hand. What it needs from the others is in their own segments already.
+
+## Decided after phase 6
+
+**A new project written by its first change, vs. a single untitled project, vs. deleting the empty ones.** Every "New project" created an `untitled-<id>` folder at once, and nothing removed one. A single untitled project, "New" asking to save or discard it when it held work, was proposed: no pile-up, but "New" becomes able to destroy work and needs a modal question. The user chose to keep several untitled projects, nothing ever deleted behind their back, and asked why an empty one is written at all. So a new project's folder is created by its first change: what Coollab writes by itself as it opens one (the session's person, the first scene) is no change, its session starts and it joins the recent projects only once the folder exists, and one left untouched leaves nothing behind - so no rule is needed for what "empty" means. Untitled projects that hold work still pile up, by choice; they are named after when they were started ("Untitled 2026-11-07 14.32 3fa2", the id's start telling apart two started in the same minute) so the recent projects tell them apart.
