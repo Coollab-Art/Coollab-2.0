@@ -1,5 +1,5 @@
 /* ============================================================
-   Coollab ISF effects — social card styles (used by cards.html)
+   Coollab ISF effects - social card styles (used by cards.html)
 
    Self-contained: the design tokens below, then the card rules. `/cross-post`
    copies this file as the starting point for a new pack, so it deliberately
@@ -7,10 +7,10 @@
    ============================================================ */
 
 :root {
-  /* Dark theme — text on dark surface for that club / VJ vibe */
-  --color-ink: #f2f2f5; /* body text — off-white */
+  /* Dark theme - text on dark surface for that club / VJ vibe */
+  --color-ink: #f2f2f5; /* body text - off-white */
   --color-ink-mute: #90909a; /* captions / muted - 5.4:1 on the dark card (#82828a was 4.48, just under AA) */
-  --color-paper: #1b1b24; /* card background — soft slate dark with purple tint */
+  --color-paper: #1b1b24; /* card background - soft slate dark with purple tint */
 
   /* Coollab brand palette, one per pillar card. */
   --color-pillar-1: #8656d7; /* purple */
@@ -18,12 +18,12 @@
   --color-pillar-3: #30a7f5; /* blue */
 
   /* Accent for anything not tied to one pillar (the cover kicker). Soft
-     lavender — quiet, with a nod to the gradient's central purple. */
+     lavender - quiet, with a nod to the gradient's central purple. */
   --color-accent: #e8e3f2;
 
   --color-rule: #3a3a45; /* dividers / borders */
 
-  /* Coollab signature gradient — the cover title and the card-title rules. */
+  /* Coollab signature gradient - the cover title and the card-title rules. */
   --gradient-coollab: linear-gradient(
     135deg,
     #f4ad7f 0%,
@@ -35,7 +35,7 @@
   --font-display: "Space Grotesk", "Inter", -apple-system, sans-serif;
 }
 
-/* The page behind the cards, seen only in the browser while checking them —
+/* The page behind the cards, seen only in the browser while checking them -
    `export-cards.js` captures each .card-square, not the page. */
 html,
 body {
@@ -47,7 +47,7 @@ body {
 }
 
 /* ============================================================
-   The cards themselves — 1080x1080, one per <section> in cards.html.
+   The cards themselves - 1080x1080, one per <section> in cards.html.
    Everything below is what `export-cards.js` renders; the preview page's own
    chrome is `body.cards-page`.
    ============================================================ */
@@ -216,7 +216,7 @@ body.cards-page {
   border-top: 1px solid var(--color-rule);
 }
 
-/* Cover (title) card — first slide of the carousel.
+/* Cover (title) card - first slide of the carousel.
    Same dark base as the pillar cards; gradient on the top stripe + title. */
 .card-square--cover {
   display: flex;

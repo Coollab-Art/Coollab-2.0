@@ -1,4 +1,4 @@
-# Coollab — wording
+# Coollab - wording
 
 All the reusable wording we copy-paste all the time. Reuse verbatim. When something doesn't quite fit, adapt rather than inventing a new description - and if the new phrasing is better, update it here so everything stays in sync. English only.
 Remove the markdown syntax on platform that don't support it.

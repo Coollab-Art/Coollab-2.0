@@ -6,7 +6,7 @@ Source images: `images/{vjing,outputs,effects}.png` next to this script
 (the same PNGs the Instagram carousel uses). These are 1800px-wide resized
 versions of the higher-resolution originals which live on the team Google Drive.
 
-Outputs: `website/static/img/blog/coollab-2-announcement/<name>.jpg` —
+Outputs: `website/static/img/blog/coollab-2-announcement/<name>.jpg` -
 1200px wide, JPEG q85, with the Coollab gradient + color-dodge blend at
 OPACITY pre-applied so the cover image used by the blog index card matches
 the in-post images.
@@ -21,7 +21,7 @@ import os
 import numpy as np
 from PIL import Image
 
-# Source PNGs — shared with the Instagram carousel folder.
+# Source PNGs - shared with the Instagram carousel folder.
 ORIGINALS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
 
 # Where the baked JPEGs are written. The website blog post + cover image

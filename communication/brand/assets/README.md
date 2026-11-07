@@ -1,4 +1,4 @@
-# Coollab — brand assets
+# Coollab - brand assets
 
 Canonical visual assets for communication work. The full image/video dump lives on the Google Drive; this folder holds only the small, always-reach-for-it assets.
 

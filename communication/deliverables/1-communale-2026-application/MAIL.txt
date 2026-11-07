@@ -3,7 +3,7 @@ Objet : Appel à projet - Le Club - Coollab 360
 
 Bonjour,
 
-En réponse à l'appel « Résident·es du Club », vous trouverez en pièce jointe notre projet Coollab 360 — une résidence à trois volets autour de Coollab, logiciel open source de création visuelle générative :
+En réponse à l'appel « Résident·es du Club », vous trouverez en pièce jointe notre projet Coollab 360 - une résidence à trois volets autour de Coollab, logiciel open source de création visuelle générative :
 
   1. R&D pour exploiter pleinement le 360° du Club
   2. Deux formats d'atelier (grand public + initiation VJ)

@@ -1,20 +1,20 @@
 /* ============================================================
-   Coollab 2.0 Announcement — social card styles (used by cards.html)
+   Coollab 2.0 Announcement - social card styles (used by cards.html)
    (Base/color tokens were copied from the submission template; the
    Instagram-cards block at the bottom is what this deliverable uses.)
    ============================================================ */
 
 :root {
-  /* Dark theme — text on dark surface for that club / VJ vibe */
-  --color-ink: #f2f2f5; /* body text — off-white */
+  /* Dark theme - text on dark surface for that club / VJ vibe */
+  --color-ink: #f2f2f5; /* body text - off-white */
   --color-ink-soft: #bdbdc4; /* secondary text */
   --color-ink-mute: #90909a; /* captions / muted - 5.4:1 on the dark card (#82828a was 4.48, just under AA) */
-  --color-paper: #1b1b24; /* page background — soft slate dark with purple tint */
+  --color-paper: #1b1b24; /* page background - soft slate dark with purple tint */
 
   /* Coollab brand palette */
-  --color-volet-1: #8656d7; /* purple   — Volet 01 R&D */
-  --color-volet-2: #f4ad7f; /* peach    — Volet 02 Médiation */
-  --color-volet-3: #30a7f5; /* blue     — Volet 03 Restitution */
+  --color-volet-1: #8656d7; /* purple   - Volet 01 R&D */
+  --color-volet-2: #f4ad7f; /* peach    - Volet 02 Médiation */
+  --color-volet-3: #30a7f5; /* blue     - Volet 03 Restitution */
 
   /* Primary accent for non-volet UI (kicker, links, bullets outside
      of the three volets). Soft lavender → quiet but with a subtle
@@ -33,7 +33,7 @@
     #30a7f5 100%
   );
 
-  /* Reversed direction — applied on every other separator bar
+  /* Reversed direction - applied on every other separator bar
      to create a left-to-right / right-to-left visual rhythm. */
   --gradient-coollab-reverse: linear-gradient(
     135deg,
@@ -47,7 +47,7 @@
 }
 
 /* ============================================================
-   Page Media — page width fixed, height auto-computed to fit
+   Page Media - page width fixed, height auto-computed to fit
    content. The body provides the dark background and the
    horizontal "margin" around the centered .sheet.
    ============================================================ */
@@ -93,7 +93,7 @@ body {
   margin: 0 auto;
   padding: 16mm 18mm;
   box-sizing: border-box;
-  /* Outer violet halo — the "floating sheet" effect, visible on both
+  /* Outer violet halo - the "floating sheet" effect, visible on both
      screen and print (the body's dark padding exposes the surround). */
   box-shadow:
     0 4px 32px rgba(134, 86, 215, 0.18),
@@ -211,10 +211,10 @@ ul.people li:last-child {
 }
 
 /* ============================================================
-   Page 1 — Cover
+   Page 1 - Cover
    ============================================================ */
 .cover {
-  /* No forced page break — single continuous flow */
+  /* No forced page break - single continuous flow */
 }
 
 .banner {
@@ -335,10 +335,10 @@ ul.people li:last-child {
 }
 
 /* ============================================================
-   Content sections — single continuous flow, no forced breaks
+   Content sections - single continuous flow, no forced breaks
    ============================================================ */
 .content-page {
-  /* No forced page break — sections separated by spacing only */
+  /* No forced page break - sections separated by spacing only */
   margin-top: 14mm;
 }
 
@@ -425,7 +425,7 @@ ul.people li:last-child {
   background: linear-gradient(135deg, #2a2a3e 0%, #1a1a2e 100%);
 }
 
-/* Volet 3 image — bigger than the other volet figures since the
+/* Volet 3 image - bigger than the other volet figures since the
    restitution evening is the visual climax of the project. */
 .volet--03 .volet-figure img {
   max-height: 95mm;
@@ -498,7 +498,7 @@ ul.people li:last-child {
 }
 
 /* ============================================================
-   Instagram cards — 1080x1080 social posts.
+   Instagram cards - 1080x1080 social posts.
    Used by cards.html (body.cards-page). The document
    body width rule above (copied from the submission template)
    is overridden here.
@@ -671,7 +671,7 @@ body.cards-page {
   border-top: 1px solid var(--color-rule);
 }
 
-/* Cover (title) card — first slide of the carousel.
+/* Cover (title) card - first slide of the carousel.
    Same dark base as the pillar cards; gradient on the top stripe + title. */
 .card-square--cover {
   display: flex;

@@ -1,19 +1,19 @@
 /* ============================================================
-   Coollab 360 — Candidature Communale Saint-Ouen
+   Coollab 360 - Candidature Communale Saint-Ouen
    Stylesheet for paged.js A4 rendering
    ============================================================ */
 
 :root {
-  /* Dark theme — text on dark surface for that club / VJ vibe */
-  --color-ink: #F2F2F5;          /* body text — off-white */
+  /* Dark theme - text on dark surface for that club / VJ vibe */
+  --color-ink: #F2F2F5;          /* body text - off-white */
   --color-ink-soft: #BDBDC4;     /* secondary text */
   --color-ink-mute: #82828A;     /* captions / muted */
-  --color-paper: #1B1B24;        /* page background — soft slate dark with purple tint */
+  --color-paper: #1B1B24;        /* page background - soft slate dark with purple tint */
 
   /* Coollab brand palette */
-  --color-volet-1: #8656D7;  /* purple   — Volet 01 R&D */
-  --color-volet-2: #F4AD7F;  /* peach    — Volet 02 Médiation */
-  --color-volet-3: #30A7F5;  /* blue     — Volet 03 Restitution */
+  --color-volet-1: #8656D7;  /* purple   - Volet 01 R&D */
+  --color-volet-2: #F4AD7F;  /* peach    - Volet 02 Médiation */
+  --color-volet-3: #30A7F5;  /* blue     - Volet 03 Restitution */
 
   /* Primary accent for non-volet UI (kicker, links, bullets outside
      of the three volets). Soft lavender → quiet but with a subtle
@@ -32,7 +32,7 @@
     #30a7f5 100%
   );
 
-  /* Reversed direction — applied on every other separator bar
+  /* Reversed direction - applied on every other separator bar
      to create a left-to-right / right-to-left visual rhythm. */
   --gradient-coollab-reverse: linear-gradient(
     135deg,
@@ -46,7 +46,7 @@
 }
 
 /* ============================================================
-   Page Media — page width fixed, height auto-computed to fit
+   Page Media - page width fixed, height auto-computed to fit
    content. The body provides the dark background and the
    horizontal "margin" around the centered .sheet.
    ============================================================ */
@@ -92,7 +92,7 @@ body {
   margin: 0 auto;
   padding: 16mm 18mm;
   box-sizing: border-box;
-  /* Outer violet halo — the "floating sheet" effect, visible on both
+  /* Outer violet halo - the "floating sheet" effect, visible on both
      screen and print (the body's dark padding exposes the surround). */
   box-shadow:
     0 4px 32px rgba(134, 86, 215, 0.18),
@@ -207,10 +207,10 @@ ul.people li:last-child {
 }
 
 /* ============================================================
-   Page 1 — Cover
+   Page 1 - Cover
    ============================================================ */
 .cover {
-  /* No forced page break — single continuous flow */
+  /* No forced page break - single continuous flow */
 }
 
 .banner {
@@ -319,10 +319,10 @@ ul.people li:last-child {
 }
 
 /* ============================================================
-   Content sections — single continuous flow, no forced breaks
+   Content sections - single continuous flow, no forced breaks
    ============================================================ */
 .content-page {
-  /* No forced page break — sections separated by spacing only */
+  /* No forced page break - sections separated by spacing only */
   margin-top: 14mm;
 }
 
@@ -389,7 +389,7 @@ ul.people li:last-child {
   background: linear-gradient(135deg, #2a2a3e 0%, #1a1a2e 100%);
 }
 
-/* Volet 3 image — bigger than the other volet figures since the
+/* Volet 3 image - bigger than the other volet figures since the
    restitution evening is the visual climax of the project. */
 .volet--03 .volet-figure img {
   max-height: 95mm;

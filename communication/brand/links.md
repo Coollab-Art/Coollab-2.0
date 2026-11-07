@@ -1,4 +1,4 @@
-# Coollab — links & handles
+# Coollab - links & handles
 
 The single source of truth for every Coollab URL and handle. Anything that lists our links (website footer/navbar, social bios, post packs, submissions) should match this file. When a link changes, change it here first.
 
