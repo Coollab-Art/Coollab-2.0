@@ -4,6 +4,17 @@ description: Record things we learned in the project coding guidelines - coding 
 
 The coding rules and gotchas live in the `guidelines/` folder: `GENERAL.md` is always-on (auto-loaded via `@guidelines/GENERAL.md` in `AGENTS.md`); the other files are on-demand subsystem deep-dives. That folder is the destination for everything below. Each fact has one home - the table in `guidelines/README.md` says which; when a fact's home is elsewhere, link to it rather than restating it.
 
+## First: can a check enforce it?
+
+Prose is what is left when nothing else can enforce a rule. Before writing one, take the highest of these that can:
+
+1. **The type system** - make the mistake impossible to write (a typestate, a newtype, a non-`Option` parameter).
+2. **A clippy lint** - a built-in one in `[workspace.lints.clippy]` (`src/Cargo.toml`), or `disallowed-methods` / `-macros` / `-types` in `clippy.toml`, with a `reason` pointing at the guideline. Catches humans, agents and CI, and shows in the editor.
+3. **A script in `scripts/`, run by CI** - for repo-wide facts clippy can't see (citations, registries, file layout).
+4. **A Claude hook** (`.claude/hooks/`) - only for agent behavior: shell commands, git, how files get written. It never runs for a human or in CI, so a rule about code doesn't belong here.
+
+Test a check against the cases it must and must not catch before adding it: one that fires on legitimate code trains everyone to silence it. When a check exists, the guideline shrinks to the rule and "enforced by X" - or disappears, if the check's message says it all.
+
 ## Routing: rule or gotcha?
 
 Two flavors:

@@ -25,6 +25,7 @@ For each finding, apply it or reject it with a one-line reason:
 
 - A finding born of a misunderstanding is fixed in the code or in a comment, not dismissed: the next reader will misread it the same way.
 - Findings reaching outside the diff are applied too (`guidelines/GENERAL.md`, Code Quality).
+- A finding that is a pattern - it could recur anywhere, not a one-off - is fixed with the check that prevents it next time, following the ladder in `/learnings` ("First: can a check enforce it?").
 - A finding that changes behaviour someone may have chosen deliberately is raised with the user instead of made.
 
 Then make the check only the author can: does the code do what was decided in this session - every design point agreed on, nothing silently dropped or reinterpreted?
