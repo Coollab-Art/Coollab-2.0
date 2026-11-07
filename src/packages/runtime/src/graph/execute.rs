@@ -7,15 +7,15 @@ use crate::prelude::*;
 /// (`ctx.resolve(&pin)`); the key pass lists the exceptions. An op keeps
 /// nothing between executes: what lasts is state of the simulation, reached
 /// through the context. GPU work is recorded into the pull's one encoder
-/// (`ctx.frame`). New op kinds need a corresponding variant in
+/// (`ctx.shared.frame`). New op kinds need a corresponding variant in
 /// `crate::operations::Operation`. See `85-IrGraph and OpList.md`,
 /// `98-Pure Operations and Derived Versioning.md` and `222-Flat Module.md`.
-pub trait Execute: Send + Sync + std::fmt::Debug {
+pub trait Execute {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
 
     /// Run this op, resolving its input pins via `ctx`. Returns one `Data`
-    /// per output pin, in `output_pin_specs()` order; what degrades them
+    /// per output, in the order the compiler's node declares them; what degrades them
     /// without failing goes to `ctx.warn`. See `125-Multi-Output Operations.md`.
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>>;
 }

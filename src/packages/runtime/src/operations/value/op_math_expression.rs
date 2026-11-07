@@ -33,16 +33,13 @@ impl OpMathExpression {
 
 impl OpMathExpression {
     /// The expression with every `{name}` rewritten to `meval_variable` of
-    /// the input feeding it, checked to parse: what meval evaluates. Done
-    /// when the op runs, which is when an input changed - a few
-    /// microseconds next to what the result feeds.
+    /// the input feeding it: what meval reads.
     fn meval_expression(&self) -> Result<String> {
-        let desc = self;
-        let expression = parse_template(&desc.expression)?
+        parse_template(&self.expression)?
             .into_iter()
             .map(|segment| match segment {
                 TemplateSegment::Literal(literal) => Ok(literal),
-                TemplateSegment::Placeholder(name) => desc
+                TemplateSegment::Placeholder(name) => self
                     .named_inputs
                     .iter()
                     .position(|input| input.name_in_expression == name)
@@ -53,13 +50,17 @@ impl OpMathExpression {
                         )
                     }),
             })
-            .collect::<Result<String>>()?;
-        // Reported against what the author wrote: `expression` names its inputs by
-        // index, which would mean nothing to them.
-        expression
+            .collect()
+    }
+
+    /// The expression parsed, once per run - which is when an input
+    /// changed, a few microseconds next to what the result feeds.
+    fn parsed(&self) -> Result<meval::Expr> {
+        // Reported against what the author wrote: the rewritten expression
+        // names its inputs by index, which would mean nothing to them.
+        self.meval_expression()?
             .parse::<meval::Expr>()
-            .with_context(|| format!("Failed to parse math expression \"{}\"", desc.expression))?;
-        Ok(expression)
+            .with_context(|| format!("Failed to parse math expression \"{}\"", self.expression))
     }
 }
 
@@ -69,7 +70,7 @@ impl Execute for OpMathExpression {
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let expression = self.meval_expression()?;
+        let expression = self.parsed()?;
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
         context.func("ceil", f64::ceil);
@@ -78,10 +79,9 @@ impl Execute for OpMathExpression {
             context.var(meval_variable(index), ctx.resolve(&input.pin)?.0);
         }
 
-        let result =
-            meval::eval_str_with_context(&expression, &context).with_context(|| {
-                format!("Failed to evaluate math expression \"{}\"", self.expression)
-            })?;
+        let result = expression.eval_with_context(&context).with_context(|| {
+            format!("Failed to evaluate math expression \"{}\"", self.expression)
+        })?;
         // Precision loss only happens here, at the f32 boundary.
         Ok(vec![Data::Value(Value::Float(FloatValue(result)))])
     }
@@ -139,14 +139,12 @@ mod tests {
     /// A name matching a meval built-in must not shadow it.
     #[test]
     fn a_name_cannot_capture_a_builtin() {
-        let expression = desc("max({max}, 1)", &["max"])
-            .meval_expression()
-            .unwrap();
+        let expression = desc("max({max}, 1)", &["max"]).meval_expression().unwrap();
         assert_eq!(expression, "max(_0, 1)");
     }
 
     #[test]
     fn a_malformed_expression_is_rejected() {
-        assert!(desc("{a} +* 2", &["a"]).meval_expression().is_err());
+        assert!(desc("{a} +* 2", &["a"]).parsed().is_err());
     }
 }

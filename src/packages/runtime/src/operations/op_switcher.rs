@@ -13,13 +13,13 @@ pub struct OpSwitcher {
     pub reset_time_on_scene_change: InputPin<DtyBool>,
     pub scenes: Vec<FunctionId>,
     /// `None` cuts.
-    pub transition: Option<TransitionDesc>,
+    pub transition: Option<Transition>,
 }
 
 /// A crossfade and what it takes to time one. They travel together because
 /// neither pin means anything without a transition to run.
 #[derive(Debug, Clone, Hash)]
-pub struct TransitionDesc {
+pub struct Transition {
     /// `(outgoing image, incoming image, progress) -> image`.
     pub function: FunctionId,
     /// The clock progress is measured against.
@@ -38,7 +38,7 @@ impl OpSwitcher {
     }
 }
 
-impl TransitionDesc {
+impl Transition {
     /// The clock reading progress is measured against.
     fn now_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
         Ok(ctx.resolve(&self.time)?.time_in_seconds_f64())
@@ -80,15 +80,13 @@ impl OpSwitcher {
 
     /// Begin showing `index`, crossfading from whatever is on screen.
     fn start_switch_to(&self, index: usize, ctx: &mut GpuContext) -> Result<()> {
-        // Switching away from a scene that was itself still fading in keeps the
-        // one actually on screen as the outgoing image, rather than one the
-        // user never saw settle. Without a transition there is nothing to time,
-        // and no clock pin to read either.
+        // Without a transition there is nothing to time, and no clock pin to
+        // read either.
         let started_at_in_seconds = match &self.transition {
             Some(transition) => Some(transition.now_in_seconds(ctx)?),
             None => None,
         };
-        // Read here rather than in the step, which cannot see a pin - and
+        // Read here rather than in `Simulation::step`, which cannot see a pin - and
         // needn't, since the reset it performs is already a frame behind.
         // TODO(Switcher) one frame late: the incoming scene shows one frame at
         // the outgoing scene's time. The real fix is the variables rework -
@@ -96,6 +94,9 @@ impl OpSwitcher {
         let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
         let scene = self.scenes.get(index).copied();
         let state = ctx.switcher_state();
+        // Switching away from a scene that was itself still fading in keeps
+        // the one actually on screen as the outgoing image, rather than one
+        // the user never saw settle.
         if let (Some(previous), Some(started_at_in_seconds)) =
             (state.active_index, started_at_in_seconds)
         {

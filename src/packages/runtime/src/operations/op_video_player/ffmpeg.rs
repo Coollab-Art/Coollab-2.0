@@ -14,10 +14,7 @@ impl Execute for OpVideoPlayer {
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let mut playback = ctx.take_op_memo::<Playback>();
-        let result = self.play(&mut playback, ctx);
-        ctx.put_op_memo(playback);
-        result
+        ctx.with_op_state(|playback: &mut Playback, ctx| self.play(playback, ctx))
     }
 }
 

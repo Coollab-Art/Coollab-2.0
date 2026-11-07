@@ -11,7 +11,7 @@ pub struct OpResizeImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
     pub target_size: InputPin<DtyImageSize>,
-    pub behaviour: ResizeBehaviourDesc,
+    pub behaviour: ResizeBehaviourPins,
 }
 
 impl OpResizeImage {

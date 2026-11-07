@@ -37,7 +37,7 @@ impl OpTextTemplate {
 #[derive(Debug)]
 enum ResolvedSegment {
     Literal(String),
-    /// Index into `desc.named_inputs`.
+    /// Index into `named_inputs`.
     Placeholder(usize),
 }
 
@@ -48,12 +48,11 @@ impl OpTextTemplate {
     /// runs, which is when an input changed - a few microseconds next to the
     /// shaping and meshing the text goes through.
     fn segments(&self) -> Result<Vec<ResolvedSegment>> {
-        let desc = self;
-        parse_template(&desc.template)?
+        parse_template(&self.template)?
             .into_iter()
             .map(|segment| match segment {
                 TemplateSegment::Literal(literal) => Ok(ResolvedSegment::Literal(literal)),
-                TemplateSegment::Placeholder(name) => desc
+                TemplateSegment::Placeholder(name) => self
                     .named_inputs
                     .iter()
                     .position(|input| input.name_in_template == name)

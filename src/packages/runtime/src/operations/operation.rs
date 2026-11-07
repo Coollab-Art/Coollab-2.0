@@ -1,30 +1,31 @@
-//! The generated, executable operation descriptors. `Operation` is the closed
-//! opcode set the runtime materializes into live `Op*` operations. Each variant
+//! The generated, executable ops. `Operation` is the closed opcode set, one
+//! variant per `Op*` struct, run through `Execute`. Each variant
 //! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::graph::{Data, GpuContext, Execute};
+use crate::graph::{Data, Execute, GpuContext};
 use crate::operations::prelude::*;
 use utils::Result;
 
 pub use super::audio::OpPerChannel;
 pub use super::gpu::{
-    OpColorAttachment, OpComputePass, OpDepthStencilAttachment, OpIndexBuffer,
-    OpRenderPass, OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer,
+    OpColorAttachment, OpComputePass, OpDepthStencilAttachment, OpIndexBuffer, OpRenderPass,
+    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer,
 };
 pub use super::image::OpResizeImage;
-pub use super::op_switcher::{OpSwitcher, TransitionDesc};
+pub use super::op_switcher::{OpSwitcher, Transition};
 pub use super::text::{
     OpAnimateTextFall, OpAnimateTextRotate, OpAnimateTextScale, OpFloatToText,
-    OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont, OpParseString,
-    OpPlainTextToRichText, OpShapeText, OpTextMesher, OpTextTemplate,
+    OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont, OpParseString, OpPlainTextToRichText,
+    OpShapeText, OpTextMesher, OpTextTemplate,
 };
 pub use super::value::OpMathExpression;
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
-/// here); subgraphs are inlined away by `codegen` (no variant). Each variant
-/// materializes into a concrete `Op*` runtime operation.
+/// here); subgraphs are inlined away by `codegen` (no variant), and a gated
+/// body is a function an op calls. Each variant holds one `Op*` struct, run
+/// through `Execute`.
 #[derive(Debug, Clone, Hash)]
 pub enum Operation {
     // Boxed because OpRenderPass is much larger than the other variants.
@@ -79,60 +80,60 @@ pub enum Operation {
     VideoPlayer(OpVideoPlayer),
 }
 
-/// `$body` for whichever op `$operation` is, bound to `$desc`: the one place
+/// `$body` for whichever op `$operation` is, bound to `$op`: the one place
 /// every variant is listed for running an op, so a new one cannot be missed.
 macro_rules! for_each_operation {
-    ($operation:expr, $desc:ident => $body:expr) => {
+    ($operation:expr, $op:ident => $body:expr) => {
         match $operation {
-            Operation::RenderPass($desc) => $body,
-            Operation::ComputePass($desc) => $body,
-            Operation::FrameHistoryRead($desc) => $body,
-            Operation::FrameHistoryWrite($desc) => $body,
-            Operation::ShaderModule($desc) => $body,
-            Operation::BindGroupLayout($desc) => $body,
-            Operation::BindGroup($desc) => $body,
-            Operation::Sampler($desc) => $body,
-            Operation::RenderPipeline($desc) => $body,
-            Operation::ComputePipeline($desc) => $body,
-            Operation::FlatColorImage($desc) => $body,
-            Operation::UninitializedDepth($desc) => $body,
-            Operation::UninitializedImage($desc) => $body,
-            Operation::LoadFile($desc) => $body,
-            Operation::EmbeddedFile($desc) => $body,
-            Operation::DecodeImage($desc) => $body,
-            Operation::VertexBuffer($desc) => $body,
-            Operation::IndexBuffer($desc) => $body,
-            Operation::UniformBuffer($desc) => $body,
-            Operation::ColorAttachment($desc) => $body,
-            Operation::DepthStencilAttachment($desc) => $body,
-            Operation::MathExpression($desc) => $body,
-            Operation::FloatToText($desc) => $body,
-            Operation::TextTemplate($desc) => $body,
-            Operation::ParseFont($desc) => $body,
-            Operation::ParseString($desc) => $body,
-            Operation::PlainTextToRichText($desc) => $body,
-            Operation::MarkdownToRichText($desc) => $body,
-            Operation::AnimateTextFall($desc) => $body,
-            Operation::AnimateTextRotate($desc) => $body,
-            Operation::AnimateTextScale($desc) => $body,
-            Operation::ShapeText($desc) => $body,
-            Operation::GenerateGlyphAtlas($desc) => $body,
-            Operation::TextMesher($desc) => $body,
-            Operation::ResizeImage($desc) => $body,
-            Operation::ImageSize($desc) => $body,
-            Operation::ImageSizeComponent($desc) => $body,
-            Operation::ImageSizeFromComponents($desc) => $body,
-            Operation::MultiChannelBufferToImage($desc) => $body,
-            Operation::Convert($desc) => $body,
-            Operation::ConvertTimeToFloat($desc) => $body,
-            Operation::ConvertFloatToInt($desc) => $body,
-            Operation::Switcher($desc) => $body,
-            Operation::OrbitCamera($desc) => $body,
-            Operation::AudioInput($desc) => $body,
-            Operation::Fft($desc) => $body,
-            Operation::AudioVolume($desc) => $body,
-            Operation::PerChannel($desc) => $body,
-            Operation::VideoPlayer($desc) => $body,
+            Operation::RenderPass($op) => $body,
+            Operation::ComputePass($op) => $body,
+            Operation::FrameHistoryRead($op) => $body,
+            Operation::FrameHistoryWrite($op) => $body,
+            Operation::ShaderModule($op) => $body,
+            Operation::BindGroupLayout($op) => $body,
+            Operation::BindGroup($op) => $body,
+            Operation::Sampler($op) => $body,
+            Operation::RenderPipeline($op) => $body,
+            Operation::ComputePipeline($op) => $body,
+            Operation::FlatColorImage($op) => $body,
+            Operation::UninitializedDepth($op) => $body,
+            Operation::UninitializedImage($op) => $body,
+            Operation::LoadFile($op) => $body,
+            Operation::EmbeddedFile($op) => $body,
+            Operation::DecodeImage($op) => $body,
+            Operation::VertexBuffer($op) => $body,
+            Operation::IndexBuffer($op) => $body,
+            Operation::UniformBuffer($op) => $body,
+            Operation::ColorAttachment($op) => $body,
+            Operation::DepthStencilAttachment($op) => $body,
+            Operation::MathExpression($op) => $body,
+            Operation::FloatToText($op) => $body,
+            Operation::TextTemplate($op) => $body,
+            Operation::ParseFont($op) => $body,
+            Operation::ParseString($op) => $body,
+            Operation::PlainTextToRichText($op) => $body,
+            Operation::MarkdownToRichText($op) => $body,
+            Operation::AnimateTextFall($op) => $body,
+            Operation::AnimateTextRotate($op) => $body,
+            Operation::AnimateTextScale($op) => $body,
+            Operation::ShapeText($op) => $body,
+            Operation::GenerateGlyphAtlas($op) => $body,
+            Operation::TextMesher($op) => $body,
+            Operation::ResizeImage($op) => $body,
+            Operation::ImageSize($op) => $body,
+            Operation::ImageSizeComponent($op) => $body,
+            Operation::ImageSizeFromComponents($op) => $body,
+            Operation::MultiChannelBufferToImage($op) => $body,
+            Operation::Convert($op) => $body,
+            Operation::ConvertTimeToFloat($op) => $body,
+            Operation::ConvertFloatToInt($op) => $body,
+            Operation::Switcher($op) => $body,
+            Operation::OrbitCamera($op) => $body,
+            Operation::AudioInput($op) => $body,
+            Operation::Fft($op) => $body,
+            Operation::AudioVolume($op) => $body,
+            Operation::PerChannel($op) => $body,
+            Operation::VideoPlayer($op) => $body,
         }
     };
 }
@@ -140,17 +141,29 @@ macro_rules! for_each_operation {
 impl Operation {
     /// Runs the op: what the runtime calls. See [`Execute::execute`].
     pub fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        for_each_operation!(self, desc => desc.execute(ctx))
+        for_each_operation!(self, op => op.execute(ctx))
     }
 
     /// What errors and GPU objects name the op by. See [`Execute::label`].
     pub fn display_label(&self) -> &str {
-        for_each_operation!(self, desc => desc.label())
+        for_each_operation!(self, op => op.label())
     }
-}
 
-impl Operation {
-    pub fn label(&self) -> Option<&str> {
+    /// Whether this build can run the op: checked when a module is loaded,
+    /// so it fails at instantiation rather than mid-show.
+    pub fn verify_supported(&self) -> Result<()> {
+        match self {
+            Operation::VideoPlayer(_) => match crate::operations::video_player_unsupported() {
+                Some(error) => Err(error),
+                None => Ok(()),
+            },
+            // Every other op runs wherever the runtime does.
+            _ => Ok(()),
+        }
+    }
+
+    /// The label the author gave the op, if any.
+    pub fn user_label(&self) -> Option<&str> {
         match self {
             Operation::RenderPass(desc) => desc.label.as_deref(),
             Operation::ComputePass(desc) => desc.label.as_deref(),
@@ -212,10 +225,14 @@ impl Operation {
                 .scenes
                 .iter()
                 .copied()
-                .chain(desc.transition.as_ref().map(|transition| transition.function))
+                .chain(
+                    desc.transition
+                        .as_ref()
+                        .map(|transition| transition.function),
+                )
                 .collect(),
             Operation::FrameHistoryRead(desc) => vec![desc.fallback],
-            Operation::PerChannel(desc) => vec![desc.inner],
+            Operation::PerChannel(desc) => vec![desc.body],
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
             | Operation::FrameHistoryWrite(_)
@@ -271,57 +288,7 @@ impl Operation {
     /// included; the op resolves each by `OutputPinRef`. See
     /// `98-Pure Operations and Derived Versioning.md`.
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        match self {
-            Operation::RenderPass(desc) => desc.inputs(),
-            Operation::ComputePass(desc) => desc.inputs(),
-            Operation::FrameHistoryRead(desc) => desc.inputs(),
-            Operation::FrameHistoryWrite(desc) => desc.inputs(),
-            Operation::ShaderModule(desc) => desc.inputs(),
-            Operation::BindGroupLayout(desc) => desc.inputs(),
-            Operation::BindGroup(desc) => desc.inputs(),
-            Operation::Sampler(desc) => desc.inputs(),
-            Operation::RenderPipeline(desc) => desc.inputs(),
-            Operation::ComputePipeline(desc) => desc.inputs(),
-            Operation::FlatColorImage(op) => op.inputs(),
-            Operation::UninitializedDepth(op) => op.inputs(),
-            Operation::UninitializedImage(op) => op.inputs(),
-            Operation::LoadFile(desc) => desc.inputs(),
-            Operation::EmbeddedFile(desc) => desc.inputs(),
-            Operation::DecodeImage(desc) => desc.inputs(),
-            Operation::VertexBuffer(desc) => desc.inputs(),
-            Operation::IndexBuffer(desc) => desc.inputs(),
-            Operation::UniformBuffer(desc) => desc.inputs(),
-            Operation::ColorAttachment(desc) => desc.inputs(),
-            Operation::DepthStencilAttachment(desc) => desc.inputs(),
-            Operation::MathExpression(desc) => desc.inputs(),
-            Operation::FloatToText(desc) => desc.inputs(),
-            Operation::TextTemplate(desc) => desc.inputs(),
-            Operation::ParseFont(desc) => desc.inputs(),
-            Operation::ParseString(desc) => desc.inputs(),
-            Operation::PlainTextToRichText(desc) => desc.inputs(),
-            Operation::MarkdownToRichText(desc) => desc.inputs(),
-            Operation::AnimateTextFall(desc) => desc.inputs(),
-            Operation::AnimateTextRotate(desc) => desc.inputs(),
-            Operation::AnimateTextScale(desc) => desc.inputs(),
-            Operation::ShapeText(desc) => desc.inputs(),
-            Operation::GenerateGlyphAtlas(desc) => desc.inputs(),
-            Operation::TextMesher(desc) => desc.inputs(),
-            Operation::ResizeImage(desc) => desc.inputs(),
-            Operation::ImageSize(desc) => desc.inputs(),
-            Operation::ImageSizeComponent(desc) => desc.inputs(),
-            Operation::ImageSizeFromComponents(desc) => desc.inputs(),
-            Operation::MultiChannelBufferToImage(desc) => desc.inputs(),
-            Operation::Convert(desc) => desc.inputs(),
-            Operation::ConvertTimeToFloat(desc) => desc.inputs(),
-            Operation::ConvertFloatToInt(desc) => desc.inputs(),
-            Operation::Switcher(desc) => desc.inputs(),
-            Operation::OrbitCamera(desc) => desc.inputs(),
-            Operation::AudioInput(desc) => desc.inputs(),
-            Operation::Fft(desc) => desc.inputs(),
-            Operation::AudioVolume(desc) => desc.inputs(),
-            Operation::PerChannel(desc) => desc.inputs(),
-            Operation::VideoPlayer(desc) => desc.inputs(),
-        }
+        for_each_operation!(self, op => op.inputs())
     }
 
     /// Distinct upstream operations this op reads. Drives the executor's
@@ -454,9 +421,9 @@ impl Operation {
         }
     }
 
-    /// How much audio the op itself reads, if it reads the audio input. Its
-    /// nested functions answer for themselves
-    /// (`Function::max_audio_input_duration`).
+    /// How much audio the op itself reads, if it reads the audio input. The
+    /// functions it calls answer for themselves
+    /// (`Module::max_audio_input_duration`).
     pub fn audio_input_duration(&self) -> Option<std::time::Duration> {
         match self {
             Operation::AudioInput(desc) => Some(desc.input_duration),

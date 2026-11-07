@@ -11,7 +11,7 @@ pub struct ResizeBehaviour {
 }
 
 #[derive(Clone, Debug, Hash)]
-pub struct ResizeBehaviourDesc {
+pub struct ResizeBehaviourPins {
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,
 }

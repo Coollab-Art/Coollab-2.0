@@ -7,7 +7,7 @@ use values::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
 
-/// The GPU device a simulation was built for was lost since: the function
+/// The GPU device a simulation was built for was lost since: the module
 /// has to be instantiated again, against the recreated device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceLost;
@@ -20,12 +20,12 @@ pub struct DeviceLost;
 /// and Simulation.md`, `222-Flat Module.md`).
 #[derive(Debug)]
 pub struct Simulation {
-    pub(crate) module: LoadedModule,
+    pub(crate) loaded: LoadedModule,
     pub(crate) state: SimulationState,
     /// What degrades the last render without failing it.
     pub(crate) warnings: Vec<Error>,
     pub(crate) generation: DeviceGeneration,
-    /// Held for as long as the function reads audio.
+    /// Held for as long as the module reads audio.
     _audio: Option<AudioLease>,
     /// When the clock was last stepped: what the next step's real delta is
     /// measured from.
@@ -34,12 +34,12 @@ pub struct Simulation {
 
 impl Simulation {
     pub(crate) fn new(
-        module: LoadedModule,
+        loaded: LoadedModule,
         generation: DeviceGeneration,
         audio: Option<AudioLease>,
     ) -> Self {
         Self {
-            module,
+            loaded,
             state: SimulationState::new(),
             warnings: Vec::new(),
             generation,
@@ -73,7 +73,7 @@ impl Simulation {
         // FrameIndex back to zero, a step late (`OpSwitcher`).
         for switcher in self.state.switchers.values_mut() {
             if let Some(scene) = switcher.reset_pending.take() {
-                reset_clocks(variables, &self.module.module().variables_of(scene));
+                reset_clocks(variables, &self.loaded.module().variables_of(scene)?);
             }
         }
         // TODO(Runtime) Event
@@ -83,7 +83,7 @@ impl Simulation {
     /// What the simulation was instantiated from: what to instantiate again
     /// after a device loss.
     pub fn module(&self) -> &Arc<Module> {
-        self.module.module()
+        self.loaded.module()
     }
 
     /// What degrades the last render without failing it: read it every

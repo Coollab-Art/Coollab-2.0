@@ -100,7 +100,7 @@ impl Runtime {
         }
     }
 
-    /// Instantiates `desc` into a simulation of its own, for the caller to
+    /// Instantiates `module` into a simulation of its own, for the caller to
     /// step and render, on this thread. [`Self::handle`] does the same from
     /// a worker.
     pub fn instantiate(&self, module: Arc<Module>) -> Result<Simulation> {
@@ -373,8 +373,10 @@ impl Runtime {
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
             };
+            // A failed pull leaves no warning of the last one standing.
+            simulation.warnings.clear();
             let output = simulation
-                .module
+                .loaded
                 .pull_entry(&mut simulation.state, &mut shared)?;
             let (output, warnings) = match output {
                 Some(output) => (Some(output.data.data), output.warnings),

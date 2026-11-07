@@ -5,6 +5,7 @@
 //! (`key_kind`), so a new op kind has to say where it belongs. See `218-Keys and Pull Execution.md`.
 
 use crate::audio::AudioCapture;
+use crate::graph::op_inputs::{render_size_key, variable_key};
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
@@ -73,11 +74,11 @@ pub(crate) enum Leaf {
     FilesRoot,
 }
 
-pub(crate) fn key_kind(desc: &Operation) -> KeyKind {
-    match desc {
+pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
+    match operation {
         Operation::Switcher(_) | Operation::FrameHistoryRead(_) => KeyKind::PerPull,
         Operation::AudioInput(_) => KeyKind::AudioCapture,
-        Operation::LoadFile(desc) if desc.content_hash.is_none() => KeyKind::UnhashedFile,
+        Operation::LoadFile(load) if load.content_hash.is_none() => KeyKind::UnhashedFile,
         Operation::LoadFile(_)
         | Operation::GenerateGlyphAtlas(_)
         | Operation::RenderPass(_)
@@ -128,29 +129,56 @@ pub(crate) fn key_kind(desc: &Operation) -> KeyKind {
 }
 
 /// The key of `op`'s outputs this pull.
-pub(crate) fn op_key(op: OpIndex, desc: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
+pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
     let config = ctx.config_keys[op.0];
-    match key_kind(desc) {
-        KeyKind::Pure => pure_key(config, desc, ctx),
+    match key_kind(operation) {
+        KeyKind::Pure => pure_key(config, operation, ctx),
         KeyKind::PerPull => Ok(Key::of(&(config, ctx.pull))),
         KeyKind::AudioCapture => Ok(Key::of(&(
             config,
             ctx.audio_capture.map(AudioCapture::version),
         ))),
         KeyKind::UnhashedFile => Ok(Key::of(&(
-            pure_key(config, desc, ctx)?,
+            pure_key(config, operation, ctx)?,
             ctx.instance,
             ctx.files_root,
         ))),
     }
 }
 
+/// `key`, with what the functions the op calls read from outside their
+/// arguments: their `leaves`, which the op's own inputs do not show - a
+/// per-channel body reading a variable re-runs when the variable moves.
+pub(crate) fn with_callee_leaves(key: Key, leaves: &[Leaf], ctx: &KeyContext<'_>) -> Result<Key> {
+    if leaves.is_empty() {
+        return Ok(key);
+    }
+    let mut hasher = KeyHasher::new();
+    key.hash(&mut hasher);
+    for leaf in leaves {
+        let leaf_key = match leaf {
+            Leaf::Variable(id) => variable_key(ctx.variables, id)?,
+            Leaf::RenderSize => render_size_key(ctx.render_size)?,
+            Leaf::Pull => Key::of(&ctx.pull),
+            Leaf::AudioCapture => Key::of(&ctx.audio_capture.map(AudioCapture::version)),
+            Leaf::FilesRoot => Key::of(&(ctx.instance, ctx.files_root)),
+            Leaf::Argument(slot) => {
+                return Err(internal_error!(
+                    "a callee's argument {slot} counted as what it reads from outside"
+                ));
+            }
+        };
+        leaf_key.hash(&mut hasher);
+    }
+    Ok(hasher.finish_key())
+}
+
 /// An op that is a function of its inputs alone: its configuration chained
 /// with its inputs' keys.
-fn pure_key(config: Key, desc: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
+fn pure_key(config: Key, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
     let mut hasher = KeyHasher::new();
     config.hash(&mut hasher);
-    for from in desc.inputs() {
+    for from in operation.inputs() {
         ctx.inputs
             .input_key(from, ctx.variables, ctx.render_size)?
             .hash(&mut hasher);

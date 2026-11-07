@@ -6,7 +6,7 @@
 
 use crate::graph::Key;
 use crate::operations::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use utils::{Result, internal_error};
 use variables::prelude::{NamedVariable, VariableId};
@@ -17,7 +17,7 @@ use variables::prelude::{NamedVariable, VariableId};
 pub struct FunctionId(Key);
 
 /// The code a simulation runs. Every function a function calls is in it: a
-/// call cannot dangle (`add`).
+/// call cannot dangle (`ModuleBuilder::add`).
 #[derive(Debug, Clone)]
 pub struct Module {
     functions: HashMap<FunctionId, Arc<Function>>,
@@ -26,18 +26,6 @@ pub struct Module {
 }
 
 impl Module {
-    /// A module of `entry` and the functions `callees` already gathered.
-    pub fn new(callees: ModuleBuilder, entry: Function) -> Result<Self> {
-        let mut builder = callees;
-        let entry = builder.add(entry)?;
-        let entry_function = builder.functions[&entry].clone();
-        Ok(Self {
-            functions: builder.functions,
-            entry,
-            entry_function,
-        })
-    }
-
     pub fn entry(&self) -> FunctionId {
         self.entry
     }
@@ -56,8 +44,7 @@ impl Module {
         self.functions.iter().map(|(id, function)| (*id, function))
     }
 
-    /// The longest audio buffer any function reads: what a simulation of the
-    /// module leases from the audio input.
+    /// The longest audio buffer any function reads.
     pub fn max_audio_input_duration(&self) -> Option<std::time::Duration> {
         self.functions
             .values()
@@ -66,8 +53,7 @@ impl Module {
             .max()
     }
 
-    /// Every variable the module's functions declare - what the app seeds
-    /// the blackboard from.
+    /// Every variable the module's functions declare.
     pub fn all_variables(&self) -> Vec<&(VariableId, NamedVariable)> {
         self.functions
             .values()
@@ -75,26 +61,22 @@ impl Module {
             .collect()
     }
 
-    /// The variables `id` and every function it calls declare: a scene's own,
-    /// which a switcher resets when it enters it.
-    pub fn variables_of(&self, id: FunctionId) -> Vec<VariableId> {
+    /// The variables `id` and every function it calls, transitively, declare.
+    pub fn variables_of(&self, id: FunctionId) -> Result<Vec<VariableId>> {
         let mut variables = Vec::new();
         let mut to_visit = vec![id];
-        let mut visited = Vec::new();
+        let mut visited = HashSet::new();
         while let Some(id) = to_visit.pop() {
-            if visited.contains(&id) {
+            if !visited.insert(id) {
                 continue;
             }
-            visited.push(id);
-            let Some(function) = self.functions.get(&id) else {
-                continue;
-            };
+            let function = self.function(id)?;
             variables.extend(function.variables.iter().map(|(id, _)| id.clone()));
             for operation in &function.operations {
                 to_visit.extend(operation.called_functions());
             }
         }
-        variables
+        Ok(variables)
     }
 }
 
@@ -110,6 +92,24 @@ impl ModuleBuilder {
         Self::default()
     }
 
+    /// The function added under `id`.
+    pub fn function(&self, id: FunctionId) -> Result<&Arc<Function>> {
+        self.functions
+            .get(&id)
+            .ok_or_else(|| internal_error!("no function {id:?} was added"))
+    }
+
+    /// The module of `entry` and the functions added so far.
+    pub fn finish(mut self, entry: Function) -> Result<Module> {
+        let entry = self.add(entry)?;
+        let entry_function = self.function(entry)?.clone();
+        Ok(Module {
+            functions: self.functions,
+            entry,
+            entry_function,
+        })
+    }
+
     /// Adds `function`, by its content: adding the same code twice adds it
     /// once.
     pub fn add(&mut self, function: Function) -> Result<FunctionId> {
@@ -123,7 +123,9 @@ impl ModuleBuilder {
             }
         }
         let id = FunctionId(Key::of(&function));
-        self.functions.entry(id).or_insert_with(|| Arc::new(function));
+        self.functions
+            .entry(id)
+            .or_insert_with(|| Arc::new(function));
         Ok(id)
     }
 }
@@ -139,7 +141,7 @@ mod tests {
                 audio: crate::operations::input_pin::InputPin::new(OutputPinRef::Source(
                     SourceIndex(0),
                 )),
-                inner: callee,
+                body: callee,
             })],
             sources: vec![Source::GraphInput { slot: 0 }],
             output: None,

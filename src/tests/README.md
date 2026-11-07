@@ -182,7 +182,7 @@ overrides applied to the blackboard at render time (so the build function
 takes no arguments - see `atomic/resize_image/mod.rs`). A `DtnVariable` node carries
 the declaration of the variable it reads, so declaring and reading is one call;
 `codegen` collects the declarations onto the unit's `Function`, and the
-runner seeds the blackboard from `desc.all_variables()`.
+runner seeds the blackboard from `module.all_variables()`.
 
 ```rust
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

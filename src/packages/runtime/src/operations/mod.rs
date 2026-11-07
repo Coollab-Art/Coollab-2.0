@@ -1,11 +1,11 @@
-//! The wgpu-decoupled op descriptors the `compiler` builds and the `runtime`
-//! executes: the generated flat `Function`, typed pins, sources, and the
-//! `*Desc` types. The editable `IrGraph` and `codegen` (which turns it into an
-//! `Function`) live in the `compiler` crate. These hold no live wgpu
-//! handles (the runtime materializes them), and are kept structurally separate
-//! from the wgpu execution code elsewhere in `runtime`. See "Desc Pattern" in
-//! `AGENTS.md`, `85-IrGraph and OpList.md`, and `92-IR Layer in Compiler.md` (why
-//! the IR moved to `compiler`).
+//! The code the `compiler` builds and the `runtime` runs: the `Module` and
+//! its `Function`s, the `Op*` structs, typed pins, sources. The editable
+//! `IrGraph` and `codegen` (which turns it into a `Module`) live in the
+//! `compiler` crate. These hold no live wgpu handles - an op creates them
+//! when it runs - and are kept structurally separate from the wgpu execution
+//! code elsewhere in `runtime`. See "Code is plain data" in `AGENTS.md`,
+//! `85-IrGraph and OpList.md`, and `92-IR Layer in Compiler.md` (why the IR
+//! moved to `compiler`).
 //!
 //! Operations are grouped by domain into the folders below, mirroring
 //! `compiler`'s `ir_nodes` one-for-one (an `DtnX` codegens to an

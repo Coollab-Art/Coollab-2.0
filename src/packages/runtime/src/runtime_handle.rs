@@ -37,7 +37,7 @@ impl RuntimeHandle {
     }
 
     /// Instantiates `module` into a simulation of its own, for its owner to
-    /// step and render: builds every op, and every shader module and
+    /// step and render: plans every function, and builds every shader module and
     /// pipeline the module's constants determine, so the first render finds
     /// them ready. Leases the audio input if the module reads it.
     #[instrument(level = "debug", skip_all)]

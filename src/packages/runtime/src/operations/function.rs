@@ -1,5 +1,5 @@
-//! `Function`: one function of a `Module`, the compiler's wgpu-free,
-//! flat, topologically-ordered output. Operations are the executed/cached
+//! `Function`: one function of a `Module`, wgpu-free, flat and
+//! topologically ordered. Operations are the executed/cached
 //! sequence; sources are an unordered pool resolved on reference. A *gated*
 //! container's body is its own compilation unit, a function of the module
 //! the container calls by id. See `85-IrGraph and OpList.md` and
@@ -15,9 +15,9 @@ pub struct Function {
     pub operations: Vec<Operation>,
     /// Unordered pool; resolved on reference, never executed. Indexed by `SourceIndex`.
     pub sources: Vec<Source>,
-    /// The pin whose value is this sequence's result.
+    /// The pin whose value is this function's result.
     pub output: Option<OutputPinRef>,
-    /// The blackboard variables **this unit** declares
+    /// The blackboard variables **this function** declares
     pub variables: Vec<(VariableId, NamedVariable)>,
 }
 
@@ -45,10 +45,10 @@ impl Function {
         index
     }
 
-    /// Label of the operation producing this sequence's output, if any.
+    /// Label of the operation producing this function's output, if any.
     pub fn output_label(&self) -> Option<&str> {
         match self.output? {
-            OutputPinRef::Operation { op, .. } => self.operations.get(op.0)?.label(),
+            OutputPinRef::Operation { op, .. } => self.operations.get(op.0)?.user_label(),
             OutputPinRef::Source(_) => None,
         }
     }

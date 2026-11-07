@@ -5,7 +5,7 @@ use values::prelude::*;
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct UniformDesc {
+pub struct Uniform {
     /// Byte offset inside the buffer.
     pub offset: u32,
     pub value: UntypedInputPin,
@@ -23,7 +23,7 @@ pub struct UniformDesc {
 pub struct OpUniformBuffer {
     pub label: Option<String>,
     pub size: u32,
-    pub uniforms: Vec<UniformDesc>,
+    pub uniforms: Vec<Uniform>,
 }
 
 impl OpUniformBuffer {
@@ -54,7 +54,7 @@ impl Execute for OpUniformBuffer {
     }
 }
 
-impl UniformDesc {
+impl Uniform {
     /// Clears `out` first. Reuse the same `out` Vec across calls to avoid per-uniform allocations.
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<()> {
         out.clear();

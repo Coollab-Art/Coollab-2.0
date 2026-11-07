@@ -1,4 +1,4 @@
-// Re-export the per-operation `Op*Desc` defined in their operation files so the
+// Re-export the `Op*` structs defined in their operation files so the
 // rest of the crate sees them alongside the ones from `operation`.
 pub use crate::operations::audio::{
     OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage,
@@ -7,14 +7,14 @@ pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
 pub use crate::operations::frame_history::{
     FrameHistoryId, OpFrameHistoryRead, OpFrameHistoryWrite,
 };
+pub use crate::operations::function::Function;
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyMipmapMode,
-    DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroup,
-    OpBindGroupLayout, OpComputePipeline, OpRenderPipeline, OpSampler,
-    OpShaderModule, OpUniformBuffer, OpUninitializedDepth,
-    SamplerAddressMode, SamplerAddressModes, SamplerFilter, StorageOutputDesc, UniformDesc,
-    VertexBufferLayoutDesc,
+    DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroup, OpBindGroupLayout,
+    OpComputePipeline, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
+    OpUninitializedDepth, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    StorageOutputDesc, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpDecodeImage, OpFlatColorImage, OpImageSize};
@@ -23,22 +23,19 @@ pub use crate::operations::module::{FunctionId, Module, ModuleBuilder};
 pub use crate::operations::op_video_player::OpVideoPlayer;
 pub use crate::operations::operation::*;
 pub use crate::operations::pin::*;
-pub use crate::operations::function::Function;
 pub use crate::operations::shader_type::ShaderType;
 pub use crate::operations::source::Source;
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,
-    OpAnimateTextScale, OpFloatToText, OpGenerateGlyphAtlas, OpMarkdownToRichText,
-    OpParseFont, OpParseString, OpPlainTextToRichText, OpShapeText,
-    OpTextMesher, OpTextTemplate, RichTextStyle, TemplateSegment, TextAlign,
-    TextTemplateInput, names_used_in_template, parse_template,
+    OpAnimateTextScale, OpFloatToText, OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont,
+    OpParseString, OpPlainTextToRichText, OpShapeText, OpTextMesher, OpTextTemplate, RichTextStyle,
+    TemplateSegment, TextAlign, TextTemplateInput, names_used_in_template, parse_template,
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    ImageSizeComponent, MathExpressionInput, OpConvert, OpConvertFloatToInt,
-    OpConvertTimeToFloat, OpImageSizeComponent, OpImageSizeFromComponents,
-    OpMathExpression, OpOrbitCamera, RoundingMode, TimeComponent, TimeUnit, convert_value,
-    is_convertible,
+    ImageSizeComponent, MathExpressionInput, OpConvert, OpConvertFloatToInt, OpConvertTimeToFloat,
+    OpImageSizeComponent, OpImageSizeFromComponents, OpMathExpression, OpOrbitCamera, RoundingMode,
+    TimeComponent, TimeUnit, convert_value, is_convertible,
 };
 pub use runtime_derive::EnumDataType;
 pub use std::path::PathBuf;

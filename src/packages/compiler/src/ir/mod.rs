@@ -21,7 +21,7 @@ mod codegen;
 mod ir_nodes;
 mod ubo_layout;
 pub use codegen::codegen;
-pub(crate) use codegen::codegen_unit;
+pub(crate) use codegen::codegen_function;
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X` - hence the runtime's
 // `Desc` suffix on mirrored support types.

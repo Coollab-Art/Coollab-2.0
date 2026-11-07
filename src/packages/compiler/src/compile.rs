@@ -2,7 +2,7 @@
 //! against the body it holds.
 
 use crate::data_graph::{DataNode, ErasedDataNode};
-use crate::ir::{IrGraph, codegen, codegen_unit};
+use crate::ir::{IrGraph, codegen, codegen_function};
 use runtime::operations::prelude::{DataType, FunctionId, Module, ModuleBuilder};
 use utils::Result;
 use utils::internal_error;
@@ -10,7 +10,7 @@ use utils::internal_error;
 /// **The whole compiler**: expand `node` into a fresh `IrGraph`, then codegen
 /// that into the module the runtime runs, `node` its entry function. Each
 /// *gated* container body (a switcher scene, a frame-history fallback, a
-/// `PerChannel` inner) is a compilation unit of its own (`compile_unit`), a
+/// `PerChannel` body) is a compilation unit of its own (`compile_unit`), a
 /// function of the module its container calls. A unit's own blackboard
 /// variables travel on its function (each `DtnVariable` carries its
 /// declaration), so a gated unit declares variables like any other.
@@ -20,14 +20,14 @@ pub fn compile(node: Box<dyn ErasedDataNode>) -> Result<Module> {
     codegen(&expand(node)?)
 }
 
-/// One gated body: compiled into a function of `module`, with the functions
-/// it calls in turn.
+/// One gated body: compiled into a function added to `builder`, with the
+/// functions it calls in turn.
 pub(crate) fn compile_unit(
     node: Box<dyn ErasedDataNode>,
-    module: &mut ModuleBuilder,
+    builder: &mut ModuleBuilder,
 ) -> Result<FunctionId> {
-    let function = codegen_unit(&expand(node)?, module)?;
-    module.add(function)
+    let function = codegen_function(&expand(node)?, builder)?;
+    builder.add(function)
 }
 
 /// The **expand** phase on its own: `node` into a fresh `IrGraph`, its output

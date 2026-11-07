@@ -85,14 +85,8 @@ impl<'a> OpInputs<'a> {
                     .copied()
                     .flatten()
                     .internal_context("a constant source has no key"),
-                Source::Variable(id) => {
-                    let mut hasher = KeyHasher::new();
-                    hash_value(variable(variables, id)?.value.value(), &mut hasher);
-                    Ok(hasher.finish_key())
-                }
-                Source::RenderSize => Ok(Key::of(&Value::ImageSize(ImageSizeValue(
-                    render_size_of_image_graph(render_size)?,
-                )))),
+                Source::Variable(id) => variable_key(variables, id),
+                Source::RenderSize => render_size_key(render_size),
                 Source::GraphInput { slot } => Ok(self.argument(*slot)?.key),
                 // TODO(Runtime) Date source not produced yet.
                 source @ Source::Date => Err(internal_error!(
@@ -143,6 +137,20 @@ impl<'a> OpInputs<'a> {
     ) -> Result<T::Output> {
         into_pin_type(pin, self.resolve_data(pin.from, variables, render_size)?)
     }
+}
+
+/// The key of `id`'s current value.
+pub(crate) fn variable_key(variables: &dyn VariableStore, id: &VariableId) -> Result<Key> {
+    let mut hasher = KeyHasher::new();
+    hash_value(variable(variables, id)?.value.value(), &mut hasher);
+    Ok(hasher.finish_key())
+}
+
+/// The key of the render size, as a `Source::RenderSize` reads it.
+pub(crate) fn render_size_key(render_size: Option<ImageSize>) -> Result<Key> {
+    Ok(Key::of(&Value::ImageSize(ImageSizeValue(
+        render_size_of_image_graph(render_size)?,
+    ))))
 }
 
 fn variable<'a>(variables: &'a dyn VariableStore, id: &VariableId) -> Result<&'a NamedVariable> {

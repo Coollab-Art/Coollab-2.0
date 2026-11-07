@@ -148,7 +148,13 @@ mod tests {
         // entirely - the current write never masquerades as "1 frame ago".
         let mut store = FrameHistoryStore::default();
         store.write(CallPath::entry(), id, 1, 5, dummy_image());
-        assert!(store.get(CallPath::entry(), id).unwrap().sample(5 - 1).is_none());
+        assert!(
+            store
+                .get(CallPath::entry(), id)
+                .unwrap()
+                .sample(5 - 1)
+                .is_none()
+        );
     }
 
     /// Old entries that can no longer answer a `frames_ago <= max_frames_ago` lookup

@@ -1,5 +1,5 @@
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
-use crate::graph::key_pass::{KeyContext, Leaf, key_kind, op_key};
+use crate::graph::key_pass::{KeyContext, Leaf, key_kind, op_key, with_callee_leaves};
 use crate::operations::{FunctionId, Module, SwitcherState};
 use crate::prelude::*;
 use std::any::Any;
@@ -18,32 +18,39 @@ pub(crate) struct InstantiationContext<'a> {
     pub files_root: Option<&'a Path>,
 }
 
-/// A `Module` ready to run: each function's ops built and planned, its
-/// constant ops warmed. A pull of a function computes every reachable op's
-/// key, then runs, in index order, the ones whose output is not at hand -
-/// operands come before their consumers, which loading verifies. An output a
-/// later pull can reuse is published in the `CacheStore`, where any pull of
-/// any simulation finds it by key; the others are dropped after their last
-/// reader. An op nobody reaches from the output or a sink never runs. A call
-/// pulls the function it calls, the same way. See `85-IrGraph and
-/// OpList.md`, `graph/key_pass.rs`, `218-Keys and Pull Execution.md`,
-/// `219-Cache Store.md` and `222-Flat Module.md`.
+/// A `Module` ready to run: each function planned, its constant ops warmed.
+/// A pull of a function computes every reachable op's key, then runs, in
+/// index order, the ones whose output is not at hand - operands come before
+/// their consumers, which loading verifies. An output a later pull can reuse
+/// is published in the `CacheStore`, where any pull of any simulation finds
+/// it by key; the others are dropped after their last reader. An op nobody
+/// reaches from the output or a sink never runs. A call pulls the function
+/// it calls, the same way. See `85-IrGraph and OpList.md`,
+/// `graph/key_pass.rs`, `218-Keys and Pull Execution.md`, `219-Cache
+/// Store.md` and `222-Flat Module.md`.
 #[derive(Debug)]
 pub struct LoadedModule {
     module: Arc<Module>,
     functions: HashMap<FunctionId, LoadedFunction>,
-    /// The ops the warm-up ran, by function.
+    /// The ops the warm-up ran, by function: what a test checks the warm-up
+    /// against.
+    // TODO(Runtime) A debug window listing them is the viewer `Debug
+    // Option.md` wants for the executor, with `SimulationState::executed`.
     warmed: Vec<(FunctionId, OpIndex)>,
 }
 
 #[derive(Debug)]
 struct LoadedFunction {
-    desc: Arc<Function>,
+    function: Arc<Function>,
     /// Each op's configuration key, computed once.
     config_keys: Vec<Key>,
     /// Each `Source::Constant`'s key, computed once; `None` for other sources.
     constant_keys: Vec<Option<Key>>,
     plan: ExecutionPlan,
+    /// What the function reads from outside its arguments - variables, the
+    /// render size, files - its callees' included: what an op calling it
+    /// folds into its key.
+    leaves: Vec<Leaf>,
 }
 
 /// Where a call is, from the entry function: a hash chain of the call sites
@@ -60,15 +67,16 @@ impl CallPath {
         Self(Key::of(&"entry"))
     }
 
-    /// The call `op` makes, the `slot`-th of its calls (a switcher's scene,
-    /// a per-channel body's channel).
-    pub(crate) fn call(self, op: OpIndex, slot: usize) -> Self {
+    /// The path of the `slot`-th call `op` makes (a switcher's scene, a
+    /// per-channel body's channel).
+    pub(crate) fn child(self, op: OpIndex, slot: usize) -> Self {
         Self(Key::of(&(self.0, op.0, slot)))
     }
 }
 
 /// What a simulation keeps between pulls: per call, its roots' last outputs
-/// and keys; its frame-history rings; its switchers' selection.
+/// and keys; its frame-history rings; its switchers' selection; what its ops
+/// keep between frames.
 #[derive(Debug)]
 pub(crate) struct SimulationState {
     /// This simulation among all the runtime's: what a file read with no
@@ -81,7 +89,7 @@ pub(crate) struct SimulationState {
     pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
     /// What an op keeps between frames that is no output - a video
     /// decoder's cursor - per call and op.
-    pub op_memos: HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>,
+    pub op_states: HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>,
     /// The ops that ran in the last pull of the entry, calls included.
     // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
     // wants for the executor, built the first time someone needs to see it.
@@ -96,7 +104,7 @@ impl SimulationState {
             calls: HashMap::new(),
             frame_histories: FrameHistoryStore::default(),
             switchers: HashMap::new(),
-            op_memos: HashMap::new(),
+            op_states: HashMap::new(),
             executed: Vec::new(),
         }
     }
@@ -119,10 +127,10 @@ impl SimulationState {
 /// What a call keeps between pulls.
 #[derive(Debug)]
 struct CallMemory {
-    /// The last outputs of the output op and of the sinks: what the call
-    /// returns, and what tells a sink its effect - writing this simulation's
-    /// ring - already happened for its key, which no other simulation's
-    /// entry can say.
+    /// The last outputs of the output op and of the sinks. The output op's
+    /// is what the call returns; a sink's proves its effect - writing this
+    /// simulation's ring - happened under its key, which a store entry,
+    /// written by any simulation, cannot.
     root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
     /// The last pull's keys: an output is published only when its key is
     /// the same as last pull's, since a key that changes every pull is never
@@ -168,11 +176,14 @@ struct ExecutionPlan {
     /// scene not shown - so a warm-up failure is left for the frame that
     /// needs it.
     reads_files: Vec<bool>,
+    /// What the functions each op calls read from outside their arguments,
+    /// which the op's key folds in: its own inputs do not show it.
+    callee_leaves: Vec<Vec<Leaf>>,
 }
 
 /// One pull of one call: its keys and its transients, which live only as
 /// long as the pull.
-struct Pull<'a> {
+struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,
     arguments: &'a [KeyedData],
@@ -187,25 +198,16 @@ struct Pull<'a> {
 
 impl LoadedModule {
     pub(crate) fn load(context: &InstantiationContext, module: Arc<Module>) -> Result<Self> {
-        let functions = module
-            .functions()
-            .map(|(id, desc)| Ok((id, LoadedFunction::new(desc.clone())?)))
-            .collect::<Result<HashMap<_, _>>>()?;
+        let mut functions = HashMap::new();
+        for (id, _) in module.functions() {
+            load_function(&module, id, &mut functions)?;
+        }
         let mut loaded = Self {
             module,
             functions,
             warmed: Vec::new(),
         };
-        let mut warmed = Vec::new();
-        for (&id, function) in &loaded.functions {
-            warmed.extend(
-                function
-                    .warm_up(&loaded, context)?
-                    .into_iter()
-                    .map(|op| (id, op)),
-            );
-        }
-        loaded.warmed = warmed;
+        loaded.warmed = loaded.warm_up(context)?;
         Ok(loaded)
     }
 
@@ -227,6 +229,51 @@ impl LoadedModule {
         self.functions
             .get(&id)
             .ok_or_else(|| internal_error!("the module has no function {id:?}"))
+    }
+
+    /// Runs, in one frame, every function's ops of constant inputs
+    /// (`is_warmable`) whose output is kept, published or a root, and not
+    /// already in the store, with the operands they need. The first render
+    /// finds them done, and the slow ones (a shader compile, 100 ms+ for a
+    /// big graph and seconds through DX12's compiler, a file read, an image
+    /// decode) happen where the module is loaded. What another simulation
+    /// already published is not run again. See the vault's `Graph
+    /// Warm-Up.md`, `217-Instantiation Off the UI Thread.md` and `219-Cache
+    /// Store.md`.
+    fn warm_up(&self, context: &InstantiationContext) -> Result<Vec<(FunctionId, OpIndex)>> {
+        // These ops read nothing a frame provides: no variables, no render
+        // size, no state.
+        let no_variables = Blackboard::default();
+        let mut state = SimulationState::new();
+        let gpu = context.gpu;
+        let mut frame = FrameEncoder::new(
+            gpu.clone(),
+            StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
+            context.store.clone(),
+        );
+        let mut shared = SharedContext {
+            gpu,
+            pull: PullId::default(),
+            variables: &no_variables,
+            render_size: None,
+            frame: &mut frame,
+            store: context.store,
+            audio_capture: None,
+            files_root: context.files_root,
+        };
+        let mut warmed = Vec::new();
+        let result = (|| -> Result<()> {
+            for (&id, function) in &self.functions {
+                state.executed.clear();
+                function.warm_up(self, &mut state, &mut shared)?;
+                warmed.extend(state.executed.iter().map(|(_, op)| (id, *op)));
+            }
+            Ok(())
+        })();
+        let flushed = frame.flush();
+        result?;
+        flushed?;
+        Ok(warmed)
     }
 
     /// One pull of the entry function.
@@ -253,13 +300,13 @@ impl LoadedModule {
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<CallOutput>> {
         let function = self.function(function)?;
-        let op_count = function.desc.operations.len();
+        let op_count = function.function.operations.len();
         let mut memory = state
             .calls
             .remove(&path)
             .unwrap_or_else(|| CallMemory::new(op_count));
         let previous_keys = std::mem::replace(&mut memory.previous_keys, vec![None; op_count]);
-        let mut pull = Pull {
+        let mut pull = CallPull {
             function,
             path,
             arguments,
@@ -269,14 +316,42 @@ impl LoadedModule {
         };
         let result = pull.run(self, state, shared, &previous_keys);
         pull.memory.previous_keys = pull.keys.clone();
-        let output = pull.output();
+        let output = pull.output(shared);
         state.calls.insert(path, pull.memory);
         result?;
-        Ok(output)
+        output
     }
 }
 
-impl Pull<'_> {
+/// Loads `id`, after every function it calls: a caller's plan folds in
+/// what its callees read.
+fn load_function(
+    module: &Module,
+    id: FunctionId,
+    loaded: &mut HashMap<FunctionId, LoadedFunction>,
+) -> Result<()> {
+    if loaded.contains_key(&id) {
+        return Ok(());
+    }
+    let function = module.function(id)?.clone();
+    for callee in function
+        .operations
+        .iter()
+        .flat_map(Operation::called_functions)
+    {
+        load_function(module, callee, loaded)?;
+    }
+    let function = LoadedFunction::new(function, |callee| {
+        loaded
+            .get(&callee)
+            .map(|callee| callee.leaves.as_slice())
+            .internal_context("a callee was loaded after its caller")
+    })?;
+    loaded.insert(id, function);
+    Ok(())
+}
+
+impl CallPull<'_> {
     fn run(
         &mut self,
         module: &LoadedModule,
@@ -285,22 +360,13 @@ impl Pull<'_> {
         previous_keys: &[Option<Key>],
     ) -> Result<()> {
         let function = self.function;
-        let desc = &function.desc;
-        for (index, operation) in desc.operations.iter().enumerate() {
-            if !function.plan.reachable[index] {
+        let plan = &function.plan;
+        self.compute_keys(|op| plan.reachable[op.0], state.instance, shared)?;
+        for (index, key) in self.keys.clone().into_iter().enumerate() {
+            let (Some(key), true) = (key, plan.publishes[index]) else {
                 continue;
-            }
-            let key = op_key(
-                OpIndex(index),
-                operation,
-                &self.key_context(state.instance, shared),
-            )
-            .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
-            self.keys[index] = Some(key);
-            if !function.plan.publishes[index] {
-                continue;
-            }
-            if function.plan.is_root[index] {
+            };
+            if plan.is_root[index] {
                 let root = OpIndex(index);
                 match shared.store.get(key) {
                     Some(published) => self.adopt_published_root(root, published),
@@ -313,7 +379,8 @@ impl Pull<'_> {
             }
         }
 
-        let runs = self.ops_to_run(|op| function.plan.is_root[op.0], shared.store);
+        let runs = self.ops_to_run(|op| plan.is_root[op.0], shared.store);
+        let operations = &function.function.operations;
         let result = (|| {
             for (index, &runs) in runs.iter().enumerate() {
                 let (Some(key), true) = (self.keys[index], runs) else {
@@ -324,11 +391,11 @@ impl Pull<'_> {
                 // Kept for later pulls only when its key held still: one
                 // that changes every pull would fill the store with outputs
                 // nobody asks for again.
-                if function.plan.publishes[index] && previous_keys[index] == Some(key) {
+                if plan.publishes[index] && previous_keys[index] == Some(key) {
                     shared.frame.publish_on_submit(outputs);
                 }
-                for operand in desc.operations[index].input_operations() {
-                    if function.plan.last_reader[operand.0] == Some(op) {
+                for operand in operations[index].input_operations() {
+                    if plan.last_reader[operand.0] == Some(op) {
                         self.transients.remove(&operand);
                     }
                 }
@@ -338,6 +405,32 @@ impl Pull<'_> {
         // What a reader that did not run left behind.
         self.transients.clear();
         result
+    }
+
+    /// The key of every op `include` accepts, in index order: an operand's
+    /// key is there before its consumer's.
+    fn compute_keys(
+        &mut self,
+        include: impl Fn(OpIndex) -> bool,
+        instance: u64,
+        shared: &SharedContext<'_>,
+    ) -> Result<()> {
+        let function = self.function;
+        for (index, operation) in function.function.operations.iter().enumerate() {
+            let op = OpIndex(index);
+            if !include(op) {
+                continue;
+            }
+            let key = {
+                let ctx = self.key_context(instance, shared);
+                op_key(op, operation, &ctx).and_then(|key| {
+                    with_callee_leaves(key, &function.plan.callee_leaves[index], &ctx)
+                })
+            }
+            .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
+            self.keys[index] = Some(key);
+        }
+        Ok(())
     }
 
     /// Takes what another simulation, or this call before a recompile,
@@ -375,7 +468,7 @@ impl Pull<'_> {
     /// A consumer comes after its operands, so one walk back from the end
     /// decides it; an output at hand cuts its whole upstream.
     fn ops_to_run(&self, wanted: impl Fn(OpIndex) -> bool, store: &CacheStore) -> Vec<bool> {
-        let operations = &self.function.desc.operations;
+        let operations = &self.function.function.operations;
         let mut runs = vec![false; operations.len()];
         for index in (0..operations.len()).rev() {
             let Some(key) = self.keys[index] else {
@@ -414,7 +507,7 @@ impl Pull<'_> {
             root_outputs: &self.memory.root_outputs,
             store,
             keys: &self.keys,
-            sources: &self.function.desc.sources,
+            sources: &self.function.function.sources,
             constant_keys: &self.function.constant_keys,
             arguments: self.arguments,
         }
@@ -447,7 +540,7 @@ impl Pull<'_> {
         shared: &mut SharedContext<'_>,
     ) -> Result<Arc<KeyedOutputs>> {
         let function = self.function;
-        let operation = &function.desc.operations[op.0];
+        let operation = &function.function.operations[op.0];
         let (outputs, mut warnings) = {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
@@ -464,10 +557,8 @@ impl Pull<'_> {
         };
         {
             let inputs = self.inputs(shared.store);
-            for operand in self.function.desc.operations[op.0].input_operations() {
-                if let Ok(operand) = inputs.operation_outputs(operand) {
-                    warnings.extend(operand.warnings.iter().cloned());
-                }
+            for operand in operation.input_operations() {
+                warnings.extend(inputs.operation_outputs(operand)?.warnings.iter().cloned());
             }
         }
         let outputs = Arc::new(KeyedOutputs {
@@ -475,7 +566,7 @@ impl Pull<'_> {
             outputs,
             warnings: deduplicated(warnings),
         });
-        if self.function.plan.is_root[op.0] {
+        if function.plan.is_root[op.0] {
             self.memory.root_outputs[op.0] = Some(outputs.clone());
         } else {
             // Read from here this pull even when it is published: the store
@@ -486,26 +577,47 @@ impl Pull<'_> {
         Ok(outputs)
     }
 
-    /// The call's output, with its key and what degrades it.
-    fn output(&self) -> Option<CallOutput> {
-        let OutputPinRef::Operation { op, output } = self.function.desc.output? else {
-            // A function's output is always an operation; a bare source
-            // output is degenerate.
-            return None;
+    /// The call's output, with its key and what degrades it: an op's, or a
+    /// source's - an argument passed through, a constant.
+    fn output(&self, shared: &SharedContext<'_>) -> Result<Option<CallOutput>> {
+        let Some(output) = self.function.function.output else {
+            return Ok(None);
         };
-        let outputs = self.memory.root_outputs[op.0].as_ref()?;
-        Some(CallOutput {
-            data: KeyedData {
-                key: Key::of(&(outputs.key, output)),
-                data: outputs.outputs.get(output)?.clone(),
-            },
-            warnings: outputs.warnings.clone(),
+        Ok(match output {
+            OutputPinRef::Operation { op, output } => {
+                let Some(outputs) = &self.memory.root_outputs[op.0] else {
+                    return Ok(None);
+                };
+                let data = outputs
+                    .outputs
+                    .get(output)
+                    .internal_context("the output op has no such output (compiler bug)")?
+                    .clone();
+                Some(CallOutput {
+                    data: KeyedData {
+                        key: Key::of(&(outputs.key, output)),
+                        data,
+                    },
+                    warnings: outputs.warnings.clone(),
+                })
+            }
+            OutputPinRef::Source(_) => {
+                let inputs = self.inputs(shared.store);
+                Some(CallOutput {
+                    data: KeyedData {
+                        key: inputs.input_key(output, shared.variables, shared.render_size)?,
+                        data: inputs.resolve_data(output, shared.variables, shared.render_size)?,
+                    },
+                    warnings: Vec::new(),
+                })
+            }
         })
     }
 }
 
 /// `warnings`, each once: two operands degraded by the same upstream cause
-/// both carry it.
+/// both carry it, and without this a chain of diamonds would double it at
+/// each one.
 fn deduplicated(warnings: Vec<Error>) -> Vec<Error> {
     let mut seen = HashSet::new();
     warnings
@@ -524,18 +636,18 @@ pub struct CallScope<'a> {
 }
 
 impl LoadedFunction {
-    fn new(desc: Arc<Function>) -> Result<Self> {
-        verify_operand_order(&desc)?;
-        if desc
-            .operations
-            .iter()
-            .any(|operation| matches!(operation, Operation::VideoPlayer(_)))
-            && let Some(error) = crate::operations::video_player_unsupported()
-        {
-            return Err(error);
+    /// `function` planned; `callee_leaves` says what each function it calls
+    /// reads from outside its arguments.
+    fn new<'a>(
+        function: Arc<Function>,
+        callee_leaves: impl Fn(FunctionId) -> Result<&'a [Leaf]>,
+    ) -> Result<Self> {
+        verify_operand_order(&function)?;
+        for operation in &function.operations {
+            operation.verify_supported()?;
         }
-        let config_keys = desc.operations.iter().map(Key::of).collect();
-        let constant_keys = desc
+        let config_keys = function.operations.iter().map(Key::of).collect();
+        let constant_keys = function
             .sources
             .iter()
             .map(|source| match source {
@@ -546,121 +658,86 @@ impl LoadedFunction {
                 | Source::GraphInput { .. } => None,
             })
             .collect();
+        let (plan, leaves) = ExecutionPlan::new(&function, callee_leaves)?;
         Ok(Self {
-            plan: ExecutionPlan::new(&desc),
-            desc,
+            plan,
+            leaves,
+            function,
             config_keys,
             constant_keys,
         })
     }
 
-    /// Runs the ops of constant inputs (`is_warmable`) whose output is kept,
-    /// published or a root, and not already in the store, with the operands
-    /// they need. The first render finds them done, and the slow ones (a
-    /// shader compile, 100 ms+ for a big graph and seconds through DX12's
-    /// compiler, a file read, an image decode) happen where the module is
-    /// loaded: on a worker, for the editor. What another simulation already
-    /// published is not run again. See the vault's `Graph Warm-Up.md`,
-    /// `217-Instantiation Off the UI Thread.md` and `219-Cache Store.md`.
+    /// The warm-up of this function's ops of constant inputs, into the
+    /// module's warm-up frame (`LoadedModule::warm_up`).
     fn warm_up(
         &self,
         module: &LoadedModule,
-        context: &InstantiationContext,
-    ) -> Result<Vec<OpIndex>> {
-        let warmable = warmable_ops(&self.desc);
+        state: &mut SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        let warmable = warmable_ops(&self.function);
         if !warmable.iter().any(|&warmable| warmable) {
-            return Ok(Vec::new());
+            return Ok(());
         }
-        // These ops read nothing a frame provides: no variables, no render
-        // size, no state.
-        let no_variables = Blackboard::default();
-        let mut state = SimulationState::new();
-        let gpu = context.gpu;
-        let store = context.store;
-        let mut frame = FrameEncoder::new(
-            gpu.clone(),
-            StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
-            store.clone(),
-        );
-        let mut shared = SharedContext {
-            gpu,
-            pull: PullId::default(),
-            variables: &no_variables,
-            render_size: None,
-            frame: &mut frame,
-            store,
-            audio_capture: None,
-            files_root: context.files_root,
-        };
-        let mut pull = Pull {
+        let op_count = self.function.operations.len();
+        let mut pull = CallPull {
             function: self,
             path: CallPath::entry(),
             arguments: &[],
-            memory: CallMemory::new(self.desc.operations.len()),
+            memory: CallMemory::new(op_count),
             transients: HashMap::new(),
-            keys: vec![None; self.desc.operations.len()],
+            keys: vec![None; op_count],
         };
-        let warmed = (|| {
-            for (index, operation) in self.desc.operations.iter().enumerate() {
-                if warmable[index] && self.plan.reachable[index] {
-                    let key = op_key(
-                        OpIndex(index),
-                        operation,
-                        &pull.key_context(state.instance, &shared),
-                    )?;
-                    pull.keys[index] = Some(key);
-                }
+        pull.compute_keys(
+            |op| warmable[op.0] && self.plan.reachable[op.0],
+            state.instance,
+            shared,
+        )?;
+        let runs = pull.ops_to_run(
+            |op| self.plan.publishes[op.0] || self.plan.is_root[op.0],
+            shared.store,
+        );
+        for (index, &runs) in runs.iter().enumerate() {
+            let (Some(key), true) = (pull.keys[index], runs) else {
+                continue;
+            };
+            // An operand whose warm-up failed was left cold: so is this.
+            if self.function.operations[index]
+                .input_operations()
+                .iter()
+                .any(|operand| pull.keys[operand.0].is_none())
+            {
+                pull.keys[index] = None;
+                continue;
             }
-            let runs = pull.ops_to_run(
-                |op| self.plan.publishes[op.0] || self.plan.is_root[op.0],
-                store,
-            );
-            for (index, &runs) in runs.iter().enumerate() {
-                let (Some(key), true) = (pull.keys[index], runs) else {
-                    continue;
-                };
-                // An operand whose warm-up failed was left cold: so is this.
-                if self.desc.operations[index]
-                    .input_operations()
-                    .iter()
-                    .any(|operand| pull.keys[operand.0].is_none())
-                {
-                    pull.keys[index] = None;
-                    continue;
+            match pull.execute_op(module, state, OpIndex(index), key, shared) {
+                // Without the held-still check: a warmed op's inputs are
+                // constants, so its key cannot move.
+                Ok(outputs) if self.plan.publishes[index] => {
+                    shared.frame.publish_on_submit(outputs);
                 }
-                match pull.execute_op(module, &mut state, OpIndex(index), key, &mut shared) {
-                    // Without the held-still check: a warmed op's inputs are
-                    // constants, so its key cannot move.
-                    Ok(outputs) if self.plan.publishes[index] => {
-                        shared.frame.publish_on_submit(outputs);
-                    }
-                    Ok(_) => {}
-                    // Left cold: the frame that needs it runs it, and reports it.
-                    Err(_) if self.plan.reads_files[index] => pull.keys[index] = None,
-                    Err(error) => return Err(error),
-                }
+                Ok(_) => {}
+                // Left cold: the frame that needs it runs it, and reports it.
+                Err(_) if self.plan.reads_files[index] => pull.keys[index] = None,
+                Err(error) => return Err(error),
             }
-            Ok(())
-        })();
-        drop(pull);
-        let flushed = frame.flush();
-        warmed?;
-        flushed?;
-        Ok(state.executed.into_iter().map(|(_, op)| op).collect())
+        }
+        Ok(())
     }
 }
 
 /// The ops instantiation may run: warmable kinds whose inputs are all
 /// constants or other such ops. In index order, so an op's inputs are
 /// classified before it.
-fn warmable_ops(desc: &Function) -> Vec<bool> {
-    let mut warmable = vec![false; desc.operations.len()];
-    for (index, operation) in desc.operations.iter().enumerate() {
+fn warmable_ops(function: &Function) -> Vec<bool> {
+    let mut warmable = vec![false; function.operations.len()];
+    for (index, operation) in function.operations.iter().enumerate() {
         warmable[index] = operation.is_warmable()
             && operation.inputs().iter().all(|from| match from {
                 OutputPinRef::Operation { op, .. } => warmable[op.0],
                 OutputPinRef::Source(source) => {
-                    matches!(desc.sources[source.0], Source::Constant(_))
+                    matches!(function.sources[source.0], Source::Constant(_))
                 }
             });
     }
@@ -668,29 +745,45 @@ fn warmable_ops(desc: &Function) -> Vec<bool> {
 }
 
 impl ExecutionPlan {
-    fn new(desc: &Function) -> Self {
-        let count = desc.operations.len();
-        let mut is_root: Vec<bool> = desc.operations.iter().map(Operation::is_sink).collect();
-        if let Some(OutputPinRef::Operation { op, .. }) = desc.output {
+    /// The plan of `function`, and what it reads from outside its
+    /// arguments.
+    fn new<'a>(
+        function: &Function,
+        callee_leaves: impl Fn(FunctionId) -> Result<&'a [Leaf]>,
+    ) -> Result<(Self, Vec<Leaf>)> {
+        let count = function.operations.len();
+        let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
+        if let Some(OutputPinRef::Operation { op, .. }) = function.output {
             is_root[op.0] = true;
         }
-        let reachable = reachable_ops(desc, &is_root);
+        let reachable = reachable_ops(function, &is_root);
+        let mut callees_of_op: Vec<Vec<Leaf>> = Vec::with_capacity(count);
         // In index order, so an op's operands are done before it.
         let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
-        for operation in &desc.operations {
+        for operation in &function.operations {
             let mut own: HashSet<Leaf> = key_kind(operation).leaf().into_iter().collect();
             for from in operation.inputs() {
                 match from {
                     OutputPinRef::Operation { op, .. } => own.extend(leaves[op.0].iter().cloned()),
                     OutputPinRef::Source(source) => {
-                        own.extend(source_leaf(&desc.sources[source.0]))
+                        own.extend(source_leaf(&function.sources[source.0]))
                     }
                 }
             }
+            let mut from_callees = Vec::new();
+            for callee in operation.called_functions() {
+                for leaf in callee_leaves(callee)? {
+                    if !from_callees.contains(leaf) {
+                        from_callees.push(leaf.clone());
+                    }
+                }
+            }
+            own.extend(from_callees.iter().cloned());
+            callees_of_op.push(from_callees);
             leaves.push(own);
         }
         let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); count];
-        for (index, operation) in desc.operations.iter().enumerate() {
+        for (index, operation) in function.operations.iter().enumerate() {
             if reachable[index] {
                 for operand in operation.input_operations() {
                     consumers[operand.0].push(OpIndex(index));
@@ -700,7 +793,7 @@ impl ExecutionPlan {
         let publishes = (0..count)
             .map(|index| {
                 reachable[index]
-                    && !desc.operations[index].is_sink()
+                    && !function.operations[index].is_sink()
                     // A key unique to its pull is never asked for again.
                     && !leaves[index].contains(&Leaf::Pull)
                     && (is_root[index]
@@ -721,20 +814,45 @@ impl ExecutionPlan {
             .collect();
         // In index order, so an op's operands are done before it.
         let mut reads_files = vec![false; count];
-        for (index, operation) in desc.operations.iter().enumerate() {
+        for (index, operation) in function.operations.iter().enumerate() {
             reads_files[index] = matches!(operation, Operation::LoadFile(_))
                 || operation
                     .input_operations()
                     .iter()
                     .any(|operand| reads_files[operand.0]);
         }
-        Self {
-            reachable,
-            is_root,
-            publishes,
-            last_reader,
-            reads_files,
+        // What the function reads from outside: every reachable op's, and a
+        // source it returns as is, but its arguments, which its callers key
+        // themselves.
+        let output_leaf = match function.output {
+            Some(OutputPinRef::Source(source)) => source_leaf(&function.sources[source.0]),
+            Some(OutputPinRef::Operation { .. }) | None => None,
+        };
+        let mut function_leaves = Vec::new();
+        let reachable_leaves = leaves
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| reachable[*index])
+            .flat_map(|(_, op_leaves)| op_leaves.iter());
+        for leaf in reachable_leaves.chain(output_leaf.as_ref()) {
+            if !matches!(leaf, Leaf::Argument(_)) && !function_leaves.contains(leaf) {
+                function_leaves.push(leaf.clone());
+            }
         }
+        // Hashed in this order into the callers' keys: it must not depend on
+        // a set's iteration order.
+        function_leaves.sort_by_key(|leaf| format!("{leaf:?}"));
+        Ok((
+            Self {
+                reachable,
+                is_root,
+                publishes,
+                last_reader,
+                reads_files,
+                callee_leaves: callees_of_op,
+            },
+            function_leaves,
+        ))
     }
 }
 
@@ -752,37 +870,37 @@ fn source_leaf(source: &Source) -> Option<Leaf> {
 /// Every operand must come before its consumer, and every index must be in
 /// range: what codegen guarantees (`Function::add_operation`) and the
 /// executor relies on, so a violation is a compiler bug.
-fn verify_operand_order(desc: &Function) -> Result<()> {
+fn verify_operand_order(function: &Function) -> Result<()> {
     let verify = |from: OutputPinRef, consumer: usize| match from {
         OutputPinRef::Operation { op, .. } if op.0 >= consumer => Err(internal_error!(
             "operation {consumer} reads operation {}, which comes after it (compiler bug)",
             op.0
         )),
-        OutputPinRef::Source(source) if source.0 >= desc.sources.len() => Err(internal_error!(
+        OutputPinRef::Source(source) if source.0 >= function.sources.len() => Err(internal_error!(
             "operation {consumer} reads source {}, which does not exist (compiler bug)",
             source.0
         )),
         OutputPinRef::Operation { .. } | OutputPinRef::Source(_) => Ok(()),
     };
-    for (consumer, operation) in desc.operations.iter().enumerate() {
+    for (consumer, operation) in function.operations.iter().enumerate() {
         for from in operation.inputs() {
             verify(from, consumer)?;
         }
     }
-    if let Some(output) = desc.output {
-        verify(output, desc.operations.len())?;
+    if let Some(output) = function.output {
+        verify(output, function.operations.len())?;
     }
     Ok(())
 }
 
 /// Which ops a root depends on: the ones a pull may run.
-fn reachable_ops(desc: &Function, is_root: &[bool]) -> Vec<bool> {
+fn reachable_ops(function: &Function, is_root: &[bool]) -> Vec<bool> {
     let mut reachable = is_root.to_vec();
     // Operands come before consumers, so a reverse walk marks every
     // dependency before passing it.
-    for index in (0..desc.operations.len()).rev() {
+    for index in (0..function.operations.len()).rev() {
         if reachable[index] {
-            for operand in desc.operations[index].input_operations() {
+            for operand in function.operations[index].input_operations() {
                 reachable[operand.0] = true;
             }
         }
@@ -793,9 +911,17 @@ fn reachable_ops(desc: &Function, is_root: &[bool]) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operations::input_pin::InputPin;
+    use crate::operations::{
+        OpAudioVolume, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpSwitcher,
+    };
     use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
+    use crate::{Runtime, Simulation, register_system_variables};
+    use std::time::Duration;
+    use values::prelude::*;
+    use variables::prelude::*;
 
-    fn shader_module_desc(code: &str) -> Function {
+    fn shader_module_function(code: &str) -> Function {
         Function {
             operations: vec![Operation::ShaderModule(OpShaderModule {
                 label: None,
@@ -812,18 +938,18 @@ mod tests {
 
     /// A module of `entry` alone.
     fn module_of(entry: Function) -> Arc<Module> {
-        Arc::new(Module::new(ModuleBuilder::new(), entry).unwrap())
+        Arc::new(ModuleBuilder::new().finish(entry).unwrap())
     }
 
     /// A module of `entry` alone, loaded against a store of its own.
-    fn function(runtime: &Runtime, entry: Function) -> Result<LoadedModule> {
+    fn loaded_module_of(runtime: &Runtime, entry: Function) -> Result<LoadedModule> {
         LoadedModule::load(
             &InstantiationContext {
                 gpu: runtime.gpu(),
                 store: &CacheStore::default(),
                 files_root: None,
             },
-            Arc::new(Module::new(ModuleBuilder::new(), entry)?),
+            Arc::new(ModuleBuilder::new().finish(entry)?),
         )
     }
 
@@ -834,35 +960,28 @@ mod tests {
     }
 
     #[test]
-    fn a_constant_shader_module_is_built_by_new() {
+    fn a_constant_shader_module_is_warmed_at_load() {
         let runtime = Runtime::new_headless().unwrap();
-        let function = function(
+        let loaded = loaded_module_of(
             &runtime,
-            shader_module_desc("@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }"),
+            shader_module_function(
+                "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }",
+            ),
         )
         .unwrap();
-        assert_eq!(function.warmed_ops(), [OpIndex(0)]);
+        assert_eq!(loaded.warmed_ops(), [OpIndex(0)]);
     }
 
     #[test]
     fn a_shader_the_gpu_rejects_fails_instantiate_on_a_worker_thread() {
         let runtime = Runtime::new_headless().unwrap();
         let handle = runtime.handle();
-        let desc = shader_module_desc("this is not WGSL");
+        let desc = shader_module_function("this is not WGSL");
         let instantiated = std::thread::spawn(move || handle.instantiate(module_of(desc)))
             .join()
             .unwrap();
         assert!(instantiated.is_err());
     }
-    use crate::operations::input_pin::InputPin;
-    use crate::operations::{
-        OpAudioVolume, OpDecodeImage, OpFlatColorImage, OpImageSize,
-        OpLoadFile, OpSwitcher,
-    };
-    use crate::{Runtime, Simulation, register_system_variables};
-    use std::time::Duration;
-    use values::prelude::*;
-    use variables::prelude::*;
 
     fn constant(sources: &mut Vec<Source>, value: Value) -> OutputPinRef {
         sources.push(Source::Constant(value));
@@ -932,7 +1051,7 @@ mod tests {
         };
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime.instantiate(module_of(desc)).unwrap();
-        assert_eq!(simulation.module.warmed_ops(), [OpIndex(0)]);
+        assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
         let mut blackboard = blackboard();
         assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
         assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
@@ -966,8 +1085,8 @@ mod tests {
     #[test]
     fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
         let runtime = Runtime::new_headless().unwrap();
-        let function = function(&runtime, constant_size_variable_color()).unwrap();
-        assert_eq!(function.entry_plan().publishes, [false, true, true]);
+        let loaded = loaded_module_of(&runtime, constant_size_variable_color()).unwrap();
+        assert_eq!(loaded.entry_plan().publishes, [false, true, true]);
     }
 
     #[test]
@@ -991,23 +1110,23 @@ mod tests {
             variables: vec![],
         };
         let runtime = Runtime::new_headless().unwrap();
-        let function = function(&runtime, desc).unwrap();
-        assert_eq!(function.entry_plan().publishes, [false, false, true]);
+        let loaded = loaded_module_of(&runtime, desc).unwrap();
+        assert_eq!(loaded.entry_plan().publishes, [false, false, true]);
     }
 
     /// The store is the runtime's: a second simulation of the same desc finds
     /// what the first warmed.
     #[test]
-    fn a_second_simulation_of_a_desc_warms_nothing() {
+    fn a_second_simulation_of_a_module_warms_nothing() {
         let runtime = Runtime::new_headless().unwrap();
         let first = runtime
             .instantiate(module_of(constant_size_variable_color()))
             .unwrap();
-        assert_eq!(first.module.warmed_ops(), [OpIndex(0), OpIndex(1)]);
+        assert_eq!(first.loaded.warmed_ops(), [OpIndex(0), OpIndex(1)]);
         let second = runtime
             .instantiate(module_of(constant_size_variable_color()))
             .unwrap();
-        assert_eq!(second.module.warmed_ops(), []);
+        assert_eq!(second.loaded.warmed_ops(), []);
     }
 
     /// The output is published once its key held still, so a recompile of
@@ -1126,7 +1245,7 @@ mod tests {
         };
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(Arc::new(Module::new(scenes, desc).unwrap()))
+            .instantiate(Arc::new(scenes.finish(desc).unwrap()))
             .unwrap();
         let mut blackboard = blackboard();
         blackboard.register(
@@ -1228,7 +1347,7 @@ mod tests {
         };
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(Arc::new(Module::new(scenes, desc).unwrap()))
+            .instantiate(Arc::new(scenes.finish(desc).unwrap()))
             .unwrap();
         let mut blackboard = blackboard();
         frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -1260,7 +1379,7 @@ mod tests {
     #[test]
     fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes() {
         let runtime = Runtime::new_headless().unwrap();
-        let warmed = |module| runtime.instantiate(module).unwrap().module.warmed_ops();
+        let warmed = |module| runtime.instantiate(module).unwrap().loaded.warmed_ops();
         assert_eq!(warmed(load_manifest(Some(1))), [OpIndex(0)]);
         assert_eq!(warmed(load_manifest(Some(1))), []);
         assert_eq!(warmed(load_manifest(Some(2))), [OpIndex(0)]);
@@ -1286,7 +1405,103 @@ mod tests {
             variables: vec![],
         };
         let runtime = Runtime::new_headless().unwrap();
-        assert!(function(&runtime, desc).is_err());
+        assert!(loaded_module_of(&runtime, desc).is_err());
+    }
+
+    /// A per-channel body reading a variable, which the op calling it does
+    /// not see among its inputs: the variable moving still re-runs it. The
+    /// body's output is the variable itself, a source.
+    #[test]
+    fn a_call_reruns_when_what_its_callee_reads_moves() {
+        let mut functions = ModuleBuilder::new();
+        let body = functions
+            .add(Function {
+                operations: vec![],
+                sources: vec![
+                    Source::GraphInput { slot: 0 },
+                    Source::Variable(VariableId("gain".to_owned())),
+                ],
+                output: Some(OutputPinRef::Source(SourceIndex(1))),
+                variables: vec![],
+            })
+            .unwrap();
+        let entry = Function {
+            operations: vec![Operation::PerChannel(OpPerChannel {
+                label: None,
+                audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
+                body,
+            })],
+            sources: vec![Source::GraphInput { slot: 0 }],
+            output: Some(output_of(0)),
+            variables: vec![],
+        };
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let loaded = LoadedModule::load(
+            &InstantiationContext {
+                gpu: runtime.gpu(),
+                store: &store,
+                files_root: None,
+            },
+            Arc::new(functions.finish(entry).unwrap()),
+        )
+        .unwrap();
+        let mut state = SimulationState::new();
+        let mut blackboard = Blackboard::default();
+        blackboard.register(
+            VariableId("gain".to_owned()),
+            NamedVariable {
+                name: "gain".to_owned(),
+                value: ValueWithMetadata::Float(FloatValue(0.5), FloatMetadata::default()),
+            },
+        );
+        let audio = KeyedData {
+            key: Key::of(&1u64),
+            data: Data::MultiChannelBuffer(crate::audio::MultiChannelBufferData::new(vec![
+                Arc::new(vec![0.0; 4]),
+            ])),
+        };
+        let mut gain_out = |blackboard: &Blackboard| {
+            let mut frame = FrameEncoder::new(
+                runtime.gpu().clone(),
+                StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
+                store.clone(),
+            );
+            let mut shared = SharedContext {
+                gpu: runtime.gpu(),
+                pull: PullId(1),
+                variables: blackboard,
+                render_size: None,
+                frame: &mut frame,
+                store: &store,
+                audio_capture: None,
+                files_root: None,
+            };
+            let output = loaded
+                .pull(
+                    &mut state,
+                    loaded.module().entry(),
+                    CallPath::entry(),
+                    std::slice::from_ref(&audio),
+                    &mut shared,
+                )
+                .unwrap()
+                .unwrap();
+            let Data::MultiChannelBuffer(channels) = output.data.data else {
+                panic!("per-channel outputs channels");
+            };
+            channels.into_channels()[0][0]
+        };
+        assert_eq!(gain_out(&blackboard), 0.5);
+        let ValueWithMetadata::Float(gain, _) = &mut blackboard
+            .get_mut(VariableIdRef::new("gain"))
+            .unwrap()
+            .value
+        else {
+            panic!("the gain is a float");
+        };
+        gain.0 = 0.25;
+        assert_eq!(gain_out(&blackboard), 0.25);
     }
 
     /// What `OpPerChannel` relies on: a function called with another
@@ -1304,7 +1519,7 @@ mod tests {
         };
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
-        let module = function(&runtime, desc).unwrap();
+        let module = loaded_module_of(&runtime, desc).unwrap();
         let mut state = SimulationState::new();
         let no_variables = Blackboard::default();
         let mut frame = FrameEncoder::new(
