@@ -1,3 +1,4 @@
+use crate::graph::op_inputs::into_pin_type;
 use crate::prelude::*;
 use values::prelude::{EnumValueBridge, Value};
 
@@ -21,11 +22,44 @@ impl GpuContext<'_> {
 
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a
     /// `FloatValue`, `InputPin<DtyBuffer>` the samples). A pin fed by the wrong
-    /// type is a compiler bug, reported by `OpInputs::resolve`.
+    /// type is a compiler bug, reported by `into_pin_type`.
     #[track_caller]
     pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
-        self.inputs
-            .resolve(pin, self.shared.variables, self.shared.render_size)
+        into_pin_type(pin, self.resolve_data(pin.from)?)
+    }
+
+    /// Resolve a typed pin to its payload by value, for an op that keeps or
+    /// writes it: the operand's output itself when the pull handed it over
+    /// to the op (`ExecutionPlan::hands_over`), a clone otherwise. An output
+    /// is handed over only to the one pin reading it, so a pin is taken
+    /// once, and not resolved after. A resource is written in place only
+    /// through what this returns, and only when uniquely held
+    /// (`ImageData::into_writable`).
+    #[track_caller]
+    pub fn take<T: PinType>(&mut self, pin: &InputPin<T>) -> Result<T::Output> {
+        let data = match self.take_handed_over(pin.from)? {
+            Some(data) => data,
+            None => self.resolve_data(pin.from)?,
+        };
+        into_pin_type(pin, data)
+    }
+
+    fn take_handed_over(&mut self, from: OutputPinRef) -> Result<Option<Data>> {
+        let OutputPinRef::Operation { op, output } = from else {
+            return Ok(None);
+        };
+        let Some(position) = self.handed_over.iter().position(|(handed, _)| *handed == op) else {
+            return Ok(None);
+        };
+        let (_, outputs) = self.handed_over.swap_remove(position);
+        let data = match Arc::try_unwrap(outputs) {
+            Ok(outputs) => outputs.outputs.into_iter().nth(output),
+            Err(outputs) => outputs.outputs.get(output).cloned(),
+        };
+        data.with_internal_context(|| {
+            format!("operation {op:?} has no output {output} (compiler bug)")
+        })
+        .map(Some)
     }
 
     /// Resolve a pin whose type is only known at construction (an
@@ -89,6 +123,13 @@ impl GpuContext<'_> {
     /// Resolve an untyped pin to its `Data`. A typed pin goes through `resolve`
     /// instead.
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
+        if let OutputPinRef::Operation { op, output } = from
+            && let Some((_, outputs)) = self.handed_over.iter().find(|(handed, _)| *handed == op)
+        {
+            return outputs.outputs.get(output).cloned().with_internal_context(|| {
+                format!("operation {op:?} has no output {output} (compiler bug)")
+            });
+        }
         self.inputs
             .resolve_data(from, self.shared.variables, self.shared.render_size)
     }

@@ -170,7 +170,7 @@ values::for_each_value_variant!(define_pin_data_types);
 /// What resolving an `InputPin<Self>` yields: the Rust payload of the one `Data`
 /// variant a pin of this type can carry. Lets `GpuContext::resolve` hand back
 /// a typed value, so the "pin fed by the wrong type" compiler-bug error is
-/// written once, in `OpInputs::resolve`, instead of in every operation.
+/// written once, in `into_pin_type`, instead of in every operation.
 pub trait PinType: WithDataType {
     type Output;
     /// `Err` hands the mismatched `Data` back, for the error message: boxed,

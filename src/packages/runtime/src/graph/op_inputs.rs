@@ -99,7 +99,7 @@ impl<'a> OpInputs<'a> {
     /// Resolve a pin to its current `Data`: a producing op's output, a
     /// constant, a variable's current value, the render size, or a value this
     /// unit was called with. Needs only `variables` and the render size, no GPU
-    /// state. Prefer `resolve`, which also checks the pin's type.
+    /// state. Prefer `GpuContext::resolve`, which also checks the pin's type.
     pub fn resolve_data(
         &self,
         from: OutputPinRef,

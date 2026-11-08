@@ -16,7 +16,8 @@ pub(super) struct CallPull<'a> {
     /// it back after; a copy a render drops.
     memory: CallMemory,
     /// This pull's outputs that are not kept past it, held until their last
-    /// reader ran.
+    /// reader ran, or until their one reader runs, which they are handed to
+    /// (`ExecutionPlan::hands_over`).
     transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
     /// This pull's keys; `None` for an op that is unreachable, or that the
     /// warm-up left cold.
@@ -311,9 +312,10 @@ impl<'a> CallPull<'a> {
 
     /// Runs one op and keeps its outputs under `key` - as the call's root, or
     /// as a transient until its last reader - and returns them, for the
-    /// caller to publish. Its operands' outputs must be at hand. What
-    /// degrades them comes along: the op's own warnings, its calls' and its
-    /// operands'.
+    /// caller to publish. Its operands' outputs must be at hand; the ones
+    /// the plan hands over leave the transients for the op, which owns them
+    /// and drops them after. What degrades its outputs comes along: the op's
+    /// own warnings, its calls' and its operands'.
     fn execute_op(
         &mut self,
         module: &LoadedModule,
@@ -324,6 +326,26 @@ impl<'a> CallPull<'a> {
     ) -> Result<Arc<KeyedOutputs>> {
         let function = self.function;
         let operation = &function.function.operations[op.0];
+        let operands = operation.input_operations();
+        // Before the op runs: it may take a handed-over operand, warnings
+        // and all.
+        let mut operand_warnings = Vec::new();
+        {
+            let inputs = self.inputs(shared.store);
+            for &operand in &operands {
+                operand_warnings
+                    .extend(inputs.operation_outputs(operand)?.warnings.iter().cloned());
+            }
+        }
+        let handed_over = operands
+            .into_iter()
+            .filter(|operand| function.plan.hands_over[operand.0])
+            .filter_map(|operand| {
+                self.transients
+                    .remove(&operand)
+                    .map(|outputs| (operand, outputs))
+            })
+            .collect();
         let (outputs, mut warnings) = {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
@@ -332,18 +354,13 @@ impl<'a> CallPull<'a> {
                 path: self.path,
                 op,
             };
-            let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, key);
+            let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, handed_over, key);
             let outputs = operation
                 .execute(&mut ctx)
                 .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
             (outputs, ctx.take_warnings())
         };
-        {
-            let inputs = self.inputs(shared.store);
-            for operand in operation.input_operations() {
-                warnings.extend(inputs.operation_outputs(operand)?.warnings.iter().cloned());
-            }
-        }
+        warnings.extend(operand_warnings);
         let outputs = Arc::new(KeyedOutputs {
             key,
             outputs,
