@@ -2,8 +2,8 @@ use super::loaded_function::ExecutionPlan;
 use super::*;
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    OpAudioVolume, OpDecodeImage, OpFlatColorImage, OpFrameHistoryRead, OpFrameHistoryWrite,
-    OpCall, OpImageSize, OpLoadFile, OpSwitcher,
+    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpFrameHistoryRead,
+    OpFrameHistoryWrite, OpImageSize, OpLoadFile, OpSwitcher,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, register_system_variables};
@@ -511,7 +511,10 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         .add(Function {
             operations: vec![],
             sources: vec![
-                Source::GraphInput { slot: 0, data_type: DataType::Buffer },
+                Source::GraphInput {
+                    slot: 0,
+                    data_type: DataType::Buffer,
+                },
                 Source::Variable(VariableId("gain".to_owned())),
             ],
             output: Some(OutputPinRef::Source(SourceIndex(1))),
@@ -524,7 +527,10 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
             body,
         })],
-        sources: vec![Source::GraphInput { slot: 0, data_type: DataType::MultiChannelBuffer }],
+        sources: vec![Source::GraphInput {
+            slot: 0,
+            data_type: DataType::MultiChannelBuffer,
+        }],
         output: Some(output_of(0)),
         variables: vec![],
     };
@@ -605,7 +611,10 @@ fn a_call_with_another_argument_recomputes() {
             label: None,
             audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
         })],
-        sources: vec![Source::GraphInput { slot: 0, data_type: DataType::MultiChannelBuffer }],
+        sources: vec![Source::GraphInput {
+            slot: 0,
+            data_type: DataType::MultiChannelBuffer,
+        }],
         output: Some(output_of(0)),
         variables: vec![],
     };
@@ -801,8 +810,14 @@ fn two_calls_of_one_scene() -> Arc<Module> {
         .add(Function {
             operations: vec![],
             sources: vec![
-                Source::GraphInput { slot: 0, data_type: DataType::Image },
-                Source::GraphInput { slot: 1, data_type: DataType::Image },
+                Source::GraphInput {
+                    slot: 0,
+                    data_type: DataType::Image,
+                },
+                Source::GraphInput {
+                    slot: 1,
+                    data_type: DataType::Image,
+                },
             ],
             output: Some(OutputPinRef::Source(SourceIndex(0))),
             variables: vec![],

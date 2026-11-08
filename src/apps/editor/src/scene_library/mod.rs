@@ -6,8 +6,8 @@ mod watch;
 pub use watch::{StartWatchingNodeFiles, watch_node_files};
 
 use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
-use runtime::operations::image_file_extensions;
 use isf::IsfSource;
+use runtime::operations::image_file_extensions;
 use scene_format::{FileOnDisk, SceneFormat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -125,7 +125,10 @@ pub fn read_node_file_changes(
             .filter(|(_, root)| path.starts_with(root))
             .max_by_key(|(_, root)| root.components().count())
             .and_then(|(library, root)| {
-                Some((SceneInLibraryId::from_path(&path, *library, root).ok()?, root))
+                Some((
+                    SceneInLibraryId::from_path(&path, *library, root).ok()?,
+                    root,
+                ))
             })
         else {
             continue;

@@ -12,8 +12,8 @@ use super::{connect, place, undo};
 use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_authored;
 use crate::document::{
-    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, input_id, derive_callable_scenes,
-    session_name,
+    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_callable_scenes,
+    input_id, session_name,
 };
 use crate::project::{
     Heartbeat, ImportMode, ProjectFile, ReadFromOthers, read_document, write_heartbeat,

@@ -955,12 +955,10 @@ impl Codegen<'_> {
             IrNode::GraphInput(source) => {
                 GeneratedNode::Single(match view.input_refs.get(source.slot) {
                     Some(supplied) => *supplied,
-                    None => OutputPinRef::Source(
-                        self.out.add_source(Source::GraphInput {
-                            slot: source.slot,
-                            data_type: source.data_type,
-                        }),
-                    ),
+                    None => OutputPinRef::Source(self.out.add_source(Source::GraphInput {
+                        slot: source.slot,
+                        data_type: source.data_type,
+                    })),
                 })
             }
         };
@@ -1371,8 +1369,8 @@ mod tests {
     use crate::Signature;
     use crate::compile::compile;
     use crate::data_graph::DataGraph;
-    use std::sync::Arc;
     use crate::data_graph::ErasedDataNode;
+    use std::sync::Arc;
     use values::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
     use variables::prelude::VariableId;
 
@@ -1501,7 +1499,9 @@ mod tests {
         let module = codegen(&graph).unwrap();
         let function = module.entry_function();
 
-        let uninit = op_index_where(function, |op| matches!(op, Operation::UninitializedImage(_)));
+        let uninit = op_index_where(function, |op| {
+            matches!(op, Operation::UninitializedImage(_))
+        });
         let uninit_ref = OutputPinRef::Operation {
             op: OpIndex(uninit),
             output: 0,
@@ -1956,7 +1956,9 @@ mod tests {
             .operations
             .iter()
             .filter_map(|op| match op {
-                Operation::FrameHistoryWrite(frame_history_write) => Some(frame_history_write.history_id.0),
+                Operation::FrameHistoryWrite(frame_history_write) => {
+                    Some(frame_history_write.history_id.0)
+                }
                 _ => None,
             })
             .collect();
@@ -2086,7 +2088,10 @@ mod tests {
             let OutputPinRef::Operation { op, .. } = shader_pin else {
                 panic!("shader pin should be fed by an operation");
             };
-            assert!(matches!(function.operations[op.0], Operation::ShaderModule(_)));
+            assert!(matches!(
+                function.operations[op.0],
+                Operation::ShaderModule(_)
+            ));
         }
     }
 
@@ -2597,7 +2602,11 @@ mod tests {
             .expect("expected a UniformBuffer operation");
 
         assert_eq!(
-            uniform_buffer.uniforms.iter().map(|u| u.offset).collect::<Vec<_>>(),
+            uniform_buffer
+                .uniforms
+                .iter()
+                .map(|u| u.offset)
+                .collect::<Vec<_>>(),
             vec![16, 0]
         );
         assert_eq!(uniform_buffer.size, 32);
@@ -2733,7 +2742,9 @@ mod tests {
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::ImageSizeFromComponents(image_size_from_components) => Some(image_size_from_components),
+                Operation::ImageSizeFromComponents(image_size_from_components) => {
+                    Some(image_size_from_components)
+                }
                 _ => None,
             })
             .expect("expected an ImageSizeFromComponents operation");

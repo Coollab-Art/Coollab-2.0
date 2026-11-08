@@ -28,7 +28,8 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
-        let changed_scenes = refresh_callable_scenes(&mut self.callable_scenes, &stored, &self.assets);
+        let changed_scenes =
+            refresh_callable_scenes(&mut self.callable_scenes, &stored, &self.assets);
 
         let gone: Vec<SceneId> = self
             .scenes

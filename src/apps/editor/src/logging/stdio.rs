@@ -138,8 +138,7 @@ mod os {
             return Err(Error::from(std::io::Error::last_os_error())
                 .internal_context("could not create a pipe for the log"));
         }
-        let read_end =
-            file_of(fds[0]).internal_context("the log's pipe has no handle")?;
+        let read_end = file_of(fds[0]).internal_context("the log's pipe has no handle")?;
         Ok((read_end, fds[1]))
     }
 

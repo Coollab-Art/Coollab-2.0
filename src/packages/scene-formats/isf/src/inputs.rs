@@ -145,8 +145,7 @@ pub(super) fn add_isf_variable_inputs(
             isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. }
         ) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
-            let name_in_code =
-                add_value_input(code_builder, input, producer, uniforms, graph)?;
+            let name_in_code = add_value_input(code_builder, input, producer, uniforms, graph)?;
             name_in_code_to_producer.insert(name_in_code, producer);
         }
     }

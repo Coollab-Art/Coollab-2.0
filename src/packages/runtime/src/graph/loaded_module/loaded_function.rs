@@ -84,6 +84,10 @@ impl LoadedFunction {
 
 /// What each op's key depends on from outside it, its operands' included,
 /// and what of it comes from the functions the op calls.
+#[allow(
+    clippy::type_complexity,
+    reason = "two per-op lists returned together, read once by the caller"
+)]
 fn op_leaves<'a>(
     function: &Function,
     leaves_of_callee: impl Fn(FunctionId) -> Result<&'a [ExternalLeaf]>,
@@ -101,7 +105,9 @@ fn op_leaves<'a>(
         for from in operation.inputs() {
             match from {
                 OutputPinRef::Operation { op, .. } => own.extend(leaves[op.0].iter().cloned()),
-                OutputPinRef::Source(source) => own.extend(source_leaf(&function.sources[source.0])),
+                OutputPinRef::Source(source) => {
+                    own.extend(source_leaf(&function.sources[source.0]))
+                }
             }
         }
         let mut from_callees = Vec::new();

@@ -109,7 +109,8 @@ impl Module {
 /// Compared by their serialized form: a variable's metadata has no equality.
 fn is_same_declaration(first: &NamedVariable, second: &NamedVariable) -> Result<bool> {
     let serialize = |variable: &NamedVariable| {
-        serde_json::to_value(variable).internal_context("could not serialize a variable's declaration")
+        serde_json::to_value(variable)
+            .internal_context("could not serialize a variable's declaration")
     };
     Ok(serialize(first)? == serialize(second)?)
 }

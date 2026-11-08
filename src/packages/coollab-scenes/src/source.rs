@@ -3,9 +3,9 @@
 //! library entry holds, what an import brings and what a project copies
 //! (`208-Project Assets.md`, `214-Scene Formats.md`).
 
+use compiler::Signature;
 use image_file::ImageSource;
 use isf::IsfSource;
-use compiler::Signature;
 use runtime::operations::Module;
 use scene_format::{FileOnDisk, SceneFormat, stable_source_hash};
 use serde::{Deserialize, Serialize};

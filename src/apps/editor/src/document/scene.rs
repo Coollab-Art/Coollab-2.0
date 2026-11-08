@@ -123,7 +123,6 @@ impl SceneInProject {
             .map(|source| {
                 source
                     .files_by_name()
-                    .into_iter()
                     .map(|(_, asset)| *asset)
                     .collect()
             })

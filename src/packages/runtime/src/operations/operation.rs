@@ -227,11 +227,7 @@ impl Operation {
                 .scenes
                 .iter()
                 .copied()
-                .chain(
-                    op.transition
-                        .as_ref()
-                        .map(|transition| transition.function),
-                )
+                .chain(op.transition.as_ref().map(|transition| transition.function))
                 .collect(),
             Operation::FrameHistoryRead(op) => vec![op.fallback],
             Operation::PerChannel(op) => vec![op.body],

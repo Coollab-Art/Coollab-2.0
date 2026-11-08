@@ -60,13 +60,8 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 );
             }
             Tab::NodeGraph => {
-                self.node_graph.show(
-                    ui,
-                    self.document,
-                    self.origins,
-                    self.commands,
-                    self.errors,
-                );
+                self.node_graph
+                    .show(ui, self.document, self.origins, self.commands, self.errors);
             }
             Tab::Inspector => {
                 ui.label("Select a node to see its properties.");

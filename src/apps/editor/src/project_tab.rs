@@ -168,7 +168,9 @@ fn show_entry(
         {
             commands.push(scene::UpdateFromOrigin { scene });
         }
-        let mut follows = document.scene(scene).is_some_and(SceneInProject::follows_origin);
+        let mut follows = document
+            .scene(scene)
+            .is_some_and(SceneInProject::follows_origin);
         if ui
             .checkbox(&mut follows, "Follow")
             .on_hover_text("Take each new version of its file at once")

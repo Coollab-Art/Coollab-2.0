@@ -104,10 +104,7 @@ impl GraphNode {
     /// What the node is called: its scene's name.
     pub fn name(&self, scenes: &CallableScenes) -> String {
         match &self.authored {
-            AuthoredNode::Scene(node) => scenes
-                .name(node.scene)
-                .unwrap_or("(missing)")
-                .to_owned(),
+            AuthoredNode::Scene(node) => scenes.name(node.scene).unwrap_or("(missing)").to_owned(),
         }
     }
 

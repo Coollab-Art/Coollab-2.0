@@ -139,7 +139,9 @@ mod tests {
     /// A name matching a meval built-in must not shadow it.
     #[test]
     fn a_name_cannot_capture_a_builtin() {
-        let expression = math_expression("max({max}, 1)", &["max"]).meval_expression().unwrap();
+        let expression = math_expression("max({max}, 1)", &["max"])
+            .meval_expression()
+            .unwrap();
         assert_eq!(expression, "max(_0, 1)");
     }
 

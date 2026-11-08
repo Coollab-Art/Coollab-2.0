@@ -44,6 +44,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ⚡ Editing a graph reuses the shaders it already built instead of compiling them again, and the intermediate images of a frame share their memory
 - ⚡ An image in your project is read and decoded once, however many graphs use it and however often you edit them, and again only when its file changes
 - ⚡ What Coollab keeps in memory to go faster stays within what your GPU and your computer can hold, letting go of what was used the longest ago, instead of running the graphics card out of memory on big scenes
+- ⚡ An ISF used several times is compiled once, and stays compiled while you edit the rest of the graph
+- 🐛 The same ISF placed twice in a graph works: each copy keeps its own feedback trail, and one reading the time no longer fails to compile
 - 💥 Projects saved by an earlier alpha lose the ISF shaders and images imported into them: import them again (the project's own scenes keep working)
 - ✨ Several scenes in one project: tabs above the node graph to add, rename (double-click) and delete scenes, each keeping its own view
 - ✨ Your own node files: drop ISF shaders in `Documents/Coollab/Library`, and they appear in the node menu with ours (one with the same name as one of ours replaces it)

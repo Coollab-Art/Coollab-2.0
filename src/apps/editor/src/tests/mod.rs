@@ -84,9 +84,12 @@ fn redo(editor: &mut TestEditor) {
 
 /// `content` loaded as the node file `name`, as the watcher hands an edit on.
 fn reload_node_file(editor: &mut TestEditor, name: &str, content: &str) {
-    let (entry, warnings) =
-        coollab_scenes::SceneInLibrary::parse_isf(std::path::Path::new("nodes"), &def_id(name), content)
-            .unwrap();
+    let (entry, warnings) = coollab_scenes::SceneInLibrary::parse_isf(
+        std::path::Path::new("nodes"),
+        &def_id(name),
+        content,
+    )
+    .unwrap();
     editor.apply_node_file_changes(
         vec![crate::scene_library::NodeFileChange::Upsert { entry, warnings }],
         None,

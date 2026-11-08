@@ -140,7 +140,6 @@ impl Edit {
         };
         let verify_assets = |source: &FileSource<AssetId>, doing: &str| match source
             .files_by_name()
-            .into_iter()
             .map(|(_, asset)| asset)
             .find(|asset| !document.assets.contains_key(asset))
         {

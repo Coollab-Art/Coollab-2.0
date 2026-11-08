@@ -15,7 +15,10 @@ pub struct OpCall {
 
 impl OpCall {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.arguments.iter().map(|argument| argument.from).collect()
+        self.arguments
+            .iter()
+            .map(|argument| argument.from)
+            .collect()
     }
 }
 

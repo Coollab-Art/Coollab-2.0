@@ -182,8 +182,8 @@ fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use runtime::operations::Module;
     use isf::IsfSource;
+    use runtime::operations::Module;
     use scene_format::CallableScene;
     use std::path::Path;
     use std::sync::Arc;
@@ -383,10 +383,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
             root: UiNodeIndex(0),
         };
         let twice = UiGraph {
-            nodes: vec![
-                ui_node(TRAIL_ID, "trail 1"),
-                ui_node(TRAIL_ID, "trail 2"),
-            ],
+            nodes: vec![ui_node(TRAIL_ID, "trail 1"), ui_node(TRAIL_ID, "trail 2")],
             connections: vec![UiConnection {
                 from: UiNodeIndex(0),
                 to: UiNodeIndex(1),
@@ -394,8 +391,12 @@ void main() { gl_FragColor = not_declared_anywhere; }
             }],
             root: UiNodeIndex(1),
         };
-        let function_count =
-            |ui_graph| compile_against(ui_graph, &scenes).unwrap().functions().count();
+        let function_count = |ui_graph| {
+            compile_against(ui_graph, &scenes)
+                .unwrap()
+                .functions()
+                .count()
+        };
         // The graph's own, and the ISF's, the same whether it is placed once
         // or twice.
         assert_eq!(function_count(&twice), function_count(&alone));
@@ -422,7 +423,10 @@ void main() { gl_FragColor = not_declared_anywhere; }
     #[test]
     fn a_scene_that_does_not_compile_points_at_its_node() {
         let ui_graph = UiGraph {
-            nodes: vec![ui_node(GENERATOR_ID, "generator"), ui_node(BROKEN_ID, "broken")],
+            nodes: vec![
+                ui_node(GENERATOR_ID, "generator"),
+                ui_node(BROKEN_ID, "broken"),
+            ],
             connections: vec![],
             root: UiNodeIndex(1),
         };

@@ -237,12 +237,7 @@ fn build_shader_code(
         &mut code_builder,
         &mut shared_image_entries,
     )?;
-    add_isf_audio_inputs(
-        isf,
-        &mut code_builder,
-        &mut shared_image_entries,
-        graph,
-    )?;
+    add_isf_audio_inputs(isf, &mut code_builder, &mut shared_image_entries, graph)?;
     add_imported_images(
         isf,
         files,

@@ -34,9 +34,9 @@ use crate::document::{
     AssetFile, AssetId, AuthoredNode, Edit, NewVersion, NodeId, PendingAssets, PortableAsset,
     PortableNodes, PortableScene, SceneId, SceneNode, new_scene_id,
 };
+use compiler::Signature;
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
-use compiler::Signature;
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
 use std::collections::BTreeMap;
@@ -207,9 +207,10 @@ fn missing_library_entry(entry_id: &SceneInLibraryId) -> Availability {
 /// the project already holds one of the same content: a project runs its own
 /// copies, never the library's files (`211-Scenes and Library Copies.md`).
 fn ensure_copy(ctx: &mut CommandContext, entry_id: &SceneInLibraryId) -> Result<SceneId> {
-    let entry = ctx.library.find(entry_id).with_internal_context(|| {
-        format!("copying {}, which the library lacks", entry_id.name)
-    })?;
+    let entry = ctx
+        .library
+        .find(entry_id)
+        .with_internal_context(|| format!("copying {}, which the library lacks", entry_id.name))?;
     let version = NewVersion::of_entry(entry);
     if let Some(existing) = ctx.document.existing_copy(&version.origin) {
         return Ok(existing);

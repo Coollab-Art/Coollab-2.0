@@ -193,8 +193,8 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::test_support::def_id;
     use crate::document::new_scene_id;
+    use crate::document::test_support::def_id;
     use coollab_scenes::{FileSource, SceneInLibrary};
     use std::path::Path;
 
@@ -222,7 +222,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("noise.png"), noise).unwrap();
         std::fs::write(folder.join("grain.png"), grain).unwrap();
-        SceneInLibrary::parse_isf(root, &id, TWO_TEXTURES).unwrap().0
+        SceneInLibrary::parse_isf(root, &id, TWO_TEXTURES)
+            .unwrap()
+            .0
     }
 
     /// Adds the copy of `entry`, or updates the one at `previous` to it.

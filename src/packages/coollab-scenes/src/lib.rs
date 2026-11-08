@@ -336,10 +336,7 @@ impl SceneLibrary {
             .categories
             .iter_mut()
             .find(|category| category.name == id.category)?;
-        let position = category
-            .entries
-            .iter()
-            .position(|entry| entry.id == *id)?;
+        let position = category.entries.iter().position(|entry| entry.id == *id)?;
         Some(category.entries.remove(position))
     }
 
@@ -546,7 +543,8 @@ void main() { gl_FragColor = vec4(0.0); }
         let revision = lib.revision();
 
         let (same, _) =
-            SceneInLibrary::parse_isf(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
+            SceneInLibrary::parse_isf(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF)
+                .unwrap();
         lib.add_or_replace_entry(same);
         assert_eq!(lib.revision(), revision);
 
@@ -588,9 +586,7 @@ void main() { gl_FragColor = vec4(0.0); }
     }
 
     fn shown(lib: &SceneLibrary) -> Vec<SceneInLibraryId> {
-        lib.entries()
-            .map(|entry| entry.id.clone())
-            .collect()
+        lib.entries().map(|entry| entry.id.clone()).collect()
     }
 
     /// The user's entry hides the shipped one at the same place, which stays

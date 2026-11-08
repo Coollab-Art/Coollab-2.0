@@ -98,7 +98,12 @@ void main() {{
         let input_producers = self
             .images
             .iter()
-            .map(|image| Ok((image.name.clone(), image.require_producer()?.into_output_pin())))
+            .map(|image| {
+                Ok((
+                    image.name.clone(),
+                    image.require_producer()?.into_output_pin(),
+                ))
+            })
             .collect::<Result<HashMap<_, _>>>()?;
         add_isf_nodes(graph, &isf, &source, "side_by_side.fs", &input_producers)
     }

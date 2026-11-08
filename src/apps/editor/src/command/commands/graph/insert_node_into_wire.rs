@@ -31,15 +31,12 @@ pub struct InsertNodeIntoWire {
 
 impl Command for InsertNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let pins = self
-            .placing
-            .signature(ctx)
-            .map(|signature| {
-                (
-                    first_image_input_of_signature(signature),
-                    image_output_of_signature(signature),
-                )
-            });
+        let pins = self.placing.signature(ctx).map(|signature| {
+            (
+                first_image_input_of_signature(signature),
+                image_output_of_signature(signature),
+            )
+        });
         let Some((Some(image_input), Some(image_output))) = pins else {
             // `availability` refuses this; reaching it means it was skipped.
             return Err(utils::internal_error!(

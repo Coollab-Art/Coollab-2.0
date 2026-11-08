@@ -246,11 +246,7 @@ impl<'a> CallPull<'a> {
     /// operand of something that runs whose output is not at hand either.
     /// A consumer comes after its operands, so one walk back from the end
     /// decides it; an output at hand cuts its whole upstream.
-    fn ops_to_run(
-        &self,
-        wanted: impl Fn(OpIndex) -> bool,
-        store: &CacheStore,
-    ) -> Vec<bool> {
+    fn ops_to_run(&self, wanted: impl Fn(OpIndex) -> bool, store: &CacheStore) -> Vec<bool> {
         let operations = &self.function.function.operations;
         let mut runs = vec![false; operations.len()];
         for index in (0..operations.len()).rev() {

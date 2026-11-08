@@ -93,13 +93,7 @@ fn build_shader_code(
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = UniformProducers::new();
 
-    add_builtin_shadertoy_uniforms(
-        combined_code,
-        name,
-        &mut code_builder,
-        &mut uniforms,
-        graph,
-    )?;
+    add_builtin_shadertoy_uniforms(combined_code, name, &mut code_builder, &mut uniforms, graph)?;
 
     Ok(ShaderCodeBuildOutput {
         code_builder,
