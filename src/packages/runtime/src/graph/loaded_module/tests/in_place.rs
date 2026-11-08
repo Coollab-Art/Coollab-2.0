@@ -3,6 +3,7 @@
 //! Writes.md`). The images a chain starts from get textures seeded into the
 //! store's free list, so a test can tell them apart without holding them.
 
+use crate::jobs::EvaluationMode;
 use super::*;
 use crate::image_data::upload_spec;
 use crate::operations::{
@@ -419,17 +420,8 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
     };
     let bytes_before = runtime.memory_caps_and_use().1.vram;
     let mut blackboard = blackboard();
-    runtime
-        .step_by(
-            &mut simulation,
-            &mut blackboard,
-            Duration::from_millis(16),
-            Some(size()),
-        )
-        .unwrap();
-    let output = runtime
-        .render(&simulation, &blackboard, size())
-        .unwrap()
+    runtime.step_by(&mut simulation, &mut blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
+    let output = runtime.render(&simulation, &blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
         .unwrap();
     let state = simulation
         .state

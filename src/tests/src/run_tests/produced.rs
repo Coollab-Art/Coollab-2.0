@@ -6,7 +6,7 @@ use crate::test_definition::TestOutput;
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
-use runtime::{Runtime, Simulation};
+use runtime::{EvaluationMode, Runtime, Simulation};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
@@ -30,6 +30,10 @@ pub(super) enum Produced {
 /// fixed delta, so its time variables are the same on every machine.
 const FRAME_DELTA: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
+/// A test shows only what is current. Its runtime keeps the inline spawner,
+/// which runs a job at once: nothing is ever left pending (`into_done`).
+const MODE: EvaluationMode = EvaluationMode::Await;
+
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame. `render_size` is `Some`
 /// exactly when the test outputs an image; `None` runs the graph for its value
@@ -48,13 +52,19 @@ pub(super) fn produce_up_to_target_frame(
                    simulation: &mut Simulation,
                    blackboard: &mut Blackboard|
      -> Result<()> {
-        runtime.step_by(simulation, blackboard, FRAME_DELTA, render_size)?;
+        runtime
+            .step_by(simulation, blackboard, FRAME_DELTA, render_size, MODE)?
+            .into_done()?;
         match render_size {
             Some(render_size) => {
-                runtime.render(simulation, blackboard, render_size)?;
+                runtime
+                    .render(simulation, blackboard, render_size, MODE)?
+                    .into_done()?;
             }
             None => {
-                runtime.execute_value(simulation, blackboard)?;
+                runtime
+                    .execute_value(simulation, blackboard, MODE)?
+                    .into_done()?;
             }
         }
         Ok(())
@@ -68,12 +78,14 @@ pub(super) fn produce_up_to_target_frame(
 
     let start = benchmark.then(Instant::now);
     runtime
-        .step_by(simulation, blackboard, FRAME_DELTA, render_size)
+        .step_by(simulation, blackboard, FRAME_DELTA, render_size, MODE)
+        .and_then(|step| step.into_done())
         .context("Failed to step")?;
     let produced = match render_size {
         Some(render_size) => {
             let image_data = runtime
-                .render(simulation, blackboard, render_size)
+                .render(simulation, blackboard, render_size, MODE)
+                .and_then(|render| render.into_done())
                 .context("Failed to render")?
                 .context("the graph has no output node, so it produced nothing to snapshot")?;
             let cpu_image = runtime
@@ -86,7 +98,8 @@ pub(super) fn produce_up_to_target_frame(
         }
         None => {
             let value = runtime
-                .execute_value(simulation, blackboard)
+                .execute_value(simulation, blackboard, MODE)
+                .and_then(|value| value.into_done())
                 .context("Failed to execute")?
                 .context("the graph has no output node, so it produced nothing to snapshot")?;
             let Value::String(text) = value else {

@@ -8,7 +8,7 @@ pub use state::CallPath;
 pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
-use crate::jobs::InlineSpawn;
+use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use call_pull::CallPull;
@@ -35,7 +35,9 @@ pub(crate) struct InstantiationContext<'a> {
 /// is published in the `CacheStore`, where any pull of any simulation finds
 /// it by key; the others are dropped after their last reader. An op nobody
 /// reaches from the output or a sink never runs. A call pulls the function
-/// it calls, the same way. See `85-IrGraph and OpList.md`,
+/// it calls, the same way. An op whose job is not done is pending, which
+/// the pull keeps as a status of its outputs (`call_pull.rs`). See
+/// `85-IrGraph and OpList.md`,
 /// `graph/key_pass.rs`, `218-Keys and Pull Execution.md`, `219-Cache
 /// Store.md` and `222-Flat Module.md`.
 #[derive(Debug)]
@@ -54,7 +56,16 @@ pub struct LoadedModule {
 pub(crate) struct CallOutput {
     pub data: KeyedData,
     pub warnings: Vec<Error>,
+    /// Computed, in part, from what stands in for a pending op - a previous
+    /// output, a placeholder - so its key says less than what it holds: a
+    /// caller keys what it makes of it by that key too.
+    pub stale: bool,
 }
+
+/// Attached to the error a pull returns when its output is pending and it
+/// has no previous one to show: the op that called it is pending too.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OutputPending;
 
 /// What an op running inside a call reaches of its simulation: the module
 /// to call into, and the state kept under its call path - to change in a
@@ -117,6 +128,9 @@ impl LoadedModule {
         // size, no state.
         let no_variables = Blackboard::default();
         let mut state = SimulationState::new();
+        // Its slow ops' jobs run on the instantiating thread.
+        let table = JobTable::default();
+        let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
         let gpu = context.gpu;
         let mut frame = FrameEncoder::new(
             gpu.clone(),
@@ -131,8 +145,7 @@ impl LoadedModule {
             store: context.store,
             audio_capture: None,
             files_root: context.files_root,
-            // Its slow ops' jobs run on the instantiating thread.
-            spawner: &InlineSpawn,
+            jobs: &jobs,
         };
         let mut warmed = Vec::new();
         let result = (|| -> Result<()> {
@@ -163,14 +176,19 @@ impl LoadedModule {
 
     /// One step of the entry function: the pull of its output and its
     /// sinks, which moves the simulation's state (`223-Step and Render.md`).
+    /// `begins` is false for a step finishing one that was pending, which
+    /// counts as the same step.
     pub(crate) fn step_entry(
         &self,
         state: &mut SimulationState,
+        begins: bool,
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<CallOutput>> {
-        state.begin_step();
+        if begins {
+            state.begin_step();
+        }
         let state = StateAccess::Step(state);
-        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
+        entry_output(self.pull(state, self.module.entry(), CallPath::entry(), &[], shared))
     }
 
     /// One render of the entry function: the pull of its output alone,
@@ -185,7 +203,7 @@ impl LoadedModule {
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<CallOutput>> {
         let state = StateAccess::Render(state);
-        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
+        entry_output(self.pull(state, self.module.entry(), CallPath::entry(), &[], shared))
     }
 
     /// One pull of `function`, called at `path` with `arguments` - what its
@@ -217,6 +235,15 @@ impl LoadedModule {
         }
         result?;
         output
+    }
+}
+
+/// The entry's output, `None` while it is pending with nothing to show yet:
+/// the pull's jobs say which.
+fn entry_output(pulled: Result<Option<CallOutput>>) -> Result<Option<CallOutput>> {
+    match pulled {
+        Err(error) if error.find::<OutputPending>().is_some() => Ok(None),
+        pulled => pulled,
     }
 }
 

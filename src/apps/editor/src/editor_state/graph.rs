@@ -19,7 +19,9 @@ use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::prelude::DataType;
-use runtime::{Runtime, RuntimeHandle, Simulation, register_system_variables};
+use runtime::{
+    Evaluation, EvaluationMode, Runtime, RuntimeHandle, Simulation, register_system_variables,
+};
 use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -312,12 +314,16 @@ impl EditorState {
         let Some(simulation) = preview else {
             return Ok(()); // Nothing compiled yet.
         };
-        let stepped = runtime.step(simulation, blackboard, Some(render_size));
-        let rendered = stepped.and_then(|()| runtime.render(simulation, blackboard, render_size));
-        let image = match rendered {
-            Ok(Some(image)) => image,
-            // A graph with no output node shows nothing.
-            Ok(None) => {
+        // A frame every frame: what is loading shows what stands in for it.
+        let mode = EvaluationMode::Live;
+        let stepped = runtime.step(simulation, blackboard, Some(render_size), mode);
+        let rendered =
+            stepped.and_then(|_| runtime.render(simulation, blackboard, render_size, mode));
+        let image = match rendered.map(Evaluation::value) {
+            Ok(Some(Some(image))) => image,
+            // A graph with no output node shows nothing; `Live` is never
+            // pending.
+            Ok(Some(None) | None) => {
                 self.preview = None;
                 return Ok(());
             }

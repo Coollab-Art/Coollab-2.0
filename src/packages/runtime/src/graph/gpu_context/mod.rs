@@ -5,7 +5,7 @@ mod resolve;
 
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
-use crate::jobs::Spawn;
+use crate::jobs::PullJobs;
 use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
@@ -60,8 +60,9 @@ pub struct SharedContext<'a> {
     /// What a relative file path resolves against; `None`: the working
     /// directory.
     pub files_root: Option<&'a Path>,
-    /// What runs the jobs the pull's ops hand off.
-    pub spawner: &'a dyn Spawn,
+    /// What runs the jobs the pull's ops hand off, and how the pull takes
+    /// one not done.
+    pub(crate) jobs: &'a PullJobs<'a>,
 }
 
 impl SharedContext<'_> {
@@ -75,7 +76,7 @@ impl SharedContext<'_> {
             store: self.store,
             audio_capture: self.audio_capture,
             files_root: self.files_root,
-            spawner: self.spawner,
+            jobs: self.jobs,
         }
     }
 }
@@ -98,6 +99,10 @@ pub struct GpuContext<'a> {
     /// What degrades the op's output: its own warnings, and those of the
     /// calls it made.
     warnings: Vec<Error>,
+    /// The keys of the outputs of the calls it made that were computed, in
+    /// part, from what stands in for a pending op: what the op's output is
+    /// keyed by instead of its own key (`228-Async Ops as Jobs.md`).
+    stale_calls: Vec<Key>,
 }
 
 impl<'a> GpuContext<'a> {
@@ -115,12 +120,15 @@ impl<'a> GpuContext<'a> {
             handed_over,
             op_key,
             warnings: Vec::new(),
+            stale_calls: Vec::new(),
         }
     }
 
     /// Calls `function` with `arguments`, as the `slot`-th call this op
     /// makes (a switcher's scene, a channel): each slot keeps a state of its
-    /// own. Its warnings become the op's.
+    /// own. Its warnings become the op's. An error when its output is
+    /// pending, which the op passes on: the pull then takes the op as
+    /// pending too.
     pub fn call(
         &mut self,
         slot: usize,
@@ -140,6 +148,9 @@ impl<'a> GpuContext<'a> {
             )?
             .internal_context("a called function has no output")?;
         self.warnings.extend(output.warnings);
+        if output.stale {
+            self.stale_calls.push(output.data.key);
+        }
         Ok(output.data)
     }
 
@@ -151,6 +162,10 @@ impl<'a> GpuContext<'a> {
 
     pub(crate) fn take_warnings(&mut self) -> Vec<Error> {
         std::mem::take(&mut self.warnings)
+    }
+
+    pub(crate) fn take_stale_calls(&mut self) -> Vec<Key> {
+        std::mem::take(&mut self.stale_calls)
     }
 
     /// How many steps the simulation ran, this one included: what a state's

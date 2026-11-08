@@ -1,7 +1,8 @@
 use super::loaded_function::LoadedFunction;
 use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
-use super::{CallOutput, CallScope, LoadedModule};
+use super::{CallOutput, CallScope, LoadedModule, OutputPending};
 use crate::graph::key_pass::{KeyContext, op_key, with_callee_leaves};
+use crate::jobs::{EvaluationMode, JobStatus, Placeholder};
 use crate::prelude::*;
 use std::collections::HashSet;
 use utils::lock;
@@ -19,12 +20,45 @@ pub(super) struct CallPull<'a> {
     /// reader ran. One the plan hands over leaves when that last reader
     /// starts.
     transients: HashMap<OpIndex, TransientOutputs>,
-    /// This pull's keys; `None` for an op that is unreachable, or that the
-    /// warm-up left cold.
+    /// This pull's keys; `None` for an op that is unreachable, pending, or
+    /// that the warm-up left cold.
     keys: Vec<Option<Key>>,
+    /// What each op's outputs are this pull: computed, or what stands in
+    /// for them while a job is not done.
+    statuses: Vec<OpStatus>,
     /// Whether each op's key was asked for in an earlier pull: what its
     /// output is published on (`CacheStore::ask_for`).
     asked_before: Vec<bool>,
+    /// Something this pull computed from stands in for a pending op.
+    stale: bool,
+}
+
+/// What an op's outputs are this pull. Pending is a status the pull keeps,
+/// never something an op sees: an op with a pending input does not run
+/// (`228-Async Ops as Jobs.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpStatus {
+    /// Its own, under its key.
+    Current,
+    /// Its job is not done: its last ready outputs, under their key.
+    LastReady,
+    /// Its job, or an input's, is not done: its placeholder, under the
+    /// placeholder's key.
+    Placeholder(Placeholder),
+    /// Its job, or an input's, is not done, and nothing stands in for it:
+    /// no key, never run.
+    Pending,
+}
+
+/// What running one op gave.
+enum Executed {
+    /// Its outputs, under its key, and whether to publish them.
+    Ready(Option<Arc<KeyedOutputs>>),
+    /// Its outputs, computed from a call's stale output: kept under a key
+    /// of their own, which its readers' keys then follow.
+    Rekeyed,
+    /// Its job, or a call it made, is not done.
+    Pending,
 }
 
 impl<'a> CallPull<'a> {
@@ -42,7 +76,9 @@ impl<'a> CallPull<'a> {
             memory,
             transients: HashMap::new(),
             keys: vec![None; op_count],
+            statuses: vec![OpStatus::Current; op_count],
             asked_before: vec![false; op_count],
+            stale: false,
         }
     }
 
@@ -91,8 +127,11 @@ impl<'a> CallPull<'a> {
             match self.execute_op(module, state, OpIndex(index), key, shared) {
                 // Without asking whether its key was asked for before: a
                 // warmed op's inputs are constants, so its key cannot move.
-                Ok(Some(outputs)) => shared.frame.publish_on_submit(outputs),
-                Ok(None) => {}
+                Ok(Executed::Ready(Some(outputs))) => shared.frame.publish_on_submit(outputs),
+                Ok(Executed::Ready(None)) => {}
+                // A warm-up runs its jobs at once and calls nothing: neither
+                // happens, and the frame that needs the op runs it.
+                Ok(Executed::Rekeyed | Executed::Pending) => self.keys[index] = None,
                 // Left cold: the frame that needs it runs it, and reports it.
                 Err(_) if plan.reads_files[index] => self.keys[index] = None,
                 Err(error) => return Err(error),
@@ -102,6 +141,9 @@ impl<'a> CallPull<'a> {
     }
 
     /// A step pulls the output and the sinks; a render, the output alone.
+    /// An op found pending as it runs - its job not done, a call's output
+    /// pending - gets what stands in for it, and every key after it is
+    /// computed again: its readers are keyed by what they compute from.
     pub(super) fn run(
         &mut self,
         module: &LoadedModule,
@@ -118,39 +160,82 @@ impl<'a> CallPull<'a> {
             &plan.reachable_in_render
         };
         self.compute_keys(|op| reachable[op.0], state.read(), shared)?;
-        self.ask_the_store(in_step, state.read(), shared);
-        let runs = self.ops_to_run(
-            |op| plan.is_root[op.0] && (in_step || !operations[op.0].is_sink()),
-            shared.store,
-        );
+        self.ask_the_store(0, in_step, state.read(), shared);
+        let wanted = |op: OpIndex| plan.is_root[op.0] && (in_step || !operations[op.0].is_sink());
+        let mut ran = vec![false; operations.len()];
         let result = (|| {
-            for (index, &runs) in runs.iter().enumerate() {
-                let (Some(key), true) = (self.keys[index], runs) else {
-                    continue;
-                };
-                let op = OpIndex(index);
-                let published = self.execute_op(module, state.reborrow(), op, key, shared)?;
-                if let Some(outputs) = published
-                    && self.asked_before[index]
-                {
-                    state.read().keep_in_working_set(outputs.clone());
-                    shared.frame.publish_on_submit(outputs);
-                }
-                for operand in operations[index].input_operations() {
-                    if plan.last_reader[operand.0] == Some(op) {
-                        self.transients.remove(&operand);
+            'attempt: loop {
+                let runs = self.ops_to_run(wanted, shared.store);
+                for (index, &runs) in runs.iter().enumerate() {
+                    let (Some(key), true, false) = (self.keys[index], runs, ran[index]) else {
+                        continue;
+                    };
+                    let op = OpIndex(index);
+                    ran[index] = true;
+                    let executed = self.execute_op(module, state.reborrow(), op, key, shared)?;
+                    for operand in operations[index].input_operations() {
+                        if plan.last_reader[operand.0] == Some(op) {
+                            self.transients.remove(&operand);
+                        }
+                    }
+                    match executed {
+                        Executed::Ready(published) => {
+                            let is_placeholder =
+                                matches!(self.statuses[index], OpStatus::Placeholder(_));
+                            if let Some(outputs) = published
+                                && (self.asked_before[index] || is_placeholder)
+                            {
+                                state.read().keep_in_working_set(outputs.clone());
+                                shared.frame.publish_on_submit(outputs);
+                            }
+                        }
+                        Executed::Rekeyed => {
+                            self.stale = true;
+                            self.key_again_after(op, reachable, in_step, state.read(), shared)?;
+                            continue 'attempt;
+                        }
+                        Executed::Pending => {
+                            let (status, key) =
+                                self.stand_in(op, &operations[index], shared.jobs.mode);
+                            self.statuses[index] = status;
+                            self.keys[index] = key;
+                            self.stale = true;
+                            // A placeholder runs, to make its outputs.
+                            ran[index] = false;
+                            self.key_again_after(op, reachable, in_step, state.read(), shared)?;
+                            continue 'attempt;
+                        }
                     }
                 }
+                return Ok(());
             }
-            Ok(())
         })();
         // What a reader that did not run left behind.
         self.transients.clear();
         result
     }
 
-    /// The key of every op `include` accepts, in index order: an operand's
-    /// key is there before its consumer's.
+    /// Keys again every reachable op after `op`, whose key changed, and asks
+    /// the store for them.
+    fn key_again_after(
+        &mut self,
+        op: OpIndex,
+        reachable: &[bool],
+        in_step: bool,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        for index in op.0 + 1..self.keys.len() {
+            self.keys[index] = None;
+            self.statuses[index] = OpStatus::Current;
+        }
+        self.compute_keys(|later| later.0 > op.0 && reachable[later.0], state, shared)?;
+        self.ask_the_store(op.0 + 1, in_step, state, shared);
+        Ok(())
+    }
+
+    /// The key and the status of every op `include` accepts, in index order:
+    /// an operand's are there before its consumer's.
     fn compute_keys(
         &mut self,
         include: impl Fn(OpIndex) -> bool,
@@ -163,31 +248,94 @@ impl<'a> CallPull<'a> {
             if !include(op) {
                 continue;
             }
-            let key = {
-                let ctx = self.key_context(state, shared);
-                op_key(op, operation, &ctx).and_then(|key| {
-                    with_callee_leaves(op, key, &function.plan.callee_leaves[index], &ctx)
-                })
+            let (status, key) = self.status_and_key(op, operation, state, shared)?;
+            if status != OpStatus::Current {
+                self.stale = true;
             }
-            .with_context(|| format!("Keying operation \"{}\"", operation.display_label()))?;
-            self.keys[index] = Some(key);
+            self.statuses[index] = status;
+            self.keys[index] = key;
         }
         Ok(())
     }
 
-    /// Asks the store for every key whose output may be kept: notes which
-    /// were asked for before, keeps what it holds in the working set, and
-    /// adopts or publishes each root's. A render only looks, and publishes
-    /// no op output: what it asks for is its step's, or an export's that
-    /// nobody asks for again.
+    /// What `op`'s outputs are this pull, and their key: an op with a
+    /// pending input stops it at its placeholder in `Live`, and is pending
+    /// otherwise; an op whose job is under way and not done gets what
+    /// stands in for it.
+    fn status_and_key(
+        &self,
+        op: OpIndex,
+        operation: &Operation,
+        state: &SimulationState,
+        shared: &SharedContext<'_>,
+    ) -> Result<(OpStatus, Option<Key>)> {
+        let input_pending = operation
+            .input_operations()
+            .iter()
+            .any(|operand| self.statuses[operand.0] == OpStatus::Pending);
+        if input_pending {
+            return Ok(
+                match (shared.jobs.mode, operation.placeholder_while_pending()) {
+                    (EvaluationMode::Live, Some(placeholder)) => (
+                        OpStatus::Placeholder(placeholder),
+                        Some(placeholder.key()),
+                    ),
+                    (EvaluationMode::Live | EvaluationMode::Await, _) => (OpStatus::Pending, None),
+                },
+            );
+        }
+        let key = {
+            let ctx = self.key_context(state, shared);
+            op_key(op, operation, &ctx).and_then(|key| {
+                with_callee_leaves(op, key, &self.function.plan.callee_leaves[op.0], &ctx)
+            })
+        }
+        .with_context(|| format!("Keying operation \"{}\"", operation.display_label()))?;
+        if shared.jobs.is_pending(key) {
+            return Ok(self.stand_in(op, operation, shared.jobs.mode));
+        }
+        Ok((OpStatus::Current, Some(key)))
+    }
+
+    /// What stands in for `op`'s outputs while they are pending: in `Live`,
+    /// its last ready ones, else its placeholder.
+    fn stand_in(
+        &self,
+        op: OpIndex,
+        operation: &Operation,
+        mode: EvaluationMode,
+    ) -> (OpStatus, Option<Key>) {
+        match mode {
+            EvaluationMode::Await => (OpStatus::Pending, None),
+            EvaluationMode::Live => {
+                if let Some(last_ready) = &self.memory.last_ready[op.0] {
+                    return (OpStatus::LastReady, Some(last_ready.key));
+                }
+                match operation.placeholder_while_pending() {
+                    Some(placeholder) => (
+                        OpStatus::Placeholder(placeholder),
+                        Some(placeholder.key()),
+                    ),
+                    None => (OpStatus::Pending, None),
+                }
+            }
+        }
+    }
+
+    /// Asks the store for every key from op `first` on whose output may be
+    /// kept: notes which were asked for before, keeps what it holds in the
+    /// working set, and adopts or publishes each root's. A render only
+    /// looks, and publishes no op output: what it asks for is its step's,
+    /// or an export's that nobody asks for again.
     fn ask_the_store(
         &mut self,
+        first: usize,
         in_step: bool,
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
     ) {
         let plan = &self.function.plan;
-        for (index, key) in self.keys.clone().into_iter().enumerate() {
+        for (index, key) in self.keys.clone().into_iter().enumerate().skip(first) {
             let (Some(key), true) = (key, plan.publishes[index]) else {
                 continue;
             };
@@ -246,7 +394,8 @@ impl<'a> CallPull<'a> {
     /// Which ops run: a `wanted` op whose output is not at hand, then each
     /// operand of something that runs whose output is not at hand either.
     /// A consumer comes after its operands, so one walk back from the end
-    /// decides it; an output at hand cuts its whole upstream.
+    /// decides it; an output at hand cuts its whole upstream, and so does
+    /// what stands in for a pending op.
     fn ops_to_run(&self, wanted: impl Fn(OpIndex) -> bool, store: &CacheStore) -> Vec<bool> {
         let operations = &self.function.function.operations;
         let mut runs = vec![false; operations.len()];
@@ -258,7 +407,7 @@ impl<'a> CallPull<'a> {
             if wanted(op) && !self.has_output(op, key, store) {
                 runs[index] = true;
             }
-            if !runs[index] {
+            if !runs[index] || self.statuses[index] != OpStatus::Current {
                 continue;
             }
             for operand in operations[index].input_operations() {
@@ -272,19 +421,25 @@ impl<'a> CallPull<'a> {
         runs
     }
 
-    /// Whether `op`'s output under `key` is at hand: a root's last output, or
-    /// a published entry of the store.
+    /// Whether `op`'s output under `key` is at hand: a root's last output,
+    /// its last ready output, one this pull made, or a published entry of
+    /// the store.
     fn has_output(&self, op: OpIndex, key: Key, store: &CacheStore) -> bool {
-        self.memory.root_outputs[op.0]
-            .as_ref()
-            .is_some_and(|outputs| outputs.key == key)
-            || (self.function.plan.publishes[op.0] && store.get(key).is_some())
+        let is_under_key =
+            |kept: &Option<Arc<KeyedOutputs>>| kept.as_ref().is_some_and(|kept| kept.key == key);
+        let may_be_published = self.function.plan.publishes[op.0]
+            || matches!(self.statuses[op.0], OpStatus::Placeholder(_));
+        is_under_key(&self.memory.root_outputs[op.0])
+            || is_under_key(&self.memory.last_ready[op.0])
+            || self.transients.contains_key(&op)
+            || (may_be_published && store.get(key).is_some())
     }
 
     fn inputs<'b>(&'b self, store: &'b CacheStore) -> OpInputs<'b> {
         OpInputs {
             transients: &self.transients,
             root_outputs: &self.memory.root_outputs,
+            last_ready: &self.memory.last_ready,
             store,
             keys: &self.keys,
             sources: &self.function.function.sources,
@@ -310,12 +465,15 @@ impl<'a> CallPull<'a> {
         }
     }
 
-    /// Runs one op and keeps its outputs under `key` - as the call's root, or
-    /// as a transient until its last reader - and returns them when the plan
-    /// publishes them, for the caller to publish. Its operands' outputs must
-    /// be at hand; the ones the plan hands over leave the transients for the
-    /// op, which owns them and drops them after. What degrades its outputs
-    /// comes along: the op's own warnings, its calls' and its operands'.
+    /// Runs one op - or makes its placeholder - and keeps its outputs under
+    /// `key`: as the call's root, or as a transient until its last reader.
+    /// Returns them when the plan publishes them, for the caller to publish.
+    /// Its operands' outputs must be at hand; the ones the plan hands over
+    /// leave the transients for the op, which owns them and drops them
+    /// after. What degrades its outputs comes along: the op's own warnings,
+    /// its calls' and its operands'. A job it hands off runs through the
+    /// pull's jobs, and its result, when done, is the op's outputs, kept as
+    /// its last ready ones too.
     fn execute_op(
         &mut self,
         module: &LoadedModule,
@@ -323,12 +481,19 @@ impl<'a> CallPull<'a> {
         op: OpIndex,
         key: Key,
         shared: &mut SharedContext<'_>,
-    ) -> Result<Option<Arc<KeyedOutputs>>> {
+    ) -> Result<Executed> {
         let function = self.function;
-        let plan = &function.plan;
         let operation = &function.function.operations[op.0];
+        if let OpStatus::Placeholder(placeholder) = self.statuses[op.0] {
+            let outputs = KeyedOutputs {
+                key,
+                outputs: placeholder.outputs(),
+                warnings: Vec::new(),
+            };
+            return Ok(Executed::Ready(self.keep(op, outputs, true)));
+        }
         let handed_over = self.hand_over_operands(op);
-        let (outputs, mut warnings) = {
+        let (outputs, mut warnings, stale_calls, from_job) = {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
                 module,
@@ -338,19 +503,26 @@ impl<'a> CallPull<'a> {
                 op,
             };
             let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, handed_over, key);
-            let outputs = match operation.execute(&mut ctx) {
-                Ok(Execution::Ready(outputs)) => Ok(outputs),
-                Ok(Execution::Job(job)) => ctx
-                    .shared
-                    .spawner
-                    .spawn(job)
-                    .try_result()
-                    .internal_context("a job is still running, which no pull waits for yet")
-                    .and_then(|result| result),
-                Err(error) => Err(error),
-            }
-            .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
-            (outputs, ctx.take_warnings())
+            let executed = operation.execute(&mut ctx);
+            let (outputs, from_job) = match executed {
+                Ok(Execution::Ready(outputs)) => (Ok(outputs), false),
+                Ok(Execution::Job(job)) => match ctx.shared.jobs.run(key, job) {
+                    JobStatus::Done(result) => (result, true),
+                    JobStatus::Pending => return Ok(Executed::Pending),
+                },
+                Err(error) if error.find::<OutputPending>().is_some() => {
+                    return Ok(Executed::Pending);
+                }
+                Err(error) => (Err(error), false),
+            };
+            let outputs = outputs
+                .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
+            (
+                outputs,
+                ctx.take_warnings(),
+                ctx.take_stale_calls(),
+                from_job,
+            )
         };
         {
             let inputs = self.inputs(shared.store);
@@ -358,18 +530,56 @@ impl<'a> CallPull<'a> {
                 warnings.extend(inputs.operation_warnings(operand)?);
             }
         }
+        lock(&state.read().executed).push((self.path, op));
+        if !stale_calls.is_empty() {
+            // Keyed by what it computed from, which its own key does not
+            // say: the next pull runs it again.
+            let key = Key::of(&(key, stale_calls));
+            self.keys[op.0] = Some(key);
+            let outputs = KeyedOutputs {
+                key,
+                outputs,
+                warnings: deduplicated(warnings),
+            };
+            self.keep(op, outputs, false);
+            return Ok(Executed::Rekeyed);
+        }
         let outputs = KeyedOutputs {
             key,
             outputs,
             warnings: deduplicated(warnings),
         };
-        lock(&state.read().executed).push((self.path, op));
-        if plan.is_root[op.0] {
+        if from_job {
+            let outputs = Arc::new(outputs);
+            self.memory.last_ready[op.0] = Some(outputs.clone());
+            return Ok(Executed::Ready(self.keep(
+                op,
+                Arc::unwrap_or_clone(outputs),
+                function.plan.publishes[op.0],
+            )));
+        }
+        Ok(Executed::Ready(self.keep(
+            op,
+            outputs,
+            function.plan.publishes[op.0],
+        )))
+    }
+
+    /// Keeps `op`'s outputs for the rest of the pull: as the call's root, or
+    /// as a transient until its last reader. Returns them when they are to
+    /// be published.
+    fn keep(
+        &mut self,
+        op: OpIndex,
+        outputs: KeyedOutputs,
+        publish: bool,
+    ) -> Option<Arc<KeyedOutputs>> {
+        if self.function.plan.is_root[op.0] {
             let outputs = Arc::new(outputs);
             self.memory.root_outputs[op.0] = Some(outputs.clone());
-            return Ok(plan.publishes[op.0].then_some(outputs));
+            return publish.then_some(outputs);
         }
-        if plan.publishes[op.0] {
+        if publish {
             let outputs = Arc::new(outputs);
             // Read from here this pull even when it is published: the store
             // may not take it.
@@ -380,7 +590,7 @@ impl<'a> CallPull<'a> {
                     warnings: outputs.warnings.clone(),
                 },
             );
-            return Ok(Some(outputs));
+            return Some(outputs);
         }
         // Moved, not cloned: an output handed over to its reader is then
         // held by the transients alone.
@@ -391,7 +601,7 @@ impl<'a> CallPull<'a> {
                 warnings: outputs.warnings,
             },
         );
-        Ok(None)
+        None
     }
 
     /// The operands' outputs the plan hands over to `reader`, out of the
@@ -421,7 +631,9 @@ impl<'a> CallPull<'a> {
     }
 
     /// The call's output, with its key and what degrades it: an op's, or a
-    /// source's - an argument passed through, a constant.
+    /// source's - an argument passed through, a constant. An output op that
+    /// is pending shows its previous output, an error carrying
+    /// [`OutputPending`] when it has none.
     pub(super) fn output(&self, shared: &SharedContext<'_>) -> Result<Option<CallOutput>> {
         let Some(output) = self.function.function.output else {
             return Ok(None);
@@ -429,6 +641,10 @@ impl<'a> CallPull<'a> {
         Ok(match output {
             OutputPinRef::Operation { op, output } => {
                 let Some(outputs) = &self.memory.root_outputs[op.0] else {
+                    if self.statuses[op.0] == OpStatus::Pending {
+                        return Err(internal_error!("the call's output is pending")
+                            .attach(OutputPending));
+                    }
                     return Ok(None);
                 };
                 let data = outputs.output(op, output)?.clone();
@@ -438,6 +654,7 @@ impl<'a> CallPull<'a> {
                         data,
                     },
                     warnings: outputs.warnings.clone(),
+                    stale: self.stale,
                 })
             }
             OutputPinRef::Source(_) => {
@@ -448,6 +665,7 @@ impl<'a> CallPull<'a> {
                         data: inputs.resolve_data(output, shared.variables, shared.render_size)?,
                     },
                     warnings: Vec::new(),
+                    stale: false,
                 })
             }
         })

@@ -8,7 +8,7 @@ use crate::command::CommandOutput;
 use crate::editor_state::GpuLane;
 use crate::files;
 use crate::preview::encode_png;
-use runtime::PendingReadback;
+use runtime::{EvaluationMode, PendingReadback};
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
@@ -36,7 +36,8 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                 user_error!("nothing is compiled yet").fix("wait for the preview to compile")
             })?;
             let image = runtime
-                .render(simulation, blackboard, size)?
+                .render(simulation, blackboard, size, EvaluationMode::Await)?
+                .into_done()?
                 .ok_or_else(|| {
                     user_error!("the graph has no output node, so there is no image to export")
                         .fix("connect a node to the output")

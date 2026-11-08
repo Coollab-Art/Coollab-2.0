@@ -5,7 +5,10 @@ use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::ImageData;
-use crate::jobs::{InlineSpawn, Spawn};
+use crate::jobs::{
+    Evaluation, EvaluationMode, InlineSpawn, JobHandle, JobTable, PendingJobs, PullJobs, Spawn,
+};
+use std::sync::PoisonError;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -41,6 +44,8 @@ pub struct Runtime {
     /// What runs the jobs ops hand off: `InlineSpawn` until the app sets
     /// its own.
     spawner: Arc<dyn Spawn>,
+    /// The jobs under way, shared by every simulation.
+    jobs: JobTable,
 }
 
 impl Runtime {
@@ -94,6 +99,7 @@ impl Runtime {
             pull_count: 0,
             files_root: None,
             spawner: Arc::new(InlineSpawn),
+            jobs: JobTable::default(),
         }
     }
 
@@ -274,9 +280,10 @@ impl Runtime {
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
         render_size: Option<ImageSize>,
-    ) -> Result<()> {
+        mode: EvaluationMode,
+    ) -> Result<Evaluation<()>> {
         let real_delta = simulation.take_real_delta();
-        self.step_by(simulation, variables, real_delta, render_size)
+        self.step_by(simulation, variables, real_delta, render_size, mode)
     }
 
     /// Advances the clocks (`Simulation::advance_clocks`), then runs what
@@ -284,18 +291,24 @@ impl Runtime {
     /// output at `render_size`, which a render at that size then finds done.
     /// The one call that changes a simulation: once per frame, before
     /// rendering it. `render_size` is `None` for a graph whose output is a
-    /// value. See `223-Step and Render.md`.
+    /// value. A step after one that was `Pending` finishes it instead: it
+    /// advances no clock, and `real_delta` is ignored. See `223-Step and
+    /// Render.md`.
     pub fn step_by(
         &mut self,
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
         real_delta: std::time::Duration,
         render_size: Option<ImageSize>,
-    ) -> Result<()> {
-        // A failed step leaves no warning of the last one standing.
-        simulation.warnings.clear();
-        simulation.advance_clocks(variables, real_delta)?;
-        self.store.begin_step();
+        mode: EvaluationMode,
+    ) -> Result<Evaluation<()>> {
+        let begins = !simulation.unfinished_step;
+        if begins {
+            // A failed step leaves no warning of the last one standing.
+            simulation.warnings.clear();
+            simulation.advance_clocks(variables, real_delta)?;
+            self.store.begin_step();
+        }
         let Simulation {
             loaded,
             state,
@@ -303,31 +316,40 @@ impl Runtime {
             generation,
             ..
         } = simulation;
-        *warnings = self.execute(
+        let (evaluation, asked) = self.execute(
             *generation,
             &*variables,
             render_size,
-            |shared| loaded.step_entry(state, shared),
+            mode,
+            |shared| loaded.step_entry(state, begins, shared),
             |output, _| Ok(output.map(|output| output.warnings).unwrap_or_default()),
-        )?;
-        Ok(())
+        );
+        // What it no longer asks for, nobody in it waits on any more.
+        *state.jobs.get_mut().unwrap_or_else(PoisonError::into_inner) = asked;
+        let evaluation = evaluation.map(|evaluation| {
+            evaluation.map(|step_warnings| *warnings = step_warnings)
+        });
+        simulation.unfinished_step = matches!(evaluation, Ok(Evaluation::Pending(_)));
+        evaluation
     }
 
     /// Renders `simulation` as its last step left it, fitted to
     /// `render_size`; `None` for a graph with no output node, which has no
-    /// image to show. What degrades the render is dropped: the warnings shown
-    /// are the step's (`Simulation::warnings`). Publishes no op output, and
-    /// what it changes - an upload published, an op's state behind its lock
-    /// (a video decoder's cursor), the working set - is keyed by content: an
-    /// export at another size between two frames leaves the next frame as it
-    /// would have been. Does NOT present to a window. See `32-Device Loss
-    /// Check in render().md` and `223-Step and Render.md`.
+    /// image to show - or, `Loading`, none to show yet. What degrades the
+    /// render is dropped: the warnings shown are the step's
+    /// (`Simulation::warnings`). Publishes no op output, and what it
+    /// changes - an upload published, an op's state behind its lock (a
+    /// video decoder's cursor), the working set, the jobs it starts - is
+    /// keyed by content: an export at another size between two frames
+    /// leaves the next frame as it would have been. Does NOT present to a window. See
+    /// `32-Device Loss Check in render().md` and `223-Step and Render.md`.
     pub fn render(
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
         render_size: ImageSize,
-    ) -> Result<Option<ImageData>> {
+        mode: EvaluationMode,
+    ) -> Result<Evaluation<Option<ImageData>>> {
         // Enforce the invariant that the graph always outputs an image at the
         // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
@@ -338,10 +360,11 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        self.execute(
+        let (evaluation, asked) = self.execute(
             simulation.generation,
             variables,
             Some(render_size),
+            mode,
             |shared| simulation.loaded.render_entry(&simulation.state, shared),
             |output, ctx| match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
@@ -352,7 +375,9 @@ impl Runtime {
                 Some(_) => Err(internal_error!("Output node should produce an Image")),
                 None => Ok(None),
             },
-        )
+        );
+        simulation.hold_jobs(asked);
+        evaluation
     }
 
     /// Runs a graph whose output is a CPU value rather than an image, and so has
@@ -362,19 +387,22 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-    ) -> Result<Option<Value>> {
-        let output = self.execute(
+        mode: EvaluationMode,
+    ) -> Result<Evaluation<Option<Value>>> {
+        let (evaluation, asked) = self.execute(
             simulation.generation,
             variables,
             None,
+            mode,
             |shared| simulation.loaded.render_entry(&simulation.state, shared),
-            |output, _| Ok(output.map(|output| output.data.data)),
-        )?;
-        match output {
-            Some(Data::Value(value)) => Ok(Some(value)),
-            Some(_) => Err(internal_error!("Output node should produce a Value")),
-            None => Ok(None),
-        }
+            |output, _| match output.map(|output| output.data.data) {
+                Some(Data::Value(value)) => Ok(Some(value)),
+                Some(_) => Err(internal_error!("Output node should produce a Value")),
+                None => Ok(None),
+            },
+        );
+        simulation.hold_jobs(asked);
+        evaluation
     }
 
     /// Downloads from GPU if the ImageData only has a GPU texture.
@@ -388,54 +416,61 @@ impl Runtime {
     /// `finish_output` runs on the output (`None` for a side-effect-only
     /// graph, with no output node) inside the same frame, before its one
     /// submit: what the boundary does to the output - fitting it to the
-    /// render size - is GPU work of the frame too.
+    /// render size - is GPU work of the frame too. Returns the jobs the pull
+    /// asked for, failed or not, for the simulation to hold.
     fn execute<T>(
         &mut self,
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
+        mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Option<CallOutput>>,
         finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
-    ) -> Result<T> {
+    ) -> (Result<Evaluation<T>>, HashMap<Key, JobHandle>) {
         if let Some(error) = self.wgpu.take_device_lost_error() {
-            self.recover_from_device_loss()?;
-            return Err(error.attach(DeviceLost));
+            let recovered = self.recover_from_device_loss();
+            return (recovered.and(Err(error.attach(DeviceLost))), HashMap::new());
         }
         if generation != self.wgpu.gpu.generation {
-            return Err(internal_error!(
-                "the simulation was built for a GPU device that was lost since: instantiate it again"
-            )
-            .attach(DeviceLost));
+            return (
+                Err(internal_error!(
+                    "the simulation was built for a GPU device that was lost since: instantiate it again"
+                )
+                .attach(DeviceLost)),
+                HashMap::new(),
+            );
         }
         // Catch errors left over from a previous frame (e.g. async validation errors
         // produced after the previous render() returned).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error);
+            return (Err(error), HashMap::new());
         }
 
-        let result = self.execute_graph(variables, render_size, pull, finish_output)?;
-
+        let (result, asked) = self.execute_graph(variables, render_size, mode, pull, finish_output);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return Err(error);
+            return (Err(error), asked);
         }
-        Ok(result)
+        (result, asked)
     }
 
     fn execute_graph<T>(
         &mut self,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
+        mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Option<CallOutput>>,
         finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
-    ) -> Result<T> {
+    ) -> (Result<Evaluation<T>>, HashMap<Key, JobHandle>) {
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
         self.audio.poll();
 
         self.pull_count += 1;
         self.store.begin_pull(PullId(self.pull_count));
+        let mut asked = HashMap::new();
         let result = self.in_frame(|runtime, frame| {
+            let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, mode);
             let output = pull(&mut SharedContext {
                 gpu: &runtime.wgpu.gpu,
                 variables,
@@ -444,15 +479,33 @@ impl Runtime {
                 store: &runtime.store,
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
-                spawner: &*runtime.spawner,
-            })?;
-            finish_output(output, &mut runtime.texture_context(frame))
+                jobs: &jobs,
+            });
+            asked = jobs.into_asked();
+            let output = output?;
+            let pending: Vec<JobHandle> = asked
+                .values()
+                .filter(|job| !job.is_done())
+                .cloned()
+                .collect();
+            Ok(match (mode, pending.is_empty()) {
+                (EvaluationMode::Await, false) => Evaluation::Pending(PendingJobs(pending)),
+                // Something stands in for a pending op only while a job
+                // is not done.
+                (EvaluationMode::Live, false) => Evaluation::Loading(finish_output(
+                    output,
+                    &mut runtime.texture_context(frame),
+                )?),
+                (EvaluationMode::Live | EvaluationMode::Await, true) => Evaluation::Done(
+                    finish_output(output, &mut runtime.texture_context(frame))?,
+                ),
+            })
         });
         // A pull that fails still published what it ran.
         let caps = self
             .memory_budget
             .caps(&self.wgpu.gpu.adapter, self.store.bytes_in_use());
         self.store.trim(caps);
-        result
+        (result, asked)
     }
 }

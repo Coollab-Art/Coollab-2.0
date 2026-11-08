@@ -1,3 +1,4 @@
+use crate::jobs::JobHandle;
 use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::any::Any;
@@ -52,6 +53,10 @@ pub(crate) struct SimulationState {
     /// renders included: held, so a trim leaves them be (`223-Step and
     /// Render.md`).
     pub(super) working_set: Mutex<HashMap<Key, Arc<KeyedOutputs>>>,
+    /// The jobs the last step asked for, and every render since: held, so a
+    /// job runs on while the simulation waits on it, and its result stays
+    /// for the pull that takes it (`228-Async Ops as Jobs.md`).
+    pub(crate) jobs: Mutex<HashMap<Key, JobHandle>>,
     /// The ops that ran since the last step began, calls included.
     // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
     // wants for the executor, built the first time someone needs to see it.
@@ -69,6 +74,7 @@ impl SimulationState {
             switchers: HashMap::new(),
             op_states: Mutex::default(),
             working_set: Mutex::default(),
+            jobs: Mutex::default(),
             executed: Mutex::default(),
         }
     }
@@ -148,12 +154,17 @@ pub(super) struct CallMemory {
     /// simulation's state - happened under its key, which a store entry,
     /// written by any simulation, cannot.
     pub(super) root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
+    /// The last outputs each op computed through a job: what a `Live` pull
+    /// shows for the op while its next job is not done
+    /// (`228-Async Ops as Jobs.md`).
+    pub(super) last_ready: Vec<Option<Arc<KeyedOutputs>>>,
 }
 
 impl CallMemory {
     pub(super) fn new(op_count: usize) -> Self {
         Self {
             root_outputs: vec![None; op_count],
+            last_ready: vec![None; op_count],
         }
     }
 }

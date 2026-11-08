@@ -1,6 +1,8 @@
 use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedModule, SimulationState};
+use crate::jobs::JobHandle;
+use utils::lock;
 use crate::prelude::*;
 use std::time::Duration;
 use values::prelude::*;
@@ -31,6 +33,9 @@ pub struct Simulation {
     /// When the clock was last stepped: what the next step's real delta is
     /// measured from.
     last_step: Option<Instant>,
+    /// The last step was `Pending`: the next one finishes it, with the
+    /// clocks where they are.
+    pub(crate) unfinished_step: bool,
 }
 
 impl Simulation {
@@ -46,7 +51,14 @@ impl Simulation {
             generation,
             _audio: audio,
             last_step: None,
+            unfinished_step: false,
         }
+    }
+
+    /// Holds the jobs a render asked for too, until the next step: an
+    /// export awaiting one finds it, and its result, when it renders again.
+    pub(crate) fn hold_jobs(&self, asked: HashMap<Key, JobHandle>) {
+        lock(&self.state.jobs).extend(asked);
     }
 
     /// The real time elapsed since the last call, none on the first, and

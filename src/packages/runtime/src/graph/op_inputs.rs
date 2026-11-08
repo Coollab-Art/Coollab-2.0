@@ -3,14 +3,16 @@ use values::prelude::{ImageSizeValue, Value, hash_value};
 use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
 /// What an operation reads while it executes: the outputs of the ops before
-/// it (this pull's transients, the function's roots, the store's published
-/// entries, found by this pull's keys), the function's source pool, and the
+/// it (this pull's transients, the function's roots, the last ready outputs
+/// standing in for pending ones, the store's published entries, found by
+/// this pull's keys), the function's source pool, and the
 /// arguments the function was called with (`GraphInput` sources). An
 /// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct OpInputs<'a> {
     pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
+    pub(crate) last_ready: &'a [Option<Arc<KeyedOutputs>>],
     pub(crate) store: &'a CacheStore,
     pub(crate) keys: &'a [Option<Key>],
     pub(crate) sources: &'a [Source],
@@ -35,14 +37,16 @@ impl<'a> OpInputs<'a> {
         Ok(self.kept_outputs(op)?.warnings.clone())
     }
 
-    /// `op`'s outputs kept past this pull: the function's root's, or the
-    /// store's.
+    /// `op`'s outputs kept past this pull: the function's root's, its last
+    /// ready ones, or the store's.
     fn kept_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
         let key = self.keys.get(op.0).copied().flatten();
-        if let Some(outputs) = self.root_outputs.get(op.0).and_then(Option::as_ref)
-            && Some(outputs.key) == key
-        {
-            return Ok(outputs.clone());
+        for kept in [self.root_outputs, self.last_ready] {
+            if let Some(outputs) = kept.get(op.0).and_then(Option::as_ref)
+                && Some(outputs.key) == key
+            {
+                return Ok(outputs.clone());
+            }
         }
         key.and_then(|key| self.store.get(key))
             .with_internal_context(|| {

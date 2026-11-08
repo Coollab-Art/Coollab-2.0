@@ -6,7 +6,8 @@ use crate::operations::{
     OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
-use crate::{InlineSpawn, Runtime, Simulation, register_system_variables};
+use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
+use crate::{Runtime, Simulation, register_system_variables};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::time::Duration;
@@ -14,6 +15,7 @@ use values::prelude::*;
 use variables::prelude::*;
 
 mod compute;
+mod jobs;
 mod in_place;
 
 fn shader_module_function(code: &str) -> Function {
@@ -163,17 +165,8 @@ fn frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> Vec<OpIndex> {
-    runtime
-        .step_by(
-            simulation,
-            blackboard,
-            Duration::from_millis(16),
-            Some(size()),
-        )
-        .unwrap();
-    runtime
-        .render(simulation, blackboard, size())
-        .unwrap()
+    runtime.step_by(simulation, blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
+    runtime.render(simulation, blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
         .unwrap();
     simulation.state.executed_ops()
 }
@@ -610,6 +603,8 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             vec![0.0; 4],
         )])),
     };
+    let table = JobTable::default();
+    let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
     let mut gain_out = |blackboard: &Blackboard| {
         let mut frame = FrameEncoder::new(
             runtime.gpu().clone(),
@@ -624,7 +619,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             store: &store,
             audio_capture: None,
             files_root: None,
-            spawner: &InlineSpawn,
+            jobs: &jobs,
         };
         let output = loaded
             .pull(
@@ -675,6 +670,8 @@ fn a_call_with_another_argument_recomputes() {
     let module = loaded_module_of(&runtime, function).unwrap();
     let mut state = SimulationState::new();
     let no_variables = Blackboard::default();
+    let table = JobTable::default();
+    let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
     let mut frame = FrameEncoder::new(
         runtime.gpu().clone(),
         StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
@@ -688,7 +685,7 @@ fn a_call_with_another_argument_recomputes() {
         store: &store,
         audio_capture: None,
         files_root: None,
-        spawner: &InlineSpawn,
+        jobs: &jobs,
     };
     let argument = |samples: Vec<f32>, key: u64| KeyedData {
         key: Key::of(&key),
@@ -754,22 +751,11 @@ fn shown_keys(runtime: &mut Runtime, export_size: Option<ImageSize>) -> Vec<Key>
     let mut blackboard = blackboard();
     (0..3)
         .map(|_| {
-            runtime
-                .step_by(
-                    &mut simulation,
-                    &mut blackboard,
-                    Duration::from_millis(16),
-                    Some(size()),
-                )
-                .unwrap();
+            runtime.step_by(&mut simulation, &mut blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
             if let Some(export_size) = export_size {
-                runtime
-                    .render(&simulation, &blackboard, export_size)
-                    .unwrap();
+                runtime.render(&simulation, &blackboard, export_size, EvaluationMode::Await).unwrap().into_done().unwrap();
             }
-            runtime
-                .render(&simulation, &blackboard, size())
-                .unwrap()
+            runtime.render(&simulation, &blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
                 .unwrap()
                 .key()
         })
@@ -789,16 +775,9 @@ fn a_render_at_the_size_of_the_step_runs_nothing() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
     let mut blackboard = blackboard();
-    runtime
-        .step_by(
-            &mut simulation,
-            &mut blackboard,
-            Duration::from_millis(16),
-            Some(size()),
-        )
-        .unwrap();
+    runtime.step_by(&mut simulation, &mut blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
     let stepped = simulation.state.executed_ops();
-    runtime.render(&simulation, &blackboard, size()).unwrap();
+    runtime.render(&simulation, &blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap();
     assert_eq!(simulation.state.executed_ops(), stepped);
 }
 
@@ -875,17 +854,8 @@ fn pixel_of_a_frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> [u8; 4] {
-    runtime
-        .step_by(
-            simulation,
-            blackboard,
-            Duration::from_millis(16),
-            Some(size()),
-        )
-        .unwrap();
-    let output = runtime
-        .render(simulation, blackboard, size())
-        .unwrap()
+    runtime.step_by(simulation, blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
+    let output = runtime.render(simulation, blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
         .unwrap();
     runtime
         .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))

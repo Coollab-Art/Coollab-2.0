@@ -47,6 +47,12 @@ impl ImageSize {
         height: 1080,
     };
 
+    /// What stands in for an image that has no size of its own yet.
+    pub const ONE_PIXEL: Self = Self {
+        width: 1,
+        height: 1,
+    };
+
     pub fn new(width: u32, height: u32) -> Result<Self> {
         let verify = |name: &str, value: u32| -> Result<()> {
             if value < Self::MIN_DIMENSION {

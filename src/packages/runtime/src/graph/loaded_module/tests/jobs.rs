@@ -1,0 +1,372 @@
+//! Ops whose work is a job, under a spawner that holds every job until the
+//! test releases it: what a `Live` pull shows meanwhile, what an `Await` one
+//! returns, and who shares a job.
+
+use super::*;
+use crate::jobs::{Evaluation, EvaluationMode, Job, JobCompleter, JobHandle, Spawn};
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Mutex;
+use std::task::{Context, Waker};
+
+/// Holds each job it is given until `release`.
+#[derive(Debug, Default)]
+struct HeldSpawn {
+    held: Mutex<Vec<HeldJob>>,
+    spawned: Mutex<usize>,
+}
+
+struct HeldJob(Job, JobCompleter);
+
+impl std::fmt::Debug for HeldJob {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl Spawn for HeldSpawn {
+    fn spawn(&self, job: Job) -> JobHandle {
+        let (handle, completer) = JobHandle::new();
+        self.held.lock().unwrap().push(HeldJob(job, completer));
+        *self.spawned.lock().unwrap() += 1;
+        handle
+    }
+}
+
+impl HeldSpawn {
+    /// Runs every job held, the first spawned first.
+    fn release(&self) {
+        let held = std::mem::take(&mut *self.held.lock().unwrap());
+        for HeldJob(job, completer) in held {
+            completer.complete((job.run)());
+        }
+    }
+
+    fn spawned(&self) -> usize {
+        *self.spawned.lock().unwrap()
+    }
+}
+
+fn runtime_holding_jobs() -> (Runtime, Arc<HeldSpawn>) {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let spawner = Arc::new(HeldSpawn::default());
+    runtime.set_spawner(spawner.clone());
+    (runtime, spawner)
+}
+
+/// A `size` x `size` PNG of one `color`, in `folder`.
+fn image_file(folder: &Path, name: &str, color: [u8; 4], size: u32) -> PathBuf {
+    let path = folder.join(name);
+    image::RgbaImage::from_pixel(size, size, image::Rgba(color))
+        .save(&path)
+        .unwrap();
+    path
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+const TRANSPARENT: [u8; 4] = [0, 0, 0, 0];
+
+fn load_file(path: OutputPinRef, content_hash: Option<u64>) -> Operation {
+    Operation::LoadFile(OpLoadFile {
+        label: None,
+        path: InputPin::new(path),
+        is_hot_reloaded: false,
+        content_hash,
+    })
+}
+
+fn decode_image(bytes: OutputPinRef) -> Operation {
+    Operation::DecodeImage(OpDecodeImage {
+        label: None,
+        data: InputPin::new(bytes),
+    })
+}
+
+fn variable(sources: &mut Vec<Source>, id: &str) -> OutputPinRef {
+    sources.push(Source::Variable(VariableId(id.to_owned())));
+    OutputPinRef::Source(SourceIndex(sources.len() - 1))
+}
+
+/// The image at the path the `path` variable holds, decoded: neither op
+/// warms, so both are jobs at the first frame.
+fn decoded_file(content_hash: Option<u64>) -> Arc<Module> {
+    let mut sources = Vec::new();
+    let path = variable(&mut sources, "path");
+    module_of(Function {
+        operations: vec![load_file(path, content_hash), decode_image(output_of(0))],
+        sources,
+        output: Some(output_of(1)),
+        ..Function::default()
+    })
+}
+
+fn set_path(blackboard: &mut Blackboard, path: &Path) {
+    let value = ValueWithMetadata::Path(PathValue::new(path), PathMetadata::default());
+    set(blackboard, "path", value);
+}
+
+fn set_tint(blackboard: &mut Blackboard, color: Value) {
+    let Value::Color(color) = color else {
+        panic!("a tint is a color");
+    };
+    set(
+        blackboard,
+        "tint",
+        ValueWithMetadata::Color(color, ColorMetadata::default()),
+    );
+}
+
+fn set(blackboard: &mut Blackboard, id: &str, value: ValueWithMetadata) {
+    match blackboard.get_mut(VariableIdRef::new(id)) {
+        Some(variable) => variable.value = value,
+        None => blackboard.register(
+            VariableId(id.to_owned()),
+            NamedVariable {
+                name: id.to_owned(),
+                value,
+            },
+        ),
+    }
+}
+
+/// Steps and renders one `Live` frame: its output's key and first pixel,
+/// and whether it was loading.
+fn live_frame(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    blackboard: &mut Blackboard,
+) -> (Key, [u8; 4], bool) {
+    let mode = EvaluationMode::Live;
+    let stepped = runtime
+        .step_by(simulation, blackboard, Duration::from_millis(16), Some(size()), mode)
+        .unwrap();
+    let rendered = runtime.render(simulation, blackboard, size(), mode).unwrap();
+    let loading = matches!(rendered, Evaluation::Loading(_));
+    assert_eq!(loading, matches!(stepped, Evaluation::Loading(_)));
+    let image = rendered.value().unwrap().unwrap();
+    (image.key(), first_pixel(runtime, &image), loading)
+}
+
+fn first_pixel(runtime: &mut Runtime, image: &ImageData) -> [u8; 4] {
+    runtime
+        .with_frame(|ctx| image.to_cpu_image_rgba8(ctx))
+        .unwrap()
+        .get_pixel(0, 0)
+        .0
+}
+
+fn is_ready(jobs: &mut crate::PendingJobs) -> bool {
+    let mut context = Context::from_waker(Waker::noop());
+    Pin::new(jobs).poll(&mut context).is_ready()
+}
+
+#[test]
+fn a_first_load_serves_the_image_placeholder_until_both_jobs_are_done() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
+    let mut blackboard = blackboard();
+    set_path(&mut blackboard, &red);
+
+    // The file read is pending: its decode serves the image placeholder.
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (TRANSPARENT, true));
+    spawner.release();
+    // The decode is pending: its own placeholder.
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (TRANSPARENT, true));
+    spawner.release();
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (RED, false));
+}
+
+/// The decoded image's size, drawn in the `tint` variable's color.
+fn tinted_at_the_size_of_a_file() -> Arc<Module> {
+    let mut sources = Vec::new();
+    let path = variable(&mut sources, "path");
+    let tint = variable(&mut sources, "tint");
+    module_of(Function {
+        operations: vec![
+            load_file(path, None),
+            decode_image(output_of(0)),
+            Operation::ImageSize(OpImageSize {
+                label: None,
+                image: InputPin::new(output_of(1)),
+            }),
+            flat_color(tint, output_of(2)),
+        ],
+        sources,
+        output: Some(output_of(3)),
+        ..Function::default()
+    })
+}
+
+#[test]
+fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
+    let folder = tempfile::tempdir().unwrap();
+    let small_red = image_file(folder.path(), "red.png", RED, 2);
+    let green_file = image_file(folder.path(), "green.png", GREEN, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(tinted_at_the_size_of_a_file()).unwrap();
+    let mut blackboard = blackboard();
+    set_path(&mut blackboard, &small_red);
+    set_tint(&mut blackboard, red());
+    while live_frame(&mut runtime, &mut simulation, &mut blackboard).2 {
+        spawner.release();
+    }
+    let (from_red_file, _, _) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+
+    set_path(&mut blackboard, &green_file);
+    let (key, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert!(loading);
+    assert_eq!(pixel, RED);
+    // Keyed by the file it was computed from, so it is found, not run.
+    assert_eq!(key, from_red_file);
+    assert_eq!(simulation.state.executed_ops(), []);
+
+    // The frame's other ops still run, from the previous file.
+    set_tint(&mut blackboard, green());
+    let (key, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert!(loading);
+    assert_eq!(pixel, GREEN);
+    assert_ne!(key, from_red_file);
+    assert_eq!(simulation.state.executed_ops(), [OpIndex(3)]);
+
+    // The read, then the decode.
+    let mut loading = true;
+    let mut key = from_red_file;
+    while loading {
+        spawner.release();
+        (key, _, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    // Keyed by the new file: computed again.
+    assert!(simulation.state.executed_ops().contains(&OpIndex(3)));
+    assert_ne!(key, from_red_file);
+}
+
+#[test]
+fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
+    let mut blackboard = blackboard();
+    set_path(&mut blackboard, &red);
+    let mode = EvaluationMode::Await;
+    let mut step = |runtime: &mut Runtime, simulation: &mut Simulation| {
+        runtime
+            .step_by(simulation, &mut blackboard, Duration::from_millis(16), Some(size()), mode)
+            .unwrap()
+    };
+
+    for _ in 0..2 {
+        let Evaluation::Pending(mut jobs) = step(&mut runtime, &mut simulation) else {
+            panic!("the file read, then its decode, is pending");
+        };
+        assert!(!is_ready(&mut jobs));
+        spawner.release();
+        assert!(is_ready(&mut jobs));
+    }
+    assert!(matches!(step(&mut runtime, &mut simulation), Evaluation::Done(())));
+    // The step pending twice was finished twice: one step.
+    assert_eq!(simulation.state.step_count, 1);
+    let image = runtime
+        .render(&simulation, &blackboard, size(), mode)
+        .unwrap()
+        .into_done()
+        .unwrap()
+        .unwrap();
+    assert_eq!(first_pixel(&mut runtime, &image), RED);
+}
+
+#[test]
+fn two_simulations_asking_for_one_file_share_one_job() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut blackboard = blackboard();
+    set_path(&mut blackboard, &red);
+    // Hashed: one key, whichever simulation reads it.
+    let mut first = runtime.instantiate(decoded_file(Some(1))).unwrap();
+    let mut second = runtime.instantiate(decoded_file(Some(1))).unwrap();
+    live_frame(&mut runtime, &mut first, &mut blackboard);
+    live_frame(&mut runtime, &mut second, &mut blackboard);
+    assert_eq!(spawner.spawned(), 1);
+    spawner.release();
+    live_frame(&mut runtime, &mut first, &mut blackboard);
+    live_frame(&mut runtime, &mut second, &mut blackboard);
+    assert_eq!(spawner.spawned(), 2);
+}
+
+#[test]
+fn the_warm_up_runs_its_jobs_at_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let mut sources = Vec::new();
+    let path = constant(&mut sources, Value::Path(PathValue::new(&red)));
+    let module = module_of(Function {
+        operations: vec![load_file(path, Some(1)), decode_image(output_of(0))],
+        sources,
+        output: Some(output_of(1)),
+        ..Function::default()
+    });
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(module).unwrap();
+    assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0), OpIndex(1)]);
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard());
+    assert_eq!((pixel, loading), (RED, false));
+    assert_eq!(spawner.spawned(), 0);
+}
+
+/// What the entry shows is a scene's - a call - whose file is loading: the
+/// call's output, made from a placeholder, is keyed by it, and so is not
+/// kept as the call's once the file is there.
+#[test]
+fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let mut functions = ModuleBuilder::new();
+    let scene = {
+        let mut sources = Vec::new();
+        let path = variable(&mut sources, "path");
+        functions
+            .add(Function {
+                operations: vec![load_file(path, None), decode_image(output_of(0))],
+                sources,
+                output: Some(output_of(1)),
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let entry = Function {
+        operations: vec![Operation::Call(OpCall {
+            label: None,
+            function: scene,
+            arguments: vec![],
+        })],
+        output: Some(output_of(0)),
+        ..Function::default()
+    };
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(entry).unwrap()))
+        .unwrap();
+    let mut blackboard = blackboard();
+    set_path(&mut blackboard, &red);
+
+    let (loading_key, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (TRANSPARENT, true));
+    let mut loading = true;
+    let mut frame = (loading_key, pixel);
+    while loading {
+        spawner.release();
+        let (key, pixel, still_loading) =
+            live_frame(&mut runtime, &mut simulation, &mut blackboard);
+        (frame, loading) = ((key, pixel), still_loading);
+    }
+    assert_eq!(frame.1, RED);
+    assert_ne!(frame.0, loading_key);
+}

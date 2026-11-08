@@ -7,7 +7,10 @@
 //! (`217-Instantiation Off the UI Thread.md`). A render is a pull: every op
 //! output has a content key, and only the ops whose key is not cached run,
 //! all their GPU work recorded into one encoder submitted once
-//! (`218-Keys and Pull Execution.md`). App-agnostic: every app (editor,
+//! (`218-Keys and Pull Execution.md`). Slow work - a file read, a decode -
+//! is a job the app's `Spawn` runs off the pull; until it is done, a `Live`
+//! pull shows what stands in for it and an `Await` one returns `Pending`
+//! (`jobs.rs`, `228-Async Ops as Jobs.md`). App-agnostic: every app (editor,
 //! MapGyver, future tools) drives the same `Runtime`. See
 //! `85-IrGraph and OpList.md`.
 
@@ -49,7 +52,10 @@ pub use gpu::wgpu_context::{
 };
 pub use graph::Key;
 pub use image_data::{ColorSpace, ImageData, PendingReadback, ReadbackData};
-pub use jobs::{InlineSpawn, Job, JobCompleter, JobHandle, JobLane, PendingJobs, Spawn};
+pub use jobs::{
+    Evaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane, PendingJobs,
+    Placeholder, Spawn,
+};
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};
