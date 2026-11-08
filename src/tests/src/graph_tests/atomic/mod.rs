@@ -7,7 +7,10 @@
 use crate::graph_tests;
 
 graph_tests!(
-    aliased_image_copy,
+    aliased_image_copy {
+        test_cpu_image,
+        test_gpu_image,
+    },
     flat_color_image,
     frame_history_delay,
     frame_history_difference,

@@ -162,7 +162,9 @@ impl ImageData {
     /// texture when nothing else holds it and its usage allows the write,
     /// otherwise one nobody else sees - a copy when the write reads the
     /// content (`WriteMode::Update`), a fresh texture of its spec when it
-    /// does not (`WriteMode::Overwrite`). The op must own the image
+    /// does not (`WriteMode::Overwrite`). A CPU image is copied from its
+    /// upload when one exists, and otherwise uploaded straight into the
+    /// texture written, keeping no upload. The op must own the image
     /// (`GpuContext::take`): a clone it resolved is never uniquely held. Only
     /// mip 0 is written - a caller that keeps the content must regenerate
     /// mipmaps. See `225-Ownership and In-Place Writes.md`.
@@ -179,7 +181,24 @@ impl ImageData {
             return Ok(ImageData { key, ..self });
         }
         match mode {
-            WriteMode::Update => self.deep_copy(key, ctx),
+            WriteMode::Update => {
+                let copy_source = match &self.content {
+                    ImageContent::Gpu(texture) => texture.clone(),
+                    ImageContent::Cpu(cpu) => match self.existing_upload(ctx) {
+                        Some(upload) => upload,
+                        None => {
+                            let format = self.color_space.default_texture_format();
+                            let texture = ctx.acquire_texture(&writable_spec(upload_spec(
+                                self.size()?,
+                                format,
+                            )))?;
+                            write_cpu_pixels(ctx, &texture, cpu, format)?;
+                            return Ok(ImageData::from_gpu(key, texture, self.color_space));
+                        }
+                    },
+                };
+                copied(&copy_source, key, self.color_space, ctx)
+            }
             WriteMode::Overwrite => {
                 let spec = match &self.content {
                     ImageContent::Gpu(texture) => texture.spec(),
@@ -191,51 +210,6 @@ impl ImageData {
                 Ok(ImageData::from_gpu(key, fresh, self.color_space))
             }
         }
-    }
-
-    /// GPU deep copy into a freshly pooled texture with the same spec, so a
-    /// consuming op can write into the copy while the original stays intact:
-    /// `key` is what the copy will hold once written.
-    fn deep_copy(&self, key: Key, ctx: &mut TextureContext<'_>) -> Result<ImageData> {
-        let source = self.as_gpu_texture(ctx)?;
-        let size = ImageSize::new_clamped(source.width(), source.height());
-        let destination = ctx.acquire_texture(&writable_spec(source.spec()))?;
-
-        // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
-        // otherwise a blit render pass (library images are uploaded without
-        // `COPY_SRC`; depth sources always have it - see `OpUninitializedDepth` - since
-        // depth formats can't blit).
-        if source.usage().contains(wgpu::TextureUsages::COPY_SRC) {
-            ctx.frame.encoder().copy_texture_to_texture(
-                source.as_image_copy(),
-                destination.as_image_copy(),
-                wgpu::Extent3d {
-                    width: size.width(),
-                    height: size.height(),
-                    depth_or_array_layers: 1,
-                },
-            );
-        } else {
-            let blitter = ctx.blitter(source.format());
-            blitter.blit(
-                &ctx.gpu.device,
-                ctx.frame.encoder(),
-                &source.create_view(&Default::default()),
-                &destination.create_view(&wgpu::TextureViewDescriptor {
-                    // Render attachment must target exactly one mip level
-                    base_mip_level: 0,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                }),
-                BlitSettings {
-                    dst_rect: Rect::from_size(size),
-                    // Same-size blit: Nearest copies texels exactly.
-                    filter: wgpu::FilterMode::Nearest,
-                    src_is_srgb: false,
-                },
-            );
-        }
-        Ok(ImageData::from_gpu(key, destination, self.color_space()))
     }
 
     fn resized_gpu(
@@ -661,20 +635,83 @@ fn submit_gpu_readback(
     })
 }
 
+/// `source` copied on the GPU into a fresh texture of its spec, which a
+/// consuming op can write while the original stays intact: `key` is what the
+/// copy will hold once written.
+fn copied(
+    source: &PooledTexture,
+    key: Key,
+    color_space: ColorSpace,
+    ctx: &mut TextureContext<'_>,
+) -> Result<ImageData> {
+    let size = ImageSize::new_clamped(source.width(), source.height());
+    let destination = ctx.acquire_texture(&writable_spec(source.spec()))?;
+
+    // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
+    // otherwise a blit render pass (library images are uploaded without
+    // `COPY_SRC`; depth sources always have it - see `OpUninitializedDepth` - since
+    // depth formats can't blit).
+    if source.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+        ctx.frame.encoder().copy_texture_to_texture(
+            source.as_image_copy(),
+            destination.as_image_copy(),
+            wgpu::Extent3d {
+                width: size.width(),
+                height: size.height(),
+                depth_or_array_layers: 1,
+            },
+        );
+    } else {
+        let blitter = ctx.blitter(source.format());
+        blitter.blit(
+            &ctx.gpu.device,
+            ctx.frame.encoder(),
+            &source.create_view(&Default::default()),
+            &destination.create_view(&wgpu::TextureViewDescriptor {
+                // Render attachment must target exactly one mip level
+                base_mip_level: 0,
+                mip_level_count: Some(1),
+                ..Default::default()
+            }),
+            BlitSettings {
+                dst_rect: Rect::from_size(size),
+                // Same-size blit: Nearest copies texels exactly.
+                filter: wgpu::FilterMode::Nearest,
+                src_is_srgb: false,
+            },
+        );
+    }
+    Ok(ImageData::from_gpu(key, destination, color_space))
+}
+
 fn convert_cpu_image_to_gpu(
     ctx: &mut TextureContext<'_>,
     img: &CpuImage,
     format: wgpu::TextureFormat,
 ) -> Result<PooledTexture> {
+    let (width, height) = img.0.dimensions();
+    let texture = ctx.acquire_texture(&upload_spec(
+        ImageSize::new_clamped(width, height),
+        format,
+    ))?;
+    write_cpu_pixels(ctx, &texture, img, format)?;
+    ctx.generate_mipmaps(&texture);
+    Ok(texture)
+}
+
+/// Uploads `img` into mip 0 of `texture`, a `format` texture of its size.
+fn write_cpu_pixels(
+    ctx: &mut TextureContext<'_>,
+    texture: &wgpu::Texture,
+    img: &CpuImage,
+    format: wgpu::TextureFormat,
+) -> Result<()> {
     let img: &image::DynamicImage = img.0.as_ref();
     let (width, height) = img.dimensions();
     let size = ImageSize::new_clamped(width, height);
     let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
-    let texture = ctx.acquire_texture(&upload_spec(size, format))?;
     ctx.frame
-        .write_texture(&texture, &bytes, bytes_per_pixel * size.width(), size)?;
-    ctx.generate_mipmaps(&texture);
-    Ok(texture)
+        .write_texture(texture, &bytes, bytes_per_pixel * size.width(), size)
 }
 
 /// The texture CPU pixels of `size` are uploaded into.
@@ -774,5 +811,38 @@ mod tests {
         let second_pull = uploads_in_pull(&runtime, &store, 2, &[red(1)]);
         let third_pull = uploads_in_pull(&runtime, &store, 3, &[red(1)]);
         assert_eq!(second_pull, third_pull);
+    }
+
+    /// A CPU image written while its upload exists is copied from that
+    /// upload, not uploaded again: the upload is painted green, so the
+    /// written image shows which one it came from.
+    #[test]
+    fn a_written_cpu_image_is_copied_from_its_existing_upload() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        store.begin_pull(PullId(1));
+        let gpu = runtime.gpu();
+        let mut frame = FrameEncoder::new(
+            gpu.clone(),
+            wgpu::util::StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
+            store.clone(),
+        );
+        let mut ctx = TextureContext {
+            gpu,
+            store: &store,
+            frame: &mut frame,
+        };
+        let image = red(1);
+        let size = image.size().unwrap();
+        let upload = image.as_gpu_texture(&mut ctx).unwrap();
+        let green = [0, 255, 0, 255].repeat(size.pixels_count() as usize);
+        ctx.frame
+            .write_texture(&upload, &green, 4 * size.width(), size)
+            .unwrap();
+        let written = image
+            .into_writable(Key::of(&2u8), WriteMode::Update, &mut ctx)
+            .unwrap();
+        let pixels = written.to_cpu_image_rgba8(&mut ctx).unwrap();
+        assert_eq!(pixels.get_pixel(0, 0).0, [0, 255, 0, 255]);
     }
 }

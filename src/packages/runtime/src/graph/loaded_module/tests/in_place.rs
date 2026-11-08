@@ -116,6 +116,28 @@ fn a_cleared_cpu_image_is_replaced_without_an_upload() {
     assert_eq!(textures.created_bytes, 0);
 }
 
+/// A loaded attachment that is a CPU image nothing uploaded: its pixels go
+/// straight into the texture the pass writes, with no upload beside it.
+#[test]
+fn a_loaded_cpu_image_is_uploaded_straight_into_the_texture_written() {
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
+    operations.extend([
+        flat_color(pins.red, pins.render_size),                 // 3
+        color_attachment(output_of(3), None),                   // 4
+        render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
+    ]);
+    let textures = textures_after_one_frame(
+        function_of(operations, sources, 5),
+        &[upload_spec(size(), FORMAT)],
+    );
+    assert_eq!(textures.output, textures.seeded[0]);
+    assert_eq!(textures.created_bytes, 0);
+    // The white triangle covers the bottom-left half, the loaded red the rest.
+    assert_eq!(textures.output_pixels.get_pixel(0, 3).0, [255, 255, 255, 255]);
+    assert_eq!(textures.output_pixels.get_pixel(3, 0).0, [255, 0, 0, 255]);
+}
+
 /// Two pins of one op reading an output are two readers of it.
 #[test]
 fn an_output_read_by_two_pins_of_one_op_is_not_handed_over() {
@@ -291,6 +313,7 @@ struct ChainTextures {
     /// The textures the chain's images are given, one per seeded spec.
     seeded: Vec<wgpu::Texture>,
     output: wgpu::Texture,
+    output_pixels: image::RgbaImage,
     /// The newest image of `RING`, when the chain writes one.
     ring: Option<wgpu::Texture>,
     /// The bytes of the textures the frame created: none when every write
@@ -336,10 +359,14 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
         .1
         .vram
         .saturating_sub(bytes_before);
+    let output_pixels = runtime
+        .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
+        .unwrap();
     let mut texture_of =
         |image: &ImageData| (*runtime.with_frame(|ctx| image.as_gpu_texture(ctx)).unwrap()).clone();
     ChainTextures {
         output: texture_of(&output),
+        output_pixels,
         ring: ring.as_ref().map(&mut texture_of),
         seeded,
         created_bytes,
