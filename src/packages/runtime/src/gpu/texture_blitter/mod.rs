@@ -214,6 +214,8 @@ impl TextureBlitter {
             },
             _padding: [0; 3],
         };
+        // TODO(Runtime) Go through `GpuContext::upload_buffer()` like every other buffer
+        // (`guidelines/runtime.md`): `create_buffer_init` panics after device loss.
         let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("TextureBlitter::params"),
             contents: bytemuck::bytes_of(&params),
