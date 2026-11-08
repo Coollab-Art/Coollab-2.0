@@ -12,7 +12,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
     WhenUnwanted,
 };
-use utils::{Error, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Attached to a report that could not be sent, so the UI can offer to save
 /// it instead.
@@ -160,5 +160,5 @@ fn post(endpoint: &str, report: &Report) -> Result<String> {
     answer["id"]
         .as_str()
         .map(ToOwned::to_owned)
-        .ok_or_else(|| internal_error!("the feedback endpoint answered no report id: {answer}"))
+        .with_internal_context(|| format!("the feedback endpoint answered no report id: {answer}"))
 }

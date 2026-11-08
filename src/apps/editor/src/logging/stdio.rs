@@ -9,7 +9,7 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use utils::{Error, Result, internal_error};
+use utils::{Error, OptionExt, Result, internal_error};
 
 /// The two streams captured. What is left of the console the process had,
 /// for the log's own console output: writing it to stdout now would feed
@@ -139,7 +139,7 @@ mod os {
                 .internal_context("could not create a pipe for the log"));
         }
         let read_end =
-            file_of(fds[0]).ok_or_else(|| internal_error!("the log's pipe has no handle"))?;
+            file_of(fds[0]).internal_context("the log's pipe has no handle")?;
         Ok((read_end, fds[1]))
     }
 

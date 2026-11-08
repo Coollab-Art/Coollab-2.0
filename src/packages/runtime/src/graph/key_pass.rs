@@ -2,7 +2,8 @@
 //! before a pull: an op is a pure function of its inputs, so its key is its
 //! configuration hash chained with its inputs' keys, and nothing per op is
 //! needed. The exceptions are listed here, in one exhaustive match
-//! (`key_kind`), so a new op kind has to say where it belongs. See `218-Keys and Pull Execution.md`.
+//! (`key_kind`), so a new op kind has to say where it belongs. See
+//! `218-Keys and Pull Execution.md`.
 
 use crate::audio::AudioCapture;
 use crate::graph::loaded_module::SimulationState;
@@ -59,23 +60,31 @@ pub(crate) enum KeyKind {
 impl KeyKind {
     /// What the key reads beyond the op's inputs that changes from outside
     /// the function; `None` when nothing does.
-    pub(crate) fn leaf(self) -> Option<Leaf> {
+    pub(crate) fn leaf(self) -> Option<ExternalLeaf> {
         match self {
             KeyKind::Pure => None,
-            KeyKind::Switcher | KeyKind::FrameHistoryRead => Some(Leaf::State),
-            KeyKind::AudioCapture => Some(Leaf::AudioCapture),
-            KeyKind::UnhashedFile => Some(Leaf::FilesRoot),
+            KeyKind::Switcher | KeyKind::FrameHistoryRead => Some(ExternalLeaf::State),
+            KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
+            KeyKind::UnhashedFile => Some(ExternalLeaf::FilesRoot),
         }
     }
 }
 
-/// What a key depends on that changes from outside the function: a source
-/// read by a pin, or what an exceptional `KeyKind` folds in.
+/// What a key depends on that changes from outside the op: one of the
+/// function's arguments, or what changes from outside the function.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Leaf {
+    Argument(usize),
+    External(ExternalLeaf),
+}
+
+/// What a key depends on that changes from outside the function: a source
+/// read by a pin, or what an exceptional `KeyKind` folds in. Ordered, so a
+/// function's set of them hashes the same on every load.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum ExternalLeaf {
     Variable(VariableId),
     RenderSize,
-    Argument(usize),
     /// The simulation's state, which a step moves: a function reading it is
     /// keyed by the step, in its caller.
     // TODO(Runtime) Coarser than the op's own key - a switcher's version, a
@@ -84,6 +93,19 @@ pub(crate) enum Leaf {
     State,
     AudioCapture,
     FilesRoot,
+}
+
+impl ExternalLeaf {
+    /// The key of what this leaf reads, this pull, for `op`.
+    fn current_key(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
+        Ok(match self {
+            ExternalLeaf::Variable(id) => variable_key(ctx.variables, id)?,
+            ExternalLeaf::RenderSize => render_size_key(ctx.render_size)?,
+            ExternalLeaf::State => Key::of(&(state_owner(op, ctx), ctx.state.step_count)),
+            ExternalLeaf::AudioCapture => Key::of(&ctx.audio_capture.map(AudioCapture::version)),
+            ExternalLeaf::FilesRoot => Key::of(&(ctx.state.instance, ctx.files_root)),
+        })
+    }
 }
 
 pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
@@ -167,12 +189,11 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         }
         KeyKind::AudioCapture => Ok(Key::of(&(
             config,
-            ctx.audio_capture.map(AudioCapture::version),
+            ExternalLeaf::AudioCapture.current_key(op, ctx)?,
         ))),
         KeyKind::UnhashedFile => Ok(Key::of(&(
             pure_key(config, operation, ctx)?,
-            ctx.state.instance,
-            ctx.files_root,
+            ExternalLeaf::FilesRoot.current_key(op, ctx)?,
         ))),
     }
 }
@@ -183,7 +204,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
 pub(crate) fn with_callee_leaves(
     op: OpIndex,
     key: Key,
-    leaves: &[Leaf],
+    leaves: &[ExternalLeaf],
     ctx: &KeyContext<'_>,
 ) -> Result<Key> {
     if leaves.is_empty() {
@@ -192,19 +213,7 @@ pub(crate) fn with_callee_leaves(
     let mut hasher = KeyHasher::new();
     key.hash(&mut hasher);
     for leaf in leaves {
-        let leaf_key = match leaf {
-            Leaf::Variable(id) => variable_key(ctx.variables, id)?,
-            Leaf::RenderSize => render_size_key(ctx.render_size)?,
-            Leaf::State => Key::of(&(state_owner(op, ctx), ctx.state.step_count)),
-            Leaf::AudioCapture => Key::of(&ctx.audio_capture.map(AudioCapture::version)),
-            Leaf::FilesRoot => Key::of(&(ctx.state.instance, ctx.files_root)),
-            Leaf::Argument(slot) => {
-                return Err(internal_error!(
-                    "a callee's argument {slot} counted as what it reads from outside"
-                ));
-            }
-        };
-        leaf_key.hash(&mut hasher);
+        leaf.current_key(op, ctx)?.hash(&mut hasher);
     }
     Ok(hasher.finish_key())
 }
@@ -219,7 +228,7 @@ fn frame_history_read_key(
     ctx: &KeyContext<'_>,
 ) -> Result<Key> {
     if matches!(read.frames_ago.from, OutputPinRef::Operation { .. }) {
-        return Ok(Key::of(&(pure, state_owner(op, ctx), ctx.state.step_count)));
+        return Ok(Key::of(&(pure, ExternalLeaf::State.current_key(op, ctx)?)));
     }
     let frames_ago = ctx
         .inputs

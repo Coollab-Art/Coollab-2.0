@@ -157,7 +157,7 @@ impl OpSwitcher {
         let scene = *self
             .scenes
             .get(index)
-            .ok_or_else(|| internal_error!("Switcher has no scene {index}"))?;
+            .with_internal_context(|| format!("Switcher has no scene {index}"))?;
         // Scenes are generators (no parent inputs).
         ctx.call(index, scene, &[])
     }

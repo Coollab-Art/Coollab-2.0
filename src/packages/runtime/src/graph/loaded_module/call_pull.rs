@@ -9,24 +9,99 @@ use utils::lock;
 /// One pull of one call: its keys and its transients, which live only as
 /// long as the pull.
 pub(super) struct CallPull<'a> {
-    pub(super) function: &'a LoadedFunction,
-    pub(super) path: CallPath,
-    pub(super) arguments: &'a [KeyedData],
+    function: &'a LoadedFunction,
+    path: CallPath,
+    arguments: &'a [KeyedData],
     /// The call's memory: taken from the simulation by a step, which puts
     /// it back after; a copy a render drops.
-    pub(super) memory: CallMemory,
+    memory: CallMemory,
     /// This pull's outputs that are not kept past it, held until their last
     /// reader ran.
-    pub(super) transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
+    transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
     /// This pull's keys; `None` for an op that is unreachable, or that the
     /// warm-up left cold.
-    pub(super) keys: Vec<Option<Key>>,
+    keys: Vec<Option<Key>>,
     /// Whether each op's key was asked for in an earlier pull: what its
-    /// output is published on (`CacheStore::ask`).
-    pub(super) asked_before: Vec<bool>,
+    /// output is published on (`CacheStore::ask_for`).
+    asked_before: Vec<bool>,
 }
 
-impl CallPull<'_> {
+impl<'a> CallPull<'a> {
+    pub(super) fn new(
+        function: &'a LoadedFunction,
+        path: CallPath,
+        arguments: &'a [KeyedData],
+        memory: CallMemory,
+    ) -> Self {
+        let op_count = function.function.operations.len();
+        Self {
+            function,
+            path,
+            arguments,
+            memory,
+            transients: HashMap::new(),
+            keys: vec![None; op_count],
+            asked_before: vec![false; op_count],
+        }
+    }
+
+    /// The call's memory, for a step to put back in the simulation.
+    pub(super) fn into_memory(self) -> CallMemory {
+        self.memory
+    }
+
+    /// Runs the function's ops of constant inputs, into the module's warm-up
+    /// frame (`LoadedModule::warm_up`).
+    pub(super) fn warm_up(
+        mut self,
+        module: &LoadedModule,
+        state: &mut SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        let function = self.function;
+        let plan = &function.plan;
+        let warmable = warmable_ops(&function.function);
+        if !warmable.iter().any(|&warmable| warmable) {
+            return Ok(());
+        }
+        self.compute_keys(
+            |op| warmable[op.0] && plan.reachable_in_step[op.0],
+            state,
+            shared,
+        )?;
+        let runs = self.ops_to_run(
+            |op| plan.publishes[op.0] || plan.is_root[op.0],
+            shared.store,
+        );
+        for (index, &runs) in runs.iter().enumerate() {
+            let (Some(key), true) = (self.keys[index], runs) else {
+                continue;
+            };
+            // An operand whose warm-up failed was left cold: so is this.
+            if function.function.operations[index]
+                .input_operations()
+                .iter()
+                .any(|operand| self.keys[operand.0].is_none())
+            {
+                self.keys[index] = None;
+                continue;
+            }
+            let state = StateAccess::Step(&mut *state);
+            match self.execute_op(module, state, OpIndex(index), key, shared) {
+                // Without asking whether its key was asked for before: a
+                // warmed op's inputs are constants, so its key cannot move.
+                Ok(outputs) if plan.publishes[index] => {
+                    shared.frame.publish_on_submit(outputs);
+                }
+                Ok(_) => {}
+                // Left cold: the frame that needs it runs it, and reports it.
+                Err(_) if plan.reads_files[index] => self.keys[index] = None,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
     /// A step pulls the output and the sinks; a render, the output alone.
     pub(super) fn run(
         &mut self,
@@ -75,7 +150,7 @@ impl CallPull<'_> {
 
     /// The key of every op `include` accepts, in index order: an operand's
     /// key is there before its consumer's.
-    pub(super) fn compute_keys(
+    fn compute_keys(
         &mut self,
         include: impl Fn(OpIndex) -> bool,
         state: &SimulationState,
@@ -93,7 +168,7 @@ impl CallPull<'_> {
                     with_callee_leaves(op, key, &function.plan.callee_leaves[index], &ctx)
                 })
             }
-            .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
+            .with_context(|| format!("Keying operation \"{}\"", operation.display_label()))?;
             self.keys[index] = Some(key);
         }
         Ok(())
@@ -101,9 +176,9 @@ impl CallPull<'_> {
 
     /// Asks the store for every key whose output may be kept: notes which
     /// were asked for before, keeps what it holds in the working set, and
-    /// adopts or publishes each root's. A render only looks: what it asks for
-    /// is its step's, or an export's that nobody asks for again, and it
-    /// publishes nothing.
+    /// adopts or publishes each root's. A render only looks, and publishes
+    /// no op output: what it asks for is its step's, or an export's that
+    /// nobody asks for again.
     fn ask_the_store(
         &mut self,
         in_step: bool,
@@ -171,7 +246,7 @@ impl CallPull<'_> {
     /// operand of something that runs whose output is not at hand either.
     /// A consumer comes after its operands, so one walk back from the end
     /// decides it; an output at hand cuts its whole upstream.
-    pub(super) fn ops_to_run(
+    fn ops_to_run(
         &self,
         wanted: impl Fn(OpIndex) -> bool,
         store: &CacheStore,
@@ -243,7 +318,7 @@ impl CallPull<'_> {
     /// caller to publish. Its operands' outputs must be at hand. What
     /// degrades them comes along: the op's own warnings, its calls' and its
     /// operands'.
-    pub(super) fn execute_op(
+    fn execute_op(
         &mut self,
         module: &LoadedModule,
         mut state: StateAccess<'_>,
@@ -325,6 +400,23 @@ impl CallPull<'_> {
             }
         })
     }
+}
+
+/// The ops instantiation may run: warmable kinds whose inputs are all
+/// constants or other such ops. In index order, so an op's inputs are
+/// classified before it.
+fn warmable_ops(function: &Function) -> Vec<bool> {
+    let mut warmable = vec![false; function.operations.len()];
+    for (index, operation) in function.operations.iter().enumerate() {
+        warmable[index] = operation.is_warmable()
+            && operation.inputs().iter().all(|from| match from {
+                OutputPinRef::Operation { op, .. } => warmable[op.0],
+                OutputPinRef::Source(source) => {
+                    matches!(function.sources[source.0], Source::Constant(_))
+                }
+            });
+    }
+    warmable
 }
 
 /// `warnings`, each once: two operands degraded by the same upstream cause

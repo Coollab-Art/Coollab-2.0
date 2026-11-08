@@ -19,10 +19,11 @@ impl CacheStore {
     /// Drops what it holds beyond `caps`: the free allocations first, the
     /// oldest released first, then the entries the least recently used
     /// first. Never an entry someone else holds - a simulation's working
-    /// set, a call's root output - since evicting it frees nothing; never one the current pull used either (an upload no
-    /// simulation holds). A free allocation nobody took for
-    /// `FREE_LIFETIME_IN_PULLS` goes whatever the caps: it holds no content,
-    /// and the size it was made for may never come back (a resized window).
+    /// set, a call's root output - since evicting it frees nothing; never
+    /// one the current pull used either (an upload no simulation holds). A
+    /// free allocation nobody took for `FREE_LIFETIME_IN_PULLS` goes
+    /// whatever the caps: it holds no content, and the size it was made for
+    /// may never come back (a resized window).
     pub fn trim(&self, caps: MemoryBytes) {
         {
             let mut published = lock(&self.published);

@@ -270,7 +270,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
         }
     }
 
-    /// The graph is only worth anything if it reaches an executable desc, so
+    /// The graph is only worth anything if it reaches an executable module, so
     /// every case goes all the way through the compiler rather than inspecting
     /// the `DataGraph` (whose shape nobody depends on).
     fn compile(ui_graph: &UiGraph) -> Result<()> {

@@ -18,7 +18,7 @@ use utils::{Result, list_by_similarity};
 /// Reflects the bind-group interface across the given shader `stages`: vertex + fragment
 /// for a render pipeline, a single compute stage, or any combination. One
 /// `BindGroupLayout` per bind group, sized to the highest group index any
-/// global binds to (a group with no declared globals yields an empty desc, so
+/// global binds to (a group with no declared globals yields an empty layout, so
 /// the dense pipeline-layout array wgpu requires stays index-aligned). An
 /// entry's visibility is the union of the stages that declare it (declaration
 /// is a superset of use, so this is always wgpu-valid).

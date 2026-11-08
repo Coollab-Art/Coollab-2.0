@@ -1,10 +1,7 @@
-use super::LoadedModule;
-use super::call_pull::CallPull;
-use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
-use crate::graph::key_pass::{Leaf, key_kind};
+use crate::graph::key_pass::{ExternalLeaf, Leaf, key_kind};
 use crate::operations::FunctionId;
 use crate::prelude::*;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Debug)]
 pub(super) struct LoadedFunction {
@@ -16,8 +13,8 @@ pub(super) struct LoadedFunction {
     pub(super) plan: ExecutionPlan,
     /// What the function reads from outside its arguments - variables, the
     /// render size, files - its callees' included: what an op calling it
-    /// folds into its key.
-    pub(super) leaves: Vec<Leaf>,
+    /// folds into its key. Sorted: it is hashed in this order.
+    pub(super) leaves: Vec<ExternalLeaf>,
 }
 
 /// What `LoadedModule::load` derives from a function, so a pull only reads
@@ -46,15 +43,15 @@ pub(super) struct ExecutionPlan {
     pub(super) reads_files: Vec<bool>,
     /// What the functions each op calls read from outside their arguments,
     /// which the op's key folds in: its own inputs do not show it.
-    pub(super) callee_leaves: Vec<Vec<Leaf>>,
+    pub(super) callee_leaves: Vec<Vec<ExternalLeaf>>,
 }
 
 impl LoadedFunction {
-    /// `function` planned; `callee_leaves` says what each function it calls
-    /// reads from outside its arguments.
+    /// `function` planned; `leaves_of_callee` says what each function it
+    /// calls reads from outside its arguments.
     pub(super) fn new<'a>(
         function: Arc<Function>,
-        callee_leaves: impl Fn(FunctionId) -> Result<&'a [Leaf]>,
+        leaves_of_callee: impl Fn(FunctionId) -> Result<&'a [ExternalLeaf]>,
     ) -> Result<Self> {
         verify_operand_order(&function)?;
         for operation in &function.operations {
@@ -72,7 +69,9 @@ impl LoadedFunction {
                 | Source::GraphInput { .. } => None,
             })
             .collect();
-        let (plan, leaves) = ExecutionPlan::new(&function, callee_leaves)?;
+        let (op_leaves, callee_leaves) = op_leaves(&function, leaves_of_callee)?;
+        let plan = ExecutionPlan::new(&function, &op_leaves, callee_leaves);
+        let leaves = external_leaves(&function, &plan.reachable_in_step, &op_leaves);
         Ok(Self {
             plan,
             leaves,
@@ -81,92 +80,79 @@ impl LoadedFunction {
             constant_keys,
         })
     }
-
-    /// The warm-up of this function's ops of constant inputs, into the
-    /// module's warm-up frame (`LoadedModule::warm_up`).
-    pub(super) fn warm_up(
-        &self,
-        module: &LoadedModule,
-        state: &mut SimulationState,
-        shared: &mut SharedContext<'_>,
-    ) -> Result<()> {
-        let warmable = warmable_ops(&self.function);
-        if !warmable.iter().any(|&warmable| warmable) {
-            return Ok(());
-        }
-        let op_count = self.function.operations.len();
-        let mut pull = CallPull {
-            function: self,
-            path: CallPath::entry(),
-            arguments: &[],
-            memory: CallMemory::new(op_count),
-            transients: HashMap::new(),
-            keys: vec![None; op_count],
-            asked_before: vec![false; op_count],
-        };
-        pull.compute_keys(
-            |op| warmable[op.0] && self.plan.reachable_in_step[op.0],
-            state,
-            shared,
-        )?;
-        let runs = pull.ops_to_run(
-            |op| self.plan.publishes[op.0] || self.plan.is_root[op.0],
-            shared.store,
-        );
-        for (index, &runs) in runs.iter().enumerate() {
-            let (Some(key), true) = (pull.keys[index], runs) else {
-                continue;
-            };
-            // An operand whose warm-up failed was left cold: so is this.
-            if self.function.operations[index]
-                .input_operations()
-                .iter()
-                .any(|operand| pull.keys[operand.0].is_none())
-            {
-                pull.keys[index] = None;
-                continue;
-            }
-            let state = StateAccess::Step(&mut *state);
-            match pull.execute_op(module, state, OpIndex(index), key, shared) {
-                // Without asking whether its key was asked for before: a
-                // warmed op's inputs are constants, so its key cannot move.
-                Ok(outputs) if self.plan.publishes[index] => {
-                    shared.frame.publish_on_submit(outputs);
-                }
-                Ok(_) => {}
-                // Left cold: the frame that needs it runs it, and reports it.
-                Err(_) if self.plan.reads_files[index] => pull.keys[index] = None,
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
 }
 
-/// The ops instantiation may run: warmable kinds whose inputs are all
-/// constants or other such ops. In index order, so an op's inputs are
-/// classified before it.
-fn warmable_ops(function: &Function) -> Vec<bool> {
-    let mut warmable = vec![false; function.operations.len()];
-    for (index, operation) in function.operations.iter().enumerate() {
-        warmable[index] = operation.is_warmable()
-            && operation.inputs().iter().all(|from| match from {
-                OutputPinRef::Operation { op, .. } => warmable[op.0],
-                OutputPinRef::Source(source) => {
-                    matches!(function.sources[source.0], Source::Constant(_))
+/// What each op's key depends on from outside it, its operands' included,
+/// and what of it comes from the functions the op calls.
+fn op_leaves<'a>(
+    function: &Function,
+    leaves_of_callee: impl Fn(FunctionId) -> Result<&'a [ExternalLeaf]>,
+) -> Result<(Vec<HashSet<Leaf>>, Vec<Vec<ExternalLeaf>>)> {
+    let count = function.operations.len();
+    let mut callee_leaves: Vec<Vec<ExternalLeaf>> = Vec::with_capacity(count);
+    // In index order, so an op's operands are done before it.
+    let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
+    for operation in &function.operations {
+        let mut own: HashSet<Leaf> = key_kind(operation)
+            .leaf()
+            .map(Leaf::External)
+            .into_iter()
+            .collect();
+        for from in operation.inputs() {
+            match from {
+                OutputPinRef::Operation { op, .. } => own.extend(leaves[op.0].iter().cloned()),
+                OutputPinRef::Source(source) => own.extend(source_leaf(&function.sources[source.0])),
+            }
+        }
+        let mut from_callees = Vec::new();
+        for callee in operation.called_functions() {
+            for leaf in leaves_of_callee(callee)? {
+                if !from_callees.contains(leaf) {
+                    from_callees.push(leaf.clone());
                 }
-            });
+            }
+        }
+        own.extend(from_callees.iter().cloned().map(Leaf::External));
+        callee_leaves.push(from_callees);
+        leaves.push(own);
     }
-    warmable
+    Ok((leaves, callee_leaves))
+}
+
+/// What the function reads from outside: every reachable op's, and a source
+/// it returns as is, but its arguments, which its callers key themselves.
+fn external_leaves(
+    function: &Function,
+    reachable: &[bool],
+    op_leaves: &[HashSet<Leaf>],
+) -> Vec<ExternalLeaf> {
+    let output_leaf = match function.output {
+        Some(OutputPinRef::Source(source)) => source_leaf(&function.sources[source.0]),
+        Some(OutputPinRef::Operation { .. }) | None => None,
+    };
+    let reachable_leaves = op_leaves
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| reachable[*index])
+        .flat_map(|(_, leaves)| leaves.iter());
+    let external: BTreeSet<ExternalLeaf> = reachable_leaves
+        .chain(output_leaf.as_ref())
+        .filter_map(|leaf| match leaf {
+            Leaf::External(leaf) => Some(leaf.clone()),
+            Leaf::Argument(_) => None,
+        })
+        .collect();
+    external.into_iter().collect()
 }
 
 impl ExecutionPlan {
-    /// The plan of `function`, and what it reads from outside its
-    /// arguments.
-    fn new<'a>(
+    /// The plan of `function`, whose ops depend on `op_leaves` from outside
+    /// them, `callee_leaves` of it through the functions they call.
+    fn new(
         function: &Function,
-        callee_leaves: impl Fn(FunctionId) -> Result<&'a [Leaf]>,
-    ) -> Result<(Self, Vec<Leaf>)> {
+        op_leaves: &[HashSet<Leaf>],
+        callee_leaves: Vec<Vec<ExternalLeaf>>,
+    ) -> Self {
         let count = function.operations.len();
         let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
         if let Some(OutputPinRef::Operation { op, .. }) = function.output {
@@ -180,31 +166,6 @@ impl ExecutionPlan {
             }
             reachable_ops(function, &is_output)
         };
-        let mut callees_of_op: Vec<Vec<Leaf>> = Vec::with_capacity(count);
-        // In index order, so an op's operands are done before it.
-        let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
-        for operation in &function.operations {
-            let mut own: HashSet<Leaf> = key_kind(operation).leaf().into_iter().collect();
-            for from in operation.inputs() {
-                match from {
-                    OutputPinRef::Operation { op, .. } => own.extend(leaves[op.0].iter().cloned()),
-                    OutputPinRef::Source(source) => {
-                        own.extend(source_leaf(&function.sources[source.0]))
-                    }
-                }
-            }
-            let mut from_callees = Vec::new();
-            for callee in operation.called_functions() {
-                for leaf in callee_leaves(callee)? {
-                    if !from_callees.contains(leaf) {
-                        from_callees.push(leaf.clone());
-                    }
-                }
-            }
-            own.extend(from_callees.iter().cloned());
-            callees_of_op.push(from_callees);
-            leaves.push(own);
-        }
         let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); count];
         for (index, operation) in function.operations.iter().enumerate() {
             if reachable[index] {
@@ -221,7 +182,7 @@ impl ExecutionPlan {
                     && (is_root[index]
                         || consumers[index]
                             .iter()
-                            .any(|consumer| !leaves[consumer.0].is_subset(&leaves[index])))
+                            .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
             })
             .collect();
         let last_reader = consumers
@@ -243,54 +204,30 @@ impl ExecutionPlan {
                     .iter()
                     .any(|operand| reads_files[operand.0]);
         }
-        // What the function reads from outside: every reachable op's, and a
-        // source it returns as is, but its arguments, which its callers key
-        // themselves.
-        let output_leaf = match function.output {
-            Some(OutputPinRef::Source(source)) => source_leaf(&function.sources[source.0]),
-            Some(OutputPinRef::Operation { .. }) | None => None,
-        };
-        let mut function_leaves = Vec::new();
-        let reachable_leaves = leaves
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| reachable[*index])
-            .flat_map(|(_, op_leaves)| op_leaves.iter());
-        for leaf in reachable_leaves.chain(output_leaf.as_ref()) {
-            if !matches!(leaf, Leaf::Argument(_)) && !function_leaves.contains(leaf) {
-                function_leaves.push(leaf.clone());
-            }
+        Self {
+            reachable_in_step: reachable,
+            reachable_in_render,
+            is_root,
+            publishes,
+            last_reader,
+            reads_files,
+            callee_leaves,
         }
-        // Hashed in this order into the callers' keys: it must not depend on
-        // a set's iteration order.
-        function_leaves.sort_by_key(|leaf| format!("{leaf:?}"));
-        Ok((
-            Self {
-                reachable_in_step: reachable,
-                reachable_in_render,
-                is_root,
-                publishes,
-                last_reader,
-                reads_files,
-                callee_leaves: callees_of_op,
-            },
-            function_leaves,
-        ))
     }
 }
 
 fn source_leaf(source: &Source) -> Option<Leaf> {
     match source {
         Source::Constant(_) => None,
-        Source::Variable(id) => Some(Leaf::Variable(id.clone())),
-        Source::RenderSize => Some(Leaf::RenderSize),
+        Source::Variable(id) => Some(Leaf::External(ExternalLeaf::Variable(id.clone()))),
+        Source::RenderSize => Some(Leaf::External(ExternalLeaf::RenderSize)),
         Source::GraphInput { slot, .. } => Some(Leaf::Argument(*slot)),
         // TODO(Runtime) Date source not produced yet.
         Source::Date => None,
     }
 }
 
-/// Every operand must come before its consumer, and every index must be in
+// Every operand must come before its consumer, and every index must be in
 /// range: what codegen guarantees (`Function::add_operation`) and the
 /// executor relies on, so a violation is a compiler bug.
 fn verify_operand_order(function: &Function) -> Result<()> {

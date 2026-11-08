@@ -1,10 +1,3 @@
-//! A `Module` loaded to run, and how a function of it is pulled: what
-//! `LoadedModule::pull` runs, call after call. `loaded_function` plans each
-//! function once; `call_pull` is one pull of one call; `state` is what a
-//! simulation keeps between pulls. See `85-IrGraph and OpList.md`,
-//! `218-Keys and Pull Execution.md`, `219-Cache Store.md` and `222-Flat
-//! Module.md`.
-
 mod call_pull;
 mod loaded_function;
 mod state;
@@ -104,7 +97,7 @@ impl LoadedModule {
     fn function(&self, id: FunctionId) -> Result<&LoadedFunction> {
         self.functions
             .get(&id)
-            .ok_or_else(|| internal_error!("the module has no function {id:?}"))
+            .with_internal_context(|| format!("the module has no function {id:?}"))
     }
 
     /// Runs, in one frame, every function's ops of constant inputs
@@ -140,7 +133,12 @@ impl LoadedModule {
         let result = (|| -> Result<()> {
             for (&id, function) in &self.functions {
                 let executed = {
-                    function.warm_up(self, &mut state, &mut shared)?;
+                    let memory = CallMemory::new(function.function.operations.len());
+                    CallPull::new(function, CallPath::entry(), &[], memory).warm_up(
+                        self,
+                        &mut state,
+                        &mut shared,
+                    )?;
                     std::mem::take(
                         state
                             .executed
@@ -171,10 +169,11 @@ impl LoadedModule {
     }
 
     /// One render of the entry function: the pull of its output alone,
-    /// which reads the simulation's state and changes none of it - at the
-    /// size the last step pulled at, it finds the step's output, but on a
-    /// frame whose step changed a switcher's state: the switcher was keyed
-    /// by its state from before, and runs again.
+    /// which reads the simulation's state and changes nothing a later frame
+    /// shows (`SimulationState`) - at the size the last step pulled at, it
+    /// finds the step's output, but on a frame whose step changed a
+    /// switcher's state: the switcher was keyed by its state from before,
+    /// and runs again.
     pub(crate) fn render_entry(
         &self,
         state: &SimulationState,
@@ -198,26 +197,18 @@ impl LoadedModule {
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<CallOutput>> {
         let function = self.function(function)?;
-        let op_count = function.function.operations.len();
         // A render works on a copy, so that it leaves the call as the step
         // left it.
         let memory = match &mut state {
             StateAccess::Step(state) => state.calls.remove(&path),
             StateAccess::Render(state) => state.calls.get(&path).cloned(),
-        };
-        let mut pull = CallPull {
-            function,
-            path,
-            arguments,
-            memory: memory.unwrap_or_else(|| CallMemory::new(op_count)),
-            transients: HashMap::new(),
-            keys: vec![None; op_count],
-            asked_before: vec![false; op_count],
-        };
+        }
+        .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
+        let mut pull = CallPull::new(function, path, arguments, memory);
         let result = pull.run(self, state.reborrow(), shared);
         let output = pull.output(shared);
         if let StateAccess::Step(state) = state {
-            state.calls.insert(path, pull.memory);
+            state.calls.insert(path, pull.into_memory());
         }
         result?;
         output

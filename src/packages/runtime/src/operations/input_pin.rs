@@ -14,7 +14,7 @@ pub struct InputPin<T> {
     data_type: PhantomData<T>,
 }
 
-/// Hashes nothing: a pin is an address, not content. A desc's hash is its
+/// Hashes nothing: a pin is an address, not content. An op's hash is its
 /// configuration; what the pin is plugged into enters a cache key through
 /// the producer's own key (`graph/key.rs`).
 impl<T> std::hash::Hash for InputPin<T> {
@@ -32,7 +32,7 @@ impl<T> InputPin<T> {
 
 /// An input whose data type is only known when the op is built - an
 /// `OpConvert`'s source, a uniform field: an [`InputPin`] without the type
-/// parameter, read with `GpuContext::resolve_value`. A desc never holds a bare
+/// parameter, read with `GpuContext::resolve_value`. An op never holds a bare
 /// `OutputPinRef`, so its derived `Hash` never keys on an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UntypedInputPin {

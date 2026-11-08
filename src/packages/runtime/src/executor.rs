@@ -268,11 +268,11 @@ impl Runtime {
     }
 
     /// Advances the clocks (`Simulation::advance_clocks`), then runs what
-    /// moves the simulation - its sinks, a switcher's
-    /// selection - and its output at `render_size`, which a render at that
-    /// size then finds done. The one call that changes a simulation: once
-    /// per frame, before rendering it. `render_size` is `None` for a graph
-    /// whose output is a value. See `223-Step and Render.md`.
+    /// moves the simulation - its sinks, a switcher's selection - and its
+    /// output at `render_size`, which a render at that size then finds done.
+    /// The one call that changes a simulation: once per frame, before
+    /// rendering it. `render_size` is `None` for a graph whose output is a
+    /// value. See `223-Step and Render.md`.
     pub fn step_by(
         &mut self,
         simulation: &mut Simulation,
@@ -280,6 +280,8 @@ impl Runtime {
         real_delta: std::time::Duration,
         render_size: Option<ImageSize>,
     ) -> Result<()> {
+        // A failed step leaves no warning of the last one standing.
+        simulation.warnings.clear();
         simulation.advance_clocks(variables, real_delta)?;
         self.store.begin_step();
         let Simulation {
@@ -289,8 +291,6 @@ impl Runtime {
             generation,
             ..
         } = simulation;
-        // A failed step leaves no warning of the last one standing.
-        warnings.clear();
         *warnings = self.execute(
             *generation,
             &*variables,
@@ -304,10 +304,12 @@ impl Runtime {
     /// Renders `simulation` as its last step left it, fitted to
     /// `render_size`; `None` for a graph with no output node, which has no
     /// image to show. What degrades the render is dropped: the warnings shown
-    /// are the step's (`Simulation::warnings`). Changes nothing of the simulation: an export at
-    /// another size between two frames leaves the next frame as it would
-    /// have been. Does NOT present to a window. See `32-Device Loss Check in
-    /// render().md` and `223-Step and Render.md`.
+    /// are the step's (`Simulation::warnings`). Publishes no op output, and
+    /// what it changes - an upload published, an op's state behind its lock
+    /// (a video decoder's cursor), the working set - is keyed by content: an
+    /// export at another size between two frames leaves the next frame as it
+    /// would have been. Does NOT present to a window. See `32-Device Loss
+    /// Check in render().md` and `223-Step and Render.md`.
     pub fn render(
         &mut self,
         simulation: &Simulation,

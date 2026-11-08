@@ -4,7 +4,7 @@ description: Consider whether an oversized source file deserves to be split, ide
 
 Target file: `$ARGUMENTS` if given; otherwise the file in focus (IDE-open file, or the file just discussed/edited). If ambiguous, ask which file.
 
-Best run on a clean working tree, so the move lands as its own reviewable commit instead of tangling into unrelated changes. If the tree is dirty, suggest committing first.
+Run on a clean working tree, so the move lands as its own reviewable commit instead of tangling into unrelated changes. On a dirty tree, commit the session's work first through `/end-session-recap`, or stop and report that the tree is dirty.
 
 ## 1. Decide whether it deserves a split
 
@@ -30,7 +30,7 @@ Default to the folder pattern from `guidelines/GENERAL.md` (see `compiler/src/sh
 - Create a folder named after the file: `foo.rs` -> `foo/`, with `foo/mod.rs`.
 - Each extracted chunk becomes a private `foo/chunk_name.rs`, declared `mod chunk_name;` in `mod.rs`.
 - `mod.rs` re-exports only the public surface via `pub use chunk::{...}` (or `pub use chunk::*;` to flatten when the submodule name adds no disambiguation - follow the "Flatten submodules" rule in `guidelines/GENERAL.md`).
-- `mod.rs` keeps a `//!` block: one paragraph saying what the cluster is for and its public entry point (match the existing `shader_interface/mod.rs` style). Keep glue/shared private helpers that everything uses directly in `mod.rs`.
+- `mod.rs` gets a `//!` block only when it earns one (`guidelines/comments.md`): at most one sentence on what the cluster is for, never a rundown of its submodules nor a repeat of the main type's doc. Keep glue/shared private helpers that everything uses directly in `mod.rs`.
 - The parent module's declaration is unchanged conceptually: `mod foo;` still resolves to `foo/mod.rs`. Keep it `pub mod foo;` vs `mod foo;` exactly as it was before.
 
 Edge case: if the chunks are genuinely **independent** helpers (not a small-public-API cluster), `guidelines/GENERAL.md` prefers **flat sibling files** at the crate root over a folder. Pick the layout that fits and say why in the report. If the file already sits in a folder of sibling files (several `impl` blocks of one type, like `editor_state/`), the chunk becomes one more sibling there.
@@ -39,10 +39,11 @@ Edge case: if the chunks are genuinely **independent** helpers (not a small-publ
 
 Don't ask for confirmation: apply the split, then report it.
 - Create the folder and move each chunk's code into its file, preserving comments, `// TODO`/`// HACK` markers, and `use` statements (re-derive each file's imports; don't drop any).
-- Write `foo/mod.rs` with the `//!` block, `mod` declarations, and `pub use` re-exports.
+- Write `foo/mod.rs` with the `mod` declarations and `pub use` re-exports.
 - Delete the original `foo.rs`.
 - Fix imports across the crate only if a path actually changed. If you flattened the namespace correctly, external call sites should not need edits - verify with a grep for the moved items.
 - `cargo build` from `src/` and resolve warnings the move introduced. Run the test suite only if the split could affect behavior (it normally shouldn't - a pure code move).
+- Commit the split on its own: stage only the files it moved, with a `🚚` subject.
 
 ## 5. Report
 

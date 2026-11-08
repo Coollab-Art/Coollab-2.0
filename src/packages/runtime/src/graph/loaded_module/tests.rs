@@ -64,8 +64,8 @@ fn a_constant_shader_module_is_warmed_at_load() {
 fn a_shader_the_gpu_rejects_fails_instantiate_on_a_worker_thread() {
     let runtime = Runtime::new_headless().unwrap();
     let handle = runtime.handle();
-    let desc = shader_module_function("this is not WGSL");
-    let instantiated = std::thread::spawn(move || handle.instantiate(module_of(desc)))
+    let function = shader_module_function("this is not WGSL");
+    let instantiated = std::thread::spawn(move || handle.instantiate(module_of(function)))
         .join()
         .unwrap();
     assert!(instantiated.is_err());
@@ -136,14 +136,14 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let mut sources = Vec::new();
     let color = constant(&mut sources, red());
     let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-    let desc = Function {
+    let function = Function {
         operations: vec![flat_color(color, size)],
         sources,
         output: Some(output_of(0)),
         variables: vec![],
     };
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(desc)).unwrap();
+    let mut simulation = runtime.instantiate(module_of(function)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
     let mut blackboard = blackboard();
     assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
@@ -189,7 +189,7 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
     let tint = OutputPinRef::Source(SourceIndex(0));
     let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
     let color = constant(&mut sources, red());
-    let desc = Function {
+    let function = Function {
         operations: vec![
             flat_color(tint, size),
             Operation::ImageSize(OpImageSize {
@@ -203,11 +203,11 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
         variables: vec![],
     };
     let runtime = Runtime::new_headless().unwrap();
-    let loaded = loaded_module_of(&runtime, desc).unwrap();
+    let loaded = loaded_module_of(&runtime, function).unwrap();
     assert_eq!(loaded.entry_plan().publishes, [false, false, true]);
 }
 
-/// The store is the runtime's: a second simulation of the same desc finds
+/// The store is the runtime's: a second simulation of the same module finds
 /// what the first warmed.
 #[test]
 fn a_second_simulation_of_a_module_warms_nothing() {
@@ -324,7 +324,7 @@ fn the_same_function_called_from_two_places_keeps_two_rings() {
     assert_eq!(scenes.add(scene_function_again()).unwrap(), scene);
     let mut sources = vec![Source::Variable(VariableId("scene".to_owned()))];
     let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
-    let desc = Function {
+    let function = Function {
         operations: vec![Operation::Switcher(OpSwitcher {
             label: None,
             active_scene: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
@@ -338,7 +338,7 @@ fn the_same_function_called_from_two_places_keeps_two_rings() {
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(Arc::new(scenes.finish(desc).unwrap()))
+        .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
     let mut blackboard = blackboard();
     blackboard.register(
@@ -426,7 +426,7 @@ fn an_unselected_switcher_scene_never_executes() {
     let mut sources = Vec::new();
     let active = constant(&mut sources, Value::Int(IntValue(0)));
     let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
-    let desc = Function {
+    let function = Function {
         operations: vec![Operation::Switcher(OpSwitcher {
             label: None,
             active_scene: InputPin::new(active),
@@ -440,7 +440,7 @@ fn an_unselected_switcher_scene_never_executes() {
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(Arc::new(scenes.finish(desc).unwrap()))
+        .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
     let mut blackboard = blackboard();
     frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -485,7 +485,7 @@ fn a_forward_operand_reference_is_refused() {
     let mut sources = Vec::new();
     let color = constant(&mut sources, red());
     let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-    let desc = Function {
+    let function = Function {
         operations: vec![
             Operation::ImageSize(OpImageSize {
                 label: None,
@@ -498,7 +498,7 @@ fn a_forward_operand_reference_is_refused() {
         variables: vec![],
     };
     let runtime = Runtime::new_headless().unwrap();
-    assert!(loaded_module_of(&runtime, desc).is_err());
+    assert!(loaded_module_of(&runtime, function).is_err());
 }
 
 /// A per-channel body reading a variable, which the op calling it does
@@ -600,7 +600,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
 /// argument recomputes, and with the same one again does nothing.
 #[test]
 fn a_call_with_another_argument_recomputes() {
-    let desc = Function {
+    let function = Function {
         operations: vec![Operation::AudioVolume(OpAudioVolume {
             label: None,
             audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
@@ -611,7 +611,7 @@ fn a_call_with_another_argument_recomputes() {
     };
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let module = loaded_module_of(&runtime, desc).unwrap();
+    let module = loaded_module_of(&runtime, function).unwrap();
     let mut state = SimulationState::new();
     let no_variables = Blackboard::default();
     let mut frame = FrameEncoder::new(

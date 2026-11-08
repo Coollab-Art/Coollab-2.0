@@ -22,7 +22,7 @@ use variables::prelude::*;
 
 /// Plug every still-unwired value input of `node` with a blackboard variable
 /// node added to `graph` - the node carries the variable's declaration, so it
-/// reaches the desc of whatever unit it lands in. Call before appending `node`
+/// reaches the function of whatever unit it lands in. Call before appending `node`
 /// to the graph. Pins without metadata are left alone: non-value pins (Image,
 /// Buffer, ...) never carry any, and value pins carry their kind's defaults
 /// from construction unless explicitly cleared.

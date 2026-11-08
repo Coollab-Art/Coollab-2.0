@@ -8,7 +8,7 @@ use crate::scheduler::Inner;
 use crate::{Task, TaskId, TaskState, Tasks};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
-use utils::{Result, internal_error, lock};
+use utils::{OptionExt, Result, lock};
 use web_time::Instant;
 
 /// When an armed task runs, relative to the changes that armed it. Debouncing
@@ -273,6 +273,6 @@ impl<T: Task> TriggerInner<T> {
     fn tasks(&self) -> Result<Arc<Inner>> {
         self.tasks
             .upgrade()
-            .ok_or_else(|| internal_error!("the task system is gone, but a trigger was armed"))
+            .internal_context("the task system is gone, but a trigger was armed")
     }
 }

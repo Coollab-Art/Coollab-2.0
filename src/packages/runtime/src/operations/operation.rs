@@ -6,6 +6,7 @@
 
 use crate::graph::{Data, Execute, GpuContext};
 use crate::operations::prelude::*;
+use crate::operations::video_player_unsupported;
 use utils::Result;
 
 pub use super::audio::OpPerChannel;
@@ -156,10 +157,7 @@ impl Operation {
     /// so it fails at instantiation rather than mid-show.
     pub fn verify_supported(&self) -> Result<()> {
         match self {
-            Operation::VideoPlayer(_) => match crate::operations::video_player_unsupported() {
-                Some(error) => Err(error),
-                None => Ok(()),
-            },
+            Operation::VideoPlayer(_) => video_player_unsupported().map_or(Ok(()), Err),
             // Every other op runs wherever the runtime does.
             _ => Ok(()),
         }
@@ -168,56 +166,56 @@ impl Operation {
     /// The label the author gave the op, if any.
     pub fn user_label(&self) -> Option<&str> {
         match self {
-            Operation::RenderPass(desc) => desc.label.as_deref(),
-            Operation::ComputePass(desc) => desc.label.as_deref(),
+            Operation::RenderPass(op) => op.label.as_deref(),
+            Operation::ComputePass(op) => op.label.as_deref(),
             Operation::FrameHistoryRead(_) => None,
             Operation::FrameHistoryWrite(_) => None,
-            Operation::ShaderModule(desc) => desc.label.as_deref(),
-            Operation::BindGroupLayout(desc) => desc.label.as_deref(),
-            Operation::BindGroup(desc) => desc.label.as_deref(),
-            Operation::Sampler(desc) => desc.label.as_deref(),
-            Operation::RenderPipeline(desc) => desc.label.as_deref(),
-            Operation::ComputePipeline(desc) => desc.label.as_deref(),
-            Operation::FlatColorImage(desc) => desc.label.as_deref(),
-            Operation::UninitializedDepth(desc) => desc.label.as_deref(),
-            Operation::UninitializedImage(desc) => desc.label.as_deref(),
-            Operation::LoadFile(desc) => desc.label.as_deref(),
-            Operation::EmbeddedFile(desc) => desc.label.as_deref(),
-            Operation::DecodeImage(desc) => desc.label.as_deref(),
-            Operation::VertexBuffer(desc) => desc.label.as_deref(),
-            Operation::IndexBuffer(desc) => desc.label.as_deref(),
-            Operation::UniformBuffer(desc) => desc.label.as_deref(),
-            Operation::ColorAttachment(desc) => desc.label.as_deref(),
-            Operation::DepthStencilAttachment(desc) => desc.label.as_deref(),
-            Operation::MathExpression(desc) => desc.label.as_deref(),
-            Operation::FloatToText(desc) => desc.label.as_deref(),
-            Operation::TextTemplate(desc) => desc.label.as_deref(),
-            Operation::ParseFont(desc) => desc.label.as_deref(),
-            Operation::ParseString(desc) => desc.label.as_deref(),
-            Operation::PlainTextToRichText(desc) => desc.label.as_deref(),
-            Operation::MarkdownToRichText(desc) => desc.label.as_deref(),
-            Operation::AnimateTextFall(desc) => desc.label.as_deref(),
-            Operation::AnimateTextRotate(desc) => desc.label.as_deref(),
-            Operation::AnimateTextScale(desc) => desc.label.as_deref(),
-            Operation::ShapeText(desc) => desc.label.as_deref(),
-            Operation::GenerateGlyphAtlas(desc) => desc.label.as_deref(),
-            Operation::TextMesher(desc) => desc.label.as_deref(),
-            Operation::ResizeImage(desc) => desc.label.as_deref(),
-            Operation::ImageSize(desc) => desc.label.as_deref(),
-            Operation::ImageSizeComponent(desc) => desc.label.as_deref(),
-            Operation::ImageSizeFromComponents(desc) => desc.label.as_deref(),
-            Operation::MultiChannelBufferToImage(desc) => desc.label.as_deref(),
-            Operation::Convert(desc) => desc.label.as_deref(),
-            Operation::ConvertTimeToFloat(desc) => desc.label.as_deref(),
-            Operation::ConvertFloatToInt(desc) => desc.label.as_deref(),
-            Operation::Switcher(desc) => desc.label.as_deref(),
-            Operation::OrbitCamera(desc) => desc.label.as_deref(),
-            Operation::AudioInput(desc) => desc.label.as_deref(),
-            Operation::Fft(desc) => desc.label.as_deref(),
-            Operation::AudioVolume(desc) => desc.label.as_deref(),
-            Operation::PerChannel(desc) => desc.label.as_deref(),
-            Operation::Call(desc) => desc.label.as_deref(),
-            Operation::VideoPlayer(desc) => desc.label.as_deref(),
+            Operation::ShaderModule(op) => op.label.as_deref(),
+            Operation::BindGroupLayout(op) => op.label.as_deref(),
+            Operation::BindGroup(op) => op.label.as_deref(),
+            Operation::Sampler(op) => op.label.as_deref(),
+            Operation::RenderPipeline(op) => op.label.as_deref(),
+            Operation::ComputePipeline(op) => op.label.as_deref(),
+            Operation::FlatColorImage(op) => op.label.as_deref(),
+            Operation::UninitializedDepth(op) => op.label.as_deref(),
+            Operation::UninitializedImage(op) => op.label.as_deref(),
+            Operation::LoadFile(op) => op.label.as_deref(),
+            Operation::EmbeddedFile(op) => op.label.as_deref(),
+            Operation::DecodeImage(op) => op.label.as_deref(),
+            Operation::VertexBuffer(op) => op.label.as_deref(),
+            Operation::IndexBuffer(op) => op.label.as_deref(),
+            Operation::UniformBuffer(op) => op.label.as_deref(),
+            Operation::ColorAttachment(op) => op.label.as_deref(),
+            Operation::DepthStencilAttachment(op) => op.label.as_deref(),
+            Operation::MathExpression(op) => op.label.as_deref(),
+            Operation::FloatToText(op) => op.label.as_deref(),
+            Operation::TextTemplate(op) => op.label.as_deref(),
+            Operation::ParseFont(op) => op.label.as_deref(),
+            Operation::ParseString(op) => op.label.as_deref(),
+            Operation::PlainTextToRichText(op) => op.label.as_deref(),
+            Operation::MarkdownToRichText(op) => op.label.as_deref(),
+            Operation::AnimateTextFall(op) => op.label.as_deref(),
+            Operation::AnimateTextRotate(op) => op.label.as_deref(),
+            Operation::AnimateTextScale(op) => op.label.as_deref(),
+            Operation::ShapeText(op) => op.label.as_deref(),
+            Operation::GenerateGlyphAtlas(op) => op.label.as_deref(),
+            Operation::TextMesher(op) => op.label.as_deref(),
+            Operation::ResizeImage(op) => op.label.as_deref(),
+            Operation::ImageSize(op) => op.label.as_deref(),
+            Operation::ImageSizeComponent(op) => op.label.as_deref(),
+            Operation::ImageSizeFromComponents(op) => op.label.as_deref(),
+            Operation::MultiChannelBufferToImage(op) => op.label.as_deref(),
+            Operation::Convert(op) => op.label.as_deref(),
+            Operation::ConvertTimeToFloat(op) => op.label.as_deref(),
+            Operation::ConvertFloatToInt(op) => op.label.as_deref(),
+            Operation::Switcher(op) => op.label.as_deref(),
+            Operation::OrbitCamera(op) => op.label.as_deref(),
+            Operation::AudioInput(op) => op.label.as_deref(),
+            Operation::Fft(op) => op.label.as_deref(),
+            Operation::AudioVolume(op) => op.label.as_deref(),
+            Operation::PerChannel(op) => op.label.as_deref(),
+            Operation::Call(op) => op.label.as_deref(),
+            Operation::VideoPlayer(op) => op.label.as_deref(),
         }
     }
 
@@ -225,19 +223,19 @@ impl Operation {
     /// `compile` produced separately. Every other op calls none.
     pub fn called_functions(&self) -> Vec<FunctionId> {
         match self {
-            Operation::Switcher(desc) => desc
+            Operation::Switcher(op) => op
                 .scenes
                 .iter()
                 .copied()
                 .chain(
-                    desc.transition
+                    op.transition
                         .as_ref()
                         .map(|transition| transition.function),
                 )
                 .collect(),
-            Operation::FrameHistoryRead(desc) => vec![desc.fallback],
-            Operation::PerChannel(desc) => vec![desc.body],
-            Operation::Call(desc) => vec![desc.function],
+            Operation::FrameHistoryRead(op) => vec![op.fallback],
+            Operation::PerChannel(op) => vec![op.body],
+            Operation::Call(op) => vec![op.function],
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
             | Operation::FrameHistoryWrite(_)
@@ -492,7 +490,7 @@ impl Operation {
     /// (`Module::max_audio_input_duration`).
     pub fn audio_input_duration(&self) -> Option<std::time::Duration> {
         match self {
-            Operation::AudioInput(desc) => Some(desc.input_duration),
+            Operation::AudioInput(op) => Some(op.input_duration),
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
             | Operation::FrameHistoryRead(_)

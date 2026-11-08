@@ -1,10 +1,3 @@
-//! The runtime's one memory manager: the published op outputs by key, the
-//! textures and buffers it made (lent, in an entry, or free), the memos, all
-//! bounded by a measured budget. `CacheStore` is the entry point; `pool`
-//! lends allocations and takes them back, `trim` keeps the store under its
-//! caps, `open_frame` holds what a frame releases until it is submitted.
-//! See `219-Cache Store.md` and `220-Memory Budget.md`.
-
 mod open_frame;
 mod pool;
 #[cfg(test)]

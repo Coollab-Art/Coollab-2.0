@@ -120,7 +120,7 @@ fn run_single_source(
         )
     };
 
-    // The source's node is built and compiled once, and the desc reused for every
+    // The source's node is built and compiled once, and the module reused for every
     // variant; variants differ only by the variable overrides applied to the
     // blackboard at render time. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
@@ -206,7 +206,7 @@ fn run_single_source(
 }
 
 /// One compiled source, mid-run: the things that stay fixed while it works
-/// through the test's variants. `desc` is what it compiled to, `name` what tells
+/// through the test's variants. `module` is what it compiled to, `name` what tells
 /// it apart in the output, `role` whether it may write the shared reference,
 /// `output` what it produces and therefore how it is compared - all resolved once
 /// by `run_single_source` and read, never rebuilt, per variant.

@@ -5,7 +5,7 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 - Optimization passes layered on the two forms: cross-subgraph CSE, specialized / monomorphic ops, register-machine micro-opts, jump instructions for loops/conditionals. The two forms ship first; these wait until big graphs or export force them.
 
 ## Open questions
-- Full subgraph `Signature` model: the nominal-kind taxonomy (Filter / Transition / Generator / Modifier / BlendMode / Custom?), composition / matching rules, and the wrapper-graph machinery. `85-IrGraph and OpList.md` commits only to `Signature` being a desc-level, runtime-invisible, nominal tag over the main `GraphInput`s.
+- Full subgraph `Signature` model: the nominal-kind taxonomy (Filter / Transition / Generator / Modifier / BlendMode / Custom?), composition / matching rules, and the wrapper-graph machinery. `85-IrGraph and OpList.md` commits only to `Signature` being a compile-time, runtime-invisible, nominal tag over the main `GraphInput`s.
 - The `IrGraph` name is provisional - revisit if several distinct intermediate graphs appear (it sits between a future [[UiGraph]] and the OpList).
 
 - Would be cool if from the UI graph, when we put a ISF node, we can still zoom into the ISF node and see the low-level graph : maybe each node of the low-level graph is also usable from the UI : this makes the UI graph a strict superset of the low-level graph, so the user has a single UI to view the two seemlessly
@@ -21,12 +21,10 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 
 ## Leftover cleanups
 - An `IrGraph` debug printer (the old `RuntimeGraphDesc` printer was deleted, not replaced).
-- `ResizeTarget` should become a value input pin instead of a bespoke enum (there's a `// TODO(Compiler)` on it).
-- `Source::RenderSize` / `Source::Date` exist in the lowered `Source` enum but the IR doesn't emit them yet - render size still flows through `UniformSourceDesc` ambiently.
+- `Source::Date` is emitted for a `DtnCurrentDate`, which nothing places yet, and the runtime cannot read it (`graph/op_inputs.rs` errors on it).
 
 ## Typed operation pins follow-ups (see `87-Typed Operation Pins.md`)
-- Flatten `ResizeImage`'s Desc - drop the `behaviour: ResizeBehaviourPins` nesting and put `placement`/`filter` directly on `OpResizeImage` - so it becomes same-shape and `GenerateDesc`-able (currently hand-written). Pairs with the `ResizeTarget`-as-value-pin cleanup above.
-- The "every pin must be plugged or it's a lowering error" invariant (settled 2026 June 14, see `85-IrGraph and OpList.md`) has one latent exception: the inner `Fft`/`AudioVolume` op wrapped inside a `PerChannel` decorator has its `audio` pin left unplugged (`InputPin::new("audio")` in `isf/inputs.rs`). It "compiles" only because `build_per_channel_inner` in `ir/lower.rs` special-cases it - never calling `resolve_pin` on that pin, re-deriving the audio source from a fresh `GraphInput` slot fed each iteration. So the inner pin violates the invariant but never errors. Left as-is for now. Revisit if the invariant is ever made strict at *construction* time (not just at lower time): maybe model the inner op's audio pin as not-a-real-pin, or make the `PerChannel` inner a distinct template type that carries no normal input pin.
+- Flatten `OpResizeImage` - drop the `behaviour: ResizeBehaviourPins` nesting and put `placement`/`filter` directly on it, the shape `DtnResizeImage` already has. Pairs with the `ResizeTarget`-as-value-pin cleanup above.
 
 ## Construction-model redesign follow-ups (see `105-Graph as Node and Ir Wrapper.md`)
 

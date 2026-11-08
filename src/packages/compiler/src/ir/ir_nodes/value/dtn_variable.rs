@@ -13,7 +13,7 @@ use variables::prelude::{NamedVariable, VariableId};
 /// See `138-Variable Declarations on Nodes.md`.
 #[derive(Debug, Clone)]
 pub enum VariableOrigin {
-    /// This node introduces the variable: its unit's desc declares it, and the
+    /// This node introduces the variable: its unit's function declares it, and the
     /// app seeds the blackboard from that declaration. A source materializes on
     /// reference, so a node nobody reads declares nothing - a variable exists
     /// because something consumes it.

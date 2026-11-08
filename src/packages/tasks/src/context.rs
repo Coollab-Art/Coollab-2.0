@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::sync::oneshot;
-use utils::{Result, internal_error, panic_message};
+use utils::{OptionExt, Result, internal_error, panic_message};
 use web_time::Instant;
 
 /// What a running task has: its identity, its progress, cancellation, and
@@ -156,7 +156,7 @@ impl TaskContext {
     fn tasks(&self) -> Result<Arc<Inner>> {
         self.tasks
             .upgrade()
-            .ok_or_else(|| internal_error!("the task system is gone, but a task is still running"))
+            .internal_context("the task system is gone, but a task is still running")
     }
 }
 

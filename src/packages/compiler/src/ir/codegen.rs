@@ -308,8 +308,8 @@ impl Codegen<'_> {
                 }),
             )),
             IrNode::BindGroup(bind_group) => {
-                let desc = self.codegen_bind_group(view, memo, bind_group)?;
-                op_ref(self.out.add_operation(Operation::BindGroup(desc)))
+                let op = self.codegen_bind_group(view, memo, bind_group)?;
+                op_ref(self.out.add_operation(Operation::BindGroup(op)))
             }
             IrNode::Sampler(node) => {
                 let magnification =
@@ -879,8 +879,8 @@ impl Codegen<'_> {
                 // The first real user of `Function` parameters: the body is
                 // a function Buffer -> Buffer, called once per channel with a
                 // different argument.
-                verify_signature(op.inner.as_ref(), &[DataType::Buffer], &[DataType::Buffer])?;
-                let body = compile_unit(op.inner.clone_box(), self.builder)?;
+                verify_signature(op.body.as_ref(), &[DataType::Buffer], &[DataType::Buffer])?;
+                let body = compile_unit(op.body.clone_box(), self.builder)?;
                 let label = format!(
                     "PerChannel({})",
                     self.builder.function(body)?.output_label().unwrap_or("?")
@@ -925,7 +925,7 @@ impl Codegen<'_> {
                     // Two nodes declaring one variable is a compiler bug: a
                     // producer fans out to many consumers, so a second read node
                     // is never needed. (Across units it is legitimate - each has
-                    // its own desc - so this only checks within one.)
+                    // its own function - so this only checks within one.)
                     if self.out.variables.iter().any(|(id, _)| *id == source.id) {
                         return Err(internal_error!(
                             "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
@@ -949,7 +949,7 @@ impl Codegen<'_> {
             // A graph input is this unit's *parameter*. Inside a graph being
             // spliced into a parent it resolves to the producer the parent
             // wired; at the top of its own compilation unit (a switcher scene,
-            // a `PerChannel` inner) nobody has - it stays a parameter the
+            // a `PerChannel` body) nobody has - it stays a parameter the
             // container supplies per call, which is what `Source::GraphInput`
             // is. See `85-IrGraph and OpList.md`.
             IrNode::GraphInput(source) => {
@@ -1028,7 +1028,7 @@ impl Codegen<'_> {
         memo: &mut Memo,
         bind_group: &DtnBindGroup,
     ) -> Result<OpBindGroup> {
-        // Resolve every entry pin up front: the layout-desc lookup below borrows
+        // Resolve every entry pin up front: the layout op lookup below borrows
         // `self.out`, which `resolve_pin` mutates.
         let mut resolved = Vec::with_capacity(bind_group.entries.len());
         for entry in &bind_group.entries {
@@ -1044,12 +1044,12 @@ impl Codegen<'_> {
                 "a bind group's 'layout' pin must be fed by a BindGroupLayout"
             ));
         };
-        let Operation::BindGroupLayout(layout_desc) = &self.out.operations[op.0] else {
+        let Operation::BindGroupLayout(layout_op) = &self.out.operations[op.0] else {
             return Err(internal_error!(
                 "a bind group's 'layout' pin must be fed by a BindGroupLayout"
             ));
         };
-        let layout_entries = layout_desc.layout.entries.clone();
+        let layout_entries = layout_op.layout.entries.clone();
         // The entry list follows the layout's declared interface, so wiring
         // order can't drift.
         let mut entries = Vec::with_capacity(layout_entries.len());
@@ -1135,7 +1135,7 @@ impl Codegen<'_> {
         })
     }
 
-    /// A pipeline desc's layout array is positional (index = `@group(N)`, a wgpu
+    /// A pipeline op's layout array is positional (index = `@group(N)`, a wgpu
     /// requirement; `None` is an empty group), rebuilt here from the node's
     /// order-independent slot pairs. Shared by both pipeline kinds.
     /// See `130-Node Construction API.md`.
@@ -1177,15 +1177,15 @@ impl Codegen<'_> {
                 "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
             ));
         };
-        let Operation::ComputePipeline(pipeline_desc) = &self.out.operations[op.0] else {
+        let Operation::ComputePipeline(pipeline_op) = &self.out.operations[op.0] else {
             return Err(internal_error!(
                 "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
             ));
         };
-        let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
+        let mut covered = vec![false; pipeline_op.bind_group_layouts.len()];
         let mut cover = |group_index: u32, layout_from: OutputPinRef| -> Result<()> {
             let slot = group_index as usize;
-            let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
+            let Some(Some(layout)) = pipeline_op.bind_group_layouts.get(slot) else {
                 return Err(internal_error!(
                     "the compute pass binds group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
                 ));
@@ -1209,17 +1209,17 @@ impl Codegen<'_> {
                     "a compute pass's bind-group pins must be fed by BindGroups"
                 ));
             };
-            let Operation::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
+            let Operation::BindGroup(bind_group_op) = &self.out.operations[op.0] else {
                 return Err(internal_error!(
                     "a compute pass's bind-group pins must be fed by BindGroups"
                 ));
             };
-            cover(*group_index, bind_group_desc.layout.from)?;
+            cover(*group_index, bind_group_op.layout.from)?;
         }
         for (group_index, layout_pin) in storage_group_layouts {
             cover(*group_index, layout_pin.from)?;
         }
-        for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
+        for (slot, layout) in pipeline_op.bind_group_layouts.iter().enumerate() {
             if layout.is_some() && !covered[slot] {
                 return Err(internal_error!(
                     "the pipeline links a bind group layout at group {slot} but the compute pass binds nothing there"
@@ -1250,12 +1250,12 @@ impl Codegen<'_> {
                 "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
             ));
         };
-        let Operation::RenderPipeline(pipeline_desc) = &self.out.operations[op.0] else {
+        let Operation::RenderPipeline(pipeline_op) = &self.out.operations[op.0] else {
             return Err(internal_error!(
                 "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
             ));
         };
-        let mut covered = vec![false; pipeline_desc.bind_group_layouts.len()];
+        let mut covered = vec![false; pipeline_op.bind_group_layouts.len()];
         for (group_index, bind_group_pin) in bind_groups {
             let slot = *group_index as usize;
             let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
@@ -1263,12 +1263,12 @@ impl Codegen<'_> {
                     "a render pass's bind-group pins must be fed by BindGroups"
                 ));
             };
-            let Operation::BindGroup(bind_group_desc) = &self.out.operations[op.0] else {
+            let Operation::BindGroup(bind_group_op) = &self.out.operations[op.0] else {
                 return Err(internal_error!(
                     "a render pass's bind-group pins must be fed by BindGroups"
                 ));
             };
-            let Some(Some(layout)) = pipeline_desc.bind_group_layouts.get(slot) else {
+            let Some(Some(layout)) = pipeline_op.bind_group_layouts.get(slot) else {
                 return Err(internal_error!(
                     "the render pass sets a bind group at group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
                 ));
@@ -1279,13 +1279,13 @@ impl Codegen<'_> {
                 ));
             }
             covered[slot] = true;
-            if bind_group_desc.layout.from != layout.from {
+            if bind_group_op.layout.from != layout.from {
                 return Err(internal_error!(
                     "the render pass's bind group at group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the bind group and pipeline don't share their layout node"
                 ));
             }
         }
-        for (slot, layout) in pipeline_desc.bind_group_layouts.iter().enumerate() {
+        for (slot, layout) in pipeline_op.bind_group_layouts.iter().enumerate() {
             if layout.is_some() && !covered[slot] {
                 return Err(internal_error!(
                     "the pipeline links a bind group layout at group {slot} but the render pass sets no bind group there"
@@ -1450,8 +1450,8 @@ mod tests {
     }
 
     /// Index of the single operation matching `matches`; panics on 0 or 2+.
-    fn op_index_where(seq: &Function, matches: impl Fn(&Operation) -> bool) -> usize {
-        let indices: Vec<usize> = seq
+    fn op_index_where(function: &Function, matches: impl Fn(&Operation) -> bool) -> usize {
+        let indices: Vec<usize> = function
             .operations
             .iter()
             .enumerate()
@@ -1472,11 +1472,11 @@ mod tests {
         graph.set_output(pass.output_pin_named("attachment_1").unwrap());
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
+        let function = module.entry_function();
 
-        let pass_op = op_index_where(seq, |op| matches!(op, Operation::RenderPass(_)));
+        let pass_op = op_index_where(function, |op| matches!(op, Operation::RenderPass(_)));
         assert_eq!(
-            seq.output,
+            function.output,
             Some(OutputPinRef::Operation {
                 op: OpIndex(pass_op),
                 output: 1
@@ -1499,23 +1499,23 @@ mod tests {
         graph.set_output(pass.output_pin_named("attachment_0").unwrap());
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
+        let function = module.entry_function();
 
-        let uninit = op_index_where(seq, |op| matches!(op, Operation::UninitializedImage(_)));
+        let uninit = op_index_where(function, |op| matches!(op, Operation::UninitializedImage(_)));
         let uninit_ref = OutputPinRef::Operation {
             op: OpIndex(uninit),
             output: 0,
         };
-        let attachment = op_index_where(seq, |op| matches!(op, Operation::ColorAttachment(_)));
-        let Operation::ColorAttachment(attachment_desc) = &seq.operations[attachment] else {
+        let attachment = op_index_where(function, |op| matches!(op, Operation::ColorAttachment(_)));
+        let Operation::ColorAttachment(color_attachment) = &function.operations[attachment] else {
             unreachable!()
         };
-        assert_eq!(attachment_desc.image.from, uninit_ref);
-        let image_size = op_index_where(seq, |op| matches!(op, Operation::ImageSize(_)));
-        let Operation::ImageSize(image_size_desc) = &seq.operations[image_size] else {
+        assert_eq!(color_attachment.image.from, uninit_ref);
+        let image_size = op_index_where(function, |op| matches!(op, Operation::ImageSize(_)));
+        let Operation::ImageSize(image_size_op) = &function.operations[image_size] else {
             unreachable!()
         };
-        assert_eq!(image_size_desc.image.from, uninit_ref);
+        assert_eq!(image_size_op.image.from, uninit_ref);
     }
 
     /// The typed convert builder returns a statically-typed handle and codegens
@@ -1529,12 +1529,12 @@ mod tests {
         let converted: OutputPin<DtyVec2> = graph.add_node(convert);
         graph.set_output(converted);
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
-        let convert = seq
+        let function = module.entry_function();
+        let convert = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::Convert(desc) => Some(desc),
+                Operation::Convert(convert) => Some(convert),
                 _ => None,
             })
             .expect("expected a Convert operation");
@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     /// The dedicated Time -> Float node carries its component/unit config into
-    /// its generated desc.
+    /// its generated op.
     #[test]
     fn convert_time_to_float_codegens_with_its_config() {
         let mut graph = IrGraph::new();
@@ -1555,17 +1555,17 @@ mod tests {
         };
         graph.set_output(node);
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
-        let desc = seq
+        let function = module.entry_function();
+        let convert = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::ConvertTimeToFloat(desc) => Some(desc),
+                Operation::ConvertTimeToFloat(convert_time_to_float) => Some(convert_time_to_float),
                 _ => None,
             })
             .expect("expected a ConvertTimeToFloat operation");
-        assert!(matches!(desc.component, TimeComponent::DeltaTime));
-        assert!(matches!(desc.unit, TimeUnit::Milliseconds));
+        assert!(matches!(convert.component, TimeComponent::DeltaTime));
+        assert!(matches!(convert.unit, TimeUnit::Milliseconds));
     }
 
     /// An unsupported `from -> to` pair is rejected at codegen time.
@@ -1696,9 +1696,9 @@ mod tests {
 
     /// The regression the declaration-on-the-node design exists to prevent: a
     /// *gated* unit's body may declare variables, and they land on that unit's
-    /// own desc - reachable from the root, but not hoisted into it.
+    /// own function - reachable from the root, but not hoisted into it.
     #[test]
-    fn a_gated_units_variables_land_on_its_own_desc() {
+    fn a_gated_units_variables_land_on_its_own_function() {
         let mut graph = DataGraph::new();
         let mut switcher = switcher_in(&mut graph);
         switcher.subgraphs = vec![Box::new(scene_declaring("scene color"))];
@@ -1706,10 +1706,10 @@ mod tests {
         graph.set_output(switcher);
 
         let module = compile(Box::new(graph)).unwrap();
-        let desc = module.entry_function();
+        let function = module.entry_function();
 
         assert!(
-            !desc
+            !function
                 .variables
                 .iter()
                 .any(|(id, _)| id.as_str() == "scene color"),
@@ -1726,7 +1726,7 @@ mod tests {
     }
 
     /// A transition is a gated unit like a scene: compiled separately, and its
-    /// variables stay on its own desc rather than being hoisted into the
+    /// variables stay on its own function rather than being hoisted into the
     /// parent's. What it is *handed* - two images and a progress - is enforced
     /// by `verify_signature`, which the next test covers.
     #[test]
@@ -1742,9 +1742,9 @@ mod tests {
         graph.set_output(switcher);
 
         let module = compile(Box::new(graph)).unwrap();
-        let desc = module.entry_function();
+        let function = module.entry_function();
 
-        let switcher_desc = desc
+        let switcher_op = function
             .operations
             .iter()
             .find_map(|operation| match operation {
@@ -1753,11 +1753,11 @@ mod tests {
             })
             .expect("the switcher is an operation of the root unit");
         assert!(
-            switcher_desc.transition.is_some(),
+            switcher_op.transition.is_some(),
             "the transition compiled into a unit of its own"
         );
         assert!(
-            desc.variables.is_empty(),
+            function.variables.is_empty(),
             "neither the scenes' nor the transition's variables reach the parent"
         );
     }
@@ -1878,30 +1878,30 @@ mod tests {
         graph.set_output(read);
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
+        let function = module.entry_function();
 
-        let write_desc = seq
+        let history_write = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::FrameHistoryWrite(desc) => Some(desc),
+                Operation::FrameHistoryWrite(frame_history_write) => Some(frame_history_write),
                 _ => None,
             })
             .expect("expected a FrameHistoryWrite operation");
-        assert_eq!(write_desc.history_id, history_id);
-        assert_eq!(write_desc.max_frames_ago, 2);
+        assert_eq!(history_write.history_id, history_id);
+        assert_eq!(history_write.max_frames_ago, 2);
 
-        let read_desc = seq
+        let history_read = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::FrameHistoryRead(desc) => Some(desc),
+                Operation::FrameHistoryRead(frame_history_read) => Some(frame_history_read),
                 _ => None,
             })
             .expect("expected a FrameHistoryRead operation");
-        assert_eq!(read_desc.history_id, history_id);
+        assert_eq!(history_read.history_id, history_id);
         // The fallback is a function of the module, with its own output.
-        let fallback = module.function(read_desc.fallback).unwrap();
+        let fallback = module.function(history_read.fallback).unwrap();
         assert!(fallback.output.is_some());
         assert!(
             fallback
@@ -1950,13 +1950,13 @@ mod tests {
         parent.set_output(subgraph.output_pin().unwrap());
 
         let module = codegen(&parent).unwrap();
-        let seq = module.entry_function();
+        let function = module.entry_function();
 
-        let history_ids: Vec<u64> = seq
+        let history_ids: Vec<u64> = function
             .operations
             .iter()
             .filter_map(|op| match op {
-                Operation::FrameHistoryWrite(desc) => Some(desc.history_id.0),
+                Operation::FrameHistoryWrite(frame_history_write) => Some(frame_history_write.history_id.0),
                 _ => None,
             })
             .collect();
@@ -1987,21 +1987,21 @@ mod tests {
         graph.set_output(decode);
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
+        let function = module.entry_function();
 
-        let load_op = op_index_where(seq, |op| matches!(op, Operation::LoadFile(_)));
-        let decode_op = op_index_where(seq, |op| matches!(op, Operation::DecodeImage(_)));
+        let load_op = op_index_where(function, |op| matches!(op, Operation::LoadFile(_)));
+        let decode_op = op_index_where(function, |op| matches!(op, Operation::DecodeImage(_)));
 
         assert_eq!(
-            seq.sources.len(),
+            function.sources.len(),
             1,
             "the path constant folded into the pool"
         );
-        let Operation::LoadFile(load) = &seq.operations[load_op] else {
+        let Operation::LoadFile(load) = &function.operations[load_op] else {
             unreachable!()
         };
         assert_eq!(load.path.from, OutputPinRef::Source(SourceIndex(0)));
-        let Operation::DecodeImage(decode) = &seq.operations[decode_op] else {
+        let Operation::DecodeImage(decode) = &function.operations[decode_op] else {
             unreachable!()
         };
         assert_eq!(
@@ -2013,7 +2013,7 @@ mod tests {
             "the decode reads the file it was wired to"
         );
         assert_eq!(
-            seq.output,
+            function.output,
             Some(OutputPinRef::Operation {
                 op: OpIndex(decode_op),
                 output: 0
@@ -2057,36 +2057,36 @@ mod tests {
         graph.set_output(pass.output_pin().unwrap());
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
+        let function = module.entry_function();
 
         // The render pass's pipeline pin -> a RenderPipeline op.
-        let render_pass_desc = seq
+        let render_pass_op = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::RenderPass(desc) => Some(desc),
+                Operation::RenderPass(render_pass) => Some(render_pass),
                 _ => None,
             })
             .expect("expected a RenderPass operation");
         let OutputPinRef::Operation {
             op: pipeline_op, ..
-        } = render_pass_desc.pipeline.from
+        } = render_pass_op.pipeline.from
         else {
             panic!("pipeline pin should be fed by an operation");
         };
-        let Operation::RenderPipeline(pipeline_desc) = &seq.operations[pipeline_op.0] else {
+        let Operation::RenderPipeline(render_pipeline) = &function.operations[pipeline_op.0] else {
             panic!("pipeline pin should reference a RenderPipeline op");
         };
 
         // The pipeline's two shader pins -> ShaderModule ops.
         for shader_pin in [
-            pipeline_desc.vertex_shader.from,
-            pipeline_desc.fragment_shader.from,
+            render_pipeline.vertex_shader.from,
+            render_pipeline.fragment_shader.from,
         ] {
             let OutputPinRef::Operation { op, .. } = shader_pin else {
                 panic!("shader pin should be fed by an operation");
             };
-            assert!(matches!(seq.operations[op.0], Operation::ShaderModule(_)));
+            assert!(matches!(function.operations[op.0], Operation::ShaderModule(_)));
         }
     }
 
@@ -2189,35 +2189,35 @@ mod tests {
         graph.set_output(pass.output_pin().unwrap());
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
+        let function = module.entry_function();
 
-        let render_pass_desc = seq
+        let render_pass_op = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::RenderPass(desc) => Some(desc),
+                Operation::RenderPass(render_pass) => Some(render_pass),
                 _ => None,
             })
             .expect("expected a RenderPass operation");
-        assert_eq!(render_pass_desc.bind_groups.len(), 1);
+        assert_eq!(render_pass_op.bind_groups.len(), 1);
         assert_eq!(
-            render_pass_desc.bind_groups[0].0, 0,
+            render_pass_op.bind_groups[0].0, 0,
             "the bind group carries its @group index"
         );
         let OutputPinRef::Operation {
             op: bind_group_op, ..
-        } = render_pass_desc.bind_groups[0].1.from
+        } = render_pass_op.bind_groups[0].1.from
         else {
             panic!("bind-group pin should be fed by an operation");
         };
-        let Operation::BindGroup(bind_group_desc) = &seq.operations[bind_group_op.0] else {
+        let Operation::BindGroup(bind_group_op) = &function.operations[bind_group_op.0] else {
             panic!("bind-group pin should reference a BindGroup op");
         };
 
         // Entries follow the layout order with baked binding numbers, and each
         // resolved to the right resource kind.
         assert!(matches!(
-            &bind_group_desc.entries[..],
+            &bind_group_op.entries[..],
             [
                 BindGroupEntryDesc {
                     binding: 0,
@@ -2232,26 +2232,26 @@ mod tests {
 
         // The bind group's layout pin and the pipeline's layout pin reference
         // the same BindGroupLayout op.
-        let pipeline_desc = seq
+        let render_pipeline = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::RenderPipeline(desc) => Some(desc),
+                Operation::RenderPipeline(render_pipeline) => Some(render_pipeline),
                 _ => None,
             })
             .expect("expected a RenderPipeline operation");
-        assert_eq!(pipeline_desc.bind_group_layouts.len(), 1);
+        assert_eq!(render_pipeline.bind_group_layouts.len(), 1);
         assert_eq!(
-            Some(bind_group_desc.layout.from),
-            pipeline_desc.bind_group_layouts[0]
+            Some(bind_group_op.layout.from),
+            render_pipeline.bind_group_layouts[0]
                 .as_ref()
                 .map(|pin| pin.from)
         );
-        let OutputPinRef::Operation { op: layout_op, .. } = bind_group_desc.layout.from else {
+        let OutputPinRef::Operation { op: layout_op, .. } = bind_group_op.layout.from else {
             panic!("layout pin should be fed by an operation");
         };
         assert!(matches!(
-            seq.operations[layout_op.0],
+            function.operations[layout_op.0],
             Operation::BindGroupLayout(_)
         ));
     }
@@ -2394,16 +2394,16 @@ mod tests {
         };
 
         let module = build(false).unwrap();
-        let render_pass_desc = module
+        let render_pass_op = module
             .entry_function()
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::RenderPass(desc) => Some(desc),
+                Operation::RenderPass(render_pass) => Some(render_pass),
                 _ => None,
             })
             .expect("expected a RenderPass operation");
-        let group_indices: Vec<u32> = render_pass_desc
+        let group_indices: Vec<u32> = render_pass_op
             .bind_groups
             .iter()
             .map(|(group_index, _)| *group_index)
@@ -2483,7 +2483,7 @@ mod tests {
         assert!(codegen(&graph).is_err());
     }
 
-    /// The depth/color texture split survives to the desc: a color image in a
+    /// The depth/color texture split survives to the op: a color image in a
     /// `texture_depth_2d` binding (and depth in a filterable-float one) errors,
     /// and a matched pair codegens to the matching resource variants.
     /// See `127-Depth Texture Type.md`.
@@ -2531,17 +2531,17 @@ mod tests {
 
         // The matched pairs land on distinct resource variants.
         let module = build(depth, Producer::Depth).unwrap();
-        let bind_group_desc = module
+        let bind_group_op = module
             .entry_function()
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::BindGroup(desc) => Some(desc),
+                Operation::BindGroup(bind_group) => Some(bind_group),
                 _ => None,
             })
             .expect("expected a BindGroup operation");
         assert!(matches!(
-            bind_group_desc.entries[0].resource,
+            bind_group_op.entries[0].resource,
             BindingResourceDesc::DepthTexture(_)
         ));
     }
@@ -2583,13 +2583,13 @@ mod tests {
         graph.set_output(ubo);
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
-        let desc = seq
+        let function = module.entry_function();
+        let uniform_buffer = function
             .operations
             .iter()
             .find_map(|op| {
-                if let Operation::UniformBuffer(desc) = op {
-                    Some(desc)
+                if let Operation::UniformBuffer(uniform_buffer) = op {
+                    Some(uniform_buffer)
                 } else {
                     None
                 }
@@ -2597,10 +2597,10 @@ mod tests {
             .expect("expected a UniformBuffer operation");
 
         assert_eq!(
-            desc.uniforms.iter().map(|u| u.offset).collect::<Vec<_>>(),
+            uniform_buffer.uniforms.iter().map(|u| u.offset).collect::<Vec<_>>(),
             vec![16, 0]
         );
-        assert_eq!(desc.size, 32);
+        assert_eq!(uniform_buffer.size, 32);
     }
 
     /// A pin whose name matches no layout field is a compiler bug, caught at codegen.
@@ -2662,29 +2662,29 @@ mod tests {
         graph.set_output(expression);
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
-        let desc = seq
+        let function = module.entry_function();
+        let math_expression = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::MathExpression(desc) => Some(desc),
+                Operation::MathExpression(math_expression) => Some(math_expression),
                 _ => None,
             })
             .expect("expected a MathExpression operation");
 
-        assert_eq!(desc.expression, "{WIDTH} * {scale}");
-        assert_eq!(desc.named_inputs.len(), 2);
-        assert_eq!(desc.named_inputs[0].name_in_expression, "WIDTH");
+        assert_eq!(math_expression.expression, "{WIDTH} * {scale}");
+        assert_eq!(math_expression.named_inputs.len(), 2);
+        assert_eq!(math_expression.named_inputs[0].name_in_expression, "WIDTH");
         assert!(
             matches!(
-                desc.named_inputs[0].pin.from,
+                math_expression.named_inputs[0].pin.from,
                 OutputPinRef::Operation { .. }
             ),
             "{{WIDTH}} is fed by the component extractor, not read ambiently"
         );
-        assert_eq!(desc.named_inputs[1].name_in_expression, "scale");
+        assert_eq!(math_expression.named_inputs[1].name_in_expression, "scale");
         assert!(matches!(
-            desc.named_inputs[1].pin.from,
+            math_expression.named_inputs[1].pin.from,
             OutputPinRef::Source(_)
         ));
     }
@@ -2713,12 +2713,12 @@ mod tests {
         graph.set_output(size);
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
-        let components: Vec<_> = seq
+        let function = module.entry_function();
+        let components: Vec<_> = function
             .operations
             .iter()
             .filter_map(|op| match op {
-                Operation::ImageSizeComponent(desc) => Some(desc),
+                Operation::ImageSizeComponent(image_size_component) => Some(image_size_component),
                 _ => None,
             })
             .collect();
@@ -2729,11 +2729,11 @@ mod tests {
             ImageSizeComponent::Height
         ));
 
-        let from_components = seq
+        let from_components = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::ImageSizeFromComponents(desc) => Some(desc),
+                Operation::ImageSizeFromComponents(image_size_from_components) => Some(image_size_from_components),
                 _ => None,
             })
             .expect("expected an ImageSizeFromComponents operation");
@@ -2747,7 +2747,7 @@ mod tests {
         ));
     }
 
-    /// A `Float -> Int` conversion carries its rounding policy into the desc,
+    /// A `Float -> Int` conversion carries its rounding policy into the op,
     /// rather than going through the generic parameterless convert.
     #[test]
     fn codegens_float_to_uint_with_its_rounding() {
@@ -2762,16 +2762,16 @@ mod tests {
         graph.set_output(rounded);
 
         let module = codegen(&graph).unwrap();
-        let seq = module.entry_function();
-        let desc = seq
+        let function = module.entry_function();
+        let convert = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::ConvertFloatToInt(desc) => Some(desc),
+                Operation::ConvertFloatToInt(convert_float_to_int) => Some(convert_float_to_int),
                 _ => None,
             })
             .expect("expected a ConvertFloatToInt operation");
-        assert!(matches!(desc.rounding, RoundingMode::Round));
+        assert!(matches!(convert.rounding, RoundingMode::Round));
     }
 
     /// A scene called from two places is one function of the module, linked

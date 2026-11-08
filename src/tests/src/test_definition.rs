@@ -50,7 +50,7 @@ pub struct TestDef {
     pub sources: Vec<Source>,
     /// Variants to render (resolution + frames + variable overrides). Per-variant
     /// variation is applied to the blackboard at render time, not by rebuilding
-    /// the graph - so each source is compiled once and its desc reused for every
+    /// the graph - so each source is compiled once and its module reused for every
     /// variant.
     ///
     /// Every key a variant overrides must exist in *every* source, which

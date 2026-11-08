@@ -27,7 +27,7 @@ impl Execute for OpMultiChannelBufferToImage {
         let buffer = ctx.resolve(&self.buffer)?;
 
         // TODO(Audio) the samples-as-width / channels-as-height layout is fixed for
-        // now (matches ISF). Make it a config field on the desc when a use case
+        // now (matches ISF). Make it a config field on the op when a use case
         // wants a different layout (one row, interleaved, transposed, ...).
         let (width, height) = (buffer.num_samples(), buffer.num_channels());
         let size = ImageSize::new(width, height)

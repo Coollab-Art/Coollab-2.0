@@ -8,7 +8,7 @@ use crate::graph::Key;
 use crate::operations::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use utils::{Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 use variables::prelude::{NamedVariable, VariableId};
 
 /// A function by its content: the same code is one function wherever it
@@ -37,7 +37,7 @@ impl Module {
     pub fn function(&self, id: FunctionId) -> Result<&Arc<Function>> {
         self.functions
             .get(&id)
-            .ok_or_else(|| internal_error!("the module has no function {id:?}"))
+            .with_internal_context(|| format!("the module has no function {id:?}"))
     }
 
     pub fn functions(&self) -> impl Iterator<Item = (FunctionId, &Arc<Function>)> {
@@ -130,7 +130,7 @@ impl ModuleBuilder {
     pub fn function(&self, id: FunctionId) -> Result<&Arc<Function>> {
         self.functions
             .get(&id)
-            .ok_or_else(|| internal_error!("no function {id:?} was added"))
+            .with_internal_context(|| format!("no function {id:?} was added"))
     }
 
     /// The module of `entry` and the functions added so far.

@@ -44,7 +44,7 @@ AGENTS.md (and the `guidelines/GENERAL.md` it `@`-imports, plus the on-demand `g
 
 1. **Repo layout.** Did any top-level folder appear, disappear, or get renamed? Are the descriptions still accurate?
 2. **Apps and packages.** Is each listed app still present in `src/apps/`, with the right status (active / deprecated / local-only)? Are the listed `src/packages/` entries complete? Is the "only create a new package when..." rule still phrased correctly given current usage?
-3. **Architecture description** (Three Big Components, Desc Pattern). Does the description still match the workspace? Are component file paths and key types current? Are the active vs deprecated app statuses correct?
+3. **Architecture description** (Three Big Components, Code is plain data, Data vs Value vs ShaderType). Does the description still match the workspace? Are component file paths and key types current? Are the active vs deprecated app statuses correct?
 4. **Coding Guidelines** (`guidelines/`). Are the cited file paths and types still accurate? (e.g. "use `Error`/`Result` from `src/packages/utils/src/error/`" is only useful if that file still exists and exports those types.)
 5. **Gotchas** (`guidelines/`). For each entry, ask: does the load-bearing symbol still exist? Is the cited Post-Mortem still describing current code? Does the invariant still apply to *active* (non-deprecated) code? An invariant that only applies to deprecated code clutters context and should be removed (anyone touching the deprecated code can read the Post-Mortem directly). Is it still a gotcha by `guidelines/README.md`'s definition, or has it become an invariant of our own that belongs on its owner?
 6. **GETTING_STARTED.md.** Holds first-time setup only (clone with submodules, system packages, the optional FFmpeg for `video`). Are those steps still current? If non-setup content has crept in, route it back into AGENTS.md.
@@ -69,8 +69,8 @@ Tell the user, in this order:
 ## 5. Code review
 
 - Invoke the `/code-review` skill on the work done this session.
-- Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap.
-- **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see the test sweep in step 4, redo it if things have changed significantly).
+- Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap - unless the user's own rules say commits need no review, in which case the commit (below) replaces the wait.
+- **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see **Test sweep**, redo it if things have changed significantly).
 - Once the user says they are done reviewing, and before that final tests + clippy pass, **format every changed Rust file** - this is the *only* point in a session where anything is formatted (`guidelines/GENERAL.md`). Three things this recipe gets right, all easy to break:
   - `--edition 2024` is required - bare `rustfmt` defaults to 2015, which mis-sorts imports and errors on let-chains.
   - **Never** fall back to `cargo fmt --all`: it formats all packages *and their local path-based dependencies*, which reformats the `src-external/` forks. If it happens, revert with `git -C src-external/<fork> checkout -- .`.
@@ -80,28 +80,33 @@ Tell the user, in this order:
   { git diff --name-only --diff-filter=d HEAD -- '*.rs'; git ls-files --others --exclude-standard -- '*.rs'; } | sort -u | grep -v '^src-external/' | xargs -r rustfmt --edition 2024
   ```
 
-## 6. Splits
+## 6. Commit
+
+Commit the session's work once the user's review is done and the final format, tests and clippy pass is green - or right away, when the user's own rules say commits need no review. Stage only the session's own files, with a gitmoji subject (`docs/Dev/gitmoji.md`). The splits come after, each one a commit of its own made by `/split`.
+
+## 7. Splits
 
 Among the files this session created or grew substantially, find the `/split` candidates - judge with the same criteria as `/split` (multiple distinct concerns AND large enough that separating them would help a reader). Scope this to files this session actually touched; this is not a whole-repo sweep.
 
-Run `/split` on each, without asking and without waiting for the user to validate the split, once the session's own changes are committed: a split is a structural move, so it lands on a clean working tree as a commit of its own, never tangled into the session's diff. Report what was split.
+Run `/split` on each, without asking and without waiting for the user to validate the split, once the session's work is committed (**Commit**): a split is a structural move, so it lands on a clean working tree as a commit of its own, which `/split` makes, never tangled into the session's diff. Report what was split.
 
-## 7. Changelog
+## 8. Changelog
 
 Add what the session changed *for users* to `## Unreleased` in `CHANGELOG.md`, under `### All changes`, one line each with the emoji its legend gives (a new node, a fix, ...). Write for users, not developers: what they can now do or no longer suffer, not how. Skip whatever they can't notice - refactors, tests, CI, docs, internal tools. If the session changed something big enough to be a highlight of the next release, add a line under `### Highlights` too.
 
-## 8. Order
+## 9. Order
 
-Run things in this order:
+Run the sections in this order:
 
-1. Compaction check (above).
-2. Dispatch findings to specialized commands. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
-3. Test sweep (above) - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
-4. Documentation freshness check (above) - runs after dispatch so it sees any docs the dispatch added.
-5. Direct edits: the changelog (above), anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
-6. Code review (above).
-7. Splits (above) last, after the session's commit - each lands as a commit of its own.
+1. **Compaction check**.
+2. **Walk the session and classify findings**, dispatching each to its specialized command. Suggested order: post-mortems first (they reference the most context, easier while still fresh), then learnings, then dev docs, then obsidian-note, then todos-cleanup last (cleanup needs to know what landed).
+3. **Test sweep** - run before documentation freshness so any test-driven follow-up tasks land in the dispatch pass on the next iteration.
+4. **Documentation freshness check** - runs after dispatch so it sees any docs the dispatch added.
+5. Direct edits: **Changelog**, anything that goes through the auto-memory system (`memory/MEMORY.md`), and any direct edits the specialized commands aren't responsible for.
+6. **Code review**.
+7. **Commit**.
+8. **Splits** last - each lands as a commit of its own.
 
-## 9. Tone
+## 10. Tone
 
 Be terse. The orchestrator's job is to *route*, not to write. When dispatching, pass the relevant context to the specialized command - don't restate its rules here.

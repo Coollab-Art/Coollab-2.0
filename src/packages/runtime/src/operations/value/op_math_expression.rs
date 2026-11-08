@@ -109,7 +109,7 @@ fn meval_variable(index: usize) -> String {
 mod tests {
     use super::*;
 
-    fn desc(expression: &str, names: &[&str]) -> OpMathExpression {
+    fn math_expression(expression: &str, names: &[&str]) -> OpMathExpression {
         OpMathExpression {
             label: None,
             expression: expression.to_owned(),
@@ -127,7 +127,7 @@ mod tests {
     /// would collide once sanitized into identifiers must stay distinct.
     #[test]
     fn a_name_meval_could_not_take_is_still_a_usable_input() {
-        let expression = desc(
+        let expression = math_expression(
             "{blur amount} + {blur_amount} + {2fast}",
             &["blur amount", "blur_amount", "2fast"],
         )
@@ -139,12 +139,12 @@ mod tests {
     /// A name matching a meval built-in must not shadow it.
     #[test]
     fn a_name_cannot_capture_a_builtin() {
-        let expression = desc("max({max}, 1)", &["max"]).meval_expression().unwrap();
+        let expression = math_expression("max({max}, 1)", &["max"]).meval_expression().unwrap();
         assert_eq!(expression, "max(_0, 1)");
     }
 
     #[test]
     fn a_malformed_expression_is_rejected() {
-        assert!(desc("{a} +* 2", &["a"]).parsed().is_err());
+        assert!(math_expression("{a} +* 2", &["a"]).parsed().is_err());
     }
 }

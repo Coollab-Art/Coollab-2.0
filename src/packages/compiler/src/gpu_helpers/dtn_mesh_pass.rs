@@ -1041,12 +1041,12 @@ fn main() -> GBuffer {
         graph.set_output(pass.output_pin_named("out").unwrap());
 
         let module = codegen(&graph).unwrap();
-        let desc = module.entry_function();
-        let counts: Vec<u32> = desc
+        let function = module.entry_function();
+        let counts: Vec<u32> = function
             .operations
             .iter()
             .filter_map(|op| match op {
-                Operation::VertexBuffer(desc) => Some(desc.element_count),
+                Operation::VertexBuffer(vertex_buffer) => Some(vertex_buffer.element_count),
                 _ => None,
             })
             .collect();

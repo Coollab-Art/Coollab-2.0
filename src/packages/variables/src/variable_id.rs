@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
 
 /// Owned variable identifier (like PathBuf for paths).
-#[derive(Debug, Clone, Hash, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Hash, Eq, PartialEq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct VariableId(pub String);
 
 impl VariableId {
