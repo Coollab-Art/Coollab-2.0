@@ -30,7 +30,10 @@ impl Execute for OpUninitializedImage {
 }
 
 /// The texture an `OpUninitializedImage` acquires.
-pub(crate) fn uninitialized_image_spec(size: ImageSize, format: wgpu::TextureFormat) -> TextureSpec {
+pub(crate) fn uninitialized_image_spec(
+    size: ImageSize,
+    format: wgpu::TextureFormat,
+) -> TextureSpec {
     TextureSpec {
         size,
         format,

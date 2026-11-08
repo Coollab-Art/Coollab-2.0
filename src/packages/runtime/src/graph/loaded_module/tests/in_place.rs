@@ -19,10 +19,10 @@ fn two_passes_chained_through_one_attachment_write_one_texture() {
     let (sources, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),                   // 3
-        color_attachment(output_of(3), Some(pins.red)),          // 4
+        uninitialized_image(pins.render_size),                  // 3
+        color_attachment(output_of(3), Some(pins.red)),         // 4
         render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
-        color_attachment(output_of(5), None),                    // 6
+        color_attachment(output_of(5), None),                   // 6
         render_pass(vec![output_of(6)], None, pins.vertex_end), // 7
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
@@ -68,12 +68,12 @@ fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
     let (sources, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),                   // 3
-        color_attachment(output_of(3), Some(pins.red)),          // 4
+        uninitialized_image(pins.render_size),                  // 3
+        color_attachment(output_of(3), Some(pins.red)),         // 4
         render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
-        color_attachment(output_of(5), None),                    // 6
+        color_attachment(output_of(5), None),                   // 6
         render_pass(vec![output_of(6)], None, pins.vertex_end), // 7
-        ring_write(output_of(5)),                                // 8
+        ring_write(output_of(5)),                               // 8
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
@@ -87,9 +87,9 @@ fn a_cleared_attachment_something_else_holds_is_replaced() {
     let (sources, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),                   // 3
-        ring_write(output_of(3)),                                // 4
-        color_attachment(output_of(3), Some(pins.red)),          // 5
+        uninitialized_image(pins.render_size),                  // 3
+        ring_write(output_of(3)),                               // 4
+        color_attachment(output_of(3), Some(pins.red)),         // 5
         render_pass(vec![output_of(5)], None, pins.vertex_end), // 6
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 6), &[color_spec()]);
@@ -104,8 +104,8 @@ fn a_cleared_cpu_image_is_replaced_without_an_upload() {
     let (sources, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
-        flat_color(pins.red, pins.render_size),                  // 3
-        color_attachment(output_of(3), Some(pins.red)),          // 4
+        flat_color(pins.red, pins.render_size),                 // 3
+        color_attachment(output_of(3), Some(pins.red)),         // 4
         render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
     ]);
     let textures = textures_after_one_frame(

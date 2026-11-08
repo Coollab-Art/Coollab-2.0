@@ -30,7 +30,10 @@ impl Execute for OpUninitializedDepth {
 }
 
 /// The texture an `OpUninitializedDepth` acquires.
-pub(crate) fn uninitialized_depth_spec(size: ImageSize, format: wgpu::TextureFormat) -> TextureSpec {
+pub(crate) fn uninitialized_depth_spec(
+    size: ImageSize,
+    format: wgpu::TextureFormat,
+) -> TextureSpec {
     TextureSpec {
         size,
         format,

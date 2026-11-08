@@ -692,9 +692,7 @@ pub(crate) fn upload_spec(size: ImageSize, format: wgpu::TextureFormat) -> Textu
 /// `spec`, plus the usages a copy into it and a render pass need.
 fn writable_spec(spec: TextureSpec) -> TextureSpec {
     TextureSpec {
-        usage: spec.usage
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: spec.usage | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
         ..spec
     }
 }
