@@ -1,6 +1,7 @@
 //! A compute pass with the read-only half of the interface too: a sampled
 //! texture, a sampler and a uniform-buffer field all reflected under
-//! `ShaderStages::COMPUTE`, alongside the storage group the pass builds itself.
+//! `ShaderStages::COMPUTE`, alongside the storage texture it writes, which the
+//! pass gets a fresh target for.
 
 use crate::Result;
 use crate::graph_tests::horizontal_pattern;
@@ -42,7 +43,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let compute_pass = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
-        pass.output_size.connect(render_size);
+        pass.output_size()?.connect(render_size);
         pass.invocation_count_x.connect(width);
         pass.set_invocation_count_y(height);
         pass.input_pin("t_source")?.connect(image)?;

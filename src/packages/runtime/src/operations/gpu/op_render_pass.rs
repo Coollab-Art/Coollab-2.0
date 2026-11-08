@@ -93,7 +93,17 @@ impl OpRenderPass {
             let attachment = ctx.take(pin)?;
             let output_index = color_attachment_images.len();
             let mode = write_mode(&attachment.ops.load);
-            let (image, view) = writable_attachment(attachment.image, mode, output_index, ctx)?;
+            let format = pipeline_data
+                .color_formats
+                .get(output_index)
+                .copied()
+                .with_internal_context(|| {
+                    format!(
+                        "the render pass has a color attachment at @location({output_index}), but its pipeline has no color target there"
+                    )
+                })?;
+            let (image, view) =
+                writable_attachment(attachment.image, mode, format, output_index, ctx)?;
             color_attachment_views.push(view);
             color_attachment_ops.push(attachment.ops);
             color_attachment_images.push(image);
@@ -105,7 +115,12 @@ impl OpRenderPass {
                 // The depth image comes after the color ones in the outputs.
                 let output_index = color_attachment_images.len();
                 let mode = write_mode(&attachment.depth_ops.load);
-                let (image, view) = writable_attachment(attachment.image, mode, output_index, ctx)?;
+                let format = pipeline_data.depth_format.with_internal_context(|| {
+                    "the render pass has a depth attachment, but its pipeline has no depth state"
+                        .to_owned()
+                })?;
+                let (image, view) =
+                    writable_attachment(attachment.image, mode, format, output_index, ctx)?;
                 (Some(image), Some(view), Some(attachment.depth_ops))
             } else {
                 (None, None, None)
@@ -118,7 +133,13 @@ impl OpRenderPass {
         let bound_resources = self
             .bindings
             .iter()
-            .map(|binding| Ok((binding.group_index, binding.binding, binding.resolve(ctx)?)))
+            .map(|binding| {
+                Ok((
+                    binding.group_index,
+                    binding.binding,
+                    binding.resolve_read(ctx)?,
+                ))
+            })
             .collect::<Result<Vec<_>>>()?;
         let bind_groups = create_bind_groups(
             ctx.shared.gpu,
@@ -239,16 +260,26 @@ impl OpRenderPass {
     }
 }
 
-/// The incoming attachment image, made writable (`ImageData::into_writable`),
-/// and the mip-0 target view on it: the pass's output at `output_index`.
+/// The incoming attachment image, made writable in the `format` the pipeline
+/// renders (`ImageData::into_writable`), and the mip-0 target view on it: the
+/// pass's output at `output_index`.
 fn writable_attachment(
     image: ImageData,
     mode: WriteMode,
+    format: wgpu::TextureFormat,
     output_index: usize,
     ctx: &mut GpuContext,
 ) -> Result<(ImageData, wgpu::TextureView)> {
     let key = ctx.output_key(output_index);
-    let target = image.into_writable(key, mode, &mut ctx.texture_context())?;
+    let target = image.into_writable(
+        key,
+        mode,
+        TextureUse {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+        },
+        &mut ctx.texture_context(),
+    )?;
     let texture = target.as_gpu_texture(&mut ctx.texture_context())?;
     let view = texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: 0,

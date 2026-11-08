@@ -16,10 +16,12 @@ pub struct BindingLocation {
 }
 
 /// One resource a pass binds. The pin takes any producer; codegen checks its
-/// data type against the kind of binding the pipeline's layout declares there.
+/// data type, and whether the shader writes it, against the binding the
+/// pipeline's layout declares there.
 #[derive(Debug, Clone)]
 pub struct BindingSlot {
     pub location: BindingLocation,
+    pub access: BindingAccess,
     pub resource: InputPin<TypedAtConstruction>,
 }
 
@@ -63,11 +65,13 @@ impl DtnRenderPass {
         Self::default()
     }
 
-    /// Bind `producer` at `location`, through a pin named `name` (the shader's
-    /// name for the binding, for display). The allowed producer types are
-    /// `UniformBuffer` (a buffer binding), `Image`/`Depth` (a texture binding)
-    /// and `Sampler` (a sampler binding). Codegen errors on a location the
-    /// pipeline's layout doesn't declare, or bound twice.
+    /// Bind `producer` at `location` for the shader to read, through a pin named
+    /// `name` (the shader's name for the binding, for display). The allowed
+    /// producer types are `UniformBuffer` (a uniform buffer binding),
+    /// `Image`/`Depth` (a texture binding, or an `Image` for a read-only storage
+    /// texture), `StorageBuffer` (a read-only storage buffer) and `Sampler` (a
+    /// sampler binding). Codegen errors on a location the pipeline's layout
+    /// doesn't declare, or bound twice. A render pass writes no binding.
     pub fn add_binding(
         &mut self,
         name: impl Into<String>,
@@ -76,6 +80,7 @@ impl DtnRenderPass {
     ) {
         self.bindings.push(BindingSlot {
             location,
+            access: BindingAccess::Read,
             resource: InputPin::new_connected(name, producer),
         });
     }

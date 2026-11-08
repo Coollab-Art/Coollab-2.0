@@ -12,6 +12,7 @@ mod dtn_uniform_buffer;
 mod dtn_uninitialized_depth;
 mod dtn_uninitialized_image;
 mod dtn_vertex_buffer;
+mod dtn_zeroed_buffer;
 
 pub use dtn_bind_group_layout::*;
 pub use dtn_color_attachment::*;
@@ -27,3 +28,4 @@ pub use dtn_uniform_buffer::*;
 pub use dtn_uninitialized_depth::*;
 pub use dtn_uninitialized_image::*;
 pub use dtn_vertex_buffer::*;
+pub use dtn_zeroed_buffer::*;

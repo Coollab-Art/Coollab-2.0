@@ -1,56 +1,57 @@
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
-use crate::shader_interface::{
-    ShaderInterface, StorageTextureBinding, reflect_compute_workgroup_size,
-};
+use crate::shader_interface::{ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size};
 use runtime::operations::prelude::{
     DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage,
 };
 use runtime::operations::wgpu;
-use utils::Result;
-use utils::ResultExt;
+use utils::{OptionExt, ResultExt};
+use utils::{Result, internal_error};
 
 /// A whole compute dispatch from just a compute shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
 /// graph (`expand_into`). `new` reflects the shader's entire bind-group
-/// interface - one flat, name-addressed pin per read-only entry (a texture, a
-/// sampler, an individual uniform-buffer field), reached through the inherited
-/// `DataNode::input_pin(name)` - plus one **output** image per
-/// `texture_storage_2d` it writes, named after the binding:
+/// interface - one flat, name-addressed pin per entry (a texture, a sampler, a
+/// storage texture or buffer, an individual uniform-buffer field), reached
+/// through the inherited `DataNode::input_pin(name)` - plus one **output** per
+/// binding the shader writes, named after it: the next version of what its pin
+/// consumed.
 ///
 /// ```ignore
 /// let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
-/// pass.output_size.connect(render_size);
+/// pass.output_size()?.connect(render_size);
 /// pass.invocation_count_x.connect(width);
 /// pass.set_invocation_count_y(height);
 /// pass.input_pin("t_source")?.connect(image)?;
 /// let written = graph.add_node(pass)?.output_pin_named("output_tex")?;
 /// ```
 ///
-/// The pass allocates the textures it writes, so it cannot accumulate into an
-/// existing image and only `write` storage textures are accepted. See
-/// `154-Compute Storage Outputs.md`.
+/// A write-only storage texture left unwired gets a fresh target of
+/// `output_size` in the format the shader declares; one wired keeps the texels
+/// the shader does not write. A `read_write` texture and every storage buffer
+/// must be wired: there is no fresh content to start from.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnAllInOneComputePass {
     pub label: Option<String>,
-    /// The size of every storage texture this pass allocates.
+    /// The size of the fresh target given to every unwired write-only storage
+    /// texture. Exists only when the shader has a write-only storage texture.
     // TODO(Compiler) one size for all of them is a placeholder - a shader writing
     // several storage textures may well want them at different sizes (a reduction
-    // writing a full-size result and a 1x1 summary). The atomic already carries a
-    // size pin per `StorageOutputSlot`; only this composite collapses them, so
-    // lifting it is a pin-per-output change here and nothing downstream.
-    pub output_size: InputPin<DtyImageSize>,
+    // writing a full-size result and a 1x1 summary). Wiring a target of the
+    // wanted size to each pin already expresses it; only this convenience
+    // collapses them.
+    #[data_node(no_setter)]
+    pub(crate) output_size: Option<InputPin<DtyImageSize>>,
     /// How many shader invocations to run, *not* how many workgroups - those are
     /// derived by dividing by the reflected `@workgroup_size`. `x` is required;
     /// an absent `y` or `z` means 1.
     pub invocation_count_x: InputPin<DtyInt>,
     pub(crate) invocation_count_y: Option<InputPin<DtyInt>>,
     pub(crate) invocation_count_z: Option<InputPin<DtyInt>>,
-    /// One flat, name-addressed pin per read-only shader entry, built by `new`
-    /// from the reflected interface - callers go through the inherited
-    /// `input_pin(name)`. Storage textures are absent: they are outputs.
+    /// One flat, name-addressed pin per shader entry, built by `new` from the
+    /// reflected interface - callers go through the inherited `input_pin(name)`.
     pub(crate) inputs: Vec<InputPin<TypedAtConstruction>>,
     compute_wgsl: String,
     workgroup_size: [u32; 3],
@@ -58,12 +59,11 @@ pub struct DtnAllInOneComputePass {
 }
 
 impl DtnAllInOneComputePass {
-    /// Reflects `compute_wgsl`'s whole bind-group interface: read-only bindings
-    /// become named input pins (typed like `DtnFullscreenPass`'s), and
-    /// each `texture_storage_2d` becomes an output image named after it. Errs on
-    /// a duplicate input name, a shader with no single `@compute` entry point, a
-    /// non-`write` storage texture, or a group mixing storage and non-storage
-    /// bindings.
+    /// Reflects `compute_wgsl`'s whole bind-group interface: every binding
+    /// becomes a named input pin (typed like `DtnFullscreenPass`'s, a storage
+    /// buffer as `DtyStorageBuffer`), and each binding the shader writes an
+    /// output named after it. Errs on a duplicate input name or a shader with
+    /// no single `@compute` entry point.
     pub fn new(compute_wgsl: &str) -> Result<Self> {
         let module = naga::front::wgsl::parse_str(compute_wgsl)
             .context("the compute shader does not compile")?;
@@ -72,23 +72,41 @@ impl DtnAllInOneComputePass {
             &[(&module, wgpu::ShaderStages::COMPUTE)],
             Self::DECLARED_PIN_NAMES,
         )?;
+        let has_write_only_texture = interface.written_bindings().iter().any(|written| {
+            matches!(written.kind, WrittenBindingKind::WriteOnlyTexture { .. })
+        });
 
-        Ok(dtn_all_in_one_compute_pass_with_pins!({
+        let mut pass = dtn_all_in_one_compute_pass_with_pins!({
             label: None,
             inputs,
             compute_wgsl: compute_wgsl.to_owned(),
             workgroup_size,
             interface,
-        }))
+        });
+        pass.output_size = has_write_only_texture.then(|| InputPin::new("output_size"));
+        Ok(pass)
+    }
+
+    /// The size of the fresh targets of unwired write-only storage textures.
+    /// Errs when the shader has none.
+    pub fn output_size(&mut self) -> Result<&mut InputPin<DtyImageSize>> {
+        self.output_size.as_mut().with_internal_context(|| {
+            "the compute shader writes no write-only storage texture, so the pass has no 'output_size'".to_owned()
+        })
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.interface
-            .storage_textures()
+            .written_bindings()
             .iter()
-            .map(|storage_texture| {
-                OutputPinSpec::new(storage_texture.name.clone(), DataType::Image)
+            .map(|written| {
+                let data_type = match written.kind {
+                    WrittenBindingKind::WriteOnlyTexture { .. }
+                    | WrittenBindingKind::ReadWriteTexture => DataType::Image,
+                    WrittenBindingKind::Buffer => DataType::StorageBuffer,
+                };
+                OutputPinSpec::new(written.name.clone(), data_type)
             })
             .collect()
     }
@@ -96,11 +114,12 @@ impl DtnAllInOneComputePass {
 
 impl TypedDataNode for DtnAllInOneComputePass {
     type Outputs = Result<OutputPins>;
-    /// Returns one image per storage texture the shader writes.
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
+    /// Returns one output per binding the shader writes.
+    fn expand_into(mut self, graph: &mut IrGraph) -> Result<OutputPins> {
         let label_prefix = self.label.as_deref().unwrap_or("Compute Pass").to_owned();
 
-        let (layouts, bindings, storage_textures) =
+        self.plug_unwired_written_bindings(graph)?;
+        let (layouts, bindings) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
 
@@ -124,11 +143,6 @@ impl TypedDataNode for DtnAllInOneComputePass {
             for binding in bindings {
                 binding.add_to_compute_pass(&mut pass);
             }
-            add_storage_outputs(
-                &mut pass,
-                &storage_textures,
-                self.output_size.require_producer()?,
-            );
 
             let count_x = workgroup_count_for(
                 graph,
@@ -153,22 +167,46 @@ impl TypedDataNode for DtnAllInOneComputePass {
     }
 }
 
-/// One storage output per reflected storage texture, all sized by `output_size`.
-fn add_storage_outputs(
-    pass: &mut DtnComputePass,
-    storage_textures: &[StorageTextureBinding],
-    output_size: OutputPin<DtyImageSize>,
-) {
-    for storage_texture in storage_textures {
-        pass.add_storage_output(
-            storage_texture.name.clone(),
-            StorageOutput {
-                group_index: storage_texture.group_index,
-                binding: storage_texture.binding,
-                format: storage_texture.format,
-            },
-            output_size,
-        );
+impl DtnAllInOneComputePass {
+    /// A fresh target of `output_size` for each unwired write-only storage
+    /// texture, so a pass writing a new image needs no wiring; every other
+    /// written binding reads what it writes into, so it must be wired.
+    fn plug_unwired_written_bindings(&mut self, graph: &mut IrGraph) -> Result<()> {
+        for written in self.interface.written_bindings() {
+            let Some(pin) = self
+                .inputs
+                .iter_mut()
+                .find(|pin| pin.name == written.name && pin.producer().is_none())
+            else {
+                continue;
+            };
+            match written.kind {
+                WrittenBindingKind::WriteOnlyTexture { format } => {
+                    let output_size = self
+                        .output_size
+                        .as_ref()
+                        .with_internal_context(|| {
+                            "a shader with a write-only storage texture has an 'output_size' pin"
+                                .to_owned()
+                        })?
+                        .require_producer()?;
+                    let target = {
+                        let mut target = DtnUninitializedImage::new(format);
+                        target.usage = wgpu::TextureUsages::STORAGE_BINDING;
+                        target.size.connect(output_size);
+                        graph.add_node(target)
+                    };
+                    pin.connect(target)?;
+                }
+                WrittenBindingKind::ReadWriteTexture | WrittenBindingKind::Buffer => {
+                    return Err(internal_error!(
+                        "the '{}' pin is unplugged: the shader reads and writes it, so the pass has no fresh content to start from - connect what it writes into",
+                        written.name
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -226,11 +264,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
 
-    /// The read-only half of the interface flattens to name-addressed pins just
-    /// like a fullscreen pass; the storage texture is *not* among them - the pass
-    /// allocates it, so it is an output.
+    /// Every binding flattens to a name-addressed pin, like a fullscreen pass's,
+    /// the storage texture included: it is the version the pass consumes, and
+    /// what it wrote is the output of the same name.
     #[test]
-    fn storage_textures_are_outputs_and_the_rest_are_pins() {
+    fn every_binding_is_a_pin_and_a_written_one_also_an_output() {
         let pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
         let inputs: Vec<(&str, DataType)> = pass
             .input_pins()
@@ -245,6 +283,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 ("brightness", DataType::Float),
                 ("t_source", DataType::Image),
                 ("s_source", DataType::Sampler),
+                ("output_tex", DataType::Image),
             ]
         );
         let outputs: Vec<(String, DataType)> = pass
@@ -255,26 +294,82 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         assert_eq!(outputs, vec![("output_tex".to_owned(), DataType::Image)]);
     }
 
-    /// The pass allocates its storage textures, so their group can't also hold
-    /// bindings the frontend binds.
-    #[test]
-    fn a_group_mixing_storage_and_other_bindings_errs() {
-        assert!(
-            DtnAllInOneComputePass::new(
-                r"
-@group(0) @binding(0) var t_source: texture_2d<f32>;
-@group(0) @binding(1) var output_tex: texture_storage_2d<rgba8unorm, write>;
+    const ACCUMULATING: &str = r"
+@group(0) @binding(0) var<storage, read> weights: array<f32>;
+@group(0) @binding(1) var<storage, read_write> sums: array<f32>;
+@group(0) @binding(2) var accumulated: texture_storage_2d<rgba8unorm, read_write>;
 
 @compute @workgroup_size(1)
-fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0)); }
-"
-            )
-            .is_err()
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    sums[id.x] += weights[id.x];
+    textureStore(accumulated, vec2i(0), textureLoad(accumulated, vec2i(0)) + 0.1);
+}
+";
+
+    /// Storage buffers are pins too, a written one an output; with no
+    /// write-only storage texture to give a fresh target, there is no
+    /// `output_size`.
+    #[test]
+    fn storage_buffers_are_pins_and_only_a_fresh_target_needs_a_size() {
+        let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
+        let inputs: Vec<(&str, DataType)> = pass
+            .input_pins()
+            .iter()
+            .map(|pin| (pin.name(), pin.data_type()))
+            .collect();
+        assert_eq!(
+            inputs,
+            vec![
+                ("invocation_count_x", DataType::Int),
+                ("weights", DataType::StorageBuffer),
+                ("sums", DataType::StorageBuffer),
+                ("accumulated", DataType::Image),
+            ]
         );
+        let outputs: Vec<String> = pass
+            .output_pin_specs()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert_eq!(outputs, vec!["sums", "accumulated"]);
+        assert!(pass.output_size().is_err());
+    }
+
+    /// What a pass both reads and writes has no fresh content to start from,
+    /// so it must be wired - each of them, by name.
+    #[test]
+    fn an_unwired_read_write_binding_errs() {
+        for unwired in ["sums", "accumulated"] {
+            let mut graph = IrGraph::new();
+            let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
+            pass.invocation_count_x
+                .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+            let buffer = {
+                let mut buffer = DtnZeroedBuffer::new();
+                buffer
+                    .size_in_bytes
+                    .connect(graph.add_node(DtnConstant::new(IntValue(16))));
+                graph.add_node(buffer)
+            };
+            pass.input_pin("weights").unwrap().connect(buffer).unwrap();
+            if unwired != "sums" {
+                pass.input_pin("sums").unwrap().connect(buffer).unwrap();
+            }
+            if unwired != "accumulated" {
+                let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+                image.size.connect(graph.add_node(DtnRenderSize));
+                let image = graph.add_node(image);
+                pass.input_pin("accumulated")
+                    .unwrap()
+                    .connect(image)
+                    .unwrap();
+            }
+            assert!(graph.add_node(pass).is_err());
+        }
     }
 
     /// The whole path end-to-end: reflected pins reach the pass's bindings, the
-    /// storage textures its outputs, and the result codegens.
+    /// unwired storage texture gets a fresh target, and the result codegens.
     #[test]
     fn a_wired_pass_builds_a_graph_that_codegens() {
         let mut graph = IrGraph::new();
@@ -299,7 +394,7 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
 
         let compute_pass = {
             let mut pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
-            pass.output_size.connect(render_size);
+            pass.output_size().unwrap().connect(render_size);
             let count = graph.add_node(DtnConstant::new(IntValue(64)));
             pass.invocation_count_x.connect(count);
             pass.set_invocation_count_y(count);
@@ -326,7 +421,9 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
             let mut graph = IrGraph::new();
             let mut pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
             if connect_size {
-                pass.output_size.connect(graph.add_node(DtnRenderSize));
+                pass.output_size()
+                    .unwrap()
+                    .connect(graph.add_node(DtnRenderSize));
             } else {
                 pass.invocation_count_x
                     .connect(graph.add_node(DtnConstant::new(IntValue(64))));

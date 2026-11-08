@@ -1,34 +1,15 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::ir_nodes::gpu::{BindingLocation, BindingSlot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin};
+use crate::pin::{InputPin, IntoOutputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
-use runtime::operations::wgpu;
 
-/// Where a storage texture binds and what it holds - everything about the target
-/// except its size, which is a pin. A struct rather than three `add_storage_output`
-/// arguments because `group_index` and `binding` are both bare `u32`s: adjacent
-/// and silently swappable at a call site.
-#[derive(Debug, Clone, Copy)]
-pub struct StorageOutput {
-    pub group_index: u32,
-    pub binding: u32,
-    pub format: wgpu::TextureFormat,
-}
-
-/// One `texture_storage_2d` the pass writes through, and the image it outputs.
-/// The pass allocates the texture rather than taking it on a pin, so it cannot
-/// accumulate into an existing image - see `154-Compute Storage Outputs.md`.
-#[derive(Debug, Clone)]
-pub struct StorageOutputSlot {
-    pub output: StorageOutput,
-    pub size: InputPin<DtyImageSize>,
-}
-
-/// Dispatches one compute shader. The resources it reads arrive on pins,
-/// exactly like `DtnRenderPass`'s; the storage textures it writes are allocated
-/// by the *runtime op*, which builds every bind group when it runs. Codegen
-/// checks the two sets together cover the pipeline's layouts exactly.
+/// Dispatches one compute shader. Every resource it binds arrives on a pin,
+/// and the runtime op builds its bind groups when it runs; codegen checks the
+/// bindings cover the pipeline's layouts exactly. A binding the shader writes
+/// (`add_written_binding`) consumes a version of its resource and outputs the
+/// next, named after the binding - written in place when the pass holds it
+/// alone, into a copy otherwise (`225-Ownership and In-Place Writes.md`).
 ///
 /// This node holds no shader, so it resolves no names: group and binding numbers
 /// are authored on the slots. `DtnAllInOneComputePass` is the composite that
@@ -37,13 +18,11 @@ pub struct StorageOutputSlot {
 pub struct DtnComputePass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,
-    /// Every resource the shader reads, each at its `@group(N) @binding(M)`.
-    /// Order-independent, like `DtnRenderPass`'s.
+    /// Every resource the shader binds, each at its `@group(N) @binding(M)`.
+    /// Order-independent for the binding; the written ones are the outputs, in
+    /// this order.
     #[data_node(pin_in = "resource")]
     pub(crate) bindings: Vec<BindingSlot>,
-    /// Each one's name becomes the matching output pin's name.
-    #[data_node(pin_in = "size")]
-    pub(crate) storage_outputs: Vec<StorageOutputSlot>,
     pub workgroup_count_x: InputPin<DtyInt>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
     pub(crate) workgroup_count_y: Option<InputPin<DtyInt>>,
@@ -55,7 +34,8 @@ impl DtnComputePass {
         Self::default()
     }
 
-    /// Bind `producer` at `location`, as `DtnRenderPass::add_binding`.
+    /// Bind `producer` at `location` for the shader to read, as
+    /// `DtnRenderPass::add_binding`.
     pub fn add_binding(
         &mut self,
         name: impl Into<String>,
@@ -64,30 +44,34 @@ impl DtnComputePass {
     ) {
         self.bindings.push(BindingSlot {
             location,
+            access: BindingAccess::Read,
             resource: InputPin::new_connected(name, producer),
         });
     }
 
-    /// Add a storage texture the pass allocates and writes through. `name` also
-    /// names the matching output pin (select it later with
-    /// `output_pin_named(name)`); the pin created here is the target's *size*.
-    pub fn add_storage_output<P: ConnectInto<DtyImageSize>>(
+    /// Bind `producer`, an `Image` (a storage texture) or a `StorageBuffer`,
+    /// at `location` for the shader to write; `name` also names the output
+    /// holding what the pass wrote (select it later with
+    /// `output_pin_named(name)`).
+    pub fn add_written_binding(
         &mut self,
         name: impl Into<String>,
-        output: StorageOutput,
-        size_producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin(name, size_producer);
-        self.storage_outputs
-            .push(StorageOutputSlot { output, size: pin });
-        result
+        location: BindingLocation,
+        producer: impl IntoOutputPin,
+    ) {
+        self.bindings.push(BindingSlot {
+            location,
+            access: BindingAccess::Write,
+            resource: InputPin::new_connected(name, producer),
+        });
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        self.storage_outputs
+        self.bindings
             .iter()
-            .map(|slot| OutputPinSpec::new(slot.size.name.clone(), DataType::Image))
+            .filter(|slot| slot.access == BindingAccess::Write)
+            .map(|slot| OutputPinSpec::new(slot.resource.name.clone(), slot.resource.data_type()))
             .collect()
     }
 }

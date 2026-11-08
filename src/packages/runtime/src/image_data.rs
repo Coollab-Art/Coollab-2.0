@@ -60,6 +60,21 @@ pub enum WriteMode {
     Overwrite,
 }
 
+/// What a pass needs of a texture it writes or binds for storage: the usage
+/// it is bound with, and the format its shader declares.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TextureUse {
+    pub usage: wgpu::TextureUsages,
+    pub format: wgpu::TextureFormat,
+}
+
+impl TextureUse {
+    /// Whether a texture of `spec` can be used as is.
+    fn allows(self, spec: TextureSpec) -> bool {
+        spec.usage.contains(self.usage) && spec.format == self.format
+    }
+}
+
 #[derive(Clone)]
 pub struct CpuImage(pub Arc<image::DynamicImage>);
 
@@ -165,45 +180,71 @@ impl ImageData {
         }
     }
 
-    /// The image an op writes into, under `key`, the op's output key: the
-    /// image itself when the op holds it alone, otherwise a copy for
-    /// `WriteMode::Update` and a fresh texture for `WriteMode::Overwrite`. A
-    /// CPU image the op holds alone is uploaded straight into the texture
-    /// written, keeping no upload. The op must own the image
-    /// (`GpuContext::take`); only mip 0 is written. See
-    /// `225-Ownership and In-Place Writes.md`.
+    /// The image an op writes into through `target`, under `key`, the op's
+    /// output key: the image itself when the op holds it alone and its texture
+    /// allows `target` (its usage and format), otherwise a copy in
+    /// `target.format` for `WriteMode::Update` (through the blitter when the
+    /// formats differ) and a fresh texture for `WriteMode::Overwrite`. A CPU
+    /// image the op holds alone is uploaded straight into the texture written,
+    /// keeping no upload. The op must own the image (`GpuContext::take`); only
+    /// mip 0 is written. See `225-Ownership and In-Place Writes.md`.
     pub fn into_writable(
         self,
         key: Key,
         mode: WriteMode,
+        target: TextureUse,
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         match (&self.content, mode) {
             (ImageContent::Gpu(texture), _)
-                if texture.is_uniquely_held() && allows_render_write(texture.spec()) =>
+                if texture.is_uniquely_held() && target.allows(texture.spec()) =>
             {
                 Ok(ImageData { key, ..self })
             }
-            (ImageContent::Gpu(texture), WriteMode::Update) => {
-                copied(texture, key, self.color_space, ctx)
-            }
+            (ImageContent::Gpu(texture), WriteMode::Update) => Ok(ImageData::from_gpu(
+                key,
+                copied(texture, target, ctx)?,
+                self.color_space,
+            )),
             (ImageContent::Cpu(cpu), WriteMode::Update)
-                if cpu.is_uniquely_held() && self.existing_upload(ctx).is_none() =>
+                if cpu.is_uniquely_held()
+                    && target.format == self.color_space.default_texture_format()
+                    && self.existing_upload(ctx).is_none() =>
             {
-                self.uploaded_into_writable(cpu, key, ctx)
+                self.uploaded_into_writable(cpu, key, target, ctx)
             }
             (ImageContent::Cpu(_), WriteMode::Update) => {
                 let upload = self.as_gpu_texture(ctx)?;
-                copied(&upload, key, self.color_space, ctx)
+                Ok(ImageData::from_gpu(
+                    key,
+                    copied(&upload, target, ctx)?,
+                    self.color_space,
+                ))
             }
             (ImageContent::Gpu(texture), WriteMode::Overwrite) => {
-                let fresh = ctx.acquire_texture(&writable_spec(texture.spec()))?;
+                let fresh = ctx.acquire_texture(&writable_spec(texture.spec(), target))?;
                 Ok(ImageData::from_gpu(key, fresh, self.color_space))
             }
             (ImageContent::Cpu(_), WriteMode::Overwrite) => {
-                let fresh = ctx.acquire_texture(&self.cpu_writable_spec()?)?;
+                let fresh = ctx.acquire_texture(&self.cpu_writable_spec(target)?)?;
                 Ok(ImageData::from_gpu(key, fresh, self.color_space))
             }
+        }
+    }
+
+    /// The image as a texture a pass binds through `target` without writing
+    /// it: its own when it allows `target`, a copy in `target.format`
+    /// otherwise.
+    pub fn as_texture_for(
+        &self,
+        target: TextureUse,
+        ctx: &mut TextureContext<'_>,
+    ) -> Result<PooledTexture> {
+        let texture = self.as_gpu_texture(ctx)?;
+        if target.allows(texture.spec()) {
+            Ok(texture)
+        } else {
+            copied(&texture, target, ctx)
         }
     }
 
@@ -212,19 +253,21 @@ impl ImageData {
         &self,
         cpu: &CpuImage,
         key: Key,
+        target: TextureUse,
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
-        let texture = ctx.acquire_texture(&self.cpu_writable_spec()?)?;
+        let texture = ctx.acquire_texture(&self.cpu_writable_spec(target)?)?;
         write_cpu_pixels(ctx, &texture, cpu, self.color_space.default_texture_format())?;
         Ok(ImageData::from_gpu(key, texture, self.color_space))
     }
 
-    /// The texture a pass writes the image into when it is on the CPU.
-    fn cpu_writable_spec(&self) -> Result<TextureSpec> {
-        Ok(writable_spec(upload_spec(
-            self.size()?,
-            self.color_space.default_texture_format(),
-        )))
+    /// The texture a pass writes the image into through `target` when it is
+    /// on the CPU.
+    fn cpu_writable_spec(&self, target: TextureUse) -> Result<TextureSpec> {
+        Ok(writable_spec(
+            upload_spec(self.size()?, self.color_space.default_texture_format()),
+            target,
+        ))
     }
 
     fn resized_gpu(
@@ -650,22 +693,23 @@ fn submit_gpu_readback(
     })
 }
 
-/// `source` copied on the GPU into a fresh texture of its spec, which a
-/// consuming op can write while the original stays intact: `key` is what the
-/// copy will hold once written.
+/// `source` copied on the GPU into a fresh texture `target` allows, which a
+/// consuming op can write while the original stays intact. Only mip 0 is
+/// copied: the writer regenerates the others.
 fn copied(
     source: &PooledTexture,
-    key: Key,
-    color_space: ColorSpace,
+    target: TextureUse,
     ctx: &mut TextureContext<'_>,
-) -> Result<ImageData> {
+) -> Result<PooledTexture> {
     let size = ImageSize::new_clamped(source.width(), source.height());
-    let destination = ctx.acquire_texture(&writable_spec(source.spec()))?;
+    let destination = ctx.acquire_texture(&writable_spec(source.spec(), target))?;
 
-    // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
-    // otherwise a blit render pass. Depth sources always have it - see
-    // `OpUninitializedDepth` - since depth formats can't blit.
-    if source.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+    // `copy_texture_to_texture` when the formats match and the source allows
+    // it (`COPY_SRC`), otherwise a blit render pass, which converts. Depth
+    // sources always allow it - see `OpUninitializedDepth` - since depth
+    // formats can't blit.
+    if source.format() == target.format && source.usage().contains(wgpu::TextureUsages::COPY_SRC)
+    {
         ctx.frame.encoder().copy_texture_to_texture(
             source.as_image_copy(),
             destination.as_image_copy(),
@@ -675,8 +719,15 @@ fn copied(
                 depth_or_array_layers: 1,
             },
         );
+    } else if source.format().is_depth_stencil_format() || target.format.is_depth_stencil_format()
+    {
+        return Err(unsupported_error!(
+            "a {:?} depth image cannot be converted to {:?}",
+            source.format(),
+            target.format
+        ));
     } else {
-        let blitter = ctx.blitter(source.format());
+        let blitter = ctx.blitter(target.format);
         blitter.blit(
             &ctx.gpu.device,
             ctx.frame.encoder(),
@@ -695,7 +746,7 @@ fn copied(
             },
         );
     }
-    Ok(ImageData::from_gpu(key, destination, color_space))
+    Ok(destination)
 }
 
 fn convert_cpu_image_to_gpu(
@@ -742,17 +793,24 @@ pub(crate) fn upload_spec(size: ImageSize, format: wgpu::TextureFormat) -> Textu
     }
 }
 
-/// `spec`, plus the usages a copy into it and a render pass need.
-fn writable_spec(spec: TextureSpec) -> TextureSpec {
+/// A texture of `spec`'s size that `target` allows, plus the usages a copy
+/// into it, a blit and mipmap generation need. In `spec`'s format it keeps
+/// `spec`'s usages; in another, only those every image has, since the source's
+/// may not be supported by the new format.
+fn writable_spec(spec: TextureSpec, target: TextureUse) -> TextureSpec {
+    let kept_usage = if spec.format == target.format {
+        spec.usage
+    } else {
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC
+    };
     TextureSpec {
-        usage: spec.usage | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format: target.format,
+        usage: kept_usage
+            | target.usage
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::RENDER_ATTACHMENT,
         ..spec
     }
-}
-
-/// Whether a render pass can write a texture of `spec` in place.
-fn allows_render_write(spec: TextureSpec) -> bool {
-    spec.usage.contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
 }
 
 /// Returns (raw bytes in the requested GPU format, bytes_per_pixel).
@@ -818,7 +876,7 @@ mod tests {
                 .write_texture(&upload, &green, 4 * size.width(), size)
                 .unwrap();
             let written = image
-                .into_writable(Key::of(&2u8), WriteMode::Update, ctx)
+                .into_writable(Key::of(&2u8), WriteMode::Update, render_target(), ctx)
                 .unwrap();
             assert_ne!(*written.as_gpu_texture(ctx).unwrap(), *upload);
             let pixels = written.to_cpu_image_rgba8(ctx).unwrap();
@@ -838,12 +896,109 @@ mod tests {
         let spec = upload_spec(image.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm);
         in_frame(&runtime, &store, 1, |ctx| {
             let written = image
-                .into_writable(Key::of(&2u8), WriteMode::Update, ctx)
+                .into_writable(Key::of(&2u8), WriteMode::Update, render_target(), ctx)
                 .unwrap();
             let upload = later_reader.existing_upload(ctx).unwrap();
             assert_ne!(*written.as_gpu_texture(ctx).unwrap(), *upload);
         });
         assert_eq!(store.bytes_in_use().vram, 2 * texture_bytes(&spec));
+    }
+
+    /// A storage texture the writer holds alone is written in place.
+    #[test]
+    fn a_storage_texture_held_alone_is_written_in_place() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image = storage_image(ctx);
+            let texture = (*image.as_gpu_texture(ctx).unwrap()).clone();
+            let written = image
+                .into_writable(Key::of(&2u8), WriteMode::Update, storage_target(), ctx)
+                .unwrap();
+            assert_eq!(*written.as_gpu_texture(ctx).unwrap(), texture);
+        });
+    }
+
+    /// A storage texture something else also holds is copied, and the copy
+    /// holds its content.
+    #[test]
+    fn a_shared_storage_texture_is_copied() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image = storage_image(ctx);
+            let other_holder = image.clone();
+            let written = image
+                .into_writable(Key::of(&2u8), WriteMode::Update, storage_target(), ctx)
+                .unwrap();
+            let original = other_holder.as_gpu_texture(ctx).unwrap();
+            assert_ne!(*written.as_gpu_texture(ctx).unwrap(), *original);
+            let pixels = written.to_cpu_image_rgba8(ctx).unwrap();
+            assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        });
+    }
+
+    /// A shader declaring another format than the image's gets a copy in its
+    /// format, converted through the blitter, even when the image is held
+    /// alone.
+    #[test]
+    fn a_format_mismatch_copies_through_the_blitter() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image = storage_image(ctx);
+            let texture = (*image.as_gpu_texture(ctx).unwrap()).clone();
+            let target = TextureUse {
+                usage: wgpu::TextureUsages::STORAGE_BINDING,
+                format: wgpu::TextureFormat::Rgba16Float,
+            };
+            let written = image
+                .into_writable(Key::of(&2u8), WriteMode::Update, target, ctx)
+                .unwrap();
+            let written_texture = written.as_gpu_texture(ctx).unwrap();
+            assert_ne!(*written_texture, texture);
+            assert_eq!(written_texture.format(), wgpu::TextureFormat::Rgba16Float);
+            let pixels = written.to_cpu_image_rgba8(ctx).unwrap();
+            assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        });
+    }
+
+    /// What a render pass writes an `Rgba8Unorm` image through.
+    fn render_target() -> TextureUse {
+        TextureUse {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+        }
+    }
+
+    /// What a compute pass writes an `rgba8unorm` storage texture through.
+    fn storage_target() -> TextureUse {
+        TextureUse {
+            usage: wgpu::TextureUsages::STORAGE_BINDING,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+        }
+    }
+
+    /// A red image in a texture a compute pass can write, held alone.
+    fn storage_image(ctx: &mut TextureContext<'_>) -> ImageData {
+        let red = red(1);
+        let spec = TextureSpec {
+            usage: upload_spec(red.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm).usage
+                | wgpu::TextureUsages::STORAGE_BINDING,
+            ..upload_spec(red.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm)
+        };
+        let texture = ctx.acquire_texture(&spec).unwrap();
+        let upload = red.as_gpu_texture(ctx).unwrap();
+        ctx.frame.encoder().copy_texture_to_texture(
+            upload.as_image_copy(),
+            texture.as_image_copy(),
+            wgpu::Extent3d {
+                width: texture.width(),
+                height: texture.height(),
+                depth_or_array_layers: 1,
+            },
+        );
+        ImageData::from_gpu(Key::of(&1u8), texture, ColorSpace::Srgb)
     }
 
     /// The uploads `images` get in one frame of pull `pull`.

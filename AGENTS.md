@@ -89,7 +89,7 @@ Each crate's `lib.rs` (`main.rs` for an app) says what it is for; this is the ma
 
 ### Code is plain data
 
-An op is its own data (`Operation`, one variant per `Op*` struct in `runtime/src/operations/`), run through the `Execute` trait with `&self`: it keeps nothing between runs - what lasts is the simulation's state, reached through the context. A `*Desc` is only the description of a wgpu object an op creates (`BindGroupLayoutDesc`, `StorageOutputDesc`). **IR-level description types carry no `Desc` suffix** - `ir::BindGroupLayout`, `UboLayout`. See `222-Flat Module.md`.
+An op is its own data (`Operation`, one variant per `Op*` struct in `runtime/src/operations/`), run through the `Execute` trait with `&self`: it keeps nothing between runs - what lasts is the simulation's state, reached through the context. A `*Desc` is only the description of a wgpu object an op creates (`BindGroupLayoutDesc`, `VertexBufferLayoutDesc`). **IR-level description types carry no `Desc` suffix** - `ir::BindGroupLayout`, `UboLayout`. See `222-Flat Module.md`.
 
 ### Data vs Value vs ShaderType
 

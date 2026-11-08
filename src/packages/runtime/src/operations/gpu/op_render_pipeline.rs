@@ -87,6 +87,11 @@ impl Execute for OpRenderPipeline {
                 .iter()
                 .map(|layout| layout.step_mode)
                 .collect(),
+            color_formats: self.color_targets.iter().map(|target| target.format).collect(),
+            depth_format: self
+                .depth_stencil
+                .as_ref()
+                .map(|depth_stencil| depth_stencil.format),
             bind_group_layouts,
         }))])
     }

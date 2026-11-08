@@ -341,9 +341,7 @@ impl TypedDataNode for DtnMeshPass {
 
         verify_vertex_buffers(&self.vertex_attributes, &self.vertex_buffers)?;
 
-        // A render pass writes through attachments, never storage textures, so
-        // the reflected storage list is always empty here.
-        let (layouts, bindings, _) =
+        let (layouts, bindings) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
 
@@ -394,7 +392,7 @@ impl TypedDataNode for DtnMeshPass {
                 render_pass.set_depth_stencil_attachment(pin.require_producer()?);
             }
             for binding in bindings {
-                binding.add_to_render_pass(&mut render_pass);
+                binding.add_to_render_pass(&mut render_pass)?;
             }
             // Same list the layouts came from, so the Nth buffer binds the slot
             // the Nth layout describes.

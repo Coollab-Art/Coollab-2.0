@@ -18,7 +18,7 @@ use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use runtime::operations::wgpu;
 use std::collections::HashMap;
 use utils::{OptionExt, ResultExt};
-use utils::{Result, internal_error};
+use utils::{Result, internal_error, unsupported_error};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way)
@@ -152,7 +152,15 @@ impl Codegen<'_> {
                 let pipeline =
                     InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
                 let bindings =
-                    self.codegen_bindings(view, memo, pipeline.from, &render_pass.bindings, &[])?;
+                    self.codegen_bindings(view, memo, pipeline.from, &render_pass.bindings)?;
+                if bindings
+                    .iter()
+                    .any(|binding| binding.access() == BindingAccess::Write)
+                {
+                    return Err(unsupported_error!(
+                        "a render pass cannot write a storage binding yet"
+                    ));
+                }
                 let depth_stencil_attachment =
                     self.resolve_optional_pin(view, memo, &render_pass.depth_stencil_attachment)?;
                 let color_attachments = render_pass
@@ -194,30 +202,8 @@ impl Codegen<'_> {
             IrNode::ComputePass(compute_pass) => {
                 let pipeline =
                     InputPin::new(self.resolve_pin(view, memo, &compute_pass.pipeline)?);
-                let storage_locations: Vec<BindingLocation> = compute_pass
-                    .storage_outputs
-                    .iter()
-                    .map(|slot| BindingLocation {
-                        group_index: slot.output.group_index,
-                        binding: slot.output.binding,
-                    })
-                    .collect();
-                let bindings = self.codegen_bindings(
-                    view,
-                    memo,
-                    pipeline.from,
-                    &compute_pass.bindings,
-                    &storage_locations,
-                )?;
-                let mut storage_outputs = Vec::with_capacity(compute_pass.storage_outputs.len());
-                for slot in &compute_pass.storage_outputs {
-                    storage_outputs.push(StorageOutputDesc {
-                        group_index: slot.output.group_index,
-                        binding: slot.output.binding,
-                        format: slot.output.format,
-                        size: InputPin::new(self.resolve_pin(view, memo, &slot.size)?),
-                    });
-                }
+                let bindings =
+                    self.codegen_bindings(view, memo, pipeline.from, &compute_pass.bindings)?;
                 let workgroup_count_x =
                     InputPin::new(self.resolve_pin(view, memo, &compute_pass.workgroup_count_x)?);
                 let workgroup_count_y =
@@ -230,7 +216,6 @@ impl Codegen<'_> {
                             label: compute_pass.label.clone(),
                             pipeline,
                             bindings,
-                            storage_outputs,
                             workgroup_count_x,
                             workgroup_count_y,
                             workgroup_count_z,
@@ -358,9 +343,20 @@ impl Codegen<'_> {
                     OpUninitializedImage {
                         label: op.label.clone(),
                         format: op.format,
+                        usage: op.usage,
                         size: InputPin::new(size),
                     },
                 )))
+            }
+            IrNode::ZeroedBuffer(op) => {
+                let size_in_bytes = self.resolve_pin(view, memo, &op.size_in_bytes)?;
+                op_ref(
+                    self.out
+                        .add_operation(Operation::ZeroedBuffer(OpZeroedBuffer {
+                            label: op.label.clone(),
+                            size_in_bytes: InputPin::new(size_in_bytes),
+                        })),
+                )
             }
             IrNode::ColorAttachment(op) => {
                 let image = self.resolve_pin(view, memo, &op.image)?;
@@ -981,12 +977,12 @@ impl Codegen<'_> {
         })
     }
 
-    /// A pass's bindings, checked against the layouts its pipeline links: each
-    /// layout's every binding bound exactly once, by a producer of the kind it
-    /// declares, and nothing bound where no layout declares a binding. Fails
-    /// here instead of as a wgpu validation error at render time. `elsewhere`
-    /// are the locations the pass fills itself (a compute pass's storage
-    /// outputs). See `115-Bind Groups and Layouts as IR Nodes.md`,
+    /// A pass's bindings, in the order the pass lists them, checked against the
+    /// layouts its pipeline links: each layout's every binding bound exactly
+    /// once, by a producer of the kind it declares, read or written as the
+    /// shader declares it, and nothing bound where no layout declares a
+    /// binding. Fails here instead of as a wgpu validation error when the pass
+    /// runs. See `115-Bind Groups and Layouts as IR Nodes.md`,
     /// `114-Positional Runtime Bind Groups.md` and
     /// `121-Render Pass Bind Group Indices.md`.
     fn codegen_bindings(
@@ -995,71 +991,62 @@ impl Codegen<'_> {
         memo: &mut Memo,
         pipeline: OutputPinRef,
         slots: &[BindingSlot],
-        elsewhere: &[BindingLocation],
     ) -> Result<Vec<BindingDesc>> {
         // Resolve every pin up front: the layout lookups below borrow
         // `self.out`, which `resolve_pin` mutates.
         let mut resolved = Vec::with_capacity(slots.len());
         for slot in slots {
-            resolved.push((
-                slot.location,
-                slot.resource.name.as_str(),
-                slot.resource.data_type(),
-                self.resolve_pin(view, memo, &slot.resource)?,
-            ));
+            resolved.push(self.resolve_pin(view, memo, &slot.resource)?);
         }
-        let mut bindings = Vec::with_capacity(resolved.len());
-        let mut covered_elsewhere = 0;
+        let mut declared = Vec::new();
         for (group_index, layout) in self.pipeline_layouts(pipeline)?.into_iter().enumerate() {
-            let group_index = group_index as u32;
             let Some(layout) = layout else { continue };
             for layout_entry in self.layout_entries(layout.from)? {
                 let location = BindingLocation {
-                    group_index,
+                    group_index: group_index as u32,
                     binding: layout_entry.binding,
                 };
-                if elsewhere.contains(&location) {
-                    covered_elsewhere += 1;
-                    continue;
-                }
-                let Some((_, name, data_type, from)) = resolved
-                    .iter()
-                    .find(|(slot_location, ..)| *slot_location == location)
-                else {
-                    return Err(internal_error!(
-                        "the pipeline's layout declares binding {} in group {group_index}, but the pass binds nothing there",
-                        location.binding
-                    ));
-                };
-                bindings.push(BindingDesc {
-                    group_index,
-                    binding: location.binding,
-                    resource: binding_resource(&layout_entry.ty, *data_type, *from)
-                        .with_context(|| format!("binding '{name}'"))?,
-                });
+                declared.push((location, layout_entry.ty));
             }
         }
-        if bindings.len() != resolved.len() || covered_elsewhere != elsewhere.len() {
-            // A binding where no layout declares one, or two at one location
-            // (each declared location matched at most once above).
-            let offenders: Vec<&str> = resolved
+        let mut bindings = Vec::with_capacity(slots.len());
+        for (index, (slot, from)) in slots.iter().zip(resolved).enumerate() {
+            let name = &slot.resource.name;
+            let location = slot.location;
+            if slots[..index]
                 .iter()
-                .enumerate()
-                .filter(|(index, (location, ..))| {
-                    let undeclared = !bindings.iter().any(|binding| {
-                        binding.group_index == location.group_index
-                            && binding.binding == location.binding
-                    });
-                    let duplicate = resolved[..*index]
-                        .iter()
-                        .any(|(earlier, ..)| earlier == location);
-                    undeclared || duplicate
-                })
-                .map(|(_, (_, name, ..))| *name)
-                .collect();
+                .any(|earlier| earlier.location == location)
+            {
+                return Err(internal_error!(
+                    "the pass binds '{name}' at group {}, binding {}, which it already binds",
+                    location.group_index,
+                    location.binding
+                ));
+            }
+            let Some((_, ty)) = declared
+                .iter()
+                .find(|(declared_location, _)| *declared_location == location)
+            else {
+                return Err(internal_error!(
+                    "the pass binds '{name}' at group {}, binding {}, where its pipeline's layouts declare no binding",
+                    location.group_index,
+                    location.binding
+                ));
+            };
+            bindings.push(BindingDesc {
+                group_index: location.group_index,
+                binding: location.binding,
+                resource: binding_resource(ty, slot.access, slot.resource.data_type(), from)
+                    .with_context(|| format!("binding '{name}'"))?,
+            });
+        }
+        if let Some((location, _)) = declared.iter().find(|(location, _)| {
+            !slots.iter().any(|slot| slot.location == *location)
+        }) {
             return Err(internal_error!(
-                "the pass binds resources where its pipeline's layouts declare no binding (or two at one binding): {}",
-                offenders.join(", ")
+                "the pipeline's layout declares binding {} in group {}, but the pass binds nothing there",
+                location.binding,
+                location.group_index
             ));
         }
         Ok(bindings)
@@ -1128,14 +1115,22 @@ impl Codegen<'_> {
     }
 }
 
-/// The resource a producer of `data_type` makes of a binding of type `ty`.
-/// The pin carries its producer's data type (see `117-Typed Producers.md`), so
-/// the resource kind is derived from it and checked against the layout here.
+/// The resource a producer of `data_type`, read or written as `access` says,
+/// makes of a binding of type `ty`. The pin carries its producer's data type
+/// (see `117-Typed Producers.md`), so the resource kind is derived from it and
+/// checked against the layout here.
 fn binding_resource(
     ty: &wgpu::BindingType,
+    access: BindingAccess,
     data_type: DataType,
     from: OutputPinRef,
 ) -> Result<BindingResourceDesc> {
+    let declared_access = BindingAccess::of(ty);
+    if access != declared_access {
+        return Err(internal_error!(
+            "the pass binds it as {access:?}, but the shader declares it {declared_access:?}"
+        ));
+    }
     Ok(match (ty, data_type) {
         (
             wgpu::BindingType::Buffer {
@@ -1144,6 +1139,16 @@ fn binding_resource(
             },
             DataType::UniformBuffer,
         ) => BindingResourceDesc::UniformBuffer(InputPin::new(from)),
+        (
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { .. },
+                ..
+            },
+            DataType::StorageBuffer,
+        ) => BindingResourceDesc::StorageBuffer {
+            buffer: InputPin::new(from),
+            access,
+        },
         (
             wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Depth,
@@ -1158,6 +1163,13 @@ fn binding_resource(
             if *sample_type != wgpu::TextureSampleType::Depth =>
         {
             BindingResourceDesc::Texture(InputPin::new(from))
+        }
+        (wgpu::BindingType::StorageTexture { format, .. }, DataType::Image) => {
+            BindingResourceDesc::StorageTexture {
+                image: InputPin::new(from),
+                format: *format,
+                access,
+            }
         }
         (wgpu::BindingType::Sampler(_), DataType::Sampler) => {
             BindingResourceDesc::Sampler(InputPin::new(from))
@@ -1193,6 +1205,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::FlatColorImage(_)
         | IrNode::UninitializedDepth(_)
         | IrNode::UninitializedImage(_)
+        | IrNode::ZeroedBuffer(_)
         | IrNode::ColorAttachment(_)
         | IrNode::DepthStencilAttachment(_)
         | IrNode::LoadFile(_)
@@ -2073,11 +2086,11 @@ mod tests {
             .expect("expected a RenderPass operation")
     }
 
-    /// The pass's bindings come out in the layout's order with their binding
-    /// numbers, each resolved to the right resource kind - even though they
-    /// were added in the reverse order.
+    /// The pass's bindings come out in the order it lists them - the order of
+    /// a compute pass's outputs - with their binding numbers, each resolved to
+    /// the right resource kind.
     #[test]
-    fn codegens_bindings_in_layout_order() {
+    fn codegens_bindings_in_the_pass_order() {
         let module = codegen_pass_over_layouts(
             &[(
                 0,
@@ -2099,16 +2112,42 @@ mod tests {
             [
                 BindingDesc {
                     group_index: 0,
-                    binding: 0,
-                    resource: BindingResourceDesc::UniformBuffer(_),
-                },
-                BindingDesc {
-                    group_index: 0,
                     binding: 1,
                     resource: BindingResourceDesc::Texture(_),
                 },
+                BindingDesc {
+                    group_index: 0,
+                    binding: 0,
+                    resource: BindingResourceDesc::UniformBuffer(_),
+                },
             ]
         ));
+    }
+
+    /// Whether a binding is written is the shader's to say: a pass binding a
+    /// written storage texture as read (or the reverse) fails at codegen, and
+    /// a render pass, which writes no binding, refuses one.
+    #[test]
+    fn a_binding_written_or_read_against_its_layout_errors() {
+        let storage_texture = |access| wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::StorageTexture {
+                access,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                view_dimension: wgpu::TextureViewDimension::D2,
+            },
+            count: None,
+        };
+        let build = |access| {
+            codegen_pass_over_layouts(&[(0, vec![storage_texture(access)])], |graph, render_pass| {
+                let image = flat_color(graph);
+                render_pass.add_binding("image", location(0, 0), image);
+            })
+        };
+        assert!(build(wgpu::StorageTextureAccess::ReadOnly).is_ok());
+        assert!(build(wgpu::StorageTextureAccess::WriteOnly).is_err());
+        assert!(build(wgpu::StorageTextureAccess::ReadWrite).is_err());
     }
 
     /// Codegen asserts the bindings cover the layouts the pipeline links

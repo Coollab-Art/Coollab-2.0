@@ -13,6 +13,7 @@ mod op_uniform_buffer;
 mod op_uninitialized_depth;
 mod op_uninitialized_image;
 mod op_vertex_buffer;
+mod op_zeroed_buffer;
 pub(crate) mod shader;
 
 pub use binding::*;
@@ -30,4 +31,5 @@ pub use op_uniform_buffer::*;
 pub use op_uninitialized_depth::*;
 pub use op_uninitialized_image::*;
 pub use op_vertex_buffer::*;
+pub use op_zeroed_buffer::*;
 pub use shader::*;

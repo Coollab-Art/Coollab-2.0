@@ -1,11 +1,10 @@
 //! A shader's reflected bind-group interface, flattened into one
-//! name-addressed pin per shader entry it reads - a texture, a sampler, or an
-//! individual field of a uniform-buffer - plus the storage textures it *writes*,
-//! which get no pin because the pass allocates them
-//! (`154-Compute Storage Outputs.md`).
-//! Shared by the pass composites (`DtnFullscreenPass`,
-//! `DtnMeshPass`, `DtnAllInOneComputePass`) so a pass's pin surface is
-//! derived in exactly one place; see `141-Geometry Pass Node.md`.
+//! name-addressed pin per shader entry - a texture, a sampler, a storage
+//! texture or buffer, or an individual field of a uniform-buffer - plus the
+//! list of the bindings it *writes*, each of which is also an output of the
+//! pass. Shared by the pass composites (`DtnFullscreenPass`, `DtnMeshPass`,
+//! `DtnAllInOneComputePass`) so a pass's pin surface is derived in exactly one
+//! place; see `141-Geometry Pass Node.md`.
 
 use super::bind_group_layout::BindGroupLayout;
 use super::{BindGroupLayouts, PassBinding};
@@ -29,9 +28,9 @@ pub(crate) struct ShaderInterface {
     /// One per uniform-buffer binding; `add_to_graph` builds each into a
     /// `DtnUniformBuffer` holding that buffer's field pins.
     ubos: Vec<UboBinding>,
-    /// One per storage-texture binding. These get no input pin: the pass
-    /// *allocates* what it writes, so they are outputs (see `StorageOutputSlot`).
-    storage_textures: Vec<StorageTextureBinding>,
+    /// The bindings the shader writes, in group/binding order: each also has
+    /// an input pin, the version the pass consumes.
+    written_bindings: Vec<WrittenBinding>,
 }
 
 #[derive(Debug, Clone)]
@@ -41,17 +40,26 @@ struct UboBinding {
     layout: UboLayout,
 }
 
+/// A binding the shader writes, named like its pin and its output.
 #[derive(Debug, Clone)]
-pub(crate) struct StorageTextureBinding {
-    pub group_index: u32,
-    pub binding: u32,
+pub(crate) struct WrittenBinding {
     pub name: String,
-    pub format: wgpu::TextureFormat,
+    pub kind: WrittenBindingKind,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum WrittenBindingKind {
+    /// Its content is kept where the shader does not write, but nothing is
+    /// read: a composite can give it a fresh target of `format`.
+    WriteOnlyTexture { format: wgpu::TextureFormat },
+    ReadWriteTexture,
+    Buffer,
 }
 
 impl ShaderInterface {
     /// Reflects `stages`' whole bind-group interface into named pins: one per
-    /// texture binding (`DtyImage`, or depth for `texture_depth_2d`), sampler
+    /// texture binding (`DtyImage`, or depth for `texture_depth_2d`), storage
+    /// texture (`DtyImage`), storage buffer (`DtyStorageBuffer`), sampler
     /// binding, and uniform-buffer *field* (typed by the reflected type). Errs
     /// on a duplicate input name - a UBO field shadowing a binding, or either
     /// shadowing one of `reserved_pin_names` (the pass node's own pins) - which
@@ -64,12 +72,15 @@ impl ShaderInterface {
 
         let mut inputs = Vec::new();
         let mut ubos = Vec::new();
-        let mut storage_textures = Vec::new();
+        let mut written_bindings = Vec::new();
         for (group_index, layout) in bind_group_layouts.iter().enumerate() {
             let group_index = group_index as u32;
             for entry in &layout.entries {
                 match entry.entry.ty {
-                    wgpu::BindingType::Buffer { .. } => {
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        ..
+                    } => {
                         let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
                         for field in &ubo_layout.fields {
                             inputs.push(InputPin::new_typed(
@@ -93,13 +104,36 @@ impl ShaderInterface {
                     wgpu::BindingType::Sampler(_) => {
                         inputs.push(InputPin::new_typed(entry.name.clone(), DataType::Sampler));
                     }
-                    wgpu::BindingType::StorageTexture { format, .. } => {
-                        storage_textures.push(StorageTextureBinding {
-                            group_index,
-                            binding: entry.entry.binding,
-                            name: entry.name.clone(),
-                            format,
-                        });
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only },
+                        ..
+                    } => {
+                        inputs.push(InputPin::new_typed(
+                            entry.name.clone(),
+                            DataType::StorageBuffer,
+                        ));
+                        if !read_only {
+                            written_bindings.push(WrittenBinding {
+                                name: entry.name.clone(),
+                                kind: WrittenBindingKind::Buffer,
+                            });
+                        }
+                    }
+                    wgpu::BindingType::StorageTexture { format, access, .. } => {
+                        inputs.push(InputPin::new_typed(entry.name.clone(), DataType::Image));
+                        let kind = match access {
+                            wgpu::StorageTextureAccess::WriteOnly => {
+                                Some(WrittenBindingKind::WriteOnlyTexture { format })
+                            }
+                            wgpu::StorageTextureAccess::ReadOnly => None,
+                            _ => Some(WrittenBindingKind::ReadWriteTexture),
+                        };
+                        if let Some(kind) = kind {
+                            written_bindings.push(WrittenBinding {
+                                name: entry.name.clone(),
+                                kind,
+                            });
+                        }
                     }
                     ref other => {
                         return Err(unsupported_error!(
@@ -112,40 +146,34 @@ impl ShaderInterface {
         }
 
         verify_input_names_are_unique(&inputs, reserved_pin_names)?;
-        verify_storage_groups_are_pure(&bind_group_layouts, &storage_textures)?;
 
         Ok((
             Self {
                 bind_group_layouts,
                 ubos,
-                storage_textures,
+                written_bindings,
             },
             inputs,
         ))
     }
 
-    /// The storage textures the shader writes through, in group/binding order -
-    /// the pass's outputs, since it allocates them.
-    pub(crate) fn storage_textures(&self) -> &[StorageTextureBinding] {
-        &self.storage_textures
+    /// The bindings the shader writes, in group/binding order.
+    pub(crate) fn written_bindings(&self) -> &[WrittenBinding] {
+        &self.written_bindings
     }
 
     /// Appends the interface's IR nodes into `graph`: a `DtnUniformBuffer` per
     /// uniform block (each `inputs` field pin moves into its buffer) and the
-    /// layout nodes. Returns the layouts (to connect to the pipeline), the
-    /// resources to bind on the pass, and the storage textures it must
-    /// allocate. Every pin in `inputs` must be connected: their producers are
-    /// forwarded into the pass's bindings here, so they can't wait for codegen.
+    /// layout nodes. Returns the layouts (to connect to the pipeline) and the
+    /// resources to bind on the pass. Every pin in `inputs` must be connected:
+    /// their producers are forwarded into the pass's bindings here, so they
+    /// can't wait for codegen.
     pub(crate) fn add_to_graph(
         self,
         graph: &mut impl GraphBuilder,
         inputs: Vec<InputPin<TypedAtConstruction>>,
         label_prefix: &str,
-    ) -> Result<(
-        BindGroupLayouts,
-        Vec<PassBinding>,
-        Vec<StorageTextureBinding>,
-    )> {
+    ) -> Result<(BindGroupLayouts, Vec<PassBinding>)> {
         let (mut entries_per_group, mut ubo_field_pins) =
             sort_inputs_to_destinations(inputs, &self.bind_group_layouts, &self.ubos)?;
 
@@ -169,40 +197,14 @@ impl ShaderInterface {
         let mut bindings = Vec::new();
         for (group_index, entries) in entries_per_group.into_iter().enumerate() {
             if entries.is_empty() {
-                // An empty group has no layout and binds nothing; a storage
-                // group has no entries here either, and is the pass's.
+                // An empty group has no layout and binds nothing.
                 continue;
             }
             bindings.extend(layouts.bindings_of_group(group_index as u32, entries)?);
         }
 
-        Ok((layouts, bindings, self.storage_textures))
+        Ok((layouts, bindings))
     }
-}
-
-/// The pass allocates the storage textures it writes, and the frontend binds
-/// the rest by group, so a group holding a storage texture holds nothing else.
-/// Mixed groups are a later relaxation; today the shader author splits them.
-fn verify_storage_groups_are_pure(
-    bind_group_layouts: &[BindGroupLayout],
-    storage_textures: &[StorageTextureBinding],
-) -> Result<()> {
-    for storage_texture in storage_textures {
-        let entries = &bind_group_layouts[storage_texture.group_index as usize].entries;
-        if let Some(offender) = entries
-            .iter()
-            .find(|entry| !matches!(entry.entry.ty, wgpu::BindingType::StorageTexture { .. }))
-        {
-            return Err(user_error!(
-                "@group({}) holds the storage texture '{}' alongside '{}', but a group with storage textures may hold nothing else",
-                storage_texture.group_index,
-                storage_texture.name,
-                offender.name
-            )
-            .fix(format!("move '{}' to another @group", offender.name)));
-        }
-    }
-    Ok(())
 }
 
 /// The block may be declared in any stage (a camera block in the vertex shader,
@@ -237,7 +239,8 @@ fn sort_inputs_to_destinations(
     bind_group_layouts: &[BindGroupLayout],
     ubos: &[UboBinding],
 ) -> Result<(EntriesPerGroup, UboFieldPins)> {
-    // The group whose layout declares `pin_name` as a non-buffer binding.
+    // The group whose layout declares `pin_name` as a binding of its own (not
+    // a uniform buffer, whose pins are its fields).
     let binding_group_of = |pin_name: &str| -> Option<u32> {
         bind_group_layouts
             .iter()
@@ -248,7 +251,13 @@ fn sort_inputs_to_destinations(
                     .iter()
                     .any(|entry| {
                         entry.name == pin_name
-                            && !matches!(entry.entry.ty, wgpu::BindingType::Buffer { .. })
+                            && !matches!(
+                                entry.entry.ty,
+                                wgpu::BindingType::Buffer {
+                                    ty: wgpu::BufferBindingType::Uniform,
+                                    ..
+                                }
+                            )
                     })
                     .then_some(group_index as u32)
             })

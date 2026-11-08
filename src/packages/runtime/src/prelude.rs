@@ -9,6 +9,7 @@ pub use crate::graph::*;
 pub use crate::image_data::*;
 pub use crate::operations::input_pin::InputPin;
 pub use crate::operations::prelude::*;
+pub use crate::storage_buffer_data::*;
 pub use crate::text_data::*;
 pub use std::collections::HashMap;
 pub use std::path::PathBuf;

@@ -134,9 +134,7 @@ impl TypedDataNode for DtnFullscreenPass {
             .unwrap_or("Fullscreen Pass")
             .to_owned();
 
-        // A render pass writes through attachments, never storage textures, so
-        // the reflected storage list is always empty here.
-        let (layouts, bindings, _) =
+        let (layouts, bindings) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
 
@@ -172,7 +170,7 @@ impl TypedDataNode for DtnFullscreenPass {
             // Bufferless: three vertices, no vertex or index buffer.
             render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
             for binding in bindings {
-                binding.add_to_render_pass(&mut render_pass);
+                binding.add_to_render_pass(&mut render_pass)?;
             }
             graph.add_node(render_pass)
         };

@@ -2,7 +2,7 @@
 
 *2026 August 12*
 
-*Status: implemented.*
+*Superseded by [226-Compute Pins and Pass-Built Bind Groups.md](226-Compute%20Pins%20and%20Pass-Built%20Bind%20Groups.md) - describes the old compute pass that allocated the storage textures it wrote; a pass now takes every resource it binds on a pin, storage buffers included, and outputs the next version of each one it writes.*
 
 Adding compute shaders (`DtnComputePipeline` / `DtnComputePass` as atomics, `DtnAllInOneComputePass` as the reflecting composite) forced one question the render side never had to answer: how does what a compute shader writes get out of the graph? A render pass writes through *attachments*, which arrive on their own pins and can be deep-copied before the pass touches them - copy-on-consume, `126-In-Place Attachment Mutation and Copy Insertion.md`. A compute shader writes through a *binding*, and a bind group is built by an upstream `OpBindGroup` over somebody else's texture. The answer landed on the compute pass **allocating** the textures it writes, which removes the aliasing question rather than answering it.
 

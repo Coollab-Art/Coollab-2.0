@@ -11,8 +11,8 @@ use crate::ir::{
     DtnRenderPipeline,
 };
 use crate::pin::{OutputPin, TypedAtConstruction};
-use runtime::operations::prelude::{BindGroupLayoutDesc, DtyBindGroupLayout};
-use utils::{Result, internal_error, list_by_similarity};
+use runtime::operations::prelude::{BindGroupLayoutDesc, BindingAccess, DtyBindGroupLayout};
+use utils::{Result, internal_error, list_by_similarity, unsupported_error};
 
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout node, no binding, and
@@ -35,16 +35,33 @@ struct GroupLayout {
 pub struct PassBinding {
     pub name: String,
     pub location: BindingLocation,
+    /// Whether the shader writes it.
+    pub access: BindingAccess,
     pub producer: OutputPin<TypedAtConstruction>,
 }
 
 impl PassBinding {
-    pub fn add_to_render_pass(self, pass: &mut DtnRenderPass) {
-        pass.add_binding(self.name, self.location, self.producer);
+    /// Errs on a binding the shader writes, which a render pass cannot.
+    pub fn add_to_render_pass(self, pass: &mut DtnRenderPass) -> Result<()> {
+        match self.access {
+            BindingAccess::Read => {
+                pass.add_binding(self.name, self.location, self.producer);
+                Ok(())
+            }
+            BindingAccess::Write => Err(unsupported_error!(
+                "the shader writes the storage binding '{}', but a render pass cannot write a storage binding yet",
+                self.name
+            )),
+        }
     }
 
     pub fn add_to_compute_pass(self, pass: &mut DtnComputePass) {
-        pass.add_binding(self.name, self.location, self.producer);
+        match self.access {
+            BindingAccess::Read => pass.add_binding(self.name, self.location, self.producer),
+            BindingAccess::Write => {
+                pass.add_written_binding(self.name, self.location, self.producer);
+            }
+        }
     }
 }
 
@@ -143,6 +160,7 @@ impl BindGroupLayouts {
                     group_index,
                     binding: layout_entry.entry.binding,
                 },
+                access: BindingAccess::of(&layout_entry.entry.ty),
                 producer,
             });
         }

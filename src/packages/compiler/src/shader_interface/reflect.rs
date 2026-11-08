@@ -388,25 +388,16 @@ fn reflect_field_shader_type(
     })
 }
 
-/// A storage texture we allocate is freshly pooled, so its contents are
-/// undefined - reading it back is never what the author meant. Only pure
-/// `write` is accepted.
-fn storage_access(
-    access: naga::ir::StorageAccess,
-    name: &str,
-) -> Result<wgpu::StorageTextureAccess> {
-    if access == naga::ir::StorageAccess::STORE {
-        Ok(wgpu::StorageTextureAccess::WriteOnly)
-    } else {
-        Err(user_error!(
-            "storage texture '{name}' is declared '{}', but only 'write' is supported - a compute pass allocates a fresh texture, so there is nothing to read back",
-            if access.contains(naga::ir::StorageAccess::STORE) {
-                "read_write"
-            } else {
-                "read"
-            }
-        )
-        .fix(format!("declare '{name}' with 'write' access")))
+/// What the shader may do with a storage texture: read it, write it, or both.
+fn storage_access(access: naga::ir::StorageAccess) -> wgpu::StorageTextureAccess {
+    let loads = access.contains(naga::ir::StorageAccess::LOAD);
+    let stores = access.contains(naga::ir::StorageAccess::STORE);
+    match (loads, stores) {
+        (true, true) => wgpu::StorageTextureAccess::ReadWrite,
+        (true, false) => wgpu::StorageTextureAccess::ReadOnly,
+        // naga gives every storage texture an access, so neither is not a
+        // case; write-only is its default.
+        (false, _) => wgpu::StorageTextureAccess::WriteOnly,
     }
 }
 
@@ -517,6 +508,13 @@ fn reflect_global(
             has_dynamic_offset: false,
             min_binding_size: None,
         },
+        (naga::AddressSpace::Storage { access }, _) => wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage {
+                read_only: !access.contains(naga::ir::StorageAccess::STORE),
+            },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
         (
             naga::AddressSpace::Handle,
             naga::ir::TypeInner::Image {
@@ -555,7 +553,7 @@ fn reflect_global(
                 class: naga::ir::ImageClass::Storage { format, access },
             },
         ) => wgpu::BindingType::StorageTexture {
-            access: storage_access(*access, &name)?,
+            access: storage_access(*access),
             format: storage_format_to_wgpu(*format),
             view_dimension: wgpu::TextureViewDimension::D2,
         },
@@ -986,7 +984,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 ";
 
     /// A `texture_storage_2d` reflects to a `StorageTexture` binding carrying the
-    /// format the shader declared - that format is what the pass allocates with.
+    /// format the shader declared - the format the pass writes it in.
     #[test]
     fn a_storage_texture_reflects_its_declared_format() {
         let module = parse_wgsl(COMPUTE_WITH_STORAGE);
@@ -1002,20 +1000,47 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         );
     }
 
-    /// A compute pass allocates a fresh (pooled, so garbage-filled) texture, so
-    /// reading one back is never what the author meant.
+    /// Every storage access reflects: the pass takes what it binds on a pin,
+    /// so a binding read back holds what its producer wrote.
     #[test]
-    fn a_readable_storage_texture_errs() {
-        for access in ["read", "read_write"] {
-            let module = parse_wgsl(&format!(
-                r"
-@group(0) @binding(0) var output_tex: texture_storage_2d<r32float, {access}>;
+    fn storage_bindings_reflect_their_access() {
+        let module = parse_wgsl(
+            r"
+@group(0) @binding(0) var source: texture_storage_2d<r32float, read>;
+@group(0) @binding(1) var accumulated: texture_storage_2d<r32float, read_write>;
+@group(0) @binding(2) var<storage, read> values: array<f32>;
+@group(0) @binding(3) var<storage, read_write> sums: array<f32>;
 @compute @workgroup_size(1)
-fn main() {{ _ = textureLoad(output_tex, vec2i(0)); }}
-"
-            ));
-            assert!(reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::COMPUTE)]).is_err());
-        }
+fn main() {
+    textureStore(accumulated, vec2i(0), textureLoad(source, vec2i(0)));
+    sums[0] = values[0];
+}
+",
+        );
+        let layouts =
+            reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::COMPUTE)]).unwrap();
+        let storage_texture_access = |binding: usize| match layouts[0].entries[binding].entry.ty {
+            wgpu::BindingType::StorageTexture { access, .. } => access,
+            other => panic!("not a storage texture: {other:?}"),
+        };
+        assert_eq!(
+            storage_texture_access(0),
+            wgpu::StorageTextureAccess::ReadOnly
+        );
+        assert_eq!(
+            storage_texture_access(1),
+            wgpu::StorageTextureAccess::ReadWrite
+        );
+        let storage_buffer_is_read_only = |binding: usize| match layouts[0].entries[binding].entry.ty
+        {
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only },
+                ..
+            } => read_only,
+            other => panic!("not a storage buffer: {other:?}"),
+        };
+        assert!(storage_buffer_is_read_only(2));
+        assert!(!storage_buffer_is_read_only(3));
     }
 
     #[test]

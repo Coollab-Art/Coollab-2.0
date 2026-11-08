@@ -405,7 +405,7 @@ impl IsfExpansion<'_> {
                 render_pass.pipeline.connect(pipeline);
                 render_pass.add_color_attachment("color", color_attachment);
                 for binding in bindings {
-                    binding.add_to_render_pass(&mut render_pass);
+                    binding.add_to_render_pass(&mut render_pass)?;
                 }
                 graph
                     .add_node(render_pass)

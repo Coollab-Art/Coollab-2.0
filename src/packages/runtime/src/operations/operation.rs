@@ -12,7 +12,7 @@ use utils::Result;
 pub use super::audio::OpPerChannel;
 pub use super::gpu::{
     OpColorAttachment, OpComputePass, OpDepthStencilAttachment, OpIndexBuffer, OpRenderPass,
-    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer,
+    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer,
 };
 pub use super::image::OpResizeImage;
 pub use super::op_call::OpCall;
@@ -43,6 +43,7 @@ pub enum Operation {
     FlatColorImage(OpFlatColorImage),
     UninitializedDepth(OpUninitializedDepth),
     UninitializedImage(OpUninitializedImage),
+    ZeroedBuffer(OpZeroedBuffer),
     LoadFile(OpLoadFile),
     EmbeddedFile(OpEmbeddedFile),
     DecodeImage(OpDecodeImage),
@@ -99,6 +100,7 @@ macro_rules! for_each_operation {
             Operation::FlatColorImage($op) => $body,
             Operation::UninitializedDepth($op) => $body,
             Operation::UninitializedImage($op) => $body,
+            Operation::ZeroedBuffer($op) => $body,
             Operation::LoadFile($op) => $body,
             Operation::EmbeddedFile($op) => $body,
             Operation::DecodeImage($op) => $body,
@@ -176,6 +178,7 @@ impl Operation {
             Operation::FlatColorImage(op) => op.label.as_deref(),
             Operation::UninitializedDepth(op) => op.label.as_deref(),
             Operation::UninitializedImage(op) => op.label.as_deref(),
+            Operation::ZeroedBuffer(op) => op.label.as_deref(),
             Operation::LoadFile(op) => op.label.as_deref(),
             Operation::EmbeddedFile(op) => op.label.as_deref(),
             Operation::DecodeImage(op) => op.label.as_deref(),
@@ -240,6 +243,7 @@ impl Operation {
             | Operation::FlatColorImage(_)
             | Operation::UninitializedDepth(_)
             | Operation::UninitializedImage(_)
+            | Operation::ZeroedBuffer(_)
             | Operation::LoadFile(_)
             | Operation::EmbeddedFile(_)
             | Operation::DecodeImage(_)
@@ -320,6 +324,7 @@ impl Operation {
             | Operation::FlatColorImage(_)
             | Operation::UninitializedDepth(_)
             | Operation::UninitializedImage(_)
+            | Operation::ZeroedBuffer(_)
             | Operation::LoadFile(_)
             | Operation::EmbeddedFile(_)
             | Operation::DecodeImage(_)
@@ -375,6 +380,7 @@ impl Operation {
             | Operation::FlatColorImage(_)
             | Operation::UninitializedDepth(_)
             | Operation::UninitializedImage(_)
+            | Operation::ZeroedBuffer(_)
             | Operation::LoadFile(_)
             | Operation::EmbeddedFile(_)
             | Operation::DecodeImage(_)
@@ -432,6 +438,7 @@ impl Operation {
             | Operation::FlatColorImage(_)
             | Operation::UninitializedDepth(_)
             | Operation::UninitializedImage(_)
+            | Operation::ZeroedBuffer(_)
             | Operation::LoadFile(_)
             | Operation::EmbeddedFile(_)
             | Operation::DecodeImage(_)
@@ -492,6 +499,7 @@ impl Operation {
             | Operation::FlatColorImage(_)
             | Operation::UninitializedDepth(_)
             | Operation::UninitializedImage(_)
+            | Operation::ZeroedBuffer(_)
             | Operation::LoadFile(_)
             | Operation::EmbeddedFile(_)
             | Operation::DecodeImage(_)

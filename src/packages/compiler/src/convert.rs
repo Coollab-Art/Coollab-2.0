@@ -51,6 +51,7 @@ macro_rules! define_convert_to {
                 | DataType::Depth
                 | DataType::Bytes
                 | DataType::UniformBuffer
+                | DataType::StorageBuffer
                 | DataType::Buffer
                 | DataType::MultiChannelBuffer
                 | DataType::Shader

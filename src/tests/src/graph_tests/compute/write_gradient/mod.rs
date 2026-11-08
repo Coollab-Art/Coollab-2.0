@@ -1,5 +1,5 @@
 //! The simplest compute pass: no inputs at all, one storage texture the pass
-//! allocates and fills. Proves the dispatch reaches every pixel - including the
+//! gets a fresh target for and fills. Proves the dispatch reaches every pixel - including the
 //! partial workgroups at the right and bottom edges, since the render size is
 //! not a multiple of the shader's `@workgroup_size(8, 8)`. A wrong
 //! invocation->workgroup ceil-div leaves those edges black.
@@ -24,7 +24,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let compute_pass = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
-        pass.output_size.connect(render_size);
+        pass.output_size()?.connect(render_size);
         pass.invocation_count_x.connect(width);
         pass.set_invocation_count_y(height);
         graph.add_node(pass)

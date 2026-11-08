@@ -116,7 +116,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let irr_size = graph.add_node(DtnConstant::new(ImageSizeValue(utils::ImageSize::new(
                 64, 32,
             )?)));
-            pass.output_size.connect(irr_size);
+            pass.output_size()?.connect(irr_size);
             let count_x = graph.add_node(DtnConstant::new(IntValue(64)));
             let count_y = graph.add_node(DtnConstant::new(IntValue(32)));
             pass.invocation_count_x.connect(count_x);
@@ -151,7 +151,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let roughness = (i as f64) / 4.0;
             let mut pass = DtnAllInOneComputePass::new(prefilter_wgsl)?;
             pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
-            pass.output_size.connect(prefilter_size);
+            pass.output_size()?.connect(prefilter_size);
             pass.invocation_count_x.connect(pf_count_x);
             pass.set_invocation_count_y(pf_count_y);
             pass.input_pin("t_environment")?.connect(env_image)?;

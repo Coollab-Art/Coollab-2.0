@@ -127,6 +127,7 @@ pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
         | Operation::FlatColorImage(_)
         | Operation::UninitializedDepth(_)
         | Operation::UninitializedImage(_)
+        | Operation::ZeroedBuffer(_)
         | Operation::EmbeddedFile(_)
         | Operation::DecodeImage(_)
         | Operation::VertexBuffer(_)

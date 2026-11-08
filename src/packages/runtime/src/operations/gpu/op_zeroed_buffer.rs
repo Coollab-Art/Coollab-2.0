@@ -1,0 +1,43 @@
+use crate::prelude::*;
+use crate::storage_buffer_data::storage_buffer_spec;
+
+/// A storage buffer of `size_in_bytes` holding zeros: a reused buffer holds
+/// garbage, and a pass accumulating into one needs a known start. Cleared in
+/// the frame's encoder.
+#[derive(Debug, Clone, Hash)]
+pub struct OpZeroedBuffer {
+    pub label: Option<String>,
+    pub size_in_bytes: InputPin<DtyInt>,
+}
+
+impl OpZeroedBuffer {
+    pub fn inputs(&self) -> Vec<OutputPinRef> {
+        vec![self.size_in_bytes.from]
+    }
+}
+
+impl Execute for OpZeroedBuffer {
+    fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or("ZeroedBuffer")
+    }
+
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        let size_in_bytes = u64::from(ctx.resolve_count(&self.size_in_bytes, "size_in_bytes")?);
+        if size_in_bytes == 0 || !size_in_bytes.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT) {
+            return Err(user_error!(
+                "a storage buffer of {size_in_bytes} bytes cannot be bound: its size must be a positive multiple of {}",
+                wgpu::COPY_BUFFER_ALIGNMENT
+            )
+            .fix("size it in whole 32-bit values"));
+        }
+        let buffer = ctx
+            .shared
+            .store
+            .acquire_buffer(ctx.shared.gpu, &storage_buffer_spec(size_in_bytes))?;
+        ctx.shared.frame.encoder().clear_buffer(&buffer, 0, None);
+        Ok(vec![Data::StorageBuffer(StorageBufferData {
+            buffer,
+            size_in_bytes,
+        })])
+    }
+}

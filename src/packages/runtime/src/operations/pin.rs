@@ -86,6 +86,7 @@ macro_rules! define_pin_data_types {
         // multi-megabyte blob has no business being.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBytes;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyStorageBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyMultiChannelBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyShader;
@@ -113,6 +114,7 @@ macro_rules! define_pin_data_types {
             Depth,
             Bytes,
             UniformBuffer,
+            StorageBuffer,
             Buffer,
             MultiChannelBuffer,
             Shader,
@@ -135,7 +137,7 @@ macro_rules! define_pin_data_types {
             const DATA_TYPE: DataType;
         }
 
-        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
+        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, StorageBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {
@@ -219,6 +221,7 @@ impl_data_pin_type! {
     Depth => Image, crate::image_data::ImageData;
     Bytes => Bytes, crate::graph::BytesData;
     UniformBuffer => UniformBuffer, crate::graph::UniformBufferData;
+    StorageBuffer => StorageBuffer, crate::storage_buffer_data::StorageBufferData;
     Buffer => Buffer, std::sync::Arc<Vec<f32>>;
     MultiChannelBuffer => MultiChannelBuffer, crate::audio::MultiChannelBufferData;
     Shader => Shader, std::sync::Arc<crate::graph::CompiledShader>;

@@ -290,6 +290,13 @@ impl std::ops::Deref for PooledTexture {
 #[derive(Clone, Debug)]
 pub struct PooledBuffer(Arc<Pooled<wgpu::Buffer>>);
 
+impl PooledBuffer {
+    /// No other `PooledBuffer` holds it, as `PooledTexture::is_uniquely_held`.
+    pub fn is_uniquely_held(&self) -> bool {
+        Arc::strong_count(&self.0) == 1
+    }
+}
+
 impl std::ops::Deref for PooledBuffer {
     type Target = wgpu::Buffer;
     fn deref(&self) -> &wgpu::Buffer {

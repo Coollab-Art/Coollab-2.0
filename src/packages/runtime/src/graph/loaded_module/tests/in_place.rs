@@ -298,13 +298,14 @@ fn uninitialized_image(size: OutputPinRef) -> Operation {
     Operation::UninitializedImage(OpUninitializedImage {
         label: None,
         format: FORMAT,
+        usage: wgpu::TextureUsages::empty(),
         size: InputPin::new(size),
     })
 }
 
 /// The texture `uninitialized_image` acquires at the test's render size.
 fn color_spec() -> TextureSpec {
-    uninitialized_image_spec(size(), FORMAT)
+    uninitialized_image_spec(size(), FORMAT, wgpu::TextureUsages::empty())
 }
 
 fn uninitialized_depth(size: OutputPinRef) -> Operation {

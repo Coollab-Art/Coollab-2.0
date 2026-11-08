@@ -1,6 +1,6 @@
 //! Compute passes: `DtnAllInOneComputePass` reflecting a compute shader and
-//! dispatching it into the storage textures it allocates.
+//! dispatching it into the storage textures and buffers its pins carry.
 
 use crate::graph_tests;
 
-graph_tests!(invert_image, write_gradient);
+graph_tests!(accumulate_buffer, invert_image, splat_onto_image, write_gradient);

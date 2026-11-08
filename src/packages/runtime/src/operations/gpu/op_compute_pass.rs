@@ -1,30 +1,21 @@
-use crate::prelude::*;
 use crate::operations::gpu::{BoundResource, create_bind_groups};
-
-/// One `texture_storage_2d` the pass writes through. The pass **allocates** it
-/// rather than receiving it on a pin, which is why a compute pass cannot
-/// accumulate into an existing image - see `154-Compute Storage Outputs.md`.
-/// `format` is baked because the shader declares it; only the size varies.
-#[derive(Debug, Clone, Hash)]
-pub struct StorageOutputDesc {
-    pub group_index: u32,
-    pub binding: u32,
-    pub format: wgpu::TextureFormat,
-    pub size: InputPin<DtyImageSize>,
-}
+use crate::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
-/// except the storage textures it writes, which it allocates; it builds its
-/// bind groups when it runs, on the pipeline's layouts. Codegen guarantees the
-/// two together cover each layout exactly.
+/// and it builds its bind groups when it runs, on the pipeline's layouts
+/// (codegen verified the bindings cover each exactly). A binding the shader
+/// writes consumes its resource and outputs the next version of it: in place
+/// when the pass holds it alone, written into a copy otherwise. See
+/// `225-Ownership and In-Place Writes.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct OpComputePass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,
-    /// Every resource the shader reads, each at its `@group(N) @binding(M)`.
-    /// Order-independent, like `OpRenderPass::bindings`.
+    /// Every resource the shader binds, each at its `@group(N) @binding(M)`.
+    /// The written ones, in this order, are the pass's outputs - the order
+    /// `output_pin_specs` uses on the compiler side, which cannot see this
+    /// file.
     pub bindings: Vec<BindingDesc>,
-    pub storage_outputs: Vec<StorageOutputDesc>,
     pub workgroup_count_x: InputPin<DtyInt>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
     pub workgroup_count_y: Option<InputPin<DtyInt>>,
@@ -35,7 +26,6 @@ impl OpComputePass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.pipeline.from];
         inputs.extend(self.bindings.iter().map(BindingDesc::input));
-        inputs.extend(self.storage_outputs.iter().map(|slot| slot.size.from));
         inputs.push(self.workgroup_count_x.from);
         if let Some(pin) = &self.workgroup_count_y {
             inputs.push(pin.from);
@@ -46,49 +36,60 @@ impl OpComputePass {
         inputs
     }
 
-    /// Dispatches and returns the written images, one per storage output in
-    /// declaration order - the same order `output_pin_specs` uses on the compiler
-    /// side, which cannot see this file.
-    fn dispatch(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
-        if self.storage_outputs.is_empty() {
-            return Err(internal_error!(
-                "ComputePass writes nothing - it needs at least one storage texture output"
-            ));
-        }
-
+    /// Dispatches and returns the written resources, one per written binding.
+    fn dispatch(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 
-        // Fresh target per output, mipmappable and samplable so downstream passes
-        // can use the result like any other image.
-        let mut output_images = Vec::with_capacity(self.storage_outputs.len());
-        let mut bound_resources = Vec::new();
-        for slot in &self.storage_outputs {
-            let size = ctx.resolve(&slot.size)?.0;
-            let texture = ctx.acquire_texture(&TextureSpec {
-                size,
-                format: slot.format,
-                usage: wgpu::TextureUsages::STORAGE_BINDING
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    // Not for rendering into - `generate_mipmaps` renders the
-                    // mip chain below mip 0.
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST,
-                mip_level_count: max_mip_levels(size),
-            })?;
-            bound_resources.push((
-                slot.group_index,
-                slot.binding,
-                BoundResource::StorageTexture(texture.clone()),
-            ));
-            output_images.push(ImageData::from_gpu(
-                ctx.output_key(output_images.len()),
-                texture,
-                ColorSpace::LinearRgb,
+        // The written bindings first: an op takes what it writes before it
+        // resolves what it reads (`guidelines/runtime.md`).
+        let mut outputs = Vec::new();
+        let mut bound_resources = Vec::with_capacity(self.bindings.len());
+        for binding in &self.bindings {
+            let bound = match &binding.resource {
+                BindingResourceDesc::StorageTexture {
+                    image,
+                    format,
+                    access: BindingAccess::Write,
+                } => {
+                    let key = ctx.output_key(outputs.len());
+                    let image = ctx.take(image)?.into_writable(
+                        key,
+                        WriteMode::Update,
+                        TextureUse {
+                            usage: wgpu::TextureUsages::STORAGE_BINDING,
+                            format: *format,
+                        },
+                        &mut ctx.texture_context(),
+                    )?;
+                    let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
+                    outputs.push(Data::Image(image));
+                    BoundResource::StorageTexture(texture)
+                }
+                BindingResourceDesc::StorageBuffer {
+                    buffer,
+                    access: BindingAccess::Write,
+                } => {
+                    let buffer = ctx.take(buffer)?.into_writable(&mut ctx.texture_context())?;
+                    outputs.push(Data::StorageBuffer(buffer.clone()));
+                    BoundResource::StorageBuffer(buffer)
+                }
+                _ => continue,
+            };
+            bound_resources.push((binding.group_index, binding.binding, bound));
+        }
+        if outputs.is_empty() {
+            return Err(internal_error!(
+                "ComputePass writes nothing - it needs at least one written storage binding"
             ));
         }
         for binding in &self.bindings {
-            bound_resources.push((binding.group_index, binding.binding, binding.resolve(ctx)?));
+            if binding.access() == BindingAccess::Read {
+                bound_resources.push((
+                    binding.group_index,
+                    binding.binding,
+                    binding.resolve_read(ctx)?,
+                ));
+            }
         }
         let bind_groups = create_bind_groups(
             ctx.shared.gpu,
@@ -122,13 +123,16 @@ impl OpComputePass {
             );
         }
 
-        // Mipmaps so downstream passes that sample these images get proper filtering.
-        for image in &output_images {
-            let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
-            ctx.generate_mipmaps(&texture);
+        // Mipmaps so downstream passes that sample the written images get
+        // proper filtering.
+        for output in &outputs {
+            if let Data::Image(image) = output {
+                let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
+                ctx.generate_mipmaps(&texture);
+            }
         }
 
-        Ok(output_images)
+        Ok(outputs)
     }
 }
 
@@ -139,6 +143,6 @@ impl Execute for OpComputePass {
 
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        Ok(self.dispatch(ctx)?.into_iter().map(Data::Image).collect())
+        self.dispatch(ctx)
     }
 }

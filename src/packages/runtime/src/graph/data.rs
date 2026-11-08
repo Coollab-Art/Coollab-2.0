@@ -4,6 +4,7 @@ use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
 use crate::prelude::OpIndex;
+use crate::storage_buffer_data::StorageBufferData;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,7 @@ pub enum Data {
     Bytes(BytesData),
     Image(ImageData),
     UniformBuffer(UniformBufferData),
+    StorageBuffer(StorageBufferData),
     Buffer(Arc<Vec<f32>>), // TODO rename as AudioBuffer ?
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
@@ -56,6 +58,7 @@ impl Data {
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_)
             | Data::UniformBuffer(_)
+            | Data::StorageBuffer(_)
             | Data::Shader(_)
             | Data::RenderPipeline(_)
             | Data::ComputePipeline(_)
@@ -82,6 +85,7 @@ impl Data {
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_) => false,
             Data::UniformBuffer(_)
+            | Data::StorageBuffer(_)
             | Data::Shader(_)
             | Data::RenderPipeline(_)
             | Data::ComputePipeline(_)
@@ -142,6 +146,12 @@ pub struct RenderPipelineData {
     /// modes, not the strides, so the pass still cannot derive a count from a
     /// buffer's byte size (see `141-Geometry Pass Node.md`).
     pub vertex_step_modes: Vec<wgpu::VertexStepMode>,
+    /// The format of each color target, the pass's attachment N rendered in
+    /// the Nth: an attachment of another format is written through a copy in
+    /// it.
+    pub color_formats: Vec<wgpu::TextureFormat>,
+    /// The depth attachment's format, when the pipeline has a depth state.
+    pub depth_format: Option<wgpu::TextureFormat>,
     /// The layouts it was created with, one per `@group(N)` (`None` for an
     /// empty group): a pass builds its bind groups on them, so a group and
     /// the pipeline can never disagree on a layout.
