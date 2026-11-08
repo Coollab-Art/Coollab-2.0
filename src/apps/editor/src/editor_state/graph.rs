@@ -26,13 +26,13 @@ use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
-use web_time::Instant;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
 use utils::{Error, Result, user_error};
 use variables::prelude::{Blackboard, VariableStore};
+use web_time::Instant;
 
 /// The node a build error points at, if it points at one: `AtNode` is only
 /// attached by `build_data_graph`, so any other error answers `None`.
@@ -326,11 +326,14 @@ impl EditorState {
             (true, None) => Some(Instant::now()),
             (false, _) => None,
         };
-        let image = match rendered.map(Evaluation::value) {
-            Ok(Some(Some(image))) => image,
+        let image = match rendered {
+            Ok(Evaluation::Done(Some(image)) | Evaluation::Loading(Some(image))) => image,
+            // Nothing to show yet while its first files load: the last image
+            // stays.
+            Ok(Evaluation::Loading(None)) => return Ok(()),
             // A graph with no output node shows nothing; `Live` is never
             // pending.
-            Ok(Some(None) | None) => {
+            Ok(Evaluation::Done(None) | Evaluation::Pending(_)) => {
                 self.preview = None;
                 return Ok(());
             }

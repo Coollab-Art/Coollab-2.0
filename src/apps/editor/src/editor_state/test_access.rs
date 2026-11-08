@@ -71,7 +71,8 @@ impl EditorState {
     /// running task. The test harness waits for every task besides.
     pub fn is_busy(&self) -> bool {
         self.compiling.is_some()
-            // A job done shows the frame after.
+            // A job's result shows only on the next frame: not idle while
+            // loading.
             || self.preview_loading_since.is_some()
             || self.wants_accesskit()
             || !self.window_captures.is_empty()

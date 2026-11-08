@@ -3,6 +3,7 @@
 //! Jobs.md`, `guidelines/tasks.md`).
 
 use runtime::{Job, JobCompleter, JobHandle, JobLane, Spawn};
+use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks, UserCancel,
@@ -12,7 +13,11 @@ use utils::Result;
 
 /// The runtime's [`Spawn`]: a job is a [`RunJob`] task, which runs for as
 /// long as the runtime holds its handle.
-pub struct TaskSpawn(pub Tasks);
+pub struct TaskSpawn {
+    pub tasks: Tasks,
+    /// Called once a job's result is in: a frame that shows it is wanted.
+    pub wake: Arc<dyn Fn() + Send + Sync>,
+}
 
 impl std::fmt::Debug for TaskSpawn {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -23,12 +28,21 @@ impl std::fmt::Debug for TaskSpawn {
 impl Spawn for TaskSpawn {
     fn spawn(&self, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
+        let run = RunJob {
+            job,
+            completer,
+            wake: self.wake.clone(),
+        };
         // A spawn refused - the app is quitting - drops the completer, which
-        // fails the job.
-        if let Ok(task) = self.0.spawn(RunJob { job, completer }) {
-            handle.keep_running(task);
+        // cancels the job.
+        if let Ok(task) = self.tasks.spawn(run) {
+            handle.hold_while_wanted(task);
         }
         handle
+    }
+
+    fn is_inline(&self) -> bool {
+        false
     }
 }
 
@@ -37,6 +51,7 @@ impl Spawn for TaskSpawn {
 pub struct RunJob {
     job: Job,
     completer: JobCompleter,
+    wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl std::fmt::Debug for RunJob {
@@ -58,7 +73,8 @@ impl Task for RunJob {
         Family::Awaited
     }
 
-    /// The body is the job, one sync chunk.
+    /// A file read waits on the disk, which a blocking worker may do; a
+    /// decode or a parse computes. The body is the job, one sync chunk.
     fn lane(&self) -> Lane {
         match self.job.lane {
             JobLane::Io => Lane::Blocking,
@@ -90,7 +106,9 @@ impl Task for RunJob {
     }
 
     fn user_cancel(&self) -> UserCancel {
-        UserCancel::Allowed
+        UserCancel::Refused {
+            why: "It reads or decodes a file the graph shows: cancelled, it would start again at the next frame.".to_owned(),
+        }
     }
 
     /// The runtime already shares one job between whoever asks for its op's
@@ -100,8 +118,13 @@ impl Task for RunJob {
     }
 
     async fn run(self, _task: TaskContext) -> Result<()> {
-        let Self { job, completer } = self;
+        let Self {
+            job,
+            completer,
+            wake,
+        } = self;
         completer.complete((job.run)());
+        wake();
         Ok(())
     }
 }

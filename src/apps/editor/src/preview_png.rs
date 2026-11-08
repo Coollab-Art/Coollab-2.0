@@ -16,7 +16,7 @@ use tasks::{
     WhenUnwanted,
 };
 use tokio::sync::oneshot;
-use utils::{AlreadyExists, user_error};
+use utils::{AlreadyExists, internal_error, user_error};
 use utils::{ImageSize, Result};
 
 /// Renders the preview's simulation as its last step left it, with the
@@ -28,39 +28,50 @@ use utils::{ImageSize, Result};
 async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u8>> {
     task.progress().set_status("rendering");
     // Held until the render after them, which finds their results.
-    let mut _awaited = None;
+    let mut held_jobs = None;
     let readback = loop {
         let rendered = task
-            .gpu(move |lane: &mut GpuLane| -> Result<_> {
-                let GpuLane {
-                    runtime,
-                    preview,
-                    blackboard,
-                } = lane;
-                let simulation = preview.as_ref().ok_or_else(|| {
-                    user_error!("nothing is compiled yet").fix("wait for the preview to compile")
-                })?;
-                let image = match runtime.render(simulation, blackboard, size, EvaluationMode::Await)? {
-                    Evaluation::Pending(jobs) => return Ok(Err(jobs)),
-                    Evaluation::Done(image) | Evaluation::Loading(image) => image,
-                };
-                let image = image.ok_or_else(|| {
-                    user_error!("the graph has no output node, so there is no image to export")
-                        .fix("connect a node to the output")
-                })?;
-                runtime.submit_image_readback(&image).map(Ok)
-            })
+            .gpu(
+                move |lane: &mut GpuLane| -> Result<Evaluation<PendingReadback>> {
+                    let GpuLane {
+                        runtime,
+                        preview,
+                        blackboard,
+                    } = lane;
+                    let simulation = preview.as_ref().ok_or_else(|| {
+                        user_error!("nothing is compiled yet")
+                            .fix("wait for the preview to compile")
+                    })?;
+                    let rendered =
+                        runtime.render(simulation, blackboard, size, EvaluationMode::Await)?;
+                    if let Evaluation::Loading(_) = rendered {
+                        return Err(internal_error!(
+                            "a render awaiting its files showed what stands in for one"
+                        ));
+                    }
+                    rendered.try_map(|image| {
+                        let image = image.ok_or_else(|| {
+                            user_error!(
+                                "the graph has no output node, so there is no image to export"
+                            )
+                            .fix("connect a node to the output")
+                        })?;
+                        runtime.submit_image_readback(&image)
+                    })
+                },
+            )
             .await??;
         match rendered {
-            Ok(readback) => break readback,
-            Err(mut jobs) => {
+            Evaluation::Done(readback) | Evaluation::Loading(readback) => break readback,
+            Evaluation::Pending(mut jobs) => {
                 task.progress().set_status("loading files");
                 (&mut jobs).await;
-                _awaited = Some(jobs);
+                held_jobs = Some(jobs);
                 task.progress().set_status("rendering");
             }
         }
     };
+    drop(held_jobs);
     task.progress().advance(1);
     png_from_readback(task, readback).await
 }

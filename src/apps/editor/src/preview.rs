@@ -8,7 +8,7 @@ use utils::{ImageSize, Result};
 
 /// A compile or a load shorter than this shows no spinner, so a quick edit
 /// doesn't flicker one.
-const SPINNER_DELAY: Duration = Duration::from_millis(200);
+pub(crate) const SPINNER_DELAY: Duration = Duration::from_millis(200);
 
 pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
     let mut png = std::io::Cursor::new(Vec::new());

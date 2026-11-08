@@ -291,8 +291,15 @@ impl EditorState {
                 }
             }
         });
-        // The runtime's slow ops - a file read, a decode - run as tasks.
-        runtime.set_spawner(Arc::new(TaskSpawn(tasks.clone())));
+        // The runtime's slow ops - a file read, a decode - run as tasks, and
+        // what they give shows at the next frame.
+        runtime.set_spawner(Arc::new(TaskSpawn {
+            tasks: tasks.clone(),
+            wake: {
+                let egui_ctx = egui_ctx.clone();
+                Arc::new(move || egui_ctx.request_repaint())
+            },
+        }));
         // Each Gpu slice in its own error scopes: what the GPU refuses during
         // a background job's step fails that job, not the next live frame.
         tasks.set_slice_scope(Lane::Gpu, |lane: &mut GpuLane, slice| {

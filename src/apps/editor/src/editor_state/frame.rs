@@ -19,6 +19,7 @@ use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dial
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::NodeGraphState;
 use crate::nodes_menu::show_nodes_menu_modal;
+use crate::preview::SPINNER_DELAY;
 use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
@@ -159,9 +160,10 @@ impl EditorState {
         let frames_per_second = self.frames_per_second;
         let compiling_for = self.compiling.as_ref().map(Compiling::age);
         let loading_for = self.preview_loading_since.map(|since| since.elapsed());
-        // A job's end wakes no frame: look again until nothing is loading.
-        if loading_for.is_some() {
-            ui.ctx().request_repaint();
+        // A job's end wakes a frame itself; the spinner is owed one once the
+        // load has lasted long enough to show it.
+        if let Some(remaining) = loading_for.and_then(|age| SPINNER_DELAY.checked_sub(age)) {
+            ui.ctx().request_repaint_after(remaining);
         }
         let tasks = &self.tasks;
         let window_captures = &mut self.window_captures;
