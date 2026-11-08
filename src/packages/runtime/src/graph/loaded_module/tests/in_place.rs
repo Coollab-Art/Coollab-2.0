@@ -38,12 +38,12 @@ fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
     let far = constant(&mut sources, Value::Float(FloatValue(1.0)));
     let mut operations = pipeline_ops(Some(DEPTH_FORMAT));
     operations.extend([
-        uninitialized_image(pins.render_size),                                 // 3
-        color_attachment(output_of(3), Some(pins.red)),                        // 4
-        uninitialized_depth(pins.render_size),                                 // 5
-        depth_attachment(output_of(5), Some(far)),                             // 6
+        uninitialized_image(pins.render_size),          // 3
+        color_attachment(output_of(3), Some(pins.red)), // 4
+        uninitialized_depth(pins.render_size),          // 5
+        depth_attachment(output_of(5), Some(far)),      // 6
         render_pass(vec![output_of(4)], Some(output_of(6)), pins.bottom_left), // 7
-        color_attachment(output_of(7), None),                                  // 8
+        color_attachment(output_of(7), None),           // 8
         depth_attachment(
             OutputPinRef::Operation {
                 op: OpIndex(7),
@@ -134,7 +134,10 @@ fn a_loaded_cpu_image_is_uploaded_straight_into_the_texture_written() {
     assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
     // The white triangle covers the bottom-left half, the loaded red the rest.
-    assert_eq!(textures.output_pixels.get_pixel(0, 3).0, [255, 255, 255, 255]);
+    assert_eq!(
+        textures.output_pixels.get_pixel(0, 3).0,
+        [255, 255, 255, 255]
+    );
     assert_eq!(textures.output_pixels.get_pixel(3, 0).0, [255, 0, 0, 255]);
 }
 
@@ -161,8 +164,14 @@ fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
     let ring_pixels = textures.ring_pixels.unwrap();
     assert_eq!(ring_pixels.get_pixel(0, 3).0, [255, 255, 255, 255]);
     assert_eq!(ring_pixels.get_pixel(3, 0).0, [255, 0, 0, 255]);
-    assert_eq!(textures.output_pixels.get_pixel(0, 3).0, [255, 255, 255, 255]);
-    assert_eq!(textures.output_pixels.get_pixel(3, 0).0, [255, 255, 255, 255]);
+    assert_eq!(
+        textures.output_pixels.get_pixel(0, 3).0,
+        [255, 255, 255, 255]
+    );
+    assert_eq!(
+        textures.output_pixels.get_pixel(3, 0).0,
+        [255, 255, 255, 255]
+    );
 }
 
 /// A ring keeps the first pass's output before the second pass loads it: the
@@ -191,8 +200,8 @@ fn an_output_read_by_two_pins_of_its_last_reader_is_not_handed_over() {
     let (sources, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),                                 // 3
-        color_attachment(output_of(3), Some(pins.red)),                        // 4
+        uninitialized_image(pins.render_size),          // 3
+        color_attachment(output_of(3), Some(pins.red)), // 4
         render_pass(vec![output_of(4), output_of(4)], None, pins.bottom_left), // 5
     ]);
     let runtime = Runtime::new_headless().unwrap();

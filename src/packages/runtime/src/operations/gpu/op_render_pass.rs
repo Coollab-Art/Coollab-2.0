@@ -1,6 +1,6 @@
 use crate::image_data::warn_if_narrowing;
-use crate::prelude::*;
 use crate::operations::gpu::create_bind_groups;
+use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 
 #[derive(Debug, Clone, Hash)]

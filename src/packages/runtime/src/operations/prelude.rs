@@ -1,5 +1,6 @@
 // Re-export the `Op*` structs defined in their operation files so the
 // rest of the crate sees them alongside the ones from `operation`.
+pub use crate::image_data::WriteMode;
 pub use crate::operations::audio::{
     OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage,
 };
@@ -16,7 +17,6 @@ pub use crate::operations::gpu::{
     OpUniformBuffer, OpUninitializedDepth, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
     Uniform, VertexBufferLayoutDesc,
 };
-pub use crate::image_data::WriteMode;
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpDecodeImage, OpFlatColorImage, OpImageSize};
 pub use crate::operations::interpolation_filter::*;

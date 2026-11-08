@@ -72,7 +72,7 @@ fn blue_beside_triangle_over_it(
     let triangle_over_blue = {
         let attachment = {
             let mut attachment = DtnColorAttachment::new();
-            attachment.image.connect(blue.clone());
+            attachment.image.connect(blue);
             graph.add_node(attachment)
         };
         let mut pass = DtnRenderPass::new();
@@ -107,10 +107,10 @@ fn cleared_to_blue(
     pass.pipeline.connect(pipeline);
     pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(0))));
     pass.add_color_attachment("color", attachment);
-    Ok(graph
+    graph
         .add_node(pass)
         .output_pin_named("color")?
-        .try_typed::<DtyImage>()?)
+        .try_typed::<DtyImage>()
 }
 
 /// A yellow triangle, its positions hardcoded in the vertex shader.

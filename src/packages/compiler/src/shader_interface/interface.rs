@@ -51,7 +51,9 @@ pub(crate) struct WrittenBinding {
 pub(crate) enum WrittenBindingKind {
     /// Its content is kept where the shader does not write, but nothing is
     /// read: a composite can give it a fresh target of `format`.
-    WriteOnlyTexture { format: wgpu::TextureFormat },
+    WriteOnlyTexture {
+        format: wgpu::TextureFormat,
+    },
     ReadWriteTexture,
     Buffer,
 }

@@ -1,7 +1,9 @@
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
-use crate::shader_interface::{ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size};
+use crate::shader_interface::{
+    ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size,
+};
 use runtime::operations::prelude::{
     BindingAccess, DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage, WriteMode,
 };
@@ -72,9 +74,10 @@ impl DtnAllInOneComputePass {
             &[(&module, wgpu::ShaderStages::COMPUTE)],
             Self::DECLARED_PIN_NAMES,
         )?;
-        let has_write_only_texture = interface.written_bindings().iter().any(|written| {
-            matches!(written.kind, WrittenBindingKind::WriteOnlyTexture { .. })
-        });
+        let has_write_only_texture = interface
+            .written_bindings()
+            .iter()
+            .any(|written| matches!(written.kind, WrittenBindingKind::WriteOnlyTexture { .. }));
 
         let mut pass = dtn_all_in_one_compute_pass_with_pins!({
             label: None,
@@ -418,7 +421,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 .connect(graph.add_node(DtnConstant::new(IntValue(4))));
             if wire_target {
                 let image = rgba8_image(&mut graph);
-                pass.input_pin("output_tex").unwrap().connect(image).unwrap();
+                pass.input_pin("output_tex")
+                    .unwrap()
+                    .connect(image)
+                    .unwrap();
             }
             graph.add_node(pass).unwrap();
             graph
@@ -438,7 +444,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             written_access(false),
             BindingAccess::Write(WriteMode::Overwrite)
         );
-        assert_eq!(written_access(true), BindingAccess::Write(WriteMode::Update));
+        assert_eq!(
+            written_access(true),
+            BindingAccess::Write(WriteMode::Update)
+        );
     }
 
     fn zeroed_buffer(graph: &mut IrGraph) -> OutputPin<DtyStorageBuffer> {

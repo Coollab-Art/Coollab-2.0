@@ -23,14 +23,12 @@ impl StorageBufferData {
                 "a storage buffer is shared but cannot be copied: it lacks COPY_SRC"
             ));
         }
-        let copy = ctx.store.acquire_buffer(ctx.gpu, &storage_buffer_spec(self.size_in_bytes))?;
-        ctx.frame.encoder().copy_buffer_to_buffer(
-            &self.buffer,
-            0,
-            &copy,
-            0,
-            self.size_in_bytes,
-        );
+        let copy = ctx
+            .store
+            .acquire_buffer(ctx.gpu, &storage_buffer_spec(self.size_in_bytes))?;
+        ctx.frame
+            .encoder()
+            .copy_buffer_to_buffer(&self.buffer, 0, &copy, 0, self.size_in_bytes);
         Ok(StorageBufferData {
             buffer: copy,
             size_in_bytes: self.size_in_bytes,

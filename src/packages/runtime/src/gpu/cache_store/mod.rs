@@ -5,9 +5,9 @@ mod tests;
 mod trim;
 
 pub(crate) use open_frame::OpenFrame;
-pub use pool::{BufferSpec, PooledBuffer, PooledTexture, TextureSpec, padded_buffer_size};
 #[cfg(test)]
 pub(crate) use pool::texture_bytes;
+pub use pool::{BufferSpec, PooledBuffer, PooledTexture, TextureSpec, padded_buffer_size};
 
 use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use crate::gpu::texture_blitter::TextureBlitter;

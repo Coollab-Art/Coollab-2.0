@@ -1031,14 +1031,14 @@ fn main() {
             storage_texture_access(1),
             wgpu::StorageTextureAccess::ReadWrite
         );
-        let storage_buffer_is_read_only = |binding: usize| match layouts[0].entries[binding].entry.ty
-        {
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only },
-                ..
-            } => read_only,
-            other => panic!("not a storage buffer: {other:?}"),
-        };
+        let storage_buffer_is_read_only =
+            |binding: usize| match layouts[0].entries[binding].entry.ty {
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only },
+                    ..
+                } => read_only,
+                other => panic!("not a storage buffer: {other:?}"),
+            };
         assert!(storage_buffer_is_read_only(2));
         assert!(!storage_buffer_is_read_only(3));
     }

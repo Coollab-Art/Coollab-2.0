@@ -198,9 +198,10 @@ pub(crate) fn create_bind_groups(
     layouts: &[Option<wgpu::BindGroupLayout>],
     resources: &[(BindingLocation, BoundResource)],
 ) -> Result<Vec<(u32, wgpu::BindGroup)>> {
-    if let Some((location, _)) = resources.iter().find(|(location, _)| {
-        !matches!(layouts.get(location.group_index as usize), Some(Some(_)))
-    }) {
+    if let Some((location, _)) = resources
+        .iter()
+        .find(|(location, _)| !matches!(layouts.get(location.group_index as usize), Some(Some(_))))
+    {
         return Err(internal_error!(
             "a resource is bound at group {}, binding {}, but the pipeline has no layout there",
             location.group_index,

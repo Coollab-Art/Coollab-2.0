@@ -74,3 +74,5 @@ RenderPass already declares all its deps in `nodes_we_depend_on()` so this is fe
 
 
 - A `compiler-helpers` crate for the generic helpers that manipulate compiler types *on a frontend's behalf* but must never be used by the compiler itself - `plug_inputs.rs` is the live example ("an unwired pin means the user wants to drive it" is authoring policy, not a fact about the graph). They are generic over `dyn DataNode` with no Coollab specifics, so they do not belong in `coollab-formats`; but sitting in `compiler` there is nothing stopping a compiler phase from calling them. Today the rule is only a doc comment. A crate boundary would enforce it.
+- `DataGraph::add_node` returns a composite's `OutputPins` while `IrGraph::add_node` returns a `Result<OutputPins>`: the same call, two shapes (found writing 5b's tests, `226-Compute Pins and Pass-Built Bind Groups.md`).
+- An `Option` pin that must exist from `new()` cannot be set through `<node>_with_pins!` (the macro always writes `None`): it is assigned after construction, its pin name written by hand (`DtnAllInOneComputePass::output_size`).

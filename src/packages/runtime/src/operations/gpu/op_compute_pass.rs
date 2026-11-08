@@ -100,6 +100,10 @@ impl OpComputePass {
 
     /// The written bindings, each taken and made writable: the pass's outputs
     /// in binding order, and what each binds.
+    #[allow(
+        clippy::type_complexity,
+        reason = "the outputs and the bound resources, returned together and read once"
+    )]
     fn take_written_bindings(
         &self,
         ctx: &mut GpuContext,
@@ -136,7 +140,9 @@ impl OpComputePass {
                     BoundResource::storage(texture)
                 }
                 BindingResourceDesc::StorageBuffer { buffer, .. } => {
-                    let buffer = ctx.take(buffer)?.into_writable(&mut ctx.texture_context())?;
+                    let buffer = ctx
+                        .take(buffer)?
+                        .into_writable(&mut ctx.texture_context())?;
                     outputs.push(Data::StorageBuffer(buffer.clone()));
                     BoundResource::StorageBuffer(buffer)
                 }

@@ -268,7 +268,12 @@ impl ImageData {
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         let texture = ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?;
-        write_cpu_pixels(ctx, &texture, cpu, self.color_space.default_texture_format())?;
+        write_cpu_pixels(
+            ctx,
+            &texture,
+            cpu,
+            self.color_space.default_texture_format(),
+        )?;
         Ok(ImageData::from_gpu(key, texture, self.color_space))
     }
 
@@ -846,8 +851,9 @@ pub(crate) fn narrowing_conversion(
     };
     let loses_range = is_float_format(from) && !is_float_format(to);
     (fewer_channels || fewer_bits || loses_range).then(|| {
-        user_error!("the image is converted from {from:?} to {to:?}, which loses information")
-            .fix(format!("declare {from:?} where {to:?} is declared, or feed a {to:?} image"))
+        user_error!("the image is converted from {from:?} to {to:?}, which loses information").fix(
+            format!("declare {from:?} where {to:?} is declared, or feed a {to:?} image"),
+        )
     })
 }
 
@@ -886,10 +892,8 @@ fn convert_cpu_image_to_gpu(
     format: wgpu::TextureFormat,
 ) -> Result<PooledTexture> {
     let (width, height) = img.0.dimensions();
-    let texture = ctx.acquire_texture(&upload_spec(
-        ImageSize::new_clamped(width, height),
-        format,
-    ))?;
+    let texture =
+        ctx.acquire_texture(&upload_spec(ImageSize::new_clamped(width, height), format))?;
     write_cpu_pixels(ctx, &texture, img, format)?;
     ctx.generate_mipmaps(&texture)?;
     Ok(texture)
@@ -1130,7 +1134,10 @@ mod tests {
             (Rgba8Unorm, R8Unorm),
             (R32Float, R8Unorm),
         ] {
-            assert!(narrowing_conversion(from, to).is_some(), "{from:?} to {to:?}");
+            assert!(
+                narrowing_conversion(from, to).is_some(),
+                "{from:?} to {to:?}"
+            );
         }
         for (from, to) in [
             (Rgba8Unorm, Rgba8Unorm),
@@ -1139,7 +1146,10 @@ mod tests {
             (Rgba16Float, Rgba32Float),
             (R8Unorm, Rgba8Unorm),
         ] {
-            assert!(narrowing_conversion(from, to).is_none(), "{from:?} to {to:?}");
+            assert!(
+                narrowing_conversion(from, to).is_none(),
+                "{from:?} to {to:?}"
+            );
         }
     }
 

@@ -53,16 +53,16 @@ fn accumulating_module() -> Arc<Module> {
         min_binding_size: None,
     };
     let operations = vec![
-        compute_shader(ADD_ONE_WGSL), // 0
+        compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
-        pipeline(0, 1),               // 2
+        pipeline(0, 1),                      // 2
         Operation::ZeroedBuffer(OpZeroedBuffer {
             label: None,
             size_in_bytes: InputPin::new(size_in_bytes),
         }), // 3
-        add_one(output_of(3), value_count), // 4
-        add_one(output_of(4), count),       // 5
-        compute_shader(DRAW_WGSL),          // 6
+        add_one(output_of(3), value_count),  // 4
+        add_one(output_of(4), count),        // 5
+        compute_shader(DRAW_WGSL),           // 6
         layout(vec![
             storage_buffer(true),
             wgpu::BindingType::StorageTexture {
@@ -71,7 +71,7 @@ fn accumulating_module() -> Arc<Module> {
                 view_dimension: wgpu::TextureViewDimension::D2,
             },
         ]), // 7
-        pipeline(6, 7), // 8
+        pipeline(6, 7),                      // 8
         Operation::UninitializedImage(OpUninitializedImage {
             label: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
@@ -222,9 +222,17 @@ fn pixels_of_a_frame(
     blackboard: &mut Blackboard,
 ) -> Vec<u8> {
     runtime
-        .step_by(simulation, blackboard, Duration::from_millis(16), Some(size()))
+        .step_by(
+            simulation,
+            blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+        )
         .unwrap();
-    let output = runtime.render(simulation, blackboard, size()).unwrap().unwrap();
+    let output = runtime
+        .render(simulation, blackboard, size())
+        .unwrap()
+        .unwrap();
     let pixels = runtime
         .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
         .unwrap();
@@ -240,7 +248,10 @@ fn pixels_of_a_frame(
 #[test]
 fn a_shared_target_overwritten_is_never_copied() {
     let green = [0, 255, 0, 255];
-    assert_ne!(unwritten_pixel_of_a_shared_target(WriteMode::Overwrite), green);
+    assert_ne!(
+        unwritten_pixel_of_a_shared_target(WriteMode::Overwrite),
+        green
+    );
     assert_eq!(unwritten_pixel_of_a_shared_target(WriteMode::Update), green);
 }
 
@@ -257,7 +268,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             format: wgpu::TextureFormat::Rgba8Unorm,
             view_dimension: wgpu::TextureViewDimension::D2,
         }]), // 1
-        pipeline(0, 1), // 2
+        pipeline(0, 1),                   // 2
         Operation::UninitializedImage(OpUninitializedImage {
             label: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
@@ -305,7 +316,10 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         let seeded = runtime.acquire_texture(&spec).unwrap();
         let green = [0, 255, 0, 255].repeat(size().pixels_count() as usize);
         runtime
-            .with_frame(|ctx| ctx.frame.write_texture(&seeded, &green, 4 * size().width(), size()))
+            .with_frame(|ctx| {
+                ctx.frame
+                    .write_texture(&seeded, &green, 4 * size().width(), size())
+            })
             .unwrap();
     }
     let mut blackboard = blackboard();
@@ -317,7 +331,10 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             Some(size()),
         )
         .unwrap();
-    let output = runtime.render(&simulation, &blackboard, size()).unwrap().unwrap();
+    let output = runtime
+        .render(&simulation, &blackboard, size())
+        .unwrap()
+        .unwrap();
     let pixels = runtime
         .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
         .unwrap();

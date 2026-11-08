@@ -2193,9 +2193,9 @@ mod tests {
             });
             let pipeline = {
                 let mut pipeline = DtnComputePipeline::new();
-                pipeline
-                    .compute_shader
-                    .connect(graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Compute)));
+                pipeline.compute_shader.connect(
+                    graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Compute)),
+                );
                 pipeline.add_bind_group_layout(0, layout);
                 graph.add_node(pipeline)
             };
@@ -2224,7 +2224,10 @@ mod tests {
     fn bindings_mismatching_the_pipeline_layouts_error() {
         let build = |locations: &[BindingLocation]| {
             codegen_pass_over_layouts(
-                &[(0, vec![ubo_layout_entry(0)]), (1, vec![ubo_layout_entry(0)])],
+                &[
+                    (0, vec![ubo_layout_entry(0)]),
+                    (1, vec![ubo_layout_entry(0)]),
+                ],
                 |graph, render_pass| {
                     let ubo = empty_ubo(graph);
                     for (index, location) in locations.iter().enumerate() {
@@ -2248,7 +2251,10 @@ mod tests {
     fn bindings_skip_an_empty_group_hole() {
         let build = |bind_at_hole: bool| {
             codegen_pass_over_layouts(
-                &[(0, vec![ubo_layout_entry(0)]), (2, vec![ubo_layout_entry(0)])],
+                &[
+                    (0, vec![ubo_layout_entry(0)]),
+                    (2, vec![ubo_layout_entry(0)]),
+                ],
                 |graph, render_pass| {
                     let ubo = empty_ubo(graph);
                     render_pass.add_binding("ubo0", location(0, 0), ubo);

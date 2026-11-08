@@ -67,7 +67,11 @@ fn a_memo_is_built_once_per_type_and_key() {
 fn a_failed_memo_build_is_not_kept() {
     let store = CacheStore::default();
     let key = Key::of(&1u64);
-    assert!(store.memo::<u32>(key, || Err(internal_error!("failed"))).is_err());
+    assert!(
+        store
+            .memo::<u32>(key, || Err(internal_error!("failed")))
+            .is_err()
+    );
     assert_eq!(*store.memo(key, || Ok(2u32)).unwrap(), 2);
 }
 

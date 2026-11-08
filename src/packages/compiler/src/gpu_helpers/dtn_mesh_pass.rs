@@ -341,9 +341,9 @@ impl TypedDataNode for DtnMeshPass {
 
         verify_vertex_buffers(&self.vertex_attributes, &self.vertex_buffers)?;
 
-        let (layouts, bindings) =
-            self.interface
-                .add_to_graph(graph, self.inputs, &label_prefix)?;
+        let (layouts, bindings) = self
+            .interface
+            .add_to_graph(graph, self.inputs, &label_prefix)?;
 
         // TODO(Compiler) a renderer chaining one pass per mesh gets one copy of
         // these per mesh - identical shader modules, layouts and pipeline, since
