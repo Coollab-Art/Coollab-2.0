@@ -2,6 +2,8 @@
 
 *2026 July 15-16*
 
+*Superseded by [225-Ownership and In-Place Writes.md](225-Ownership%20and%20In-Place%20Writes.md) - describes the old copy-on-consume, where a render pass deep-copied every attachment; a pass now writes in place when it holds the attachment alone, the refcount copy-on-write deferred below.*
+
 The render pass writes *into* its input attachment images (write-target pins fed by `IrnUninitializedImage` / `IrnUninitializedDepth` via `IrnColorAttachment`). That in-place mutation is a correctness hazard: if the producer's image is also read by another consumer (toposort gives no ordering between two consumers of one producer), or aliases a retained resource (the `ImageLibrary`, the frame-history ring), or sits in the producer's op cache, mutating it corrupts shared data.
 
 **Final design: copy-on-consume.** The render pass deep-copies each attachment/depth image at execute time (`ImageData::deep_copy`), renders into the copy, and outputs the copy. The producer's image is never mutated, so there is nothing to analyze: no ownership/usage pin flags, no compile-time copy insertion, no fan-out analysis, no per-op `cacheable` flag. Every op stays version-gated like any pure op, so a static render-pass chain caches at every level (steady state: zero renders, zero copies). Cost: one deep copy per write-target attachment per cache-miss. Pairs with `125-Multi-Output Operations.md` (same sessions).

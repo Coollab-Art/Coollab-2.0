@@ -1,12 +1,12 @@
-//! End-to-end exercise of the render pass's copy-on-consume: it draws a yellow
-//! triangle *into* a blue `FlatColorImage` image (via a color attachment with
-//! `LoadOp::Load`). That image is the producer's cached output and also feeds
-//! another reader, so the pass must render into a private deep copy
-//! (`ImageData::deep_copy`), never into the producer's image. The output shows
-//! the pristine blue on the left and the triangle-over-blue on the right; a
-//! missing copy would show the triangle on both halves (and corrupt the
-//! producer's cached image). See
-//! `126-In-Place Attachment Mutation and Copy Insertion.md`.
+//! End-to-end exercise of a render pass writing an image something else
+//! holds: it draws a yellow triangle *into* a blue `FlatColorImage` image (via
+//! a color attachment with `LoadOp::Load`). That image is the producer's
+//! cached output and also feeds another reader, so the pass does not hold it
+//! alone and must render into a copy (`ImageData::into_writable`), never into
+//! the producer's image. The output shows the pristine blue on the left and
+//! the triangle-over-blue on the right; a missing copy would show the
+//! triangle on both halves (and corrupt the producer's cached image). See
+//! `225-Ownership and In-Place Writes.md`.
 
 use crate::Result;
 use compiler::data_graph::*;

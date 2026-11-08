@@ -262,6 +262,18 @@ impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
 #[derive(Clone, Debug)]
 pub struct PooledTexture(Arc<Pooled<wgpu::Texture>>);
 
+impl PooledTexture {
+    /// Whether this is the texture's only holder: no other image, store
+    /// entry, bind group or ring can see a write into it.
+    pub fn is_uniquely_held(&self) -> bool {
+        Arc::strong_count(&self.0) == 1
+    }
+
+    pub fn spec(&self) -> TextureSpec {
+        self.0.0.spec
+    }
+}
+
 impl std::ops::Deref for PooledTexture {
     type Target = wgpu::Texture;
     fn deref(&self) -> &wgpu::Texture {

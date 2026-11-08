@@ -11,6 +11,8 @@ use std::time::Duration;
 use values::prelude::*;
 use variables::prelude::*;
 
+mod in_place;
+
 fn shader_module_function(code: &str) -> Function {
     Function {
         operations: vec![Operation::ShaderModule(OpShaderModule {

@@ -24,7 +24,7 @@ impl Execute for OpUninitializedDepth {
         let texture = ctx.acquire_texture(&TextureSpec {
             size,
             format: self.format,
-            // COPY_SRC/COPY_DST so `ImageData::deep_copy` can duplicate a depth
+            // COPY_SRC/COPY_DST so `ImageData::into_writable` can copy a shared depth
             // buffer via `copy_texture_to_texture` (depth formats can't blit).
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING

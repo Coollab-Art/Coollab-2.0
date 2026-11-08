@@ -1485,8 +1485,8 @@ mod tests {
     /// Codegen never rewrites the wiring for in-place mutation: a producer
     /// shared between a render pass's attachment and another reader codegens with
     /// both consumers referencing it directly. Correctness is the runtime's job:
-    /// the pass renders into a private deep copy of each attachment
-    /// (copy-on-consume; see `126-In-Place Attachment Mutation and Copy Insertion.md`).
+    /// the pass renders into an attachment in place only when it holds it alone,
+    /// into a copy otherwise (see `225-Ownership and In-Place Writes.md`).
     #[test]
     fn shared_producer_feeds_all_consumers_directly() {
         let mut graph = IrGraph::new();

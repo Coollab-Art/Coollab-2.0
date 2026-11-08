@@ -58,11 +58,11 @@ impl OpRenderPass {
     }
 
     /// Runs the pass and returns the written-to images: one per color attachment
-    /// (in pin order), then the depth image if present. Each is a private deep
-    /// copy of the image that arrived through the attachment pin - the pass
-    /// renders into the copy, never into the producer's image, so shared /
-    /// retained / cached producers stay intact (copy-on-consume; see
-    /// `126-In-Place Attachment Mutation and Copy Insertion.md`).
+    /// (in pin order), then the depth image if present. Each is the image that
+    /// arrived through the attachment pin, written in place when the pass
+    /// holds it alone, and otherwise a copy of it (or, cleared, a fresh
+    /// texture), so an image anything else holds stays intact (see
+    /// `225-Ownership and In-Place Writes.md`).
     fn render(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
         if self.color_attachments.is_empty() && self.depth_stencil_attachment.is_none() {
             return Err(internal_error!(
@@ -97,9 +97,10 @@ impl OpRenderPass {
         let mut color_attachment_views = Vec::new();
         let mut color_attachment_ops = Vec::new();
         for pin in &self.color_attachments {
-            let attachment = ctx.resolve(pin)?;
+            let attachment = ctx.take(pin)?;
             let output_index = color_attachment_images.len();
-            let (image, view) = consume_attachment(&attachment.image, output_index, ctx)?;
+            let mode = write_mode(&attachment.ops.load);
+            let (image, view) = consume_attachment(attachment.image, mode, output_index, ctx)?;
             color_attachment_views.push(view);
             color_attachment_ops.push(attachment.ops);
             color_attachment_images.push(image);
@@ -107,10 +108,11 @@ impl OpRenderPass {
 
         let (depth_image, depth_texture_view, depth_ops) =
             if let Some(pin) = &self.depth_stencil_attachment {
-                let attachment = ctx.resolve(pin)?;
+                let attachment = ctx.take(pin)?;
                 // The depth image comes after the color ones in the outputs.
                 let output_index = color_attachment_images.len();
-                let (image, view) = consume_attachment(&attachment.image, output_index, ctx)?;
+                let mode = write_mode(&attachment.depth_ops.load);
+                let (image, view) = consume_attachment(attachment.image, mode, output_index, ctx)?;
                 (Some(image), Some(view), Some(attachment.depth_ops))
             } else {
                 (None, None, None)
@@ -228,27 +230,31 @@ impl OpRenderPass {
     }
 }
 
-/// Copy-on-consume: deep-copy the incoming attachment image (the pass renders
-/// into the private copy, never into the producer's image - see
-/// `126-In-Place Attachment Mutation and Copy Insertion.md`) and build the
-/// mip-0 target view on the copy, which becomes the pass's output at
-/// `output_index`.
-// TODO(GPU) when the attachment's LoadOp is Clear (always true for depth today),
-// the copied content is provably dead - acquire a fresh texture of the same spec
-// instead of copying. See [[Change-Group Caching]].
+/// The incoming attachment image, made writable (`ImageData::into_writable`),
+/// and the mip-0 target view on it: the pass's output at `output_index`.
 fn consume_attachment(
-    image: &ImageData,
+    image: ImageData,
+    mode: WriteMode,
     output_index: usize,
     ctx: &mut GpuContext,
 ) -> Result<(ImageData, wgpu::TextureView)> {
-    let copy = image.deep_copy(ctx.output_key(output_index), &mut ctx.texture_context())?;
-    let texture = copy.as_gpu_texture(&mut ctx.texture_context())?;
+    let key = ctx.output_key(output_index);
+    let target = image.into_writable(key, mode, &mut ctx.texture_context())?;
+    let texture = target.as_gpu_texture(&mut ctx.texture_context())?;
     let view = texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: 0,
         mip_level_count: Some(1),
         ..Default::default()
     });
-    Ok((copy, view))
+    Ok((target, view))
+}
+
+/// Whether a pass loading `load` reads what its attachment held.
+fn write_mode<Value>(load: &wgpu::LoadOp<Value>) -> WriteMode {
+    match load {
+        wgpu::LoadOp::Load => WriteMode::Update,
+        wgpu::LoadOp::Clear(_) | wgpu::LoadOp::DontCare(_) => WriteMode::Overwrite,
+    }
 }
 
 impl OpRenderPass {

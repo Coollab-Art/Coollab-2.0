@@ -48,6 +48,18 @@ enum ImageContent {
     Gpu(PooledTexture),
 }
 
+/// What a write into an image does with what it held
+/// (`ImageData::into_writable`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WriteMode {
+    /// The write reads the content first - a render pass loading its
+    /// attachment: a shared image is copied.
+    Update,
+    /// The content is dead - a render pass clearing its attachment: a
+    /// shared image is replaced by a fresh texture, never copied.
+    Overwrite,
+}
+
 #[derive(Clone)]
 pub struct CpuImage(pub Arc<image::DynamicImage>);
 
@@ -146,22 +158,48 @@ impl ImageData {
         }
     }
 
+    /// The image an op writes into, under `key`, the op's output key: its own
+    /// texture when nothing else holds it (and it was made writable),
+    /// otherwise one nobody else sees - a copy when the write reads the
+    /// content (`WriteMode::Update`), a fresh texture of its spec when it
+    /// does not (`WriteMode::Overwrite`). The op must own the image
+    /// (`GpuContext::take`): a clone it resolved is never uniquely held. See
+    /// `225-Ownership and In-Place Writes.md`.
+    pub fn into_writable(
+        self,
+        key: Key,
+        mode: WriteMode,
+        ctx: &mut TextureContext<'_>,
+    ) -> Result<ImageData> {
+        if let ImageContent::Gpu(texture) = &self.content
+            && texture.is_uniquely_held()
+            && writable_spec(texture.spec()) == texture.spec()
+        {
+            return Ok(ImageData { key, ..self });
+        }
+        match mode {
+            WriteMode::Update => self.deep_copy(key, ctx),
+            WriteMode::Overwrite => {
+                let spec = match &self.content {
+                    ImageContent::Gpu(texture) => texture.spec(),
+                    ImageContent::Cpu(_) => {
+                        upload_spec(self.size()?, self.color_space.default_texture_format())
+                    }
+                };
+                let fresh = ctx.acquire_texture(&writable_spec(spec))?;
+                Ok(ImageData::from_gpu(key, fresh, self.color_space))
+            }
+        }
+    }
+
     /// GPU deep copy into a freshly pooled texture with the same spec, so a
     /// consuming op can write into the copy while the original stays intact:
     /// `key` is what the copy will hold once written. Only mip 0 of the copy
     /// is written - a caller that keeps the content must regenerate mipmaps.
-    /// See `126-In-Place Attachment Mutation and Copy Insertion.md`.
-    pub fn deep_copy(&self, key: Key, ctx: &mut TextureContext<'_>) -> Result<ImageData> {
+    fn deep_copy(&self, key: Key, ctx: &mut TextureContext<'_>) -> Result<ImageData> {
         let source = self.as_gpu_texture(ctx)?;
         let size = ImageSize::new_clamped(source.width(), source.height());
-        let destination = ctx.acquire_texture(&TextureSpec {
-            size,
-            format: source.format(),
-            usage: source.usage()
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            mip_level_count: source.mip_level_count(),
-        })?;
+        let destination = ctx.acquire_texture(&writable_spec(source.spec()))?;
 
         // `copy_texture_to_texture` when the source allows it (`COPY_SRC`),
         // otherwise a blit render pass (library images are uploaded without
@@ -632,19 +670,34 @@ fn convert_cpu_image_to_gpu(
     let (width, height) = img.dimensions();
     let size = ImageSize::new_clamped(width, height);
     let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
-    let mip_level_count = max_mip_levels(size);
-    let texture = ctx.acquire_texture(&TextureSpec {
+    let texture = ctx.acquire_texture(&upload_spec(size, format))?;
+    ctx.frame
+        .write_texture(&texture, &bytes, bytes_per_pixel * size.width(), size)?;
+    ctx.generate_mipmaps(&texture);
+    Ok(texture)
+}
+
+/// The texture CPU pixels of `size` are uploaded into.
+fn upload_spec(size: ImageSize, format: wgpu::TextureFormat) -> TextureSpec {
+    TextureSpec {
         size,
         format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::RENDER_ATTACHMENT, // Needed for mipmap generation
-        mip_level_count,
-    })?;
-    ctx.frame
-        .write_texture(&texture, &bytes, bytes_per_pixel * size.width(), size)?;
-    ctx.generate_mipmaps(&texture);
-    Ok(texture)
+        mip_level_count: max_mip_levels(size),
+    }
+}
+
+/// A texture like one of `spec`, which a copy into it and a render pass
+/// can write.
+fn writable_spec(spec: TextureSpec) -> TextureSpec {
+    TextureSpec {
+        usage: spec.usage
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        ..spec
+    }
 }
 
 /// Returns (raw bytes in the requested GPU format, bytes_per_pixel).

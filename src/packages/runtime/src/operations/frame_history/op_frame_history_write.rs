@@ -31,16 +31,17 @@ impl Execute for OpFrameHistoryWrite {
         let frame_index = current_frame_index(ctx.shared.variables)?;
         // The `ImageData`, not the `PooledTexture` `resolve_image` yields:
         // retaining it is what keeps the pooled texture alive across frames.
-        let image = ctx.resolve(&self.image)?;
+        // Taken, since the ring keeps it.
+        let image = ctx.take(&self.image)?;
         ctx.write_frame_history(
             self.history_id,
             self.max_frames_ago,
             frame_index,
             image.clone(),
         )?;
-        // Pass the image through (the ring retains it; that's safe because no op
-        // ever mutates its input - the render pass deep-copies any attachment
-        // input before writing, see `126-In-Place Attachment Mutation and Copy Insertion.md`).
+        // Pass the image through. The ring holding it is what keeps any op
+        // from writing into it: a write goes in place only into an image its
+        // writer holds alone (`225-Ownership and In-Place Writes.md`).
         Ok(vec![Data::Image(image)])
     }
 }
