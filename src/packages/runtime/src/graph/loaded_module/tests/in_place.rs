@@ -138,9 +138,50 @@ fn a_loaded_cpu_image_is_uploaded_straight_into_the_texture_written() {
     assert_eq!(textures.output_pixels.get_pixel(3, 0).0, [255, 0, 0, 255]);
 }
 
-/// Two pins of one op reading an output are two readers of it.
+/// Two passes loading one attachment: the first, an earlier reader, writes a
+/// copy and lets go of the attachment, so the second, its last reader, writes
+/// it in place.
 #[test]
-fn an_output_read_by_two_pins_of_one_op_is_not_handed_over() {
+fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
+    operations.extend([
+        uninitialized_image(pins.render_size),                  // 3
+        color_attachment(output_of(3), Some(pins.red)),         // 4
+        render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
+        color_attachment(output_of(5), None),                   // 6
+        render_pass(vec![output_of(6)], None, pins.vertex_end), // 7
+        render_pass(vec![output_of(6)], None, pins.vertex_end), // 8
+        ring_write(output_of(7)),                               // 9
+    ]);
+    let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
+    assert_eq!(textures.output, textures.seeded[0]);
+    assert_ne!(textures.ring.as_ref(), Some(&textures.seeded[0]));
+}
+
+/// A ring keeps the first pass's output before the second pass loads it: the
+/// second writes a copy, although it is the output's last reader.
+#[test]
+fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
+    operations.extend([
+        uninitialized_image(pins.render_size),                  // 3
+        color_attachment(output_of(3), Some(pins.red)),         // 4
+        render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
+        ring_write(output_of(5)),                               // 6
+        color_attachment(output_of(5), None),                   // 7
+        render_pass(vec![output_of(7)], None, pins.vertex_end), // 8
+    ]);
+    let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
+    assert_ne!(textures.output, textures.seeded[0]);
+    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded[0]));
+}
+
+/// An output its last reader reads on two pins is not handed over: one pin
+/// would be written while the other reads it.
+#[test]
+fn an_output_read_by_two_pins_of_its_last_reader_is_not_handed_over() {
     let (sources, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
@@ -151,8 +192,8 @@ fn an_output_read_by_two_pins_of_one_op_is_not_handed_over() {
     let runtime = Runtime::new_headless().unwrap();
     let loaded = loaded_module_of(&runtime, function_of(operations, sources, 5)).unwrap();
     let handed_over = &loaded.entry_plan().handed_over;
-    assert!(handed_over.contains(&(OpIndex(3), 0)));
-    assert!(!handed_over.contains(&(OpIndex(4), 0)));
+    assert_eq!(handed_over.get(&(OpIndex(3), 0)), Some(&OpIndex(4)));
+    assert_eq!(handed_over.get(&(OpIndex(4), 0)), None);
 }
 
 struct ChainPins {

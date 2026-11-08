@@ -29,8 +29,10 @@ impl GpuContext<'_> {
     }
 
     /// By value, for an op that writes the payload in place. Take a pin at
-    /// most once, and don't resolve it afterwards. Only what this returns can
-    /// be uniquely held (`ImageData::into_writable`).
+    /// most once, and don't resolve it afterwards. The output itself when the
+    /// op is its last reader and reads it on this pin alone, a clone
+    /// otherwise; only the former can be uniquely held, and is unless an
+    /// earlier reader kept a reference (`ImageData::into_writable`).
     #[track_caller]
     pub fn take<T: PinType>(&mut self, pin: &InputPin<T>) -> Result<T::Output> {
         let data = match self.handed_over_slot(pin.from) {

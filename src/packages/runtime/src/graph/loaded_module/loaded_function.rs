@@ -37,12 +37,13 @@ pub(super) struct ExecutionPlan {
     /// The consumer with the highest index: after it ran, an unpublished
     /// output is dropped and its memory free for the next op.
     pub(super) last_reader: Vec<Option<OpIndex>>,
-    /// The outputs, by op and output index, handed over to their reader:
-    /// neither kept past the pull nor a root's, and read by a single pin, so
-    /// the pull moves each out of its transients before that reader runs,
-    /// which may then own it and write into it in place (`225-Ownership and
-    /// In-Place Writes.md`).
-    pub(super) handed_over: HashSet<(OpIndex, usize)>,
+    /// The outputs, by op and output index, handed over to their last
+    /// reader, with that reader: neither kept past the pull nor a root's,
+    /// and read by one pin of it, so the pull moves each out of its
+    /// transients before that reader runs, which may then own it and write
+    /// into it in place - when no earlier reader kept a reference to it
+    /// (`225-Ownership and In-Place Writes.md`).
+    pub(super) handed_over: HashMap<(OpIndex, usize), OpIndex>,
     /// The op reads a file, or is downstream of one that does: its result
     /// can fail for a reason that comes and goes - a missing file, in a
     /// scene not shown - so a warm-up failure is left for the frame that
@@ -180,9 +181,10 @@ impl ExecutionPlan {
             reachable_ops(function, &is_output)
         };
         let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); count];
-        // One per pin, not per consumer: two pins of one op reading the same
-        // output are two readers of it.
-        let mut reading_pins: HashMap<(OpIndex, usize), usize> = HashMap::new();
+        // Per output, its last reader so far and how many of that reader's
+        // pins read it: one taken on a pin while another reads it would be
+        // written while read.
+        let mut last_reading: HashMap<(OpIndex, usize), (OpIndex, usize)> = HashMap::new();
         for (index, operation) in function.operations.iter().enumerate() {
             if !reachable[index] {
                 continue;
@@ -190,7 +192,12 @@ impl ExecutionPlan {
             let consumer = OpIndex(index);
             for from in operation.inputs() {
                 if let OutputPinRef::Operation { op, output } = from {
-                    *reading_pins.entry((op, output)).or_default() += 1;
+                    let (reader, pins) = last_reading.entry((op, output)).or_insert((consumer, 0));
+                    if *reader != consumer {
+                        *reader = consumer;
+                        *pins = 0;
+                    }
+                    *pins += 1;
                     if consumers[op.0].last() != Some(&consumer) {
                         consumers[op.0].push(consumer);
                     }
@@ -208,10 +215,14 @@ impl ExecutionPlan {
                             .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
             })
             .collect::<Vec<bool>>();
-        let handed_over = reading_pins
+        // To the last reader in a step's order, whatever the number of
+        // readers: a render runs a subset of the step's ops in the same
+        // order, so when it runs that reader, no op reading the output runs
+        // after it either.
+        let handed_over = last_reading
             .into_iter()
-            .filter(|&((op, _), pins)| !is_root[op.0] && !publishes[op.0] && pins == 1)
-            .map(|(output, _)| output)
+            .filter(|&((op, _), (_, pins))| !is_root[op.0] && !publishes[op.0] && pins == 1)
+            .map(|(output, (reader, _))| (output, reader))
             .collect();
         let last_reader = consumers
             .iter()

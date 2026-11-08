@@ -16,7 +16,8 @@ pub(super) struct CallPull<'a> {
     /// it back after; a copy a render drops.
     memory: CallMemory,
     /// This pull's outputs that are not kept past it, held until their last
-    /// reader ran. One the plan hands over leaves when its reader starts.
+    /// reader ran. One the plan hands over leaves when that last reader
+    /// starts.
     transients: HashMap<OpIndex, TransientOutputs>,
     /// This pull's keys; `None` for an op that is unreachable, or that the
     /// warm-up left cold.
@@ -326,7 +327,7 @@ impl<'a> CallPull<'a> {
         let function = self.function;
         let plan = &function.plan;
         let operation = &function.function.operations[op.0];
-        let handed_over = self.hand_over_operands(operation);
+        let handed_over = self.hand_over_operands(op);
         let (outputs, mut warnings) = {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
@@ -383,19 +384,19 @@ impl<'a> CallPull<'a> {
         Ok(None)
     }
 
-    /// The operands' outputs the plan hands over to `operation`, out of the
-    /// transients: each is read by one of its pins alone.
-    fn hand_over_operands(
-        &mut self,
-        operation: &Operation,
-    ) -> Vec<((OpIndex, usize), Option<Data>)> {
+    /// The operands' outputs the plan hands over to `reader`, out of the
+    /// transients: each is read by one of its pins alone, and by no op after
+    /// it.
+    fn hand_over_operands(&mut self, reader: OpIndex) -> Vec<((OpIndex, usize), Option<Data>)> {
         let function = self.function;
         let handed_over = &function.plan.handed_over;
-        operation
+        function.function.operations[reader.0]
             .inputs()
             .into_iter()
             .filter_map(|from| match from {
-                OutputPinRef::Operation { op, output } if handed_over.contains(&(op, output)) => {
+                OutputPinRef::Operation { op, output }
+                    if handed_over.get(&(op, output)) == Some(&reader) =>
+                {
                     let data = self
                         .transients
                         .get_mut(&op)?

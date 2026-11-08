@@ -217,7 +217,7 @@ impl KeyedOutputs {
 /// An op's outputs a pull holds until their last reader ran, as they are
 /// not kept past it.
 pub(crate) struct TransientOutputs {
-    /// `None` once handed over to its one reader.
+    /// `None` once handed over to its last reader.
     pub(crate) outputs: Vec<Option<Data>>,
     pub(crate) warnings: Vec<Error>,
 }

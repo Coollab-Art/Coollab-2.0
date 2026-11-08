@@ -84,9 +84,9 @@ pub struct GpuContext<'a> {
     pub shared: SharedContext<'a>,
     pub(crate) scope: CallScope<'a>,
     inputs: OpInputs<'a>,
-    /// The operands' outputs the pull handed over to the op, each read by
-    /// one of its pins alone: what `take` returns by value, `None` once
-    /// taken.
+    /// The operands' outputs the pull handed over to the op, their last
+    /// reader, each read by one of its pins alone: what `take` returns by
+    /// value, `None` once taken.
     handed_over: Vec<((OpIndex, usize), Option<Data>)>,
     /// The running op's key.
     op_key: Key,
