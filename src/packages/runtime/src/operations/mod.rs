@@ -28,6 +28,7 @@ mod image;
 pub mod input_pin; // Public module rather than a `prelude` re-export, so `InputPin` only enters a scope that asks for it by path - see the type's doc comment
 mod interpolation_filter;
 mod module;
+mod op_call;
 mod op_switcher;
 mod op_video_player;
 mod operation;
@@ -46,6 +47,7 @@ pub use gpu::*;
 pub use image::*;
 pub use interpolation_filter::*;
 pub use module::*;
+pub use op_call::*;
 pub use op_switcher::*;
 pub use op_video_player::*;
 pub use text::*;

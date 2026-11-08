@@ -137,6 +137,7 @@ pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
         | Operation::Fft(_)
         | Operation::AudioVolume(_)
         | Operation::PerChannel(_)
+        | Operation::Call(_)
         | Operation::VideoPlayer(_) => KeyKind::Pure,
     }
 }

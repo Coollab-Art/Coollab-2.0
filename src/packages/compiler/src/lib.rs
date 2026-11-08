@@ -50,6 +50,7 @@ mod convert;
 mod convgraph;
 mod parsing;
 mod plug_inputs;
+mod signature;
 
 pub mod data_graph;
 pub mod gpu_helpers;
@@ -63,3 +64,4 @@ pub mod text;
 pub use compile::{compile, expand, verify_signature};
 pub use convert::convert_to_if_needed;
 pub use plug_inputs::*;
+pub use signature::Signature;

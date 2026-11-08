@@ -14,6 +14,7 @@ pub use super::gpu::{
     OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer,
 };
 pub use super::image::OpResizeImage;
+pub use super::op_call::OpCall;
 pub use super::op_switcher::{OpSwitcher, Transition};
 pub use super::text::{
     OpAnimateTextFall, OpAnimateTextRotate, OpAnimateTextScale, OpFloatToText,
@@ -77,6 +78,7 @@ pub enum Operation {
     Fft(OpFft),
     AudioVolume(OpAudioVolume),
     PerChannel(OpPerChannel),
+    Call(OpCall),
     VideoPlayer(OpVideoPlayer),
 }
 
@@ -133,6 +135,7 @@ macro_rules! for_each_operation {
             Operation::Fft($op) => $body,
             Operation::AudioVolume($op) => $body,
             Operation::PerChannel($op) => $body,
+            Operation::Call($op) => $body,
             Operation::VideoPlayer($op) => $body,
         }
     };
@@ -213,6 +216,7 @@ impl Operation {
             Operation::Fft(desc) => desc.label.as_deref(),
             Operation::AudioVolume(desc) => desc.label.as_deref(),
             Operation::PerChannel(desc) => desc.label.as_deref(),
+            Operation::Call(desc) => desc.label.as_deref(),
             Operation::VideoPlayer(desc) => desc.label.as_deref(),
         }
     }
@@ -233,6 +237,7 @@ impl Operation {
                 .collect(),
             Operation::FrameHistoryRead(desc) => vec![desc.fallback],
             Operation::PerChannel(desc) => vec![desc.body],
+            Operation::Call(desc) => vec![desc.function],
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
             | Operation::FrameHistoryWrite(_)
@@ -306,6 +311,65 @@ impl Operation {
         deps
     }
 
+    /// Whether the op's output is always a function's it called, which that
+    /// call keeps: publishing it too would keep one output twice. A switcher
+    /// and a frame-history read forward a call's output only sometimes (a
+    /// transition blends, a ring hit calls nothing), so they publish theirs.
+    pub fn forwards_its_callee(&self) -> bool {
+        match self {
+            Operation::Call(_) => true,
+            Operation::RenderPass(_)
+            | Operation::ComputePass(_)
+            | Operation::FrameHistoryRead(_)
+            | Operation::FrameHistoryWrite(_)
+            | Operation::ShaderModule(_)
+            | Operation::BindGroupLayout(_)
+            | Operation::BindGroup(_)
+            | Operation::Sampler(_)
+            | Operation::RenderPipeline(_)
+            | Operation::ComputePipeline(_)
+            | Operation::FlatColorImage(_)
+            | Operation::UninitializedDepth(_)
+            | Operation::UninitializedImage(_)
+            | Operation::LoadFile(_)
+            | Operation::EmbeddedFile(_)
+            | Operation::DecodeImage(_)
+            | Operation::VertexBuffer(_)
+            | Operation::IndexBuffer(_)
+            | Operation::UniformBuffer(_)
+            | Operation::ColorAttachment(_)
+            | Operation::DepthStencilAttachment(_)
+            | Operation::MathExpression(_)
+            | Operation::FloatToText(_)
+            | Operation::TextTemplate(_)
+            | Operation::ParseFont(_)
+            | Operation::ParseString(_)
+            | Operation::PlainTextToRichText(_)
+            | Operation::MarkdownToRichText(_)
+            | Operation::AnimateTextFall(_)
+            | Operation::AnimateTextRotate(_)
+            | Operation::AnimateTextScale(_)
+            | Operation::ShapeText(_)
+            | Operation::GenerateGlyphAtlas(_)
+            | Operation::TextMesher(_)
+            | Operation::ResizeImage(_)
+            | Operation::ImageSize(_)
+            | Operation::ImageSizeComponent(_)
+            | Operation::ImageSizeFromComponents(_)
+            | Operation::MultiChannelBufferToImage(_)
+            | Operation::Convert(_)
+            | Operation::ConvertTimeToFloat(_)
+            | Operation::ConvertFloatToInt(_)
+            | Operation::Switcher(_)
+            | Operation::OrbitCamera(_)
+            | Operation::AudioInput(_)
+            | Operation::Fft(_)
+            | Operation::AudioVolume(_)
+            | Operation::PerChannel(_)
+            | Operation::VideoPlayer(_) => false,
+        }
+    }
+
     /// Whether the op is a root of a pull though nothing reads it: it writes
     /// something a later pull reads.
     pub fn is_sink(&self) -> bool {
@@ -358,6 +422,7 @@ impl Operation {
             | Operation::Fft(_)
             | Operation::AudioVolume(_)
             | Operation::PerChannel(_)
+            | Operation::Call(_)
             | Operation::VideoPlayer(_) => false,
         }
     }
@@ -417,6 +482,7 @@ impl Operation {
             | Operation::Switcher(_)
             | Operation::AudioInput(_)
             | Operation::PerChannel(_)
+            | Operation::Call(_)
             | Operation::VideoPlayer(_) => false,
         }
     }
@@ -474,6 +540,7 @@ impl Operation {
             | Operation::Fft(_)
             | Operation::AudioVolume(_)
             | Operation::PerChannel(_)
+            | Operation::Call(_)
             | Operation::VideoPlayer(_) => None,
         }
     }

@@ -1,4 +1,4 @@
-use crate::data_graph::{DataNode, DynSourceNode, TypedDataNode};
+use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
@@ -74,7 +74,7 @@ impl TypedDataNode for DtnVariableDyn {
     }
 }
 
-impl DynSourceNode for DtnVariableDyn {
+impl DynOutputNode for DtnVariableDyn {
     fn data_type(&self) -> DataType {
         self.data_type
     }

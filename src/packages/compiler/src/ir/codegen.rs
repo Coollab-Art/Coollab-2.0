@@ -891,6 +891,32 @@ impl Codegen<'_> {
                     body,
                 })))
             }
+            IrNode::Call(call) => {
+                let mut arguments = Vec::with_capacity(call.arguments().len());
+                for pin in call.arguments() {
+                    arguments.push(UntypedInputPin {
+                        from: self.resolve_pin(view, memo, pin)?,
+                    });
+                }
+                // The signature and the module come from the same scene, so
+                // they agree unless its format has a bug.
+                let entry = call.module.entry_function();
+                if let Some(slot) = entry.sources.iter().find_map(|source| match source {
+                    Source::GraphInput { slot } if *slot >= arguments.len() => Some(*slot),
+                    _ => None,
+                }) {
+                    return Err(internal_error!(
+                        "a call passes {} arguments, but the function it calls reads parameter {slot} (the scene's format declared another signature than it compiled)",
+                        arguments.len()
+                    ));
+                }
+                let function = self.builder.merge(&call.module);
+                op_ref(self.out.add_operation(Operation::Call(OpCall {
+                    label: call.label.clone(),
+                    function,
+                    arguments,
+                })))
+            }
             IrNode::VideoPlayer(op) => {
                 let time = self.resolve_pin(view, memo, &op.time)?;
                 op_ref(
@@ -1339,6 +1365,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::Fft(_)
         | IrNode::AudioVolume(_)
         | IrNode::PerChannel(_)
+        | IrNode::Call(_)
         | IrNode::VideoPlayer(_) => true,
         IrNode::Constant(_)
         | IrNode::Variable(_)
@@ -1351,8 +1378,10 @@ fn is_operation(node: &IrNode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Signature;
     use crate::compile::compile;
     use crate::data_graph::DataGraph;
+    use std::sync::Arc;
     use crate::data_graph::ErasedDataNode;
     use values::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
     use variables::prelude::VariableId;
@@ -1600,7 +1629,7 @@ mod tests {
 
     /// A constant is the odd one out of the three dynamic sources: it stores no
     /// `data_type`, deriving it from the `Value` instead - so it is the case
-    /// where `DynSourceNode` earns its keep, and it still codegens to the same
+    /// where `DynOutputNode` earns its keep, and it still codegens to the same
     /// `Source::Constant` the typed `DtnConstant<V>` produces.
     #[test]
     fn a_dyn_constant_matches_its_typed_form() {
@@ -2752,5 +2781,37 @@ mod tests {
             })
             .expect("expected a ConvertFloatToInt operation");
         assert!(matches!(desc.rounding, RoundingMode::Round));
+    }
+
+    /// A scene called from two places is one function of the module, linked
+    /// once: the module holds the entry and the scene.
+    #[test]
+    fn two_calls_of_one_module_link_it_once() {
+        let scene = {
+            let mut graph = DataGraph::new();
+            let color = graph.add_node(DtnConstant::new(ColorValue {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            }));
+            let size = graph.add_node(DtnRenderSize);
+            let mut flat = DtnFlatColorImage::new();
+            flat.color.connect(color);
+            flat.size.connect(size);
+            let image = graph.add_node(flat);
+            graph.set_output(image);
+            Arc::new(compile(Box::new(graph)).expect("the scene compiles"))
+        };
+        let signature = Signature {
+            inputs: vec![],
+            output: OutputPinSpec::new("image", DataType::Image),
+        };
+        let mut graph = DataGraph::new();
+        let first = graph.add_node(DtnCall::new("first", &signature, scene.clone()));
+        graph.add_node(DtnCall::new("second", &signature, scene));
+        graph.set_output(first);
+        let module = compile(Box::new(graph)).expect("the calls compile");
+        assert_eq!(module.functions().count(), 2);
     }
 }

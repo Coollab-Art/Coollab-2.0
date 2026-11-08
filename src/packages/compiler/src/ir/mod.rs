@@ -99,6 +99,8 @@ pub enum IrNode {
     Fft(DtnFft),
     AudioVolume(DtnAudioVolume),
     PerChannel(DtnPerChannel),
+    // Boxed: a call's pins are a scene's, any number of them.
+    Call(Box<DtnCall>),
     VideoPlayer(DtnVideoPlayer),
     // Sources. The varying-data-type ones pair a typed `Dtn*<T>` builder with a
     // `Dtn*Dyn` form that is both the erased payload stored here *and* a node
@@ -163,6 +165,7 @@ macro_rules! with_node {
             IrNode::Fft($node) => $body,
             IrNode::AudioVolume($node) => $body,
             IrNode::PerChannel($node) => $body,
+            IrNode::Call($node) => $body,
             IrNode::VideoPlayer($node) => $body,
             IrNode::Constant($node) => $body,
             IrNode::Variable($node) => $body,

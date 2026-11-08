@@ -9,6 +9,7 @@
 //! node stays here at the root. See `131-IrNode and Operation Folders.md`.
 
 mod audio;
+mod dtn_call;
 mod dtn_switcher;
 mod dtn_video_player;
 mod file;
@@ -19,6 +20,7 @@ mod text;
 mod value;
 
 pub use audio::*;
+pub use dtn_call::*;
 pub use dtn_switcher::*;
 pub use dtn_video_player::*;
 pub use file::*;

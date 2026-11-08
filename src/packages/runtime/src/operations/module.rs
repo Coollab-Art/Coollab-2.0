@@ -110,6 +110,16 @@ impl ModuleBuilder {
         })
     }
 
+    /// Adds every function of `module`, a closed set, and returns its entry's
+    /// id: linking a scene compiled on its own into the module calling it.
+    /// The same code is one function, whichever module it came from.
+    pub fn merge(&mut self, module: &Module) -> FunctionId {
+        for (id, function) in module.functions() {
+            self.functions.entry(id).or_insert_with(|| function.clone());
+        }
+        module.entry()
+    }
+
     /// Adds `function`, by its content: adding the same code twice adds it
     /// once.
     pub fn add(&mut self, function: Function) -> Result<FunctionId> {

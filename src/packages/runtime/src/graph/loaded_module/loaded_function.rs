@@ -217,6 +217,7 @@ impl ExecutionPlan {
             .map(|index| {
                 reachable[index]
                     && !function.operations[index].is_sink()
+                    && !function.operations[index].forwards_its_callee()
                     && (is_root[index]
                         || consumers[index]
                             .iter()

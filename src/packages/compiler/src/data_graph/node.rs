@@ -224,11 +224,12 @@ impl GraphBuilder for DataGraph {
     }
 }
 
-/// A source with exactly one output whose data type is a runtime value rather
+/// A node with exactly one output whose data type is a runtime value rather
 /// than a `Dty*` marker, so its producer is `TypedAtConstruction` and the *node*
-/// is the only thing that knows the type. Implemented by the `Dtn*Dyn` sources.
-/// See `139-Dynamically-Typed Source Nodes.md`.
-pub trait DynSourceNode {
+/// is the only thing that knows the type: the `Dtn*Dyn` sources, a call
+/// (`DtnCall`, whose type is its callee's). See `139-Dynamically-Typed Source
+/// Nodes.md`.
+pub trait DynOutputNode {
     fn data_type(&self) -> DataType;
 }
 
@@ -257,7 +258,7 @@ impl<N, K: StaticPinKind> AddressedOutputs<N> for OutputPin<K> {
 /// No overlap with the `StaticPinKind` impl above: `TypedAtConstruction`
 /// deliberately isn't one (its `Stored` is a `DataType`, not `()`), so the two
 /// `Self` types are disjoint.
-impl<N: DynSourceNode> AddressedOutputs<N> for OutputPin<TypedAtConstruction> {
+impl<N: DynOutputNode> AddressedOutputs<N> for OutputPin<TypedAtConstruction> {
     type Handle = OutputPin<TypedAtConstruction>;
     fn at_address(index: NodeIndex, node: &N) -> Self::Handle {
         OutputPin::new_typed(OutputPinAddress::new(index), node.data_type())

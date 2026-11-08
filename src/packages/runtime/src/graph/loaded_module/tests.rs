@@ -1,9 +1,9 @@
 use super::loaded_function::ExecutionPlan;
 use super::*;
-use crate::operations::input_pin::InputPin;
+use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
     OpAudioVolume, OpDecodeImage, OpFlatColorImage, OpFrameHistoryRead, OpFrameHistoryWrite,
-    OpImageSize, OpLoadFile, OpSwitcher,
+    OpCall, OpImageSize, OpLoadFile, OpSwitcher,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, register_system_variables};
@@ -790,4 +790,70 @@ fn an_animated_output_leaves_nothing_in_the_store() {
         ram_after_each_frame.push(runtime.memory_caps_and_use().1.ram);
     }
     assert_eq!(ram_after_each_frame[1], ram_after_each_frame[3]);
+}
+
+/// `scene_function_again` called twice, and a function passing its first
+/// argument through, calling both: each call keeps its own ring.
+fn two_calls_of_one_scene() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let scene = functions.add(scene_function_again()).unwrap();
+    let first_of_two = functions
+        .add(Function {
+            operations: vec![],
+            sources: vec![
+                Source::GraphInput { slot: 0 },
+                Source::GraphInput { slot: 1 },
+            ],
+            output: Some(OutputPinRef::Source(SourceIndex(0))),
+            variables: vec![],
+        })
+        .unwrap();
+    let call = |function, arguments: Vec<OutputPinRef>| {
+        Operation::Call(OpCall {
+            label: None,
+            function,
+            arguments: arguments
+                .into_iter()
+                .map(|from| UntypedInputPin { from })
+                .collect(),
+        })
+    };
+    let entry = Function {
+        operations: vec![
+            call(scene, vec![]),
+            call(scene, vec![]),
+            call(first_of_two, vec![output_of(0), output_of(1)]),
+        ],
+        sources: vec![],
+        output: Some(output_of(2)),
+        variables: vec![],
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+#[test]
+fn two_calls_of_one_function_keep_two_rings() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(two_calls_of_one_scene()).unwrap();
+    frame(&mut runtime, &mut simulation, &mut blackboard());
+    assert_eq!(simulation.state.frame_histories.ring_count(), 2);
+}
+
+/// A call's output is its callee's, which the callee keeps: the call is never
+/// published, so one output is one store entry.
+#[test]
+fn a_call_is_never_published() {
+    let runtime = Runtime::new_headless().unwrap();
+    let module = two_calls_of_one_scene();
+    let loaded = LoadedModule::load(
+        &InstantiationContext {
+            gpu: runtime.gpu(),
+            store: &CacheStore::default(),
+            files_root: None,
+        },
+        module,
+    )
+    .unwrap();
+    let publishes = &loaded.entry_plan().publishes;
+    assert!(!publishes[0] && !publishes[1] && !publishes[2]);
 }
