@@ -161,7 +161,7 @@ impl CacheStore {
 
 /// What a texture of `spec` takes on the GPU, every mip level included: an
 /// estimate, which the driver's padding and alignment exceed a little.
-pub(super) fn texture_bytes(spec: &TextureSpec) -> u64 {
+pub(crate) fn texture_bytes(spec: &TextureSpec) -> u64 {
     // A depth-stencil format has no single block size: 4 bytes a texel at
     // most, except `Depth32FloatStencil8` (8), which this underestimates.
     let bytes_per_texel = u64::from(spec.format.block_copy_size(None).unwrap_or(4));

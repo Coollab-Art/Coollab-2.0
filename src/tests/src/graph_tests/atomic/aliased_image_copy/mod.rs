@@ -7,10 +7,13 @@
 //! the triangle on both halves. See `225-Ownership and In-Place Writes.md`.
 //!
 //! Two sources, one per kind of shared image, sharing one reference since
-//! both must render the same picture:
-//! - `test_cpu_image`: the blue is a CPU image (`DtnFlatColorImage`). A pass
-//!   uploads its pixels straight into the texture it writes, so the other
-//!   reader's upload is the only other texture: there is nothing to copy.
+//! both must render the same picture. The graph is static, so only frame 0
+//! runs the passes; frame 5 is served from the cache.
+//! - `test_cpu_image`: the blue is a CPU image (`DtnFlatColorImage`). The
+//!   side-by-side also holds it, so the pass goes through its shared upload
+//!   and writes a copy of it; the side-by-side then finds that upload, so the
+//!   pixels are uploaded once. This source fails if the pass writes into the
+//!   upload the side-by-side reads.
 //! - `test_gpu_image`: the blue is a texture, from a pass that only clears.
 //!   It is a texture the runtime could write in place, so this source fails
 //!   if the runtime ever does while someone else still holds it.
@@ -22,7 +25,7 @@ use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
 use isf::DtnSideBySide;
-use runtime::operations::prelude::{DtyImage, DtyRenderPipeline, ShaderStage};
+use runtime::operations::prelude::{DtyImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
 use runtime::operations::wgpu;
 use values::prelude::*;
 
@@ -45,26 +48,7 @@ pub fn test_gpu_image() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let render_size = graph.add_node(DtnSquareRenderSize::new());
     let pipeline = yellow_triangle_pipeline(&mut graph);
-    // A pass that clears to blue and draws nothing.
-    let blue = {
-        let attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-            attachment.size.connect(render_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(DtnConstant::new(BLUE)));
-            graph.add_node(attachment)
-        };
-        let mut pass = DtnRenderPass::new();
-        pass.label = Some("blue".into());
-        pass.pipeline.connect(pipeline);
-        pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(0))));
-        pass.add_color_attachment("color", attachment);
-        graph
-            .add_node(pass)
-            .output_pin_named("color")?
-            .try_typed::<DtyImage>()?
-    };
+    let blue = cleared_to_blue(&mut graph, render_size, pipeline)?;
     let side_by_side = blue_beside_triangle_over_it(&mut graph, blue, pipeline)?;
     graph.set_output(side_by_side);
     Ok(Box::new(graph))
@@ -102,6 +86,31 @@ fn blue_beside_triangle_over_it(
     side_by_side.add_image(blue);
     side_by_side.add_image(triangle_over_blue)?;
     Ok(graph.add_node(side_by_side))
+}
+
+/// A texture from a pass that clears it to blue and draws nothing.
+fn cleared_to_blue(
+    graph: &mut DataGraph,
+    render_size: OutputPin<DtyImageSize>,
+    pipeline: OutputPin<DtyRenderPipeline>,
+) -> Result<OutputPin<DtyImage>> {
+    let attachment = {
+        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        attachment.size.connect(render_size);
+        attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(BLUE)));
+        graph.add_node(attachment)
+    };
+    let mut pass = DtnRenderPass::new();
+    pass.label = Some("blue".into());
+    pass.pipeline.connect(pipeline);
+    pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(0))));
+    pass.add_color_attachment("color", attachment);
+    Ok(graph
+        .add_node(pass)
+        .output_pin_named("color")?
+        .try_typed::<DtyImage>()?)
 }
 
 /// A yellow triangle, its positions hardcoded in the vertex shader.

@@ -181,10 +181,8 @@ impl ExecutionPlan {
             reachable_ops(function, &is_output)
         };
         let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); count];
-        // Per output, its last reader so far and how many of that reader's
-        // pins read it: one taken on a pin while another reads it would be
-        // written while read.
-        let mut last_reading: HashMap<(OpIndex, usize), (OpIndex, usize)> = HashMap::new();
+        // Per output, the last op reading it so far.
+        let mut output_last_reader: HashMap<(OpIndex, usize), OpIndex> = HashMap::new();
         for (index, operation) in function.operations.iter().enumerate() {
             if !reachable[index] {
                 continue;
@@ -192,12 +190,7 @@ impl ExecutionPlan {
             let consumer = OpIndex(index);
             for from in operation.inputs() {
                 if let OutputPinRef::Operation { op, output } = from {
-                    let (reader, pins) = last_reading.entry((op, output)).or_insert((consumer, 0));
-                    if *reader != consumer {
-                        *reader = consumer;
-                        *pins = 0;
-                    }
-                    *pins += 1;
+                    output_last_reader.insert((op, output), consumer);
                     if consumers[op.0].last() != Some(&consumer) {
                         consumers[op.0].push(consumer);
                     }
@@ -218,11 +211,18 @@ impl ExecutionPlan {
         // To the last reader in a step's order, whatever the number of
         // readers: a render runs a subset of the step's ops in the same
         // order, so when it runs that reader, no op reading the output runs
-        // after it either.
-        let handed_over = last_reading
+        // after it either. A reader taking it on one pin while another pin
+        // reads it would write what it reads, so it must read it on one pin.
+        let handed_over = output_last_reader
             .into_iter()
-            .filter(|&((op, _), (_, pins))| !is_root[op.0] && !publishes[op.0] && pins == 1)
-            .map(|(output, (reader, _))| (output, reader))
+            .filter(|&((op, output), reader)| {
+                let reading_pins = function.operations[reader.0]
+                    .inputs()
+                    .into_iter()
+                    .filter(|&from| from == OutputPinRef::Operation { op, output })
+                    .count();
+                !is_root[op.0] && !publishes[op.0] && reading_pins == 1
+            })
             .collect();
         let last_reader = consumers
             .iter()
