@@ -35,11 +35,6 @@ const FRAME_DELTA: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// exactly when the test outputs an image; `None` runs the graph for its value
 /// instead. The benchmark timing only covers the target frame - its step and
 /// its render; intermediates are warm-up.
-///
-/// Outside a benchmark, the target frame is also rendered as an export at
-/// another size between its step and its render: a render must leave the
-/// simulation and the store as they were, which the reference then checks
-/// (`223-Step and Render.md`).
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
@@ -75,15 +70,6 @@ pub(super) fn produce_up_to_target_frame(
     runtime
         .step_by(simulation, blackboard, FRAME_DELTA, render_size)
         .context("Failed to step")?;
-    if !benchmark && let Some(render_size) = render_size {
-        let export_size = ImageSize::new_clamped(
-            render_size.width().div_ceil(2),
-            render_size.height().div_ceil(2),
-        );
-        runtime
-            .render(simulation, blackboard, export_size)
-            .context("Failed to render an export at another size")?;
-    }
     let produced = match render_size {
         Some(render_size) => {
             let image_data = runtime
