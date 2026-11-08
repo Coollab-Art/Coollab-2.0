@@ -6,8 +6,8 @@ use runtime::ImageData;
 use std::time::Duration;
 use utils::{ImageSize, Result};
 
-/// A compile shorter than this shows no spinner, so a quick edit doesn't
-/// flicker one.
+/// A compile or a load shorter than this shows no spinner, so a quick edit
+/// doesn't flicker one.
 const SPINNER_DELAY: Duration = Duration::from_millis(200);
 
 pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
@@ -35,6 +35,7 @@ pub fn show_preview(
     commands: &mut CommandQueue,
     frames_per_second: f32,
     compiling_for: Option<Duration>,
+    loading_for: Option<Duration>,
 ) {
     let available = ui.available_size();
     *preview_size = Some(ImageSize::new_clamped(
@@ -59,17 +60,24 @@ pub fn show_preview(
         egui::Color32::from_white_alpha(160),
     );
 
-    // The last good frame stays up while the next one compiles; this says
-    // the edit was seen.
-    if compiling_for.is_some_and(|age| age >= SPINNER_DELAY) {
+    // The last good frame stays up while the next one compiles, and a file
+    // still loading shows what stands in for it: this says it is coming.
+    let busy = if compiling_for.is_some_and(|age| age >= SPINNER_DELAY) {
+        Some("Your changes to the graph are being processed and will take effect shortly.")
+    } else if loading_for.is_some_and(|age| age >= SPINNER_DELAY) {
+        Some(
+            "Some files the graph uses are still loading: the preview shows what they held before, or nothing, until they are here.",
+        )
+    } else {
+        None
+    };
+    if let Some(why) = busy {
         let corner = ui.max_rect().left_top() + egui::vec2(8.0, 8.0);
         ui.put(
             egui::Rect::from_min_size(corner, egui::vec2(18.0, 18.0)),
             egui::Spinner::new(),
         )
-        .on_hover_text(
-            "Your changes to the graph are being processed and will take effect shortly.",
-        );
+        .on_hover_text(why);
     }
 
     // Over the image rather than instead of it: the last good frame stays

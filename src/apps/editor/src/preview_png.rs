@@ -8,7 +8,7 @@ use crate::command::CommandOutput;
 use crate::editor_state::GpuLane;
 use crate::files;
 use crate::preview::encode_png;
-use runtime::{EvaluationMode, PendingReadback};
+use runtime::{Evaluation, EvaluationMode, PendingReadback};
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
@@ -22,29 +22,45 @@ use utils::{ImageSize, Result};
 /// Renders the preview's simulation as its last step left it, with the
 /// variables it was stepped with, at `size`, on the Gpu lane, then
 /// [`png_from_readback`]. A render changes nothing of the simulation, so the
-/// preview goes on as if no export happened (`223-Step and Render.md`).
+/// preview goes on as if no export happened (`223-Step and Render.md`). It
+/// shows only what is current: while a file it reads is loading, it awaits
+/// it outside the Gpu lane, then renders again.
 async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u8>> {
     task.progress().set_status("rendering");
-    let readback = task
-        .gpu(move |lane: &mut GpuLane| -> Result<_> {
-            let GpuLane {
-                runtime,
-                preview,
-                blackboard,
-            } = lane;
-            let simulation = preview.as_ref().ok_or_else(|| {
-                user_error!("nothing is compiled yet").fix("wait for the preview to compile")
-            })?;
-            let image = runtime
-                .render(simulation, blackboard, size, EvaluationMode::Await)?
-                .into_done()?
-                .ok_or_else(|| {
+    // Held until the render after them, which finds their results.
+    let mut _awaited = None;
+    let readback = loop {
+        let rendered = task
+            .gpu(move |lane: &mut GpuLane| -> Result<_> {
+                let GpuLane {
+                    runtime,
+                    preview,
+                    blackboard,
+                } = lane;
+                let simulation = preview.as_ref().ok_or_else(|| {
+                    user_error!("nothing is compiled yet").fix("wait for the preview to compile")
+                })?;
+                let image = match runtime.render(simulation, blackboard, size, EvaluationMode::Await)? {
+                    Evaluation::Pending(jobs) => return Ok(Err(jobs)),
+                    Evaluation::Done(image) | Evaluation::Loading(image) => image,
+                };
+                let image = image.ok_or_else(|| {
                     user_error!("the graph has no output node, so there is no image to export")
                         .fix("connect a node to the output")
                 })?;
-            runtime.submit_image_readback(&image)
-        })
-        .await??;
+                runtime.submit_image_readback(&image).map(Ok)
+            })
+            .await??;
+        match rendered {
+            Ok(readback) => break readback,
+            Err(mut jobs) => {
+                task.progress().set_status("loading files");
+                (&mut jobs).await;
+                _awaited = Some(jobs);
+                task.progress().set_status("rendering");
+            }
+        }
+    };
     task.progress().advance(1);
     png_from_readback(task, readback).await
 }

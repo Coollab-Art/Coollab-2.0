@@ -32,6 +32,9 @@ pub struct TabViewerImpl<'a> {
     pub frames_per_second: f32,
     /// How long the preview's compile has been running, while one is.
     pub compiling_for: Option<Duration>,
+    /// How long the preview has shown what stands in for a file still
+    /// loading, while it does.
+    pub loading_for: Option<Duration>,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -57,6 +60,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     self.commands,
                     self.frames_per_second,
                     self.compiling_for,
+                    self.loading_for,
                 );
             }
             Tab::NodeGraph => {

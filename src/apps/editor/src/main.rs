@@ -47,6 +47,7 @@ mod project;
 mod project_tab;
 mod quit;
 mod random;
+mod runtime_jobs;
 mod scene_library;
 mod settings;
 mod sortable_table;

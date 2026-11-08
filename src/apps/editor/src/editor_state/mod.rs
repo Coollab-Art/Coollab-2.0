@@ -50,6 +50,7 @@ use coollab_scenes::SceneLibrary;
 use runtime::{Runtime, Simulation, register_system_variables};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
+use web_time::Instant;
 
 use crate::cleanup_prompt::Cleanup;
 use crate::color_emoji::ColorEmoji;
@@ -71,6 +72,7 @@ use crate::preview_png::WindowCaptureSender;
 use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
+use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingNodeFiles, watch_node_files};
 use crate::settings::{SaveSettingsFile, Settings};
 use crate::tabs::{Tab, create_dock_state};
@@ -188,6 +190,9 @@ pub struct EditorState {
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
     preview: Option<Preview>,
+    /// Since when the preview shows, in part, what stands in for a file
+    /// still loading - a previous image, a placeholder - while one is.
+    preview_loading_since: Option<Instant>,
     /// The size the Preview tab had last frame - an input to rendering, known
     /// before anything has been rendered and kept when a compile fails.
     preview_size: Option<ImageSize>,
@@ -243,7 +248,7 @@ impl EditorState {
     /// `target_format` the format it paints egui into.
     pub fn new(
         egui_ctx: &egui::Context,
-        runtime: Runtime,
+        mut runtime: Runtime,
         target_format: wgpu::TextureFormat,
         environment: EditorEnvironment,
     ) -> Result<Self> {
@@ -286,6 +291,8 @@ impl EditorState {
                 }
             }
         });
+        // The runtime's slow ops - a file read, a decode - run as tasks.
+        runtime.set_spawner(Arc::new(TaskSpawn(tasks.clone())));
         // Each Gpu slice in its own error scopes: what the GPU refuses during
         // a background job's step fails that job, not the next live frame.
         tasks.set_slice_scope(Lane::Gpu, |lane: &mut GpuLane, slice| {
@@ -396,6 +403,7 @@ impl EditorState {
                 blackboard,
             },
             preview: None,
+            preview_loading_since: None,
             preview_size: None,
             errors,
             toasts,

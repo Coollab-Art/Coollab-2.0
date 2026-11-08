@@ -228,6 +228,9 @@ impl JobHandle {
 
 /// The jobs an evaluation waits on: a future, ready once every one is done,
 /// for a caller to await outside the runtime before evaluating again.
+/// Await it by reference and keep it until then: it holds the jobs'
+/// results, which a step of the simulation in between would otherwise let
+/// go of.
 #[derive(Debug)]
 pub struct PendingJobs(pub(crate) Vec<JobHandle>);
 

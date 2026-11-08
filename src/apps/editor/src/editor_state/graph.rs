@@ -26,6 +26,7 @@ use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
+use web_time::Instant;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
@@ -319,6 +320,12 @@ impl EditorState {
         let stepped = runtime.step(simulation, blackboard, Some(render_size), mode);
         let rendered =
             stepped.and_then(|_| runtime.render(simulation, blackboard, render_size, mode));
+        let loading = matches!(rendered, Ok(Evaluation::Loading(_)));
+        self.preview_loading_since = match (loading, self.preview_loading_since) {
+            (true, Some(since)) => Some(since),
+            (true, None) => Some(Instant::now()),
+            (false, _) => None,
+        };
         let image = match rendered.map(Evaluation::value) {
             Ok(Some(Some(image))) => image,
             // A graph with no output node shows nothing; `Live` is never

@@ -158,6 +158,11 @@ impl EditorState {
         let toasts = &mut self.toasts;
         let frames_per_second = self.frames_per_second;
         let compiling_for = self.compiling.as_ref().map(Compiling::age);
+        let loading_for = self.preview_loading_since.map(|since| since.elapsed());
+        // A job's end wakes no frame: look again until nothing is loading.
+        if loading_for.is_some() {
+            ui.ctx().request_repaint();
+        }
         let tasks = &self.tasks;
         let window_captures = &mut self.window_captures;
         let ui_answers = &mut self.ui_answers;
@@ -221,6 +226,7 @@ impl EditorState {
             origins,
             frames_per_second,
             compiling_for,
+            loading_for,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)
