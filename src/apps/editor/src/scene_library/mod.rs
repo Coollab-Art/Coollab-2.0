@@ -1,4 +1,4 @@
-//! Loading the node definitions we ship, and keeping the library in step with
+//! Loading the scenes we ship, and keeping the library in step with
 //! the files on disk.
 
 mod watch;
@@ -304,9 +304,9 @@ void main() { gl_FragColor = vec4(1.0); }
     }
 
     /// Every node we ship must survive the whole path the editor puts it
-    /// through when it is placed on the canvas. Compilation ends at the desc,
-    /// so this needs no GPU. A shader that only breaks at instantiation is not
-    /// covered - the snapshot suite is what does that.
+    /// through when it is placed on the canvas. Compilation ends at the
+    /// module, so this needs no GPU. A shader that only breaks at
+    /// instantiation is not covered - the snapshot suite is what does that.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
@@ -328,7 +328,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     connections: vec![],
                     root: UiNodeIndex(0),
                 };
-                build_data_graph(&ui_graph, document.resolved_scenes())
+                build_data_graph(&ui_graph, document.callable_scenes())
                     .and_then(|graph| compiler::compile(Box::new(graph)))
                     .err()
                     .map(|error| format!("{}: {error}", entry.name))

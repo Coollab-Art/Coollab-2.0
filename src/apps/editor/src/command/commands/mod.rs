@@ -36,7 +36,7 @@ use crate::document::{
 };
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
-use scene_format::NodeDefinition;
+use compiler::Signature;
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
 use std::collections::BTreeMap;
@@ -160,19 +160,23 @@ impl Placing {
         }
     }
 
-    /// What a node placed from it runs; `None` when it is gone.
-    fn definition<'a>(&self, ctx: &'a CommandContext) -> Option<&'a NodeDefinition> {
+    /// The pins of a node placed from it; `None` when it is gone, or does not
+    /// load.
+    fn signature<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Signature> {
         match self {
-            Placing::Library(entry) => ctx.library.find(entry).map(|entry| &entry.definition),
-            Placing::Scene(scene) => ctx.document.definition(*scene),
+            Placing::Library(entry) => ctx
+                .library
+                .find(entry)
+                .and_then(|entry| entry.scene.signature().ok()),
+            Placing::Scene(scene) => ctx.document.signature(*scene),
         }
     }
 
     /// Unavailable when it is gone.
     fn require(&self, ctx: &CommandContext) -> Availability {
-        match (self, self.definition(ctx)) {
+        match (self, self.signature(ctx)) {
             (_, Some(_)) => Availability::Available,
-            (Placing::Library(entry), None) => missing_definition(entry),
+            (Placing::Library(entry), None) => missing_library_entry(entry),
             (Placing::Scene(scene), None) => Availability::Unavailable {
                 reason: format!("scene {scene} is no longer in the project"),
             },
@@ -190,21 +194,21 @@ impl Placing {
 }
 
 /// What every command that names a library node answers when it is not there.
-fn missing_definition(definition: &SceneInLibraryId) -> Availability {
+fn missing_library_entry(entry_id: &SceneInLibraryId) -> Availability {
     Availability::Unavailable {
         reason: format!(
             "no node named {} in the library - check the file exists under res/Library",
-            definition.name
+            entry_id.name
         ),
     }
 }
 
-/// The project's copy of the library entry at `definition`, copied now unless
+/// The project's copy of the library entry at `entry_id`, copied now unless
 /// the project already holds one of the same content: a project runs its own
 /// copies, never the library's files (`211-Scenes and Library Copies.md`).
-fn ensure_copy(ctx: &mut CommandContext, definition: &SceneInLibraryId) -> Result<SceneId> {
-    let entry = ctx.library.find(definition).with_internal_context(|| {
-        format!("copying {}, which the library lacks", definition.name)
+fn ensure_copy(ctx: &mut CommandContext, entry_id: &SceneInLibraryId) -> Result<SceneId> {
+    let entry = ctx.library.find(entry_id).with_internal_context(|| {
+        format!("copying {}, which the library lacks", entry_id.name)
     })?;
     let version = NewVersion::of_entry(entry);
     if let Some(existing) = ctx.document.existing_copy(&version.origin) {
@@ -228,7 +232,7 @@ fn add_file_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<Scen
 /// copy of a library entry, or a scene of the project.
 fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNode> {
     placing
-        .definition(ctx)
+        .signature(ctx)
         .with_context(|| format!("{} is gone", placing.name()))?;
     Ok(AuthoredNode::Scene(SceneNode {
         scene: placing.scene(ctx)?,

@@ -110,8 +110,8 @@ pub enum Edit {
         authored: AuthoredNode,
     },
     /// The value of one of the node's pins; `None` puts it back to its
-    /// default. Rebuilds nothing: a pin value is not part of what the node is
-    /// instantiated from. Whether the value fits the pin is the command's to
+    /// default. Recompiles nothing: a pin value is not part of what the node
+    /// compiles to. Whether the value fits the pin is the command's to
     /// check - after a reload the pin may be gone while the value stays.
     SetPinValue {
         id: NodeId,
@@ -315,7 +315,7 @@ mod tests {
                 .graph()
                 .nodes()
                 .map(|(id, node)| {
-                    let what = node.payload.name(document.resolved_scenes());
+                    let what = node.payload.name(document.callable_scenes());
                     let pin_values = format!("{:?}", node.payload.pin_values());
                     (id, node.pos, what, pin_values)
                 })
@@ -410,7 +410,7 @@ mod tests {
 
         let node = document.node(id).unwrap();
         assert_eq!(node.pos, Pos2::new(7.0, 8.0));
-        assert_eq!(node.payload.name(document.resolved_scenes()), "post.fs");
+        assert_eq!(node.payload.name(document.callable_scenes()), "post.fs");
     }
 
     /// The wires go with the node: an edit leaves no wire to a node that is

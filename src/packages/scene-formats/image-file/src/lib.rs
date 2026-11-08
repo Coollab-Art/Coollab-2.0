@@ -5,8 +5,11 @@
 use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
-use runtime::operations::is_image_file;
-use scene_format::{FileOnDisk, NodeDefinition, SceneFormat};
+use compiler::pin::OutputPinSpec;
+use compiler::{Signature, compile};
+use runtime::operations::prelude::DataType;
+use runtime::operations::{Module, is_image_file};
+use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use utils::{Error, Result};
@@ -51,7 +54,17 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         })
     }
 
-    fn definition(&self, name: &str) -> Result<(NodeDefinition, Vec<Error>)> {
+    fn signature(&self, _name: &str) -> Result<(Signature, Vec<Error>)> {
+        let signature = Signature {
+            inputs: Vec::new(),
+            // Named as a graph names its own output: wires out of an image node
+            // name it.
+            output: OutputPinSpec::new("output", DataType::Image),
+        };
+        Ok((signature, Vec::new()))
+    }
+
+    fn compile(&self, name: &str) -> Result<Module> {
         let mut graph = DataGraph::new();
         let path = graph.add_node(DtnConstant::new(PathValue::new(self.image.path.clone())));
         let mut load = DtnLoadImage::new();
@@ -60,6 +73,6 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         load.path.connect(path);
         let image = graph.add_node(load);
         graph.set_output(image);
-        Ok((NodeDefinition::new(name, Box::new(graph)), Vec::new()))
+        compile(Box::new(graph))
     }
 }

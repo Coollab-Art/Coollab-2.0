@@ -1,7 +1,7 @@
 //! How the document's scenes are kept in line with its Loro document: what
 //! every edit, undo and merge ends with.
 
-use super::resolve::refresh_resolved;
+use super::resolve::refresh_callable_scenes;
 use super::store::{StoredGraph, StoredSource};
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
@@ -14,7 +14,7 @@ impl Document {
     /// Brings the scenes in line with the Loro document, changing only what
     /// differs so the graphs' revisions only move for a real change. A scene
     /// read from a file whose source or assets changed is derived again, and
-    /// the nodes running it instantiated anew.
+    /// the nodes placing it read their pins anew.
     // TODO(Serialization) read only what changed: every edit projects the
     // whole document, so a command of N edits (an import, a multi-node move)
     // reads it N times, and every import of another session's changes reads
@@ -28,7 +28,7 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
-        let changed_scenes = refresh_resolved(&mut self.resolved, &stored, &self.assets);
+        let changed_scenes = refresh_callable_scenes(&mut self.callable, &stored, &self.assets);
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -146,7 +146,7 @@ impl Document {
                 Some(existing) => {
                     if existing.payload.authored != node.authored {
                         existing.payload.authored = node.authored;
-                        existing.payload.instance = None;
+                        existing.payload.signature = None;
                     }
                     existing.payload.pin_values = node.pin_values;
                     if existing.pos != node.pos {
@@ -154,7 +154,7 @@ impl Document {
                     }
                 }
                 None => {
-                    let payload = GraphNode::uninstantiated(node.authored, node.pin_values);
+                    let payload = GraphNode::without_signature(node.authored, node.pin_values);
                     scene
                         .graph
                         .add_node(node_id, payload, node.pos)
@@ -162,18 +162,18 @@ impl Document {
                 }
             }
         }
-        // Instantiated from the project's scenes: a node the document brought
-        // or changed, and a node whose scene changed - an update, a file
+        // Pins read from the project's scenes: a node the document brought or
+        // changed, and a node whose scene changed - an update, a file
         // relinked.
-        let resolved = &self.resolved;
+        let callable = &self.callable;
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = node
                 .payload
                 .scenes()
                 .iter()
                 .any(|scene| changed_scenes.contains(scene));
-            if node.payload.instance.is_none() || scene_changed {
-                node.payload.reinstantiate(resolved, node_id);
+            if node.payload.signature.is_none() || scene_changed {
+                node.payload.refresh_signature(callable, node_id);
                 changes.nodes.insert(node_id);
             }
         }
@@ -202,8 +202,8 @@ impl Document {
 impl GraphSource {
     /// Shows the wires the document holds, less those whose nodes are gone
     /// (one deleted by a teammate while another wired it) and those into an
-    /// input the node no longer declares. A node not instantiated yet keeps
-    /// its wires: nothing is known about its inputs. Returns the nodes at the
+    /// input the node no longer declares. A node whose pins are not known
+    /// yet keeps its wires: nothing is known about its inputs. Returns the nodes at the
     /// ends of the wires that changed.
     fn project_wires(&mut self) -> Result<BTreeSet<NodeId>> {
         let shown: BTreeSet<Wire<NodeId>> = self
@@ -215,7 +215,7 @@ impl GraphSource {
                     return false;
                 };
                 self.graph.contains(wire.from.node)
-                    && (to.payload.instance.is_none()
+                    && (to.payload.signature.is_none()
                         || to.payload.input_pin(wire.to.input).is_some())
             })
             .collect();

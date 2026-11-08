@@ -1,6 +1,6 @@
 use super::folder::{self, Manifest, Opened, Snapshot};
 use crate::command::CommandOutput;
-use crate::document::resolve_scenes;
+use crate::document::derive_callable_scenes;
 use crate::editor_state::EditorState;
 use crate::random::random_id;
 use std::path::PathBuf;
@@ -127,19 +127,19 @@ async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
 }
 
 async fn open(task: &TaskContext, folder: PathBuf, untitled_folder: PathBuf) -> Result<()> {
-    let (opened, definitions) = task
+    let (opened, scenes) = task
         .blocking({
             let folder = folder.clone();
             move || {
                 let opened = folder::open(&folder)?;
-                let definitions = resolve_scenes(&opened.loro)?;
-                Ok::<_, utils::Error>((opened, definitions))
+                let scenes = derive_callable_scenes(&opened.loro)?;
+                Ok::<_, utils::Error>((opened, scenes))
             }
         })
         .await??;
     let is_untitled = folder.parent() == Some(untitled_folder.as_path());
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(folder, is_untitled, opened, definitions)
+        editor.install_project(folder, is_untitled, opened, scenes)
     })
     .await?
 }

@@ -10,8 +10,8 @@ use serde::Deserialize;
 use serde_json::json;
 use utils::Result;
 
-/// The whole document as JSON: every node with its id, definition and
-/// position, every wire, and which node the preview shows. What a driver
+/// The whole document as JSON: every node with its id, the scene it places
+/// and its position, every wire, and which node the preview shows. What a driver
 /// reads back to see what its commands did.
 #[derive(Deserialize, JsonSchema)]
 pub struct Dump;

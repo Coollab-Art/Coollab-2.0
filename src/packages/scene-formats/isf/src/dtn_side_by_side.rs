@@ -1,9 +1,10 @@
-use crate::{DtnIsf, IsfSource};
+use crate::IsfSource;
+use crate::compile::{add_isf_nodes, signature};
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::IrGraph;
-use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
+use compiler::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
@@ -84,7 +85,7 @@ void main() {{
             vertex: None,
             files: BTreeMap::new(),
         };
-        let (mut isf_node, warnings) = DtnIsf::new(&source, "side_by_side.fs")?;
+        let (_signature, warnings) = signature(&source)?;
         if !warnings.is_empty() {
             return Err(Error::with_children(
                 "the side-by-side shader we generate loads with warnings",
@@ -92,11 +93,12 @@ void main() {{
             )
             .internal_context("generating the side-by-side shader"));
         }
-        for (i, image) in self.images.into_iter().enumerate() {
-            isf_node
-                .input_pin(&format!("image_{i}"))?
-                .connect(image.require_producer()?)?;
-        }
-        graph.add_node(isf_node)
+        // Inlined, not called: it is generated for these images only.
+        let input_producers = self
+            .images
+            .iter()
+            .map(|image| Ok((image.name.clone(), image.require_producer()?.into_output_pin())))
+            .collect::<Result<HashMap<_, _>>>()?;
+        add_isf_nodes(graph, &source, "side_by_side.fs", &input_producers)
     }
 }

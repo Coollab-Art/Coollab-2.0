@@ -6,8 +6,10 @@ publish = false
 
 [dependencies]
 # Internal
+compiler = {path = "../compiler"}
 image-file = {path = "../scene-formats/image-file"}
 isf = {path = "../scene-formats/isf"}
+runtime = {path = "../runtime"}
 scene-format = {path = "../scene-format"}
 utils = {path = "../utils"}
 # External
@@ -15,10 +17,6 @@ schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 
 [dev-dependencies]
-# Internal
-compiler = {path = "../compiler"}
-coollab-formats = {path = "../scene-formats/coollab"}
-runtime = {path = "../runtime"}
 # External
 tempfile = {workspace = true}
 

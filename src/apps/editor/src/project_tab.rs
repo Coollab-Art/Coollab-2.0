@@ -87,7 +87,7 @@ fn imported_by_tag(ui: &Ui, document: &Document) -> Arc<ByTag> {
         return by_tag;
     }
     let mut by_tag = ByTag::new();
-    for (scene, scene_data, _) in document.imported_scenes() {
+    for (scene, scene_data) in document.imported_scenes() {
         let entry = (scene, scene_data.name().to_owned());
         for tag in scene_data.tags() {
             by_tag

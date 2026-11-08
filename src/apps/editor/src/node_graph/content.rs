@@ -1,11 +1,10 @@
 //! How Coollab's nodes look on the canvas: which pins they have, and their
 //! title.
 //!
-//! A node's pins are read off the node itself - the instance the payload
-//! carries, built by the same `instantiate` the compiler is fed. There is no
-//! second description of a node's shape here to drift out of step with it,
-//! and nothing asks a *definition* for pins. See
-//! `179-Nodes Library Prototypes.md` and `181-Pins Belong to the Node.md`.
+//! A node's pins are read off the node itself - the signature the payload
+//! carries, taken from the same `CallableScene` the compiler places. There is
+//! no second description of a node's shape here to drift out of step with
+//! it. See `181-Pins Belong to the Node.md`.
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{
@@ -77,7 +76,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn title(&mut self, node: &GraphNode) -> String {
-        node.name(self.document.resolved_scenes())
+        node.name(self.document.callable_scenes())
     }
 
     /// The title, a badge when something is wrong on the node, a button when

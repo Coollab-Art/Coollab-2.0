@@ -144,7 +144,7 @@ pub fn scene_authored(document: &mut Document, name: &str) -> AuthoredNode {
     })
 }
 
-/// Every fixture below is an ISF, and `DtnIsf` names its output "image".
+/// Every fixture below is an ISF, and an ISF names its output "image".
 pub fn image_output(node: NodeId) -> egui_noodle::OutPin<NodeId> {
     egui_noodle::OutPin {
         node,

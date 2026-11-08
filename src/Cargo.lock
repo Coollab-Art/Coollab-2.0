@@ -1271,7 +1271,6 @@ name = "coollab-scenes"
 version = "0.0.0"
 dependencies = [
  "compiler",
- "coollab-formats",
  "image-file",
  "isf",
  "runtime",
@@ -6997,6 +6996,7 @@ dependencies = [
  "json5",
  "naga 30.0.1",
  "runtime",
+ "scene-format",
  "serde",
  "serde_json",
  "shadertoy",

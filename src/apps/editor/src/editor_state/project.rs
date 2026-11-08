@@ -10,7 +10,7 @@ use crate::node_graph::NodeGraphState;
 use crate::project::{
     FolderState, Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
 };
-use scene_format::ResolvedScenes;
+use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{Error, Result};
@@ -23,7 +23,7 @@ impl EditorState {
         folder: PathBuf,
         is_untitled: bool,
         opened: Opened,
-        definitions: ResolvedScenes,
+        scenes: CallableScenes,
     ) -> Result<()> {
         let Opened {
             id,
@@ -33,7 +33,7 @@ impl EditorState {
             heartbeats,
             consolidation,
         } = opened;
-        let mut document = Document::from_loro(loro, definitions)?;
+        let mut document = Document::from_loro(loro, scenes)?;
         let written = document.own_change_count();
         // Who this session is, for the others; and a scene to place nodes
         // in, which a project always has. Made after `written`, so they are

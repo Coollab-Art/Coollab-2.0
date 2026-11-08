@@ -5,7 +5,9 @@
 
 use image_file::ImageSource;
 use isf::IsfSource;
-use scene_format::{FileOnDisk, NodeDefinition, SceneFormat};
+use compiler::Signature;
+use runtime::operations::Module;
+use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::path::Path;
@@ -92,10 +94,17 @@ impl SceneFormat for FileSource<FileOnDisk> {
         })
     }
 
-    fn definition(&self, name: &str) -> Result<(NodeDefinition, Vec<Error>)> {
+    fn signature(&self, name: &str) -> Result<(Signature, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.definition(name),
-            FileSource::Image(image) => image.definition(name),
+            FileSource::Isf(isf) => isf.signature(name),
+            FileSource::Image(image) => image.signature(name),
+        }
+    }
+
+    fn compile(&self, name: &str) -> Result<Module> {
+        match self {
+            FileSource::Isf(isf) => isf.compile(name),
+            FileSource::Image(image) => image.compile(name),
         }
     }
 }

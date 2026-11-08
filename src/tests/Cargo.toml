@@ -9,6 +9,7 @@ publish = false
 compiler = {path = "../packages/compiler"}
 isf = {path = "../packages/scene-formats/isf"}
 runtime = {path = "../packages/runtime"}
+scene-format = {path = "../packages/scene-format"}
 shadertoy = {path = "../packages/scene-formats/shadertoy"}
 utils = {path = "../packages/utils"}
 values = {path = "../packages/values"}

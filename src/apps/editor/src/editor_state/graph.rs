@@ -15,12 +15,12 @@ use crate::errors::{Location, StatusKey};
 use crate::preview::Preview;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{NodeFileChange, apply_node_file_changes};
-use compiler::data_graph::DataGraph;
-use coollab_formats::ui_graph::{AtNode, build_data_graph};
+use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::prelude::DataType;
 use runtime::{Runtime, RuntimeHandle, Simulation, register_system_variables};
+use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,6 +41,9 @@ fn node_location(error: &Error, node_ids: &[NodeId]) -> Option<Location> {
 /// The preview's compile in flight.
 pub(super) struct Compiling {
     handle: TaskHandle<Simulation>,
+    /// The node each `UiNodeIndex` of the graph it builds stands for: where
+    /// a failure points.
+    node_ids: Vec<NodeId>,
 }
 
 impl Compiling {
@@ -50,12 +53,16 @@ impl Compiling {
     }
 }
 
-/// Compiles the preview's graph and instantiates it, so the shader compiles
-/// happen off the UI thread (`217-Instantiation Off the UI Thread.md`).
-/// One at a time: a newer edit supersedes a
-/// compile still running, since its result would be stale on arrival.
+/// Builds the preview's graph, compiles it and instantiates it, so the
+/// scenes' compiles and the shader compiles happen off the UI thread
+/// (`217-Instantiation Off the UI Thread.md`). A scene compiles the first time
+/// a graph placing it is built, and is shared by every compile after while
+/// the document keeps it. One at a time: a newer edit supersedes a compile
+/// still running, since its result would be stale on arrival.
 struct PreviewCompile {
-    graph: DataGraph,
+    ui_graph: UiGraph,
+    /// A clone of the document's: each scene's compile is shared with it.
+    scenes: CallableScenes,
     runtime: RuntimeHandle,
 }
 
@@ -64,7 +71,7 @@ impl std::fmt::Debug for PreviewCompile {
         // Not the graph itself: the monitor wants a line, not every shader.
         formatter
             .debug_struct("PreviewCompile")
-            .field("nodes", &self.graph.nodes().len())
+            .field("nodes", &self.ui_graph.nodes.len())
             .finish()
     }
 }
@@ -114,9 +121,11 @@ impl Task for PreviewCompile {
         Some((TaskKey("preview_compile".to_owned()), KeyPolicy::Supersede))
     }
 
-    /// Two sync chunks: the body already runs on the Cpu lane.
+    /// Three sync chunks: the body already runs on the Cpu lane.
     async fn run(self, task: TaskContext) -> Result<Simulation> {
-        let module = Arc::new(compiler::compile(Box::new(self.graph))?);
+        let graph = build_data_graph(&self.ui_graph, &self.scenes)?;
+        task.checkpoint()?;
+        let module = Arc::new(compiler::compile(Box::new(graph))?);
         task.checkpoint()?;
         self.runtime.instantiate(module)
     }
@@ -126,8 +135,6 @@ impl EditorState {
     /// Start compiling what the user authored, superseding a compile still
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
-    /// A graph that cannot even be built is the `Compile` status, pointed at
-    /// its node when the error knows one.
     pub(super) fn start_compile(&mut self) {
         let Some(root) = self.node_graph.preview_root(&self.document) else {
             // Nothing selected to preview; a compile in flight is dropped,
@@ -148,19 +155,14 @@ impl EditorState {
         if let Some(project) = &self.projects.current {
             self.gpu_lane.runtime.set_files_root(project.folder());
         }
-        let started =
-            build_data_graph(&ui_graph, self.document.resolved_scenes()).and_then(|graph| {
-                self.tasks.spawn(PreviewCompile {
-                    graph,
-                    runtime: self.gpu_lane.runtime.handle(),
-                })
-            });
+        let started = self.tasks.spawn(PreviewCompile {
+            ui_graph,
+            scenes: self.document.callable_scenes().clone(),
+            runtime: self.gpu_lane.runtime.handle(),
+        });
         match started {
-            Ok(handle) => self.compiling = Some(Compiling { handle }),
-            Err(error) => {
-                let location = node_location(&error, &node_ids);
-                self.fail_to_start_compile(error, location);
-            }
+            Ok(handle) => self.compiling = Some(Compiling { handle, node_ids }),
+            Err(error) => self.fail_to_start_compile(error, None),
         }
     }
 
@@ -172,10 +174,12 @@ impl EditorState {
     }
 
     /// Installs a finished compile as the preview, and records how it went
-    /// as the `Compile` status: a compile that lands clears it. Nothing
-    /// happens while none has finished.
+    /// as the `Compile` status: a compile that lands clears it, one that
+    /// fails points at its node when the error knows one - a graph that cannot
+    /// be built, a scene that does not compile. Nothing happens while none has
+    /// finished.
     pub(super) fn apply_finished_compile(&mut self) {
-        let Some(Compiling { handle }) = self
+        let Some(Compiling { handle, node_ids }) = self
             .compiling
             .take_if(|compiling| compiling.handle.is_finished())
         else {
@@ -199,9 +203,10 @@ impl EditorState {
             // the next edit. A superseded compile never gets here, since its
             // handle was replaced unread.
             TaskEnd::Cancelled => {}
-            // TODO(Compiler) a codegen error names the shader, not the node:
-            // pointing at the node needs provenance through expand.
-            TaskEnd::Failed(error) => self.errors.set_status(StatusKey::Compile, error, None),
+            TaskEnd::Failed(error) => {
+                let location = node_location(&error, &node_ids);
+                self.errors.set_status(StatusKey::Compile, error, location);
+            }
         }
     }
 

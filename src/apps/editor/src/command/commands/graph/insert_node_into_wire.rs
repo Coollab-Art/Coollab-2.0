@@ -31,8 +31,8 @@ impl Command for InsertNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let pins = self
             .placing
-            .definition(ctx)
-            .map(|definition| (first_image_input(definition), image_output_of(definition)));
+            .signature(ctx)
+            .map(|signature| (first_image_input(signature), image_output_of(signature)));
         let Some((Some(image_input), Some(image_output))) = pins else {
             // `availability` refuses this; reaching it means it was skipped.
             return Err(utils::internal_error!(
@@ -42,7 +42,7 @@ impl Command for InsertNodeIntoWire {
         };
         let id = ctx.node_ids.mint();
         let authored = placed_node(ctx, &self.placing)?;
-        let payload = GraphNode::new(ctx.document.resolved_scenes(), authored.clone(), id);
+        let payload = GraphNode::new(ctx.document.callable_scenes(), authored.clone(), id);
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the node is then drawn at.
@@ -95,10 +95,10 @@ impl Command for InsertNodeIntoWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(definition) = self.placing.definition(ctx) else {
+        let Some(signature) = self.placing.signature(ctx) else {
             return self.placing.require(ctx);
         };
-        if first_image_input(definition).is_none() || image_output_of(definition).is_none() {
+        if first_image_input(signature).is_none() || image_output_of(signature).is_none() {
             return Availability::Unavailable {
                 reason: format!(
                     "{} does not take an image and hand one on, so it cannot sit on a wire - place it beside the wire instead",

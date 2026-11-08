@@ -1,10 +1,10 @@
 //! The contract every scene format implements, and what the formats, the
 //! library and a project share: a scene's id, a file a scene reads
-//! ([`FileOnDisk`]), the node that runs a scene (`NodeDefinition`), and the
-//! scenes a graph is compiled against (`ResolvedScenes`). A format - an ISF, an
-//! image file, Coollab's own graph one day - is the implementation detail
-//! behind a scene, which the user never sees: they see a black box with inputs
-//! and outputs.
+//! ([`FileOnDisk`]), a scene ready to be placed in a graph
+//! ([`CallableScene`]), and the scenes a graph is built against
+//! ([`CallableScenes`]). A format - an ISF, an image file, Coollab's own graph
+//! one day - is the implementation detail behind a scene, which the user never
+//! sees: they see a black box with inputs and outputs.
 //!
 //! A format's source knows the files it reads, located as its holder locates
 //! them - a type parameter `Location`: [`FileOnDisk`] for a library and for
@@ -12,24 +12,25 @@
 //! (`208-Project Assets.md`). Each source changes how its files are located
 //! with its own `try_map_files`.
 //!
-//! Today a format gives a `DataNode` prototype; compiling a scene to a called
-//! function of a `Module` comes with the runtime redesign. See
-//! `214-Scene Formats.md`.
+//! A format gives a scene's signature, cheaply, and compiles the scene to a
+//! `Module` of its own, which a graph placing it calls
+//! (`compiler::ir::DtnCall`): a scene compiles once however many times it is
+//! placed. See `214-Scene Formats.md` and `224-Scenes as Called Functions.md`.
 
-mod definition;
-mod resolved;
+mod callable;
 mod scene_id;
 
-pub use definition::NodeDefinition;
-pub use resolved::{ResolvedScene, ResolvedScenes};
+pub use callable::{CallableScene, CallableScenes};
 pub use scene_id::SceneId;
 
+use compiler::Signature;
+use runtime::operations::Module;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result};
 
-/// How a scene of one format is recognized, read and run. Implemented by the
+/// How a scene of one format is recognized, read and compiled. Implemented by the
 /// format's source, located on disk: what a library reads and what compiling
 /// is handed.
 ///
@@ -47,9 +48,15 @@ pub trait SceneFormat:
     /// hashed.
     fn read(path: &Path) -> Result<Self>;
 
-    /// The node running `self`, named `name`. Also what loaded differently
-    /// from what the source asked for, for the app to show.
-    fn definition(&self, name: &str) -> Result<(NodeDefinition, Vec<Error>)>;
+    /// The pins of `self`, named `name`: cheap - an ISF parses its header, no
+    /// code. Also what loaded differently from what the source asked for, for
+    /// the app to show.
+    fn signature(&self, name: &str) -> Result<(Signature, Vec<Error>)>;
+
+    /// `self`, named `name`, compiled to a module of its own whose entry
+    /// takes and returns what [`Self::signature`] says: slow, never on the UI
+    /// thread.
+    fn compile(&self, name: &str) -> Result<Module>;
 }
 
 /// A file a scene reads, where its holder found it: where it is, and what it

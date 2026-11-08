@@ -2,17 +2,18 @@
 //! and its translation into a `DataGraph` for `compiler` to compile.
 //!
 //! The editor flattens its own node-graph widget into a [`UiGraph`]; everything
-//! from there on - resolving definitions, wiring pins, deciding what feeds the
-//! pins the user left alone - happens here, so it is testable without a UI.
+//! from there on - placing each node's scene as a call, wiring pins, deciding
+//! what feeds the pins the user left alone - happens here, so it is testable
+//! without a UI.
 
-use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use compiler::data_graph::{DataGraph, DataNode};
 use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::prelude::DtyImage;
-use scene_format::{ResolvedScenes, SceneId};
+use scene_format::{CallableScenes, SceneId};
 use std::collections::HashMap;
-use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, user_error};
 use values::prelude::ColorValue;
 
 /// Addresses a node within one [`UiGraph`].
@@ -22,9 +23,9 @@ pub struct UiNodeIndex(pub usize);
 /// One node the user placed on the canvas.
 #[derive(Debug, Clone)]
 pub struct UiNode {
-    /// Distinguishes two instances of the same definition. It becomes the
-    /// node's variable-ID scope, so two nodes sharing one produce colliding
-    /// variable IDs - see [[Node Identity]].
+    /// Distinguishes two placements of the same scene. It becomes the
+    /// variable-ID scope of the pins left unwired, so two nodes sharing one
+    /// produce colliding variable IDs - see [[Node Identity]].
     pub instance_label: String,
     /// The scene it places.
     pub scene: SceneId,
@@ -36,7 +37,7 @@ pub struct UiConnection {
     pub from: UiNodeIndex,
     pub to: UiNodeIndex,
     /// The input's *name*, never its position. An index breaks as soon as the
-    /// node definition gains a pin, silently re-pointing every wire after the
+    /// scene gains a pin, silently re-pointing every wire after the
     /// insertion at the wrong target. Why not a stable pin id (yet):
     /// `173-Editor Graph Preview.md`.
     pub to_input: String,
@@ -53,9 +54,12 @@ pub struct UiGraph {
 /// Build the `DataGraph` for the sub-graph feeding `ui_graph.root`. Nodes the
 /// root does not depend on are ignored rather than compiled and discarded.
 ///
-/// Input pins the user left unwired are filled in here: image pins with black,
-/// value pins with a blackboard variable the user can then drive.
-pub fn build_data_graph(ui_graph: &UiGraph, scenes: &ResolvedScenes) -> Result<DataGraph> {
+/// Each node calls its scene, which compiles the first time a build places
+/// it - so this is slow, never for the UI thread - and once for every build
+/// against the same `scenes`. Input pins the user left unwired are filled in
+/// here: image pins with black, value pins with a blackboard variable the
+/// user can then drive.
+pub fn build_data_graph(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let mut producers: HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>> = HashMap::new();
 
@@ -77,21 +81,22 @@ pub fn build_data_graph(ui_graph: &UiGraph, scenes: &ResolvedScenes) -> Result<D
     Ok(graph)
 }
 
-/// Attached to an error raised while building one node, so a UI can point at
-/// it. Found with `error.find::<AtNode>()`.
+/// Attached to an error raised while building one node - its scene's compile
+/// error included - so a UI can point at it. Found with
+/// `error.find::<AtNode>()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtNode(pub UiNodeIndex);
 
 /// One node into the graph, its inputs wired or filled in.
 fn add_node(
     ui_graph: &UiGraph,
-    scenes: &ResolvedScenes,
+    scenes: &CallableScenes,
     graph: &mut DataGraph,
     producers: &mut HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>>,
     index: UiNodeIndex,
 ) -> Result<()> {
     let ui_node = node_at(ui_graph, index)?;
-    let mut node = instantiate(scenes, ui_node.scene, &ui_node.instance_label)?;
+    let mut node = scenes.get(ui_node.scene)?.call(&ui_node.instance_label)?;
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         // The caller names the node.
@@ -110,17 +115,8 @@ fn add_node(
 
     plug_unwired_image_inputs_with(graph, &mut node, black_image)?;
     plug_unwired_value_inputs_with_variables(graph, &mut node)?;
-
-    // A node the user can wire to the rest of the graph has one output; a
-    // multi-output node needs the UI to say which, and nothing says it yet.
-    let output_count = node.output_pin_specs().len();
-    if output_count != 1 {
-        return Err(unsupported_error!(
-            "the node has {output_count} outputs, but only a node with exactly one output can be wired yet"
-        ));
-    }
-    let outputs = graph.add_erased_node(node);
-    producers.insert(index, outputs.output_pin()?);
+    // A call has its scene's one output (`Signature`).
+    producers.insert(index, graph.add_node(node));
     Ok(())
 }
 
@@ -140,21 +136,6 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
         .nodes
         .get(index.0)
         .with_internal_context(|| format!("no node at index {}", index.0))
-}
-
-/// Resolve the scene and turn it into the node the compiler runs. The project
-/// already holds each scene in the form the compiler understands, so the node
-/// is a clone of its prototype, labelled.
-///
-/// **This is also where a UI gets a node's pins from**, so there is no second
-/// path that could disagree with what compiles. See
-/// `181-Pins Belong to the Node.md`.
-pub fn instantiate(
-    scenes: &ResolvedScenes,
-    scene: SceneId,
-    instance_label: &str,
-) -> Result<Box<dyn ErasedDataNode>> {
-    Ok(scenes.definition(scene)?.instantiate(instance_label))
 }
 
 /// The nodes `root` depends on, dependency-first (a post-order walk up the
@@ -201,9 +182,11 @@ fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use runtime::operations::Module;
     use isf::IsfSource;
-    use scene_format::{ResolvedScene, SceneFormat};
+    use scene_format::CallableScene;
     use std::path::Path;
+    use std::sync::Arc;
 
     const GENERATOR: &str = r#"/*
 {
@@ -229,27 +212,53 @@ void main() { gl_FragColor = vec4(amount, 0.0, 0.0, 1.0); }
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
+    /// Feeds itself back through a `PERSISTENT` buffer and reads `TIME`: the
+    /// state and the builtin variables two placements must not share.
+    const TRAIL: &str = r#"/*
+{
+  "DESCRIPTION": "trail",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "inputImage", "TYPE": "image" }
+  ],
+  "PASSES": [
+    { "TARGET": "trail", "PERSISTENT": true },
+    {}
+  ]
+}
+*/
+void main() {
+    vec4 previous = IMG_THIS_PIXEL(trail);
+    vec4 current = IMG_THIS_PIXEL(inputImage) * (0.5 + 0.5 * sin(TIME));
+    gl_FragColor = PASSINDEX == 0 ? max(previous * 0.9, current) : previous;
+}
+"#;
+
+    /// Parses, but its code does not compile.
+    const BROKEN: &str = r#"/*
+{ "DESCRIPTION": "broken", "CATEGORIES": [], "INPUTS": [] }
+*/
+void main() { gl_FragColor = not_declared_anywhere; }
+"#;
+
     const GENERATOR_ID: SceneId = SceneId::from_raw(1);
     const POST_ID: SceneId = SceneId::from_raw(2);
     const MISSING_ID: SceneId = SceneId::from_raw(3);
+    const TRAIL_ID: SceneId = SceneId::from_raw(4);
+    const BROKEN_ID: SceneId = SceneId::from_raw(5);
 
-    /// What a project resolves its scenes to, here two ISFs.
-    fn scenes() -> ResolvedScenes {
-        let mut scenes = ResolvedScenes::new();
+    /// What a project derives its scenes to, here ISFs.
+    fn scenes() -> CallableScenes {
+        let mut scenes = CallableScenes::new();
         for (id, name, fragment) in [
             (GENERATOR_ID, "generator.fs", GENERATOR),
             (POST_ID, "post.fs", POST_PROCESS),
+            (TRAIL_ID, "trail.fs", TRAIL),
+            (BROKEN_ID, "broken.fs", BROKEN),
         ] {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
-            let definition = isf.definition(name).map(|(definition, _)| definition);
-            scenes.insert(
-                id,
-                ResolvedScene {
-                    name: name.to_owned(),
-                    definition,
-                    key: 0,
-                },
-            );
+            let (scene, _warnings) = CallableScene::of(name, 0, isf);
+            scenes.insert(id, scene);
         }
         scenes
     }
@@ -265,9 +274,13 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
     /// every case goes all the way through the compiler rather than inspecting
     /// the `DataGraph` (whose shape nobody depends on).
     fn compile(ui_graph: &UiGraph) -> Result<()> {
-        let graph = build_data_graph(ui_graph, &scenes())?;
-        compiler::compile(Box::new(graph))?;
+        compile_against(ui_graph, &scenes())?;
         Ok(())
+    }
+
+    fn compile_against(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Module> {
+        let graph = build_data_graph(ui_graph, scenes)?;
+        compiler::compile(Box::new(graph))
     }
 
     #[test]
@@ -280,11 +293,12 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
         compile(&ui_graph).unwrap();
     }
 
-    /// Two instances of one ISF share a variable-ID scope unless their labels
-    /// differ, and codegen rejects the collision. The editor gives each placed
-    /// node its own label precisely to avoid this - see [[Node Identity]].
+    /// Two placements of one ISF share the variable-ID scope of their unwired
+    /// pins unless their labels differ, and codegen rejects the collision. The
+    /// editor gives each placed node its own label precisely to avoid this -
+    /// see [[Node Identity]].
     #[test]
-    fn two_instances_of_the_same_definition_compile() {
+    fn two_placements_of_the_same_scene_compile() {
         let ui_graph = UiGraph {
             nodes: vec![
                 ui_node(GENERATOR_ID, "generator 1"),
@@ -357,8 +371,67 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
         compile(&ui_graph).unwrap();
     }
 
+    /// Two placements of an ISF with a `PERSISTENT` buffer and `TIME` call
+    /// one function, whose builtins it declares once, each call keeping its
+    /// own state.
     #[test]
-    fn unknown_definition_is_an_error() {
+    fn two_placements_of_a_stateful_scene_call_one_function() {
+        let scenes = scenes();
+        let alone = UiGraph {
+            nodes: vec![ui_node(TRAIL_ID, "trail")],
+            connections: vec![],
+            root: UiNodeIndex(0),
+        };
+        let twice = UiGraph {
+            nodes: vec![
+                ui_node(TRAIL_ID, "trail 1"),
+                ui_node(TRAIL_ID, "trail 2"),
+            ],
+            connections: vec![UiConnection {
+                from: UiNodeIndex(0),
+                to: UiNodeIndex(1),
+                to_input: "inputImage".into(),
+            }],
+            root: UiNodeIndex(1),
+        };
+        let function_count =
+            |ui_graph| compile_against(ui_graph, &scenes).unwrap().functions().count();
+        // The graph's own, and the ISF's, the same whether it is placed once
+        // or twice.
+        assert_eq!(function_count(&twice), function_count(&alone));
+    }
+
+    /// The `CallableScenes` a project hands every build share each scene's
+    /// compile: a recompile of the graph compiles none of its scenes again.
+    #[test]
+    fn a_scene_compiles_once_across_builds() {
+        let scenes = scenes();
+        let ui_graph = UiGraph {
+            nodes: vec![ui_node(GENERATOR_ID, "generator")],
+            connections: vec![],
+            root: UiNodeIndex(0),
+        };
+        compile_against(&ui_graph, &scenes).unwrap();
+        let first = scenes.get(GENERATOR_ID).unwrap().module().unwrap();
+        compile_against(&ui_graph, &scenes.clone()).unwrap();
+        let second = scenes.get(GENERATOR_ID).unwrap().module().unwrap();
+        assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    /// A scene that does not compile is reported on the node placing it.
+    #[test]
+    fn a_scene_that_does_not_compile_points_at_its_node() {
+        let ui_graph = UiGraph {
+            nodes: vec![ui_node(GENERATOR_ID, "generator"), ui_node(BROKEN_ID, "broken")],
+            connections: vec![],
+            root: UiNodeIndex(1),
+        };
+        let error = build_data_graph(&ui_graph, &scenes()).unwrap_err();
+        assert_eq!(error.find::<AtNode>(), Some(&AtNode(UiNodeIndex(1))));
+    }
+
+    #[test]
+    fn unknown_scene_is_an_error() {
         let ui_graph = UiGraph {
             nodes: vec![ui_node(MISSING_ID, "missing")],
             connections: vec![],

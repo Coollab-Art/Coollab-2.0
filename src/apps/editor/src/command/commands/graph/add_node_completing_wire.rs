@@ -34,12 +34,12 @@ impl Command for AddNodeCompletingWire {
         .and_then(|node| ctx.document.scene_of(node))
         .internal_context("completing a wire from no node of any scene")?;
         let id = ctx.node_ids.mint();
-        let definition = self
+        let signature = self
             .placing
-            .definition(ctx)
+            .signature(ctx)
             .with_context(|| format!("{} is gone", self.placing.name()))?;
-        let image_input = first_image_input(definition);
-        let image_output = image_output_of(definition).map(|output| OutPin { node: id, output });
+        let image_input = first_image_input(signature);
+        let image_output = image_output_of(signature).map(|output| OutPin { node: id, output });
         let authored = placed_node(ctx, &self.placing)?;
         ctx.apply(Edit::AddNode {
             id,

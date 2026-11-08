@@ -28,9 +28,9 @@ impl Document {
         }
         // What the nodes run: each scene read from a file, and the revisions
         // of its files.
-        for (id, key) in self.resolved.keys() {
+        for (id, source_hash) in self.callable.source_hashes() {
             id.hash(&mut hasher);
-            key.hash(&mut hasher);
+            source_hash.hash(&mut hasher);
         }
         hasher.finish()
     }
@@ -84,7 +84,7 @@ impl Document {
             // A pin's id is the hash of its name, so the wire finds its input
             // whatever position the shader now declares it at.
             let Some(pin) = node.payload.input_pin(wire.to.input) else {
-                continue; // Not instantiated: no input is known yet.
+                continue; // Its pins are not known yet.
             };
             connections.push(UiConnection {
                 from: index_of(wire.from.node)?,

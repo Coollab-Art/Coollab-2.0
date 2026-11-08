@@ -75,7 +75,7 @@ fn project_menu(ui: &mut egui::Ui, document: &Document) -> Option<Placing> {
     let imported: Vec<(&str, Placing)> = document
         .imported_scenes()
         .into_iter()
-        .map(|(id, scene, _)| (scene.name(), Placing::Scene(id)))
+        .map(|(id, scene)| (scene.name(), Placing::Scene(id)))
         .collect();
     if imported.is_empty() {
         ui.weak("Nothing imported yet: File > Import files..., or drop files on the canvas.");

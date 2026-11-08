@@ -1,43 +1,40 @@
-//! A node the user placed - what they authored and the instance it makes -
-//! and the pin ids and helpers the commands place nodes with.
+//! A node the user placed - what they authored and the pins of the scene it
+//! places - and the pin ids and helpers the commands place nodes with.
 
 use super::{NodeId, SceneId};
-use compiler::data_graph::{DataNode, ErasedDataNode};
+use compiler::Signature;
 use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler::variable_id_of_unwired_pin;
-use coollab_formats::ui_graph::instantiate;
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
-use scene_format::{NodeDefinition, ResolvedScenes};
+use scene_format::CallableScenes;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use utils::{Error, user_error};
 use values::prelude::{Value, ValueMetadata};
 use variables::prelude::VariableId;
 
-/// A node the user placed: what they authored on it, and the node that
-/// authoring makes.
+/// A node the user placed: what they authored on it, and the pins of the
+/// scene it places.
 #[derive(Clone, Debug)]
 pub struct GraphNode {
     pub(super) authored: AuthoredNode,
     /// The values the user set on the node's value pins, keyed by input, only
     /// where they differ from the pin's default. Beside `authored` rather than
-    /// in it: setting one changes nothing the instance is built from, so it
-    /// never rebuilds the node. The blackboard is filled from these, see
+    /// in it: setting one changes nothing the node compiles to, so it never
+    /// recompiles. The blackboard is filled from these, see
     /// `210-Authored and Live Values.md`. A value whose pin is gone after a
     /// reload stays, like a wire into a missing input.
     pub(super) pin_values: BTreeMap<InputId, Value>,
-    /// `authored` instantiated - **the only thing here that has pins**, since
-    /// a node's pin set can depend on what was authored on it. Derived, never
-    /// edited: rebuilt through the same `instantiate` compilation uses, so the
-    /// pins drawn and the pins compiled cannot disagree. `None` while the
-    /// definition is missing or does not instantiate (its source no longer
-    /// parses), which callers must read as "nothing known yet"
-    /// rather than "this node takes nothing".
+    /// The pins of the scene it places. Derived, never edited: taken from
+    /// the same `CallableScene` compilation places, so the pins drawn and the
+    /// pins compiled cannot disagree. `None` while the scene is missing or
+    /// does not load (its source no longer parses), which callers must read
+    /// as "nothing known yet" rather than "this node takes nothing".
     /// See `181-Pins Belong to the Node.md`.
-    pub(super) instance: Option<Box<dyn ErasedDataNode>>,
-    /// What separates this node from the other instances of its definition:
-    /// the variable-ID scope of what it compiles to. Set with `instance`.
+    pub(super) signature: Option<Signature>,
+    /// What separates this node from the other placements of its scene: the
+    /// variable-ID scope of its unwired pins. Set with `signature`.
     pub(super) instance_label: String,
 }
 
@@ -72,34 +69,39 @@ pub struct SceneNode {
 }
 
 impl GraphNode {
-    /// `id` is what separates two instances of one definition - it becomes the
+    /// `id` is what separates two placements of one scene - it becomes the
     /// instance label, which is the variable-ID scope.
-    pub fn new(scenes: &ResolvedScenes, authored: AuthoredNode, id: NodeId) -> Self {
-        let mut node = Self::uninstantiated(authored, BTreeMap::new());
-        node.reinstantiate(scenes, id);
+    pub fn new(scenes: &CallableScenes, authored: AuthoredNode, id: NodeId) -> Self {
+        let mut node = Self::without_signature(authored, BTreeMap::new());
+        node.refresh_signature(scenes, id);
         node
     }
 
-    /// For the projection, which instantiates it later.
-    pub(super) fn uninstantiated(
+    /// For the projection, which reads its signature later.
+    pub(super) fn without_signature(
         authored: AuthoredNode,
         pin_values: BTreeMap<InputId, Value>,
     ) -> Self {
         Self {
             authored,
             pin_values,
-            instance: None,
+            signature: None,
             instance_label: String::new(),
         }
     }
 
-    pub(super) fn reinstantiate(&mut self, scenes: &ResolvedScenes, id: NodeId) {
+    /// Reads its signature and instance label again, from the scene it
+    /// places as `scenes` now holds it.
+    pub(super) fn refresh_signature(&mut self, scenes: &CallableScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
-        self.instance = instantiate(scenes, self.scene(), &self.instance_label).ok();
+        self.signature = scenes
+            .get(self.scene())
+            .and_then(|scene| scene.signature().cloned())
+            .ok();
     }
 
     /// What the node is called: its scene's name.
-    pub fn name(&self, scenes: &ResolvedScenes) -> String {
+    pub fn name(&self, scenes: &CallableScenes) -> String {
         match &self.authored {
             AuthoredNode::Scene(node) => scenes.name(node.scene).to_owned(),
         }
@@ -161,7 +163,7 @@ impl GraphNode {
         self.authored.scenes()
     }
 
-    /// The scene it places, which `coollab-formats` instantiates.
+    /// The scene it places, which `coollab-formats` calls.
     pub fn scene(&self) -> SceneId {
         match &self.authored {
             AuthoredNode::Scene(node) => node.scene,
@@ -177,17 +179,18 @@ impl GraphNode {
 
     /// The pins to draw and wire, in declaration order.
     pub fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.instance
-            .as_ref()
-            .map(|node| node.input_pins())
-            .unwrap_or_default()
+        self.signature
+            .iter()
+            .flat_map(|signature| signature.inputs.iter())
+            .map(|pin| pin as &dyn InputPinView)
+            .collect()
     }
 
     pub fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
-        self.instance
-            .as_ref()
-            .map(|node| node.output_pin_specs())
-            .unwrap_or_default()
+        self.signature
+            .iter()
+            .map(|signature| signature.output.clone())
+            .collect()
     }
 
     /// The pin an image wire plugs into - see [`first_image_input`].
@@ -215,22 +218,26 @@ pub fn output_id(name: &str) -> OutputId {
     OutputId(utils::stable_hash(name))
 }
 
-/// Where a wire dropped on a node *about to be placed* would land. A placed
-/// one answers for itself - see [`GraphNode::first_image_input`] - and this is
-/// its counterpart for a definition, which has no pins of its own beyond those
-/// of the instance placing it would produce.
+/// Where a wire dropped on a node *about to be placed* would land, for the
+/// `signature` of the scene it would place. A placed one answers for itself -
+/// see [`GraphNode::first_image_input`].
 ///
 /// The first image input rather than the first input at all: a post-process's
 /// image is what a wire carries, and it is not always declared first. `None`
-/// for a node that takes no image, and for a definition that is not there.
-pub fn first_image_input(definition: &NodeDefinition) -> Option<InputId> {
-    first_image_input_of(&definition.default_instance().input_pins())
+/// for a node that takes no image.
+pub fn first_image_input(signature: &Signature) -> Option<InputId> {
+    let pins: Vec<&dyn InputPinView> = signature
+        .inputs
+        .iter()
+        .map(|pin| pin as &dyn InputPinView)
+        .collect();
+    first_image_input_of(&pins)
 }
 
-/// The pin an image wire would leave a node placed from `definition` by - see
-/// [`first_image_input`].
-pub fn image_output_of(definition: &NodeDefinition) -> Option<OutputId> {
-    image_output_of_specs(&definition.default_instance().output_pin_specs())
+/// The pin an image wire would leave a node placing a scene of `signature`
+/// by - see [`first_image_input`].
+pub fn image_output_of(signature: &Signature) -> Option<OutputId> {
+    image_output_of_specs(std::slice::from_ref(&signature.output))
 }
 
 fn first_image_input_of(pins: &[&dyn InputPinView]) -> Option<InputId> {

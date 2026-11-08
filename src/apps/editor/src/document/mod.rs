@@ -11,8 +11,8 @@
 //! Here, `Document`; a scene of any kind in `scene`; how they are projected
 //! from the Loro document in `projection`, the layout of that document in
 //! `store`, the edits in `edit`, what compilation reads in `translation`, a
-//! node in `node`, its id in `node_id`, what a scene read from a file runs
-//! in `resolve`, scenes brought in from elsewhere in `copy`, the files the
+//! node in `node`, its id in `node_id`, what the nodes placing a scene read
+//! from a file call in `resolve`, scenes brought in from elsewhere in `copy`, the files the
 //! project uses in `asset`, a scene on its own in `scene_file`.
 
 mod asset;
@@ -37,7 +37,7 @@ pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
 pub use person::{Person, session_name};
-pub use resolve::resolve_scenes;
+pub use resolve::derive_callable_scenes;
 pub use scene::*;
 pub use scene_file::*;
 
@@ -45,7 +45,8 @@ pub use scene_file::*;
 use coollab_scenes::FileSource;
 use egui_noodle::{Graph, Node};
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
-use scene_format::{NodeDefinition, ResolvedScenes};
+use compiler::Signature;
+use scene_format::CallableScenes;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Result, ResultExt};
 
@@ -56,8 +57,7 @@ const UNRECORDED: &str = "not-undoable:unrecorded";
 
 /// The truth is a Loro document (`store`), which merges with other peers'
 /// and which undo walks back; each scene is what it projects to, a graph in
-/// the form the canvas draws and compilation reads, with each node's
-/// instance.
+/// the form the canvas draws and compilation reads, with each node's pins.
 pub struct Document {
     loro: LoroDoc,
     scenes: BTreeMap<SceneId, SceneInProject>,
@@ -65,10 +65,10 @@ pub struct Document {
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each node as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// What each scene read from a file runs - derived, never stored: when
-    /// its scene or one of its assets changes, or off the UI thread when the
-    /// project opens (`resolve_scenes`).
-    resolved: ResolvedScenes,
+    /// What the nodes placing each scene read from a file call - derived,
+    /// never stored: when its scene or one of its assets changes, or off the
+    /// UI thread when the project opens (`derive_callable_scenes`).
+    callable: CallableScenes,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
     /// Who each session that wrote to the document is, by session.
@@ -117,7 +117,7 @@ impl Document {
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
-            resolved: ResolvedScenes::new(),
+            callable: CallableScenes::new(),
             assets: BTreeMap::new(),
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
@@ -130,15 +130,19 @@ impl Document {
         self.revision
     }
 
-    /// What the nodes are instantiated and compiled with.
-    pub fn resolved_scenes(&self) -> &ResolvedScenes {
-        &self.resolved
+    /// What the nodes call: their pins are read from it, and their graphs
+    /// built against it.
+    pub fn callable_scenes(&self) -> &CallableScenes {
+        &self.callable
     }
 
-    /// What a node running `scene` runs; `None` when it is not there, or
+    /// The pins of a node placing `scene`; `None` when it is not there, or
     /// does not load.
-    pub fn definition(&self, scene: SceneId) -> Option<&NodeDefinition> {
-        self.resolved.definition(scene).ok()
+    pub fn signature(&self, scene: SceneId) -> Option<&Signature> {
+        self.callable
+            .get(scene)
+            .and_then(|scene| scene.signature())
+            .ok()
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -231,16 +235,14 @@ impl Document {
             .map(|(id, scene)| (*id, scene))
     }
 
-    /// The scenes the user brought into the project, not those placed from a
-    /// library: what the Project lists. Each with what a node running it
-    /// runs, sorted by name.
-    pub fn imported_scenes(&self) -> Vec<(SceneId, &SceneInProject, &NodeDefinition)> {
+    /// The scenes the user brought into the project and that load, not those
+    /// placed from a library: what the Project lists, sorted by name.
+    pub fn imported_scenes(&self) -> Vec<(SceneId, &SceneInProject)> {
         let mut imported: Vec<_> = self
             .file_scenes()
-            .filter(|(_, scene)| scene.is_imported())
-            .filter_map(|(id, scene)| Some((id, scene, self.definition(id)?)))
+            .filter(|(id, scene)| scene.is_imported() && self.signature(*id).is_some())
             .collect();
-        imported.sort_by_key(|(_, scene, _)| scene.name());
+        imported.sort_by_key(|(_, scene)| scene.name());
         imported
     }
 
@@ -327,10 +329,10 @@ impl Document {
     }
 
     /// The document a project file holds, with its scenes read from files
-    /// resolved off the UI thread (`resolve_scenes`).
-    pub fn from_loro(loro: LoroDoc, resolved: ResolvedScenes) -> Result<Self> {
+    /// derived off the UI thread (`derive_callable_scenes`).
+    pub fn from_loro(loro: LoroDoc, callable: CallableScenes) -> Result<Self> {
         let mut document = Self::of(loro);
-        document.resolved = resolved;
+        document.callable = callable;
         document.project()?;
         Ok(document)
     }
@@ -531,7 +533,7 @@ mod tests {
         assert!(!document.node(post).unwrap().payload.input_pins().is_empty());
     }
 
-    /// Two instances of one definition must not share a variable-ID scope.
+    /// Two placements of one scene must not share a variable-ID scope.
     #[test]
     fn each_placed_node_gets_its_own_instance_label() {
         let (mut document, mut minter) = document();

@@ -1,25 +1,22 @@
-//! What the nodes running a scene read from a file run: its definition,
+//! What the nodes placing a scene read from a file call: its `CallableScene`,
 //! derived from the scene's source and the assets it reads - never stored.
 //! Derived again when either changes, so an image relinked under an ISF is
-//! read anew.
+//! read anew, and the scene compiles again the next time a graph placing it
+//! is built.
 
 use super::store::StoredScene;
 use super::{Asset, AssetId, SceneId};
 use coollab_scenes::FileSource;
-use scene_format::{FileOnDisk, NodeDefinition, ResolvedScene, ResolvedScenes, SceneFormat};
+use scene_format::{CallableScene, CallableScenes, FileOnDisk};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use utils::{Result, internal_error};
 
-/// Of what a scene's definition is derived from: its name, its source, and
-/// the assets it reads - a revision bumped by a new file, a relink. Compared
-/// within a session only, so a hasher that is not stable across Rust
-/// versions is fine.
-fn definition_key(
-    name: &str,
-    source: &FileSource<AssetId>,
-    assets: &BTreeMap<AssetId, Asset>,
-) -> u64 {
+/// Of what a scene's `CallableScene` is derived from: its name, its source,
+/// and the assets it reads - a revision bumped by a new file, a relink.
+/// Compared within a session only, so a hasher that is not stable across
+/// Rust versions is fine.
+fn source_hash(name: &str, source: &FileSource<AssetId>, assets: &BTreeMap<AssetId, Asset>) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     name.hash(&mut hasher);
     source.hash(&mut hasher);
@@ -29,37 +26,56 @@ fn definition_key(
     hasher.finish()
 }
 
-/// What a node running the scene runs, its files located on disk from the
-/// project's `assets` - none read here, so it is cheap for an image, and
-/// only parses for an ISF.
-fn derive_definition(
+/// The scene a node calls, its files located on disk from the project's
+/// `assets` - none read here, so it is cheap for an image, and only parses
+/// for an ISF: its compile waits for a graph placing it. A scene that does
+/// not load says so on the nodes placing it.
+fn derive_scene(
     name: &str,
     source: &FileSource<AssetId>,
     assets: &BTreeMap<AssetId, Asset>,
-) -> Result<NodeDefinition> {
-    let on_disk = source.try_map_files(|file_name, id| {
+    source_hash: u64,
+) -> CallableScene {
+    let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
+        let (scene, _warnings) = CallableScene::of(name, source_hash, on_disk);
+        scene.signature()?;
+        Ok(scene)
+    });
+    loaded.unwrap_or_else(|error| {
+        let error = error
+            .context(format!("the scene '{name}' does not load"))
+            .fix("update it from where it came from, if that has a version that loads");
+        CallableScene::unloadable(name, source_hash, error)
+    })
+}
+
+/// `source`, each of its files located at the project's asset.
+fn locate_on_disk(
+    name: &str,
+    source: &FileSource<AssetId>,
+    assets: &BTreeMap<AssetId, Asset>,
+) -> Result<FileSource<FileOnDisk>> {
+    source.try_map_files(|file_name, id| {
         let asset = assets.get(id).ok_or_else(|| {
             internal_error!("the file '{file_name}' of '{name}' is not in the project")
         })?;
-        Ok::<_, utils::Error>(FileOnDisk {
+        Ok(FileOnDisk {
             path: asset.path(*id),
             content_hash: asset.content_hash,
         })
-    })?;
-    let (definition, _warnings) = on_disk.definition(name)?;
-    Ok(definition)
+    })
 }
 
-/// Brings `resolved` in line with the scenes read from files among `stored`,
-/// each resolved against `assets` again when what it is derived from moved:
-/// the ids whose definition changed, gone ones included, for the nodes running
-/// them to be instantiated anew.
-pub(super) fn refresh_resolved(
-    resolved: &mut ResolvedScenes,
+/// Brings `callable` in line with the scenes read from files among `stored`,
+/// each derived against `assets` again when what it is derived from moved:
+/// the ids whose scene changed, gone ones included, for the nodes placing
+/// them to read their pins anew.
+pub(super) fn refresh_callable_scenes(
+    callable: &mut CallableScenes,
     stored: &BTreeMap<SceneId, StoredScene>,
     assets: &BTreeMap<AssetId, Asset>,
 ) -> BTreeSet<SceneId> {
-    let mut changed: BTreeSet<SceneId> = resolved
+    let mut changed: BTreeSet<SceneId> = callable
         .ids()
         .filter(|id| {
             stored
@@ -69,42 +85,32 @@ pub(super) fn refresh_resolved(
         })
         .collect();
     for id in &changed {
-        resolved.remove(*id);
+        callable.remove(*id);
     }
     for (id, scene) in stored {
         let Some(source) = scene.source.file_source() else {
             continue;
         };
-        let key = definition_key(&scene.name, source, assets);
-        if resolved.get(*id).is_some_and(|known| known.key == key) {
+        let source_hash = source_hash(&scene.name, source, assets);
+        if callable
+            .get(*id)
+            .is_ok_and(|known| known.source_hash == source_hash)
+        {
             continue;
         }
-        let name = &scene.name;
-        let definition = derive_definition(name, source, assets).map_err(|error| {
-            error
-                .context(format!("the scene '{name}' does not load"))
-                .fix("update it from where it came from, if that has a version that loads")
-        });
-        resolved.insert(
-            *id,
-            ResolvedScene {
-                name: name.clone(),
-                definition,
-                key,
-            },
-        );
+        callable.insert(*id, derive_scene(&scene.name, source, assets, source_hash));
         changed.insert(*id);
     }
     changed
 }
 
-/// Every scene read from a file `loro` holds, resolved: what opening a
+/// Every scene read from a file `loro` holds, derived: what opening a
 /// project does off the UI thread, so the first projection finds them all up
 /// to date.
-pub fn resolve_scenes(loro: &loro::LoroDoc) -> Result<ResolvedScenes> {
+pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<CallableScenes> {
     let scenes = super::store::scenes(loro)?;
     let assets = super::store::assets(loro)?;
-    let mut resolved = ResolvedScenes::new();
-    refresh_resolved(&mut resolved, &scenes, &assets);
-    Ok(resolved)
+    let mut callable = CallableScenes::new();
+    refresh_callable_scenes(&mut callable, &scenes, &assets);
+    Ok(callable)
 }

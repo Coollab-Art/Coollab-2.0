@@ -1,8 +1,9 @@
-//! ISF (Interactive Shader Format) parsing and compilation. Entry points:
+//! ISF (Interactive Shader Format) parsing and compilation. The entry point is
 //! [`IsfSource`], an ISF as a scene holds it - its code and the files it
-//! reads - and [`DtnIsf`], the composite node built from it. [`ParsedIsf`] is
-//! its header and code once parsed, derived and never stored. See
-//! `105-Graph as Node and Ir Wrapper.md`.
+//! reads - which as a `SceneFormat` gives the ISF's pins and compiles it to a
+//! module of its own, called by every graph placing it. [`ParsedIsf`] is its
+//! header and code once parsed, derived and never stored. See
+//! `214-Scene Formats.md` and `224-Scenes as Called Functions.md`.
 
 mod compile;
 mod dtn_isf_render_size_expression;
@@ -13,7 +14,6 @@ mod parse;
 mod pass_nodes;
 mod source;
 
-pub use compile::DtnIsf;
 pub use dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
 pub use dtn_side_by_side::DtnSideBySide;
 pub use parse::{

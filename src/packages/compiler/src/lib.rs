@@ -1,5 +1,5 @@
-//! The app-agnostic compiler: it turns a graph of nodes into the flat,
-//! executable `Function` the `runtime` crate runs. A pure backend: it
+//! The app-agnostic compiler: it turns a graph of nodes into the `Module` the
+//! `runtime` crate runs. A pure backend: it
 //! takes a `DataGraph` and knows no scene format - the ISF and Shadertoy
 //! importers are the `isf` and `shadertoy` crates, built on the node
 //! vocabulary this crate exports. Nothing in this crate knows about Coollab;
@@ -29,8 +29,12 @@
 //!   ...) or for an image-domain operation (`DtnLoadImage`,
 //!   `DtnSquareRenderSize`). They expand away.
 //! - `renderer_3d` / `text` - composites standing for a whole renderer. They
-//!   expand away too. (The `isf` and `shadertoy` crates add the imported shader
-//!   formats, the same way.)
+//!   expand away too. (The `shadertoy` crate adds its imported shader format
+//!   the same way.)
+//!
+//! A scene - an ISF, an image file - is not a composite: its format compiles
+//! it to a `Module` of its own, once, and a `DtnCall` placing it links that
+//! module in, each call keeping its own state.
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IR nodes a pass

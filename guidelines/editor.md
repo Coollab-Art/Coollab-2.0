@@ -26,7 +26,7 @@ The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, with its ow
 
 ## Nodes and pins
 
-- **Only a placed node has pins: read them from its instance, never from a `NodeDefinition`** (`GraphNode::instance`, `181-Pins Belong to the Node.md`). A node not yet placed (a menu entry, a wire dropped on one) uses the definition-level `first_image_input` / `image_output_of`. An instance is derived from the authored state and the project's copy of its scene (`ResolvedScenes`, `document/copy.rs`): rebuild it, never edit it, and read a missing one as "nothing known yet". Don't reach behind it for the format a node was authored in: colour pins by `DataType`, and identify them by name, never by position (`176-ISF Pin Identity.md`).
+- **A placed node's pins are its scene's signature, read from the same `CallableScene` compilation places** (`GraphNode::signature`, `181-Pins Belong to the Node.md`), so the pins drawn and the pins compiled cannot disagree. A node not yet placed (a menu entry, a wire dropped on one) asks the scene's signature directly, through `first_image_input` / `image_output_of`. The signature is derived from the project's copy of the node's scene (`CallableScenes`, `document/copy.rs`): read it again, never edit it, and read a missing one as "nothing known yet". Don't reach behind it for the format a node was authored in: colour pins by `DataType`, and identify them by name, never by position (`176-ISF Pin Identity.md`).
 
 ## Staying buildable for the browser
 

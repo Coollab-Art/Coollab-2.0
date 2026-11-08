@@ -53,11 +53,17 @@ impl Module {
             .max()
     }
 
-    /// Every variable the module's functions declare.
+    /// Every variable the module's functions declare, each id once: two
+    /// functions may declare the same one - two scenes compiled on their own
+    /// from files of the same name, each reading the ISF builtin `TIME`.
+    // TODO(Variables) two declarations of one id are taken to be the same
+    // variable, unchecked: a real per-scene identity would make them distinct.
     pub fn all_variables(&self) -> Vec<&(VariableId, NamedVariable)> {
+        let mut seen = HashSet::new();
         self.functions
             .values()
             .flat_map(|function| function.variables.iter())
+            .filter(|(id, _)| seen.insert(id))
             .collect()
     }
 
@@ -143,6 +149,7 @@ impl ModuleBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use values::prelude::{TimeMetadata, TimeValue, ValueWithMetadata};
 
     fn calling(callee: FunctionId) -> Function {
         Function {
@@ -163,6 +170,32 @@ mod tests {
     fn a_call_to_a_function_not_added_is_refused() {
         let missing = FunctionId(Key::of(&"missing"));
         assert!(ModuleBuilder::new().add(calling(missing)).is_err());
+    }
+
+    /// A variable two functions declare is registered once, which a
+    /// blackboard requires.
+    #[test]
+    fn a_variable_two_functions_declare_is_one_variable() {
+        let time = (
+            VariableId::stable("Time", "trail.fs", "TIME"),
+            NamedVariable {
+                name: "Time".to_owned(),
+                value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
+            },
+        );
+        let mut module = ModuleBuilder::new();
+        module
+            .add(Function {
+                variables: vec![time.clone()],
+                ..Function::default()
+            })
+            .unwrap();
+        let entry = Function {
+            sources: vec![Source::GraphInput { slot: 0 }],
+            variables: vec![time],
+            ..Function::default()
+        };
+        assert_eq!(module.finish(entry).unwrap().all_variables().len(), 1);
     }
 
     #[test]

@@ -10,7 +10,8 @@ use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
-use isf::{DtnIsf, IsfSource};
+use isf::IsfSource;
+use scene_format::CallableScene;
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, ResultExt};
 use values::prelude::PathValue;
@@ -37,7 +38,8 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     })
 }
 
-/// Every ISF image input pin is wired to its own `DtnLoadImage` (see
+/// The ISF placed as the editor places a scene, a call of its own module.
+/// Every image input pin is wired to its own `DtnLoadImage` (see
 /// `test_image_for` for which picture); every value input pin becomes a
 /// blackboard variable, so the config json5's per-variant overrides reach it.
 fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
@@ -54,7 +56,9 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     // not a reason not to render it.
     let file_name = format!("{isf_stem}.fs");
     let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
-    let (mut node, _warnings) = DtnIsf::new(&isf, &file_name).context("Compilation failed")?;
+    let (scene, _warnings) = CallableScene::of(&file_name, 0, isf);
+    // Labelled after the file, which names the variables of its unwired pins.
+    let mut node = scene.call(isf_stem).context("Compilation failed")?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
         let mut load = DtnLoadImage::new();

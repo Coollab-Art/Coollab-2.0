@@ -11,10 +11,11 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::flat_color_fallback;
 use compiler::ir::*;
-use isf::{DtnIsf, IsfSource};
+use isf::IsfSource;
 use runtime::operations::prelude::FrameHistoryId;
-use std::collections::BTreeMap;
+use scene_format::CallableScene;
 use shadertoy::DtnShadertoy;
+use std::collections::BTreeMap;
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -52,8 +53,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let difference = {
-        let (mut difference, _) = DtnIsf::new(
-            &IsfSource {
+        let (scene, _) = CallableScene::of(
+            "difference.fs",
+            0,
+            IsfSource {
                 fragment: r#"
 /*{
 "INPUTS": [
@@ -71,8 +74,8 @@ void main() {
                 vertex: None,
                 files: BTreeMap::new(),
             },
-            "difference.fs",
-        )?;
+        );
+        let mut difference = scene.call("difference")?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference)

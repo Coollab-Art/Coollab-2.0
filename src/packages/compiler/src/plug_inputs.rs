@@ -38,8 +38,8 @@ const UNNAMED_SCOPE: &str = "<unnamed>";
 /// The variable `plug_unwired_value_inputs_with_variables` gives a pin, from
 /// the three things it is derived from: the node's label, the pin's display
 /// label and the pin's name. Public because an app that *writes* one of these
-/// variables - the editor, pushing a switcher's live scene into the selector it
-/// left unwired - has to name the same id, and deriving it twice is how the two
+/// variables - the editor, pushing the value the user set on a pin they left
+/// unwired - has to name the same id, and deriving it twice is how the two
 /// drift apart.
 pub fn variable_id_of_unwired_pin(node_label: &str, pin_label: &str, pin_name: &str) -> VariableId {
     VariableId::stable(pin_label, node_label, pin_name)

@@ -1,12 +1,15 @@
 //! An ISF as a scene: its source, which a library entry, a project's copy and
-//! an import hold, how it is read beside its file, and how a node runs it
-//! (`208-Project Assets.md`).
+//! an import hold, how it is read beside its file, and how it compiles to a
+//! module of its own (`208-Project Assets.md`).
 
-use crate::compile::base_name_of;
-use crate::{DtnIsf, parse_isf};
-use scene_format::{FileOnDisk, NodeDefinition, SceneFormat};
+use crate::compile::{add_isf_nodes, base_name_of, signature};
+use crate::parse_isf;
+use compiler::Signature;
+use compiler::ir::{DtnGraphInputDyn, IrGraph, codegen};
+use runtime::operations::Module;
+use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -109,9 +112,29 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Self::read_beside(folder, &file_name, &fragment)
     }
 
-    fn definition(&self, name: &str) -> Result<(NodeDefinition, Vec<Error>)> {
-        let (prototype, warnings) = DtnIsf::new(self, name)?;
-        Ok((NodeDefinition::new(name, Box::new(prototype)), warnings))
+    fn signature(&self, _name: &str) -> Result<(Signature, Vec<Error>)> {
+        signature(self)
+    }
+
+    /// `name` is the file's: its builtins and `PERSISTENT` buffers are named
+    /// after it, which no other function of a module sees.
+    fn compile(&self, name: &str) -> Result<Module> {
+        let (signature, _warnings) = signature(self)?;
+        let mut graph = IrGraph::new();
+        // Slot `i` reads the signature's `i`th input, which a call passes as
+        // its `i`th argument.
+        let input_producers: HashMap<_, _> = signature
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(slot, pin)| {
+                let producer = graph.add_node(DtnGraphInputDyn::new(slot, pin.data_type()));
+                (pin.name.clone(), producer)
+            })
+            .collect();
+        let image = add_isf_nodes(&mut graph, self, name, &input_producers)?;
+        graph.set_output(image);
+        codegen(&graph)
     }
 }
 
