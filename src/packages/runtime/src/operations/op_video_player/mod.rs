@@ -49,7 +49,7 @@ impl Execute for OpVideoPlayer {
         self.label.as_deref().unwrap_or("VideoPlayer")
     }
 
-    fn execute(&self, _ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, _ctx: &mut GpuContext) -> Result<Execution> {
         Err(video_player_unsupported().unwrap_or_else(|| {
             internal_error!("video playback is supported in this build, yet its stub ran")
         }))

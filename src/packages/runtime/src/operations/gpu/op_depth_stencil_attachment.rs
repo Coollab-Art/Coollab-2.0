@@ -25,7 +25,7 @@ impl Execute for OpDepthStencilAttachment {
         self.label.as_deref().unwrap_or("DepthStencilAttachment")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let image = ctx.resolve(&self.depth)?;
 
         // A connected clear value clears the depth to it; otherwise the pass loads
@@ -35,7 +35,7 @@ impl Execute for OpDepthStencilAttachment {
             None => wgpu::LoadOp::Load,
         };
 
-        Ok(vec![Data::DepthStencilAttachment(
+        Ok(Execution::Ready(vec![Data::DepthStencilAttachment(
             DepthStencilAttachmentData {
                 image,
                 depth_ops: wgpu::Operations {
@@ -43,6 +43,6 @@ impl Execute for OpDepthStencilAttachment {
                     store: wgpu::StoreOp::Store,
                 },
             },
-        )])
+        )]))
     }
 }

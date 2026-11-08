@@ -48,7 +48,7 @@ impl Execute for OpRenderPipeline {
         self.label.as_deref().unwrap_or("RenderPipeline")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
         let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
@@ -80,7 +80,7 @@ impl Execute for OpRenderPipeline {
             &bind_group_layouts,
             &vertex_buffer_layouts,
         )?;
-        Ok(vec![Data::RenderPipeline(Arc::new(RenderPipelineData {
+        Ok(Execution::Ready(vec![Data::RenderPipeline(Arc::new(RenderPipelineData {
             pipeline,
             vertex_step_modes: self
                 .vertex_buffer_layouts
@@ -97,7 +97,7 @@ impl Execute for OpRenderPipeline {
                 .as_ref()
                 .map(|depth_stencil| depth_stencil.format),
             bind_group_layouts,
-        }))])
+        }))]))
     }
 }
 

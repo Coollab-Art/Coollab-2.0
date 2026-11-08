@@ -41,7 +41,7 @@ impl Execute for OpUniformBuffer {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let mut buffer_data = vec![0u8; self.size as usize];
         let mut scratch = Vec::<u8>::new();
         for uniform in &self.uniforms {
@@ -50,7 +50,7 @@ impl Execute for OpUniformBuffer {
                 .copy_from_slice(&scratch);
         }
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
-        Ok(vec![Data::UniformBuffer(UniformBufferData { buffer })])
+        Ok(Execution::Ready(vec![Data::UniformBuffer(UniformBufferData { buffer })]))
     }
 }
 

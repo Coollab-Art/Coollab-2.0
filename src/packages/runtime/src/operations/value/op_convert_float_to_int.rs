@@ -27,12 +27,12 @@ impl Execute for OpConvertFloatToInt {
         self.label.as_deref().unwrap_or("Float to Int")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let float = ctx.resolve(&self.float)?;
-        Ok(vec![Data::Value(Value::Int(IntValue(float_as_int(
+        Ok(Execution::Ready(vec![Data::Value(Value::Int(IntValue(float_as_int(
             float.0,
             self.rounding,
-        ))))])
+        ))))]))
     }
 }
 

@@ -338,9 +338,18 @@ impl<'a> CallPull<'a> {
                 op,
             };
             let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, handed_over, key);
-            let outputs = operation
-                .execute(&mut ctx)
-                .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
+            let outputs = match operation.execute(&mut ctx) {
+                Ok(Execution::Ready(outputs)) => Ok(outputs),
+                Ok(Execution::Job(job)) => ctx
+                    .shared
+                    .spawner
+                    .spawn(job)
+                    .try_result()
+                    .internal_context("a job is still running, which no pull waits for yet")
+                    .and_then(|result| result),
+                Err(error) => Err(error),
+            }
+            .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
             (outputs, ctx.take_warnings())
         };
         {

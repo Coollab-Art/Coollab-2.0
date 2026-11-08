@@ -135,7 +135,7 @@ impl Execute for OpSampler {
         self.label.as_deref().unwrap_or("Sampler")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let magnification: SamplerFilter = ctx.resolve_enum(&self.magnification)?;
         let minification: SamplerFilter = ctx.resolve_enum(&self.minification)?;
         let mipmap_mode: MipmapMode = ctx.resolve_enum(&self.mipmap_mode)?;
@@ -183,6 +183,6 @@ impl Execute for OpSampler {
                 anisotropy_clamp: self.anisotropy,
                 ..Default::default()
             });
-        Ok(vec![Data::Sampler(sampler)])
+        Ok(Execution::Ready(vec![Data::Sampler(sampler)]))
     }
 }

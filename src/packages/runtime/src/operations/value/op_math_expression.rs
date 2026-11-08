@@ -69,7 +69,7 @@ impl Execute for OpMathExpression {
         self.label.as_deref().unwrap_or("Math Expression")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let expression = self.parsed()?;
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
@@ -83,7 +83,7 @@ impl Execute for OpMathExpression {
             format!("Failed to evaluate math expression \"{}\"", self.expression)
         })?;
         // Precision loss only happens here, at the f32 boundary.
-        Ok(vec![Data::Value(Value::Float(FloatValue(result)))])
+        Ok(Execution::Ready(vec![Data::Value(Value::Float(FloatValue(result)))]))
     }
 }
 

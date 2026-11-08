@@ -21,7 +21,7 @@ impl Execute for OpOrbitCamera {
         self.label.as_deref().unwrap_or("Orbit Camera")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let orbit = ctx.resolve(&self.orbit)?.0;
         let target = ctx.resolve(&self.target)?.0;
         let render_size = ctx.resolve(&self.render_size)?;
@@ -50,10 +50,10 @@ impl Execute for OpOrbitCamera {
         // Order must match the compiler's `OrbitCameraOutputs` field order - the
         // one link the `StaticOutputs` derive cannot make, since `runtime` can't
         // see that struct.
-        Ok(vec![
+        Ok(Execution::Ready(vec![
             Data::Value(Value::Mat4(Mat4Value(view_proj))),
             Data::Value(Value::Vec3(Vec3Value(eye))),
             Data::Value(Value::Mat4(Mat4Value(inv_view_proj))),
-        ])
+        ]))
     }
 }

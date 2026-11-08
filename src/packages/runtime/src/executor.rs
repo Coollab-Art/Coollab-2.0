@@ -5,6 +5,7 @@ use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::ImageData;
+use crate::jobs::{InlineSpawn, Spawn};
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -37,6 +38,9 @@ pub struct Runtime {
     /// What a relative file path resolves against. `None`: the working
     /// directory.
     files_root: Option<PathBuf>,
+    /// What runs the jobs ops hand off: `InlineSpawn` until the app sets
+    /// its own.
+    spawner: Arc<dyn Spawn>,
 }
 
 impl Runtime {
@@ -89,7 +93,15 @@ impl Runtime {
             audio: AudioService::new(),
             pull_count: 0,
             files_root: None,
+            spawner: Arc::new(InlineSpawn),
         }
+    }
+
+    /// What runs the jobs ops hand off - a file read, a decode - instead of
+    /// the pull: the app's scheduler. Without one, a job runs at once,
+    /// inside the pull.
+    pub fn set_spawner(&mut self, spawner: Arc<dyn Spawn>) {
+        self.spawner = spawner;
     }
 
     /// What the files a graph reads by a relative path are relative to: the
@@ -432,6 +444,7 @@ impl Runtime {
                 store: &runtime.store,
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
+                spawner: &*runtime.spawner,
             })?;
             finish_output(output, &mut runtime.texture_context(frame))
         });

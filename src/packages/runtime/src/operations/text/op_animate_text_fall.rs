@@ -32,7 +32,7 @@ impl Execute for OpAnimateTextFall {
         self.label.as_deref().unwrap_or("Animate Text Fall")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let rich_text = ctx.resolve(&self.text)?;
         let time = ctx.resolve(&self.time)?.0 as f32;
         let duration = ctx.resolve(&self.duration)?.0 as f32;
@@ -58,6 +58,6 @@ impl Execute for OpAnimateTextFall {
             char_index += 1;
         }
 
-        Ok(vec![Data::Value(Value::RichText(RichTextValue(rich_text)))])
+        Ok(Execution::Ready(vec![Data::Value(Value::RichText(RichTextValue(rich_text)))]))
     }
 }

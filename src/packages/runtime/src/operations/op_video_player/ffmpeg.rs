@@ -13,8 +13,9 @@ impl Execute for OpVideoPlayer {
         self.label.as_deref().unwrap_or("VideoPlayer")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         ctx.with_op_state(|playback: &mut Playback, ctx| self.play(playback, ctx))
+            .map(Execution::Ready)
     }
 }
 

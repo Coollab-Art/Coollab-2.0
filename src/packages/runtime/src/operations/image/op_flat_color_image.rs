@@ -18,16 +18,16 @@ impl Execute for OpFlatColorImage {
         self.label.as_deref().unwrap_or("FlatColorImage")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;
-        Ok(vec![Data::Image(ImageData::flat_color(
+        Ok(Execution::Ready(vec![Data::Image(ImageData::flat_color(
             ctx.output_key(0),
             color.r,
             color.g,
             color.b,
             color.a,
             size,
-        ))])
+        ))]))
     }
 }

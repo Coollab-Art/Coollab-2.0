@@ -1,3 +1,4 @@
+use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
@@ -33,23 +34,30 @@ impl Execute for OpDecodeImage {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let bytes = ctx.resolve(&self.data)?.0;
-        // TODO(Runtime) Decodes on the UI thread, inside the render: a Cpu-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
-        let image = image::load_from_memory(&bytes)
-            .context("Failed to decode image")
-            .fix("the data may be corrupt, or in a format we do not support")?;
-        let is_hdr = matches!(
-            image,
-            image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)
-        );
-        let color_space = if is_hdr {
-            ColorSpace::LinearRgb
-        } else {
-            ColorSpace::Srgb
-        };
-        let image_data =
-            ImageData::from_cpu(ctx.output_key(0), CpuImage(Arc::new(image)), color_space);
-        Ok(vec![Data::Image(image_data)])
+        let key = ctx.output_key(0);
+        Ok(Execution::Job(Job {
+            name: self.label().to_owned(),
+            lane: JobLane::Cpu,
+            run: Box::new(move || Ok(vec![Data::Image(decode(&bytes, key)?)])),
+        }))
     }
+}
+
+/// `bytes` decoded, as an image of `key`.
+fn decode(bytes: &[u8], key: Key) -> Result<ImageData> {
+    let image = image::load_from_memory(bytes)
+        .context("Failed to decode image")
+        .fix("the data may be corrupt, or in a format we do not support")?;
+    let is_hdr = matches!(
+        image,
+        image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)
+    );
+    let color_space = if is_hdr {
+        ColorSpace::LinearRgb
+    } else {
+        ColorSpace::Srgb
+    };
+    Ok(ImageData::from_cpu(key, CpuImage(Arc::new(image)), color_space))
 }

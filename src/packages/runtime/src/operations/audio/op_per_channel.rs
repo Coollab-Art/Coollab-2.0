@@ -23,7 +23,7 @@ impl Execute for OpPerChannel {
         self.label.as_deref().unwrap_or("PerChannel")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let audio_key = ctx.input_key(self.audio.from)?;
         let channels = ctx.resolve(&self.audio)?.into_channels();
 
@@ -48,8 +48,8 @@ impl Execute for OpPerChannel {
             }
         }
 
-        Ok(vec![Data::MultiChannelBuffer(MultiChannelBufferData::new(
+        Ok(Execution::Ready(vec![Data::MultiChannelBuffer(MultiChannelBufferData::new(
             result_channels,
-        ))])
+        ))]))
     }
 }

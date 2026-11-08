@@ -8,6 +8,7 @@ pub use state::CallPath;
 pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
+use crate::jobs::InlineSpawn;
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use call_pull::CallPull;
@@ -130,6 +131,8 @@ impl LoadedModule {
             store: context.store,
             audio_capture: None,
             files_root: context.files_root,
+            // Its slow ops' jobs run on the instantiating thread.
+            spawner: &InlineSpawn,
         };
         let mut warmed = Vec::new();
         let result = (|| -> Result<()> {

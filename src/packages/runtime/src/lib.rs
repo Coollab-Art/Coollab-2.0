@@ -25,6 +25,7 @@ pub mod gpu;
 mod graph;
 mod image_data;
 mod index_buffer_data;
+mod jobs;
 pub mod midi;
 // Native only: loads the NDI runtime as a native library.
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,6 +49,7 @@ pub use gpu::wgpu_context::{
 };
 pub use graph::Key;
 pub use image_data::{ColorSpace, ImageData, PendingReadback, ReadbackData};
+pub use jobs::{InlineSpawn, Job, JobCompleter, JobHandle, JobLane, PendingJobs, Spawn};
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};

@@ -30,7 +30,7 @@ impl Execute for OpResizeImage {
         self.label.as_deref().unwrap_or("ResizeImage")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
             placement: ctx.resolve_enum(&self.behaviour.placement)?,
@@ -47,6 +47,6 @@ impl Execute for OpResizeImage {
         input_image.as_gpu_texture(&mut ctx.texture_context())?;
 
         let resized = input_image.resized(target_size, behaviour, &mut ctx.texture_context())?;
-        Ok(vec![Data::Image(resized)])
+        Ok(Execution::Ready(vec![Data::Image(resized)]))
     }
 }

@@ -28,12 +28,12 @@ impl Execute for OpImageSizeComponent {
         })
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let size = ctx.resolve(&self.size)?;
         let component = match self.component {
             ImageSizeComponent::Width => size.0.width(),
             ImageSizeComponent::Height => size.0.height(),
         };
-        Ok(vec![Data::Value(Value::Int(IntValue(component.into())))])
+        Ok(Execution::Ready(vec![Data::Value(Value::Int(IntValue(component.into())))]))
     }
 }

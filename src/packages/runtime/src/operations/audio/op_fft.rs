@@ -25,15 +25,15 @@ impl Execute for OpFft {
         self.label.as_deref().unwrap_or("FFT")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let samples = ctx.resolve(&self.audio)?;
 
         if samples.is_empty() {
-            return Ok(vec![Data::Buffer(Arc::new(vec![
+            return Ok(Execution::Ready(vec![Data::Buffer(Arc::new(vec![
                 0.0;
                 self.output_sample_count
                     as usize
-            ]))]);
+            ]))]));
         }
 
         let length = samples.len();
@@ -43,7 +43,7 @@ impl Execute for OpFft {
         let magnitudes = compute_fft_magnitude(samples.as_slice(), &plan.0)?;
         let result = max_downsample(&magnitudes, self.output_sample_count as usize);
 
-        Ok(vec![Data::Buffer(Arc::new(result))])
+        Ok(Execution::Ready(vec![Data::Buffer(Arc::new(result))]))
     }
 }
 

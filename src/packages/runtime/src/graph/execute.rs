@@ -1,3 +1,4 @@
+use crate::jobs::Job;
 use crate::prelude::*;
 
 /// The contract every concrete `Op*` node implements. The runtime computes
@@ -14,8 +15,19 @@ pub trait Execute {
     /// Human-readable label for debugging and GPU resource labeling.
     fn label(&self) -> &str;
 
-    /// Run this op, resolving its input pins via `ctx`. Returns one `Data`
-    /// per output, in the order the compiler's node declares them; what degrades them
-    /// without failing goes to `ctx.warn`. See `125-Multi-Output Operations.md`.
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>>;
+    /// Run this op, resolving its input pins via `ctx`: its outputs, one
+    /// `Data` per output in the order the compiler's node declares them, or
+    /// the job that computes them when that is slow work - a file read, a
+    /// decode. What degrades them without failing goes to `ctx.warn`. See
+    /// `125-Multi-Output Operations.md` and `228-Async Ops as Jobs.md`.
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution>;
+}
+
+/// What running an op gives.
+#[derive(Debug)]
+pub enum Execution {
+    Ready(Vec<Data>),
+    /// Slow work the runtime hands to its spawner, whose result are the
+    /// op's outputs.
+    Job(Job),
 }

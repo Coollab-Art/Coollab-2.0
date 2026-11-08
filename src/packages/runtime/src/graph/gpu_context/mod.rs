@@ -5,6 +5,7 @@ mod resolve;
 
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
+use crate::jobs::Spawn;
 use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
@@ -59,6 +60,8 @@ pub struct SharedContext<'a> {
     /// What a relative file path resolves against; `None`: the working
     /// directory.
     pub files_root: Option<&'a Path>,
+    /// What runs the jobs the pull's ops hand off.
+    pub spawner: &'a dyn Spawn,
 }
 
 impl SharedContext<'_> {
@@ -72,6 +75,7 @@ impl SharedContext<'_> {
             store: self.store,
             audio_capture: self.audio_capture,
             files_root: self.files_root,
+            spawner: self.spawner,
         }
     }
 }

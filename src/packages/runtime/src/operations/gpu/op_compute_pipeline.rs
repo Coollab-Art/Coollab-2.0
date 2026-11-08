@@ -25,7 +25,7 @@ impl Execute for OpComputePipeline {
         self.label.as_deref().unwrap_or("ComputePipeline")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
         let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
@@ -45,10 +45,10 @@ impl Execute for OpComputePipeline {
             .collect::<Result<Vec<_>>>()?;
         let compute = ctx.resolve(&self.compute_shader)?;
         let pipeline = self.link(ctx.shared.gpu, &compute, &bind_group_layouts)?;
-        Ok(vec![Data::ComputePipeline(Arc::new(ComputePipelineData {
+        Ok(Execution::Ready(vec![Data::ComputePipeline(Arc::new(ComputePipelineData {
             pipeline,
             bind_group_layouts,
-        }))])
+        }))]))
     }
 }
 

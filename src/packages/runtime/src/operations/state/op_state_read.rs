@@ -23,7 +23,7 @@ impl Execute for OpStateRead {
         "StateRead"
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let steps_ago = ctx.resolve(&self.steps_ago)?.0;
         let declaration = ctx.state_declaration(self.id)?;
 
@@ -48,9 +48,9 @@ impl Execute for OpStateRead {
             .state_history(self.id)
             .and_then(|history| history.sample_steps_ago(ctx.step_count(), steps_ago))
         {
-            return Ok(vec![entry.value.data.clone()]);
+            return Ok(Execution::Ready(vec![entry.value.data.clone()]));
         }
 
-        Ok(vec![ctx.call(0, declaration.initial, &[])?.data])
+        Ok(Execution::Ready(vec![ctx.call(0, declaration.initial, &[])?.data]))
     }
 }

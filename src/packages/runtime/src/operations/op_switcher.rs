@@ -168,7 +168,7 @@ impl Execute for OpSwitcher {
         self.label.as_deref().unwrap_or("Switcher")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         if self.scenes.is_empty() {
             // A switcher with nothing to switch between still owes its consumer an
             // image, so it makes a transparent one - which needs a size, and a
@@ -178,14 +178,14 @@ impl Execute for OpSwitcher {
                 .render_size
                 .context("an empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either")
                 .fix("give the switcher a scene")?;
-            return Ok(vec![Data::Image(ImageData::flat_color(
+            return Ok(Execution::Ready(vec![Data::Image(ImageData::flat_color(
                 ctx.output_key(0),
                 0.,
                 0.,
                 0.,
                 0.,
                 render_size,
-            ))]);
+            ))]));
         }
         let IntValue(selected) = ctx.resolve(&self.active_scene)?;
         let index = self.wrap(selected);
@@ -206,7 +206,7 @@ impl Execute for OpSwitcher {
             if ctx.is_step() && is_fading {
                 ctx.change_switcher_state()?.crossfade = None;
             }
-            return Ok(vec![incoming.data]);
+            return Ok(Execution::Ready(vec![incoming.data]));
         };
 
         let outgoing = self.render_scene(crossfade.from_scene, ctx)?;
@@ -229,9 +229,9 @@ impl Execute for OpSwitcher {
             },
         ];
         // The transition's call comes after the scenes'.
-        Ok(vec![
+        Ok(Execution::Ready(vec![
             ctx.call(self.scenes.len(), transition.function, &arguments)?
                 .data,
-        ])
+        ]))
     }
 }

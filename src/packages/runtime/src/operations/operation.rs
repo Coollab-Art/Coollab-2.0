@@ -4,7 +4,7 @@
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::graph::{Data, Execute, GpuContext};
+use crate::graph::{Execute, Execution, GpuContext};
 use crate::operations::prelude::*;
 use crate::operations::video_player_unsupported;
 use utils::Result;
@@ -144,7 +144,7 @@ macro_rules! for_each_operation {
 
 impl Operation {
     /// Runs the op: what the runtime calls. See [`Execute::execute`].
-    pub fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    pub fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         for_each_operation!(self, op => op.execute(ctx))
     }
 

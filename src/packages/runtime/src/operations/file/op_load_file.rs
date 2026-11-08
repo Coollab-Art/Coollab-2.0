@@ -1,3 +1,4 @@
+use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
 use std::path::Path;
 #[cfg(target_arch = "wasm32")]
@@ -33,17 +34,25 @@ impl Execute for OpLoadFile {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let path = ctx.resolve(&self.path)?;
         if path.raw().as_os_str().is_empty() {
-            return Ok(vec![Data::Bytes(BytesData(Arc::new(vec![])))]);
+            return Ok(Execution::Ready(vec![Data::Bytes(BytesData(Arc::new(
+                vec![],
+            )))]));
         }
-        let bytes = read_file(ctx.shared.files_root, &path)?;
-        Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
+        let root = ctx.shared.files_root.map(Path::to_owned);
+        Ok(Execution::Job(Job {
+            name: format!("Read {}", path.raw().display()),
+            lane: JobLane::Io,
+            run: Box::new(move || {
+                let bytes = read_file(root.as_deref(), &path)?;
+                Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
+            }),
+        }))
     }
 }
 
-// TODO(Runtime) Runs on the UI thread, inside the render: a Blocking-lane job the runtime hands to a spawner, keeping the previous output meanwhile.
 /// A relative `path` is relative to `root`.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_file(root: Option<&Path>, path: &PathValue) -> Result<Vec<u8>> {

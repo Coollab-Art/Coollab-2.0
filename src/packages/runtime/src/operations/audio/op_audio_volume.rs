@@ -20,7 +20,7 @@ impl Execute for OpAudioVolume {
         self.label.as_deref().unwrap_or("Audio Volume")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
         let samples = ctx.resolve(&self.audio)?;
 
         let rms = if samples.is_empty() {
@@ -30,6 +30,6 @@ impl Execute for OpAudioVolume {
             (sum_of_squares / samples.len() as f32).sqrt()
         };
 
-        Ok(vec![Data::Value(Value::Float(FloatValue(rms.into())))])
+        Ok(Execution::Ready(vec![Data::Value(Value::Float(FloatValue(rms.into())))]))
     }
 }
