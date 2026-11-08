@@ -1,7 +1,7 @@
 use crate::{SceneFormat, SceneId};
 use compiler::Signature;
 use compiler::ir::DtnCall;
-use runtime::operations::Module;
+use runtime::operations::{AuthoredId, Module};
 use runtime::operations::prelude::Source;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -28,8 +28,8 @@ pub struct CallableScene {
 }
 
 impl CallableScene {
-    /// The scene of `source`, named `name`, which also scopes the ids it
-    /// declares: its signature read now, which is cheap, its compile left for
+    /// The scene of `source`, named `name`, which also scopes the variable
+    /// ids it declares: its signature read now, which is cheap, its compile left for
     /// its first use.
     pub fn from_source<S: SceneFormat + Send + Sync + 'static>(
         name: impl Into<String>,
@@ -104,9 +104,10 @@ impl CallableScene {
             .clone()
     }
 
-    /// A node placing it, labelled `label`: compiles it, the first time.
-    pub fn place(&self, label: impl Into<String>) -> Result<DtnCall> {
-        Ok(DtnCall::new(label, self.signature()?, self.module()?))
+    /// A node placing it, labelled `label`, placed by the node `site`:
+    /// compiles it, the first time.
+    pub fn place(&self, label: impl Into<String>, site: Option<AuthoredId>) -> Result<DtnCall> {
+        Ok(DtnCall::new(label, site, self.signature()?, self.module()?))
     }
 
     /// Every parameter the module's entry reads is an input of `signature`,

@@ -70,8 +70,9 @@ impl Document {
 
         let ui_nodes = graph
             .nodes()
-            .map(|(_, node)| UiNode {
+            .map(|(id, node)| UiNode {
                 instance_label: node.payload.instance_label().to_owned(),
+                site: id.authored_id(),
                 scene: node.payload.scene(),
             })
             .collect();

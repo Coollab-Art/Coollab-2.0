@@ -137,7 +137,8 @@ impl<'a> GpuContext<'a> {
         function: FunctionId,
         arguments: &[KeyedData],
     ) -> Result<CallOutcome> {
-        let path = self.scope.path.child(self.scope.op, slot);
+        let site = CallSite::of(self.scope.function, self.scope.op);
+        let path = self.scope.path.child(site, slot);
         let pulled = self.scope.module.pull(
             self.scope.state.reborrow(),
             function,

@@ -1,4 +1,5 @@
 use crate::random::random_u64;
+use runtime::operations::AuthoredId;
 pub use scene_format::SceneId;
 use utils::{Error, OptionExt, Result, ResultExt};
 
@@ -24,6 +25,17 @@ use utils::{Error, OptionExt, Result, ResultExt};
 pub struct NodeId {
     site: u64,
     counter: u64,
+}
+
+impl NodeId {
+    /// The node as the runtime knows it: what its scene's state is kept
+    /// under, across every edit.
+    pub fn authored_id(self) -> AuthoredId {
+        let mut hasher = utils::StableHasher::new();
+        hasher.write(&self.site.to_le_bytes());
+        hasher.write(&self.counter.to_le_bytes());
+        AuthoredId(hasher.finish())
+    }
 }
 
 impl std::fmt::Display for NodeId {

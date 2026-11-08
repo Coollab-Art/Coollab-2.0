@@ -1,16 +1,36 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
+/// A node the user placed, by an identity that survives every edit: what a
+/// call keeps its state under across a recompile (`CallPath`). Opaque - the
+/// app derives it from its own node identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AuthoredId(pub u64);
+
 /// Calls `function` with its arguments, each read from a pin: a scene placed
 /// in a graph, whose code is a function of the module rather than pasted into
 /// its caller. Its output is the callee's, which the callee keeps: a call
 /// is never published itself (`ExecutionPlan`).
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone)]
 pub struct OpCall {
     pub label: Option<String>,
     pub function: FunctionId,
     /// One per parameter of `function`, in its order.
     pub arguments: Vec<UntypedInputPin>,
+    /// The node it places, if one did: what its callee's state is kept
+    /// under.
+    pub site: Option<AuthoredId>,
+}
+
+/// Not the site: two placements of a scene with the same arguments compute
+/// the same output, and share it (`224-Scenes as Called Functions.md`), and a
+/// function is the same code whichever nodes it places.
+impl std::hash::Hash for OpCall {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.label.hash(hasher);
+        self.function.hash(hasher);
+        self.arguments.hash(hasher);
+    }
 }
 
 impl OpCall {
@@ -43,5 +63,34 @@ impl Execute for OpCall {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![output.data]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::Key;
+
+    /// Two placements of one scene compute one output, and the function
+    /// placing it is the same code, whichever nodes place it.
+    #[test]
+    fn the_site_enters_neither_the_op_key_nor_the_function_id() {
+        let mut functions = ModuleBuilder::new();
+        let scene = functions.add(Function::default()).unwrap();
+        let placed_by = |site| OpCall {
+            label: None,
+            function: scene,
+            arguments: vec![],
+            site: Some(AuthoredId(site)),
+        };
+        assert_eq!(Key::of(&placed_by(1)), Key::of(&placed_by(2)));
+        let placing = |site| Function {
+            operations: vec![Operation::Call(placed_by(site))],
+            ..Function::default()
+        };
+        assert_eq!(
+            functions.add(placing(1)).unwrap(),
+            functions.add(placing(2)).unwrap()
+        );
     }
 }

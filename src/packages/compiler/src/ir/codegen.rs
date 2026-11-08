@@ -45,8 +45,9 @@ pub(crate) fn codegen_function(root: &IrGraph, builder: &mut ModuleBuilder) -> R
     Ok(codegen.out)
 }
 
-/// Two nodes of one label share one state (`StateId::stable`).
-const SAME_LABEL_FIX: &str = "rename one of the two nodes: two nodes of one label share one state";
+/// Two nodes of one state id reach one state of their function.
+const SAME_ID_FIX: &str =
+    "give each state its own id: two nodes of one id within a function reach one state";
 
 struct Codegen<'a> {
     out: Function,
@@ -113,7 +114,7 @@ impl Codegen<'_> {
                 state.data_type,
                 state.history_depth,
             )
-            .fix(SAME_LABEL_FIX));
+            .fix(SAME_ID_FIX));
         }
         Ok(())
     }
@@ -279,7 +280,7 @@ impl Codegen<'_> {
                         "the state {:?} is written twice in one graph: a state has one writer",
                         node.state.id
                     )
-                    .fix(SAME_LABEL_FIX));
+                    .fix(SAME_ID_FIX));
                 }
                 let next = self.resolve_pin(view, memo, &node.next)?;
                 op_ref(self.out.add_operation(Operation::StateWrite(OpStateWrite {
@@ -913,6 +914,7 @@ impl Codegen<'_> {
                     label: Some(call.label.clone()),
                     function,
                     arguments,
+                    site: call.site,
                 })))
             }
             IrNode::VideoPlayer(op) => {
@@ -1888,7 +1890,7 @@ mod tests {
     #[test]
     fn state_ids_stay_distinct_across_a_nested_data_graph() {
         // Inner generator: owns a state and writes to it.
-        let inner_state = image_state(StateId::stable("test", "inner"));
+        let inner_state = image_state(StateId::named("inner"));
         let mut inner = DataGraph::new();
         let inner_read = {
             let mut inner_read = DtnStateRead::new(&inner_state);
@@ -1903,7 +1905,7 @@ mod tests {
         inner.set_output(inner_read);
 
         // Parent: its own state, and it inlines `inner`.
-        let parent_state = image_state(StateId::stable("test", "parent"));
+        let parent_state = image_state(StateId::named("parent"));
         assert_ne!(inner_state.id, parent_state.id);
         let mut parent = IrGraph::new();
         let parent_read = {
@@ -2721,8 +2723,8 @@ mod tests {
             output: OutputPinSpec::new("image", DataType::Image),
         };
         let mut graph = DataGraph::new();
-        let first = graph.add_node(DtnCall::new("first", &signature, scene.clone()));
-        graph.add_node(DtnCall::new("second", &signature, scene));
+        let first = graph.add_node(DtnCall::new("first", None, &signature, scene.clone()));
+        graph.add_node(DtnCall::new("second", None, &signature, scene));
         graph.set_output(first);
         let module = compile(Box::new(graph)).expect("the calls compile");
         assert_eq!(module.functions().count(), 2);

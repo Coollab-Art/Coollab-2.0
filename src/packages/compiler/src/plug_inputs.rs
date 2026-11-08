@@ -29,8 +29,8 @@ use variables::prelude::*;
 // TODO(Variables) two nodes with the same label (e.g. two layers using the same
 // ISF file) produce colliding variable IDs. Within one compilation unit codegen
 // now catches it; across units it still reaches `Blackboard::register`'s
-// debug_assert. Needs a real per-node identity - see `StateId::stable`,
-// which has the same weakness.
+// debug_assert. Needs a real per-node identity, as a call's state has
+// (`AuthoredId`).
 /// The scope a node with no label of its own gets. Every such node shares it,
 /// which is the collision the TODO below is about.
 const UNNAMED_SCOPE: &str = "<unnamed>";

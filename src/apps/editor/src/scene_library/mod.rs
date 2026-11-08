@@ -235,6 +235,7 @@ mod tests {
     use super::*;
     use crate::document::{Document, Edit, NewVersion, SceneId, new_scene_id};
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
+    use runtime::operations::AuthoredId;
 
     const GENERATOR: &str = r#"/*
 { "DESCRIPTION": "generator", "CATEGORIES": [], "INPUTS": [] }
@@ -326,6 +327,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 let ui_graph = UiGraph {
                     nodes: vec![UiNode {
                         instance_label: entry.name.clone(),
+                        site: AuthoredId(0),
                         scene: *scene,
                     }],
                     connections: vec![],

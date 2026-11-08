@@ -178,7 +178,7 @@ pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     }
 }
 
-fn collect_named_buffers(passes: &[isf::Pass], id_scope: &str) -> Vec<NamedBuffer> {
+fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
@@ -192,7 +192,7 @@ fn collect_named_buffers(passes: &[isf::Pass], id_scope: &str) -> Vec<NamedBuffe
             // and starts transparent, the expected ISF cleared-buffer start.
             let persistent_state = (pass.PERSISTENT == Some(true)).then(|| {
                 StateSpec::new(
-                    StateId::stable(id_scope, target),
+                    StateId::named(target),
                     NonZeroUsize::MIN,
                     flat_color_initial(ColorValue::new(0., 0., 0., 0.)),
                 )
@@ -676,7 +676,7 @@ out vec4 gl_FragColor;
 
 /// Appends the whole compiled ISF `source`, parsed as `isf`, into `graph`
 /// (UBOs, pipelines, one render pass per PASS), returning the final pass's
-/// image. `file_name` scopes the ids it declares. `input_producers` feeds
+/// image. `file_name` scopes the variable ids it declares. `input_producers` feeds
 /// each ISF input, by name: every input of its [`signature_of`] needs one.
 #[instrument(level = "debug", skip_all)]
 pub(crate) fn add_isf_nodes(
@@ -718,7 +718,7 @@ pub(crate) fn add_isf_nodes(
     };
 
     let passes = determine_passes(isf);
-    let named_buffers = collect_named_buffers(&passes, file_name);
+    let named_buffers = collect_named_buffers(&passes);
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
     // plus the new output-size fields to add to the shared UBO.
     let render_size_fields = compute_render_size_fields(&passes);

@@ -44,9 +44,10 @@ pub trait SceneFormat:
     /// what loaded differently from what the source asked for, for the app
     /// to show.
     ///
-    /// `id_scope` scopes the ids of what the scene's function declares - its
-    /// variables (an ISF's `TIME`), its frame histories (a `PERSISTENT`
-    /// buffer): two scenes compiled with the same one share them.
+    /// `id_scope` scopes the ids of the variables the scene's function
+    /// declares (an ISF's `TIME`): two scenes compiled with the same one
+    /// share them. Not its states' (a `PERSISTENT` buffer), which only have
+    /// to be unique within the function, each call keeping its own.
     fn signature(&self, id_scope: &str) -> Result<(Signature, Vec<Error>)>;
 
     /// `self` compiled to a module of its own whose entry takes and returns

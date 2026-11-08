@@ -2,7 +2,7 @@ use crate::Signature;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::Module;
+use runtime::operations::{AuthoredId, Module};
 use runtime::operations::prelude::DataType;
 use std::sync::Arc;
 
@@ -15,6 +15,9 @@ use std::sync::Arc;
 #[data_node(no_default)]
 pub struct DtnCall {
     pub label: String,
+    /// The node placing it, if one did: what its callee's state is kept
+    /// under, across a recompile (`OpCall::site`).
+    pub site: Option<AuthoredId>,
     module: Arc<Module>,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     output: OutputPinSpec,
@@ -22,10 +25,16 @@ pub struct DtnCall {
 
 impl DtnCall {
     /// A call of `module`, whose entry function takes and returns what
-    /// `signature` says.
-    pub fn new(label: impl Into<String>, signature: &Signature, module: Arc<Module>) -> Self {
+    /// `signature` says, placed by the node `site`.
+    pub fn new(
+        label: impl Into<String>,
+        site: Option<AuthoredId>,
+        signature: &Signature,
+        module: Arc<Module>,
+    ) -> Self {
         Self {
             label: label.into(),
+            site,
             module,
             arguments: signature.inputs.clone(),
             output: signature.output.clone(),
@@ -52,6 +61,7 @@ impl std::fmt::Debug for DtnCall {
         formatter
             .debug_struct("DtnCall")
             .field("label", &self.label)
+            .field("site", &self.site)
             .field("entry", &self.module.entry())
             .field("arguments", &self.arguments)
             .field("output", &self.output)

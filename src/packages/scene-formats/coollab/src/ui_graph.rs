@@ -10,6 +10,7 @@ use compiler::data_graph::{DataGraph, DataNode};
 use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
+use runtime::operations::AuthoredId;
 use runtime::operations::prelude::DtyImage;
 use scene_format::{CallableScenes, SceneId};
 use std::collections::HashMap;
@@ -27,6 +28,9 @@ pub struct UiNode {
     /// variable-ID scope of the pins left unwired, so two nodes sharing one
     /// produce colliding variable IDs - see [[Node Identity]].
     pub instance_label: String,
+    /// Which node it is, across every edit: what its scene's state is kept
+    /// under.
+    pub site: AuthoredId,
     /// The scene it places.
     pub scene: SceneId,
 }
@@ -96,7 +100,9 @@ fn add_node(
     index: UiNodeIndex,
 ) -> Result<()> {
     let ui_node = node_at(ui_graph, index)?;
-    let mut node = scenes.get(ui_node.scene)?.place(&ui_node.instance_label)?;
+    let mut node = scenes
+        .get(ui_node.scene)?
+        .place(&ui_node.instance_label, Some(ui_node.site))?;
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         // No node name in these errors: `build_data_graph` adds it.
@@ -266,6 +272,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
     fn ui_node(scene: SceneId, instance_label: &str) -> UiNode {
         UiNode {
             instance_label: instance_label.into(),
+            site: AuthoredId(utils::stable_hash(instance_label)),
             scene,
         }
     }

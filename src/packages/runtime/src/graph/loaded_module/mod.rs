@@ -5,7 +5,7 @@ mod state;
 mod tests;
 
 pub use state::CallPath;
-pub(crate) use state::{SimulationState, StateAccess};
+pub(crate) use state::{CallSite, SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};

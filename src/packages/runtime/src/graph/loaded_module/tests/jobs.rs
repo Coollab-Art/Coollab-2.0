@@ -370,6 +370,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
             label: None,
             function: scene,
             arguments: vec![],
+            site: None,
         })],
         output: Some(output_of(0)),
         ..Function::default()
@@ -475,6 +476,7 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
                 label: None,
                 function: scene,
                 arguments: vec![],
+                site: None,
             }),
             Operation::ImageSize(OpImageSize {
                 label: None,

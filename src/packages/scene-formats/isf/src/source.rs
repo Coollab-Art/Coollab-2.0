@@ -124,9 +124,10 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Ok((signature_of(&isf)?, isf.warnings))
     }
 
-    /// `id_scope` is the file's name: its builtins' variables and its
-    /// `PERSISTENT` buffers are named after it, so scenes of one name share
-    /// their variables across a module, while each call keeps its own state.
+    /// `id_scope` is the file's name: its builtins' variables are named after
+    /// it, so scenes of one name share their variables across a module. Its
+    /// `PERSISTENT` buffers' states are named after their TARGET alone, each
+    /// call keeping its own.
     fn compile(&self, id_scope: &str) -> Result<Module> {
         let isf = parse_isf(&self.fragment)?;
         let signature = signature_of(&isf)?;

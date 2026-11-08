@@ -1,5 +1,5 @@
 use crate::jobs::JobHandle;
-use crate::operations::SwitcherState;
+use crate::operations::{AuthoredId, OpCall, SwitcherState};
 use crate::prelude::*;
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,9 +9,6 @@ use utils::lock;
 /// Where a call is, from the entry function: a hash chain of the call sites
 /// that led to it. What a call's state is kept under, so the same function
 /// called from two places keeps two states.
-// TODO(Runtime) A call site is its op's index and a slot in the op, which a
-// recompile may move: state carried over across recompiles needs the
-// authored node's id instead (`222-Flat Module.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CallPath(Key);
 
@@ -20,10 +17,34 @@ impl CallPath {
         Self(Key::of(&"entry"))
     }
 
-    /// The path of the `slot`-th call `op` makes (a switcher's scene, a
+    /// The path of the `slot`-th call made at `site` (a switcher's scene, a
     /// per-channel body's channel).
-    pub(crate) fn child(self, op: OpIndex, slot: usize) -> Self {
-        Self(Key::of(&(self.0, op.0, slot)))
+    pub(crate) fn child(self, site: CallSite, slot: usize) -> Self {
+        Self(Key::of(&(self.0, site, slot)))
+    }
+}
+
+/// Where in its function an op making calls is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum CallSite {
+    /// The node the op places: the same across a recompile wherever the op
+    /// lands.
+    Authored(AuthoredId),
+    /// The op's index, for an op no node placed (one a format generates: a
+    /// state's initial, a channel's body, the switcher until its redesign),
+    /// which an edit of the function may move.
+    Op(OpIndex),
+}
+
+impl CallSite {
+    /// Where `op`, one of `function`'s ops, makes its calls.
+    pub(crate) fn of(function: &Function, op: OpIndex) -> Self {
+        match function.operations.get(op.0) {
+            Some(Operation::Call(OpCall {
+                site: Some(site), ..
+            })) => Self::Authored(*site),
+            _ => Self::Op(op),
+        }
     }
 }
 

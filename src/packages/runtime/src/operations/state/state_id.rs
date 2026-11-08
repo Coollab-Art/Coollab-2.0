@@ -5,15 +5,11 @@
 pub struct StateId(pub u64);
 
 impl StateId {
-    /// Derive an id from what the state *is*, so it survives recompilation -
-    /// the same scheme as `VariableId::stable`. Only has to be unique within
-    /// one function, since a state is kept per call (`CallPath`).
-    ///
-    /// TODO(Variables) `scope` is a human-authored label, so two nodes sharing
-    /// one collide, which codegen refuses when they land in one function. Same
-    /// root cause as the colliding variable ids in `plug_inputs.rs`; both need
-    /// a real per-node identity, and that must land before any public release.
-    pub fn stable(scope: &str, name: &str) -> Self {
-        Self(utils::stable_hash_two_strings(scope, name))
+    /// The id of the state `name`, which only has to be unique within its
+    /// function: a state is kept per call (`CallPath`). Derived from the name
+    /// alone, so it survives a recompile, and a rename of whatever holds the
+    /// function.
+    pub fn named(name: &str) -> Self {
+        Self(utils::stable_hash(name))
     }
 }

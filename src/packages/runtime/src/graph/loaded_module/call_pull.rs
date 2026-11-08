@@ -1,5 +1,5 @@
 use super::loaded_function::LoadedFunction;
-use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
+use super::state::{CallMemory, CallPath, CallSite, SimulationState, StateAccess};
 use super::{CallOutput, CallScope, LoadedModule, PlannedOutput, Pulled};
 use crate::graph::key_pass::{
     KeyContext, PlannedArgument, PlannedCall, PlannedCalls, op_key, planned_calls,
@@ -433,6 +433,7 @@ impl<'a> CallPull<'a> {
         shared: &SharedContext<'_>,
     ) -> Result<Vec<PlannedOutput>> {
         let mut planned: Vec<PlannedOutput> = Vec::with_capacity(calls.len());
+        let site = CallSite::of(&self.function.function, op);
         for call in calls {
             let argument_keys = call
                 .arguments
@@ -448,7 +449,7 @@ impl<'a> CallPull<'a> {
                 planned.push(PlannedOutput::PENDING);
                 continue;
             };
-            let path = self.path.child(op, call.slot);
+            let path = self.path.child(site, call.slot);
             planned.push(module.plan_call(
                 state,
                 call.function,
