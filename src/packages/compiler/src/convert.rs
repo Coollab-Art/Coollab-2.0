@@ -57,7 +57,6 @@ macro_rules! define_convert_to {
                 | DataType::RenderPipeline
                 | DataType::ComputePipeline
                 | DataType::BindGroupLayout
-                | DataType::BindGroup
                 | DataType::Sampler
                 | DataType::IndexBuffer
                 | DataType::VertexBuffer

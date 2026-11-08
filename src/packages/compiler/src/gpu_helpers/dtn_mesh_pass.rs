@@ -22,7 +22,7 @@ use utils::{Result, ResultExt, internal_error};
 /// and `add_vertex_buffer` differ only in where the buffer comes from, and mix
 /// freely (`163-Self-Describing Geometry Buffers.md`).
 ///
-/// It also builds the pipeline, layouts and bind groups it needs, but it is named
+/// It also builds the pipeline, layouts and uniform buffers it needs, but it is named
 /// for what it hands back rather than that machinery - see `144-Mesh Pass Naming.md`.
 /// ```ignore
 /// let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
@@ -343,7 +343,7 @@ impl TypedDataNode for DtnMeshPass {
 
         // A render pass writes through attachments, never storage textures, so
         // the reflected storage list is always empty here.
-        let (layouts, bind_groups, _) =
+        let (layouts, bindings, _) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
 
@@ -393,8 +393,8 @@ impl TypedDataNode for DtnMeshPass {
             if let Some(pin) = self.depth_stencil_attachment {
                 render_pass.set_depth_stencil_attachment(pin.require_producer()?);
             }
-            for (group_index, bind_group) in bind_groups {
-                render_pass.add_bind_group(group_index, bind_group);
+            for binding in bindings {
+                binding.add_to_render_pass(&mut render_pass);
             }
             // Same list the layouts came from, so the Nth buffer binds the slot
             // the Nth layout describes.
@@ -894,7 +894,7 @@ fn main() -> GBuffer {
     }
 
     /// End to end, with every reflected pin wired: the pass codegens, so the
-    /// reflected vertex layouts, buffers and bind groups all line up. Note no
+    /// reflected vertex layouts, buffers and bindings all line up. Note no
     /// `vertex_end` is connected - an indexed draw reads the count off the index
     /// buffer at execute, which is what lets per-frame geometry work at all.
     #[test]

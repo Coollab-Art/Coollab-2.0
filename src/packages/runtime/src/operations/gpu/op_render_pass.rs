@@ -1,16 +1,18 @@
 use crate::prelude::*;
+use crate::operations::gpu::create_bind_groups;
 use crate::vertex_buffer_data::VertexBufferData;
 
 #[derive(Debug, Clone, Hash)]
 pub struct OpRenderPass {
     pub label: Option<String>,
-    /// The linked pipeline to render with. Carries the output format. See
-    /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
+    /// The linked pipeline to render with. Carries the output format and the
+    /// bind group layouts. See `101-MakeShader and MakeRenderPipeline Nodes.md`.
     pub pipeline: InputPin<DtyRenderPipeline>,
-    /// The already-built bind groups, each paired with the `@group(N)` index it
-    /// is set at. Order-independent. An empty group (a `None` pipeline-layout
-    /// slot) simply has no entry. See `121-Render Pass Bind Group Indices.md`.
-    pub bind_groups: Vec<(u32, InputPin<DtyBindGroup>)>,
+    /// Every resource the shader binds, each at its `@group(N) @binding(M)`.
+    /// Order-independent. The pass builds its bind groups from them when it
+    /// runs, on the pipeline's layouts; codegen verified they cover each
+    /// layout exactly. See `121-Render Pass Bind Group Indices.md`.
+    pub bindings: Vec<BindingDesc>,
     pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
@@ -29,7 +31,7 @@ impl OpRenderPass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = Vec::new();
         inputs.push(self.pipeline.from);
-        inputs.extend(self.bind_groups.iter().map(|(_, pin)| pin.from));
+        inputs.extend(self.bindings.iter().map(BindingDesc::input));
         if let Some(dt) = &self.depth_stencil_attachment {
             inputs.push(dt.from);
         }
@@ -70,9 +72,6 @@ impl OpRenderPass {
             ));
         }
 
-        // The pipeline carries the output format we allocate the target with.
-        // Bind groups arrive already built, each tagged with the `@group(N)` it
-        // is set at (codegen verified it matches the pipeline's layout there).
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 
         let vertex_buffers_data = self
@@ -86,12 +85,6 @@ impl OpRenderPass {
             .as_ref()
             .map(|pin| ctx.resolve(pin))
             .transpose()?;
-
-        let bind_groups: Vec<(u32, wgpu::BindGroup)> = self
-            .bind_groups
-            .iter()
-            .map(|(group_index, pin)| Ok((*group_index, ctx.resolve(pin)?.bind_group)))
-            .collect::<Result<_>>()?;
 
         let mut color_attachment_images = Vec::new();
         let mut color_attachment_views = Vec::new();
@@ -117,6 +110,22 @@ impl OpRenderPass {
             } else {
                 (None, None, None)
             };
+
+        // Resolved after the attachments are taken (`guidelines/runtime.md`):
+        // a texture both bound and written reaches the pass on two pins, so it
+        // is never handed over and the write goes to a copy. Held as pooled
+        // allocations until the pass is recorded.
+        let bound_resources = self
+            .bindings
+            .iter()
+            .map(|binding| Ok((binding.group_index, binding.binding, binding.resolve(ctx)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let bind_groups = create_bind_groups(
+            ctx.shared.gpu,
+            self.label.as_deref(),
+            &pipeline_data.bind_group_layouts,
+            &bound_resources,
+        )?;
 
         // No pin = "everything the buffers hold", and each buffer knows how much
         // that is: an indexed draw counts indices, otherwise the per-vertex

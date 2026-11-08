@@ -1,22 +1,38 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin};
+use crate::pin::{
+    ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
+    connected_pin,
+};
 use runtime::operations::prelude::*;
 
-#[derive(Debug, Clone)]
-pub struct BindGroupSlot {
+/// Where a binding sits in a shader's interface: its `@group(N) @binding(M)`.
+/// A struct rather than two arguments because both are bare `u32`s: adjacent
+/// and silently swappable at a call site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BindingLocation {
     pub group_index: u32,
-    pub bind_group: InputPin<DtyBindGroup>,
+    pub binding: u32,
+}
+
+/// One resource a pass binds. The pin takes any producer; codegen checks its
+/// data type against the kind of binding the pipeline's layout declares there.
+#[derive(Debug, Clone)]
+pub struct BindingSlot {
+    pub location: BindingLocation,
+    pub resource: InputPin<TypedAtConstruction>,
 }
 
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnRenderPass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyRenderPipeline>,
-    /// Order-independent; each bind group carries the `@group(N)` it is set at.
-    /// An empty group simply has no entry.
-    #[data_node(pin_in = "bind_group")]
-    pub(crate) bind_groups: Vec<BindGroupSlot>,
+    /// Every resource the shader binds, each at its `@group(N) @binding(M)`.
+    /// Order-independent. The pass builds its bind groups from them when it
+    /// runs, on its pipeline's layouts; codegen errors unless they cover each
+    /// layout exactly. An empty group simply has no binding.
+    #[data_node(pin_in = "resource")]
+    pub(crate) bindings: Vec<BindingSlot>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// Order-*dependent*, unlike `bind_groups`: slot N is the fragment shader's
     /// `@location(N)`, and must line up with the connected pipeline's Nth
@@ -47,20 +63,21 @@ impl DtnRenderPass {
         Self::default()
     }
 
-    /// Set a bind group at `@group(N)` (pin named `bind_group_N` after it).
-    /// Order-independent; an empty group simply has no entry. Codegen errors on
-    /// a group the pipeline's layout doesn't declare, or set twice.
-    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(
+    /// Bind `producer` at `location`, through a pin named `name` (the shader's
+    /// name for the binding, for display). The allowed producer types are
+    /// `UniformBuffer` (a buffer binding), `Image`/`Depth` (a texture binding)
+    /// and `Sampler` (a sampler binding). Codegen errors on a location the
+    /// pipeline's layout doesn't declare, or bound twice.
+    pub fn add_binding(
         &mut self,
-        group_index: u32,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin(format!("bind_group_{group_index}"), producer);
-        self.bind_groups.push(BindGroupSlot {
-            group_index,
-            bind_group: pin,
+        name: impl Into<String>,
+        location: BindingLocation,
+        producer: impl IntoOutputPin,
+    ) {
+        self.bindings.push(BindingSlot {
+            location,
+            resource: InputPin::new_connected(name, producer),
         });
-        result
     }
 
     /// Add a color attachment the pass renders into. `name` also names the

@@ -347,7 +347,7 @@ fn render_pass(
     Operation::RenderPass(Box::new(OpRenderPass {
         label: None,
         pipeline: InputPin::new(output_of(2)),
-        bind_groups: vec![],
+        bindings: vec![],
         depth_stencil_attachment: depth_stencil_attachment.map(InputPin::new),
         color_attachments: color_attachments.into_iter().map(InputPin::new).collect(),
         vertex_buffers: vec![],

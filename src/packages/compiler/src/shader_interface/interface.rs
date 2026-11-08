@@ -7,13 +7,13 @@
 //! `DtnMeshPass`, `DtnAllInOneComputePass`) so a pass's pin surface is
 //! derived in exactly one place; see `141-Geometry Pass Node.md`.
 
-use super::BindGroupLayouts;
 use super::bind_group_layout::BindGroupLayout;
+use super::{BindGroupLayouts, PassBinding};
 use super::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
 use crate::data_graph::GraphBuilder;
 use crate::ir::{DtnUniformBuffer, UboLayout};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
-use runtime::operations::prelude::{DataType, DtyBindGroup};
+use runtime::operations::prelude::DataType;
 use runtime::operations::wgpu;
 use std::collections::{HashMap, HashSet};
 use utils::{Result, internal_error, unsupported_error, user_error};
@@ -131,17 +131,11 @@ impl ShaderInterface {
     }
 
     /// Appends the interface's IR nodes into `graph`: a `DtnUniformBuffer` per
-    /// uniform block (each `inputs` field pin moves into its buffer), the shared
-    /// layout nodes, and one bind group per non-empty group *except* the groups
-    /// holding storage textures, which the pass builds itself. Returns the
-    /// layouts (to connect to the pipeline), the `(group index, bind group)`
-    /// pairs to add to the pass, and the storage textures it must allocate.
-    /// Every pin in `inputs` must be connected: their producers are forwarded
-    /// into the bind groups here, so they can't wait for codegen.
-    #[expect(
-        clippy::type_complexity,
-        reason = "the tuple spells the pass's three wiring steps; an alias would hide them"
-    )]
+    /// uniform block (each `inputs` field pin moves into its buffer) and the
+    /// layout nodes. Returns the layouts (to connect to the pipeline), the
+    /// resources to bind on the pass, and the storage textures it must
+    /// allocate. Every pin in `inputs` must be connected: their producers are
+    /// forwarded into the pass's bindings here, so they can't wait for codegen.
     pub(crate) fn add_to_graph(
         self,
         graph: &mut impl GraphBuilder,
@@ -149,7 +143,7 @@ impl ShaderInterface {
         label_prefix: &str,
     ) -> Result<(
         BindGroupLayouts,
-        Vec<(u32, OutputPin<DtyBindGroup>)>,
+        Vec<PassBinding>,
         Vec<StorageTextureBinding>,
     )> {
         let (mut entries_per_group, mut ubo_field_pins) =
@@ -171,33 +165,23 @@ impl ShaderInterface {
                 .push((ubo.binding_name, uniform_buffer.into_output_pin()));
         }
 
-        let mut layouts =
-            BindGroupLayouts::add_to_graph(graph, self.bind_group_layouts, label_prefix);
-        for storage_texture in &self.storage_textures {
-            layouts.delegate_group_to_caller(storage_texture.group_index);
-        }
-        let mut bind_groups = Vec::new();
+        let layouts = BindGroupLayouts::add_to_graph(graph, self.bind_group_layouts, label_prefix);
+        let mut bindings = Vec::new();
         for (group_index, entries) in entries_per_group.into_iter().enumerate() {
             if entries.is_empty() {
-                // An empty group has no layout node and needs no bind group; a
-                // storage group has no entries here either, and is the pass's.
+                // An empty group has no layout and binds nothing; a storage
+                // group has no entries here either, and is the pass's.
                 continue;
             }
-            bind_groups.push(layouts.build_bind_group(
-                graph,
-                group_index as u32,
-                Some(format!("{label_prefix} bind group {group_index}")),
-                entries,
-            )?);
+            bindings.extend(layouts.bindings_of_group(group_index as u32, entries)?);
         }
-        layouts.verify_all_bind_groups_created()?;
 
-        Ok((layouts, bind_groups, self.storage_textures))
+        Ok((layouts, bindings, self.storage_textures))
     }
 }
 
-/// A group holding a storage texture is built by the pass (it owns the
-/// textures), so it cannot also hold bindings the pass knows nothing about.
+/// The pass allocates the storage textures it writes, and the frontend binds
+/// the rest by group, so a group holding a storage texture holds nothing else.
 /// Mixed groups are a later relaxation; today the shader author splits them.
 fn verify_storage_groups_are_pure(
     bind_group_layouts: &[BindGroupLayout],
@@ -210,7 +194,7 @@ fn verify_storage_groups_are_pure(
             .find(|entry| !matches!(entry.entry.ty, wgpu::BindingType::StorageTexture { .. }))
         {
             return Err(user_error!(
-                "@group({}) holds the storage texture '{}' alongside '{}', but a group with storage textures may hold nothing else, since the pass builds it",
+                "@group({}) holds the storage texture '{}' alongside '{}', but a group with storage textures may hold nothing else",
                 storage_texture.group_index,
                 storage_texture.name,
                 offender.name

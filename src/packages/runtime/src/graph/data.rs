@@ -1,5 +1,5 @@
 use crate::audio::MultiChannelBufferData;
-use crate::gpu::cache_store::{PooledBuffer, PooledTexture};
+use crate::gpu::cache_store::PooledBuffer;
 use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
@@ -27,7 +27,6 @@ pub enum Data {
     RenderPipeline(Arc<RenderPipelineData>),
     ComputePipeline(Arc<ComputePipelineData>),
     BindGroupLayout(BindGroupLayoutData),
-    BindGroup(BindGroupData),
     Sampler(wgpu::Sampler),
     VertexBuffer(VertexBufferData),
     IndexBuffer(IndexBufferData),
@@ -61,7 +60,6 @@ impl Data {
             | Data::RenderPipeline(_)
             | Data::ComputePipeline(_)
             | Data::BindGroupLayout(_)
-            | Data::BindGroup(_)
             | Data::Sampler(_)
             | Data::VertexBuffer(_)
             | Data::IndexBuffer(_)
@@ -88,7 +86,6 @@ impl Data {
             | Data::RenderPipeline(_)
             | Data::ComputePipeline(_)
             | Data::BindGroupLayout(_)
-            | Data::BindGroup(_)
             | Data::Sampler(_)
             | Data::VertexBuffer(_)
             | Data::IndexBuffer(_)
@@ -118,25 +115,6 @@ pub struct BindGroupLayoutData {
     pub layout: wgpu::BindGroupLayout,
 }
 
-#[derive(Clone, Debug)]
-pub struct BindGroupData {
-    pub bind_group: wgpu::BindGroup,
-    /// The pooled allocations the bind group binds: a view or a binding does
-    /// not keep them out of reuse, so a cached bind group holds them itself -
-    /// else releasing their producer's output would hand them to the next
-    /// acquire while this still binds them.
-    #[expect(
-        dead_code,
-        reason = "held to keep the textures out of reuse, never read"
-    )]
-    pub(crate) bound_textures: Vec<PooledTexture>,
-    #[expect(
-        dead_code,
-        reason = "held to keep the buffers out of reuse, never read"
-    )]
-    pub(crate) bound_buffers: Vec<PooledBuffer>,
-}
-
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is
 /// cheap to clone (Arc internally) so downstream render-pass nodes can bind
 /// it without copying.
@@ -164,12 +142,18 @@ pub struct RenderPipelineData {
     /// modes, not the strides, so the pass still cannot derive a count from a
     /// buffer's byte size (see `141-Geometry Pass Node.md`).
     pub vertex_step_modes: Vec<wgpu::VertexStepMode>,
+    /// The layouts it was created with, one per `@group(N)` (`None` for an
+    /// empty group): a pass builds its bind groups on them, so a group and
+    /// the pipeline can never disagree on a layout.
+    pub bind_group_layouts: Vec<Option<wgpu::BindGroupLayout>>,
 }
 
 /// A linked compute pipeline produced by `OpComputePipeline`.
 #[derive(Clone, Debug)]
 pub struct ComputePipelineData {
     pub pipeline: wgpu::ComputePipeline,
+    /// The layouts it was created with, as `RenderPipelineData::bind_group_layouts`.
+    pub bind_group_layouts: Vec<Option<wgpu::BindGroupLayout>>,
 }
 
 #[derive(Clone, Debug)]

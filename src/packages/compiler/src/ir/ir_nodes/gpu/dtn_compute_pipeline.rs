@@ -5,9 +5,9 @@ use crate::pin::{ConnectInto, InputPin, connected_pin};
 use runtime::operations::prelude::*;
 
 /// Links a compute shader module into a compute pipeline, against the bind-group
-/// layouts arriving through pins - the same `DtnBindGroupLayout` nodes the bind
-/// groups are built from, so the layout is shared by identity. Outputs a
-/// `ComputePipeline`. The render twin is `DtnRenderPipeline`.
+/// layouts arriving through pins. Outputs a `ComputePipeline`, which carries
+/// those layouts on to the compute pass building its bind groups. The render
+/// twin is `DtnRenderPipeline`.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnComputePipeline {
     pub label: Option<String>,

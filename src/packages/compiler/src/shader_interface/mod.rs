@@ -20,7 +20,7 @@ mod reflect;
 mod vertex_attributes;
 
 pub use bind_group_layout::*;
-pub use bind_group_layouts::BindGroupLayouts;
+pub use bind_group_layouts::{BindGroupLayouts, PassBinding};
 pub(crate) use color_outputs::ColorOutputs;
 pub(crate) use interface::{ShaderInterface, StorageTextureBinding};
 pub use reflect::*;

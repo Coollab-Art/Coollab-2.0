@@ -17,7 +17,7 @@ use crate::ir;
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use runtime::operations::wgpu;
 use std::collections::HashMap;
-use utils::OptionExt;
+use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
@@ -151,17 +151,8 @@ impl Codegen<'_> {
             IrNode::RenderPass(render_pass) => {
                 let pipeline =
                     InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
-                let bind_groups = render_pass
-                    .bind_groups
-                    .iter()
-                    .map(|slot| {
-                        Ok((
-                            slot.group_index,
-                            InputPin::new(self.resolve_pin(view, memo, &slot.bind_group)?),
-                        ))
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                self.verify_render_pass_bind_groups(&pipeline, &bind_groups)?;
+                let bindings =
+                    self.codegen_bindings(view, memo, pipeline.from, &render_pass.bindings, &[])?;
                 let depth_stencil_attachment =
                     self.resolve_optional_pin(view, memo, &render_pass.depth_stencil_attachment)?;
                 let color_attachments = render_pass
@@ -188,7 +179,7 @@ impl Codegen<'_> {
                         .add_operation(Operation::RenderPass(Box::new(OpRenderPass {
                             label: render_pass.label.clone(),
                             pipeline,
-                            bind_groups,
+                            bindings,
                             depth_stencil_attachment,
                             color_attachments,
                             vertex_buffers,
@@ -203,42 +194,23 @@ impl Codegen<'_> {
             IrNode::ComputePass(compute_pass) => {
                 let pipeline =
                     InputPin::new(self.resolve_pin(view, memo, &compute_pass.pipeline)?);
-                let bind_groups = compute_pass
-                    .bind_groups
+                let storage_locations: Vec<BindingLocation> = compute_pass
+                    .storage_outputs
                     .iter()
-                    .map(|slot| {
-                        Ok((
-                            slot.group_index,
-                            InputPin::new(self.resolve_pin(view, memo, &slot.bind_group)?),
-                        ))
+                    .map(|slot| BindingLocation {
+                        group_index: slot.output.group_index,
+                        binding: slot.output.binding,
                     })
-                    .collect::<Result<Vec<_>>>()?;
-                let storage_group_layouts = compute_pass
-                    .storage_group_layouts
-                    .iter()
-                    .map(|slot| {
-                        Ok((
-                            slot.group_index,
-                            InputPin::new(self.resolve_pin(view, memo, &slot.layout)?),
-                        ))
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                self.verify_compute_pass_bind_groups(
-                    &pipeline,
-                    &bind_groups,
-                    &storage_group_layouts,
+                    .collect();
+                let bindings = self.codegen_bindings(
+                    view,
+                    memo,
+                    pipeline.from,
+                    &compute_pass.bindings,
+                    &storage_locations,
                 )?;
                 let mut storage_outputs = Vec::with_capacity(compute_pass.storage_outputs.len());
                 for slot in &compute_pass.storage_outputs {
-                    if !storage_group_layouts
-                        .iter()
-                        .any(|(group_index, _)| *group_index == slot.output.group_index)
-                    {
-                        return Err(internal_error!(
-                            "the compute pass writes a storage texture at group {}, but declares no storage group layout there",
-                            slot.output.group_index
-                        ));
-                    }
                     storage_outputs.push(StorageOutputDesc {
                         group_index: slot.output.group_index,
                         binding: slot.output.binding,
@@ -257,8 +229,7 @@ impl Codegen<'_> {
                         .add_operation(Operation::ComputePass(Box::new(OpComputePass {
                             label: compute_pass.label.clone(),
                             pipeline,
-                            bind_groups,
-                            storage_group_layouts,
+                            bindings,
                             storage_outputs,
                             workgroup_count_x,
                             workgroup_count_y,
@@ -307,10 +278,6 @@ impl Codegen<'_> {
                     layout: node.layout.clone(),
                 }),
             )),
-            IrNode::BindGroup(bind_group) => {
-                let op = self.codegen_bind_group(view, memo, bind_group)?;
-                op_ref(self.out.add_operation(Operation::BindGroup(op)))
-            }
             IrNode::Sampler(node) => {
                 let magnification =
                     InputPin::new(self.resolve_pin(view, memo, &node.magnification)?);
@@ -1014,123 +981,123 @@ impl Codegen<'_> {
         })
     }
 
-    /// A binding with no entry, an entry at a binding the layout doesn't
-    /// declare (or at one twice), or a resource kind mismatching the declared
-    /// binding type all fail here instead of as an uncaptured wgpu device error
-    /// at render time. See `115-Bind Groups and Layouts as IR Nodes.md`,
+    /// A pass's bindings, checked against the layouts its pipeline links: each
+    /// layout's every binding bound exactly once, by a producer of the kind it
+    /// declares, and nothing bound where no layout declares a binding. Fails
+    /// here instead of as a wgpu validation error at render time. `elsewhere`
+    /// are the locations the pass fills itself (a compute pass's storage
+    /// outputs). See `115-Bind Groups and Layouts as IR Nodes.md`,
     /// `114-Positional Runtime Bind Groups.md` and
-    /// `149-Bind Group Slots on Pins.md`.
-    fn codegen_bind_group(
+    /// `121-Render Pass Bind Group Indices.md`.
+    fn codegen_bindings(
         &mut self,
         view: &GraphView,
         memo: &mut Memo,
-        bind_group: &DtnBindGroup,
-    ) -> Result<OpBindGroup> {
-        // Resolve every entry pin up front: the layout op lookup below borrows
+        pipeline: OutputPinRef,
+        slots: &[BindingSlot],
+        elsewhere: &[BindingLocation],
+    ) -> Result<Vec<BindingDesc>> {
+        // Resolve every pin up front: the layout lookups below borrow
         // `self.out`, which `resolve_pin` mutates.
-        let mut resolved = Vec::with_capacity(bind_group.entries.len());
-        for entry in &bind_group.entries {
+        let mut resolved = Vec::with_capacity(slots.len());
+        for slot in slots {
             resolved.push((
-                entry.binding,
-                entry.pin.data_type(),
-                self.resolve_pin(view, memo, &entry.pin)?,
+                slot.location,
+                slot.resource.name.as_str(),
+                slot.resource.data_type(),
+                self.resolve_pin(view, memo, &slot.resource)?,
             ));
         }
-        let layout = InputPin::new(self.resolve_pin(view, memo, &bind_group.layout)?);
-        let OutputPinRef::Operation { op, .. } = layout.from else {
+        let mut bindings = Vec::with_capacity(resolved.len());
+        let mut covered_elsewhere = 0;
+        for (group_index, layout) in self.pipeline_layouts(pipeline)?.into_iter().enumerate() {
+            let group_index = group_index as u32;
+            let Some(layout) = layout else { continue };
+            for layout_entry in self.layout_entries(layout.from)? {
+                let location = BindingLocation {
+                    group_index,
+                    binding: layout_entry.binding,
+                };
+                if elsewhere.contains(&location) {
+                    covered_elsewhere += 1;
+                    continue;
+                }
+                let Some((_, name, data_type, from)) = resolved
+                    .iter()
+                    .find(|(slot_location, ..)| *slot_location == location)
+                else {
+                    return Err(internal_error!(
+                        "the pipeline's layout declares binding {} in group {group_index}, but the pass binds nothing there",
+                        location.binding
+                    ));
+                };
+                bindings.push(BindingDesc {
+                    group_index,
+                    binding: location.binding,
+                    resource: binding_resource(&layout_entry.ty, *data_type, *from)
+                        .with_context(|| format!("binding '{name}'"))?,
+                });
+            }
+        }
+        if bindings.len() != resolved.len() || covered_elsewhere != elsewhere.len() {
+            // A binding where no layout declares one, or two at one location
+            // (each declared location matched at most once above).
+            let offenders: Vec<&str> = resolved
+                .iter()
+                .enumerate()
+                .filter(|(index, (location, ..))| {
+                    let undeclared = !bindings.iter().any(|binding| {
+                        binding.group_index == location.group_index
+                            && binding.binding == location.binding
+                    });
+                    let duplicate = resolved[..*index]
+                        .iter()
+                        .any(|(earlier, ..)| earlier == location);
+                    undeclared || duplicate
+                })
+                .map(|(_, (_, name, ..))| *name)
+                .collect();
             return Err(internal_error!(
-                "a bind group's 'layout' pin must be fed by a BindGroupLayout"
+                "the pass binds resources where its pipeline's layouts declare no binding (or two at one binding): {}",
+                offenders.join(", ")
+            ));
+        }
+        Ok(bindings)
+    }
+
+    /// The layouts the pipeline feeding a pass links, positional (index =
+    /// `@group(N)`, `None` an empty group).
+    fn pipeline_layouts(
+        &self,
+        pipeline: OutputPinRef,
+    ) -> Result<Vec<Option<InputPin<DtyBindGroupLayout>>>> {
+        let OutputPinRef::Operation { op, .. } = pipeline else {
+            return Err(internal_error!(
+                "a pass's 'pipeline' pin must be fed by a pipeline"
+            ));
+        };
+        match &self.out.operations[op.0] {
+            Operation::RenderPipeline(pipeline) => Ok(pipeline.bind_group_layouts.clone()),
+            Operation::ComputePipeline(pipeline) => Ok(pipeline.bind_group_layouts.clone()),
+            _ => Err(internal_error!(
+                "a pass's 'pipeline' pin must be fed by a pipeline"
+            )),
+        }
+    }
+
+    /// The entries of the layout a pipeline's layout pin reads.
+    fn layout_entries(&self, layout: OutputPinRef) -> Result<Vec<wgpu::BindGroupLayoutEntry>> {
+        let OutputPinRef::Operation { op, .. } = layout else {
+            return Err(internal_error!(
+                "a pipeline's layout pins must be fed by BindGroupLayouts"
             ));
         };
         let Operation::BindGroupLayout(layout_op) = &self.out.operations[op.0] else {
             return Err(internal_error!(
-                "a bind group's 'layout' pin must be fed by a BindGroupLayout"
+                "a pipeline's layout pins must be fed by BindGroupLayouts"
             ));
         };
-        let layout_entries = layout_op.layout.entries.clone();
-        // The entry list follows the layout's declared interface, so wiring
-        // order can't drift.
-        let mut entries = Vec::with_capacity(layout_entries.len());
-        for layout_entry in &layout_entries {
-            let Some((_, data_type, from)) = resolved
-                .iter()
-                .find(|(binding, ..)| *binding == layout_entry.binding)
-            else {
-                return Err(internal_error!(
-                    "the layout declares binding {} but the bind group has no entry for it",
-                    layout_entry.binding
-                ));
-            };
-            // The entry pin carries its producer's data type (see
-            // `117-Typed Producers.md`), so the resource kind is derived from
-            // it and checked against the layout's declared binding type here.
-            let resource = match (&layout_entry.ty, data_type) {
-                (wgpu::BindingType::Buffer { .. }, DataType::UniformBuffer) => {
-                    BindingResourceDesc::UniformBuffer(InputPin::new(*from))
-                }
-                (
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        ..
-                    },
-                    DataType::Depth,
-                ) => BindingResourceDesc::DepthTexture(InputPin::new(*from)),
-                // Any non-depth texture binding takes a color `Image` producer;
-                // the guard keeps a color image out of a depth binding (and the
-                // arm above keeps depth out of a color binding). See
-                // `127-Depth Texture Type.md`.
-                (wgpu::BindingType::Texture { sample_type, .. }, DataType::Image)
-                    if *sample_type != wgpu::TextureSampleType::Depth =>
-                {
-                    BindingResourceDesc::Texture(InputPin::new(*from))
-                }
-                (wgpu::BindingType::Sampler(_), DataType::Sampler) => {
-                    BindingResourceDesc::Sampler(InputPin::new(*from))
-                }
-                (ty, data_type) => {
-                    return Err(internal_error!(
-                        "kind mismatch at binding {}: the layout wants {ty:?}, got a {data_type:?} producer",
-                        layout_entry.binding
-                    ));
-                }
-            };
-            entries.push(BindGroupEntryDesc {
-                binding: layout_entry.binding,
-                resource,
-            });
-        }
-        if resolved.len() != entries.len() {
-            // Entries at bindings the layout doesn't declare, or two entries at
-            // one binding (each declared binding matched at most once above).
-            let mut bindings: Vec<u32> = resolved.iter().map(|(binding, ..)| *binding).collect();
-            bindings.sort_unstable();
-            let mut offenders: Vec<u32> = bindings
-                .iter()
-                .enumerate()
-                .filter(|&(index, binding)| {
-                    let undeclared = !layout_entries
-                        .iter()
-                        .any(|layout_entry| layout_entry.binding == *binding);
-                    let duplicate = index > 0 && bindings[index - 1] == *binding;
-                    undeclared || duplicate
-                })
-                .map(|(_, binding)| *binding)
-                .collect();
-            offenders.dedup();
-            return Err(internal_error!(
-                "the bind group has entries at bindings the layout does not declare (or two entries at one binding): {}",
-                offenders
-                    .iter()
-                    .map(u32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
-        Ok(OpBindGroup {
-            label: bind_group.label.clone(),
-            layout,
-            entries,
-        })
+        Ok(layout_op.layout.entries.clone())
     }
 
     /// A pipeline op's layout array is positional (index = `@group(N)`, a wgpu
@@ -1159,139 +1126,48 @@ impl Codegen<'_> {
         }
         Ok(layouts)
     }
+}
 
-    /// The compute twin of `verify_render_pass_bind_groups`, with one extra rule:
-    /// a `Some` pipeline slot is covered by *either* a pre-built bind group *or*
-    /// a storage-group layout the pass builds its own group from - exactly one of
-    /// the two, never both.
-    fn verify_compute_pass_bind_groups(
-        &self,
-        pipeline: &InputPin<DtyComputePipeline>,
-        bind_groups: &[(u32, InputPin<DtyBindGroup>)],
-        storage_group_layouts: &[(u32, InputPin<DtyBindGroupLayout>)],
-    ) -> Result<()> {
-        let OutputPinRef::Operation { op, .. } = pipeline.from else {
+/// The resource a producer of `data_type` makes of a binding of type `ty`.
+/// The pin carries its producer's data type (see `117-Typed Producers.md`), so
+/// the resource kind is derived from it and checked against the layout here.
+fn binding_resource(
+    ty: &wgpu::BindingType,
+    data_type: DataType,
+    from: OutputPinRef,
+) -> Result<BindingResourceDesc> {
+    Ok(match (ty, data_type) {
+        (
+            wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                ..
+            },
+            DataType::UniformBuffer,
+        ) => BindingResourceDesc::UniformBuffer(InputPin::new(from)),
+        (
+            wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                ..
+            },
+            DataType::Depth,
+        ) => BindingResourceDesc::DepthTexture(InputPin::new(from)),
+        // Any non-depth texture binding takes a color `Image` producer; the
+        // guard keeps a color image out of a depth binding (and the arm above
+        // keeps depth out of a color binding). See `127-Depth Texture Type.md`.
+        (wgpu::BindingType::Texture { sample_type, .. }, DataType::Image)
+            if *sample_type != wgpu::TextureSampleType::Depth =>
+        {
+            BindingResourceDesc::Texture(InputPin::new(from))
+        }
+        (wgpu::BindingType::Sampler(_), DataType::Sampler) => {
+            BindingResourceDesc::Sampler(InputPin::new(from))
+        }
+        (ty, data_type) => {
             return Err(internal_error!(
-                "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
+                "kind mismatch: the layout wants {ty:?}, got a {data_type:?} producer"
             ));
-        };
-        let Operation::ComputePipeline(pipeline_op) = &self.out.operations[op.0] else {
-            return Err(internal_error!(
-                "a compute pass's 'pipeline' pin must be fed by a ComputePipeline"
-            ));
-        };
-        let mut covered = vec![false; pipeline_op.bind_group_layouts.len()];
-        let mut cover = |group_index: u32, layout_from: OutputPinRef| -> Result<()> {
-            let slot = group_index as usize;
-            let Some(Some(layout)) = pipeline_op.bind_group_layouts.get(slot) else {
-                return Err(internal_error!(
-                    "the compute pass binds group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
-                ));
-            };
-            if covered[slot] {
-                return Err(internal_error!(
-                    "the compute pass binds group {group_index} twice"
-                ));
-            }
-            covered[slot] = true;
-            if layout_from != layout.from {
-                return Err(internal_error!(
-                    "the compute pass's group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the two don't share their layout node"
-                ));
-            }
-            Ok(())
-        };
-        for (group_index, bind_group_pin) in bind_groups {
-            let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
-                return Err(internal_error!(
-                    "a compute pass's bind-group pins must be fed by BindGroups"
-                ));
-            };
-            let Operation::BindGroup(bind_group_op) = &self.out.operations[op.0] else {
-                return Err(internal_error!(
-                    "a compute pass's bind-group pins must be fed by BindGroups"
-                ));
-            };
-            cover(*group_index, bind_group_op.layout.from)?;
         }
-        for (group_index, layout_pin) in storage_group_layouts {
-            cover(*group_index, layout_pin.from)?;
-        }
-        for (slot, layout) in pipeline_op.bind_group_layouts.iter().enumerate() {
-            if layout.is_some() && !covered[slot] {
-                return Err(internal_error!(
-                    "the pipeline links a bind group layout at group {slot} but the compute pass binds nothing there"
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    /// A render pass's bind groups each carry the `@group(N)` they are set at,
-    /// but nothing in the runtime checks the bind group was built *for* that
-    /// group; error unless group N's bind group sits on the *same* layout op
-    /// the pipeline links at slot N (the identity-sharing contract) - otherwise
-    /// a mis-indexed list is a late captured device error, or a silent wrong
-    /// render when the layouts happen to match. Every `Some` pipeline slot
-    /// needs exactly one bind group (wgpu's `MissingBindGroup` check); a `None`
-    /// slot (empty group) must have none. Runs on the generated, flat references,
-    /// so it sees through graph boundaries.
-    /// See `115-Bind Groups and Layouts as IR Nodes.md` and
-    /// `121-Render Pass Bind Group Indices.md`.
-    fn verify_render_pass_bind_groups(
-        &self,
-        pipeline: &InputPin<DtyRenderPipeline>,
-        bind_groups: &[(u32, InputPin<DtyBindGroup>)],
-    ) -> Result<()> {
-        let OutputPinRef::Operation { op, .. } = pipeline.from else {
-            return Err(internal_error!(
-                "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
-            ));
-        };
-        let Operation::RenderPipeline(pipeline_op) = &self.out.operations[op.0] else {
-            return Err(internal_error!(
-                "a render pass's 'pipeline' pin must be fed by a RenderPipeline"
-            ));
-        };
-        let mut covered = vec![false; pipeline_op.bind_group_layouts.len()];
-        for (group_index, bind_group_pin) in bind_groups {
-            let slot = *group_index as usize;
-            let OutputPinRef::Operation { op, .. } = bind_group_pin.from else {
-                return Err(internal_error!(
-                    "a render pass's bind-group pins must be fed by BindGroups"
-                ));
-            };
-            let Operation::BindGroup(bind_group_op) = &self.out.operations[op.0] else {
-                return Err(internal_error!(
-                    "a render pass's bind-group pins must be fed by BindGroups"
-                ));
-            };
-            let Some(Some(layout)) = pipeline_op.bind_group_layouts.get(slot) else {
-                return Err(internal_error!(
-                    "the render pass sets a bind group at group {group_index}, but its pipeline links no layout there (out of range or an empty group)"
-                ));
-            };
-            if covered[slot] {
-                return Err(internal_error!(
-                    "the render pass sets two bind groups at group {group_index}"
-                ));
-            }
-            covered[slot] = true;
-            if bind_group_op.layout.from != layout.from {
-                return Err(internal_error!(
-                    "the render pass's bind group at group {group_index} was built on a different layout than the one its pipeline links there - the group index is wrong, or the bind group and pipeline don't share their layout node"
-                ));
-            }
-        }
-        for (slot, layout) in pipeline_op.bind_group_layouts.iter().enumerate() {
-            if layout.is_some() && !covered[slot] {
-                return Err(internal_error!(
-                    "the pipeline links a bind group layout at group {slot} but the render pass sets no bind group there"
-                ));
-            }
-        }
-        Ok(())
-    }
+    })
 }
 
 /// The generated form of a freshly-added operation (its outputs are addressed by
@@ -1312,7 +1188,6 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::FrameHistoryWrite(_)
         | IrNode::ShaderModule(_)
         | IrNode::BindGroupLayout(_)
-        | IrNode::BindGroup(_)
         | IrNode::Sampler(_)
         | IrNode::RenderPipeline(_)
         | IrNode::FlatColorImage(_)
@@ -2125,7 +2000,7 @@ mod tests {
     }
 
     /// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
-    /// feed a bind group's UBO entry pin.
+    /// bind at a UBO binding.
     fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
         graph.add_node(DtnUniformBuffer::new(UboLayout {
             size: 16,
@@ -2133,7 +2008,7 @@ mod tests {
         }))
     }
 
-    /// A `FlatColorImage` producer to feed a bind group's texture entry pin.
+    /// A `FlatColorImage` producer to bind at a texture binding.
     fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
         let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
         let mut flat = DtnFlatColorImage::new();
@@ -2142,350 +2017,171 @@ mod tests {
         graph.add_node(flat)
     }
 
-    /// The layout -> {pipeline, bind group} -> render pass chain codegens with the
-    /// pins wired through: the pipeline's layout pin and the bind group's layout
-    /// pin reference the *same* `BindGroupLayout` op (shared by identity), the
-    /// render pass's bind-group pin references the `BindGroup` op, and the bind
-    /// group's entries come out in layout order with baked binding numbers -
-    /// even though the entry pins were wired in the reverse order.
-    #[test]
-    fn codegens_bind_group_layout_and_bind_group_chain() {
+    /// A render pass whose pipeline links one layout per `(group, entries)`
+    /// pair, with `bind` adding its bindings - the pass's codegen result.
+    fn codegen_pass_over_layouts(
+        layouts: &[(u32, Vec<wgpu::BindGroupLayoutEntry>)],
+        bind: impl FnOnce(&mut IrGraph, &mut DtnRenderPass),
+    ) -> Result<Module> {
         use runtime::operations::prelude::ShaderStage;
 
         let mut graph = IrGraph::new();
-        let layout = graph.add_node(DtnBindGroupLayout {
-            label: None,
-            layout: BindGroupLayoutDesc {
-                entries: vec![
-                    ubo_layout_entry(0),
-                    texture_layout_entry(1, wgpu::TextureSampleType::Float { filterable: true }),
-                ],
-            },
-        });
-
-        let ubo = empty_ubo(&mut graph);
-        let texture = flat_color(&mut graph);
-        let bind_group = {
-            let mut bind_group = DtnBindGroup::new();
-            bind_group.layout.connect(layout);
-            // Reverse of the layout order; the layout drives the output.
-            bind_group.add_entry(1, "tex", texture);
-            bind_group.add_entry(0, "ubo", ubo);
-            graph.add_node(bind_group)
-        };
-
         let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
         let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
             pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-            pipeline.add_bind_group_layout(0, layout);
+            for (group_index, entries) in layouts {
+                let layout = graph.add_node(DtnBindGroupLayout {
+                    label: None,
+                    layout: BindGroupLayoutDesc {
+                        entries: entries.clone(),
+                    },
+                });
+                pipeline.add_bind_group_layout(*group_index, layout);
+            }
             pipeline.vertex_shader.connect(vertex);
             pipeline.fragment_shader.connect(fragment);
             graph.add_node(pipeline)
         };
-
         let mut render_pass = DtnRenderPass::new();
-        render_pass.add_bind_group(0, bind_group);
+        bind(&mut graph, &mut render_pass);
         render_pass.pipeline.connect(pipeline);
         render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
         attach_color_attachment(&mut graph, &mut render_pass);
         let pass = graph.add_node(render_pass);
         graph.set_output(pass.output_pin().unwrap());
+        codegen(&graph)
+    }
 
-        let module = codegen(&graph).unwrap();
-        let function = module.entry_function();
+    fn location(group_index: u32, binding: u32) -> BindingLocation {
+        BindingLocation {
+            group_index,
+            binding,
+        }
+    }
 
-        let render_pass_op = function
+    fn render_pass_op(module: &Module) -> &OpRenderPass {
+        module
+            .entry_function()
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::RenderPass(render_pass) => Some(render_pass),
+                Operation::RenderPass(render_pass) => Some(&**render_pass),
                 _ => None,
             })
-            .expect("expected a RenderPass operation");
-        assert_eq!(render_pass_op.bind_groups.len(), 1);
-        assert_eq!(
-            render_pass_op.bind_groups[0].0, 0,
-            "the bind group carries its @group index"
-        );
-        let OutputPinRef::Operation {
-            op: bind_group_op, ..
-        } = render_pass_op.bind_groups[0].1.from
-        else {
-            panic!("bind-group pin should be fed by an operation");
-        };
-        let Operation::BindGroup(bind_group_op) = &function.operations[bind_group_op.0] else {
-            panic!("bind-group pin should reference a BindGroup op");
-        };
+            .expect("expected a RenderPass operation")
+    }
 
-        // Entries follow the layout order with baked binding numbers, and each
-        // resolved to the right resource kind.
+    /// The pass's bindings come out in the layout's order with their binding
+    /// numbers, each resolved to the right resource kind - even though they
+    /// were added in the reverse order.
+    #[test]
+    fn codegens_bindings_in_layout_order() {
+        let module = codegen_pass_over_layouts(
+            &[(
+                0,
+                vec![
+                    ubo_layout_entry(0),
+                    texture_layout_entry(1, wgpu::TextureSampleType::Float { filterable: true }),
+                ],
+            )],
+            |graph, render_pass| {
+                let texture = flat_color(graph);
+                let ubo = empty_ubo(graph);
+                render_pass.add_binding("tex", location(0, 1), texture);
+                render_pass.add_binding("ubo", location(0, 0), ubo);
+            },
+        )
+        .unwrap();
         assert!(matches!(
-            &bind_group_op.entries[..],
+            &render_pass_op(&module).bindings[..],
             [
-                BindGroupEntryDesc {
+                BindingDesc {
+                    group_index: 0,
                     binding: 0,
                     resource: BindingResourceDesc::UniformBuffer(_),
                 },
-                BindGroupEntryDesc {
+                BindingDesc {
+                    group_index: 0,
                     binding: 1,
                     resource: BindingResourceDesc::Texture(_),
                 },
             ]
         ));
-
-        // The bind group's layout pin and the pipeline's layout pin reference
-        // the same BindGroupLayout op.
-        let render_pipeline = function
-            .operations
-            .iter()
-            .find_map(|op| match op {
-                Operation::RenderPipeline(render_pipeline) => Some(render_pipeline),
-                _ => None,
-            })
-            .expect("expected a RenderPipeline operation");
-        assert_eq!(render_pipeline.bind_group_layouts.len(), 1);
-        assert_eq!(
-            Some(bind_group_op.layout.from),
-            render_pipeline.bind_group_layouts[0]
-                .as_ref()
-                .map(|pin| pin.from)
-        );
-        let OutputPinRef::Operation { op: layout_op, .. } = bind_group_op.layout.from else {
-            panic!("layout pin should be fed by an operation");
-        };
-        assert!(matches!(
-            function.operations[layout_op.0],
-            Operation::BindGroupLayout(_)
-        ));
     }
 
-    /// Each render-pass bind group carries the `@group(N)` it is set at;
-    /// codegen asserts the bind group at group N sits on the *same* layout op
-    /// its pipeline links there, every non-empty group is covered exactly once,
-    /// and nothing is set at an empty/out-of-range group - so a wrong index
-    /// fails at codegen instead of as a late wgpu device error (or a silent
-    /// wrong render). The Vec order itself is irrelevant.
+    /// Codegen asserts the bindings cover the layouts the pipeline links
+    /// exactly - every declared binding once, nothing where no layout declares
+    /// one - so a wrong location fails at codegen instead of as a wgpu
+    /// validation error when the pass runs. The order bindings are added in is
+    /// irrelevant.
     #[test]
-    fn render_pass_bind_groups_mismatching_pipeline_layouts_error() {
-        use runtime::operations::prelude::ShaderStage;
-
-        // Each entry selects which of the prepared bind groups the pass sets,
-        // at the group index its table row states.
-        // Rows: 0 -> group 0 (layout linked), 1 -> group 1 (layout linked),
-        // 2 -> group 1 (built on an identical twin layout the pipeline does NOT
-        // link), 3 -> group 2 (out of the pipeline's range).
-        let build = |bind_groups: &[usize]| {
-            let mut graph = IrGraph::new();
-            let layout_configs = [(0u32, "ubo0"), (1, "ubo1"), (1, "ubo1"), (2, "ubo2")];
-            let layouts: Vec<_> = layout_configs
-                .iter()
-                .map(|_| {
-                    graph.add_node(DtnBindGroupLayout {
-                        label: None,
-                        layout: BindGroupLayoutDesc {
-                            entries: vec![ubo_layout_entry(0)],
-                        },
-                    })
-                })
-                .collect();
-            let ubo = empty_ubo(&mut graph);
-            let groups: Vec<_> = layout_configs
-                .iter()
-                .zip(&layouts)
-                .map(|(&(_, name), layout)| {
-                    let mut bind_group = DtnBindGroup::new();
-                    bind_group.layout.connect(*layout);
-                    bind_group.add_entry(0, name, ubo);
-                    graph.add_node(bind_group)
-                })
-                .collect();
-            let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-            let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-            let pipeline = {
-                let mut pipeline = DtnRenderPipeline::new();
-                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-                pipeline.add_bind_group_layout(0, layouts[0]);
-                pipeline.add_bind_group_layout(1, layouts[1]);
-                pipeline.vertex_shader.connect(vertex);
-                pipeline.fragment_shader.connect(fragment);
-                graph.add_node(pipeline)
-            };
-            let mut render_pass = DtnRenderPass::new();
-            for &which in bind_groups {
-                render_pass.add_bind_group(layout_configs[which].0, groups[which]);
-            }
-            render_pass.pipeline.connect(pipeline);
-            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
-            attach_color_attachment(&mut graph, &mut render_pass);
-            let pass = graph.add_node(render_pass);
-            graph.set_output(pass.output_pin().unwrap());
-            codegen(&graph)
+    fn bindings_mismatching_the_pipeline_layouts_error() {
+        let build = |locations: &[BindingLocation]| {
+            codegen_pass_over_layouts(
+                &[(0, vec![ubo_layout_entry(0)]), (1, vec![ubo_layout_entry(0)])],
+                |graph, render_pass| {
+                    let ubo = empty_ubo(graph);
+                    for (index, location) in locations.iter().enumerate() {
+                        render_pass.add_binding(format!("ubo{index}"), *location, ubo);
+                    }
+                },
+            )
         };
-
-        assert!(build(&[0, 1]).is_ok());
-        assert!(build(&[1, 0]).is_ok()); // Vec order is irrelevant
-        assert!(build(&[0, 2]).is_err()); // group 1's bind group sits on a twin layout, not the linked one
-        assert!(build(&[0]).is_err()); // group 1 (non-empty) left without a bind group
-        assert!(build(&[0, 1, 1]).is_err()); // two bind groups at group 1
-        assert!(build(&[0, 1, 3]).is_err()); // group 2 out of the pipeline's range
+        assert!(build(&[location(0, 0), location(1, 0)]).is_ok());
+        assert!(build(&[location(1, 0), location(0, 0)]).is_ok()); // order is irrelevant
+        assert!(build(&[location(0, 0)]).is_err()); // group 1 left unbound
+        assert!(build(&[location(0, 0), location(1, 0), location(1, 0)]).is_err()); // bound twice
+        assert!(build(&[location(0, 0), location(1, 0), location(0, 1)]).is_err()); // undeclared binding
+        assert!(build(&[location(0, 0), location(1, 0), location(2, 0)]).is_err()); // out of range
     }
 
     /// An empty group is a `None` hole in the pipeline's layout slots: the
-    /// render pass needs no bind group there (and may not set one), and the
-    /// carried group indices land past the hole.
+    /// pass binds nothing there (and may not), and the groups past the hole
+    /// keep their indices.
     #[test]
-    fn render_pass_skips_an_empty_group_hole() {
-        use runtime::operations::prelude::ShaderStage;
-
+    fn bindings_skip_an_empty_group_hole() {
         let build = |bind_at_hole: bool| {
-            let mut graph = IrGraph::new();
-            let mut ubo_layout = || {
-                graph.add_node(DtnBindGroupLayout {
-                    label: None,
-                    layout: BindGroupLayoutDesc {
-                        entries: vec![ubo_layout_entry(0)],
-                    },
-                })
-            };
-            let layout0 = ubo_layout();
-            let layout1 = ubo_layout();
-            let layout2 = ubo_layout();
-            let ubo = empty_ubo(&mut graph);
-            let bind_group0 = {
-                let mut bind_group = DtnBindGroup::new();
-                bind_group.layout.connect(layout0);
-                bind_group.add_entry(0, "ubo0", ubo);
-                graph.add_node(bind_group)
-            };
-            // Sits at the pipeline's empty group 1 - only set when bind_at_hole.
-            let bind_group1 = {
-                let mut bind_group = DtnBindGroup::new();
-                bind_group.layout.connect(layout1);
-                bind_group.add_entry(0, "ubo1", ubo);
-                graph.add_node(bind_group)
-            };
-            let bind_group2 = {
-                let mut bind_group = DtnBindGroup::new();
-                bind_group.layout.connect(layout2);
-                bind_group.add_entry(0, "ubo2", ubo);
-                graph.add_node(bind_group)
-            };
-            let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
-            let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
-            let pipeline = {
-                let mut pipeline = DtnRenderPipeline::new();
-                pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
-                // Group 1 is an empty hole.
-                pipeline.add_bind_group_layout(0, layout0);
-                pipeline.add_bind_group_layout(2, layout2);
-                pipeline.vertex_shader.connect(vertex);
-                pipeline.fragment_shader.connect(fragment);
-                graph.add_node(pipeline)
-            };
-            let mut render_pass = DtnRenderPass::new();
-            render_pass.add_bind_group(0, bind_group0);
-            render_pass.add_bind_group(2, bind_group2);
-            if bind_at_hole {
-                render_pass.add_bind_group(1, bind_group1);
-            }
-            render_pass.pipeline.connect(pipeline);
-            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
-            attach_color_attachment(&mut graph, &mut render_pass);
-            let pass = graph.add_node(render_pass);
-            graph.set_output(pass.output_pin().unwrap());
-            codegen(&graph)
+            codegen_pass_over_layouts(
+                &[(0, vec![ubo_layout_entry(0)]), (2, vec![ubo_layout_entry(0)])],
+                |graph, render_pass| {
+                    let ubo = empty_ubo(graph);
+                    render_pass.add_binding("ubo0", location(0, 0), ubo);
+                    render_pass.add_binding("ubo2", location(2, 0), ubo);
+                    if bind_at_hole {
+                        render_pass.add_binding("ubo1", location(1, 0), ubo);
+                    }
+                },
+            )
         };
-
         let module = build(false).unwrap();
-        let render_pass_op = module
-            .entry_function()
-            .operations
+        let group_indices: Vec<u32> = render_pass_op(&module)
+            .bindings
             .iter()
-            .find_map(|op| match op {
-                Operation::RenderPass(render_pass) => Some(render_pass),
-                _ => None,
-            })
-            .expect("expected a RenderPass operation");
-        let group_indices: Vec<u32> = render_pass_op
-            .bind_groups
-            .iter()
-            .map(|(group_index, _)| *group_index)
+            .map(|binding| binding.group_index)
             .collect();
         assert_eq!(group_indices, vec![0, 2]);
 
-        assert!(build(true).is_err()); // setting a bind group at the hole errors
+        assert!(build(true).is_err());
     }
 
     #[test]
-    fn bind_group_missing_entry_errors() {
-        let mut graph = IrGraph::new();
-        let layout = graph.add_node(DtnBindGroupLayout {
-            label: None,
-            layout: BindGroupLayoutDesc {
-                entries: vec![ubo_layout_entry(0)],
-            },
-        });
-        let bind_group = {
-            let mut bind_group = DtnBindGroup::new();
-            bind_group.layout.connect(layout);
-            graph.add_node(bind_group)
-        };
-        graph.set_output(bind_group);
-        assert!(codegen(&graph).is_err());
-    }
-
-    /// An entry at a binding the layout doesn't declare errors, and so do two
-    /// entries at one binding.
-    #[test]
-    fn bind_group_extraneous_entry_errors() {
-        let build = |bindings: &[u32]| {
-            let mut graph = IrGraph::new();
-            let layout = graph.add_node(DtnBindGroupLayout {
-                label: None,
-                layout: BindGroupLayoutDesc {
-                    entries: vec![ubo_layout_entry(0)],
-                },
-            });
-            let ubo = empty_ubo(&mut graph);
-            let bind_group = {
-                let mut bind_group = DtnBindGroup::new();
-                bind_group.layout.connect(layout);
-                for &binding in bindings {
-                    bind_group.add_entry(binding, format!("entry_{binding}"), ubo);
-                }
-                graph.add_node(bind_group)
-            };
-            graph.set_output(bind_group);
-            codegen(&graph)
-        };
-        assert!(build(&[0]).is_ok());
-        assert!(build(&[0, 1]).is_err()); // binding 1 undeclared
-        assert!(build(&[0, 0]).is_err()); // two entries at binding 0
-    }
-
-    #[test]
-    fn bind_group_kind_mismatch_errors() {
-        let mut graph = IrGraph::new();
-        let layout = graph.add_node(DtnBindGroupLayout {
-            label: None,
-            layout: BindGroupLayoutDesc {
-                entries: vec![texture_layout_entry(
+    fn binding_kind_mismatch_errors() {
+        let result = codegen_pass_over_layouts(
+            &[(
+                0,
+                vec![texture_layout_entry(
                     0,
                     wgpu::TextureSampleType::Float { filterable: true },
                 )],
+            )],
+            |graph, render_pass| {
+                let ubo = empty_ubo(graph);
+                render_pass.add_binding("tex", location(0, 0), ubo);
             },
-        });
-        let ubo = empty_ubo(&mut graph);
-        let bind_group = {
-            let mut bind_group = DtnBindGroup::new();
-            bind_group.layout.connect(layout);
-            bind_group.add_entry(0, "tex", ubo);
-            graph.add_node(bind_group)
-        };
-        graph.set_output(bind_group);
-        assert!(codegen(&graph).is_err());
+        );
+        assert!(result.is_err());
     }
 
     /// The depth/color texture split survives to the op: a color image in a
@@ -2493,39 +2189,28 @@ mod tests {
     /// and a matched pair codegens to the matching resource variants.
     /// See `127-Depth Texture Type.md`.
     #[test]
-    fn bind_group_depth_vs_color_texture_kind_is_checked() {
+    fn binding_depth_vs_color_texture_kind_is_checked() {
         enum Producer {
             Color,
             Depth,
         }
         let build = |sample_type: wgpu::TextureSampleType, producer: Producer| {
-            let mut graph = IrGraph::new();
-            let layout = graph.add_node(DtnBindGroupLayout {
-                label: None,
-                layout: BindGroupLayoutDesc {
-                    entries: vec![texture_layout_entry(0, sample_type)],
-                },
-            });
-            let bind_group = {
-                let mut bind_group = DtnBindGroup::new();
-                bind_group.layout.connect(layout);
-                match producer {
+            codegen_pass_over_layouts(
+                &[(0, vec![texture_layout_entry(0, sample_type)])],
+                |graph, render_pass| match producer {
                     Producer::Color => {
-                        let image = flat_color(&mut graph);
-                        bind_group.add_entry(0, "tex", image);
+                        let image = flat_color(graph);
+                        render_pass.add_binding("tex", location(0, 0), image);
                     }
                     Producer::Depth => {
                         let mut depth =
                             DtnUninitializedDepth::new(wgpu::TextureFormat::Depth32Float);
                         depth.size.connect(graph.add_node(DtnRenderSize));
                         let depth = graph.add_node(depth);
-                        bind_group.add_entry(0, "tex", depth);
+                        render_pass.add_binding("tex", location(0, 0), depth);
                     }
-                }
-                graph.add_node(bind_group)
-            };
-            graph.set_output(bind_group);
-            codegen(&graph)
+                },
+            )
         };
         let float = wgpu::TextureSampleType::Float { filterable: true };
         let depth = wgpu::TextureSampleType::Depth;
@@ -2536,17 +2221,8 @@ mod tests {
 
         // The matched pairs land on distinct resource variants.
         let module = build(depth, Producer::Depth).unwrap();
-        let bind_group_op = module
-            .entry_function()
-            .operations
-            .iter()
-            .find_map(|op| match op {
-                Operation::BindGroup(bind_group) => Some(bind_group),
-                _ => None,
-            })
-            .expect("expected a BindGroup operation");
         assert!(matches!(
-            bind_group_op.entries[0].resource,
+            render_pass_op(&module).bindings[0].resource,
             BindingResourceDesc::DepthTexture(_)
         ));
     }

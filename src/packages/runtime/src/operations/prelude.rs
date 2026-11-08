@@ -10,8 +10,8 @@ pub use crate::operations::frame_history::{
 pub use crate::operations::function::Function;
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
-    BindGroupEntryDesc, BindGroupLayoutDesc, BindingResourceDesc, DtyMipmapMode,
-    DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroup, OpBindGroupLayout,
+    BindGroupLayoutDesc, BindingDesc, BindingResourceDesc, DtyMipmapMode,
+    DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
     OpComputePipeline, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
     OpUninitializedDepth, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
     StorageOutputDesc, Uniform, VertexBufferLayoutDesc,

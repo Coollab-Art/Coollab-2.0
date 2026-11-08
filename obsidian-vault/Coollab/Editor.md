@@ -45,7 +45,7 @@ Design each first-pass decision so these stay possible. Each links to where the 
 - [[Text]] - and its extras: float-to-text, text template, the per-character animators.
 - Constants and [[Variable]]s of all types.
 - Editor-only non-compute nodes: comment / sticky note, reroute.
-- A hidden **Advanced** tab holding the remaining IR atomics and the low-level composites (fullscreen pass, bind groups, pipelines, ...).
+- A hidden **Advanced** tab holding the remaining IR atomics and the low-level composites (fullscreen pass, bind group layouts, pipelines, ...).
 
 ## Features to revive properly
 

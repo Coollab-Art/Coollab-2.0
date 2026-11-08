@@ -1,10 +1,9 @@
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::ir::ir_nodes::gpu::{BindGroupLayoutSlot, BindGroupSlot};
+use crate::ir::ir_nodes::gpu::{BindingLocation, BindingSlot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec, OutputPins, connected_pin};
+use crate::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin};
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use utils::Result;
 
 /// Where a storage texture binds and what it holds - everything about the target
 /// except its size, which is a pin. A struct rather than three `add_storage_output`
@@ -26,11 +25,10 @@ pub struct StorageOutputSlot {
     pub size: InputPin<DtyImageSize>,
 }
 
-/// Dispatches one compute shader. Read-only bindings arrive as already-built
-/// bind groups, exactly like `DtnRenderPass`; the groups holding storage
-/// textures are built by the *runtime op*, which owns those textures, so this
-/// node takes their layouts instead. Codegen checks the two sets together cover
-/// the pipeline's layout slots exactly once each.
+/// Dispatches one compute shader. The resources it reads arrive on pins,
+/// exactly like `DtnRenderPass`'s; the storage textures it writes are allocated
+/// by the *runtime op*, which builds every bind group when it runs. Codegen
+/// checks the two sets together cover the pipeline's layouts exactly.
 ///
 /// This node holds no shader, so it resolves no names: group and binding numbers
 /// are authored on the slots. `DtnAllInOneComputePass` is the composite that
@@ -39,14 +37,10 @@ pub struct StorageOutputSlot {
 pub struct DtnComputePass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,
-    /// Order-independent; each bind group carries the `@group(N)` it is set at.
-    #[data_node(pin_in = "bind_group")]
-    pub(crate) bind_groups: Vec<BindGroupSlot>,
-    /// The layouts of the groups the pass builds itself, one per group index the
-    /// storage outputs land in - derived from them by
-    /// `connect_storage_group_layouts`, never chosen by the caller.
-    #[data_node(pin_in = "layout")]
-    pub(crate) storage_group_layouts: Vec<BindGroupLayoutSlot>,
+    /// Every resource the shader reads, each at its `@group(N) @binding(M)`.
+    /// Order-independent, like `DtnRenderPass`'s.
+    #[data_node(pin_in = "resource")]
+    pub(crate) bindings: Vec<BindingSlot>,
     /// Each one's name becomes the matching output pin's name.
     #[data_node(pin_in = "size")]
     pub(crate) storage_outputs: Vec<StorageOutputSlot>,
@@ -61,20 +55,17 @@ impl DtnComputePass {
         Self::default()
     }
 
-    /// Set a bind group at `@group(N)` (pin named `bind_group_N` after it).
-    /// Order-independent. Codegen errors on a group the pipeline's layout doesn't
-    /// declare, or covered twice.
-    pub fn add_bind_group<P: ConnectInto<DtyBindGroup>>(
+    /// Bind `producer` at `location`, as `DtnRenderPass::add_binding`.
+    pub fn add_binding(
         &mut self,
-        group_index: u32,
-        producer: P,
-    ) -> P::Output {
-        let (pin, result) = connected_pin(format!("bind_group_{group_index}"), producer);
-        self.bind_groups.push(BindGroupSlot {
-            group_index,
-            bind_group: pin,
+        name: impl Into<String>,
+        location: BindingLocation,
+        producer: impl IntoOutputPin,
+    ) {
+        self.bindings.push(BindingSlot {
+            location,
+            resource: InputPin::new_connected(name, producer),
         });
-        result
     }
 
     /// Add a storage texture the pass allocates and writes through. `name` also
@@ -90,31 +81,6 @@ impl DtnComputePass {
         self.storage_outputs
             .push(StorageOutputSlot { output, size: pin });
         result
-    }
-
-    /// Connect the layout of every group the storage outputs land in - which
-    /// groups those are is fully determined by the outputs already added, so the
-    /// caller only answers "the layout for group N", never which groups to ask
-    /// about. Call once, after every `add_storage_output`.
-    pub fn connect_storage_group_layouts(
-        &mut self,
-        mut layout_of_group: impl FnMut(u32) -> Result<OutputPin<DtyBindGroupLayout>>,
-    ) -> Result<()> {
-        let mut group_indices: Vec<u32> = Vec::new();
-        for slot in &self.storage_outputs {
-            if !group_indices.contains(&slot.output.group_index) {
-                group_indices.push(slot.output.group_index);
-            }
-        }
-        for group_index in group_indices {
-            let layout = layout_of_group(group_index)?;
-            let (pin, ()) = connected_pin(format!("storage_group_layout_{group_index}"), layout);
-            self.storage_group_layouts.push(BindGroupLayoutSlot {
-                group_index,
-                layout: pin,
-            });
-        }
-        Ok(())
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.

@@ -92,7 +92,6 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRenderPipeline;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyComputePipeline;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroupLayout;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBindGroup;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtySampler;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyIndexBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyVertexBuffer;
@@ -120,7 +119,6 @@ macro_rules! define_pin_data_types {
             RenderPipeline,
             ComputePipeline,
             BindGroupLayout,
-            BindGroup,
             Sampler,
             IndexBuffer,
             VertexBuffer,
@@ -137,7 +135,7 @@ macro_rules! define_pin_data_types {
             const DATA_TYPE: DataType;
         }
 
-        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, BindGroup, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
+        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {
@@ -149,7 +147,7 @@ macro_rules! define_pin_data_types {
             }
 
             /// The metadata to use for a pin of this type when none was supplied.
-            /// `None` for the non-value data types (Image, Buffer, BindGroup, ...),
+            /// `None` for the non-value data types (Image, Buffer, Sampler, ...),
             /// which no `Value` - and therefore no variable - can ever drive, and
             /// for `Enum`, whose options (its domain) are unknowable from the bare
             /// `DataType` - only a registered Rust enum's `Dty*` marker knows them
@@ -227,7 +225,6 @@ impl_data_pin_type! {
     RenderPipeline => RenderPipeline, std::sync::Arc<crate::graph::RenderPipelineData>;
     ComputePipeline => ComputePipeline, std::sync::Arc<crate::graph::ComputePipelineData>;
     BindGroupLayout => BindGroupLayout, crate::graph::BindGroupLayoutData;
-    BindGroup => BindGroup, crate::graph::BindGroupData;
     Sampler => Sampler, wgpu::Sampler;
     IndexBuffer => IndexBuffer, crate::index_buffer_data::IndexBufferData;
     VertexBuffer => VertexBuffer, crate::vertex_buffer_data::VertexBufferData;

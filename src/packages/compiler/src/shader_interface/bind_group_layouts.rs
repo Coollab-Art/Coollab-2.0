@@ -1,31 +1,28 @@
-//! Assembles a shader's reflected bind-group layouts into IR nodes and tracks
-//! their bind groups. Layout-driven, not shader-specific: it works off named
-//! `BindGroupLayout`s (produced by `reflect_bind_group_layouts` or any other
-//! source), so it carries no GLSL/naga knowledge. See
-//! `115-Bind Groups and Layouts as IR Nodes.md`.
+//! Assembles a shader's reflected bind-group layouts into IR nodes, and
+//! resolves the resources a pass binds against them. Layout-driven, not
+//! shader-specific: it works off named `BindGroupLayout`s (produced by
+//! `reflect_bind_group_layouts` or any other source), so it carries no
+//! GLSL/naga knowledge. See `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use super::bind_group_layout::BindGroupLayout;
 use crate::data_graph::GraphBuilder;
-use crate::ir::{DtnBindGroup, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline};
+use crate::ir::{
+    BindingLocation, DtnBindGroupLayout, DtnComputePass, DtnComputePipeline, DtnRenderPass,
+    DtnRenderPipeline,
+};
 use crate::pin::{OutputPin, TypedAtConstruction};
-use runtime::operations::prelude::{BindGroupLayoutDesc, DtyBindGroup, DtyBindGroupLayout};
+use runtime::operations::prelude::{BindGroupLayoutDesc, DtyBindGroupLayout};
 use utils::{Result, internal_error, list_by_similarity};
 
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
-/// non-empty group index; an empty group has no layout node, no bind group, and
-/// no pipeline link). The single source both the pipeline
-/// (`connect_to_render_pipeline` / `connect_to_compute_pipeline`) and the bind
-/// groups (`build_bind_group`) draw from, so a bind group and the pipeline
-/// linking against it share the *same* layout node by identity. Tracks which
-/// groups got a bind group; `verify_all_bind_groups_created` catches a
-/// non-empty group the frontend forgot to fill - including one handed off via
-/// `delegate_group_to_caller`, which counts as satisfied.
+/// non-empty group index; an empty group has no layout node, no binding, and
+/// no pipeline link). The pipeline links them (`connect_to_render_pipeline` /
+/// `connect_to_compute_pipeline`) and carries them to the pass, which builds
+/// its bind groups on them from the resources `bindings_of_group` resolved.
 /// See `115-Bind Groups and Layouts as IR Nodes.md`.
 pub struct BindGroupLayouts {
     /// One slot per `@group(N)`; `None` for an empty group.
     layout_nodes: Vec<Option<GroupLayout>>,
-    /// Parallel to `layout_nodes`; set by `build_bind_group`.
-    built: Vec<bool>,
 }
 
 struct GroupLayout {
@@ -33,10 +30,27 @@ struct GroupLayout {
     node: OutputPin<DtyBindGroupLayout>,
 }
 
+/// A resource a pass binds, its shader-side name resolved to its location.
+#[derive(Debug, Clone)]
+pub struct PassBinding {
+    pub name: String,
+    pub location: BindingLocation,
+    pub producer: OutputPin<TypedAtConstruction>,
+}
+
+impl PassBinding {
+    pub fn add_to_render_pass(self, pass: &mut DtnRenderPass) {
+        pass.add_binding(self.name, self.location, self.producer);
+    }
+
+    pub fn add_to_compute_pass(self, pass: &mut DtnComputePass) {
+        pass.add_binding(self.name, self.location, self.producer);
+    }
+}
+
 impl BindGroupLayouts {
     /// Add one `DtnBindGroupLayout` node per non-empty reflected layout (dense,
-    /// group-index ordered; an empty layout yields a `None` slot) and return
-    /// the tracker.
+    /// group-index ordered; an empty layout yields a `None` slot).
     pub fn add_to_graph(
         graph: &mut impl GraphBuilder,
         layouts: Vec<BindGroupLayout>,
@@ -60,10 +74,7 @@ impl BindGroupLayouts {
                 Some(GroupLayout { layout, node })
             })
             .collect();
-        Self {
-            built: vec![false; layout_nodes.len()],
-            layout_nodes,
-        }
+        Self { layout_nodes }
     }
 
     /// Connect every non-empty group's layout into the pipeline at its group
@@ -96,44 +107,25 @@ impl BindGroupLayouts {
         matches!(self.layout_nodes.get(group_index as usize), Some(Some(_)))
     }
 
-    /// Hand a group's layout node to a caller that builds that group's bind
-    /// group itself - `DtnComputePass` does, for the groups holding the storage
-    /// textures it allocates. Marks the group satisfied, so
-    /// `verify_all_bind_groups_created` keeps meaning "nothing was forgotten".
-    pub fn delegate_group_to_caller(
-        &mut self,
+    /// The resources a pass binds in one group, each entry's shader-side name
+    /// resolved to its binding number - the only place names exist; the IR
+    /// carries numbers. Each entry is `(binding_name, producer)`; the `Vec`'s
+    /// order is irrelevant. Errs if the shader declares no binding in
+    /// `group_index`, no binding with an entry's name, or a binding no entry
+    /// fills - the name-based twin of codegen's check, which can only say
+    /// numbers.
+    pub fn bindings_of_group(
+        &self,
         group_index: u32,
-    ) -> Option<OutputPin<DtyBindGroupLayout>> {
-        let slot = self.layout_nodes.get(group_index as usize)?.as_ref()?;
-        self.built[group_index as usize] = true;
-        Some(slot.node)
-    }
-
-    /// Add the `DtnBindGroup` for one group index, on that group's shared layout
-    /// node, returning the `(group_index, producer)` pair
-    /// `DtnRenderPass::add_bind_group` takes - so a caller states the index once.
-    /// Each entry is `(binding_name, producer)`; the `Vec`'s order is
-    /// irrelevant - this is where each shader-side name resolves to its binding
-    /// number (the only place names exist; the IR carries numbers).
-    /// Errs if the shader declares no binding in `group_index`, no binding with
-    /// an entry's name, or a binding no entry fills.
-    pub fn build_bind_group(
-        &mut self,
-        graph: &mut impl GraphBuilder,
-        group_index: u32,
-        label: Option<String>,
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
-    ) -> Result<(u32, OutputPin<DtyBindGroup>)> {
+    ) -> Result<Vec<PassBinding>> {
         let Some(Some(group_layout)) = self.layout_nodes.get(group_index as usize) else {
             return Err(internal_error!(
-                "cannot build a bind group for group {group_index}: the shader declares no binding there"
+                "cannot bind resources in group {group_index}: the shader declares no binding there"
             ));
         };
-        self.built[group_index as usize] = true;
-        let mut bind_group = DtnBindGroup::new();
-        bind_group.label = label;
-        bind_group.layout.connect(group_layout.node);
         let declared = &group_layout.layout.entries;
+        let mut bindings = Vec::with_capacity(entries.len());
         for (binding_name, producer) in entries {
             let Some(layout_entry) = declared.iter().find(|entry| entry.name == binding_name)
             else {
@@ -145,15 +137,19 @@ impl BindGroupLayouts {
                     )
                 ));
             };
-            bind_group.add_entry(layout_entry.entry.binding, binding_name, producer);
+            bindings.push(PassBinding {
+                name: binding_name,
+                location: BindingLocation {
+                    group_index,
+                    binding: layout_entry.entry.binding,
+                },
+                producer,
+            });
         }
-        // Name-based twin of codegen's number-based coverage check, so the
-        // frontend error can say which *binding name* went unfilled.
         for layout_entry in declared {
-            if !bind_group
-                .entries
+            if !bindings
                 .iter()
-                .any(|entry| entry.binding == layout_entry.entry.binding)
+                .any(|binding| binding.location.binding == layout_entry.entry.binding)
             {
                 // TODO(Error) An ISF or Shadertoy source that declares its own
                 // uniform block (`uniform Name { ... };`) reaches this, and is
@@ -162,35 +158,12 @@ impl BindGroupLayouts {
                 // Neutralizing blocks too (its ignored test says how) makes
                 // this unreachable from a user's shader.
                 return Err(internal_error!(
-                    "the shader declares binding '{}' in group {group_index} but no entry was supplied for it",
+                    "the shader declares binding '{}' in group {group_index} but no resource was supplied for it",
                     layout_entry.name
                 ));
             }
         }
-        Ok((group_index, graph.add_node(bind_group)))
-    }
-
-    /// Errs listing any non-empty group that never got a bind group - wgpu
-    /// requires a bind group at every pipeline-layout slot holding a layout
-    /// (`MissingBindGroup` at draw otherwise), and catching it here beats that
-    /// device error at frame time. Empty groups (`None` slots) need nothing.
-    pub fn verify_all_bind_groups_created(&self) -> Result<()> {
-        let missing: Vec<String> = self
-            .layout_nodes
-            .iter()
-            .zip(&self.built)
-            .enumerate()
-            .filter(|(_, (node, built))| node.is_some() && !**built)
-            .map(|(group_index, _)| group_index.to_string())
-            .collect();
-        if missing.is_empty() {
-            Ok(())
-        } else {
-            Err(internal_error!(
-                "the shader declares bind group(s) {} but no bind group was built for them",
-                missing.join(", ")
-            ))
-        }
+        Ok(bindings)
     }
 }
 
@@ -223,7 +196,7 @@ mod tests {
     }
 
     /// An entry filling the `"x"` binding `non_empty_layout` declares.
-    /// (`build_bind_group` doesn't kind-check - codegen does - so any producer
+    /// (`bindings_of_group` doesn't kind-check - codegen does - so any producer
     /// serves.)
     fn entry_x(graph: &mut DataGraph) -> (String, OutputPin<TypedAtConstruction>) {
         (
@@ -240,61 +213,38 @@ mod tests {
     }
 
     #[test]
-    fn build_bind_group_for_an_undeclared_group_errors() {
+    fn bindings_of_an_undeclared_group_error() {
         let mut graph = DataGraph::new();
-        let mut layouts = two_groups(&mut graph);
-        assert!(
-            layouts
-                .build_bind_group(&mut graph, 2, None, vec![])
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn verify_errs_until_every_group_got_a_bind_group() {
-        let mut graph = DataGraph::new();
-        let mut layouts = two_groups(&mut graph);
-        assert!(layouts.verify_all_bind_groups_created().is_err());
-        let entry = entry_x(&mut graph);
-        layouts
-            .build_bind_group(&mut graph, 0, None, vec![entry])
-            .unwrap();
-        assert!(layouts.verify_all_bind_groups_created().is_err()); // group 1 still unbuilt
-        let entry = entry_x(&mut graph);
-        layouts
-            .build_bind_group(&mut graph, 1, None, vec![entry])
-            .unwrap();
-        assert!(layouts.verify_all_bind_groups_created().is_ok());
+        let layouts = two_groups(&mut graph);
+        assert!(layouts.bindings_of_group(2, vec![]).is_err());
     }
 
     /// Name resolution lives here: an entry name the group doesn't declare
     /// errors (listing the declared names), and a declared binding left without
     /// an entry errors too.
     #[test]
-    fn build_bind_group_resolves_entry_names_against_the_layout() {
+    fn bindings_of_group_resolve_entry_names_against_the_layout() {
         let mut graph = DataGraph::new();
-        let mut layouts = two_groups(&mut graph);
+        let layouts = two_groups(&mut graph);
         let (_, producer) = entry_x(&mut graph);
         assert!(
             layouts
-                .build_bind_group(&mut graph, 0, None, vec![("typo".to_owned(), producer)])
+                .bindings_of_group(0, vec![("typo".to_owned(), producer)])
                 .is_err()
         );
         // The shader declares "x" but no entry fills it.
-        assert!(
-            layouts
-                .build_bind_group(&mut graph, 0, None, vec![])
-                .is_err()
-        );
+        assert!(layouts.bindings_of_group(0, vec![]).is_err());
+        let entry = entry_x(&mut graph);
+        assert!(layouts.bindings_of_group(1, vec![entry]).is_ok());
     }
 
     /// An empty group is a `None` hole: no layout node, `has_group` is false,
-    /// building a bind group there errors, and verify needs nothing for it.
+    /// and binding resources there errors.
     #[test]
     fn empty_group_is_a_hole_needing_no_bind_group() {
         let mut graph = DataGraph::new();
         // Gap layout: groups 0 and 2 have bindings, group 1 is empty.
-        let mut layouts = BindGroupLayouts::add_to_graph(
+        let layouts = BindGroupLayouts::add_to_graph(
             &mut graph,
             vec![
                 non_empty_layout(),
@@ -317,19 +267,6 @@ mod tests {
             assert!(!pin_names.contains(&"bind_group_layout_1"));
             assert!(pin_names.contains(&"bind_group_layout_2"));
         }
-        assert!(
-            layouts
-                .build_bind_group(&mut graph, 1, None, vec![])
-                .is_err()
-        );
-        let entry = entry_x(&mut graph);
-        layouts
-            .build_bind_group(&mut graph, 0, None, vec![entry])
-            .unwrap();
-        let entry = entry_x(&mut graph);
-        layouts
-            .build_bind_group(&mut graph, 2, None, vec![entry])
-            .unwrap();
-        assert!(layouts.verify_all_bind_groups_created().is_ok());
+        assert!(layouts.bindings_of_group(1, vec![]).is_err());
     }
 }

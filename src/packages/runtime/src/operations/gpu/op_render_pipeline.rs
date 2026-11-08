@@ -20,8 +20,9 @@ impl VertexBufferLayoutDesc {
 /// Links a vertex + fragment shader module into a `wgpu::RenderPipeline`,
 /// against the bind-group layouts arriving through pins (position = group
 /// index, a wgpu requirement; a `None` slot is an empty `@group(N)` that needs
-/// no bind group at draw) - the same layout objects the bind groups are built
-/// from, shared by identity. See `101-MakeShader and MakeRenderPipeline Nodes.md`.
+/// no bind group at draw). Its output carries the layouts, which the render
+/// pass builds its bind groups on. See
+/// `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct OpRenderPipeline {
     pub label: Option<String>,
@@ -86,6 +87,7 @@ impl Execute for OpRenderPipeline {
                 .iter()
                 .map(|layout| layout.step_mode)
                 .collect(),
+            bind_group_layouts,
         }))])
     }
 }

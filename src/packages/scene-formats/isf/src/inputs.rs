@@ -152,8 +152,8 @@ pub(super) fn add_isf_variable_inputs(
     Ok(name_in_code_to_producer)
 }
 
-/// Every ISF image input is one of the node's pins, whose producer feeds the
-/// shared bind group directly. Composition roles (Modifier's `inputImage`,
+/// Every ISF image input is one of the node's pins, whose producer every pass
+/// binds directly, in the shared group. Composition roles (Modifier's `inputImage`,
 /// Transition's `startImage`/`endImage`) are derived from the pin names by the
 /// linker.
 pub(super) fn add_isf_image_inputs(

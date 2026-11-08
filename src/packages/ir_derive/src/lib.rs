@@ -24,8 +24,8 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// supplies for a single-output atomic and a multi-output or composite node
 /// writes itself.
 ///
-/// A `Vec` whose *elements* pair a pin with per-element config (a bind group with
-/// its `@group(N)`, a color target with its state) declares where the pin lives
+/// A `Vec` whose *elements* pair a pin with per-element config (a binding with
+/// its `@group(N) @binding(M)`, a color target with its state) declares where the pin lives
 /// with `#[data_node(pin_in = "field")]` - an attribute because a proc macro only
 /// sees this struct's tokens and cannot look inside the element type for the
 /// `InputPin` field. Mind the failure mode: a pin-holding `Vec` *without* the

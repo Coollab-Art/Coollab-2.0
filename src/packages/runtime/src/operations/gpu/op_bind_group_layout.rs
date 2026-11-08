@@ -1,8 +1,9 @@
 use crate::prelude::*;
 
 /// One bind group's layout shape, baked as config on `OpBindGroupLayout`.
-/// Name-free: the shader-side names were consumed at graph build (codegen
-/// `DtnBindGroup`) and the runtime binds positionally. See
+/// Name-free: the shader-side names were resolved to binding numbers at graph
+/// build (`BindGroupLayouts::bindings_of_group`) and the runtime binds
+/// positionally. See
 /// `114-Positional Runtime Bind Groups.md`.
 #[derive(Debug, Clone, PartialEq, Default, Hash)]
 pub struct BindGroupLayoutDesc {
@@ -10,10 +11,10 @@ pub struct BindGroupLayoutDesc {
 }
 
 /// Builds one `wgpu::BindGroupLayout` from its baked descriptor. All fields are
-/// build-time config, so the layout is created exactly once per sequence; it
-/// flows out as `Data::BindGroupLayout`, shared *by identity* between the
-/// pipeline that links against it (`OpRenderPipeline`) and the bind groups
-/// built from it (`OpBindGroup`).
+/// build-time config, so the layout is created once, at instantiation; it flows
+/// out as `Data::BindGroupLayout` into the pipeline that links against it
+/// (`OpRenderPipeline`, `OpComputePipeline`), which carries it on to the passes
+/// building their bind groups on it.
 #[derive(Debug, Clone, Hash)]
 pub struct OpBindGroupLayout {
     pub label: Option<String>,

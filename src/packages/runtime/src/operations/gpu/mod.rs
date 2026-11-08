@@ -1,4 +1,4 @@
-mod op_bind_group;
+mod binding;
 mod op_bind_group_layout;
 mod op_color_attachment;
 mod op_compute_pass;
@@ -15,7 +15,7 @@ mod op_uninitialized_image;
 mod op_vertex_buffer;
 pub(crate) mod shader;
 
-pub use op_bind_group::*;
+pub use binding::*;
 pub use op_bind_group_layout::*;
 pub use op_color_attachment::*;
 pub use op_compute_pass::*;

@@ -3,8 +3,8 @@ use crate::prelude::*;
 /// Links a compute shader module into a `wgpu::ComputePipeline`, against the
 /// bind-group layouts arriving through pins (position = group index, a wgpu
 /// requirement; a `None` slot is an empty `@group(N)` that needs no bind group
-/// at dispatch) - the same layout objects the bind groups are built from, shared
-/// by identity. The render twin is `OpRenderPipeline`.
+/// at dispatch). Its output carries the layouts, which the compute pass builds
+/// its bind groups on. The render twin is `OpRenderPipeline`.
 #[derive(Debug, Clone, Hash)]
 pub struct OpComputePipeline {
     pub label: Option<String>,
@@ -47,6 +47,7 @@ impl Execute for OpComputePipeline {
         let pipeline = self.link(ctx.shared.gpu, &compute, &bind_group_layouts)?;
         Ok(vec![Data::ComputePipeline(Arc::new(ComputePipelineData {
             pipeline,
+            bind_group_layouts,
         }))])
     }
 }

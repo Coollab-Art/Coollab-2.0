@@ -741,7 +741,7 @@ void main() {
         ));
     }
 
-    /// ISF shaders declare inputs they never read; the bind groups still supply
+    /// ISF shaders declare inputs they never read; their passes still bind
     /// them, so reflection must see them. This is the property that made wgpu's
     /// auto-layout (which strips unused bindings) unusable - and the tripwire
     /// for a future naga bump that might start compacting unused globals.

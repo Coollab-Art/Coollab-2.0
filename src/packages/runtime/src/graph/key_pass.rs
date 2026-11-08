@@ -121,7 +121,6 @@ pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
         | Operation::FrameHistoryWrite(_)
         | Operation::ShaderModule(_)
         | Operation::BindGroupLayout(_)
-        | Operation::BindGroup(_)
         | Operation::Sampler(_)
         | Operation::RenderPipeline(_)
         | Operation::ComputePipeline(_)

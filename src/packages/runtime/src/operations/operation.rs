@@ -37,7 +37,6 @@ pub enum Operation {
     FrameHistoryWrite(OpFrameHistoryWrite),
     ShaderModule(OpShaderModule),
     BindGroupLayout(OpBindGroupLayout),
-    BindGroup(OpBindGroup),
     Sampler(OpSampler),
     RenderPipeline(OpRenderPipeline),
     ComputePipeline(OpComputePipeline),
@@ -94,7 +93,6 @@ macro_rules! for_each_operation {
             Operation::FrameHistoryWrite($op) => $body,
             Operation::ShaderModule($op) => $body,
             Operation::BindGroupLayout($op) => $body,
-            Operation::BindGroup($op) => $body,
             Operation::Sampler($op) => $body,
             Operation::RenderPipeline($op) => $body,
             Operation::ComputePipeline($op) => $body,
@@ -172,7 +170,6 @@ impl Operation {
             Operation::FrameHistoryWrite(_) => None,
             Operation::ShaderModule(op) => op.label.as_deref(),
             Operation::BindGroupLayout(op) => op.label.as_deref(),
-            Operation::BindGroup(op) => op.label.as_deref(),
             Operation::Sampler(op) => op.label.as_deref(),
             Operation::RenderPipeline(op) => op.label.as_deref(),
             Operation::ComputePipeline(op) => op.label.as_deref(),
@@ -237,7 +234,6 @@ impl Operation {
             | Operation::FrameHistoryWrite(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
-            | Operation::BindGroup(_)
             | Operation::Sampler(_)
             | Operation::RenderPipeline(_)
             | Operation::ComputePipeline(_)
@@ -318,7 +314,6 @@ impl Operation {
             | Operation::FrameHistoryWrite(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
-            | Operation::BindGroup(_)
             | Operation::Sampler(_)
             | Operation::RenderPipeline(_)
             | Operation::ComputePipeline(_)
@@ -374,7 +369,6 @@ impl Operation {
             | Operation::FrameHistoryRead(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
-            | Operation::BindGroup(_)
             | Operation::Sampler(_)
             | Operation::RenderPipeline(_)
             | Operation::ComputePipeline(_)
@@ -432,7 +426,6 @@ impl Operation {
             | Operation::ComputePass(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
-            | Operation::BindGroup(_)
             | Operation::Sampler(_)
             | Operation::RenderPipeline(_)
             | Operation::ComputePipeline(_)
@@ -493,7 +486,6 @@ impl Operation {
             | Operation::FrameHistoryWrite(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
-            | Operation::BindGroup(_)
             | Operation::Sampler(_)
             | Operation::RenderPipeline(_)
             | Operation::ComputePipeline(_)

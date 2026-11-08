@@ -11,9 +11,8 @@ pub struct BindGroupLayoutSlot {
 }
 
 /// Links a vertex + fragment shader module into a render pipeline, against the
-/// bind-group layouts arriving through pins - the same `DtnBindGroupLayout`
-/// nodes the bind groups are built from, so the layout is shared by identity.
-/// Outputs a `RenderPipeline`.
+/// bind-group layouts arriving through pins. Outputs a `RenderPipeline`, which
+/// carries those layouts on to the render pass building its bind groups.
 /// See `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnRenderPipeline {

@@ -1,4 +1,3 @@
-mod dtn_bind_group;
 mod dtn_bind_group_layout;
 mod dtn_color_attachment;
 mod dtn_compute_pass;
@@ -14,7 +13,6 @@ mod dtn_uninitialized_depth;
 mod dtn_uninitialized_image;
 mod dtn_vertex_buffer;
 
-pub use dtn_bind_group::*;
 pub use dtn_bind_group_layout::*;
 pub use dtn_color_attachment::*;
 pub use dtn_compute_pass::*;

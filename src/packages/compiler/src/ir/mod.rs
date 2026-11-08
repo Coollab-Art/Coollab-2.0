@@ -51,7 +51,6 @@ pub enum IrNode {
     // the other variants.
     ShaderModule(Box<DtnShaderModule>),
     BindGroupLayout(DtnBindGroupLayout),
-    BindGroup(DtnBindGroup),
     // Boxed: 4 fat IR pins make it much larger than the other variants.
     Sampler(Box<DtnSampler>),
     RenderPipeline(Box<DtnRenderPipeline>),
@@ -123,7 +122,6 @@ macro_rules! with_node {
             IrNode::FrameHistoryWrite($node) => $body,
             IrNode::ShaderModule($node) => $body,
             IrNode::BindGroupLayout($node) => $body,
-            IrNode::BindGroup($node) => $body,
             IrNode::Sampler($node) => $body,
             IrNode::RenderPipeline($node) => $body,
             IrNode::ComputePipeline($node) => $body,

@@ -12,7 +12,7 @@ use compiler::gpu_helpers::{DtnConstantSampler, DtnInitialColorAttachment, NO_AN
 use compiler::image::{flat_color_fallback, flat_color_image};
 use compiler::ir::*;
 use compiler::pin::*;
-use compiler::shader_interface::BindGroupLayouts;
+use compiler::shader_interface::{BindGroupLayouts, PassBinding};
 use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
 use glsl_utils::naga_module_to_wgsl;
 use runtime::operations::prelude::*;
@@ -246,7 +246,7 @@ impl IsfExpansion<'_> {
         // written. Created lazily and reused (source nodes fold at codegen).
         let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO remove
 
-        // One sampler node per texture, shared by every pass's bind group.
+        // One sampler node per texture, shared by every pass.
         let shared_image_samplers: Vec<OutputPin<DtySampler>> = shared_image_entries
             .iter()
             // Every shared image (INPUT, IMPORTED, audio) samples linearly; only the
@@ -281,15 +281,15 @@ impl IsfExpansion<'_> {
                 wgpu::ShaderStages::FRAGMENT,
             ),
         ])?;
-        let mut layouts =
+        let layouts =
             BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{file_name}'"));
 
         // Group 0's producers are all shared nodes (the single UBO +
-        // input/imported/audio images), so its bind group is built once and
-        // connected to every pass's render pass.
-        let shared_bind_group: Option<(u32, OutputPin<DtyBindGroup>)> = 'shared: {
+        // input/imported/audio images), so its bindings are resolved once and
+        // bound by every pass.
+        let shared_bindings: Vec<PassBinding> = 'shared: {
             if !layouts.has_group(SHARED_BIND_GROUP) {
-                break 'shared None;
+                break 'shared Vec::new();
             }
             let mut entries = Vec::new();
             if let Some(shared_ubo) = shared_ubo {
@@ -302,12 +302,7 @@ impl IsfExpansion<'_> {
                 ));
                 entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
             }
-            Some(layouts.build_bind_group(
-                graph,
-                SHARED_BIND_GROUP,
-                Some(format!("'{file_name}' shared bind group")),
-                entries,
-            )?)
+            layouts.bindings_of_group(SHARED_BIND_GROUP, entries)?
         };
 
         let is_multi_pass = passes.len() > 1;
@@ -349,13 +344,10 @@ impl IsfExpansion<'_> {
                 format!("'{file_name}'")
             };
 
-            // Group 0 is the shared bind group; group 1 (named-buffer textures) is
-            // per-pass, because a buffer's producer depends on which passes ran
-            // before this one (`named_buffer_sources` is updated as passes are built).
-            let mut bind_groups: Vec<(u32, OutputPin<DtyBindGroup>)> = Vec::new();
-            if let Some(shared) = shared_bind_group {
-                bind_groups.push(shared);
-            }
+            // Group 0 is shared; group 1 (named-buffer textures) is per-pass,
+            // because a buffer's producer depends on which passes ran before
+            // this one (`named_buffer_sources` is updated as passes are built).
+            let mut bindings = shared_bindings.clone();
             if layouts.has_group(PER_PASS_BIND_GROUP) {
                 let mut entries = Vec::new();
                 for (buffer, sampler) in named_buffers.iter().zip(&named_buffer_samplers) {
@@ -372,12 +364,7 @@ impl IsfExpansion<'_> {
                         sampler.into_output_pin(),
                     ));
                 }
-                bind_groups.push(layouts.build_bind_group(
-                    graph,
-                    PER_PASS_BIND_GROUP,
-                    Some(format!("{label} bind group")),
-                    entries,
-                )?);
+                bindings.extend(layouts.bindings_of_group(PER_PASS_BIND_GROUP, entries)?);
             }
 
             // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
@@ -417,8 +404,8 @@ impl IsfExpansion<'_> {
                 render_pass.set_vertex_end(vertex_end);
                 render_pass.pipeline.connect(pipeline);
                 render_pass.add_color_attachment("color", color_attachment);
-                for (group_index, bind_group) in bind_groups {
-                    render_pass.add_bind_group(group_index, bind_group);
+                for binding in bindings {
+                    binding.add_to_render_pass(&mut render_pass);
                 }
                 graph
                     .add_node(render_pass)
@@ -450,7 +437,6 @@ impl IsfExpansion<'_> {
 
             output = Some(node);
         }
-        layouts.verify_all_bind_groups_created()?;
 
         let output = output.context("ISF must have at least one pass")?;
 

@@ -122,10 +122,10 @@ impl DtnFullscreenPass {
 
 impl TypedDataNode for DtnFullscreenPass {
     type Outputs = Result<OutputPin<DtyImage>>;
-    /// Appends the pass's IR nodes (shader modules, layouts, bind groups, UBOs,
-    /// pipeline, render pass) into `graph`, returning the rendered image. All
-    /// pins must be connected first: the shader-input producers are forwarded
-    /// into the bind groups here, and the UBO field pins move into their
+    /// Appends the pass's IR nodes (shader modules, layouts, UBOs, pipeline,
+    /// render pass) into `graph`, returning the rendered image. All pins must be
+    /// connected first: the shader-input producers are forwarded into the render
+    /// pass's bindings here, and the UBO field pins move into their
     /// `DtnUniformBuffer`.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let label_prefix = self
@@ -136,7 +136,7 @@ impl TypedDataNode for DtnFullscreenPass {
 
         // A render pass writes through attachments, never storage textures, so
         // the reflected storage list is always empty here.
-        let (layouts, bind_groups, _) =
+        let (layouts, bindings, _) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
 
@@ -171,8 +171,8 @@ impl TypedDataNode for DtnFullscreenPass {
             render_pass.add_color_attachment("color", color_attachment);
             // Bufferless: three vertices, no vertex or index buffer.
             render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
-            for (group_index, bind_group) in bind_groups {
-                render_pass.add_bind_group(group_index, bind_group);
+            for binding in bindings {
+                binding.add_to_render_pass(&mut render_pass);
             }
             graph.add_node(render_pass)
         };

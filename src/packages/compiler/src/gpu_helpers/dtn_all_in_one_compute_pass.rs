@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{
-    BindGroupLayouts, ShaderInterface, StorageTextureBinding, reflect_compute_workgroup_size,
+    ShaderInterface, StorageTextureBinding, reflect_compute_workgroup_size,
 };
 use runtime::operations::prelude::{
     DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage,
@@ -10,7 +10,6 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use utils::Result;
 use utils::ResultExt;
-use utils::internal_error;
 
 /// A whole compute dispatch from just a compute shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
@@ -101,7 +100,7 @@ impl TypedDataNode for DtnAllInOneComputePass {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
         let label_prefix = self.label.as_deref().unwrap_or("Compute Pass").to_owned();
 
-        let (mut layouts, bind_groups, storage_textures) =
+        let (layouts, bindings, storage_textures) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
 
@@ -122,15 +121,14 @@ impl TypedDataNode for DtnAllInOneComputePass {
             let mut pass = DtnComputePass::new();
             pass.label = self.label;
             pass.pipeline.connect(pipeline);
-            for (group_index, bind_group) in bind_groups {
-                pass.add_bind_group(group_index, bind_group);
+            for binding in bindings {
+                binding.add_to_compute_pass(&mut pass);
             }
             add_storage_outputs(
                 &mut pass,
-                &mut layouts,
                 &storage_textures,
                 self.output_size.require_producer()?,
-            )?;
+            );
 
             let count_x = workgroup_count_for(
                 graph,
@@ -155,15 +153,12 @@ impl TypedDataNode for DtnAllInOneComputePass {
     }
 }
 
-/// One storage output per reflected storage texture, all sized by `output_size`,
-/// plus the layout of each group they land in - `add_to_graph` deliberately left
-/// those groups unbuilt, since the pass owns the textures it writes.
+/// One storage output per reflected storage texture, all sized by `output_size`.
 fn add_storage_outputs(
     pass: &mut DtnComputePass,
-    layouts: &mut BindGroupLayouts,
     storage_textures: &[StorageTextureBinding],
     output_size: OutputPin<DtyImageSize>,
-) -> Result<()> {
+) {
     for storage_texture in storage_textures {
         pass.add_storage_output(
             storage_texture.name.clone(),
@@ -175,33 +170,17 @@ fn add_storage_outputs(
             output_size,
         );
     }
-    pass.connect_storage_group_layouts(|group_index| {
-        layouts
-            .delegate_group_to_caller(group_index)
-            .ok_or_else(|| {
-                internal_error!(
-                    "the shader declares no bindings in group {group_index} (compiler bug)"
-                )
-            })
-    })
 }
 
 /// `ceil(invocations / workgroup_size)`, as graph nodes.
 ///
-/// **Exact for up to 2^24 invocations, and wrong above that** - f32 cannot
-/// represent every integer past 2^24, so `2^24 + 1` rounds down to `2^24` before
-/// the division and the result is one workgroup short, silently leaving the tail
-/// unwritten. Below that it never rounds the wrong way: an exact multiple lands
-/// exactly on its integer (IEEE division is correctly rounded and the quotient is
-/// representable) and a non-multiple stays at least `1/workgroup_size` away from
-/// one. That ceiling is *just* out of reach at wgpu's default
-/// `max_compute_workgroups_per_dimension` of 65535 - 65535 * 256 is 256 short of
-/// 2^24 - but we request `adapter.limits()`, and drivers commonly report far more
-/// workgroups in X, so it is not unreachable by construction.
-// TODO(Compiler) do this in integer arithmetic once we have integer math nodes,
-// which removes the 2^24 ceiling entirely; `DtnMathExpression` is float-only
-// today. Only reachable with a >16.7M-invocation 1D dispatch, which needs storage
-// buffers we don't have yet. See [[Integer Math Nodes]].
+/// Exact for every `u32` invocation count: `DtnMathExpression` computes in
+/// `f64`, which represents every integer up to 2^53, and IEEE division is
+/// correctly rounded, so an exact multiple lands exactly on its integer and a
+/// non-multiple stays at least `1/workgroup_size` away from one.
+// TODO(Compiler) do this in integer arithmetic once we have integer math nodes:
+// three nodes and a float round-trip for one integer division is a wart, and
+// `DtnMathExpression` is float-only today. See [[Integer Math Nodes]].
 fn workgroup_count_for(
     graph: &mut IrGraph,
     invocations: OutputPin<DtyInt>,
@@ -276,8 +255,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         assert_eq!(outputs, vec![("output_tex".to_owned(), DataType::Image)]);
     }
 
-    /// The pass builds the whole group holding its storage textures, so it can't
-    /// share that group with bindings it knows nothing about.
+    /// The pass allocates its storage textures, so their group can't also hold
+    /// bindings the frontend binds.
     #[test]
     fn a_group_mixing_storage_and_other_bindings_errs() {
         assert!(
@@ -294,8 +273,8 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
         );
     }
 
-    /// The whole path end-to-end: reflected pins reach their bind groups, the
-    /// storage group is delegated to the pass, and the result codegens.
+    /// The whole path end-to-end: reflected pins reach the pass's bindings, the
+    /// storage textures its outputs, and the result codegens.
     #[test]
     fn a_wired_pass_builds_a_graph_that_codegens() {
         let mut graph = IrGraph::new();
@@ -356,11 +335,6 @@ fn main() { textureStore(output_tex, vec2i(0), textureLoad(t_source, vec2i(0), 0
         }
     }
 
-    /// The arithmetic `workgroup_count_for` builds as graph nodes: an `f32`
-    /// division followed by `RoundingMode::Ceil` (`OpConvertFloatToInt`). This
-    /// pins the *numeric* claim in that function's doc comment across the
-    /// thresholds where an off-by-one would hide, up to and including the 2^24
-    /// The wiring itself is what the snapshot tests cover.
     /// What `workgroup_count_for`'s three nodes compute between them:
     /// `DtnConvertTo::<DtyFloat>` then `DtnMathExpression`'s division then
     /// `DtnConvertFloatToInt(Ceil)`. All f64 now, so every `u32` invocation
