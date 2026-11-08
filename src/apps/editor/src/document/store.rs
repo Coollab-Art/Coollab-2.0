@@ -4,8 +4,8 @@
 //! map of nodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A node is a map of what was authored, its position
 //! and, created with it, a map of its pin values. A scene read from a file
-//! holds what its format holds, each field under its own key, and the assets
-//! its files are. Each scene is contained: it is
+//! holds its source, the assets its files are included, as one value, which
+//! an update replaces whole. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
 //! the assets - the files they use - keyed by id, one of the sessions that
 //! wrote to the document - who each is - keyed by session, one of who misses
@@ -15,7 +15,7 @@
 //! Copies.md`.
 
 use super::{Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, SceneId};
-use coollab_scenes::Content;
+use coollab_scenes::FileSource;
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, Index, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
@@ -30,9 +30,9 @@ const NAME: &str = "name";
 const ORDER: &str = "order";
 const KIND: &str = "kind";
 const GRAPH: &str = "graph";
-const FRAGMENT: &str = "fragment";
-const VERTEX: &str = "vertex";
-const FILES: &str = "files";
+/// The kind of a scene read from a file.
+const FILE_SCENE: &str = "file";
+const SOURCE: &str = "source";
 const ORIGIN: &str = "origin";
 const NODES: &str = "nodes";
 const WIRES: &str = "wires";
@@ -57,15 +57,12 @@ pub(super) struct StoredScene {
     pub tags: BTreeSet<String>,
     pub follows_origin: bool,
     pub origin: Option<Origin>,
-    pub content: StoredContent,
-    /// The asset each file the content reads loads, by name.
-    pub files: BTreeMap<String, AssetId>,
+    pub source: StoredSource,
 }
 
-pub(super) enum StoredContent {
+pub(super) enum StoredSource {
     Graph(StoredGraph),
-    /// What its format holds, for a scene read from a file.
-    File(Content),
+    File(FileSource<AssetId>),
 }
 
 pub(super) struct StoredGraph {
@@ -76,12 +73,12 @@ pub(super) struct StoredGraph {
     pub wires: BTreeSet<Wire<NodeId>>,
 }
 
-impl StoredContent {
-    /// What its format holds, for a scene read from a file.
-    pub fn file_content(&self) -> Option<&Content> {
+impl StoredSource {
+    /// Its source, for a scene read from a file.
+    pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
         match self {
-            StoredContent::Graph(_) => None,
-            StoredContent::File(content) => Some(content),
+            StoredSource::Graph(_) => None,
+            StoredSource::File(source) => Some(source),
         }
     }
 }
@@ -96,26 +93,14 @@ struct SceneFields {
     follows_origin: bool,
     #[serde(default)]
     origin: Option<Origin>,
-    #[serde(default)]
-    files: BTreeMap<String, AssetId>,
     #[serde(flatten)]
-    content: ContentFields,
+    source: SourceFields,
 }
 
-/// The fields of each kind, told apart by `kind`: `graph`, or one of
-/// [`Content`]'s tags - the same `kind` field, read by the one enum that
-/// knows every format, through `untagged`, since a tag on a struct is written
-/// but never checked on read.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ContentFields {
-    Graph(GraphFields),
-    File(Content),
-}
-
+/// The fields of each kind, told apart by `kind`.
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-enum GraphFields {
+enum SourceFields {
     Graph {
         #[serde(default)]
         order: f64,
@@ -124,6 +109,14 @@ enum GraphFields {
         #[serde(default)]
         wires: BTreeMap<String, WireSource>,
     },
+    File {
+        source: FileSource<AssetId>,
+    },
+    /// A kind this version does not read: a scene read from a file in the
+    /// layout from before its source held its files, which nothing published
+    /// ever wrote - left out, rather than the whole project.
+    #[serde(other)]
+    Unread,
 }
 
 /// A node as the document holds it.
@@ -162,10 +155,13 @@ pub(super) fn insert_file_scene(
     id: SceneId,
     name: &str,
     origin: Option<&Origin>,
-    content: &Content,
-    files: &BTreeMap<String, AssetId>,
+    source: &FileSource<AssetId>,
 ) -> Result<()> {
-    write_file_scene(&new_scene(doc, id, name)?, origin, content, files)
+    let scene = new_scene(doc, id, name)?;
+    scene
+        .insert(KIND, FILE_SCENE)
+        .internal_context("could not write a scene")?;
+    write_file_scene(&scene, origin, source)
 }
 
 /// A scene, its tags made with it, so two peers' first tags on it can't
@@ -218,25 +214,22 @@ pub(super) fn update_file_scene(
     doc: &LoroDoc,
     id: SceneId,
     origin: Option<&Origin>,
-    content: &Content,
-    files: &BTreeMap<String, AssetId>,
+    source: &FileSource<AssetId>,
 ) -> Result<()> {
-    write_file_scene(&scene(doc, id)?, origin, content, files)
+    write_file_scene(&scene(doc, id)?, origin, source)
 }
 
 fn write_file_scene(
     scene: &LoroMap,
     origin: Option<&Origin>,
-    content: &Content,
-    files: &BTreeMap<String, AssetId>,
+    source: &FileSource<AssetId>,
 ) -> Result<()> {
     scene
         .insert(ORIGIN, to_loro(&origin)?)
         .internal_context("could not write a scene")?;
     scene
-        .insert(FILES, to_loro(files)?)
-        .internal_context("could not write a scene")?;
-    write_fields(scene, content)
+        .insert(SOURCE, to_loro(source)?)
+        .internal_context("could not write a scene")
 }
 
 pub(super) fn insert_asset(doc: &LoroDoc, id: AssetId, asset: &Asset) -> Result<()> {
@@ -432,41 +425,40 @@ pub(super) fn remove_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> 
         .internal_context("could not remove a wire from the document")
 }
 
-/// Every scene the document holds, of every kind.
+/// Every scene the document holds, of every kind this version reads.
 pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
     let scenes: BTreeMap<String, SceneFields> = from_loro(doc.get_map(SCENES).get_deep_value())?;
-    scenes
-        .into_iter()
-        .map(|(id, fields)| {
-            let content = match fields.content {
-                ContentFields::Graph(GraphFields::Graph {
-                    order,
-                    nodes,
-                    wires,
-                }) => StoredContent::Graph(StoredGraph {
-                    order,
-                    nodes: nodes
-                        .into_iter()
-                        .map(|(id, node)| Ok((id.parse()?, node)))
-                        .collect::<Result<_>>()?,
-                    wires: wires
-                        .into_iter()
-                        .map(|(key, source)| parse_wire(&key, source))
-                        .collect::<Result<_>>()?,
-                }),
-                ContentFields::File(content) => StoredContent::File(content),
-            };
-            let scene = StoredScene {
-                name: fields.name,
-                tags: fields.tags.into_keys().collect(),
-                follows_origin: fields.follows_origin,
-                origin: fields.origin,
-                content,
-                files: fields.files,
-            };
-            Ok((id.parse()?, scene))
-        })
-        .collect()
+    let mut stored = BTreeMap::new();
+    for (id, fields) in scenes {
+        let source = match fields.source {
+            SourceFields::Graph {
+                order,
+                nodes,
+                wires,
+            } => StoredSource::Graph(StoredGraph {
+                order,
+                nodes: nodes
+                    .into_iter()
+                    .map(|(id, node)| Ok((id.parse()?, node)))
+                    .collect::<Result<_>>()?,
+                wires: wires
+                    .into_iter()
+                    .map(|(key, source)| parse_wire(&key, source))
+                    .collect::<Result<_>>()?,
+            }),
+            SourceFields::File { source } => StoredSource::File(source),
+            SourceFields::Unread => continue,
+        };
+        let scene = StoredScene {
+            name: fields.name,
+            tags: fields.tags.into_keys().collect(),
+            follows_origin: fields.follows_origin,
+            origin: fields.origin,
+            source,
+        };
+        stored.insert(id.parse()?, scene);
+    }
+    Ok(stored)
 }
 
 pub(super) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
@@ -501,7 +493,7 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
     // A scene or a node the undo deleted loses a teammate's changes to it with
     // it: accepted, see 209.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
-        for field in [NAME, ORDER, FRAGMENT, VERTEX, FILES, ORIGIN, FOLLOWS_ORIGIN] {
+        for field in [NAME, ORDER, SOURCE, ORIGIN, FOLLOWS_ORIGIN] {
             keep_other_change(&old_scene, &scene, field, me)?;
         }
         if let (Some(old_nodes), Some(nodes)) =
@@ -635,4 +627,28 @@ fn to_loro<T: Serialize>(value: &T) -> Result<LoroValue> {
 pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
     let json = serde_json::to_value(value).internal_context("could not read the document")?;
     serde_json::from_value(json).internal_context("the document holds something unexpected")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scene read from a file in the layout from before its source held
+    /// its files is left out, not the whole project.
+    #[test]
+    fn a_scene_of_a_kind_this_version_does_not_read_is_left_out() {
+        let doc = LoroDoc::new();
+        let old = doc
+            .get_map(SCENES)
+            .insert_container(&SceneId::from_raw(1).to_string(), LoroMap::new())
+            .unwrap();
+        old.insert(NAME, "old.fs").unwrap();
+        old.insert(KIND, "isf").unwrap();
+        old.insert("fragment", "void main() {}").unwrap();
+        let graph = SceneId::from_raw(2);
+        insert_scene(&doc, graph, "Scene 1", 0.0).unwrap();
+
+        let read: Vec<SceneId> = scenes(&doc).unwrap().into_keys().collect();
+        assert_eq!(read, vec![graph]);
+    }
 }

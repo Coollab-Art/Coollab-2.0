@@ -268,7 +268,8 @@ fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scene_format::{ResolvedFile, ResolvedScene, SceneFormat};
+    use isf::IsfSource;
+    use scene_format::{ResolvedScene, SceneFormat};
     use std::path::Path;
 
     const GENERATOR: &str = r#"/*
@@ -322,11 +323,8 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
             (POST_ID, "post.fs", POST_PROCESS),
             (TRANSITION_ID, "crossfade.fs", TRANSITION),
         ] {
-            let read = isf::Shader::read_beside(Path::new("nowhere"), name, fragment).unwrap();
-            let definition = read
-                .content
-                .definition(name, &ResolvedFile::unhashed(&read.files))
-                .map(|(definition, _)| definition);
+            let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
+            let definition = isf.definition(name).map(|(definition, _)| definition);
             scenes.insert(
                 id,
                 ResolvedScene {

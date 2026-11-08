@@ -11,7 +11,7 @@
 use super::switcher::draw_switcher_body;
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    AuthoredNode, Document, GraphNode, NewVersion, NodeId, Scene, SceneId, input_id, output_id,
+    AuthoredNode, Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, input_id, output_id,
 };
 use coollab_scenes::SceneLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
@@ -109,7 +109,7 @@ impl NodeContent for GraphContent<'_> {
                         let mut follows = self
                             .document
                             .scene(scene)
-                            .is_some_and(Scene::follows_origin);
+                            .is_some_and(SceneInProject::follows_origin);
                         if ui
                             .checkbox(&mut follows, "Follow what it came from")
                             .on_hover_text(

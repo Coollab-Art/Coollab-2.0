@@ -9,8 +9,8 @@
 use super::{
     Asset, AssetFile, AssetId, Document, Edit, NewVersion, Origin, PortableScene, SceneId,
 };
-use coollab_scenes::{ImportedFile, SceneLibrary};
-use std::collections::BTreeMap;
+use coollab_scenes::SceneLibrary;
+use scene_format::FileOnDisk;
 use utils::{OptionExt, Result};
 
 impl Document {
@@ -25,19 +25,21 @@ impl Document {
     ) -> Result<(PortableScene, Vec<Edit>)> {
         let previous_files = previous
             .and_then(|scene| self.scenes.get(&scene))
-            .map(|scene| scene.files());
+            .and_then(|scene| scene.file_source())
+            .map(|source| source.files_by_name())
+            .unwrap_or_default();
         let mut edits = Vec::new();
-        let mut files = BTreeMap::new();
-        for (file_name, file) in &version.source.files {
-            let previous_asset = previous_files.and_then(|files| files.get(file_name).copied());
-            let id = self.asset_for(file, previous_asset, previous, &mut edits)?;
-            files.insert(file_name.clone(), id);
-        }
+        let source = version.source.try_map_files(|file_name, file| {
+            let previous_asset = previous_files
+                .iter()
+                .find(|(name, _)| *name == file_name)
+                .map(|(_, asset)| **asset);
+            self.asset_for(file, previous_asset, previous, &mut edits)
+        })?;
         let scene = PortableScene {
             name: name.to_owned(),
             origin: Some(version.origin),
-            content: version.source.content,
-            files,
+            source,
         };
         Ok((scene, edits))
     }
@@ -45,10 +47,11 @@ impl Document {
     /// The asset that holds `file` for the scene at `scene`, where it held
     /// `previous`: kept when it holds the same bytes, overwritten when no
     /// other scene uses it, otherwise the project's asset of the same bytes,
-    /// or a new one copied from `file`. Pushes the edits that needs.
+    /// or a new one copied from `file`. A file whose bytes are not known is
+    /// never the same as another. Pushes the edits that needs.
     pub fn asset_for(
         &self,
-        file: &ImportedFile,
+        file: &FileOnDisk,
         previous: Option<AssetId>,
         scene: Option<SceneId>,
         edits: &mut Vec<Edit>,
@@ -56,13 +59,15 @@ impl Document {
         let stored = |revision| Asset {
             file: AssetFile::stored_like(&file.path),
             copy_from: Some(file.path.clone()),
-            content_hash: Some(file.content_hash),
+            content_hash: file.content_hash,
             revision,
             refreshed_by: self.own_name(),
         };
         let previous = previous.and_then(|id| Some((id, self.assets.get(&id)?)));
         match previous {
-            Some((id, asset)) if asset.content_hash == Some(file.content_hash) => return Ok(id),
+            Some((id, asset)) if file.content_hash.is_some() && asset.content_hash == file.content_hash => {
+                return Ok(id);
+            }
             Some((id, asset)) if !self.asset_used_elsewhere(id, scene) => {
                 edits.push(Edit::UpdateAsset {
                     id,
@@ -72,7 +77,10 @@ impl Document {
             }
             _ => {}
         }
-        if let Some(id) = self.asset_holding(file.content_hash) {
+        if let Some(id) = file
+            .content_hash
+            .and_then(|content_hash| self.asset_holding(content_hash))
+        {
             return Ok(id);
         }
         let id = AssetId::new()?;
@@ -113,8 +121,7 @@ impl Document {
         edits.push(Edit::UpdateFileScene {
             id: scene,
             origin: updated.origin,
-            content: updated.content,
-            files: updated.files,
+            source: updated.source,
         });
         Ok(edits)
     }
@@ -142,24 +149,24 @@ impl Document {
 mod tests {
     use super::*;
     use crate::document::test_support::def_id;
-    use crate::document::{Content, new_scene_id};
-    use coollab_scenes::LibraryEntry;
+    use crate::document::new_scene_id;
+    use coollab_scenes::{FileSource, SceneInLibrary};
     use std::path::Path;
 
     const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
 
     /// The library's `name`, importing `noise.png`, which holds `image`.
-    fn entry(root: &Path, name: &str, image: &str) -> LibraryEntry {
+    fn entry(root: &Path, name: &str, image: &str) -> SceneInLibrary {
         let id = def_id(name);
         let folder = root.join(&id.tab).join(&id.category);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("noise.png"), image).unwrap();
-        LibraryEntry::parse(root, &id, TEXTURED).unwrap().0
+        SceneInLibrary::parse(root, &id, TEXTURED).unwrap().0
     }
 
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
-    fn copy(document: &mut Document, entry: &LibraryEntry, previous: Option<SceneId>) -> SceneId {
+    fn copy(document: &mut Document, entry: &SceneInLibrary, previous: Option<SceneId>) -> SceneId {
         let version = NewVersion::of_entry(entry).unwrap();
         let id = previous.unwrap_or_else(|| new_scene_id().unwrap());
         let edits = match previous {
@@ -178,9 +185,10 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
     }
 
     fn imported(document: &Document, scene: SceneId) -> AssetId {
-        let scene = document.scene(scene).unwrap();
-        assert!(matches!(scene.content(), Some(Content::Isf(_))), "no ISF");
-        scene.files()["noise.png"]
+        let Some(FileSource::Isf(isf)) = document.scene(scene).unwrap().file_source() else {
+            panic!("no ISF");
+        };
+        isf.files["noise.png"]
     }
 
     /// Updating one of two ISFs sharing an image to a new version of it

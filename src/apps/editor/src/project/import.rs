@@ -6,10 +6,10 @@
 
 use crate::command::schema;
 use crate::document::{Asset, AssetFile, AssetId, SceneId};
-use coollab_scenes::{Content, SceneSource};
+use coollab_scenes::FileSource;
 use egui::Pos2;
 use runtime::operations::is_image_file;
-use scene_format::SceneFormat;
+use scene_format::{FileOnDisk, SceneFormat};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -56,7 +56,10 @@ pub enum ImportedContent {
     /// What the file at `path` holds, copied in afterwards as a library
     /// entry's files are - an image, an ISF with what it reads - and offering
     /// its updates.
-    Copied { path: PathBuf, source: SceneSource },
+    Copied {
+        path: PathBuf,
+        source: FileSource<FileOnDisk>,
+    },
     /// An image already where the project reads it: moved into its assets,
     /// or linked. Nothing to update it from.
     Placed { asset: (AssetId, Asset) },
@@ -92,7 +95,7 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
         let base = picked.parent().unwrap_or(picked);
         for path in files {
             let is_isf = !is_image_file(&path);
-            if !Content::is_file(&path) {
+            if !FileSource::<FileOnDisk>::recognizes(&path) {
                 skipped.push(path);
                 continue;
             }
@@ -182,14 +185,14 @@ fn import_content(
     if candidate.is_isf {
         return Ok(ImportedContent::Copied {
             path: path.clone(),
-            source: SceneSource::read(path)?,
+            source: FileSource::read(path)?,
         });
     }
     let file = match mode {
         ImportMode::Copy => {
             return Ok(ImportedContent::Copied {
                 path: path.clone(),
-                source: SceneSource::read(path)?,
+                source: FileSource::read(path)?,
             });
         }
         ImportMode::Link => AssetFile::linked(path, folder, machine_id)?,

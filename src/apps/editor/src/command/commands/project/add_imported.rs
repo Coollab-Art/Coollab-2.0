@@ -4,11 +4,11 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{
-    AuthoredNode, Content, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode,
-    new_scene_id,
+    AuthoredNode, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode, new_scene_id,
 };
 use crate::project::{Imported, ImportedContent, PlaceAt};
-use scene_format::SceneFormat;
+use coollab_scenes::FileSource;
+use image_file::ImageSource;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -95,18 +95,10 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
         }
         ImportedContent::Placed { asset: (id, asset) } => {
             ctx.apply(Edit::AddAsset { id, asset })?;
-            // An image reads one file, whatever its format names it.
-            let content = Content::Image(image_file::ImageFile {});
-            let files = content
-                .file_names()
-                .into_iter()
-                .map(|name| (name, id))
-                .collect();
             PortableScene {
                 name,
                 origin: None,
-                content,
-                files,
+                source: FileSource::Image(ImageSource { image: id }),
             }
         }
     };

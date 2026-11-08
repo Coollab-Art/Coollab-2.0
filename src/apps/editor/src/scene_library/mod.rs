@@ -5,9 +5,10 @@ mod watch;
 
 pub use watch::{StartWatchingNodeFiles, watch_node_files};
 
-use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
 use runtime::operations::image_file_extensions;
-use scene_format::SceneFormat;
+use isf::IsfSource;
+use scene_format::{FileOnDisk, SceneFormat};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, foldwatch};
@@ -90,14 +91,14 @@ fn load_scene_library() -> SceneLibrary {
 pub enum NodeFileChange {
     /// With what loaded differently from what the file asked for.
     Upsert {
-        entry: LibraryEntry,
+        entry: SceneInLibrary,
         warnings: Vec<Error>,
     },
-    Remove(LibraryEntryId),
+    Remove(SceneInLibraryId),
     /// The file could not be read or parsed: the library keeps its last
     /// good version, and the editor shows the error on the node.
     Invalid {
-        id: LibraryEntryId,
+        id: SceneInLibraryId,
         error: Error,
     },
 }
@@ -124,14 +125,14 @@ pub fn read_node_file_changes(
             .filter(|(_, root)| path.starts_with(root))
             .max_by_key(|(_, root)| root.components().count())
             .and_then(|(library, root)| {
-                Some((LibraryEntryId::from_path(&path, *library, root).ok()?, root))
+                Some((SceneInLibraryId::from_path(&path, *library, root).ok()?, root))
             })
         else {
             continue;
         };
         match event {
             foldwatch::Event::Added | foldwatch::Event::Changed => {
-                match LibraryEntry::read(root, &id) {
+                match SceneInLibrary::read(root, &id) {
                     Ok((entry, warnings)) => {
                         changes.push(NodeFileChange::Upsert { entry, warnings });
                     }
@@ -203,7 +204,7 @@ fn node_files_in(root: &Path) -> Vec<PathBuf> {
         .flat_map(|tab| children(tab))
         .filter(|category| category.is_dir())
         .flat_map(|category| children(&category))
-        .filter(|file| isf::Shader::is_file(file))
+        .filter(|file| IsfSource::<FileOnDisk>::recognizes(file))
         .collect()
 }
 
@@ -219,7 +220,7 @@ pub fn apply_node_file_changes(
             NodeFileChange::Upsert { entry, .. } => {
                 scene_library.add_or_replace_entry(entry);
             }
-            NodeFileChange::Remove(id) => scene_library.remove_node(&id),
+            NodeFileChange::Remove(id) => scene_library.remove_entry(&id),
             NodeFileChange::Invalid { .. } => {}
         }
     }
@@ -287,7 +288,7 @@ void main() { gl_FragColor = vec4(1.0); }
     /// project's scenes, with the project to compile against.
     fn placed_in_a_project(
         library: &SceneLibrary,
-    ) -> (Document, Vec<(LibraryEntryId, NodeConfig<SceneId>)>) {
+    ) -> (Document, Vec<(SceneInLibraryId, NodeConfig<SceneId>)>) {
         let mut document = Document::new();
         let mut placed = Vec::new();
         for entry in library.entries() {
@@ -322,7 +323,7 @@ void main() { gl_FragColor = vec4(1.0); }
     fn a_switcher_of_shipped_nodes_compiles() {
         let scene_library = load_scene_library();
         let (document, placed) = placed_in_a_project(&scene_library);
-        let scene_of = |id: &LibraryEntryId| match placed.iter().find(|(entry, _)| entry == id) {
+        let scene_of = |id: &SceneInLibraryId| match placed.iter().find(|(entry, _)| entry == id) {
             Some((_, NodeConfig::Plain(scene))) => *scene,
             _ => panic!("{} was not placed as a scene", id.name),
         };

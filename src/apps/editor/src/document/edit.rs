@@ -6,10 +6,9 @@
 use super::{
     Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PortableScene, SceneId, store,
 };
-use coollab_scenes::Content;
+use coollab_scenes::FileSource;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
-use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use utils::{OptionExt, Result, internal_error};
 use values::prelude::Value;
@@ -47,8 +46,7 @@ pub enum Edit {
     UpdateFileScene {
         id: SceneId,
         origin: Option<Origin>,
-        content: Content,
-        files: BTreeMap<String, AssetId>,
+        source: FileSource<AssetId>,
     },
     /// Its file must already be where `asset` says: an edit never touches a
     /// file, so undoing one leaves the files as they are.
@@ -137,11 +135,13 @@ impl Edit {
         };
         let verify_graph = |id: SceneId, doing: &str| {
             verify_scene(id, doing)?
-                .graph_scene()
+                .graph_source()
                 .with_internal_context(|| format!("{doing} scene {id}, which is no graph"))
         };
-        let verify_assets = |files: &BTreeMap<String, AssetId>, doing: &str| match files
-            .values()
+        let verify_assets = |source: &FileSource<AssetId>, doing: &str| match source
+            .files_by_name()
+            .into_iter()
+            .map(|(_, asset)| asset)
             .find(|asset| !document.assets.contains_key(asset))
         {
             Some(missing) => Err(internal_error!(
@@ -168,29 +168,23 @@ impl Edit {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                verify_assets(&scene.files, "adding")?;
+                verify_assets(&scene.source, "adding")?;
                 store::insert_file_scene(
                     loro,
                     id,
                     &scene.name,
                     scene.origin.as_ref(),
-                    &scene.content,
-                    &scene.files,
+                    &scene.source,
                 )?;
             }
-            Edit::UpdateFileScene {
-                id,
-                origin,
-                content,
-                files,
-            } => {
-                if verify_scene(id, "updating")?.content.has_editor() {
+            Edit::UpdateFileScene { id, origin, source } => {
+                if verify_scene(id, "updating")?.source.has_editor() {
                     return Err(internal_error!(
                         "updating scene {id}, which was not read from a file"
                     ));
                 }
-                verify_assets(&files, "updating")?;
-                store::update_file_scene(loro, id, origin.as_ref(), &content, &files)?;
+                verify_assets(&source, "updating")?;
+                store::update_file_scene(loro, id, origin.as_ref(), &source)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {
@@ -431,7 +425,7 @@ mod tests {
 
         Edit::RemoveNode(a).apply(&mut document).unwrap();
         let scene = document.scene(document.scene_of(b).unwrap()).unwrap();
-        let scene = scene.graph_scene().unwrap();
+        let scene = scene.graph_source().unwrap();
         assert!(scene.graph().wires().is_empty());
         assert!(scene.stored_wires.is_empty());
     }

@@ -24,7 +24,7 @@ pub use widget::{highlight_node, show_error_body, show_location_link, take_highl
 pub use window::{show_errors_menu, show_errors_window};
 
 use crate::document::{AssetId, NodeId};
-use coollab_scenes::LibraryEntryId;
+use coollab_scenes::SceneInLibraryId;
 use std::collections::{BTreeMap, VecDeque};
 use utils::{Error, ErrorKind};
 
@@ -56,7 +56,7 @@ pub enum StatusKey {
     /// The audio input the graph needs could not be opened, or stopped.
     AudioDevice,
     /// A library file on disk does not parse, or loaded with warnings.
-    NodeFile(LibraryEntryId),
+    NodeFile(SceneInLibraryId),
     /// Some of the node folder cannot be watched.
     NodeFolder,
     /// A value set on one of the node's pins no longer fits it.

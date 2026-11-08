@@ -4,7 +4,7 @@
 //! What `project`'s file tasks call on the Main lane.
 
 use super::EditorState;
-use crate::document::{AssetFile, AssetId, NewVersion, Scene, SceneId};
+use crate::document::{AssetFile, AssetId, NewVersion, SceneId, SceneInProject};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
     Check, CheckProjectFiles, CopyAssetFiles, Found, StartWatchingProjectFiles, files_to_copy,
@@ -143,7 +143,7 @@ impl EditorState {
             .filter(|(scene, version)| {
                 self.document
                     .scene(**scene)
-                    .is_some_and(Scene::follows_origin)
+                    .is_some_and(SceneInProject::follows_origin)
                     && !self
                         .failed_follows
                         .contains(&(**scene, version.origin.content_hash()))

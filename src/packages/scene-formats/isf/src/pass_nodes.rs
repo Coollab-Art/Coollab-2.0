@@ -83,7 +83,7 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
 /// the state of one expansion in flight. Deliberately not three `Dtn*` nodes -
 /// see `157-Shared Compiler Helpers.md`.
 pub(super) struct IsfExpansion<'a> {
-    isf_name: &'a str,
+    file_name: &'a str,
     passes: &'a [isf::Pass],
     shared_image_entries: &'a [SharedImageEntry],
     render_size_expressions: RenderSizeExpressions,
@@ -92,16 +92,16 @@ pub(super) struct IsfExpansion<'a> {
 
 impl<'a> IsfExpansion<'a> {
     pub(super) fn new(
-        isf_name: &'a str,
+        file_name: &'a str,
         passes: &'a [isf::Pass],
         shared_image_entries: &'a [SharedImageEntry],
         value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
         graph: &'a mut IrGraph,
     ) -> Result<Self> {
         let render_size_expressions =
-            create_render_size_expressions(isf_name, passes, value_input_producers, graph)?;
+            create_render_size_expressions(file_name, passes, value_input_producers, graph)?;
         Ok(Self {
-            isf_name,
+            file_name,
             passes,
             shared_image_entries,
             render_size_expressions,
@@ -116,7 +116,7 @@ impl<'a> IsfExpansion<'a> {
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
 /// See `100-Render Pass Output Size Pin.md`.
 fn create_render_size_expressions(
-    isf_name: &str,
+    file_name: &str,
     passes: &[isf::Pass],
     value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph: &mut IrGraph,
@@ -128,8 +128,8 @@ fn create_render_size_expressions(
             continue;
         }
         let label = match (&pass.WIDTH, &pass.HEIGHT) {
-            (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({isf_name})"),
-            _ => format!("RENDERSIZE ({isf_name})"),
+            (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({file_name})"),
+            _ => format!("RENDERSIZE ({file_name})"),
         };
         let render_size = {
             let mut render_size =
@@ -163,10 +163,10 @@ impl IsfExpansion<'_> {
     ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
         // Size fields are declared `vec2` but produced as `ImageSize`; the explicit
         // `ImageSize -> Vec2` convert is inserted here (`convert_to_if_needed`).
-        let isf_name = self.isf_name;
+        let file_name = self.file_name;
         for entry in self.shared_image_entries {
             let mut image_size = DtnImageSize::new(entry.producer);
-            image_size.label = Some(format!("Size of '{}' ({isf_name})", entry.name));
+            image_size.label = Some(format!("Size of '{}' ({file_name})", entry.name));
             let producer = self.graph.add_node(image_size);
             uniforms.push((
                 size_field_name(&entry.name),
@@ -203,7 +203,7 @@ impl IsfExpansion<'_> {
         }
         let layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
         let mut ubo = DtnUniformBuffer::new(layout);
-        ubo.label = Some(format!("Shared UBO ({isf_name})"));
+        ubo.label = Some(format!("Shared UBO ({file_name})"));
         ubo.connect_uniforms(uniforms)?;
         Ok(Some(self.graph.add_node(ubo)))
     }
@@ -216,7 +216,7 @@ impl IsfExpansion<'_> {
         shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
     ) -> Result<OutputPin<DtyImage>> {
         let Self {
-            isf_name,
+            file_name,
             passes,
             shared_image_entries,
             render_size_expressions,
@@ -282,7 +282,7 @@ impl IsfExpansion<'_> {
             ),
         ])?;
         let mut layouts =
-            BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{isf_name}'"));
+            BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{file_name}'"));
 
         // Group 0's producers are all shared nodes (the single UBO +
         // input/imported/audio images), so its bind group is built once and
@@ -305,7 +305,7 @@ impl IsfExpansion<'_> {
             Some(layouts.build_bind_group(
                 graph,
                 SHARED_BIND_GROUP,
-                Some(format!("'{isf_name}' shared bind group")),
+                Some(format!("'{file_name}' shared bind group")),
                 entries,
             )?)
         };
@@ -344,9 +344,9 @@ impl IsfExpansion<'_> {
                     .as_ref()
                     .map(|t| format!(" ({t})"))
                     .unwrap_or_default();
-                format!("'{isf_name}' Pass {pass_index}{target_suffix}")
+                format!("'{file_name}' Pass {pass_index}{target_suffix}")
             } else {
-                format!("'{isf_name}'")
+                format!("'{file_name}'")
             };
 
             // Group 0 is the shared bind group; group 1 (named-buffer textures) is

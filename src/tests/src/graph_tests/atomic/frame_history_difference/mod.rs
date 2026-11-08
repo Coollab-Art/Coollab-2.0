@@ -11,8 +11,9 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::flat_color_fallback;
 use compiler::ir::*;
-use isf::{DtnIsf, IsfFiles};
+use isf::{DtnIsf, IsfSource};
 use runtime::operations::prelude::FrameHistoryId;
+use std::collections::BTreeMap;
 use shadertoy::DtnShadertoy;
 use values::prelude::*;
 
@@ -52,7 +53,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let difference = {
         let (mut difference, _) = DtnIsf::new(
-            r#"
+            &IsfSource {
+                fragment: r#"
 /*{
 "INPUTS": [
     { "NAME": "current", "TYPE": "image" },
@@ -64,9 +66,12 @@ void main() {
     vec4 previous_color = IMG_THIS_PIXEL(previous);
     gl_FragColor = vec4(abs(current_color.rgb - previous_color.rgb), 1.0);
 }
-"#,
+"#
+                .to_owned(),
+                vertex: None,
+                files: BTreeMap::new(),
+            },
             "difference.fs",
-            IsfFiles::default(),
         )?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;

@@ -6,7 +6,7 @@
 use crate::command::CommandQueue;
 use crate::command::commands::{Placing, asset, project, scene};
 use crate::command_button::command_button;
-use crate::document::{AssetFile, Document, Scene, SceneId};
+use crate::document::{AssetFile, Document, SceneId, SceneInProject};
 use crate::project::Origins;
 use egui::{Button, Ui};
 use std::collections::BTreeMap;
@@ -168,7 +168,7 @@ fn show_entry(
         {
             commands.push(scene::UpdateFromOrigin { scene });
         }
-        let mut follows = document.scene(scene).is_some_and(Scene::follows_origin);
+        let mut follows = document.scene(scene).is_some_and(SceneInProject::follows_origin);
         if ui
             .checkbox(&mut follows, "Follow")
             .on_hover_text("Take each new version of its file at once")

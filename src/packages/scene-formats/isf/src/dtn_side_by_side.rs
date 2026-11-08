@@ -1,8 +1,9 @@
-use crate::{DtnIsf, IsfFiles};
+use crate::{DtnIsf, IsfSource};
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::IrGraph;
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage};
+use std::collections::BTreeMap;
 use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
@@ -62,7 +63,7 @@ impl TypedDataNode for DtnSideBySide {
             })
             .collect::<String>();
 
-        let shader = format!(
+        let fragment = format!(
             r#"/*{{
 "INPUTS": [
 {inputs}
@@ -78,8 +79,12 @@ void main() {{
 "#
         );
 
-        let (mut isf_node, warnings) =
-            DtnIsf::new(&shader, "side_by_side.fs", IsfFiles::default())?;
+        let source = IsfSource {
+            fragment,
+            vertex: None,
+            files: BTreeMap::new(),
+        };
+        let (mut isf_node, warnings) = DtnIsf::new(&source, "side_by_side.fs")?;
         if !warnings.is_empty() {
             return Err(Error::with_children(
                 "the side-by-side shader we generate loads with warnings",

@@ -13,8 +13,9 @@ pub enum IsfVersion {
     V2,
 }
 
+/// An ISF's header and code, parsed from its fragment: derived, never stored.
 #[derive(Debug)]
-pub struct Isf<'a> {
+pub struct ParsedIsf<'a> {
     pub version: IsfVersion,
     pub meta: Meta,
     pub code: &'a str,
@@ -26,7 +27,7 @@ pub struct Isf<'a> {
 /// Tolerates real-world quirks the official spec doesn't: lowercase keys, version
 /// numbers as JSON numbers, literal newlines inside DESCRIPTION strings, booleans
 /// as numbers/strings, the v1 `PERSISTENT_BUFFERS` layout.
-pub fn parse_isf(isf_text: &str) -> Result<Isf<'_>> {
+pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
     let isf_strings = split_isf(isf_text)?;
     let mut meta = parse_meta(isf_strings.meta)?;
     let (version, version_warning) = parse_isf_version(&meta.ISFVSN);
@@ -35,7 +36,7 @@ pub fn parse_isf(isf_text: &str) -> Result<Isf<'_>> {
         .into_iter()
         .chain(absolute_import_warnings(&meta))
         .collect();
-    Ok(Isf {
+    Ok(ParsedIsf {
         version,
         meta,
         code: isf_strings.code,

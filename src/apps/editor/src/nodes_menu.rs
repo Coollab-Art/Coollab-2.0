@@ -2,7 +2,7 @@ use crate::command::commands::Placing;
 use crate::command::{CommandQueue, commands};
 use crate::document::Document;
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use coollab_scenes::{LibraryEntry, SceneLibrary};
+use coollab_scenes::{SceneInLibrary, SceneLibrary};
 use scene_format::NodeDefinition;
 
 /// The menu's two places nodes come from.
@@ -145,14 +145,14 @@ fn library_menu(
         .id_salt("nodes_menu_scroll")
         .show(ui, |ui| {
             for tab in library.tabs() {
-                let categories: Vec<(&str, Vec<&LibraryEntry>)> = tab
+                let categories: Vec<(&str, Vec<&SceneInLibrary>)> = tab
                     .categories
                     .iter()
                     .map(|category| {
-                        let nodes: Vec<&LibraryEntry> = category
-                            .nodes
+                        let nodes: Vec<&SceneInLibrary> = category
+                            .entries
                             .iter()
-                            .filter(|node| accepts(&node.definition))
+                            .filter(|entry| accepts(&entry.definition))
                             .collect();
                         (category.name.as_str(), nodes)
                     })

@@ -1,25 +1,62 @@
-//! What a scene from a file holds, whatever its format, and what a library
-//! entry or an import carries of it for a project to copy: its content, and the
-//! files it reads with where they are and what they hold
+//! What a scene read from a file holds, whatever its format: its source, which
+//! knows the files it reads, located as its holder locates them - what a
+//! library entry holds, what an import brings and what a project copies
 //! (`208-Project Assets.md`, `214-Scene Formats.md`).
 
-use scene_format::{NodeDefinition, Read, ResolvedFile, SceneFormat};
+use image_file::ImageSource;
+use isf::IsfSource;
+use scene_format::{FileOnDisk, NodeDefinition, SceneFormat};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use utils::{Error, OptionExt, Result, user_error};
+use std::convert::Infallible;
+use std::path::Path;
+use utils::{Error, Result, user_error};
 
-/// A scene's content, by format: the closed set of formats Coollab reads
-/// files of. Each variant's type, and what it does, is its format's.
+/// A scene's source, by format: the closed set of formats Coollab reads files
+/// of. Each variant's type, and what it does, is its format's.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Content {
-    Isf(isf::Shader),
-    Image(image_file::ImageFile),
+pub enum FileSource<Location> {
+    Isf(IsfSource<Location>),
+    Image(ImageSource<Location>),
 }
 
-/// The formats, each reading its own files: what `Content::read` dispatches
-/// on, listed once.
+impl<Location> FileSource<Location> {
+    /// The same source, each file located where `locate` says from its name
+    /// and where it is located now.
+    pub fn try_map_files<To, E>(
+        &self,
+        locate: impl FnMut(&str, &Location) -> std::result::Result<To, E>,
+    ) -> std::result::Result<FileSource<To>, E> {
+        Ok(match self {
+            FileSource::Isf(isf) => FileSource::Isf(isf.try_map_files(locate)?),
+            FileSource::Image(image) => FileSource::Image(image.try_map_files(locate)?),
+        })
+    }
+
+    /// Each file it reads, by name.
+    pub fn files_by_name(&self) -> Vec<(&str, &Location)> {
+        match self {
+            FileSource::Isf(isf) => isf
+                .files
+                .iter()
+                .map(|(name, location)| (name.as_str(), location))
+                .collect(),
+            FileSource::Image(image) => image.files_by_name(),
+        }
+    }
+}
+
+impl FileSource<FileOnDisk> {
+    /// Of what it holds and the bytes of the files it reads, not of where they
+    /// are: what tells a version from another.
+    pub fn content_hash(&self) -> u64 {
+        let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
+        scene_format::content_hash(&hashes)
+    }
+}
+
+/// The formats, each reading its own files: what `FileSource::read`
+/// dispatches on, listed once.
 enum Format {
     Isf,
     Image,
@@ -27,9 +64,9 @@ enum Format {
 
 impl Format {
     fn of(path: &Path) -> Option<Self> {
-        if isf::Shader::is_file(path) {
+        if IsfSource::<FileOnDisk>::recognizes(path) {
             Some(Format::Isf)
-        } else if image_file::ImageFile::is_file(path) {
+        } else if ImageSource::<FileOnDisk>::recognizes(path) {
             Some(Format::Image)
         } else {
             None
@@ -39,124 +76,26 @@ impl Format {
 
 /// The format of every format Coollab reads files of: a file of any of them
 /// reads into the variant of its own.
-impl SceneFormat for Content {
-    fn is_file(path: &Path) -> bool {
+impl SceneFormat for FileSource<FileOnDisk> {
+    fn recognizes(path: &Path) -> bool {
         Format::of(path).is_some()
     }
 
-    fn read(path: &Path) -> Result<Read<Self>> {
+    fn read(path: &Path) -> Result<Self> {
         let format = Format::of(path).ok_or_else(|| {
             user_error!("'{}' is not a file of a format we read", path.display())
                 .fix("import an ISF (`.fs`) or an image")
         })?;
         Ok(match format {
-            Format::Isf => {
-                let read = isf::Shader::read(path)?;
-                Read {
-                    content: Content::Isf(read.content),
-                    files: read.files,
-                }
-            }
-            Format::Image => {
-                let read = image_file::ImageFile::read(path)?;
-                Read {
-                    content: Content::Image(read.content),
-                    files: read.files,
-                }
-            }
+            Format::Isf => FileSource::Isf(IsfSource::read(path)?),
+            Format::Image => FileSource::Image(ImageSource::read(path)?),
         })
     }
 
-    fn file_names(&self) -> Vec<String> {
+    fn definition(&self, name: &str) -> Result<(NodeDefinition, Vec<Error>)> {
         match self {
-            Content::Isf(shader) => shader.file_names(),
-            Content::Image(image) => image.file_names(),
+            FileSource::Isf(isf) => isf.definition(name),
+            FileSource::Image(image) => image.definition(name),
         }
-    }
-
-    fn definition(
-        &self,
-        name: &str,
-        files: &BTreeMap<String, ResolvedFile>,
-    ) -> Result<(NodeDefinition, Vec<Error>)> {
-        match self {
-            Content::Isf(shader) => shader.definition(name, files),
-            Content::Image(image) => image.definition(name, files),
-        }
-    }
-}
-
-/// A file a scene reads, where it is and what it holds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct ImportedFile {
-    /// Where it loads from: relative to where the runtime reads files from,
-    /// or absolute.
-    pub path: PathBuf,
-    /// Of its bytes: what tells a changed file, and two scenes reading the
-    /// same one, apart without reading it again.
-    #[serde(with = "utils::hash_as_string")]
-    #[schemars(with = "String")]
-    pub content_hash: u64,
-}
-
-/// A scene as it was read: its content, and the files it reads, each found
-/// and hashed. What a library entry holds for a project to copy, and what an
-/// import brings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct SceneSource {
-    pub content: Content,
-    /// By the names the content reads them by.
-    pub files: BTreeMap<String, ImportedFile>,
-}
-
-impl SceneSource {
-    /// The file at `path`, read with its format, its files hashed.
-    pub fn read(path: &Path) -> Result<Self> {
-        Self::from_read(<Content as SceneFormat>::read(path)?)
-    }
-
-    /// `read`, its files hashed.
-    pub fn from_read(read: Read<Content>) -> Result<Self> {
-        let files = read
-            .files
-            .into_iter()
-            .map(|(name, path)| {
-                let content_hash = utils::hash_file(&path)?
-                    .with_context(|| format!("the file '{}' is not there", path.display()))?;
-                Ok((name, ImportedFile { path, content_hash }))
-            })
-            .collect::<Result<_>>()?;
-        Ok(Self {
-            content: read.content,
-            files,
-        })
-    }
-
-    /// Of everything it reads: what tells a version from another.
-    pub fn content_hash(&self) -> u64 {
-        scene_format::content_hash(
-            &self.content,
-            self.files
-                .iter()
-                .map(|(name, file)| (name, file.content_hash)),
-        )
-    }
-
-    /// The node running it, named `name`.
-    pub fn definition(&self, name: &str) -> Result<(NodeDefinition, Vec<Error>)> {
-        let files = self
-            .files
-            .iter()
-            .map(|(name, file)| {
-                (
-                    name.clone(),
-                    ResolvedFile {
-                        path: file.path.clone(),
-                        content_hash: Some(file.content_hash),
-                    },
-                )
-            })
-            .collect();
-        self.content.definition(name, &files)
     }
 }

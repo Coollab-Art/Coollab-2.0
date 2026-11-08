@@ -2,7 +2,7 @@
 //! command tests.
 
 use super::*;
-use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
+use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
 use egui::Pos2;
 use egui_noodle::Wire;
 
@@ -90,8 +90,8 @@ pub const BROKEN: &str = r#"/*
 void main() { gl_FragColor = not_declared_anywhere; }
 "#;
 
-pub fn def_id(name: &str) -> LibraryEntryId {
-    LibraryEntryId {
+pub fn def_id(name: &str) -> SceneInLibraryId {
+    SceneInLibraryId {
         library: Library::Shipped,
         tab: "2D".into(),
         category: "Test".into(),
@@ -102,22 +102,22 @@ pub fn def_id(name: &str) -> LibraryEntryId {
 pub fn library() -> SceneLibrary {
     let mut library = SceneLibrary::new("nodes");
     library
-        .add_or_replace_node(&def_id("generator.fs"), GENERATOR.into())
+        .add_or_replace_isf(&def_id("generator.fs"), GENERATOR.into())
         .unwrap();
     library
-        .add_or_replace_node(&def_id("post.fs"), POST_PROCESS_WITH_AUDIO.into())
+        .add_or_replace_isf(&def_id("post.fs"), POST_PROCESS_WITH_AUDIO.into())
         .unwrap();
     library
-        .add_or_replace_node(
+        .add_or_replace_isf(
             &def_id("float_then_image.fs"),
             POST_PROCESS_WITH_FLOAT.into(),
         )
         .unwrap();
     library
-        .add_or_replace_node(&def_id("crossfade.fs"), TRANSITION.into())
+        .add_or_replace_isf(&def_id("crossfade.fs"), TRANSITION.into())
         .unwrap();
     library
-        .add_or_replace_node(&def_id("broken.fs"), BROKEN.into())
+        .add_or_replace_isf(&def_id("broken.fs"), BROKEN.into())
         .unwrap();
     library
 }
@@ -148,7 +148,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .map(|(id, _)| id)
         .unwrap();
     let (entry, _) =
-        LibraryEntry::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
+        SceneInLibrary::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
     let version = NewVersion::of_entry(&entry).unwrap();
     for edit in document.update_edits(scene, version).unwrap() {
         edit.apply(document).unwrap();

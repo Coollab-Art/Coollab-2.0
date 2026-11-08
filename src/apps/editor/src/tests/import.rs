@@ -103,7 +103,7 @@ fn a_big_file_waits_for_the_users_answer() {
 
     import(&mut editor, vec![path], Some(ImportMode::Link));
     let (_, image) = editor.document().images().next().unwrap();
-    let asset = editor.document().assets()[&image.files()["image"]].clone();
+    let asset = editor.document().assets()[&image.assets()[0]].clone();
     assert!(matches!(asset.file, AssetFile::Linked { .. }));
 }
 
@@ -123,7 +123,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
     import(&mut editor, vec![picked.path().join("textured.fs")], None);
     let (_, scene) = editor.document().isfs().next().unwrap();
     assert!(scene.is_imported());
-    assert_eq!(scene.files().len(), 1);
+    assert_eq!(scene.assets().len(), 1);
 }
 
 /// Dropped on the canvas, each file's scene gets a node where it was dropped.
@@ -219,7 +219,7 @@ fn a_scene_following_its_file_updates_by_itself() {
     red_png(&path);
     let node = import_and_place(&mut editor, &path);
     let (scene, image) = editor.document().images().next().unwrap();
-    let asset = image.files()["image"];
+    let asset = image.assets()[0];
     editor
         .run_command(scene::SetFollowsOrigin {
             scene,
@@ -266,7 +266,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
     );
 
     let (_, textured) = editor.document().isfs().next().unwrap();
-    let asset = textured.files()["noise.png"];
+    let asset = textured.assets()[0];
     let elsewhere = tempfile::tempdir().unwrap();
     let found = elsewhere.path().join("noise.png");
     solid_png(&found, [0, 0, 255, 255]);

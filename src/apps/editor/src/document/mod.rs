@@ -41,11 +41,10 @@ pub use resolve::resolve_scenes;
 pub use scene::*;
 pub use scene_file::*;
 
-pub use coollab_scenes::Content;
+#[cfg(test)]
+use coollab_scenes::FileSource;
 use egui_noodle::{Graph, Node};
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
-#[cfg(test)]
-use scene_format::SceneFormat;
 use scene_format::{NodeDefinition, ResolvedScenes};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{Result, ResultExt};
@@ -61,7 +60,7 @@ const UNRECORDED: &str = "not-undoable:unrecorded";
 /// instance.
 pub struct Document {
     loro: LoroDoc,
-    scenes: BTreeMap<SceneId, Scene>,
+    scenes: BTreeMap<SceneId, SceneInProject>,
     /// The scene each node is in.
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each node as it was last projected, to project only what changed.
@@ -176,7 +175,7 @@ impl Document {
     pub fn assets_of(&self, scene: SceneId) -> Vec<AssetId> {
         self.scenes
             .get(&scene)
-            .map(Scene::assets)
+            .map(SceneInProject::assets)
             .unwrap_or_default()
     }
 
@@ -225,17 +224,17 @@ impl Document {
     }
 
     /// The scenes read from files, which nodes run.
-    pub fn file_scenes(&self) -> impl Iterator<Item = (SceneId, &Scene)> {
+    pub fn file_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.scenes
             .iter()
-            .filter(|(_, scene)| !scene.content.has_editor())
+            .filter(|(_, scene)| !scene.source.has_editor())
             .map(|(id, scene)| (*id, scene))
     }
 
     /// The scenes the user brought into the project, not those placed from a
     /// library: what the Project lists. Each with what a node running it
     /// runs, sorted by name.
-    pub fn imported_scenes(&self) -> Vec<(SceneId, &Scene, &NodeDefinition)> {
+    pub fn imported_scenes(&self) -> Vec<(SceneId, &SceneInProject, &NodeDefinition)> {
         let mut imported: Vec<_> = self
             .file_scenes()
             .filter(|(_, scene)| scene.is_imported())
@@ -250,18 +249,18 @@ impl Document {
     }
 
     /// The node graphs, in their order.
-    pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &Scene, &GraphScene)> {
+    pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject, &GraphSource)> {
         let mut scenes: Vec<_> = self
             .scenes
             .iter()
-            .filter_map(|(id, scene)| Some((*id, scene, scene.graph_scene()?)))
+            .filter_map(|(id, scene)| Some((*id, scene, scene.graph_source()?)))
             .collect();
         scenes.sort_by(|(_, _, a), (_, _, b)| a.order.total_cmp(&b.order));
         scenes.into_iter()
     }
 
     /// Of any kind.
-    pub fn scene(&self, id: SceneId) -> Option<&Scene> {
+    pub fn scene(&self, id: SceneId) -> Option<&SceneInProject> {
         self.scenes.get(&id)
     }
 
@@ -271,21 +270,21 @@ impl Document {
 
     /// The graph of `scene`; `None` for a scene read from a file, or one that is not there.
     pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<GraphNode, NodeId>> {
-        Some(self.scenes.get(&scene)?.graph_scene()?.graph())
+        Some(self.scenes.get(&scene)?.graph_source()?.graph())
     }
 
     /// The ISF scenes, for a test.
     #[cfg(test)]
-    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &Scene)> {
+    pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.file_scenes()
-            .filter(|(_, scene)| matches!(scene.content, SceneContent::Isf(_)))
+            .filter(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Isf(_))))
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
-    pub fn images(&self) -> impl Iterator<Item = (SceneId, &Scene)> {
+    pub fn images(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.file_scenes()
-            .filter(|(_, scene)| matches!(scene.content, SceneContent::Image(_)))
+            .filter(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Image(_))))
     }
 
     /// The graph of the document's one graph scene, for a test that made one.
@@ -319,7 +318,7 @@ impl Document {
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<GraphNode>)> {
         self.scenes
             .values()
-            .filter_map(Scene::graph_scene)
+            .filter_map(SceneInProject::graph_source)
             .flat_map(|scene| scene.graph.nodes())
     }
 
@@ -672,19 +671,12 @@ mod tests {
         .apply(&mut document)
         .unwrap();
         let image = new_scene_id().unwrap();
-        let content = Content::Image(image_file::ImageFile {});
-        let files = content
-            .file_names()
-            .into_iter()
-            .map(|name| (name, asset_id))
-            .collect();
         Edit::AddFileScene {
             id: image,
             scene: PortableScene {
                 name: "sunset.png".to_owned(),
                 origin: None,
-                content,
-                files,
+                source: FileSource::Image(image_file::ImageSource { image: asset_id }),
             },
         }
         .apply(&mut document)

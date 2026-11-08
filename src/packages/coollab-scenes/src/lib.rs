@@ -1,18 +1,22 @@
 //! The library of scenes the user can place: those we ship and their own.
-//! An entry holds what a node running the scene runs - a prototype built by
-//! the scene's format - and what a project copies of it, so the project never
-//! depends on where the library is (`211-Scenes and Library Copies.md`).
-//! Building an entry is cheap: an ISF's header is parsed, no GLSL, no naga;
-//! the expensive work is all at graph-compile time. See
+//! A scene in the library holds its source, with the files it reads found on
+//! disk and hashed - what a project copies of it, so the project never
+//! depends on where the library is (`211-Scenes and Library Copies.md`) - and
+//! what a node running it runs, a prototype built by the scene's format.
+//! Building one is cheap: an ISF's header is parsed, no GLSL, no naga; the
+//! expensive work is all at graph-compile time. See
 //! `179-Nodes Library Prototypes.md` and `214-Scene Formats.md`.
+//!
+//! [`FileSource`] is the closed set of formats Coollab reads files of.
 
 mod source;
 
-pub use source::{Content, ImportedFile, SceneSource};
+pub use source::FileSource;
 
 use compiler::ir::DtnSwitcher;
 use coollab_formats::NodeConfig;
-use scene_format::NodeDefinition;
+use isf::IsfSource;
+use scene_format::{FileOnDisk, NodeDefinition, SceneFormat};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, internal_error, user_error};
@@ -20,7 +24,7 @@ use utils::{OptionExt, internal_error, user_error};
 /// Hierarchical catalog of the entries discovered on disk (Tab -> Category ->
 /// Entry), in the libraries' folders: the ones we ship, and the user's.
 /// Hot-reloaded by the editor as files change. Look up an entry with
-/// `find(LibraryEntryId)`.
+/// `find(SceneInLibraryId)`.
 ///
 /// The tabs merge the libraries, and never say which an entry comes from: an
 /// entry of the user's library shadows a shipped one at the same tab, category
@@ -35,7 +39,7 @@ use utils::{OptionExt, internal_error, user_error};
 pub struct SceneLibrary {
     tabs: Vec<Tab>,
     /// The shipped entries a user entry hides from `tabs`.
-    shadowed: Vec<LibraryEntry>,
+    shadowed: Vec<SceneInLibrary>,
     /// Where each library's files live. Needed to build a prototype, and
     /// held here so that nothing further down the chain has to be told about
     /// it.
@@ -54,14 +58,14 @@ pub struct Tab {
 #[derive(Debug, Clone)]
 pub struct Category {
     pub name: String,
-    pub nodes: Vec<LibraryEntry>,
+    pub entries: Vec<SceneInLibrary>,
 }
 
 /// A scene at its place in a library: what a node running it runs, how a
 /// freshly placed one starts, and what a project copies of it.
 #[derive(Debug, Clone)]
-pub struct LibraryEntry {
-    pub id: LibraryEntryId,
+pub struct SceneInLibrary {
+    pub id: SceneInLibraryId,
     pub definition: NodeDefinition,
     /// Also what tells the editor which kind of node this is: a node whose pins
     /// are all there is to it gets `Plain`. Without its keys: the one a plain
@@ -69,19 +73,19 @@ pub struct LibraryEntry {
     pub default_config: NodeConfig<()>,
     /// What the library read it from: what a project copies. `None` for a
     /// builtin, which has no file.
-    source: Option<SceneSource>,
+    source: Option<FileSource<FileOnDisk>>,
 }
 
-impl LibraryEntry {
+impl SceneInLibrary {
     /// The entry at `id`, read from the file at its place in the library whose
     /// folder is `root`, with the files beside it it reads - the slow half of
     /// a hot-reload, which needs no library and so runs off the thread that
     /// owns it. A file that no longer parses is rejected here rather than
     /// reaching the editor half-built. Also what loaded differently from what
     /// the file asked for, for the app to show.
-    pub fn read(root: &Path, id: &LibraryEntryId) -> utils::Result<(Self, Vec<utils::Error>)> {
+    pub fn read(root: &Path, id: &SceneInLibraryId) -> utils::Result<(Self, Vec<utils::Error>)> {
         let path = root.join(&id.tab).join(&id.category).join(&id.name);
-        Self::from_source(id, SceneSource::read(&path)?)
+        Self::from_source(id, FileSource::read(&path)?)
     }
 
     /// The ISF entry at `id` holding `fragment`, in the library whose folder is
@@ -89,22 +93,18 @@ impl LibraryEntry {
     /// caller holding the text - a test, mostly.
     pub fn parse(
         root: &Path,
-        id: &LibraryEntryId,
+        id: &SceneInLibraryId,
         fragment: &str,
     ) -> utils::Result<(Self, Vec<utils::Error>)> {
         let folder = root.join(&id.tab).join(&id.category);
-        let read = isf::Shader::read_beside(&folder, &id.name, fragment)?;
-        let source = SceneSource::from_read(scene_format::Read {
-            content: Content::Isf(read.content),
-            files: read.files,
-        })?;
-        Self::from_source(id, source)
+        let source = IsfSource::read_beside(&folder, &id.name, fragment)?;
+        Self::from_source(id, FileSource::Isf(source))
     }
 
     /// The entry at `id` holding `source`.
     pub fn from_source(
-        id: &LibraryEntryId,
-        source: SceneSource,
+        id: &SceneInLibraryId,
+        source: FileSource<FileOnDisk>,
     ) -> utils::Result<(Self, Vec<utils::Error>)> {
         let (definition, warnings) = source.definition(&id.name)?;
         let entry = Self {
@@ -117,13 +117,13 @@ impl LibraryEntry {
     }
 
     /// What a node placed from it starts with.
-    pub fn default_config(&self) -> NodeConfig<LibraryEntryId> {
+    pub fn default_config(&self) -> NodeConfig<SceneInLibraryId> {
         self.default_config.map_keys(|()| self.id.clone())
     }
 
     /// What a project copies of it; `None` for a builtin, which is never
     /// copied.
-    pub fn source(&self) -> Option<&SceneSource> {
+    pub fn source(&self) -> Option<&FileSource<FileOnDisk>> {
         self.source.as_ref()
     }
 
@@ -131,14 +131,14 @@ impl LibraryEntry {
     /// nothing: an editor saving a file it did not change. `None` for a
     /// builtin.
     pub fn content_hash(&self) -> Option<u64> {
-        self.source.as_ref().map(SceneSource::content_hash)
+        self.source.as_ref().map(FileSource::content_hash)
     }
 }
 
 /// The Switcher builtin's identity - what the editor places, and what it looks
 /// a placed one's pins up by.
-pub fn switcher_definition_id() -> LibraryEntryId {
-    LibraryEntryId {
+pub fn switcher_definition_id() -> SceneInLibraryId {
+    SceneInLibraryId {
         library: Library::Builtin,
         tab: "Builtin".to_owned(),
         category: "Control".to_owned(),
@@ -147,9 +147,9 @@ pub fn switcher_definition_id() -> LibraryEntryId {
 }
 
 /// The nodes that are not read off disk. Seeded into every library.
-fn builtin_entries() -> Vec<LibraryEntry> {
+fn builtin_entries() -> Vec<SceneInLibrary> {
     let switcher = switcher_definition_id();
-    vec![LibraryEntry {
+    vec![SceneInLibrary {
         definition: NodeDefinition::new(switcher.name.clone(), Box::new(DtnSwitcher::new())),
         default_config: NodeConfig::Switcher {
             scenes: vec![],
@@ -199,17 +199,17 @@ pub enum Library {
     serde::Deserialize,
     schemars::JsonSchema,
 )]
-pub struct LibraryEntryId {
+pub struct SceneInLibraryId {
     pub library: Library,
     pub tab: String,
     pub category: String,
     pub name: String,
 }
 
-impl LibraryEntryId {
+impl SceneInLibraryId {
     /// Whether `other` sits at the same tab, category and name, whichever
     /// library: one of the two shadows the other.
-    fn same_place(&self, other: &LibraryEntryId) -> bool {
+    fn same_place(&self, other: &SceneInLibraryId) -> bool {
         self.tab == other.tab && self.category == other.category && self.name == other.name
     }
 
@@ -237,7 +237,7 @@ impl LibraryEntryId {
             )
             .fix("move it into a category folder, inside a tab folder of the library folder"));
         }
-        Ok(LibraryEntryId {
+        Ok(SceneInLibraryId {
             library,
             tab: components[0].into(),
             category: components[1].into(),
@@ -284,26 +284,26 @@ impl SceneLibrary {
         &self.tabs
     }
 
-    /// Parses `content` as an ISF and inserts or updates the entry at `id`:
-    /// what [`LibraryEntry::parse`] then [`Self::add_or_replace_entry`] do,
+    /// Parses `fragment` as an ISF and inserts or updates the entry at `id`:
+    /// what [`SceneInLibrary::parse`] then [`Self::add_or_replace_entry`] do,
     /// for a caller with nothing to keep off the thread that owns the library.
     /// Returns the definition's warnings.
-    pub fn add_or_replace_node(
+    pub fn add_or_replace_isf(
         &mut self,
-        id: &LibraryEntryId,
-        content: String,
+        id: &SceneInLibraryId,
+        fragment: String,
     ) -> utils::Result<Vec<utils::Error>> {
         let root = self
             .root(id.library)
             .with_internal_context(|| format!("no folder for the {:?} library", id.library))?;
-        let (entry, warnings) = LibraryEntry::parse(root, id, &content)?;
+        let (entry, warnings) = SceneInLibrary::parse(root, id, &fragment)?;
         self.add_or_replace_entry(entry);
         Ok(warnings)
     }
 
-    /// Inserts or replaces the node at `entry.id`. An entry of the content
+    /// Inserts or replaces the entry at `entry.id`. An entry of the content
     /// the library already has changes nothing, not even the revision.
-    pub fn add_or_replace_entry(&mut self, entry: LibraryEntry) {
+    pub fn add_or_replace_entry(&mut self, entry: SceneInLibrary) {
         let content_hash = entry.content_hash();
         if content_hash.is_some()
             && self
@@ -342,7 +342,7 @@ impl SceneLibrary {
     }
 
     /// A shipped entry the removed one hid shows again.
-    pub fn remove_node(&mut self, id: &LibraryEntryId) {
+    pub fn remove_entry(&mut self, id: &SceneInLibraryId) {
         self.revision += 1;
         if let Some(position) = self.shadowed.iter().position(|shadowed| shadowed.id == *id) {
             self.shadowed.remove(position);
@@ -365,19 +365,19 @@ impl SceneLibrary {
 
     /// The entry the tabs show at `id`'s tab, category and name, whichever
     /// library it is from.
-    fn shown_at(&self, id: &LibraryEntryId) -> Option<&LibraryEntry> {
+    fn shown_at(&self, id: &SceneInLibraryId) -> Option<&SceneInLibrary> {
         self.tabs
             .iter()
             .find(|tab| tab.name == id.tab)?
             .categories
             .iter()
             .find(|category| category.name == id.category)?
-            .nodes
+            .entries
             .iter()
-            .find(|node| node.id.name == id.name)
+            .find(|entry| entry.id.name == id.name)
     }
 
-    fn take_shown(&mut self, id: &LibraryEntryId) -> Option<LibraryEntry> {
+    fn take_shown(&mut self, id: &SceneInLibraryId) -> Option<SceneInLibrary> {
         let category = self
             .tabs
             .iter_mut()
@@ -385,8 +385,11 @@ impl SceneLibrary {
             .categories
             .iter_mut()
             .find(|category| category.name == id.category)?;
-        let position = category.nodes.iter().position(|node| node.id == *id)?;
-        Some(category.nodes.remove(position))
+        let position = category
+            .entries
+            .iter()
+            .position(|entry| entry.id == *id)?;
+        Some(category.entries.remove(position))
     }
 
     /// Changes whenever a node is added, replaced or removed.
@@ -394,10 +397,10 @@ impl SceneLibrary {
         self.revision
     }
 
-    /// Resolve a `LibraryEntryId` to its entry, shown or shadowed.
+    /// Resolve a `SceneInLibraryId` to its entry, shown or shadowed.
     /// Returns `None` if no node matches (e.g. the library was hot-reloaded and
     /// the node was removed/renamed).
-    pub fn find(&self, id: &LibraryEntryId) -> Option<&LibraryEntry> {
+    pub fn find(&self, id: &SceneInLibraryId) -> Option<&SceneInLibrary> {
         self.shown_at(id)
             .filter(|shown| shown.id == *id)
             .or_else(|| self.shadowed.iter().find(|shadowed| shadowed.id == *id))
@@ -405,11 +408,11 @@ impl SceneLibrary {
 
     /// Every entry, flattened. For a consumer that wants all of them
     /// whatever tab they sit in - the compile-everything test, a search box.
-    pub fn entries(&self) -> impl Iterator<Item = &LibraryEntry> {
+    pub fn entries(&self) -> impl Iterator<Item = &SceneInLibrary> {
         self.tabs
             .iter()
             .flat_map(|tab| tab.categories.iter())
-            .flat_map(|category| category.nodes.iter())
+            .flat_map(|category| category.entries.iter())
     }
 }
 
@@ -458,18 +461,18 @@ impl Category {
     pub fn new(name: String) -> Self {
         Self {
             name,
-            nodes: vec![],
+            entries: vec![],
         }
     }
 
     // TODO(Compiler) add a "priority" to nodes and sort according to that?
-    fn add_or_replace_entry(&mut self, entry: LibraryEntry) {
+    fn add_or_replace_entry(&mut self, entry: SceneInLibrary) {
         match self
-            .nodes
-            .binary_search_by(|node| node.id.name.cmp(&entry.id.name))
+            .entries
+            .binary_search_by(|known| known.id.name.cmp(&entry.id.name))
         {
-            Ok(position) => self.nodes[position] = entry,
-            Err(position) => self.nodes.insert(position, entry),
+            Ok(position) => self.entries[position] = entry,
+            Err(position) => self.entries.insert(position, entry),
         }
     }
 }
@@ -522,8 +525,8 @@ void main() { gl_FragColor = vec4(0.0); }
 void main() { gl_FragColor = vec4(0.0); }
 "#;
 
-    fn def_id(tab: &str, category: &str, name: &str) -> LibraryEntryId {
-        LibraryEntryId {
+    fn def_id(tab: &str, category: &str, name: &str) -> SceneInLibraryId {
+        SceneInLibraryId {
             library: Library::Shipped,
             tab: tab.into(),
             category: category.into(),
@@ -542,7 +545,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn a_definitions_pins_are_the_nodes_pins() {
         let mut lib = library();
         let id = def_id("2D", "Test", "post");
-        lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
+        lib.add_or_replace_isf(&id, POST_PROCESS_ISF.into())
             .unwrap();
 
         let pins = lib
@@ -560,10 +563,10 @@ void main() { gl_FragColor = vec4(0.0); }
     fn add_then_find_returns_the_definition() {
         let mut lib = library();
         let id = def_id("2D", "Test", "generator");
-        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
         assert_eq!(lib.find(&id).unwrap().id, id);
         assert_eq!(
-            lib.entries().filter(|node| node.id == id).count(),
+            lib.entries().filter(|entry| entry.id == id).count(),
             1,
             "listed once, alongside the builtins every library is seeded with"
         );
@@ -573,7 +576,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn replacing_a_node_replaces_its_prototype() {
         let mut lib = library();
         let id = def_id("2D", "Test", "node");
-        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
         assert!(
             lib.find(&id)
                 .unwrap()
@@ -583,7 +586,7 @@ void main() { gl_FragColor = vec4(0.0); }
                 .is_empty()
         );
 
-        lib.add_or_replace_node(&id, POST_PROCESS_ISF.into())
+        lib.add_or_replace_isf(&id, POST_PROCESS_ISF.into())
             .unwrap();
         assert_eq!(
             lib.find(&id)
@@ -595,7 +598,7 @@ void main() { gl_FragColor = vec4(0.0); }
             1
         );
         assert_eq!(
-            lib.entries().filter(|node| node.id == id).count(),
+            lib.entries().filter(|entry| entry.id == id).count(),
             1,
             "replaced, not duplicated"
         );
@@ -607,7 +610,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn a_node_that_does_not_parse_is_rejected() {
         let mut lib = library();
         let id = def_id("2D", "Test", "broken");
-        assert!(lib.add_or_replace_node(&id, "not an ISF".into()).is_err());
+        assert!(lib.add_or_replace_isf(&id, "not an ISF".into()).is_err());
         assert!(lib.find(&id).is_none());
     }
 
@@ -618,16 +621,16 @@ void main() { gl_FragColor = vec4(0.0); }
     fn inserting_a_definition_of_the_same_content_changes_nothing() {
         let mut lib = library();
         let id = def_id("2D", "Test", "node");
-        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
         let revision = lib.revision();
 
         let (same, _) =
-            LibraryEntry::parse(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
+            SceneInLibrary::parse(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
         lib.add_or_replace_entry(same);
         assert_eq!(lib.revision(), revision);
 
         let (changed, _) =
-            LibraryEntry::parse(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
+            SceneInLibrary::parse(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
                 .unwrap();
         lib.add_or_replace_entry(changed);
         assert_ne!(lib.revision(), revision);
@@ -643,11 +646,11 @@ void main() { gl_FragColor = vec4(0.0); }
     }
 
     #[test]
-    fn remove_node_clears_from_library() {
+    fn remove_entry_clears_from_library() {
         let mut lib = library();
         let id = def_id("2D", "Test", "node");
-        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
-        lib.remove_node(&id);
+        lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
+        lib.remove_entry(&id);
         assert!(lib.find(&id).is_none());
     }
 
@@ -676,11 +679,11 @@ void main() { gl_FragColor = vec4(0.0); }
         let generator = def_id("2D", "Test", "generator");
         let post = def_id("2D", "Test", "post");
         let crossfade = def_id("2D", "Test", "crossfade");
-        lib.add_or_replace_node(&generator, GENERATOR_ISF.into())
+        lib.add_or_replace_isf(&generator, GENERATOR_ISF.into())
             .unwrap();
-        lib.add_or_replace_node(&post, POST_PROCESS_ISF.into())
+        lib.add_or_replace_isf(&post, POST_PROCESS_ISF.into())
             .unwrap();
-        lib.add_or_replace_node(&crossfade, TRANSITION_ISF.into())
+        lib.add_or_replace_isf(&crossfade, TRANSITION_ISF.into())
             .unwrap();
 
         assert!(lib.find(&generator).unwrap().definition.is_generator());
@@ -720,7 +723,7 @@ void main() { gl_FragColor = vec4(0.0); }
         };
 
         let mut lib = library();
-        lib.add_or_replace_node(&def_id("2D", "Test", "generator"), GENERATOR_ISF.into())
+        lib.add_or_replace_isf(&def_id("2D", "Test", "generator"), GENERATOR_ISF.into())
             .unwrap();
         // Each entry as a project would resolve it: the scene a placed node runs.
         let mut scenes = ResolvedScenes::new();
@@ -757,14 +760,14 @@ void main() { gl_FragColor = vec4(0.0); }
     #[test]
     fn add_two_nodes_in_same_category_keeps_them_sorted() {
         let mut lib = library();
-        lib.add_or_replace_node(&def_id("2D", "Test", "zebra"), GENERATOR_ISF.into())
+        lib.add_or_replace_isf(&def_id("2D", "Test", "zebra"), GENERATOR_ISF.into())
             .unwrap();
-        lib.add_or_replace_node(&def_id("2D", "Test", "alpha"), GENERATOR_ISF.into())
+        lib.add_or_replace_isf(&def_id("2D", "Test", "alpha"), GENERATOR_ISF.into())
             .unwrap();
         let names: Vec<&str> = lib.tabs()[0].categories[0]
-            .nodes
+            .entries
             .iter()
-            .map(|node| node.id.name.as_str())
+            .map(|entry| entry.id.name.as_str())
             .collect();
         assert_eq!(names, vec!["alpha", "zebra"]);
     }
@@ -775,14 +778,14 @@ void main() { gl_FragColor = vec4(0.0); }
     fn instantiate_labels_the_instance() {
         let mut lib = library();
         let id = def_id("2D", "Test", "generator");
-        lib.add_or_replace_node(&id, GENERATOR_ISF.into()).unwrap();
+        lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
 
         let definition = &lib.find(&id).unwrap().definition;
         assert_eq!(definition.instantiate("first").label(), Some("first"));
         assert_eq!(definition.instantiate("second").label(), Some("second"));
     }
 
-    fn shown(lib: &SceneLibrary) -> Vec<LibraryEntryId> {
+    fn shown(lib: &SceneLibrary) -> Vec<SceneInLibraryId> {
         lib.entries()
             .map(|definition| definition.id.clone())
             .collect()
@@ -794,7 +797,7 @@ void main() { gl_FragColor = vec4(0.0); }
     #[test]
     fn a_user_entry_shadows_a_shipped_one_at_the_same_place() {
         let shipped = def_id("2D", "Test", "node");
-        let user = LibraryEntryId {
+        let user = SceneInLibraryId {
             library: Library::User,
             ..shipped.clone()
         };
@@ -806,13 +809,13 @@ void main() { gl_FragColor = vec4(0.0); }
                 [&shipped, &user]
             };
             for id in order {
-                lib.add_or_replace_node(id, GENERATOR_ISF.into()).unwrap();
+                lib.add_or_replace_isf(id, GENERATOR_ISF.into()).unwrap();
             }
             assert!(shown(&lib).contains(&user));
             assert!(!shown(&lib).contains(&shipped));
             assert!(lib.find(&shipped).is_some());
 
-            lib.remove_node(&user);
+            lib.remove_entry(&user);
             assert!(shown(&lib).contains(&shipped));
             assert!(lib.find(&user).is_none());
         }
@@ -822,7 +825,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn definition_id_from_path_extracts_three_components() {
         let root = PathBuf::from("/tmp/nodes");
         let path = PathBuf::from("/tmp/nodes/2D/Test ISF/coco.fs");
-        let id = LibraryEntryId::from_path(&path, Library::Shipped, &root).unwrap();
+        let id = SceneInLibraryId::from_path(&path, Library::Shipped, &root).unwrap();
         assert_eq!(id.tab, "2D");
         assert_eq!(id.category, "Test ISF");
         assert_eq!(id.name, "coco.fs");
@@ -832,7 +835,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn definition_id_errors_if_path_not_under_root() {
         let root = PathBuf::from("/tmp/nodes");
         let path = PathBuf::from("/elsewhere/foo.fs");
-        assert!(LibraryEntryId::from_path(&path, Library::Shipped, &root).is_err());
+        assert!(SceneInLibraryId::from_path(&path, Library::Shipped, &root).is_err());
     }
 
     #[test]
@@ -840,7 +843,7 @@ void main() { gl_FragColor = vec4(0.0); }
         let root = PathBuf::from("/tmp/nodes");
         // Only two components (tab/name) - missing category layer.
         let path = PathBuf::from("/tmp/nodes/2D/coco.fs");
-        assert!(LibraryEntryId::from_path(&path, Library::Shipped, &root).is_err());
+        assert!(SceneInLibraryId::from_path(&path, Library::Shipped, &root).is_err());
     }
 
     /// An edited vertex shader is a new version of its node, so a project's
@@ -852,7 +855,7 @@ void main() { gl_FragColor = vec4(0.0); }
         std::fs::create_dir_all(&folder).unwrap();
         let id = def_id("2D", "Test", "a.fs");
         let hash = || {
-            let (entry, _) = LibraryEntry::parse(root.path(), &id, GENERATOR_ISF).unwrap();
+            let (entry, _) = SceneInLibrary::parse(root.path(), &id, GENERATOR_ISF).unwrap();
             entry.content_hash().unwrap()
         };
         let without = hash();

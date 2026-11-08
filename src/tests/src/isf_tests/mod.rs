@@ -10,7 +10,7 @@ use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
-use isf::{DtnIsf, IsfFiles};
+use isf::{DtnIsf, IsfSource};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, ResultExt};
 use values::prelude::PathValue;
@@ -48,15 +48,13 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
         .context("ISF file should have a valid UTF-8 stem")?;
     let isf_folder = path.parent().unwrap_or(Path::new("."));
 
-    let isf_content = std::fs::read_to_string(path).context("Failed to read ISF file")?;
+    let fragment = std::fs::read_to_string(path).context("Failed to read ISF file")?;
 
     // A version the reference may run differently is the test's to show,
     // not a reason not to render it.
-    let isf_name = format!("{isf_stem}.fs");
-    let (vertex_shader, imported) = IsfFiles::read_beside(isf_folder, &isf_name, &isf_content)?;
-    let files = IsfFiles::unhashed(vertex_shader, &imported);
-    let (mut node, _warnings) =
-        DtnIsf::new(&isf_content, &isf_name, files).context("Compilation failed")?;
+    let file_name = format!("{isf_stem}.fs");
+    let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
+    let (mut node, _warnings) = DtnIsf::new(&isf, &file_name).context("Compilation failed")?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
         let mut load = DtnLoadImage::new();

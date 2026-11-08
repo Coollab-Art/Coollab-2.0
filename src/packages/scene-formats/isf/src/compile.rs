@@ -2,7 +2,6 @@
 //! (+ optional vertex shader) through the stages declared below, expanding into
 //! the caller's graph.
 
-use super::files::IsfFiles;
 use super::glsl_transforms::{apply_image_passes, isf_v1_to_v2, rename_vertex_main};
 use super::inputs::{
     add_builtin_isf_uniforms, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
@@ -10,6 +9,7 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, SHARED_UBO_NAME, compute_render_size_fields};
+use super::source::IsfSource;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -19,7 +19,8 @@ use glsl_utils::{
 };
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use std::collections::HashMap;
+use scene_format::FileOnDisk;
+use std::collections::{BTreeMap, HashMap};
 use tracing::instrument;
 use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 
@@ -50,9 +51,9 @@ pub(super) fn size_field_name(image: &str) -> String {
 /// linker derives from the image pin names.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnIsf {
-    files: IsfFiles,
-    content: String,
-    isf_name: String,
+    source: IsfSource<FileOnDisk>,
+    /// Of the file it was read from, `.fs` included.
+    file_name: String,
     /// The variable-ID scope the pluggers derive from `label()`, so it must be
     /// unique among the nodes of one compilation unit: a caller placing the same
     /// ISF twice sets a distinct label on each, or their variables collide.
@@ -65,10 +66,10 @@ pub struct DtnIsf {
 impl DtnIsf {
     /// Parses the ISF JSON header to declare the pins; the shader itself
     /// compiles in `expand_into`. Also what loaded differently from what the
-    /// file asked for (`Isf::warnings`), for the app to show.
-    pub fn new(node_content: &str, isf_name: &str, files: IsfFiles) -> Result<(Self, Vec<Error>)> {
-        let isf = isf::parse_isf(node_content)?;
-        let base_name = base_name_of(isf_name);
+    /// file asked for (`ParsedIsf::warnings`), for the app to show.
+    pub fn new(source: &IsfSource<FileOnDisk>, file_name: &str) -> Result<(Self, Vec<Error>)> {
+        let isf = isf::parse_isf(&source.fragment)?;
+        let base_name = base_name_of(file_name);
         let inputs = isf
             .meta
             .INPUTS
@@ -76,9 +77,8 @@ impl DtnIsf {
             .filter_map(|input| input_pin_of_isf_input(input).transpose())
             .collect::<Result<Vec<_>>>()?;
         let node = Self {
-            files,
-            content: node_content.to_owned(),
-            isf_name: isf_name.to_owned(),
+            source: source.clone(),
+            file_name: file_name.to_owned(),
             label: base_name.to_owned(),
             inputs,
         };
@@ -95,8 +95,8 @@ impl DtnIsf {
 
 /// The ISF file's name without its `.fs` extension - what its sibling files are
 /// named after, and the default `DtnIsf::label`.
-pub(super) fn base_name_of(isf_name: &str) -> &str {
-    isf_name.strip_suffix(".fs").unwrap_or(isf_name)
+pub(super) fn base_name_of(file_name: &str) -> &str {
+    file_name.strip_suffix(".fs").unwrap_or(file_name)
 }
 
 /// Applies only the fixes that don't need the image names. The image-call expansion
@@ -153,7 +153,7 @@ fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
     Ok(())
 }
 
-fn determine_passes(isf: &isf::Isf) -> Vec<isf::Pass> {
+fn determine_passes(isf: &isf::ParsedIsf) -> Vec<isf::Pass> {
     let mut passes = match &isf.meta.PASSES {
         Some(passes) if !passes.is_empty() => passes.clone(),
         _ => vec![isf::Pass::default()],
@@ -211,13 +211,13 @@ pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     }
 }
 
-fn collect_named_buffers(passes: &[isf::Pass], isf_name: &str) -> Vec<NamedBuffer> {
+fn collect_named_buffers(passes: &[isf::Pass], file_name: &str) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             let format = pass_output_format(pass);
             let persistent_history_id =
-                (pass.PERSISTENT == Some(true)).then(|| FrameHistoryId::stable(isf_name, target));
+                (pass.PERSISTENT == Some(true)).then(|| FrameHistoryId::stable(file_name, target));
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 format,
@@ -239,13 +239,13 @@ struct ShaderCodeBuildOutput {
 }
 
 fn build_shader_code(
-    isf: &isf::Isf,
+    isf: &isf::ParsedIsf,
     combined_code: &str,
-    files: &IsfFiles,
+    files: &BTreeMap<String, FileOnDisk>,
     named_buffers: &[NamedBuffer],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-    graph_desc: &mut IrGraph,
-    isf_name: &str,
+    graph: &mut IrGraph,
+    file_name: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = UniformProducers::new();
@@ -253,10 +253,10 @@ fn build_shader_code(
 
     add_builtin_isf_uniforms(
         combined_code,
-        isf_name,
+        file_name,
         &mut code_builder,
         &mut uniforms,
-        graph_desc,
+        graph,
     )?;
 
     // Process variable inputs first so we know if the UBO will have fields before we assign image bindings.
@@ -265,7 +265,7 @@ fn build_shader_code(
         input_producers,
         &mut code_builder,
         &mut uniforms,
-        graph_desc,
+        graph,
     )?;
 
     add_isf_image_inputs(
@@ -278,14 +278,14 @@ fn build_shader_code(
         isf,
         &mut code_builder,
         &mut shared_image_entries,
-        graph_desc,
+        graph,
     )?;
     add_imported_images(
         isf,
         files,
         &mut code_builder,
         &mut shared_image_entries,
-        graph_desc,
+        graph,
     )?;
 
     for buffer in named_buffers {
@@ -707,12 +707,12 @@ impl TypedDataNode for DtnIsf {
     /// connected first.
     #[instrument(level = "debug", skip_all)]
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let isf_name = &self.isf_name;
-        // Its warnings were handed over by `new`, from the same content.
-        let isf = isf::parse_isf(&self.content)?;
+        let file_name = &self.file_name;
+        // Its warnings were handed over by `new`, from the same fragment.
+        let isf = isf::parse_isf(&self.source.fragment)?;
         // The file's own name, not `label`: `label` is the caller-chosen
         // instance identity and may differ from the file it came from.
-        let base_name = base_name_of(isf_name);
+        let base_name = base_name_of(file_name);
 
         // The producers the caller connected, keyed by ISF input name.
         let input_producers: HashMap<String, OutputPin<TypedAtConstruction>> = self
@@ -726,8 +726,8 @@ impl TypedDataNode for DtnIsf {
         // `ShaderCodeBuilder::build`, once the image names are known.
         let fragment_tu = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
         let custom_vertex_tu = self
-            .files
-            .vertex_shader
+            .source
+            .vertex
             .as_deref()
             .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
             .transpose()?;
@@ -752,7 +752,7 @@ impl TypedDataNode for DtnIsf {
         };
 
         let passes = determine_passes(&isf);
-        let named_buffers = collect_named_buffers(&passes, isf_name);
+        let named_buffers = collect_named_buffers(&passes, file_name);
         // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
         // plus the new output-size fields to add to the shared UBO.
         let render_size_fields = compute_render_size_fields(&passes);
@@ -770,11 +770,11 @@ impl TypedDataNode for DtnIsf {
         } = build_shader_code(
             &isf,
             &combined_code,
-            &self.files,
+            &self.source.files,
             &named_buffers,
             &input_producers,
             graph,
-            isf_name,
+            file_name,
         )?;
 
         let shader_code = code_builder.build(
@@ -794,7 +794,7 @@ impl TypedDataNode for DtnIsf {
             &render_size_fields.per_pass_field,
         )?;
         let mut expansion = IsfExpansion::new(
-            isf_name,
+            file_name,
             &passes,
             &shared_image_entries,
             &value_input_producers,

@@ -7,7 +7,8 @@
 
 use crate::document::{AssetFile, AssetId, Document, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
-use coollab_scenes::{SceneLibrary, SceneSource};
+use coollab_scenes::{FileSource, SceneLibrary};
+use scene_format::SceneFormat;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
@@ -263,7 +264,7 @@ fn check(check: Check) -> Found {
 /// What the file holds, read; `None` when it can't be.
 fn read(watched: &Watched) -> Option<NewVersion> {
     let path = &watched.path;
-    let source = SceneSource::read(path).ok()?;
+    let source = FileSource::read(path).ok()?;
     Some(NewVersion::of_file(path.clone(), source))
 }
 

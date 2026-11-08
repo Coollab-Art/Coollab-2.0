@@ -2,9 +2,9 @@
 //! every edit, undo and merge ends with.
 
 use super::resolve::refresh_resolved;
-use super::store::{StoredContent, StoredGraph};
+use super::store::{StoredGraph, StoredSource};
 use super::{
-    Changes, Document, GraphNode, GraphScene, NodeId, Scene, SceneContent, SceneId, store,
+    Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
 };
 use egui_noodle::{Graph, Wire};
 use std::collections::BTreeSet;
@@ -12,9 +12,9 @@ use utils::{Result, internal_error};
 
 impl Document {
     /// Brings the scenes in line with the Loro document, changing only what
-    /// differs so the graphs' revisions only move for a real change. A leaf
-    /// whose content or assets changed is derived again, and the nodes
-    /// running it instantiated anew.
+    /// differs so the graphs' revisions only move for a real change. A scene
+    /// read from a file whose source or assets changed is derived again, and
+    /// the nodes running it instantiated anew.
     // TODO(Serialization) read only what changed: every edit projects the
     // whole document, so a command of N edits (an import, a multi-node move)
     // reads it N times, and every import of another session's changes reads
@@ -28,7 +28,7 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
-        let changed_leaves = refresh_resolved(&mut self.resolved, &stored, &self.assets);
+        let changed_scenes = refresh_resolved(&mut self.resolved, &stored, &self.assets);
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -44,17 +44,17 @@ impl Document {
         }
         // A node now in another scene leaves the one it was in first.
         for (scene_id, scene) in &stored {
-            let StoredContent::Graph(graph) = &scene.content else {
+            let StoredSource::Graph(graph) = &scene.source else {
                 continue;
             };
             for node in graph.nodes.keys() {
                 if let Some(previous) = self.scene_of(*node)
                     && previous != *scene_id
                 {
-                    if let Some(SceneContent::Graph(previous_scene)) = self
+                    if let Some(SceneSource::Graph(previous_scene)) = self
                         .scenes
                         .get_mut(&previous)
-                        .map(|scene| &mut scene.content)
+                        .map(|scene| &mut scene.source)
                     {
                         previous_scene.graph.remove_node(*node);
                     }
@@ -69,32 +69,30 @@ impl Document {
                 tags,
                 follows_origin,
                 origin,
-                content,
-                files,
+                source,
             } = stored_scene;
             let renamed = self
                 .scenes
                 .get(&id)
                 .is_some_and(|previous| previous.name != name);
-            let content = match content {
-                StoredContent::File(content) => SceneContent::from_file_content(content),
-                StoredContent::Graph(graph) => {
-                    let projected = self.project_graph(id, graph, &mut changes, &changed_leaves)?;
-                    SceneContent::Graph(projected)
+            let source = match source {
+                StoredSource::File(source) => SceneSource::File(source),
+                StoredSource::Graph(graph) => {
+                    let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
+                    SceneSource::Graph(projected)
                 }
             };
-            if renamed && matches!(content, SceneContent::Graph(_)) {
+            if renamed && matches!(source, SceneSource::Graph(_)) {
                 changes.scenes.insert(id);
             }
             self.scenes.insert(
                 id,
-                Scene {
+                SceneInProject {
                     name,
                     tags,
                     follows_origin,
                     origin,
-                    content,
-                    files,
+                    source,
                 },
             );
         }
@@ -108,13 +106,13 @@ impl Document {
         id: SceneId,
         stored: StoredGraph,
         changes: &mut Changes,
-        changed_leaves: &BTreeSet<SceneId>,
-    ) -> Result<GraphScene> {
-        let mut scene = match self.scenes.remove(&id).map(|scene| scene.content) {
-            Some(SceneContent::Graph(scene)) => scene,
+        changed_scenes: &BTreeSet<SceneId>,
+    ) -> Result<GraphSource> {
+        let mut scene = match self.scenes.remove(&id).map(|scene| scene.source) {
+            Some(SceneSource::Graph(scene)) => scene,
             _ => {
                 changes.scenes.insert(id);
-                GraphScene {
+                GraphSource {
                     order: stored.order,
                     graph: Graph::new(),
                     stored_wires: BTreeSet::new(),
@@ -164,17 +162,17 @@ impl Document {
                 }
             }
         }
-        // Instantiated from the project's leaves: a node the document brought
-        // or changed, and a node whose leaf changed - an update, a file
+        // Instantiated from the project's scenes: a node the document brought
+        // or changed, and a node whose scene changed - an update, a file
         // relinked.
         let resolved = &self.resolved;
         for (node_id, node) in scene.graph.nodes_mut() {
-            let leaf_changed = node
+            let scene_changed = node
                 .payload
                 .scenes()
                 .iter()
-                .any(|scene| changed_leaves.contains(scene));
-            if node.payload.instance.is_none() || leaf_changed {
+                .any(|scene| changed_scenes.contains(scene));
+            if node.payload.instance.is_none() || scene_changed {
                 node.payload.reinstantiate(resolved, node_id);
                 changes.nodes.insert(node_id);
             }
@@ -185,8 +183,8 @@ impl Document {
     }
 
     /// Forgets the nodes of `scene`, gone, if it was a graph.
-    fn forget_graph(&mut self, id: SceneId, scene: &Scene) {
-        if let Some(graph) = scene.graph_scene() {
+    fn forget_graph(&mut self, id: SceneId, scene: &SceneInProject) {
+        if let Some(graph) = scene.graph_source() {
             for (node, _) in graph.graph.nodes() {
                 self.forget_node(node, id);
             }
@@ -201,7 +199,7 @@ impl Document {
     }
 }
 
-impl GraphScene {
+impl GraphSource {
     /// Shows the wires the document holds, less those whose nodes are gone
     /// (one deleted by a teammate while another wired it) and those into an
     /// input the node no longer declares. A node not instantiated yet keeps

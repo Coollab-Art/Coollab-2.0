@@ -37,9 +37,10 @@ use crate::document::{
 };
 use crate::node_graph::SwitcherNode;
 use coollab_formats::NodeConfig;
-use coollab_scenes::{ImportedFile, LibraryEntryId};
+use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::NodeDefinition;
+use scene_format::FileOnDisk;
 use schemars::JsonSchema;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -143,12 +144,12 @@ fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Placing {
-    Library(LibraryEntryId),
+    Library(SceneInLibraryId),
     Scene(SceneId),
 }
 
-impl From<LibraryEntryId> for Placing {
-    fn from(entry: LibraryEntryId) -> Self {
+impl From<SceneInLibraryId> for Placing {
+    fn from(entry: SceneInLibraryId) -> Self {
         Placing::Library(entry)
     }
 }
@@ -192,7 +193,7 @@ impl Placing {
 }
 
 /// What every command that names a library node answers when it is not there.
-fn missing_definition(definition: &LibraryEntryId) -> Availability {
+fn missing_definition(definition: &SceneInLibraryId) -> Availability {
     Availability::Unavailable {
         reason: format!(
             "no node named {} in the library - check the file exists under res/Library",
@@ -204,7 +205,7 @@ fn missing_definition(definition: &LibraryEntryId) -> Availability {
 /// The project's copy of the library entry at `definition`, copied now unless
 /// the project already holds one of the same content: a project runs its own
 /// copies, never the library's files (`211-Scenes and Library Copies.md`).
-fn ensure_copy(ctx: &mut CommandContext, definition: &LibraryEntryId) -> Result<SceneId> {
+fn ensure_copy(ctx: &mut CommandContext, definition: &SceneInLibraryId) -> Result<SceneId> {
     let entry = ctx.library.find(definition).with_internal_context(|| {
         format!("copying {}, which the library lacks", definition.name)
     })?;
@@ -275,7 +276,7 @@ fn add_portable_nodes(
         let same_here = ctx
             .document
             .scene(id)
-            .is_some_and(|here| here.holds(&portable.content) && *here.files() == portable.files);
+            .is_some_and(|here| here.file_source() == Some(&portable.source));
         let shared = portable
             .origin
             .as_ref()
@@ -343,7 +344,10 @@ fn add_portable_asset(
     match (&mut asset.file, file, asset.content_hash) {
         (AssetFile::Stored { .. }, Some(path), Some(content_hash)) => {
             let mut edits = Vec::new();
-            let file = ImportedFile { path, content_hash };
+            let file = FileOnDisk {
+                path,
+                content_hash: Some(content_hash),
+            };
             let kept = ctx.document.asset_for(&file, None, None, &mut edits)?;
             for edit in edits {
                 ctx.apply(edit)?;

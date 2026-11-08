@@ -1,8 +1,7 @@
-//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into graph-desc nodes and
+//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into IR nodes and
 //! ShaderCodeBuilder declarations.
 
 use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
-use super::files::IsfFiles;
 use super::parse as isf;
 use compiler::convert_to_if_needed;
 use compiler::data_graph::*;
@@ -11,8 +10,8 @@ use compiler::ir::*;
 use compiler::pin::*;
 use glsl_utils::ubo_encoding;
 use runtime::operations::prelude::*;
-use scene_format::ResolvedFile;
-use std::collections::HashMap;
+use scene_format::FileOnDisk;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, contains_keyword, internal_error, user_error};
 use values::prelude::*;
@@ -26,10 +25,10 @@ use variables::prelude::*;
 /// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
 pub(super) fn add_builtin_isf_uniforms(
     combined_code: &str,
-    isf_name: &str,
+    file_name: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    graph_desc: &mut IrGraph,
+    graph: &mut IrGraph,
 ) -> Result<()> {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
     // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
@@ -39,8 +38,8 @@ pub(super) fn add_builtin_isf_uniforms(
     let uses_time = contains_keyword(combined_code, "TIME");
     let uses_timedelta = contains_keyword(combined_code, "TIMEDELTA");
     if uses_time || uses_timedelta {
-        let time_var_id = VariableId::stable("Time", isf_name, "TIME");
-        let time = graph_desc.add_node(DtnVariable::<DtyTime>::new(
+        let time_var_id = VariableId::stable("Time", file_name, "TIME");
+        let time = graph.add_node(DtnVariable::<DtyTime>::new(
             time_var_id,
             NamedVariable {
                 name: "Time".to_owned(),
@@ -51,34 +50,34 @@ pub(super) fn add_builtin_isf_uniforms(
             let mut convert =
                 DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
             convert.time.connect(time);
-            let producer = graph_desc.add_node(convert);
+            let producer = graph.add_node(convert);
             add_builtin_uniform(
                 code_builder,
                 uniforms,
                 ShaderType::Float,
                 "TIMEDELTA",
                 producer,
-                graph_desc,
+                graph,
             )?;
         }
         if uses_time {
             let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
             convert.time.connect(time);
-            let producer = graph_desc.add_node(convert);
+            let producer = graph.add_node(convert);
             add_builtin_uniform(
                 code_builder,
                 uniforms,
                 ShaderType::Float,
                 "TIME",
                 producer,
-                graph_desc,
+                graph,
             )?;
         }
     }
 
     if contains_keyword(combined_code, "FRAMEINDEX") {
-        let frame_index_var_id = VariableId::stable("FrameIndex", isf_name, "FRAMEINDEX");
-        let producer = graph_desc.add_node(DtnVariable::<DtyFrameIndex>::new(
+        let frame_index_var_id = VariableId::stable("FrameIndex", file_name, "FRAMEINDEX");
+        let producer = graph.add_node(DtnVariable::<DtyFrameIndex>::new(
             frame_index_var_id,
             NamedVariable {
                 name: "Frame Index".to_owned(),
@@ -94,12 +93,12 @@ pub(super) fn add_builtin_isf_uniforms(
             ShaderType::Int,
             "FRAMEINDEX",
             producer,
-            graph_desc,
+            graph,
         )?;
     }
 
     if contains_keyword(combined_code, "DATE") {
-        let producer = graph_desc.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
+        let producer = graph.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
             "/Exposed/date".to_owned(),
         )));
         add_builtin_uniform(
@@ -108,7 +107,7 @@ pub(super) fn add_builtin_isf_uniforms(
             ShaderType::Vec4,
             "DATE",
             producer,
-            graph_desc,
+            graph,
         )?;
     }
     Ok(())
@@ -133,11 +132,11 @@ fn add_builtin_uniform(
 }
 
 pub(super) fn add_isf_variable_inputs(
-    isf: &isf::Isf,
+    isf: &isf::ParsedIsf,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
-    graph_desc: &mut IrGraph,
+    graph: &mut IrGraph,
 ) -> Result<HashMap<String, OutputPin<TypedAtConstruction>>> {
     let mut name_in_code_to_producer = HashMap::<String, OutputPin<TypedAtConstruction>>::new();
     for input in isf.meta.INPUTS.iter() {
@@ -147,7 +146,7 @@ pub(super) fn add_isf_variable_inputs(
         ) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
             let name_in_code =
-                add_value_input(code_builder, input, producer, uniforms, graph_desc)?;
+                add_value_input(code_builder, input, producer, uniforms, graph)?;
             name_in_code_to_producer.insert(name_in_code, producer);
         }
     }
@@ -159,7 +158,7 @@ pub(super) fn add_isf_variable_inputs(
 /// Transition's `startImage`/`endImage`) are derived from the pin names by the
 /// linker.
 pub(super) fn add_isf_image_inputs(
-    isf: &isf::Isf,
+    isf: &isf::ParsedIsf,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
@@ -191,10 +190,10 @@ fn producer_of_input(
 /// Each audio input gets its own AudioCapture node (+ FFT node for audioFFT). They bind as
 /// textures just like image inputs. See `56-ISF Audio.md`.
 pub(super) fn add_isf_audio_inputs(
-    isf: &isf::Isf,
+    isf: &isf::ParsedIsf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph_desc: &mut IrGraph,
+    graph: &mut IrGraph,
 ) -> Result<()> {
     for input in isf.meta.INPUTS.iter() {
         let (kind, max) = match &input.metadata {
@@ -217,18 +216,18 @@ pub(super) fn add_isf_audio_inputs(
             max,
             kind,
             shared_image_entries,
-            graph_desc,
+            graph,
         )?;
     }
     Ok(())
 }
 
 pub(super) fn add_imported_images(
-    isf: &isf::Isf,
-    files: &IsfFiles,
+    isf: &isf::ParsedIsf,
+    files: &BTreeMap<String, FileOnDisk>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph_desc: &mut IrGraph,
+    graph: &mut IrGraph,
 ) -> Result<()> {
     let Some(imported) = &isf.meta.IMPORTED else {
         return Ok(());
@@ -236,7 +235,7 @@ pub(super) fn add_imported_images(
     for (name, image) in imported {
         // Every file `read_beside` or a project's copy found: one missing is
         // ours to have dropped.
-        let file = files.imported.get(&image.PATH).with_internal_context(|| {
+        let file = files.get(&image.PATH).with_internal_context(|| {
             format!(
                 "IMPORTED image '{name}': no file was given for '{}'",
                 image.PATH
@@ -248,7 +247,7 @@ pub(super) fn add_imported_images(
             format!("IMPORTED image '{name}'"),
             file,
             shared_image_entries,
-            graph_desc,
+            graph,
         )?;
     }
     Ok(())
@@ -259,7 +258,7 @@ fn add_image_node(
     code_builder: &mut ShaderCodeBuilder,
     name: &str,
     label: String,
-    file: &ResolvedFile,
+    file: &FileOnDisk,
     entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
 ) -> Result<()> {

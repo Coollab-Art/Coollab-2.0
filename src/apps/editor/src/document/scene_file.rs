@@ -69,7 +69,7 @@ impl SceneFile {
             .scene(scene)
             .with_internal_context(|| format!("exporting scene {scene}, which is not there"))?;
         let graph = projected
-            .graph_scene()
+            .graph_source()
             .with_internal_context(|| format!("exporting scene {scene}, which is no graph"))?;
         let nodes: BTreeSet<NodeId> = graph.graph.nodes().map(|(id, _)| id).collect();
         Ok(Self {
@@ -101,7 +101,7 @@ impl PortableNodes {
             .filter_map(|node| document.scene_of(node.id))
             .collect::<BTreeSet<_>>()
             .into_iter()
-            .filter_map(|scene| document.scene(scene)?.graph_scene())
+            .filter_map(|scene| document.scene(scene)?.graph_source())
             .flat_map(|scene| scene.stored_wires.iter().copied())
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .collect();
@@ -109,15 +109,14 @@ impl PortableNodes {
             .iter()
             .flat_map(|node| node.authored.scenes())
             .collect();
-        let leaves = scenes
+        let file_scenes = scenes
             .iter()
             .filter_map(|id| {
                 let scene = document.scene(*id)?;
                 let portable = PortableScene {
                     name: scene.name.clone(),
                     origin: scene.origin.clone(),
-                    content: scene.content()?,
-                    files: scene.files().clone(),
+                    source: scene.file_source()?.clone(),
                 };
                 Some((*id, portable))
             })
@@ -137,7 +136,7 @@ impl PortableNodes {
         Self {
             nodes: portable,
             wires,
-            scenes: leaves,
+            scenes: file_scenes,
             assets,
         }
     }
