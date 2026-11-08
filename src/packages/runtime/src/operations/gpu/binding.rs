@@ -1,13 +1,20 @@
 use crate::prelude::*;
 
-/// One resource a pass binds, at the `@group(N) @binding(M)` its shader
-/// declares it. The shader-side name was resolved to these numbers at graph
-/// build; the runtime binds positionally, no name matching. See
+/// Where a binding sits in a shader's interface: its `@group(N) @binding(M)`.
+/// A struct rather than two `u32`s, which a call site could silently swap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BindingLocation {
+    pub group_index: u32,
+    pub binding_index: u32,
+}
+
+/// One resource a pass binds, at the location its shader declares it. The
+/// shader-side name was resolved to these numbers at graph build; the runtime
+/// binds positionally, no name matching. See
 /// `114-Positional Runtime Bind Groups.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct BindingDesc {
-    pub group_index: u32,
-    pub binding: u32,
+    pub location: BindingLocation,
     pub resource: BindingResourceDesc,
 }
 
@@ -24,6 +31,7 @@ pub enum BindingResourceDesc {
         format: wgpu::TextureFormat,
         access: BindingAccess,
     },
+    /// Never `Write(Overwrite)`: WGSL has no write-only storage buffer.
     StorageBuffer {
         buffer: InputPin<DtyStorageBuffer>,
         access: BindingAccess,
@@ -32,16 +40,17 @@ pub enum BindingResourceDesc {
 
 /// Whether the shader writes a storage binding. A written one is a version
 /// of its resource the pass consumes, and the next version is one of the
-/// pass's outputs; WGSL's write-only and `read_write` storage are both
-/// `Write`, since a write-only binding keeps what it does not write.
+/// pass's outputs; its `WriteMode` says whether the pass reads what was there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BindingAccess {
     Read,
-    Write,
+    Write(WriteMode),
 }
 
 impl BindingAccess {
-    /// Whether the shader writes a binding of type `ty`.
+    /// What a binding of type `ty` declares. A written one is
+    /// `Write(Update)`: WGSL's write-only keeps the texels it does not write,
+    /// so only whoever knows the content is dead says `Overwrite`.
     pub fn of(ty: &wgpu::BindingType) -> Self {
         match ty {
             wgpu::BindingType::StorageTexture {
@@ -56,14 +65,18 @@ impl BindingAccess {
             | wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Storage { read_only: false },
                 ..
-            } => BindingAccess::Write,
+            } => BindingAccess::Write(WriteMode::Update),
             _ => BindingAccess::Read,
         }
+    }
+
+    pub fn is_write(self) -> bool {
+        matches!(self, BindingAccess::Write(_))
     }
 }
 
 impl BindingDesc {
-    pub(crate) fn input(&self) -> OutputPinRef {
+    pub(crate) fn source(&self) -> OutputPinRef {
         match &self.resource {
             BindingResourceDesc::UniformBuffer(pin) => pin.from,
             BindingResourceDesc::Texture(pin) => pin.from,
@@ -91,13 +104,13 @@ impl BindingDesc {
     pub(crate) fn resolve_read(&self, ctx: &mut GpuContext) -> Result<BoundResource> {
         Ok(match &self.resource {
             BindingResourceDesc::UniformBuffer(pin) => {
-                BoundResource::Buffer(ctx.resolve(pin)?.buffer)
+                BoundResource::UniformBuffer(ctx.resolve(pin)?.buffer)
             }
-            BindingResourceDesc::Texture(pin) => BoundResource::Texture(ctx.resolve_image(pin)?),
+            BindingResourceDesc::Texture(pin) => BoundResource::sampled(ctx.resolve_image(pin)?),
             // Identical to `Texture` on purpose: the split exists for
             // graph-build validation, not for execution.
             BindingResourceDesc::DepthTexture(pin) => {
-                BoundResource::Texture(ctx.resolve_image(pin)?)
+                BoundResource::sampled(ctx.resolve_image(pin)?)
             }
             BindingResourceDesc::Sampler(pin) => BoundResource::Sampler(ctx.resolve(pin)?),
             BindingResourceDesc::StorageTexture {
@@ -106,25 +119,28 @@ impl BindingDesc {
                 access: BindingAccess::Read,
             } => {
                 let image = ctx.resolve(image)?;
-                let texture = image.as_texture_for(
-                    TextureUse {
-                        usage: wgpu::TextureUsages::STORAGE_BINDING,
-                        format: *format,
-                    },
-                    &mut ctx.texture_context(),
-                )?;
-                BoundResource::StorageTexture(texture)
+                let required = TextureRequirement {
+                    usage: wgpu::TextureUsages::STORAGE_BINDING,
+                    format: *format,
+                };
+                warn_if_narrowing(ctx, &image, *format, || {
+                    format!(
+                        "binding the storage texture at group {}, binding {}",
+                        self.location.group_index, self.location.binding_index
+                    )
+                });
+                BoundResource::storage(image.texture_for_use(required, &mut ctx.texture_context())?)
             }
             BindingResourceDesc::StorageBuffer {
                 buffer,
                 access: BindingAccess::Read,
             } => BoundResource::StorageBuffer(ctx.resolve(buffer)?),
             BindingResourceDesc::StorageTexture {
-                access: BindingAccess::Write,
+                access: BindingAccess::Write(_),
                 ..
             }
             | BindingResourceDesc::StorageBuffer {
-                access: BindingAccess::Write,
+                access: BindingAccess::Write(_),
                 ..
             } => {
                 return Err(internal_error!(
@@ -137,53 +153,58 @@ impl BindingDesc {
 
 /// A resource a pass binds, resolved.
 pub(crate) enum BoundResource {
-    Buffer(PooledBuffer),
+    UniformBuffer(PooledBuffer),
+    /// Bound as its `size_in_bytes`, not the whole pooled buffer.
     StorageBuffer(StorageBufferData),
-    /// Sampled: bound through a view of its whole mip chain.
-    Texture(PooledTexture),
-    /// Storage bindings address a single mip level.
-    StorageTexture(PooledTexture),
+    Texture {
+        /// Never read, only held: the view does not keep it out of reuse.
+        _texture: PooledTexture,
+        view: wgpu::TextureView,
+    },
     Sampler(wgpu::Sampler),
 }
 
+impl BoundResource {
+    /// Through a view of its whole mip chain.
+    pub(crate) fn sampled(texture: PooledTexture) -> Self {
+        let view = texture.create_view(&Default::default());
+        BoundResource::Texture {
+            _texture: texture,
+            view,
+        }
+    }
+
+    /// Through a view of mip 0: a storage binding addresses a single level.
+    pub(crate) fn storage(texture: PooledTexture) -> Self {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: 0,
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
+        BoundResource::Texture {
+            _texture: texture,
+            view,
+        }
+    }
+}
+
 /// One bind group per layout the pipeline was created with, each built over
-/// the resources bound at its group index, at their baked binding numbers. An
-/// empty group is a `None` layout and gets no bind group. Codegen verified the
-/// resources cover each layout exactly. See
+/// the resources bound at its group index. An empty group is a `None` layout
+/// and gets no bind group. Errs on a resource at a group with no layout. See
 /// `121-Render Pass Bind Group Indices.md`.
 pub(crate) fn create_bind_groups(
     gpu: &GpuDevice,
     label: Option<&str>,
     layouts: &[Option<wgpu::BindGroupLayout>],
-    resources: &[(u32, u32, BoundResource)],
+    resources: &[(BindingLocation, BoundResource)],
 ) -> Result<Vec<(u32, wgpu::BindGroup)>> {
-    // The views outlive the entries that borrow them.
-    let bound: Vec<(u32, u32, Bound)> = resources
-        .iter()
-        .map(|(group_index, binding, resource)| {
-            let bound = match resource {
-                BoundResource::Buffer(buffer) => Bound::Buffer(buffer),
-                BoundResource::StorageBuffer(buffer) => Bound::StorageBuffer(buffer),
-                BoundResource::Texture(texture) => {
-                    Bound::View(texture.create_view(&Default::default()))
-                }
-                BoundResource::StorageTexture(texture) => {
-                    Bound::View(texture.create_view(&wgpu::TextureViewDescriptor {
-                        base_mip_level: 0,
-                        mip_level_count: Some(1),
-                        ..Default::default()
-                    }))
-                }
-                BoundResource::Sampler(sampler) => Bound::Sampler(sampler),
-            };
-            (*group_index, *binding, bound)
-        })
-        .collect();
-    if let Some((group_index, binding, _)) = resources.iter().find(|(group_index, ..)| {
-        !matches!(layouts.get(*group_index as usize), Some(Some(_)))
+    if let Some((location, _)) = resources.iter().find(|(location, _)| {
+        !matches!(layouts.get(location.group_index as usize), Some(Some(_)))
     }) {
         return Err(internal_error!(
-            "a resource is bound at group {group_index}, binding {binding}, but the pipeline has no layout there"
+            "a resource is bound at group {}, binding {}, but the pipeline has no layout there",
+            location.group_index,
+            location.binding_index
         ));
     }
     gpu.catch_errors("create a bind group", || {
@@ -192,22 +213,26 @@ pub(crate) fn create_bind_groups(
             .enumerate()
             .filter_map(|(group_index, layout)| Some((group_index as u32, layout.as_ref()?)))
             .map(|(group_index, layout)| {
-                let entries: Vec<wgpu::BindGroupEntry> = bound
+                let entries: Vec<wgpu::BindGroupEntry> = resources
                     .iter()
-                    .filter(|(resource_group, ..)| *resource_group == group_index)
-                    .map(|(_, binding, bound)| wgpu::BindGroupEntry {
-                        binding: *binding,
-                        resource: match bound {
-                            Bound::Buffer(buffer) => buffer.as_entire_binding(),
-                            Bound::StorageBuffer(buffer) => {
+                    .filter(|(location, _)| location.group_index == group_index)
+                    .map(|(location, resource)| wgpu::BindGroupEntry {
+                        binding: location.binding_index,
+                        resource: match resource {
+                            BoundResource::UniformBuffer(buffer) => buffer.as_entire_binding(),
+                            BoundResource::StorageBuffer(buffer) => {
                                 wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                                     buffer: &buffer.buffer,
                                     offset: 0,
                                     size: wgpu::BufferSize::new(buffer.size_in_bytes),
                                 })
                             }
-                            Bound::View(view) => wgpu::BindingResource::TextureView(view),
-                            Bound::Sampler(sampler) => wgpu::BindingResource::Sampler(sampler),
+                            BoundResource::Texture { view, .. } => {
+                                wgpu::BindingResource::TextureView(view)
+                            }
+                            BoundResource::Sampler(sampler) => {
+                                wgpu::BindingResource::Sampler(sampler)
+                            }
                         },
                     })
                     .collect();
@@ -220,13 +245,4 @@ pub(crate) fn create_bind_groups(
             })
             .collect()
     })
-}
-
-/// A bound resource as a bind group entry reads it.
-enum Bound<'a> {
-    Buffer(&'a PooledBuffer),
-    /// Only its `size_in_bytes`, not the whole pooled buffer.
-    StorageBuffer(&'a StorageBufferData),
-    View(wgpu::TextureView),
-    Sampler(&'a wgpu::Sampler),
 }

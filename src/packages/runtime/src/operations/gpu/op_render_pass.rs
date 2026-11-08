@@ -1,3 +1,4 @@
+use crate::image_data::warn_if_narrowing;
 use crate::prelude::*;
 use crate::operations::gpu::create_bind_groups;
 use crate::vertex_buffer_data::VertexBufferData;
@@ -31,7 +32,7 @@ impl OpRenderPass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = Vec::new();
         inputs.push(self.pipeline.from);
-        inputs.extend(self.bindings.iter().map(BindingDesc::input));
+        inputs.extend(self.bindings.iter().map(BindingDesc::source));
         if let Some(dt) = &self.depth_stencil_attachment {
             inputs.push(dt.from);
         }
@@ -126,20 +127,13 @@ impl OpRenderPass {
                 (None, None, None)
             };
 
-        // Resolved after the attachments are taken (`guidelines/runtime.md`):
-        // a texture both bound and written reaches the pass on two pins, so it
-        // is never handed over and the write goes to a copy. Held as pooled
-        // allocations until the pass is recorded.
+        // Take before resolve (`guidelines/runtime.md`), so a texture both
+        // bound and written is held twice and its write goes to a copy. Held
+        // as pooled allocations until the pass is recorded.
         let bound_resources = self
             .bindings
             .iter()
-            .map(|binding| {
-                Ok((
-                    binding.group_index,
-                    binding.binding,
-                    binding.resolve_read(ctx)?,
-                ))
-            })
+            .map(|binding| Ok((binding.location, binding.resolve_read(ctx)?)))
             .collect::<Result<Vec<_>>>()?;
         let bind_groups = create_bind_groups(
             ctx.shared.gpu,
@@ -250,7 +244,7 @@ impl OpRenderPass {
         // Generate mipmaps so downstream passes that sample this texture get proper filtering
         for image in &color_attachment_images {
             let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
-            ctx.generate_mipmaps(&texture);
+            ctx.generate_mipmaps(&texture)?;
         }
 
         Ok(color_attachment_images
@@ -271,10 +265,15 @@ fn writable_attachment(
     ctx: &mut GpuContext,
 ) -> Result<(ImageData, wgpu::TextureView)> {
     let key = ctx.output_key(output_index);
+    if mode == WriteMode::Update {
+        warn_if_narrowing(ctx, &image, format, || {
+            format!("rendering into the attachment at output {output_index}")
+        });
+    }
     let target = image.into_writable(
         key,
         mode,
-        TextureUse {
+        TextureRequirement {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
         },

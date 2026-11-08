@@ -1,3 +1,4 @@
+use crate::image_data::warn_if_narrowing;
 use crate::operations::gpu::{BoundResource, create_bind_groups};
 use crate::prelude::*;
 
@@ -25,7 +26,7 @@ pub struct OpComputePass {
 impl OpComputePass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.pipeline.from];
-        inputs.extend(self.bindings.iter().map(BindingDesc::input));
+        inputs.extend(self.bindings.iter().map(BindingDesc::source));
         inputs.push(self.workgroup_count_x.from);
         if let Some(pin) = &self.workgroup_count_y {
             inputs.push(pin.from);
@@ -42,53 +43,15 @@ impl OpComputePass {
 
         // The written bindings first: an op takes what it writes before it
         // resolves what it reads (`guidelines/runtime.md`).
-        let mut outputs = Vec::new();
-        let mut bound_resources = Vec::with_capacity(self.bindings.len());
-        for binding in &self.bindings {
-            let bound = match &binding.resource {
-                BindingResourceDesc::StorageTexture {
-                    image,
-                    format,
-                    access: BindingAccess::Write,
-                } => {
-                    let key = ctx.output_key(outputs.len());
-                    let image = ctx.take(image)?.into_writable(
-                        key,
-                        WriteMode::Update,
-                        TextureUse {
-                            usage: wgpu::TextureUsages::STORAGE_BINDING,
-                            format: *format,
-                        },
-                        &mut ctx.texture_context(),
-                    )?;
-                    let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
-                    outputs.push(Data::Image(image));
-                    BoundResource::StorageTexture(texture)
-                }
-                BindingResourceDesc::StorageBuffer {
-                    buffer,
-                    access: BindingAccess::Write,
-                } => {
-                    let buffer = ctx.take(buffer)?.into_writable(&mut ctx.texture_context())?;
-                    outputs.push(Data::StorageBuffer(buffer.clone()));
-                    BoundResource::StorageBuffer(buffer)
-                }
-                _ => continue,
-            };
-            bound_resources.push((binding.group_index, binding.binding, bound));
-        }
+        let (outputs, mut bound_resources) = self.take_written_bindings(ctx)?;
         if outputs.is_empty() {
             return Err(internal_error!(
                 "ComputePass writes nothing - it needs at least one written storage binding"
             ));
         }
         for binding in &self.bindings {
-            if binding.access() == BindingAccess::Read {
-                bound_resources.push((
-                    binding.group_index,
-                    binding.binding,
-                    binding.resolve_read(ctx)?,
-                ));
+            if !binding.access().is_write() {
+                bound_resources.push((binding.location, binding.resolve_read(ctx)?));
             }
         }
         let bind_groups = create_bind_groups(
@@ -128,11 +91,68 @@ impl OpComputePass {
         for output in &outputs {
             if let Data::Image(image) = output {
                 let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
-                ctx.generate_mipmaps(&texture);
+                ctx.generate_mipmaps(&texture)?;
             }
         }
 
         Ok(outputs)
+    }
+
+    /// The written bindings, each taken and made writable: the pass's outputs
+    /// in binding order, and what each binds.
+    fn take_written_bindings(
+        &self,
+        ctx: &mut GpuContext,
+    ) -> Result<(Vec<Data>, Vec<(BindingLocation, BoundResource)>)> {
+        let mut outputs = Vec::new();
+        let mut bound_resources = Vec::with_capacity(self.bindings.len());
+        for binding in &self.bindings {
+            let BindingAccess::Write(mode) = binding.access() else {
+                continue;
+            };
+            let bound = match &binding.resource {
+                BindingResourceDesc::StorageTexture { image, format, .. } => {
+                    let key = ctx.output_key(outputs.len());
+                    let image = ctx.take(image)?;
+                    if mode == WriteMode::Update {
+                        warn_if_narrowing(ctx, &image, *format, || {
+                            format!(
+                                "writing the storage texture at group {}, binding {}",
+                                binding.location.group_index, binding.location.binding_index
+                            )
+                        });
+                    }
+                    let image = image.into_writable(
+                        key,
+                        mode,
+                        TextureRequirement {
+                            usage: wgpu::TextureUsages::STORAGE_BINDING,
+                            format: *format,
+                        },
+                        &mut ctx.texture_context(),
+                    )?;
+                    let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
+                    outputs.push(Data::Image(image));
+                    BoundResource::storage(texture)
+                }
+                BindingResourceDesc::StorageBuffer { buffer, .. } => {
+                    let buffer = ctx.take(buffer)?.into_writable(&mut ctx.texture_context())?;
+                    outputs.push(Data::StorageBuffer(buffer.clone()));
+                    BoundResource::StorageBuffer(buffer)
+                }
+                BindingResourceDesc::UniformBuffer(_)
+                | BindingResourceDesc::Texture(_)
+                | BindingResourceDesc::DepthTexture(_)
+                | BindingResourceDesc::Sampler(_) => {
+                    return Err(internal_error!(
+                        "only a storage binding can be written, not {:?}",
+                        binding.resource
+                    ));
+                }
+            };
+            bound_resources.push((binding.location, bound));
+        }
+        Ok((outputs, bound_resources))
     }
 }
 

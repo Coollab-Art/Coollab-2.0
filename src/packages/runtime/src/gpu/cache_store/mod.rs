@@ -167,47 +167,60 @@ impl CacheStore {
     }
 
     /// The blitter writing to `format`: compiling its shader and pipeline is
-    /// expensive, so it is built once per format.
+    /// expensive, so it is built once per format. Errs on a format it cannot
+    /// write, which is then not kept.
     pub fn blitter(
         &self,
-        device: &wgpu::Device,
+        gpu: &GpuDevice,
         format: wgpu::TextureFormat,
-    ) -> Arc<TextureBlitter> {
-        self.memo(Key::of(&format), || TextureBlitter::new(device, format))
+    ) -> Result<Arc<TextureBlitter>> {
+        self.memo(Key::of(&format), || {
+            gpu.catch_errors("create the texture blitter", || {
+                TextureBlitter::new(&gpu.device, format)
+            })
+        })
     }
 
     /// The pipeline generating `format`'s mipmaps, built once per format.
+    /// Errs on a format it cannot render, which is then not kept.
     pub fn mipmap_pipeline(
         &self,
-        device: &wgpu::Device,
+        gpu: &GpuDevice,
         format: wgpu::TextureFormat,
-    ) -> Arc<MipmapPipeline> {
-        self.memo(Key::of(&format), || MipmapPipeline::new(device, format))
+    ) -> Result<Arc<MipmapPipeline>> {
+        self.memo(Key::of(&format), || {
+            gpu.catch_errors("create the mipmap pipeline", || {
+                MipmapPipeline::new(&gpu.device, format)
+            })
+        })
     }
 
     /// The memo under `key`, built by `build` on a miss - outside the lock,
-    /// so a slow build never blocks another thread's frame. `key` says
-    /// everything it is built from. Callers of one memo type that build it
-    /// in several places go through one typed accessor (`blitter`), so their
-    /// keys cannot disagree.
+    /// so a slow build never blocks another thread's frame - and kept only
+    /// when the build succeeds. `key` says everything it is built from.
+    /// Callers of one memo type that build it in several places go through
+    /// one typed accessor (`blitter`), so their keys cannot disagree.
     pub fn memo<Memo: Send + Sync + 'static>(
         &self,
         key: Key,
-        build: impl FnOnce() -> Memo,
-    ) -> Arc<Memo> {
+        build: impl FnOnce() -> Result<Memo>,
+    ) -> Result<Arc<Memo>> {
         let key = (TypeId::of::<Memo>(), key);
         let found = lock(&self.published).memos.get(&key).cloned();
-        let memo = found.unwrap_or_else(|| {
-            let built: Arc<dyn Any + Send + Sync> = Arc::new(build());
-            lock(&self.published)
-                .memos
-                .entry(key)
-                .or_insert(built)
-                .clone()
-        });
+        let memo = match found {
+            Some(memo) => memo,
+            None => {
+                let built: Arc<dyn Any + Send + Sync> = Arc::new(build()?);
+                lock(&self.published)
+                    .memos
+                    .entry(key)
+                    .or_insert(built)
+                    .clone()
+            }
+        };
         #[expect(clippy::unwrap_used, reason = "stored under its own type's id")]
         let memo = memo.downcast::<Memo>().ok().unwrap();
-        memo
+        Ok(memo)
     }
 
     /// Drops everything the store holds: for a benchmark, which measures

@@ -2,7 +2,7 @@ use crate::prelude::*;
 
 /// One bind group's layout shape, baked as config on `OpBindGroupLayout`.
 /// Name-free: the shader-side names were resolved to binding numbers at graph
-/// build (`BindGroupLayouts::bindings_of_group`) and the runtime binds
+/// build (`BindGroupLayouts::resolve_group_bindings`) and the runtime binds
 /// positionally. See
 /// `114-Positional Runtime Bind Groups.md`.
 #[derive(Debug, Clone, PartialEq, Default, Hash)]

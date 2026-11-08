@@ -1,29 +1,8 @@
 use crate::data_graph::{DataNode, TypedDataNode};
+use crate::ir::ir_nodes::gpu::{BindingSlot, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{
-    ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
-    connected_pin,
-};
+use crate::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin};
 use runtime::operations::prelude::*;
-
-/// Where a binding sits in a shader's interface: its `@group(N) @binding(M)`.
-/// A struct rather than two arguments because both are bare `u32`s: adjacent
-/// and silently swappable at a call site.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BindingLocation {
-    pub group_index: u32,
-    pub binding: u32,
-}
-
-/// One resource a pass binds. The pin takes any producer; codegen checks its
-/// data type, and whether the shader writes it, against the binding the
-/// pipeline's layout declares there.
-#[derive(Debug, Clone)]
-pub struct BindingSlot {
-    pub location: BindingLocation,
-    pub access: BindingAccess,
-    pub resource: InputPin<TypedAtConstruction>,
-}
 
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnRenderPass {
@@ -36,7 +15,7 @@ pub struct DtnRenderPass {
     #[data_node(pin_in = "resource")]
     pub(crate) bindings: Vec<BindingSlot>,
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
-    /// Order-*dependent*, unlike `bind_groups`: slot N is the fragment shader's
+    /// Order-*dependent*, unlike `bindings`: slot N is the fragment shader's
     /// `@location(N)`, and must line up with the connected pipeline's Nth
     /// `color_targets` entry. This node holds no shader to check that against -
     /// it only sees a `RenderPipeline` through a pin - so a caller assembling one
@@ -65,24 +44,19 @@ impl DtnRenderPass {
         Self::default()
     }
 
-    /// Bind `producer` at `location` for the shader to read, through a pin named
-    /// `name` (the shader's name for the binding, for display). The allowed
-    /// producer types are `UniformBuffer` (a uniform buffer binding),
-    /// `Image`/`Depth` (a texture binding, or an `Image` for a read-only storage
-    /// texture), `StorageBuffer` (a read-only storage buffer) and `Sampler` (a
-    /// sampler binding). Codegen errors on a location the pipeline's layout
-    /// doesn't declare, or bound twice. A render pass writes no binding.
+    /// Bind `producer` at `location` for the shader to read, `name` being the
+    /// shader's name for the binding: any producer of the kind the layout
+    /// declares there (checked at codegen). Codegen errors on a location the
+    /// pipeline's layout doesn't declare, or bound twice. A render pass writes
+    /// no binding.
     pub fn add_binding(
         &mut self,
         name: impl Into<String>,
         location: BindingLocation,
         producer: impl IntoOutputPin,
     ) {
-        self.bindings.push(BindingSlot {
-            location,
-            access: BindingAccess::Read,
-            resource: InputPin::new_connected(name, producer),
-        });
+        self.bindings
+            .push(binding_slot(name, location, BindingAccess::Read, producer));
     }
 
     /// Add a color attachment the pass renders into. `name` also names the

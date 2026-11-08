@@ -1,3 +1,4 @@
+mod binding;
 mod dtn_bind_group_layout;
 mod dtn_color_attachment;
 mod dtn_compute_pass;
@@ -14,6 +15,7 @@ mod dtn_uninitialized_image;
 mod dtn_vertex_buffer;
 mod dtn_zeroed_buffer;
 
+pub use binding::*;
 pub use dtn_bind_group_layout::*;
 pub use dtn_color_attachment::*;
 pub use dtn_compute_pass::*;

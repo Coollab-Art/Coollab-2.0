@@ -57,9 +57,18 @@ fn a_texture_released_in_an_open_frame_is_kept_from_other_threads_until_it_is_su
 fn a_memo_is_built_once_per_type_and_key() {
     let store = CacheStore::default();
     let key = Key::of(&1u64);
-    let first = store.memo(key, || 1u32);
-    assert!(Arc::ptr_eq(&first, &store.memo(key, || 2u32)));
-    assert_eq!(*store.memo(key, || 3u64), 3);
+    let first = store.memo(key, || Ok(1u32)).unwrap();
+    assert!(Arc::ptr_eq(&first, &store.memo(key, || Ok(2u32)).unwrap()));
+    assert_eq!(*store.memo(key, || Ok(3u64)).unwrap(), 3);
+}
+
+/// A build that fails is not kept: the next ask builds again.
+#[test]
+fn a_failed_memo_build_is_not_kept() {
+    let store = CacheStore::default();
+    let key = Key::of(&1u64);
+    assert!(store.memo::<u32>(key, || Err(internal_error!("failed"))).is_err());
+    assert_eq!(*store.memo(key, || Ok(2u32)).unwrap(), 2);
 }
 
 /// Publishes, under `key`, an image holding a texture of its own.

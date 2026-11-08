@@ -56,6 +56,18 @@ pub(crate) enum WrittenBindingKind {
     Buffer,
 }
 
+impl WrittenBindingKind {
+    /// What the binding's pin takes, and its output holds.
+    pub(crate) fn data_type(self) -> DataType {
+        match self {
+            WrittenBindingKind::WriteOnlyTexture { .. } | WrittenBindingKind::ReadWriteTexture => {
+                DataType::Image
+            }
+            WrittenBindingKind::Buffer => DataType::StorageBuffer,
+        }
+    }
+}
+
 impl ShaderInterface {
     /// Reflects `stages`' whole bind-group interface into named pins: one per
     /// texture binding (`DtyImage`, or depth for `texture_depth_2d`), storage
@@ -126,7 +138,12 @@ impl ShaderInterface {
                                 Some(WrittenBindingKind::WriteOnlyTexture { format })
                             }
                             wgpu::StorageTextureAccess::ReadOnly => None,
-                            _ => Some(WrittenBindingKind::ReadWriteTexture),
+                            // An atomic texture is read and written in place,
+                            // like a `read_write` one.
+                            wgpu::StorageTextureAccess::ReadWrite
+                            | wgpu::StorageTextureAccess::Atomic => {
+                                Some(WrittenBindingKind::ReadWriteTexture)
+                            }
                         };
                         if let Some(kind) = kind {
                             written_bindings.push(WrittenBinding {
@@ -200,7 +217,7 @@ impl ShaderInterface {
                 // An empty group has no layout and binds nothing.
                 continue;
             }
-            bindings.extend(layouts.bindings_of_group(group_index as u32, entries)?);
+            bindings.extend(layouts.resolve_group_bindings(group_index as u32, entries)?);
         }
 
         Ok((layouts, bindings))

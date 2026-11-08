@@ -1,5 +1,5 @@
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::ir::ir_nodes::gpu::{BindingLocation, BindingSlot};
+use crate::ir::ir_nodes::gpu::{BindingSlot, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, IntoOutputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
@@ -36,42 +36,43 @@ impl DtnComputePass {
 
     /// Bind `producer` at `location` for the shader to read, as
     /// `DtnRenderPass::add_binding`.
-    pub fn add_binding(
+    pub fn add_read_binding(
         &mut self,
         name: impl Into<String>,
         location: BindingLocation,
         producer: impl IntoOutputPin,
     ) {
-        self.bindings.push(BindingSlot {
-            location,
-            access: BindingAccess::Read,
-            resource: InputPin::new_connected(name, producer),
-        });
+        self.bindings
+            .push(binding_slot(name, location, BindingAccess::Read, producer));
     }
 
     /// Bind `producer`, an `Image` (a storage texture) or a `StorageBuffer`,
     /// at `location` for the shader to write; `name` also names the output
     /// holding what the pass wrote (select it later with
-    /// `output_pin_named(name)`).
+    /// `output_pin_named(name)`). `Overwrite` says the content is dead, so a
+    /// shared image is replaced rather than copied - only for a storage
+    /// texture the shader writes every texel of.
     pub fn add_written_binding(
         &mut self,
         name: impl Into<String>,
         location: BindingLocation,
+        mode: WriteMode,
         producer: impl IntoOutputPin,
     ) {
-        self.bindings.push(BindingSlot {
+        self.bindings.push(binding_slot(
+            name,
             location,
-            access: BindingAccess::Write,
-            resource: InputPin::new_connected(name, producer),
-        });
+            BindingAccess::Write(mode),
+            producer,
+        ));
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.bindings
             .iter()
-            .filter(|slot| slot.access == BindingAccess::Write)
-            .map(|slot| OutputPinSpec::new(slot.resource.name.clone(), slot.resource.data_type()))
+            .filter(|slot| slot.access.is_write())
+            .map(|slot| OutputPinSpec::new(slot.name.clone(), slot.resource.data_type()))
             .collect()
     }
 }

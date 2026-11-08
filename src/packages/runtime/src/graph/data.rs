@@ -146,9 +146,8 @@ pub struct RenderPipelineData {
     /// modes, not the strides, so the pass still cannot derive a count from a
     /// buffer's byte size (see `141-Geometry Pass Node.md`).
     pub vertex_step_modes: Vec<wgpu::VertexStepMode>,
-    /// The format of each color target, the pass's attachment N rendered in
-    /// the Nth: an attachment of another format is written through a copy in
-    /// it.
+    /// One per color target: the pass renders its Nth attachment in the Nth
+    /// format, through a converted copy when the image's format differs.
     pub color_formats: Vec<wgpu::TextureFormat>,
     /// The depth attachment's format, when the pipeline has a depth state.
     pub depth_format: Option<wgpu::TextureFormat>,

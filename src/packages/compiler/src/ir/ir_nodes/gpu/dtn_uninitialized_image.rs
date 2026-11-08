@@ -11,7 +11,7 @@ pub struct DtnUninitializedImage {
     pub format: wgpu::TextureFormat,
     /// What it is written through beyond what every image allows (sampling,
     /// copies, rendering): `STORAGE_BINDING` for a compute pass's target.
-    pub usage: wgpu::TextureUsages,
+    pub extra_usage: wgpu::TextureUsages,
     pub size: InputPin<DtyImageSize>,
 }
 
@@ -20,7 +20,7 @@ impl DtnUninitializedImage {
         dtn_uninitialized_image_with_pins!({
             label: None,
             format,
-            usage: wgpu::TextureUsages::empty(),
+            extra_usage: wgpu::TextureUsages::empty(),
         })
     }
 }

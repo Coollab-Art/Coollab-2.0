@@ -18,7 +18,7 @@ use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use runtime::operations::wgpu;
 use std::collections::HashMap;
 use utils::{OptionExt, ResultExt};
-use utils::{Result, internal_error, unsupported_error};
+use utils::{Result, internal_error};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a FrameHistoryRead fallback is generated the same way)
@@ -153,14 +153,6 @@ impl Codegen<'_> {
                     InputPin::new(self.resolve_pin(view, memo, &render_pass.pipeline)?);
                 let bindings =
                     self.codegen_bindings(view, memo, pipeline.from, &render_pass.bindings)?;
-                if bindings
-                    .iter()
-                    .any(|binding| binding.access() == BindingAccess::Write)
-                {
-                    return Err(unsupported_error!(
-                        "a render pass cannot write a storage binding yet"
-                    ));
-                }
                 let depth_stencil_attachment =
                     self.resolve_optional_pin(view, memo, &render_pass.depth_stencil_attachment)?;
                 let color_attachments = render_pass
@@ -343,7 +335,7 @@ impl Codegen<'_> {
                     OpUninitializedImage {
                         label: op.label.clone(),
                         format: op.format,
-                        usage: op.usage,
+                        extra_usage: op.extra_usage,
                         size: InputPin::new(size),
                     },
                 )))
@@ -977,12 +969,10 @@ impl Codegen<'_> {
         })
     }
 
-    /// A pass's bindings, in the order the pass lists them, checked against the
-    /// layouts its pipeline links: each layout's every binding bound exactly
-    /// once, by a producer of the kind it declares, read or written as the
-    /// shader declares it, and nothing bound where no layout declares a
-    /// binding. Fails here instead of as a wgpu validation error when the pass
-    /// runs. See `115-Bind Groups and Layouts as IR Nodes.md`,
+    /// The pass's bindings, verified to cover its pipeline's layouts exactly,
+    /// kind and access included - here instead of as a wgpu validation error
+    /// when the pass runs. In the order the pass lists them. See
+    /// `115-Bind Groups and Layouts as IR Nodes.md`,
     /// `114-Positional Runtime Bind Groups.md` and
     /// `121-Render Pass Bind Group Indices.md`.
     fn codegen_bindings(
@@ -998,58 +988,39 @@ impl Codegen<'_> {
         for slot in slots {
             resolved.push(self.resolve_pin(view, memo, &slot.resource)?);
         }
+        let declared = self.declared_bindings(pipeline)?;
+        let types = verify_bindings_cover(&declared, slots)?;
+        slots
+            .iter()
+            .zip(resolved)
+            .zip(types)
+            .map(|((slot, from), ty)| {
+                Ok(BindingDesc {
+                    location: slot.location,
+                    resource: binding_resource(ty, slot.access, slot.resource.data_type(), from)
+                        .with_context(|| format!("binding '{}'", slot.name))?,
+                })
+            })
+            .collect()
+    }
+
+    /// Every binding the layouts `pipeline` links declare, with its type.
+    fn declared_bindings(
+        &self,
+        pipeline: OutputPinRef,
+    ) -> Result<Vec<(BindingLocation, wgpu::BindingType)>> {
         let mut declared = Vec::new();
         for (group_index, layout) in self.pipeline_layouts(pipeline)?.into_iter().enumerate() {
             let Some(layout) = layout else { continue };
             for layout_entry in self.layout_entries(layout.from)? {
                 let location = BindingLocation {
                     group_index: group_index as u32,
-                    binding: layout_entry.binding,
+                    binding_index: layout_entry.binding,
                 };
                 declared.push((location, layout_entry.ty));
             }
         }
-        let mut bindings = Vec::with_capacity(slots.len());
-        for (index, (slot, from)) in slots.iter().zip(resolved).enumerate() {
-            let name = &slot.resource.name;
-            let location = slot.location;
-            if slots[..index]
-                .iter()
-                .any(|earlier| earlier.location == location)
-            {
-                return Err(internal_error!(
-                    "the pass binds '{name}' at group {}, binding {}, which it already binds",
-                    location.group_index,
-                    location.binding
-                ));
-            }
-            let Some((_, ty)) = declared
-                .iter()
-                .find(|(declared_location, _)| *declared_location == location)
-            else {
-                return Err(internal_error!(
-                    "the pass binds '{name}' at group {}, binding {}, where its pipeline's layouts declare no binding",
-                    location.group_index,
-                    location.binding
-                ));
-            };
-            bindings.push(BindingDesc {
-                group_index: location.group_index,
-                binding: location.binding,
-                resource: binding_resource(ty, slot.access, slot.resource.data_type(), from)
-                    .with_context(|| format!("binding '{name}'"))?,
-            });
-        }
-        if let Some((location, _)) = declared.iter().find(|(location, _)| {
-            !slots.iter().any(|slot| slot.location == *location)
-        }) {
-            return Err(internal_error!(
-                "the pipeline's layout declares binding {} in group {}, but the pass binds nothing there",
-                location.binding,
-                location.group_index
-            ));
-        }
-        Ok(bindings)
+        Ok(declared)
     }
 
     /// The layouts the pipeline feeding a pass links, positional (index =
@@ -1115,10 +1086,54 @@ impl Codegen<'_> {
     }
 }
 
-/// The resource a producer of `data_type`, read or written as `access` says,
-/// makes of a binding of type `ty`. The pin carries its producer's data type
-/// (see `117-Typed Producers.md`), so the resource kind is derived from it and
-/// checked against the layout here.
+/// Errs unless `slots` bind every `declared` location exactly once and
+/// nothing else; returns the type declared at each slot's location, in the
+/// slots' order.
+fn verify_bindings_cover<'a>(
+    declared: &'a [(BindingLocation, wgpu::BindingType)],
+    slots: &[BindingSlot],
+) -> Result<Vec<&'a wgpu::BindingType>> {
+    let mut types = Vec::with_capacity(slots.len());
+    for (index, slot) in slots.iter().enumerate() {
+        let BindingLocation {
+            group_index,
+            binding_index,
+        } = slot.location;
+        if slots[..index]
+            .iter()
+            .any(|earlier| earlier.location == slot.location)
+        {
+            return Err(internal_error!(
+                "the pass binds '{}' at group {group_index}, binding {binding_index}, which it already binds",
+                slot.name
+            ));
+        }
+        let Some((_, ty)) = declared
+            .iter()
+            .find(|(location, _)| *location == slot.location)
+        else {
+            return Err(internal_error!(
+                "the pass binds '{}' at group {group_index}, binding {binding_index}, where its pipeline's layouts declare no binding",
+                slot.name
+            ));
+        };
+        types.push(ty);
+    }
+    if let Some((location, _)) = declared
+        .iter()
+        .find(|(location, _)| !slots.iter().any(|slot| slot.location == *location))
+    {
+        return Err(internal_error!(
+            "the pipeline's layout declares group {}, binding {}, but the pass binds nothing there",
+            location.group_index,
+            location.binding_index
+        ));
+    }
+    Ok(types)
+}
+
+/// The `BindingResourceDesc` for a producer of `data_type` bound at a layout
+/// entry of type `ty`. Errs when the kinds or the access disagree.
 fn binding_resource(
     ty: &wgpu::BindingType,
     access: BindingAccess,
@@ -1126,7 +1141,7 @@ fn binding_resource(
     from: OutputPinRef,
 ) -> Result<BindingResourceDesc> {
     let declared_access = BindingAccess::of(ty);
-    if access != declared_access {
+    if access.is_write() != declared_access.is_write() {
         return Err(internal_error!(
             "the pass binds it as {access:?}, but the shader declares it {declared_access:?}"
         ));
@@ -1145,10 +1160,17 @@ fn binding_resource(
                 ..
             },
             DataType::StorageBuffer,
-        ) => BindingResourceDesc::StorageBuffer {
-            buffer: InputPin::new(from),
-            access,
-        },
+        ) => {
+            if access == BindingAccess::Write(WriteMode::Overwrite) {
+                return Err(internal_error!(
+                    "a storage buffer cannot be overwritten: WGSL has no write-only storage buffer, so its content may be read"
+                ));
+            }
+            BindingResourceDesc::StorageBuffer {
+                buffer: InputPin::new(from),
+                access,
+            }
+        }
         (
             wgpu::BindingType::Texture {
                 sample_type: wgpu::TextureSampleType::Depth,
@@ -2067,10 +2089,10 @@ mod tests {
         codegen(&graph)
     }
 
-    fn location(group_index: u32, binding: u32) -> BindingLocation {
+    fn location(group_index: u32, binding_index: u32) -> BindingLocation {
         BindingLocation {
             group_index,
-            binding,
+            binding_index,
         }
     }
 
@@ -2111,43 +2133,86 @@ mod tests {
             &render_pass_op(&module).bindings[..],
             [
                 BindingDesc {
-                    group_index: 0,
-                    binding: 1,
+                    location: BindingLocation {
+                        group_index: 0,
+                        binding_index: 1,
+                    },
                     resource: BindingResourceDesc::Texture(_),
                 },
                 BindingDesc {
-                    group_index: 0,
-                    binding: 0,
+                    location: BindingLocation {
+                        group_index: 0,
+                        binding_index: 0,
+                    },
                     resource: BindingResourceDesc::UniformBuffer(_),
                 },
             ]
         ));
     }
 
-    /// Whether a binding is written is the shader's to say: a pass binding a
-    /// written storage texture as read (or the reverse) fails at codegen, and
-    /// a render pass, which writes no binding, refuses one.
-    #[test]
-    fn a_binding_written_or_read_against_its_layout_errors() {
-        let storage_texture = |access| wgpu::BindGroupLayoutEntry {
+    fn storage_texture_layout_entry(
+        access: wgpu::StorageTextureAccess,
+    ) -> wgpu::BindGroupLayoutEntry {
+        wgpu::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
+            visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::StorageTexture {
                 access,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 view_dimension: wgpu::TextureViewDimension::D2,
             },
             count: None,
+        }
+    }
+
+    /// Whether a binding is written is the shader's to say: a pass reading a
+    /// storage texture the shader writes fails at codegen, and so does a pass
+    /// writing one the shader only reads.
+    #[test]
+    fn a_binding_whose_access_mismatches_its_layout_errors() {
+        let read = |access| {
+            codegen_pass_over_layouts(
+                &[(0, vec![storage_texture_layout_entry(access)])],
+                |graph, render_pass| {
+                    let image = flat_color(graph);
+                    render_pass.add_binding("image", location(0, 0), image);
+                },
+            )
         };
-        let build = |access| {
-            codegen_pass_over_layouts(&[(0, vec![storage_texture(access)])], |graph, render_pass| {
-                let image = flat_color(graph);
-                render_pass.add_binding("image", location(0, 0), image);
-            })
+        assert!(read(wgpu::StorageTextureAccess::ReadOnly).is_ok());
+        assert!(read(wgpu::StorageTextureAccess::WriteOnly).is_err());
+        assert!(read(wgpu::StorageTextureAccess::ReadWrite).is_err());
+
+        let written = |access| {
+            let mut graph = IrGraph::new();
+            let layout = graph.add_node(DtnBindGroupLayout {
+                label: None,
+                layout: BindGroupLayoutDesc {
+                    entries: vec![storage_texture_layout_entry(access)],
+                },
+            });
+            let pipeline = {
+                let mut pipeline = DtnComputePipeline::new();
+                pipeline
+                    .compute_shader
+                    .connect(graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Compute)));
+                pipeline.add_bind_group_layout(0, layout);
+                graph.add_node(pipeline)
+            };
+            let image = add_uninitialized_image(&mut graph);
+            let compute_pass = {
+                let mut pass = DtnComputePass::new();
+                pass.pipeline.connect(pipeline);
+                pass.workgroup_count_x
+                    .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+                pass.add_written_binding("image", location(0, 0), WriteMode::Update, image);
+                graph.add_node(pass)
+            };
+            graph.set_output(compute_pass.output_pin().unwrap());
+            codegen(&graph)
         };
-        assert!(build(wgpu::StorageTextureAccess::ReadOnly).is_ok());
-        assert!(build(wgpu::StorageTextureAccess::WriteOnly).is_err());
-        assert!(build(wgpu::StorageTextureAccess::ReadWrite).is_err());
+        assert!(written(wgpu::StorageTextureAccess::WriteOnly).is_ok());
+        assert!(written(wgpu::StorageTextureAccess::ReadOnly).is_err());
     }
 
     /// Codegen asserts the bindings cover the layouts the pipeline links
@@ -2198,7 +2263,7 @@ mod tests {
         let group_indices: Vec<u32> = render_pass_op(&module)
             .bindings
             .iter()
-            .map(|binding| binding.group_index)
+            .map(|binding| binding.location.group_index)
             .collect();
         assert_eq!(group_indices, vec![0, 2]);
 

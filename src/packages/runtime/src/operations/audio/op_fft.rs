@@ -38,8 +38,8 @@ impl Execute for OpFft {
 
         let length = samples.len();
         let plan = ctx.shared.store.memo(Key::of(&length), || {
-            FftPlan(RealFftPlanner::new().plan_fft_forward(length))
-        });
+            Ok(FftPlan(RealFftPlanner::new().plan_fft_forward(length)))
+        })?;
         let magnitudes = compute_fft_magnitude(samples.as_slice(), &plan.0)?;
         let result = max_downsample(&magnitudes, self.output_sample_count as usize);
 

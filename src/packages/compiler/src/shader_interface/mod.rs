@@ -7,10 +7,9 @@
 //! [`BindGroupLayouts`], [`VertexAttributes`] and [`ColorOutputs`] turn each
 //! part into what the graph needs; [`ShaderInterface`] drives the bind-group
 //! side to give a pass node one flat pin per shader entry, and an output per
-//! binding the shader writes - the next version of what its pin consumed.
-//! Only the bind-group half
-//! is public - a vertex layout or a color output is reached through the pass
-//! node that owns the shader it was reflected from.
+//! binding the shader writes - the next version of what its pin consumed. Only
+//! the bind-group half is public - a vertex layout or a color output is
+//! reached through the pass node that owns the shader it was reflected from.
 
 mod bind_group_layout;
 mod bind_group_layouts;

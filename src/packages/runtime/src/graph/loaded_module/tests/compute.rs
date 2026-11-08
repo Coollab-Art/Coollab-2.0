@@ -1,10 +1,12 @@
 //! Compute passes writing what they bind: two dispatches accumulating into one
-//! storage buffer, then one drawing it into an image.
+//! storage buffer, then one drawing it into an image; a target held elsewhere
+//! written fresh or into a copy.
 
 use super::*;
 use crate::operations::{
-    BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingResourceDesc, OpBindGroupLayout,
-    OpComputePass, OpComputePipeline, OpUninitializedImage, OpZeroedBuffer,
+    BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingLocation, BindingResourceDesc,
+    OpBindGroupLayout, OpComputePass, OpComputePipeline, OpUninitializedImage, OpZeroedBuffer,
+    uninitialized_image_spec,
 };
 
 const VALUE_COUNT: i64 = 4;
@@ -73,7 +75,7 @@ fn accumulating_module() -> Arc<Module> {
         Operation::UninitializedImage(OpUninitializedImage {
             label: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::STORAGE_BINDING,
+            extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // 9
         Operation::ComputePass(Box::new(OpComputePass {
@@ -81,20 +83,18 @@ fn accumulating_module() -> Arc<Module> {
             pipeline: InputPin::new(output_of(8)),
             bindings: vec![
                 BindingDesc {
-                    group_index: 0,
-                    binding: 0,
+                    location: location(0),
                     resource: BindingResourceDesc::StorageBuffer {
                         buffer: InputPin::new(output_of(5)),
                         access: BindingAccess::Read,
                     },
                 },
                 BindingDesc {
-                    group_index: 0,
-                    binding: 1,
+                    location: location(1),
                     resource: BindingResourceDesc::StorageTexture {
                         image: InputPin::new(output_of(9)),
                         format: wgpu::TextureFormat::Rgba8Unorm,
-                        access: BindingAccess::Write,
+                        access: BindingAccess::Write(WriteMode::Update),
                     },
                 },
             ],
@@ -129,6 +129,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     textureStore(image, vec2u(id.x, 0u), vec4f(values[id.x] / 4.0, 0.0, 0.0, 1.0));
 }
 ";
+
+/// Group 0's binding `binding_index`.
+fn location(binding_index: u32) -> BindingLocation {
+    BindingLocation {
+        group_index: 0,
+        binding_index,
+    }
+}
 
 fn compute_shader(code: &str) -> Operation {
     Operation::ShaderModule(OpShaderModule {
@@ -173,11 +181,10 @@ fn add_one(values: OutputPinRef, count: OutputPinRef) -> Operation {
         label: None,
         pipeline: InputPin::new(output_of(2)),
         bindings: vec![BindingDesc {
-            group_index: 0,
-            binding: 0,
+            location: location(0),
             resource: BindingResourceDesc::StorageBuffer {
                 buffer: InputPin::new(values),
-                access: BindingAccess::Write,
+                access: BindingAccess::Write(WriteMode::Update),
             },
         }],
         workgroup_count_x: InputPin::new(count),
@@ -225,3 +232,103 @@ fn pixels_of_a_frame(
         .map(|x| pixels.get_pixel(x, 0).0[0])
         .collect()
 }
+
+/// A target something else also holds - here a ring, as the store does with
+/// a published one - is written into a fresh texture when the pass says its
+/// content is dead, and into a copy otherwise: the seeded texture is painted
+/// green, and the row the shader leaves alone shows which it got.
+#[test]
+fn a_shared_target_overwritten_is_never_copied() {
+    let green = [0, 255, 0, 255];
+    assert_ne!(unwritten_pixel_of_a_shared_target(WriteMode::Overwrite), green);
+    assert_eq!(unwritten_pixel_of_a_shared_target(WriteMode::Update), green);
+}
+
+/// The pixel the compute pass leaves alone in its target, written with
+/// `mode` while a ring holds the target too.
+fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
+    let mut sources = vec![Source::RenderSize];
+    let render_size = OutputPinRef::Source(SourceIndex(0));
+    let one = constant(&mut sources, Value::Int(IntValue(1)));
+    let operations = vec![
+        compute_shader(FIRST_PIXEL_WGSL), // 0
+        layout(vec![wgpu::BindingType::StorageTexture {
+            access: wgpu::StorageTextureAccess::WriteOnly,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            view_dimension: wgpu::TextureViewDimension::D2,
+        }]), // 1
+        pipeline(0, 1), // 2
+        Operation::UninitializedImage(OpUninitializedImage {
+            label: None,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
+            size: InputPin::new(render_size),
+        }), // 3
+        Operation::FrameHistoryWrite(OpFrameHistoryWrite {
+            history_id: FrameHistoryId(7),
+            max_frames_ago: 1,
+            image: InputPin::new(output_of(3)),
+        }), // 4
+        Operation::ComputePass(Box::new(OpComputePass {
+            label: None,
+            pipeline: InputPin::new(output_of(2)),
+            bindings: vec![BindingDesc {
+                location: location(0),
+                resource: BindingResourceDesc::StorageTexture {
+                    image: InputPin::new(output_of(3)),
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    access: BindingAccess::Write(mode),
+                },
+            }],
+            workgroup_count_x: InputPin::new(one),
+            workgroup_count_y: None,
+            workgroup_count_z: None,
+        })), // 5
+    ];
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(Function {
+            operations,
+            sources,
+            output: Some(output_of(5)),
+            variables: vec![],
+        }))
+        .unwrap();
+    // Released to the free list painted green: the target's next acquire.
+    {
+        let spec = uninitialized_image_spec(
+            size(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::STORAGE_BINDING,
+            runtime.gpu().device.features(),
+        );
+        let seeded = runtime.acquire_texture(&spec).unwrap();
+        let green = [0, 255, 0, 255].repeat(size().pixels_count() as usize);
+        runtime
+            .with_frame(|ctx| ctx.frame.write_texture(&seeded, &green, 4 * size().width(), size()))
+            .unwrap();
+    }
+    let mut blackboard = blackboard();
+    runtime
+        .step_by(
+            &mut simulation,
+            &mut blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+        )
+        .unwrap();
+    let output = runtime.render(&simulation, &blackboard, size()).unwrap().unwrap();
+    let pixels = runtime
+        .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
+        .unwrap();
+    pixels.get_pixel(0, 1).0
+}
+
+const FIRST_PIXEL_WGSL: &str = r"
+@group(0) @binding(0) var image: texture_storage_2d<rgba8unorm, write>;
+
+@compute @workgroup_size(1)
+fn main() {
+    textureStore(image, vec2u(0u, 0u), vec4f(1.0, 0.0, 0.0, 1.0));
+}
+";

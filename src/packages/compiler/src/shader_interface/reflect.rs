@@ -395,8 +395,8 @@ fn storage_access(access: naga::ir::StorageAccess) -> wgpu::StorageTextureAccess
     match (loads, stores) {
         (true, true) => wgpu::StorageTextureAccess::ReadWrite,
         (true, false) => wgpu::StorageTextureAccess::ReadOnly,
-        // naga gives every storage texture an access, so neither is not a
-        // case; write-only is its default.
+        // naga gives every storage texture at least one access, so `(false,
+        // false)` cannot happen; write-only is its default.
         (false, _) => wgpu::StorageTextureAccess::WriteOnly,
     }
 }

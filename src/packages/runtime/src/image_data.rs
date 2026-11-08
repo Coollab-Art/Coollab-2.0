@@ -50,7 +50,7 @@ enum ImageContent {
 
 /// Whether a write reads the image's content first
 /// (`ImageData::into_writable`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum WriteMode {
     /// The write reads the content first - a render pass loading its
     /// attachment: a shared image is copied.
@@ -63,15 +63,15 @@ pub enum WriteMode {
 /// What a pass needs of a texture it writes or binds for storage: the usage
 /// it is bound with, and the format its shader declares.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct TextureUse {
+pub struct TextureRequirement {
     pub usage: wgpu::TextureUsages,
     pub format: wgpu::TextureFormat,
 }
 
-impl TextureUse {
-    /// Whether a texture of `spec` can be used as is.
-    fn allows(self, spec: TextureSpec) -> bool {
-        spec.usage.contains(self.usage) && spec.format == self.format
+impl TextureSpec {
+    /// Whether a texture of this spec can be used as it is where `required`.
+    fn allows(self, required: TextureRequirement) -> bool {
+        self.usage.contains(required.usage) && self.format == required.format
     }
 }
 
@@ -180,71 +180,82 @@ impl ImageData {
         }
     }
 
-    /// The image an op writes into through `target`, under `key`, the op's
-    /// output key: the image itself when the op holds it alone and its texture
-    /// allows `target` (its usage and format), otherwise a copy in
-    /// `target.format` for `WriteMode::Update` (through the blitter when the
-    /// formats differ) and a fresh texture for `WriteMode::Overwrite`. A CPU
-    /// image the op holds alone is uploaded straight into the texture written,
-    /// keeping no upload. The op must own the image (`GpuContext::take`); only
-    /// mip 0 is written. See `225-Ownership and In-Place Writes.md`.
+    /// The image an op writes, as `required`, under `key`, the op's output
+    /// key: the image itself when the op holds it alone (`GpuContext::take`)
+    /// and its usage and format fit, otherwise a copy for `Update` or a fresh
+    /// texture for `Overwrite`. Only mip 0 is written. See
+    /// `225-Ownership and In-Place Writes.md`.
     pub fn into_writable(
         self,
         key: Key,
         mode: WriteMode,
-        target: TextureUse,
+        required: TextureRequirement,
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
         match (&self.content, mode) {
             (ImageContent::Gpu(texture), _)
-                if texture.is_uniquely_held() && target.allows(texture.spec()) =>
+                if texture.is_uniquely_held() && texture.spec().allows(required) =>
             {
                 Ok(ImageData { key, ..self })
             }
             (ImageContent::Gpu(texture), WriteMode::Update) => Ok(ImageData::from_gpu(
                 key,
-                copied(texture, target, ctx)?,
+                copied(texture, required, ctx)?,
                 self.color_space,
             )),
+            // A CPU image the op holds alone is uploaded straight into the
+            // texture written, keeping no upload.
             (ImageContent::Cpu(cpu), WriteMode::Update)
                 if cpu.is_uniquely_held()
-                    && target.format == self.color_space.default_texture_format()
+                    && required.format == self.color_space.default_texture_format()
                     && self.existing_upload(ctx).is_none() =>
             {
-                self.uploaded_into_writable(cpu, key, target, ctx)
+                self.uploaded_into_writable(cpu, key, required, ctx)
             }
             (ImageContent::Cpu(_), WriteMode::Update) => {
                 let upload = self.as_gpu_texture(ctx)?;
                 Ok(ImageData::from_gpu(
                     key,
-                    copied(&upload, target, ctx)?,
+                    copied(&upload, required, ctx)?,
                     self.color_space,
                 ))
             }
             (ImageContent::Gpu(texture), WriteMode::Overwrite) => {
-                let fresh = ctx.acquire_texture(&writable_spec(texture.spec(), target))?;
+                let fresh = ctx.acquire_texture(&writable_spec(
+                    texture.spec(),
+                    required,
+                    ctx.gpu.device.features(),
+                ))?;
                 Ok(ImageData::from_gpu(key, fresh, self.color_space))
             }
             (ImageContent::Cpu(_), WriteMode::Overwrite) => {
-                let fresh = ctx.acquire_texture(&self.cpu_writable_spec(target)?)?;
+                let fresh = ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?;
                 Ok(ImageData::from_gpu(key, fresh, self.color_space))
             }
         }
     }
 
-    /// The image as a texture a pass binds through `target` without writing
-    /// it: its own when it allows `target`, a copy in `target.format`
-    /// otherwise.
-    pub fn as_texture_for(
+    /// The image as a texture a pass binds as `required` without writing it:
+    /// its own when it fits, a copy in `required.format` otherwise.
+    pub fn texture_for_use(
         &self,
-        target: TextureUse,
+        required: TextureRequirement,
         ctx: &mut TextureContext<'_>,
     ) -> Result<PooledTexture> {
         let texture = self.as_gpu_texture(ctx)?;
-        if target.allows(texture.spec()) {
+        if texture.spec().allows(required) {
             Ok(texture)
         } else {
-            copied(&texture, target, ctx)
+            copied(&texture, required, ctx)
+        }
+    }
+
+    /// The format of its texture: its own, or the one its pixels are
+    /// uploaded in.
+    pub fn format(&self) -> wgpu::TextureFormat {
+        match &self.content {
+            ImageContent::Gpu(texture) => texture.format(),
+            ImageContent::Cpu(_) => self.color_space.default_texture_format(),
         }
     }
 
@@ -253,20 +264,25 @@ impl ImageData {
         &self,
         cpu: &CpuImage,
         key: Key,
-        target: TextureUse,
+        required: TextureRequirement,
         ctx: &mut TextureContext<'_>,
     ) -> Result<ImageData> {
-        let texture = ctx.acquire_texture(&self.cpu_writable_spec(target)?)?;
+        let texture = ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?;
         write_cpu_pixels(ctx, &texture, cpu, self.color_space.default_texture_format())?;
         Ok(ImageData::from_gpu(key, texture, self.color_space))
     }
 
-    /// The texture a pass writes the image into through `target` when it is
-    /// on the CPU.
-    fn cpu_writable_spec(&self, target: TextureUse) -> Result<TextureSpec> {
+    /// The texture a pass writes the image into as `required` when it is on
+    /// the CPU.
+    fn cpu_writable_spec(
+        &self,
+        required: TextureRequirement,
+        ctx: &TextureContext<'_>,
+    ) -> Result<TextureSpec> {
         Ok(writable_spec(
             upload_spec(self.size()?, self.color_space.default_texture_format()),
-            target,
+            required,
+            ctx.gpu.device.features(),
         ))
     }
 
@@ -288,7 +304,7 @@ impl ImageData {
             mip_level_count: max_mip_levels(target_size),
         })?;
 
-        let blitter = ctx.blitter(source.format());
+        let blitter = ctx.blitter(source.format())?;
 
         let encoder = ctx.frame.encoder();
 
@@ -332,7 +348,7 @@ impl ImageData {
                 src_is_srgb: false,
             },
         );
-        ctx.generate_mipmaps(&destination);
+        ctx.generate_mipmaps(&destination)?;
 
         Ok(ImageData::from_gpu(key, destination, self.color_space))
     }
@@ -631,7 +647,7 @@ fn submit_gpu_readback(
         mip_level_count: 1,
     })?;
 
-    let blitter = ctx.blitter(wgpu::TextureFormat::Rgba8Unorm);
+    let blitter = ctx.blitter(wgpu::TextureFormat::Rgba8Unorm)?;
     let encoder = ctx.frame.encoder();
     blitter.blit(
         &ctx.gpu.device,
@@ -693,23 +709,29 @@ fn submit_gpu_readback(
     })
 }
 
-/// `source` copied on the GPU into a fresh texture `target` allows, which a
+/// `source` copied on the GPU into a fresh texture `required` allows, which a
 /// consuming op can write while the original stays intact. Only mip 0 is
-/// copied: the writer regenerates the others.
+/// copied: the writer regenerates the others. Errs on a conversion the
+/// blitter cannot do.
 fn copied(
     source: &PooledTexture,
-    target: TextureUse,
+    required: TextureRequirement,
     ctx: &mut TextureContext<'_>,
 ) -> Result<PooledTexture> {
     let size = ImageSize::new_clamped(source.width(), source.height());
-    let destination = ctx.acquire_texture(&writable_spec(source.spec(), target))?;
+    let features = ctx.gpu.device.features();
 
     // `copy_texture_to_texture` when the formats match and the source allows
     // it (`COPY_SRC`), otherwise a blit render pass, which converts. Depth
     // sources always allow it - see `OpUninitializedDepth` - since depth
     // formats can't blit.
-    if source.format() == target.format && source.usage().contains(wgpu::TextureUsages::COPY_SRC)
-    {
+    let copies_directly = source.format() == required.format
+        && source.usage().contains(wgpu::TextureUsages::COPY_SRC);
+    if !copies_directly {
+        verify_blittable(source.format(), required.format, features)?;
+    }
+    let destination = ctx.acquire_texture(&writable_spec(source.spec(), required, features))?;
+    if copies_directly {
         ctx.frame.encoder().copy_texture_to_texture(
             source.as_image_copy(),
             destination.as_image_copy(),
@@ -719,15 +741,8 @@ fn copied(
                 depth_or_array_layers: 1,
             },
         );
-    } else if source.format().is_depth_stencil_format() || target.format.is_depth_stencil_format()
-    {
-        return Err(unsupported_error!(
-            "a {:?} depth image cannot be converted to {:?}",
-            source.format(),
-            target.format
-        ));
     } else {
-        let blitter = ctx.blitter(target.format);
+        let blitter = ctx.blitter(required.format)?;
         blitter.blit(
             &ctx.gpu.device,
             ctx.frame.encoder(),
@@ -749,6 +764,122 @@ fn copied(
     Ok(destination)
 }
 
+/// The blitter samples its source as float and writes `vec4f` into its
+/// destination by rendering, so a depth or integer format on either side, or a
+/// destination that cannot be rendered to, is refused before anything is
+/// allocated or built.
+fn verify_blittable(
+    source: wgpu::TextureFormat,
+    destination: wgpu::TextureFormat,
+    features: wgpu::Features,
+) -> Result<()> {
+    if source.is_depth_stencil_format() || destination.is_depth_stencil_format() {
+        return Err(unsupported_error!(
+            "a {source:?} depth image cannot be converted to {destination:?}"
+        ));
+    }
+    if !samples_as_float(source) || !renders_as_float(destination, features) {
+        return Err(unsupported_error!(
+            "a {source:?} image cannot be converted to {destination:?}: we only convert between float formats we can render to"
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a shader reads `format` as float - a unorm, snorm or float
+/// format, not an integer or depth one.
+fn samples_as_float(format: wgpu::TextureFormat) -> bool {
+    matches!(
+        format.sample_type(None, None),
+        Some(wgpu::TextureSampleType::Float { .. })
+    )
+}
+
+fn is_renderable(format: wgpu::TextureFormat, features: wgpu::Features) -> bool {
+    format
+        .guaranteed_format_features(features)
+        .allowed_usages
+        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+}
+
+/// Whether a fragment shader writing `vec4f` can render into `format`: what
+/// a blit into it and its mipmap generation need.
+fn renders_as_float(format: wgpu::TextureFormat, features: wgpu::Features) -> bool {
+    samples_as_float(format) && is_renderable(format, features)
+}
+
+/// `spec` with `RENDER_ATTACHMENT` where its format can be rendered to, and
+/// with a single mip level, which `generate_mipmaps` skips, where its mipmaps
+/// cannot be generated - by rendering `vec4f` into it.
+pub(crate) fn rendered_where_supported(spec: TextureSpec, features: wgpu::Features) -> TextureSpec {
+    TextureSpec {
+        usage: if is_renderable(spec.format, features) {
+            spec.usage | wgpu::TextureUsages::RENDER_ATTACHMENT
+        } else {
+            spec.usage
+        },
+        mip_level_count: if renders_as_float(spec.format, features) {
+            spec.mip_level_count
+        } else {
+            1
+        },
+        ..spec
+    }
+}
+
+/// A warning when converting an image from `from` to `to` loses information:
+/// fewer channels, fewer bits per channel, or float to a normalized format.
+pub(crate) fn narrowing_conversion(
+    from: wgpu::TextureFormat,
+    to: wgpu::TextureFormat,
+) -> Option<Error> {
+    if from == to {
+        return None;
+    }
+    let bits_per_channel = |format: wgpu::TextureFormat| {
+        Some(format.block_copy_size(None)? * 8 / u32::from(format.components()))
+    };
+    let fewer_channels = to.components() < from.components();
+    let fewer_bits = match (bits_per_channel(from), bits_per_channel(to)) {
+        (Some(from_bits), Some(to_bits)) => to_bits < from_bits,
+        _ => false,
+    };
+    let loses_range = is_float_format(from) && !is_float_format(to);
+    (fewer_channels || fewer_bits || loses_range).then(|| {
+        user_error!("the image is converted from {from:?} to {to:?}, which loses information")
+            .fix(format!("declare {from:?} where {to:?} is declared, or feed a {to:?} image"))
+    })
+}
+
+/// Whether `format` stores floating-point values, unbounded unlike a
+/// normalized one.
+fn is_float_format(format: wgpu::TextureFormat) -> bool {
+    matches!(
+        format,
+        wgpu::TextureFormat::R16Float
+            | wgpu::TextureFormat::Rg16Float
+            | wgpu::TextureFormat::Rgba16Float
+            | wgpu::TextureFormat::R32Float
+            | wgpu::TextureFormat::Rg32Float
+            | wgpu::TextureFormat::Rgba32Float
+            | wgpu::TextureFormat::Rg11b10Ufloat
+            | wgpu::TextureFormat::Rgb9e5Ufloat
+    )
+}
+
+/// Warns, with the op's output, when `image` used as `format` goes through a
+/// conversion that loses information; `doing` says what the op was doing.
+pub(crate) fn warn_if_narrowing(
+    ctx: &mut GpuContext,
+    image: &ImageData,
+    format: wgpu::TextureFormat,
+    doing: impl FnOnce() -> String,
+) {
+    if let Some(warning) = narrowing_conversion(image.format(), format) {
+        ctx.warn(warning.context(doing()));
+    }
+}
+
 fn convert_cpu_image_to_gpu(
     ctx: &mut TextureContext<'_>,
     img: &CpuImage,
@@ -760,7 +891,7 @@ fn convert_cpu_image_to_gpu(
         format,
     ))?;
     write_cpu_pixels(ctx, &texture, img, format)?;
-    ctx.generate_mipmaps(&texture);
+    ctx.generate_mipmaps(&texture)?;
     Ok(texture)
 }
 
@@ -793,24 +924,29 @@ pub(crate) fn upload_spec(size: ImageSize, format: wgpu::TextureFormat) -> Textu
     }
 }
 
-/// A texture of `spec`'s size that `target` allows, plus the usages a copy
-/// into it, a blit and mipmap generation need. In `spec`'s format it keeps
-/// `spec`'s usages; in another, only those every image has, since the source's
-/// may not be supported by the new format.
-fn writable_spec(spec: TextureSpec, target: TextureUse) -> TextureSpec {
-    let kept_usage = if spec.format == target.format {
+/// A texture of `spec`'s size that `required` allows, plus the usages a copy
+/// into it, a blit and mipmap generation need where its format allows them
+/// (`rendered_where_supported`). In `spec`'s format it keeps `spec`'s usages;
+/// in another, only those every image has, since the source's may not be
+/// supported by the new format.
+fn writable_spec(
+    spec: TextureSpec,
+    required: TextureRequirement,
+    features: wgpu::Features,
+) -> TextureSpec {
+    let kept_usage = if spec.format == required.format {
         spec.usage
     } else {
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC
     };
-    TextureSpec {
-        format: target.format,
-        usage: kept_usage
-            | target.usage
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        ..spec
-    }
+    rendered_where_supported(
+        TextureSpec {
+            format: required.format,
+            usage: kept_usage | required.usage | wgpu::TextureUsages::COPY_DST,
+            ..spec
+        },
+        features,
+    )
 }
 
 /// Returns (raw bytes in the requested GPU format, bytes_per_pixel).
@@ -948,7 +1084,7 @@ mod tests {
         in_frame(&runtime, &store, 1, |ctx| {
             let image = storage_image(ctx);
             let texture = (*image.as_gpu_texture(ctx).unwrap()).clone();
-            let target = TextureUse {
+            let target = TextureRequirement {
                 usage: wgpu::TextureUsages::STORAGE_BINDING,
                 format: wgpu::TextureFormat::Rgba16Float,
             };
@@ -963,17 +1099,61 @@ mod tests {
         });
     }
 
+    /// The blitter samples float and writes `vec4f`: a conversion to an
+    /// integer format errs, and allocates nothing first.
+    #[test]
+    fn a_conversion_to_an_integer_format_is_refused_before_allocating() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image = storage_image(ctx);
+            let bytes_before = ctx.store.bytes_in_use().vram;
+            let required = TextureRequirement {
+                usage: wgpu::TextureUsages::STORAGE_BINDING,
+                format: wgpu::TextureFormat::R32Uint,
+            };
+            assert!(
+                image
+                    .into_writable(Key::of(&2u8), WriteMode::Update, required, ctx)
+                    .is_err()
+            );
+            assert_eq!(ctx.store.bytes_in_use().vram, bytes_before);
+        });
+    }
+
+    #[test]
+    fn only_a_lossy_conversion_warns() {
+        use wgpu::TextureFormat::*;
+        for (from, to) in [
+            (Rgba16Float, Rgba8Unorm), // fewer bits, and float to normalized
+            (Rgba32Float, Rgba16Float),
+            (Rgba8Unorm, R8Unorm),
+            (R32Float, R8Unorm),
+        ] {
+            assert!(narrowing_conversion(from, to).is_some(), "{from:?} to {to:?}");
+        }
+        for (from, to) in [
+            (Rgba8Unorm, Rgba8Unorm),
+            (Rgba8UnormSrgb, Rgba8Unorm),
+            (Rgba8Unorm, Rgba16Float),
+            (Rgba16Float, Rgba32Float),
+            (R8Unorm, Rgba8Unorm),
+        ] {
+            assert!(narrowing_conversion(from, to).is_none(), "{from:?} to {to:?}");
+        }
+    }
+
     /// What a render pass writes an `Rgba8Unorm` image through.
-    fn render_target() -> TextureUse {
-        TextureUse {
+    fn render_target() -> TextureRequirement {
+        TextureRequirement {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: wgpu::TextureFormat::Rgba8Unorm,
         }
     }
 
     /// What a compute pass writes an `rgba8unorm` storage texture through.
-    fn storage_target() -> TextureUse {
-        TextureUse {
+    fn storage_target() -> TextureRequirement {
+        TextureRequirement {
             usage: wgpu::TextureUsages::STORAGE_BINDING,
             format: wgpu::TextureFormat::Rgba8Unorm,
         }

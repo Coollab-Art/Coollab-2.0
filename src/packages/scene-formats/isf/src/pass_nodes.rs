@@ -302,7 +302,7 @@ impl IsfExpansion<'_> {
                 ));
                 entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
             }
-            layouts.bindings_of_group(SHARED_BIND_GROUP, entries)?
+            layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries)?
         };
 
         let is_multi_pass = passes.len() > 1;
@@ -364,7 +364,7 @@ impl IsfExpansion<'_> {
                         sampler.into_output_pin(),
                     ));
                 }
-                bindings.extend(layouts.bindings_of_group(PER_PASS_BIND_GROUP, entries)?);
+                bindings.extend(layouts.resolve_group_bindings(PER_PASS_BIND_GROUP, entries)?);
             }
 
             // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep

@@ -3,11 +3,11 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size};
 use runtime::operations::prelude::{
-    DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage,
+    BindingAccess, DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
 use utils::{OptionExt, ResultExt};
-use utils::{Result, internal_error};
+use utils::{Result, user_error};
 
 /// A whole compute dispatch from just a compute shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
@@ -96,18 +96,13 @@ impl DtnAllInOneComputePass {
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // The expanded `DtnComputePass` outputs its written bindings in the order
+    // it binds them, which `expand_into` makes `written_bindings()`'s.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.interface
             .written_bindings()
             .iter()
-            .map(|written| {
-                let data_type = match written.kind {
-                    WrittenBindingKind::WriteOnlyTexture { .. }
-                    | WrittenBindingKind::ReadWriteTexture => DataType::Image,
-                    WrittenBindingKind::Buffer => DataType::StorageBuffer,
-                };
-                OutputPinSpec::new(written.name.clone(), data_type)
-            })
+            .map(|written| OutputPinSpec::new(written.name.clone(), written.kind.data_type()))
             .collect()
     }
 }
@@ -118,10 +113,32 @@ impl TypedDataNode for DtnAllInOneComputePass {
     fn expand_into(mut self, graph: &mut IrGraph) -> Result<OutputPins> {
         let label_prefix = self.label.as_deref().unwrap_or("Compute Pass").to_owned();
 
-        self.plug_unwired_written_bindings(graph)?;
-        let (layouts, bindings) =
+        let fresh_targets = self.plug_unwired_written_bindings(graph)?;
+        let written_names: Vec<String> = self
+            .interface
+            .written_bindings()
+            .iter()
+            .map(|written| written.name.clone())
+            .collect();
+        let (layouts, mut bindings) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
+        // The written bindings first, in `written_bindings()` order: the
+        // atomic's outputs are its written bindings in the order it binds them,
+        // so they are this node's `output_pin_specs` by construction.
+        bindings.sort_by_key(|binding| {
+            written_names
+                .iter()
+                .position(|name| *name == binding.name)
+                .unwrap_or(usize::MAX)
+        });
+        for binding in &mut bindings {
+            // A fresh target's content is dead: a shared one is replaced,
+            // never copied.
+            if fresh_targets.contains(&binding.name) {
+                binding.access = BindingAccess::Write(WriteMode::Overwrite);
+            }
+        }
 
         let pipeline = {
             let mut pipeline = DtnComputePipeline::new();
@@ -170,8 +187,10 @@ impl TypedDataNode for DtnAllInOneComputePass {
 impl DtnAllInOneComputePass {
     /// A fresh target of `output_size` for each unwired write-only storage
     /// texture, so a pass writing a new image needs no wiring; every other
-    /// written binding reads what it writes into, so it must be wired.
-    fn plug_unwired_written_bindings(&mut self, graph: &mut IrGraph) -> Result<()> {
+    /// written binding reads what it writes into, so it must be wired. Returns
+    /// the names of the bindings given a fresh target.
+    fn plug_unwired_written_bindings(&mut self, graph: &mut IrGraph) -> Result<Vec<String>> {
+        let mut fresh_targets = Vec::new();
         for written in self.interface.written_bindings() {
             let Some(pin) = self
                 .inputs
@@ -192,21 +211,26 @@ impl DtnAllInOneComputePass {
                         .require_producer()?;
                     let target = {
                         let mut target = DtnUninitializedImage::new(format);
-                        target.usage = wgpu::TextureUsages::STORAGE_BINDING;
+                        target.extra_usage = wgpu::TextureUsages::STORAGE_BINDING;
                         target.size.connect(output_size);
                         graph.add_node(target)
                     };
                     pin.connect(target)?;
+                    fresh_targets.push(written.name.clone());
                 }
                 WrittenBindingKind::ReadWriteTexture | WrittenBindingKind::Buffer => {
-                    return Err(internal_error!(
-                        "the '{}' pin is unplugged: the shader reads and writes it, so the pass has no fresh content to start from - connect what it writes into",
+                    return Err(user_error!(
+                        "the '{}' pin is unplugged: the shader reads and writes it, so the pass has no fresh content to start from",
                         written.name
-                    ));
+                    )
+                    .fix(format!(
+                        "connect to '{}' what the shader writes into",
+                        written.name
+                    )));
                 }
             }
         }
-        Ok(())
+        Ok(fresh_targets)
     }
 }
 
@@ -246,7 +270,7 @@ fn workgroup_count_for(
 mod tests {
     use super::*;
     use crate::image::DtnLoadImage;
-    use runtime::operations::prelude::{MipmapMode, SamplerFilter};
+    use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
     use values::prelude::{FloatValue, IntValue, PathValue};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
@@ -333,6 +357,102 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             .collect();
         assert_eq!(outputs, vec!["sums", "accumulated"]);
         assert!(pass.output_size().is_err());
+    }
+
+    /// The composite's outputs are the expanded atomic's - names, types and
+    /// order - here with two written bindings and a read one between the
+    /// shader's declarations.
+    #[test]
+    fn the_composite_outputs_are_the_expanded_atomics() {
+        let mut graph = IrGraph::new();
+        let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
+        pass.invocation_count_x
+            .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+        let buffer = zeroed_buffer(&mut graph);
+        pass.input_pin("weights").unwrap().connect(buffer).unwrap();
+        pass.input_pin("sums").unwrap().connect(buffer).unwrap();
+        let image = rgba8_image(&mut graph);
+        pass.input_pin("accumulated")
+            .unwrap()
+            .connect(image)
+            .unwrap();
+        let names_and_types = |specs: Vec<OutputPinSpec>| -> Vec<(String, DataType)> {
+            specs
+                .into_iter()
+                .map(|spec| (spec.name, spec.data_type))
+                .collect()
+        };
+        let composite = names_and_types(pass.output_pin_specs());
+        graph.add_node(pass).unwrap();
+        let atomic = graph
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                IrNode::ComputePass(pass) => Some(names_and_types(pass.output_pin_specs())),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(composite, atomic);
+    }
+
+    /// The fresh target the composite plugs is overwritten, never copied
+    /// when something else holds it; a wired one keeps the texels the shader
+    /// does not write.
+    #[test]
+    fn only_a_plugged_fresh_target_is_overwritten() {
+        const FILL: &str = r"
+@group(0) @binding(0) var output_tex: texture_storage_2d<rgba8unorm, write>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    textureStore(output_tex, vec2i(id.xy), vec4f(1.));
+}
+";
+        let written_access = |wire_target: bool| {
+            let mut graph = IrGraph::new();
+            let mut pass = DtnAllInOneComputePass::new(FILL).unwrap();
+            pass.output_size()
+                .unwrap()
+                .connect(graph.add_node(DtnRenderSize));
+            pass.invocation_count_x
+                .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+            if wire_target {
+                let image = rgba8_image(&mut graph);
+                pass.input_pin("output_tex").unwrap().connect(image).unwrap();
+            }
+            graph.add_node(pass).unwrap();
+            graph
+                .nodes
+                .iter()
+                .find_map(|node| match node {
+                    IrNode::ComputePass(pass) => pass
+                        .bindings
+                        .iter()
+                        .find(|binding| binding.access.is_write())
+                        .map(|binding| binding.access),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            written_access(false),
+            BindingAccess::Write(WriteMode::Overwrite)
+        );
+        assert_eq!(written_access(true), BindingAccess::Write(WriteMode::Update));
+    }
+
+    fn zeroed_buffer(graph: &mut IrGraph) -> OutputPin<DtyStorageBuffer> {
+        let mut buffer = DtnZeroedBuffer::new();
+        buffer
+            .size_in_bytes
+            .connect(graph.add_node(DtnConstant::new(IntValue(16))));
+        graph.add_node(buffer)
+    }
+
+    fn rgba8_image(graph: &mut IrGraph) -> OutputPin<DtyImage> {
+        let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        image.size.connect(graph.add_node(DtnRenderSize));
+        graph.add_node(image)
     }
 
     /// What a pass both reads and writes has no fresh content to start from,
@@ -434,7 +554,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
     /// What `workgroup_count_for`'s three nodes compute between them:
     /// `DtnConvertTo::<DtyFloat>` then `DtnMathExpression`'s division then
-    /// `DtnConvertFloatToInt(Ceil)`. All f64 now, so every `u32` invocation
+    /// `DtnConvertFloatToInt(Ceil)`. All f64, so every `u32` invocation
     /// count round-trips exactly (f64 is exact to 2^53).
     fn as_the_graph_computes_it(invocations: u32, workgroup_size: u32) -> u32 {
         if workgroup_size == 1 {

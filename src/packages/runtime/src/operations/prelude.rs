@@ -10,12 +10,13 @@ pub use crate::operations::frame_history::{
 pub use crate::operations::function::Function;
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
-    BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingResourceDesc, DtyMipmapMode,
-    DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
-    OpComputePipeline, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
-    OpUninitializedDepth, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingLocation, BindingResourceDesc,
+    DtyMipmapMode, DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode,
+    OpBindGroupLayout, OpComputePipeline, OpRenderPipeline, OpSampler, OpShaderModule,
+    OpUniformBuffer, OpUninitializedDepth, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
     Uniform, VertexBufferLayoutDesc,
 };
+pub use crate::image_data::WriteMode;
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{OpDecodeImage, OpFlatColorImage, OpImageSize};
 pub use crate::operations::interpolation_filter::*;

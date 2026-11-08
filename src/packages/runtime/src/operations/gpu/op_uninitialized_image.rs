@@ -1,3 +1,4 @@
+use crate::image_data::rendered_where_supported;
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
@@ -6,7 +7,7 @@ pub struct OpUninitializedImage {
     pub format: wgpu::TextureFormat,
     /// What it is written through beyond what every image allows (sampling,
     /// copies, rendering): `STORAGE_BINDING` for a compute pass's target.
-    pub usage: wgpu::TextureUsages,
+    pub extra_usage: wgpu::TextureUsages,
     pub size: InputPin<DtyImageSize>,
 }
 
@@ -23,7 +24,12 @@ impl Execute for OpUninitializedImage {
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = ctx.resolve(&self.size)?.0;
-        let texture = ctx.acquire_texture(&uninitialized_image_spec(size, self.format, self.usage))?;
+        let texture = ctx.acquire_texture(&uninitialized_image_spec(
+            size,
+            self.format,
+            self.extra_usage,
+            ctx.shared.gpu.device.features(),
+        ))?;
         Ok(vec![Data::Image(ImageData::from_gpu(
             ctx.output_key(0),
             texture,
@@ -32,23 +38,27 @@ impl Execute for OpUninitializedImage {
     }
 }
 
-/// The texture an `OpUninitializedImage` acquires.
+/// The texture an `OpUninitializedImage` acquires. Rendering is allowed only
+/// for a format that supports it (`rendered_where_supported`).
 pub(crate) fn uninitialized_image_spec(
     size: ImageSize,
     format: wgpu::TextureFormat,
-    usage: wgpu::TextureUsages,
+    extra_usage: wgpu::TextureUsages,
+    features: wgpu::Features,
 ) -> TextureSpec {
-    TextureSpec {
-        size,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST
-            | usage,
-        // Mipmapped so downstream passes that sample this image (after a
-        // render pass wrote into it and regenerated the mips) get proper
-        // filtering.
-        mip_level_count: max_mip_levels(size),
-    }
+    rendered_where_supported(
+        TextureSpec {
+            size,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST
+                | extra_usage,
+            // Mipmapped so downstream passes that sample this image (after a
+            // render pass wrote into it and regenerated the mips) get proper
+            // filtering.
+            mip_level_count: max_mip_levels(size),
+        },
+        features,
+    )
 }

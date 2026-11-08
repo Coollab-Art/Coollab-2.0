@@ -26,18 +26,19 @@ impl TextureContext<'_> {
         self.store.acquire_texture(self.gpu, spec)
     }
 
-    pub fn blitter(&self, format: wgpu::TextureFormat) -> Arc<TextureBlitter> {
-        self.store.blitter(&self.gpu.device, format)
+    pub fn blitter(&self, format: wgpu::TextureFormat) -> Result<Arc<TextureBlitter>> {
+        self.store.blitter(self.gpu, format)
     }
 
     /// No-op for a texture with a single mip level.
-    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) {
+    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
         if texture.mip_level_count() <= 1 {
-            return;
+            return Ok(());
         }
         self.store
-            .mipmap_pipeline(&self.gpu.device, texture.format())
+            .mipmap_pipeline(self.gpu, texture.format())?
             .generate(&self.gpu.device, self.frame.encoder(), texture);
+        Ok(())
     }
 }
 
@@ -268,7 +269,7 @@ impl<'a> GpuContext<'a> {
         Ok(buffer)
     }
 
-    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) {
-        self.texture_context().generate_mipmaps(texture);
+    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
+        self.texture_context().generate_mipmaps(texture)
     }
 }

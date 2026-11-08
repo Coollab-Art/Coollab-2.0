@@ -34,7 +34,10 @@ impl Execute for OpZeroedBuffer {
             .shared
             .store
             .acquire_buffer(ctx.shared.gpu, &storage_buffer_spec(size_in_bytes))?;
-        ctx.shared.frame.encoder().clear_buffer(&buffer, 0, None);
+        ctx.shared
+            .frame
+            .encoder()
+            .clear_buffer(&buffer, 0, Some(size_in_bytes));
         Ok(vec![Data::StorageBuffer(StorageBufferData {
             buffer,
             size_in_bytes,
