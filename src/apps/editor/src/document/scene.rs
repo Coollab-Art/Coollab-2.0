@@ -120,12 +120,7 @@ impl SceneInProject {
     /// The files a node running it reads.
     pub fn assets(&self) -> Vec<AssetId> {
         self.file_source()
-            .map(|source| {
-                source
-                    .files_by_name()
-                    .map(|(_, asset)| *asset)
-                    .collect()
-            })
+            .map(|source| source.files_by_name().map(|(_, asset)| *asset).collect())
             .unwrap_or_default()
     }
 
