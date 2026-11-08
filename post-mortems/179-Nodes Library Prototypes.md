@@ -2,7 +2,7 @@
 
 *2026 September 21*
 
-*Status: implemented.*
+*Status: implemented. Superseded by [224-Scenes as Called Functions.md](224-Scenes as Called Functions.md): an entry holds a scene's signature and its module compiled once, not a prototype.*
 
 The nodes library was a catalog of raw ISF JSON: `Node { name, content, meta, code, is_post_process }`, with `compiler::isf::Meta` republished straight to the editor. The editor then derived a node's pin surface from that JSON in parallel with the compiler deriving it from the same JSON - `connectable_inputs` hand-mirroring `input_pin_of_isf_input`, `content.rs` redoing the `LABEL ?? NAME` fallback, `pin_color_for` switching on the ISF type enum, and "every node has one Image output" hardcoded in four disconnected places. `ui_graph::instantiate` returned `Result<DtnIsf>`, so nothing that was not an ISF could be placed at all - which is what blocked the Switcher (`180-Switcher Selector and Transitions.md`). A library entry is now a **prototype `DataNode`**. ~~and the editor reads pins off it.~~ The editor reads pins off the *instance* the prototype is cloned into, never off the definition - see `181-Pins Belong to the Node.md`.
 

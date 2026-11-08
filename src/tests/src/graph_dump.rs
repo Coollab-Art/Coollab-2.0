@@ -54,6 +54,9 @@ impl IrGraphDebugger for GraphTracker {
     }
 }
 
+// TODO(Tests) A placed scene dumps as one call: its function is compiled on its
+// own (`224-Scenes as Called Functions.md`), so an ISF test's passes are not in
+// the graph dumped here. Dump the callees' graphs too.
 pub fn dump_graph(
     root_node: &dyn ErasedDataNode,
     max_depth: usize,

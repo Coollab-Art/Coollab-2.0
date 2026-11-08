@@ -75,7 +75,7 @@
 
 ## Followups from [133-ISF Inputs as Boundary Ports](../../post-mortems/133-ISF%20Inputs%20as%20Boundary%20Ports.md)
 
-- ISF value inputs are pins on the `DtnIsf` node; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by `ui_graph` and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the executed RtFunction (the RtFunction idea, see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an args parameter on `Runtime::render`/`preload`.
+- ISF value inputs are pins of the scene's signature, on the `DtnCall` placing it; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by `ui_graph` and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the executed RtFunction (the RtFunction idea, see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an args parameter on `Runtime::render`/`preload`.
 - The frontend still registers `Time` / `FrameIndex` / `VideoTime` / `/Exposed/date` variables (the runtime mutates them per frame, and pause/speed is genuine user control). Should these also become input pins fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])?
 - Variable ID collision: see [[Node Identity]].
 
@@ -95,7 +95,7 @@
 ## Followups from [173-Editor Graph Preview](../../post-mortems/173-Editor%20Graph%20Preview.md)
 
 - The variable-ID **scope** is a string each node supplies about *itself* - `VariableId::stable(display_name, scope = node.label(), pin.name())` - with nobody assigning it. So it collides by construction the moment two instances of one definition exist, which the [[Editor]] produces as soon as you place the same node twice. What the rework needs is a scope the *graph* hands down, not one the node names itself.
-	- `DtnIsf` made it worse by overloading `label` as three things at once: the scope, the display name, and the base filename its sibling `.vs` vertex shader is found by. The filename job has been split off, and the editor now injects a per-instance label to dodge the collision - a workaround, not a fix. See [[Node Identity]].
+	- `DtnIsf` (since deleted, `224-Scenes as Called Functions.md`) made it worse by overloading `label` as three things at once: the scope, the display name, and the base filename its sibling `.vs` vertex shader is found by. The filename job has been split off, and the editor now injects a per-instance label to dodge the collision - a workaround, not a fix. See [[Node Identity]].
 
 ## Followups from [177-Command and Edit](../../post-mortems/177-Command%20and%20Edit.md)
 
@@ -106,3 +106,5 @@
 	- Answers which world the [[Blackboard]] belongs to: it holds the live values and is a [[Runtime]] concept; the document holds the authored initial values. Starting Play copies authored into live, Stop drops the live copy.
 	- Doesn't need two UI technologies (a web-tech editor was considered and set aside): the split is in the data model, and the same Variable widgets edit both.
 - Build the performed-values layer above the Blackboard, with [[Perform Mode]] and [[MIDI]] (`210-Authored and Live Values.md`); and move the Blackboard projection from every frame to the document's change events once it has them.
+
+- An ISF's `TIME` and `FRAMEINDEX` are declared by its own function, scoped by its file name, so every placement of one ISF reads one Time variable, and two versions of one library scene in a project declare the same id in two functions: `Module::all_variables` keeps the first (`TODO(Variables)`, `224-Scenes as Called Functions.md`). Only the unwired pins' variables are scoped per node.

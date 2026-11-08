@@ -2,7 +2,7 @@
 
 *2026 September 24*
 
-*Status: implemented.*
+*Status: implemented. The switcher's config-dependent pins left with it; a placed scene's pins are its signature (`224-Scenes as Called Functions.md`), which the call and the editor both read.*
 
 `180-Switcher Selector and Transitions.md` gave `DtnSwitcher` a pin set that depends on its own configuration: `time` and `transition_duration` exist exactly while a transition does. The editor then could not draw them, because every pin lookup it made went through the library - `input_pins_of(library, definition)` - and the library holds one `DtnSwitcher` with no transition. The pins could never appear. The bug was not the switcher's: `DtnFullscreenPass` reflects its pins off WGSL and `DtnMathExpression` parses them out of an expression string, so config-derived pin surfaces had existed in the compiler for a long time - the editor had simply never met one. A `NodeDefinition` now answers no question about pins at all, and a placed node carries the instance that does.
 

@@ -58,3 +58,12 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - With the runtime redesign and [[Pin Semantic]]: a scene's interface (computed, never stored), placing a scene as a node in another (a called function), scene kinds beyond graphs (layers, timelines), switcher cards that are graph scenes.
 - Promote a scene to the library and fork it back, once a library scene can be placed; the `.coollab-scene` file then also carries the scenes it instances and a thumbnail.
 - Reorder the scene tabs: scenes carry an `order`, nothing sets it but adding one.
+
+## Design friction, from [224-Scenes as Called Functions](../../post-mortems/224-Scenes%20as%20Called%20Functions.md)
+
+- An ISF's signature is computed twice per compile: `IsfSource::compile` parses the header for the signature, then the ISF's nodes parse it again; `SceneFormat::compile` gets no `&Signature`, so the parameter slots match the call's pins only because both sides call the same `signature()` - `DtnCall`'s codegen check is the backstop. Pass the signature to `compile`?
+- A library entry holds its source twice: `SceneInLibrary::source` (what a project copies) and a clone captured by its `CallableScene`'s compile closure.
+- A source does two jobs: what the scene is (its identity, what an update compares) and where its files are. `content_hash` has to map the files to their hashes to hash only the first; moving a library must not change a scene's version.
+- Matching an asset by name forced a name on an image scene's one file (a private `"image"`): a zip of two versions of the same source shape would need no names.
+- `CallableScene::unloadable` exists for a scene that fails before it has a source on disk (an asset missing): a second constructor beside `of`.
+- A scene's compiled module is cached per `CallableScene`, which the project keys by `SceneId` and replaces when its source hash moves: undoing or redoing an update of the scene, or two project scenes with the same source (a library copy and an import of one file), compile from scratch. Keep the compiled scenes by source hash, held while a scene or an undo entry has that hash?
