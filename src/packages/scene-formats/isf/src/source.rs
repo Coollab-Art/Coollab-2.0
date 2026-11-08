@@ -2,7 +2,7 @@
 //! an import hold, how it is read beside its file, and how it compiles to a
 //! module of its own (`208-Project Assets.md`).
 
-use crate::compile::{add_isf_nodes, base_name_of, signature};
+use crate::compile::{add_isf_nodes, base_name_of, signature_of};
 use crate::parse_isf;
 use compiler::Signature;
 use compiler::ir::{DtnGraphInputDyn, IrGraph, codegen};
@@ -24,6 +24,13 @@ pub struct IsfSource<Location> {
 }
 
 impl<Location> IsfSource<Location> {
+    /// Each file it reads, by name.
+    pub fn files_by_name(&self) -> impl Iterator<Item = (&str, &Location)> {
+        self.files
+            .iter()
+            .map(|(name, location)| (name.as_str(), location))
+    }
+
     /// The same source, each file located where `locate` says from its name
     /// and where it is located now.
     pub fn try_map_files<To, E>(
@@ -112,14 +119,17 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Self::read_beside(folder, &file_name, &fragment)
     }
 
-    fn signature(&self, _name: &str) -> Result<(Signature, Vec<Error>)> {
-        signature(self)
+    fn signature(&self, _id_scope: &str) -> Result<(Signature, Vec<Error>)> {
+        let isf = parse_isf(&self.fragment)?;
+        Ok((signature_of(&isf)?, isf.warnings))
     }
 
-    /// `name` is the file's: its builtins and `PERSISTENT` buffers are named
-    /// after it, which no other function of a module sees.
-    fn compile(&self, name: &str) -> Result<Module> {
-        let (signature, _warnings) = signature(self)?;
+    /// `id_scope` is the file's name: its builtins' variables and its
+    /// `PERSISTENT` buffers are named after it, so scenes of one name share
+    /// their variables across a module, while each call keeps its own state.
+    fn compile(&self, id_scope: &str) -> Result<Module> {
+        let isf = parse_isf(&self.fragment)?;
+        let signature = signature_of(&isf)?;
         let mut graph = IrGraph::new();
         // Slot `i` reads the signature's `i`th input, which a call passes as
         // its `i`th argument.
@@ -132,7 +142,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
                 (pin.name.clone(), producer)
             })
             .collect();
-        let image = add_isf_nodes(&mut graph, self, name, &input_producers)?;
+        let image = add_isf_nodes(&mut graph, &isf, self, id_scope, &input_producers)?;
         graph.set_output(image);
         codegen(&graph)
     }

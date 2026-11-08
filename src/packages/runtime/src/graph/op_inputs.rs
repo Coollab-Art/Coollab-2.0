@@ -87,7 +87,7 @@ impl<'a> OpInputs<'a> {
                     .internal_context("a constant source has no key"),
                 Source::Variable(id) => variable_key(variables, id),
                 Source::RenderSize => render_size_key(render_size),
-                Source::GraphInput { slot } => Ok(self.argument(*slot)?.key),
+                Source::GraphInput { slot, .. } => Ok(self.argument(*slot)?.key),
                 // TODO(Runtime) Date source not produced yet.
                 source @ Source::Date => Err(internal_error!(
                     "pin fed by source {source:?} (compiler bug)"
@@ -116,7 +116,7 @@ impl<'a> OpInputs<'a> {
                 )))),
                 // A value this unit was called with - a transition's progress,
                 // say. The caller supplies it per invocation.
-                Source::GraphInput { slot } => Ok(self.argument(*slot)?.data.clone()),
+                Source::GraphInput { slot, .. } => Ok(self.argument(*slot)?.data.clone()),
                 // TODO(Runtime) Date source not produced yet.
                 source @ Source::Date => Err(internal_error!(
                     "pin fed by source {source:?} (compiler bug)"

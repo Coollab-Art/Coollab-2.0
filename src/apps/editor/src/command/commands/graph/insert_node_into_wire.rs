@@ -5,7 +5,9 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
     CommandQueue, Risk, StaticRisk,
 };
-use crate::document::{Edit, GraphNode, NodeId, first_image_input, image_output_of};
+use crate::document::{
+    Edit, GraphNode, NodeId, first_image_input_of_signature, image_output_of_signature,
+};
 use crate::node_graph::GraphContent;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
@@ -32,7 +34,12 @@ impl Command for InsertNodeIntoWire {
         let pins = self
             .placing
             .signature(ctx)
-            .map(|signature| (first_image_input(signature), image_output_of(signature)));
+            .map(|signature| {
+                (
+                    first_image_input_of_signature(signature),
+                    image_output_of_signature(signature),
+                )
+            });
         let Some((Some(image_input), Some(image_output))) = pins else {
             // `availability` refuses this; reaching it means it was skipped.
             return Err(utils::internal_error!(
@@ -98,7 +105,9 @@ impl Command for InsertNodeIntoWire {
         let Some(signature) = self.placing.signature(ctx) else {
             return self.placing.require(ctx);
         };
-        if first_image_input(signature).is_none() || image_output_of(signature).is_none() {
+        if first_image_input_of_signature(signature).is_none()
+            || image_output_of_signature(signature).is_none()
+        {
             return Availability::Unavailable {
                 reason: format!(
                     "{} does not take an image and hand one on, so it cannot sit on a wire - place it beside the wire instead",

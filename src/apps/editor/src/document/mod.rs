@@ -11,11 +11,13 @@
 //! Here, `Document`; a scene of any kind in `scene`; how they are projected
 //! from the Loro document in `projection`, the layout of that document in
 //! `store`, the edits in `edit`, what compilation reads in `translation`, a
-//! node in `node`, its id in `node_id`, what the nodes placing a scene read
-//! from a file call in `resolve`, scenes brought in from elsewhere in `copy`, the files the
-//! project uses in `asset`, a scene on its own in `scene_file`.
+//! node in `node`, its id in `node_id`, the `CallableScene` of each scene
+//! read from a file, which the nodes placing it call, in `callable`, scenes
+//! brought in from elsewhere in `copy`, the files the project uses in
+//! `asset`, a scene on its own in `scene_file`.
 
 mod asset;
+mod callable;
 mod conflicts;
 mod copy;
 mod edit;
@@ -23,7 +25,6 @@ mod node;
 mod node_id;
 mod person;
 mod projection;
-mod resolve;
 mod scene;
 mod scene_file;
 mod store;
@@ -33,11 +34,12 @@ mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 pub use conflicts::{Conflict, Field};
+pub use copy::PendingAssets;
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
 pub use person::{Person, session_name};
-pub use resolve::derive_callable_scenes;
+pub use callable::derive_callable_scenes;
 pub use scene::*;
 pub use scene_file::*;
 
@@ -68,7 +70,7 @@ pub struct Document {
     /// What the nodes placing each scene read from a file call - derived,
     /// never stored: when its scene or one of its assets changes, or off the
     /// UI thread when the project opens (`derive_callable_scenes`).
-    callable: CallableScenes,
+    callable_scenes: CallableScenes,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
     /// Who each session that wrote to the document is, by session.
@@ -117,7 +119,7 @@ impl Document {
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
-            callable: CallableScenes::new(),
+            callable_scenes: CallableScenes::new(),
             assets: BTreeMap::new(),
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
@@ -133,16 +135,17 @@ impl Document {
     /// What the nodes call: their pins are read from it, and their graphs
     /// built against it.
     pub fn callable_scenes(&self) -> &CallableScenes {
-        &self.callable
+        &self.callable_scenes
     }
 
     /// The pins of a node placing `scene`; `None` when it is not there, or
     /// does not load.
     pub fn signature(&self, scene: SceneId) -> Option<&Signature> {
-        self.callable
+        self.callable_scenes
             .get(scene)
             .and_then(|scene| scene.signature())
             .ok()
+            .map(|signature| signature.as_ref())
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -330,9 +333,9 @@ impl Document {
 
     /// The document a project file holds, with its scenes read from files
     /// derived off the UI thread (`derive_callable_scenes`).
-    pub fn from_loro(loro: LoroDoc, callable: CallableScenes) -> Result<Self> {
+    pub fn from_loro(loro: LoroDoc, callable_scenes: CallableScenes) -> Result<Self> {
         let mut document = Self::of(loro);
-        document.callable = callable;
+        document.callable_scenes = callable_scenes;
         document.project()?;
         Ok(document)
     }

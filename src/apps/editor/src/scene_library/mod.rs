@@ -337,13 +337,9 @@ void main() { gl_FragColor = vec4(1.0); }
 
         assert!(
             failures.is_empty(),
-            "{} node(s) failed to compile:
-{}",
+            "{} node(s) failed to compile:\n{}",
             failures.len(),
-            failures.join(
-                "
-"
-            )
+            failures.join("\n")
         );
     }
 

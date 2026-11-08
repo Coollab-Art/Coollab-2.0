@@ -217,7 +217,7 @@ impl ExecutionPlan {
             .map(|index| {
                 reachable[index]
                     && !function.operations[index].is_sink()
-                    && !function.operations[index].forwards_its_callee()
+                    && !function.operations[index].is_callee_output()
                     && (is_root[index]
                         || consumers[index]
                             .iter()
@@ -284,7 +284,7 @@ fn source_leaf(source: &Source) -> Option<Leaf> {
         Source::Constant(_) => None,
         Source::Variable(id) => Some(Leaf::Variable(id.clone())),
         Source::RenderSize => Some(Leaf::RenderSize),
-        Source::GraphInput { slot } => Some(Leaf::Argument(*slot)),
+        Source::GraphInput { slot, .. } => Some(Leaf::Argument(*slot)),
         // TODO(Runtime) Date source not produced yet.
         Source::Date => None,
     }

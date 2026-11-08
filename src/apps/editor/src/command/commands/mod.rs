@@ -31,8 +31,8 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AuthoredNode, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
-    PortableScene, SceneId, SceneNode, new_scene_id,
+    AssetFile, AssetId, AuthoredNode, Edit, NewVersion, NodeId, PendingAssets, PortableAsset,
+    PortableNodes, PortableScene, SceneId, SceneNode, new_scene_id,
 };
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -167,7 +167,7 @@ impl Placing {
             Placing::Library(entry) => ctx
                 .library
                 .find(entry)
-                .and_then(|entry| entry.scene.signature().ok()),
+                .map(|entry| entry.signature().as_ref()),
             Placing::Scene(scene) => ctx.document.signature(*scene),
         }
     }
@@ -334,7 +334,9 @@ fn add_portable_asset(
                 path,
                 content_hash: Some(content_hash),
             };
-            let kept = ctx.document.asset_for(&file, None, None, &mut edits)?;
+            let kept =
+                ctx.document
+                    .asset_for(&file, None, None, &mut PendingAssets::new(), &mut edits)?;
             for edit in edits {
                 ctx.apply(edit)?;
             }

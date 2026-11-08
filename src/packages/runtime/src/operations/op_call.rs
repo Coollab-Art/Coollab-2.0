@@ -35,6 +35,7 @@ impl Execute for OpCall {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        // One callee per op: its call is slot 0.
         Ok(vec![ctx.call(0, self.function, &arguments)?.data])
     }
 }

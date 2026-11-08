@@ -257,7 +257,7 @@ fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboar
 
     register_system_variables(&mut blackboard);
     // Every unit's declarations, the root's and each gated body's.
-    for (id, variable) in module.all_variables() {
+    for (id, variable) in module.all_variables()? {
         blackboard.register(id.clone(), variable.clone());
     }
     blackboard.for_each_mut(&mut |_, named_variable| {

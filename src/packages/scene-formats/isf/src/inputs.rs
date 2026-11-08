@@ -25,7 +25,7 @@ use variables::prelude::*;
 /// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
 pub(super) fn add_builtin_isf_uniforms(
     combined_code: &str,
-    file_name: &str,
+    id_scope: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
     graph: &mut IrGraph,
@@ -38,9 +38,9 @@ pub(super) fn add_builtin_isf_uniforms(
     let uses_time = contains_keyword(combined_code, "TIME");
     let uses_timedelta = contains_keyword(combined_code, "TIMEDELTA");
     if uses_time || uses_timedelta {
-        let time_var_id = VariableId::stable("Time", file_name, "TIME");
+        let time_variable_id = VariableId::stable("Time", id_scope, "TIME");
         let time = graph.add_node(DtnVariable::<DtyTime>::new(
-            time_var_id,
+            time_variable_id,
             NamedVariable {
                 name: "Time".to_owned(),
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
@@ -76,9 +76,9 @@ pub(super) fn add_builtin_isf_uniforms(
     }
 
     if contains_keyword(combined_code, "FRAMEINDEX") {
-        let frame_index_var_id = VariableId::stable("FrameIndex", file_name, "FRAMEINDEX");
+        let frame_index_variable_id = VariableId::stable("FrameIndex", id_scope, "FRAMEINDEX");
         let producer = graph.add_node(DtnVariable::<DtyFrameIndex>::new(
-            frame_index_var_id,
+            frame_index_variable_id,
             NamedVariable {
                 name: "Frame Index".to_owned(),
                 value: ValueWithMetadata::FrameIndex(

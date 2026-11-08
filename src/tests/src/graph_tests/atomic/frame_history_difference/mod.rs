@@ -53,7 +53,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let difference = {
-        let (scene, _) = CallableScene::of(
+        let scene = CallableScene::from_source(
             "difference.fs",
             0,
             IsfSource {
@@ -75,7 +75,7 @@ void main() {
                 files: BTreeMap::new(),
             },
         );
-        let mut difference = scene.call("difference")?;
+        let mut difference = scene.place("difference")?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference)

@@ -130,7 +130,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .map(|(id, _)| id)
         .unwrap();
     let (entry, _) =
-        SceneInLibrary::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
+        SceneInLibrary::parse_isf(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
     let version = NewVersion::of_entry(&entry);
     for edit in document.update_edits(scene, version).unwrap() {
         edit.apply(document).unwrap();

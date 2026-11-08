@@ -5,7 +5,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, first_image_input, image_output_of};
+use crate::document::{Edit, first_image_input_of_signature, image_output_of_signature};
 use crate::node_graph::DanglingWire;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -38,8 +38,9 @@ impl Command for AddNodeCompletingWire {
             .placing
             .signature(ctx)
             .with_context(|| format!("{} is gone", self.placing.name()))?;
-        let image_input = first_image_input(signature);
-        let image_output = image_output_of(signature).map(|output| OutPin { node: id, output });
+        let image_input = first_image_input_of_signature(signature);
+        let image_output =
+            image_output_of_signature(signature).map(|output| OutPin { node: id, output });
         let authored = placed_node(ctx, &self.placing)?;
         ctx.apply(Edit::AddNode {
             id,

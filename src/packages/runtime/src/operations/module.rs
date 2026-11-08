@@ -8,12 +8,12 @@ use crate::graph::Key;
 use crate::operations::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use utils::{Result, internal_error};
+use utils::{Result, ResultExt, internal_error};
 use variables::prelude::{NamedVariable, VariableId};
 
 /// A function by its content: the same code is one function wherever it
 /// comes from, and two functions with the same id are the same code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FunctionId(Key);
 
 /// The code a simulation runs. Every function a function calls is in it: a
@@ -53,18 +53,38 @@ impl Module {
             .max()
     }
 
-    /// Every variable the module's functions declare, each id once: two
-    /// functions may declare the same one - two scenes compiled on their own
-    /// from files of the same name, each reading the ISF builtin `TIME`.
-    // TODO(Variables) two declarations of one id are taken to be the same
-    // variable, unchecked: a real per-scene identity would make them distinct.
-    pub fn all_variables(&self) -> Vec<&(VariableId, NamedVariable)> {
-        let mut seen = HashSet::new();
-        self.functions
-            .values()
-            .flat_map(|function| function.variables.iter())
-            .filter(|(id, _)| seen.insert(id))
-            .collect()
+    /// Every variable the module's functions declare, each id once, in an
+    /// order that does not change between runs: two functions may declare the
+    /// same one - two scenes compiled on their own from files of the same
+    /// name, each reading the ISF builtin `TIME`. An internal error when two
+    /// declarations of one id differ.
+    // TODO(Variables) two declarations of one id are taken to be one
+    // variable: a real per-scene identity would make them distinct.
+    pub fn all_variables(&self) -> Result<Vec<&(VariableId, NamedVariable)>> {
+        let mut others: Vec<_> = self
+            .functions
+            .iter()
+            .filter(|(id, _)| **id != self.entry)
+            .collect();
+        others.sort_by_key(|(id, _)| **id);
+        let functions = std::iter::once(&self.entry_function)
+            .chain(others.into_iter().map(|(_, function)| function));
+        let mut declared: HashMap<&VariableId, &NamedVariable> = HashMap::new();
+        let mut variables = Vec::new();
+        for declaration in functions.flat_map(|function| function.variables.iter()) {
+            let (id, variable) = declaration;
+            let Some(first) = declared.get(id) else {
+                declared.insert(id, variable);
+                variables.push(declaration);
+                continue;
+            };
+            if !is_same_declaration(first, variable)? {
+                return Err(internal_error!(
+                    "two functions of the module declare the variable '{id}' differently: {first:?} and {variable:?}"
+                ));
+            }
+        }
+        Ok(variables)
     }
 
     /// The variables `id` and every function it calls, transitively, declare.
@@ -84,6 +104,14 @@ impl Module {
         }
         Ok(variables)
     }
+}
+
+/// Compared by their serialized form: a variable's metadata has no equality.
+fn is_same_declaration(first: &NamedVariable, second: &NamedVariable) -> Result<bool> {
+    let serialize = |variable: &NamedVariable| {
+        serde_json::to_value(variable).internal_context("could not serialize a variable's declaration")
+    };
+    Ok(serialize(first)? == serialize(second)?)
 }
 
 /// The functions of a module being built: a function is added only once
@@ -119,7 +147,7 @@ impl ModuleBuilder {
     /// Adds every function of `module`, a closed set, and returns its entry's
     /// id: linking a scene compiled on its own into the module calling it.
     /// The same code is one function, whichever module it came from.
-    pub fn merge(&mut self, module: &Module) -> FunctionId {
+    pub fn link(&mut self, module: &Module) -> FunctionId {
         for (id, function) in module.functions() {
             self.functions.entry(id).or_insert_with(|| function.clone());
         }
@@ -160,7 +188,10 @@ mod tests {
                 )),
                 body: callee,
             })],
-            sources: vec![Source::GraphInput { slot: 0 }],
+            sources: vec![Source::GraphInput {
+                slot: 0,
+                data_type: DataType::Buffer,
+            }],
             output: None,
             variables: vec![],
         }
@@ -172,30 +203,47 @@ mod tests {
         assert!(ModuleBuilder::new().add(calling(missing)).is_err());
     }
 
-    /// A variable two functions declare is registered once, which a
-    /// blackboard requires.
-    #[test]
-    fn a_variable_two_functions_declare_is_one_variable() {
-        let time = (
-            VariableId::stable("Time", "trail.fs", "TIME"),
-            NamedVariable {
-                name: "Time".to_owned(),
-                value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
-            },
-        );
+    /// A module whose entry and one other function each declare the variable
+    /// `TIME` of `trail.fs`, the other's named `other_name`.
+    fn declaring_time_twice(other_name: &str) -> Module {
+        let time = |name: &str| {
+            (
+                VariableId::stable("Time", "trail.fs", "TIME"),
+                NamedVariable {
+                    name: name.to_owned(),
+                    value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
+                },
+            )
+        };
         let mut module = ModuleBuilder::new();
         module
             .add(Function {
-                variables: vec![time.clone()],
+                variables: vec![time(other_name)],
                 ..Function::default()
             })
             .unwrap();
         let entry = Function {
-            sources: vec![Source::GraphInput { slot: 0 }],
-            variables: vec![time],
+            sources: vec![Source::GraphInput {
+                slot: 0,
+                data_type: DataType::Buffer,
+            }],
+            variables: vec![time("Time")],
             ..Function::default()
         };
-        assert_eq!(module.finish(entry).unwrap().all_variables().len(), 1);
+        module.finish(entry).unwrap()
+    }
+
+    /// A variable two functions declare is registered once, which a
+    /// blackboard requires.
+    #[test]
+    fn a_variable_two_functions_declare_is_one_variable() {
+        let module = declaring_time_twice("Time");
+        assert_eq!(module.all_variables().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn two_differing_declarations_of_one_variable_are_refused() {
+        assert!(declaring_time_twice("Other").all_variables().is_err());
     }
 
     #[test]

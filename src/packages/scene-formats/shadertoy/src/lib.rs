@@ -131,9 +131,9 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
     let uses_timedelta = contains_keyword(shader_code, "iTimeDelta");
     let uses_framerate = contains_keyword(shader_code, "iFrameRate");
     if uses_time || uses_timedelta || uses_framerate {
-        let time_var_id = VariableId::stable("Time", name, "TIME");
+        let time_variable_id = VariableId::stable("Time", name, "TIME");
         let time = graph.add_node(DtnVariable::<DtyTime>::new(
-            time_var_id,
+            time_variable_id,
             NamedVariable {
                 name: "Time".to_owned(),
                 value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
@@ -185,9 +185,9 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
     }
 
     if contains_keyword(shader_code, "iFrame") {
-        let frame_index_var_id = VariableId::stable("FrameIndex", name, "FRAMEINDEX");
+        let frame_index_variable_id = VariableId::stable("FrameIndex", name, "FRAMEINDEX");
         let producer = graph.add_node(DtnVariable::<DtyFrameIndex>::new(
-            frame_index_var_id,
+            frame_index_variable_id,
             NamedVariable {
                 name: "Frame Index".to_owned(),
                 value: ValueWithMetadata::FrameIndex(

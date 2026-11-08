@@ -28,7 +28,7 @@ impl Document {
         }
         // What the nodes run: each scene read from a file, and the revisions
         // of its files.
-        for (id, source_hash) in self.callable.source_hashes() {
+        for (id, source_hash) in self.callable_scenes.source_hashes() {
             id.hash(&mut hasher);
             source_hash.hash(&mut hasher);
         }

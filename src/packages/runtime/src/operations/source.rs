@@ -4,6 +4,7 @@
 //! `Function::sources` (an unordered pool), indexed by `SourceIndex`.
 //! See `85-IrGraph and OpList.md`.
 
+use crate::operations::prelude::DataType;
 use values::prelude::Value;
 use variables::prelude::VariableId;
 
@@ -17,7 +18,7 @@ pub enum Source {
     RenderSize,
     /// The ambient wall-clock date.
     Date,
-    /// Supplied by the enclosing context (a Switcher scene / PerChannel loop),
-    /// read by `slot`.
-    GraphInput { slot: usize },
+    /// Supplied by the enclosing context (a Switcher scene / PerChannel loop,
+    /// a call), read by `slot`; `data_type` is what the caller must pass.
+    GraphInput { slot: usize, data_type: DataType },
 }

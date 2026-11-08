@@ -10,6 +10,7 @@ use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use utils::{Error, user_error};
 use values::prelude::{Value, ValueMetadata};
 use variables::prelude::VariableId;
@@ -32,7 +33,7 @@ pub struct GraphNode {
     /// does not load (its source no longer parses), which callers must read
     /// as "nothing known yet" rather than "this node takes nothing".
     /// See `181-Pins Belong to the Node.md`.
-    pub(super) signature: Option<Signature>,
+    pub(super) signature: Option<Arc<Signature>>,
     /// What separates this node from the other placements of its scene: the
     /// variable-ID scope of its unwired pins. Set with `signature`.
     pub(super) instance_label: String,
@@ -73,7 +74,7 @@ impl GraphNode {
     /// instance label, which is the variable-ID scope.
     pub fn new(scenes: &CallableScenes, authored: AuthoredNode, id: NodeId) -> Self {
         let mut node = Self::without_signature(authored, BTreeMap::new());
-        node.refresh_signature(scenes, id);
+        node.refresh_from_scene(scenes, id);
         node
     }
 
@@ -92,7 +93,7 @@ impl GraphNode {
 
     /// Reads its signature and instance label again, from the scene it
     /// places as `scenes` now holds it.
-    pub(super) fn refresh_signature(&mut self, scenes: &CallableScenes, id: NodeId) {
+    pub(super) fn refresh_from_scene(&mut self, scenes: &CallableScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
         self.signature = scenes
             .get(self.scene())
@@ -103,7 +104,10 @@ impl GraphNode {
     /// What the node is called: its scene's name.
     pub fn name(&self, scenes: &CallableScenes) -> String {
         match &self.authored {
-            AuthoredNode::Scene(node) => scenes.name(node.scene).to_owned(),
+            AuthoredNode::Scene(node) => scenes
+                .name(node.scene)
+                .unwrap_or("(missing)")
+                .to_owned(),
         }
     }
 
@@ -163,7 +167,7 @@ impl GraphNode {
         self.authored.scenes()
     }
 
-    /// The scene it places, which `coollab-formats` calls.
+    /// The scene it places.
     pub fn scene(&self) -> SceneId {
         match &self.authored {
             AuthoredNode::Scene(node) => node.scene,
@@ -193,9 +197,9 @@ impl GraphNode {
             .collect()
     }
 
-    /// The pin an image wire plugs into - see [`first_image_input`].
+    /// The pin an image wire plugs into - see [`first_image_input_of_signature`].
     pub fn first_image_input(&self) -> Option<InputId> {
-        first_image_input_of(&self.input_pins())
+        first_image_input_of_pins(&self.input_pins())
     }
 
     /// The pin an image wire leaves from. `None` for a node producing no image.
@@ -225,22 +229,22 @@ pub fn output_id(name: &str) -> OutputId {
 /// The first image input rather than the first input at all: a post-process's
 /// image is what a wire carries, and it is not always declared first. `None`
 /// for a node that takes no image.
-pub fn first_image_input(signature: &Signature) -> Option<InputId> {
+pub fn first_image_input_of_signature(signature: &Signature) -> Option<InputId> {
     let pins: Vec<&dyn InputPinView> = signature
         .inputs
         .iter()
         .map(|pin| pin as &dyn InputPinView)
         .collect();
-    first_image_input_of(&pins)
+    first_image_input_of_pins(&pins)
 }
 
 /// The pin an image wire would leave a node placing a scene of `signature`
-/// by - see [`first_image_input`].
-pub fn image_output_of(signature: &Signature) -> Option<OutputId> {
+/// by - see [`first_image_input_of_signature`].
+pub fn image_output_of_signature(signature: &Signature) -> Option<OutputId> {
     image_output_of_specs(std::slice::from_ref(&signature.output))
 }
 
-fn first_image_input_of(pins: &[&dyn InputPinView]) -> Option<InputId> {
+fn first_image_input_of_pins(pins: &[&dyn InputPinView]) -> Option<InputId> {
     pins.iter()
         .find(|pin| pin.data_type() == DataType::Image)
         .map(|pin| input_id(pin.name()))

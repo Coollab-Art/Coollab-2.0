@@ -66,16 +66,18 @@ pub enum Origin {
     /// Placed from a library: one of the copies no list shows.
     Library {
         entry: SceneInLibraryId,
-        #[serde(with = "utils::hash_as_string")]
+        /// `FileSource::version_hash`.
+        #[serde(rename = "content_hash", with = "utils::hash_as_string")]
         #[schemars(with = "String")]
-        content_hash: u64,
+        version_hash: u64,
     },
     /// Imported from a file of the user's.
     File {
         path: PathBuf,
-        #[serde(with = "utils::hash_as_string")]
+        /// `FileSource::version_hash`.
+        #[serde(rename = "content_hash", with = "utils::hash_as_string")]
         #[schemars(with = "String")]
-        content_hash: u64,
+        version_hash: u64,
     },
 }
 
@@ -174,10 +176,10 @@ impl PortableScene {
 
 impl Origin {
     /// Of what the scene held when it came in.
-    pub fn content_hash(&self) -> u64 {
+    pub fn version_hash(&self) -> u64 {
         match self {
-            Origin::Library { content_hash, .. } | Origin::File { content_hash, .. } => {
-                *content_hash
+            Origin::Library { version_hash, .. } | Origin::File { version_hash, .. } => {
+                *version_hash
             }
         }
     }
@@ -197,7 +199,7 @@ impl NewVersion {
         let source = entry.source().clone();
         let origin = Origin::Library {
             entry: entry.id.clone(),
-            content_hash: source.content_hash(),
+            version_hash: source.version_hash(),
         };
         Self { origin, source }
     }
@@ -206,7 +208,7 @@ impl NewVersion {
     pub fn of_file(path: PathBuf, source: FileSource<FileOnDisk>) -> Self {
         let origin = Origin::File {
             path,
-            content_hash: source.content_hash(),
+            version_hash: source.version_hash(),
         };
         Self { origin, source }
     }

@@ -62,7 +62,7 @@ impl Compiling {
 struct PreviewCompile {
     ui_graph: UiGraph,
     /// A clone of the document's: each scene's compile is shared with it.
-    scenes: CallableScenes,
+    callable_scenes: CallableScenes,
     runtime: RuntimeHandle,
 }
 
@@ -121,9 +121,10 @@ impl Task for PreviewCompile {
         Some((TaskKey("preview_compile".to_owned()), KeyPolicy::Supersede))
     }
 
-    /// Three sync chunks: the body already runs on the Cpu lane.
+    /// Not split into slices: the whole body runs on the Cpu lane, with a
+    /// checkpoint between its three stages.
     async fn run(self, task: TaskContext) -> Result<Simulation> {
-        let graph = build_data_graph(&self.ui_graph, &self.scenes)?;
+        let graph = build_data_graph(&self.ui_graph, &self.callable_scenes)?;
         task.checkpoint()?;
         let module = Arc::new(compiler::compile(Box::new(graph))?);
         task.checkpoint()?;
@@ -157,7 +158,7 @@ impl EditorState {
         }
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
-            scenes: self.document.callable_scenes().clone(),
+            callable_scenes: self.document.callable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });
         match started {
@@ -195,14 +196,20 @@ impl EditorState {
             return;
         };
         match end {
-            TaskEnd::Done(simulation) => {
-                self.apply_compiled(simulation);
-                self.errors.clear_status(&StatusKey::Compile);
-            }
+            TaskEnd::Done(simulation) => match self.apply_compiled(simulation) {
+                Ok(()) => self.errors.clear_status(&StatusKey::Compile),
+                Err(error) => self.errors.set_status(StatusKey::Compile, error, None),
+            },
             // Cancelled from the monitor: the preview stays as it is until
             // the next edit. A superseded compile never gets here, since its
             // handle was replaced unread.
             TaskEnd::Cancelled => {}
+            // TODO(Compiler) only a build error and a scene's compile error
+            // carry `AtNode`: an error compiling the root graph, or one
+            // `runtime.instantiate` raises - an ISF that parses but fails naga
+            // or wgpu validation - points at no node. The callee's ops are
+            // shared by every placement, so the call's label is not on the
+            // path of the error.
             TaskEnd::Failed(error) => {
                 let location = node_location(&error, &node_ids);
                 self.errors.set_status(StatusKey::Compile, error, location);
@@ -211,18 +218,20 @@ impl EditorState {
     }
 
     /// A simulation built for a device lost since is installed too: the
-    /// next render refuses it, and the graph compiles again.
-    fn apply_compiled(&mut self, simulation: Simulation) {
+    /// next render refuses it, and the graph compiles again. Nothing is
+    /// installed when its variables cannot be read.
+    fn apply_compiled(&mut self, simulation: Simulation) -> Result<()> {
         // Seed the blackboard from the freshly declared variables: from here
         // the blackboard owns them, and the document provides their values.
         let mut blackboard = Blackboard::default();
         register_system_variables(&mut blackboard);
-        for (id, variable) in simulation.module().all_variables() {
+        for (id, variable) in simulation.module().all_variables()? {
             blackboard.register(id.clone(), variable.clone());
         }
         self.gpu_lane.preview = Some(simulation);
         self.gpu_lane.blackboard = blackboard;
         self.project_authored_values();
+        Ok(())
     }
 
     /// Fills the variables the graph reads its unwired value pins through

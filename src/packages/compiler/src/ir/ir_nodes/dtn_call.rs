@@ -11,11 +11,11 @@ use std::sync::Arc;
 /// any node's. Codegen links the module into the one being built: its
 /// functions are added once whatever calls them, and each call keeps its own
 /// state. See `224-Scenes as Called Functions.md`.
-#[derive(Debug, Clone, DataNode)]
+#[derive(Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnCall {
-    pub label: Option<String>,
-    pub module: Arc<Module>,
+    pub label: String,
+    module: Arc<Module>,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     output: OutputPinSpec,
 }
@@ -25,11 +25,15 @@ impl DtnCall {
     /// `signature` says.
     pub fn new(label: impl Into<String>, signature: &Signature, module: Arc<Module>) -> Self {
         Self {
-            label: Some(label.into()),
+            label: label.into(),
             module,
             arguments: signature.inputs.clone(),
             output: signature.output.clone(),
         }
+    }
+
+    pub fn module(&self) -> &Arc<Module> {
+        &self.module
     }
 
     pub fn arguments(&self) -> &[InputPin<TypedAtConstruction>] {
@@ -39,6 +43,19 @@ impl DtnCall {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![self.output.clone()]
+    }
+}
+
+/// The callee by its entry's id, not its whole code.
+impl std::fmt::Debug for DtnCall {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DtnCall")
+            .field("label", &self.label)
+            .field("entry", &self.module.entry())
+            .field("arguments", &self.arguments)
+            .field("output", &self.output)
+            .finish()
     }
 }
 

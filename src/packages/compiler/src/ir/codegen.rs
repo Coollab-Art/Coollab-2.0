@@ -898,21 +898,9 @@ impl Codegen<'_> {
                         from: self.resolve_pin(view, memo, pin)?,
                     });
                 }
-                // The signature and the module come from the same scene, so
-                // they agree unless its format has a bug.
-                let entry = call.module.entry_function();
-                if let Some(slot) = entry.sources.iter().find_map(|source| match source {
-                    Source::GraphInput { slot } if *slot >= arguments.len() => Some(*slot),
-                    _ => None,
-                }) {
-                    return Err(internal_error!(
-                        "a call passes {} arguments, but the function it calls reads parameter {slot} (the scene's format declared another signature than it compiled)",
-                        arguments.len()
-                    ));
-                }
-                let function = self.builder.merge(&call.module);
+                let function = self.builder.link(call.module());
                 op_ref(self.out.add_operation(Operation::Call(OpCall {
-                    label: call.label.clone(),
+                    label: Some(call.label.clone()),
                     function,
                     arguments,
                 })))
@@ -968,8 +956,10 @@ impl Codegen<'_> {
                 GeneratedNode::Single(match view.input_refs.get(source.slot) {
                     Some(supplied) => *supplied,
                     None => OutputPinRef::Source(
-                        self.out
-                            .add_source(Source::GraphInput { slot: source.slot }),
+                        self.out.add_source(Source::GraphInput {
+                            slot: source.slot,
+                            data_type: source.data_type,
+                        }),
                     ),
                 })
             }
@@ -1728,6 +1718,7 @@ mod tests {
         assert!(
             module
                 .all_variables()
+                .unwrap()
                 .iter()
                 .any(|(id, _)| id.as_str() == "scene color"),
             "and it is reachable from the root, for seeding the blackboard"

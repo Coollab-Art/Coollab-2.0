@@ -25,6 +25,7 @@ pollster = {workspace = true}
 raw-window-handle = {workspace = true}
 realfft = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
 siphasher = {workspace = true}
 sys-locale = {workspace = true}
 tracing = {workspace = true}

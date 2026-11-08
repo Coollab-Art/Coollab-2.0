@@ -2,10 +2,10 @@
 //! A scene in the library holds its source, with the files it reads found on
 //! disk and hashed - what a project copies of it, so the project never
 //! depends on where the library is (`211-Scenes and Library Copies.md`) - and
-//! the scene ready to be placed, its pins read by the scene's format. Reading
-//! them is cheap: an ISF's header is parsed, no GLSL, no naga; the scene
-//! compiles the first time a graph placing it is built. See
-//! `214-Scene Formats.md` and `224-Scenes as Called Functions.md`.
+//! its signature, the pins the menus show. Reading it is cheap: an ISF's
+//! header is parsed, no GLSL, no naga; a scene compiles once a project holds
+//! its copy and a graph placing it is built. See `214-Scene Formats.md` and
+//! `224-Scenes as Called Functions.md`.
 //!
 //! [`FileSource`] is the closed set of formats Coollab reads files of.
 
@@ -13,10 +13,12 @@ mod source;
 
 pub use source::FileSource;
 
+use compiler::Signature;
 use isf::IsfSource;
-use scene_format::{CallableScene, FileOnDisk, SceneFormat};
+use scene_format::{FileOnDisk, SceneFormat};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use utils::{OptionExt, internal_error, user_error};
 
 /// Hierarchical catalog of the entries discovered on disk (Tab -> Category ->
@@ -58,13 +60,13 @@ pub struct Category {
     pub entries: Vec<SceneInLibrary>,
 }
 
-/// A scene at its place in a library: what a project copies of it, and the
-/// scene ready to be placed, whose pins the menus show.
+/// A scene at its place in a library: what a project copies of it, and its
+/// pins, which the menus show. Its name is `id.name`.
 #[derive(Debug, Clone)]
 pub struct SceneInLibrary {
     pub id: SceneInLibraryId,
-    /// Its signature always loads: an entry whose does not is rejected.
-    pub scene: CallableScene,
+    /// Always loads: an entry whose signature does not is rejected.
+    signature: Arc<Signature>,
     /// What the library read it from: what a project copies.
     source: FileSource<FileOnDisk>,
 }
@@ -84,7 +86,7 @@ impl SceneInLibrary {
     /// The ISF entry at `id` holding `fragment`, in the library whose folder is
     /// `root`, with the files beside its place it reads: [`Self::read`] for a
     /// caller holding the text - a test, mostly.
-    pub fn parse(
+    pub fn parse_isf(
         root: &Path,
         id: &SceneInLibraryId,
         fragment: &str,
@@ -95,31 +97,27 @@ impl SceneInLibrary {
     }
 
     /// The entry at `id` holding `source`; an error if its signature does
-    /// not load. Its compile waits for a graph placing it.
+    /// not load.
     pub fn from_source(
         id: &SceneInLibraryId,
         source: FileSource<FileOnDisk>,
     ) -> utils::Result<(Self, Vec<utils::Error>)> {
-        let (scene, warnings) =
-            CallableScene::of(id.name.clone(), source.content_hash(), source.clone());
-        scene.signature()?;
+        let (signature, warnings) = source.signature(&id.name)?;
         let entry = Self {
             id: id.clone(),
-            scene,
+            signature: Arc::new(signature),
             source,
         };
         Ok((entry, warnings))
     }
 
+    pub fn signature(&self) -> &Arc<Signature> {
+        &self.signature
+    }
+
     /// What a project copies of it.
     pub fn source(&self) -> &FileSource<FileOnDisk> {
         &self.source
-    }
-
-    /// Of what it was read from, so a reload of the same content changes
-    /// nothing: an editor saving a file it did not change.
-    pub fn content_hash(&self) -> u64 {
-        self.source.content_hash()
     }
 }
 
@@ -238,7 +236,7 @@ impl SceneLibrary {
     }
 
     /// Parses `fragment` as an ISF and inserts or updates the entry at `id`:
-    /// what [`SceneInLibrary::parse`] then [`Self::add_or_replace_entry`] do,
+    /// what [`SceneInLibrary::parse_isf`] then [`Self::add_or_replace_entry`] do,
     /// for a caller with nothing to keep off the thread that owns the library.
     /// Returns what loaded differently than the file asked for.
     pub fn add_or_replace_isf(
@@ -249,18 +247,19 @@ impl SceneLibrary {
         let root = self
             .root(id.library)
             .with_internal_context(|| format!("no folder for the {:?} library", id.library))?;
-        let (entry, warnings) = SceneInLibrary::parse(root, id, &fragment)?;
+        let (entry, warnings) = SceneInLibrary::parse_isf(root, id, &fragment)?;
         self.add_or_replace_entry(entry);
         Ok(warnings)
     }
 
-    /// Inserts or replaces the entry at `entry.id`. An entry of the content
-    /// the library already has changes nothing, not even the revision.
+    /// Inserts or replaces the entry at `entry.id`. An entry of the version
+    /// the library already has - an editor saving a file it did not change -
+    /// changes nothing, not even the revision.
     pub fn add_or_replace_entry(&mut self, entry: SceneInLibrary) {
-        let content_hash = entry.content_hash();
+        let version_hash = entry.source.version_hash();
         if self
             .find(&entry.id)
-            .is_some_and(|known| known.content_hash() == content_hash)
+            .is_some_and(|known| known.source.version_hash() == version_hash)
         {
             return;
         }
@@ -477,9 +476,7 @@ void main() { gl_FragColor = vec4(0.0); }
     fn input_pins(lib: &SceneLibrary, id: &SceneInLibraryId) -> Vec<(String, DataType)> {
         lib.find(id)
             .unwrap()
-            .scene
             .signature()
-            .unwrap()
             .inputs
             .iter()
             .map(|pin| (pin.name.clone(), pin.data_type()))
@@ -549,12 +546,12 @@ void main() { gl_FragColor = vec4(0.0); }
         let revision = lib.revision();
 
         let (same, _) =
-            SceneInLibrary::parse(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
+            SceneInLibrary::parse_isf(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF).unwrap();
         lib.add_or_replace_entry(same);
         assert_eq!(lib.revision(), revision);
 
         let (changed, _) =
-            SceneInLibrary::parse(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
+            SceneInLibrary::parse_isf(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
                 .unwrap();
         lib.add_or_replace_entry(changed);
         assert_ne!(lib.revision(), revision);
@@ -654,14 +651,14 @@ void main() { gl_FragColor = vec4(0.0); }
     /// An edited vertex shader is a new version of its node, so a project's
     /// copy of it offers the update.
     #[test]
-    fn the_content_hash_covers_the_vertex_shader() {
+    fn the_version_hash_covers_the_vertex_shader() {
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("2D").join("Test");
         std::fs::create_dir_all(&folder).unwrap();
         let id = entry_id("2D", "Test", "a.fs");
         let hash = || {
-            let (entry, _) = SceneInLibrary::parse(root.path(), &id, GENERATOR_ISF).unwrap();
-            entry.content_hash()
+            let (entry, _) = SceneInLibrary::parse_isf(root.path(), &id, GENERATOR_ISF).unwrap();
+            entry.source().version_hash()
         };
         let without = hash();
         std::fs::write(folder.join("a.vs"), "void main() {}").unwrap();

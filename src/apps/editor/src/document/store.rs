@@ -4,7 +4,7 @@
 //! map of nodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A node is a map of what was authored, its position
 //! and, created with it, a map of its pin values. A scene read from a file
-//! holds its source, the assets its files are included, as one value, which
+//! holds its source, with its files located at assets, as one value, which
 //! an update replaces whole. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
 //! the assets - the files they use - keyed by id, one of the sessions that
@@ -22,7 +22,7 @@ use loro::{Container, Frontiers, Index, LoroDoc, LoroMap, LoroValue, PeerID, Val
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 use values::prelude::Value;
 
 const SCENES: &str = "scenes";
@@ -112,9 +112,8 @@ enum SourceFields {
     File {
         source: FileSource<AssetId>,
     },
-    /// A kind this version does not read: a scene read from a file in the
-    /// layout from before its source held its files, which nothing published
-    /// ever wrote - left out, rather than the whole project.
+    /// A kind this version does not read: opening the project fails, naming
+    /// the scene.
     #[serde(other)]
     Unread,
 }
@@ -425,7 +424,8 @@ pub(super) fn remove_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> 
         .internal_context("could not remove a wire from the document")
 }
 
-/// Every scene the document holds, of every kind this version reads.
+/// Every scene the document holds; an error for one of a kind this version
+/// does not read.
 pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
     let scenes: BTreeMap<String, SceneFields> = from_loro(doc.get_map(SCENES).get_deep_value())?;
     let mut stored = BTreeMap::new();
@@ -447,7 +447,13 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                     .collect::<Result<_>>()?,
             }),
             SourceFields::File { source } => StoredSource::File(source),
-            SourceFields::Unread => continue,
+            SourceFields::Unread => {
+                return Err(user_error!(
+                    "the scene '{}' was saved by an older version of Coollab, and this one cannot read it",
+                    fields.name
+                )
+                .fix("open the project with the version of Coollab that saved it, remove the scene there, and add it again here"));
+            }
         };
         let scene = StoredScene {
             name: fields.name,
@@ -633,10 +639,10 @@ pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
 mod tests {
     use super::*;
 
-    /// A scene read from a file in the layout from before its source held
-    /// its files is left out, not the whole project.
+    /// Never left out: the files it reads would then look unused, and a
+    /// cleanup would remove them.
     #[test]
-    fn a_scene_of_a_kind_this_version_does_not_read_is_left_out() {
+    fn a_scene_of_a_kind_this_version_does_not_read_is_an_error() {
         let doc = LoroDoc::new();
         let old = doc
             .get_map(SCENES)
@@ -645,10 +651,8 @@ mod tests {
         old.insert(NAME, "old.fs").unwrap();
         old.insert(KIND, "isf").unwrap();
         old.insert("fragment", "void main() {}").unwrap();
-        let graph = SceneId::from_raw(2);
-        insert_scene(&doc, graph, "Scene 1", 0.0).unwrap();
+        insert_scene(&doc, SceneId::from_raw(2), "Scene 1", 0.0).unwrap();
 
-        let read: Vec<SceneId> = scenes(&doc).unwrap().into_keys().collect();
-        assert_eq!(read, vec![graph]);
+        assert!(scenes(&doc).is_err());
     }
 }

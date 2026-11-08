@@ -96,10 +96,10 @@ fn add_node(
     index: UiNodeIndex,
 ) -> Result<()> {
     let ui_node = node_at(ui_graph, index)?;
-    let mut node = scenes.get(ui_node.scene)?.call(&ui_node.instance_label)?;
+    let mut node = scenes.get(ui_node.scene)?.place(&ui_node.instance_label)?;
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
-        // The caller names the node.
+        // No node name in these errors: `build_data_graph` adds it.
         let producer = producers
             .get(&connection.from)
             .internal_context("it is fed by a node that has not been built yet")?;
@@ -115,7 +115,7 @@ fn add_node(
 
     plug_unwired_image_inputs_with(graph, &mut node, black_image)?;
     plug_unwired_value_inputs_with_variables(graph, &mut node)?;
-    // A call has its scene's one output (`Signature`).
+    // `DtnCall` has exactly one output, so it is this node's producer.
     producers.insert(index, graph.add_node(node));
     Ok(())
 }
@@ -212,8 +212,9 @@ void main() { gl_FragColor = vec4(amount, 0.0, 0.0, 1.0); }
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
-    /// Feeds itself back through a `PERSISTENT` buffer and reads `TIME`: the
-    /// state and the builtin variables two placements must not share.
+    /// Feeds itself back through a `PERSISTENT` buffer and reads `TIME`: two
+    /// placements share its function and the variables it declares, and each
+    /// keeps its own state, under its own call path.
     const TRAIL: &str = r#"/*
 {
   "DESCRIPTION": "trail",
@@ -257,8 +258,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
             (BROKEN_ID, "broken.fs", BROKEN),
         ] {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
-            let (scene, _warnings) = CallableScene::of(name, 0, isf);
-            scenes.insert(id, scene);
+            scenes.insert(id, CallableScene::from_source(name, 0, isf));
         }
         scenes
     }

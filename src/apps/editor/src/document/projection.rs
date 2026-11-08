@@ -1,7 +1,7 @@
 //! How the document's scenes are kept in line with its Loro document: what
 //! every edit, undo and merge ends with.
 
-use super::resolve::refresh_callable_scenes;
+use super::callable::refresh_callable_scenes;
 use super::store::{StoredGraph, StoredSource};
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
@@ -28,7 +28,7 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
-        let changed_scenes = refresh_callable_scenes(&mut self.callable, &stored, &self.assets);
+        let changed_scenes = refresh_callable_scenes(&mut self.callable_scenes, &stored, &self.assets);
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -165,7 +165,7 @@ impl Document {
         // Pins read from the project's scenes: a node the document brought or
         // changed, and a node whose scene changed - an update, a file
         // relinked.
-        let callable = &self.callable;
+        let callable_scenes = &self.callable_scenes;
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = node
                 .payload
@@ -173,7 +173,7 @@ impl Document {
                 .iter()
                 .any(|scene| changed_scenes.contains(scene));
             if node.payload.signature.is_none() || scene_changed {
-                node.payload.refresh_signature(callable, node_id);
+                node.payload.refresh_from_scene(callable_scenes, node_id);
                 changes.nodes.insert(node_id);
             }
         }

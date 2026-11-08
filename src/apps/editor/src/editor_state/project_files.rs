@@ -146,18 +146,18 @@ impl EditorState {
                     .is_some_and(SceneInProject::follows_origin)
                     && !self
                         .failed_follows
-                        .contains(&(**scene, version.origin.content_hash()))
+                        .contains(&(**scene, version.origin.version_hash()))
             })
             .map(|(scene, version)| (*scene, version.clone()))
             .collect();
         for (scene, version) in following {
-            let content_hash = version.origin.content_hash();
+            let version_hash = version.origin.version_hash();
             let applied = self
                 .document
                 .update_edits(scene, version)
                 .and_then(|edits| self.document.apply_unrecorded(edits));
             if let Err(error) = applied {
-                self.failed_follows.insert((scene, content_hash));
+                self.failed_follows.insert((scene, version_hash));
                 let name = self
                     .document
                     .scene(scene)

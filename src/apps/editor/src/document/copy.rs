@@ -11,7 +11,33 @@ use super::{
 };
 use coollab_scenes::SceneLibrary;
 use scene_format::FileOnDisk;
+use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result};
+
+/// What the [`Document::asset_for`] calls of one update decided so far,
+/// which its edits will do but the document does not hold yet: consulted
+/// first, so two files of one scene never overwrite one asset twice, and two
+/// of the same bytes share one.
+#[derive(Default)]
+pub struct PendingAssets {
+    /// The asset each hash of bytes will be held by.
+    by_content_hash: BTreeMap<u64, AssetId>,
+    /// The assets an edit overwrites already.
+    overwritten: BTreeSet<AssetId>,
+}
+
+impl PendingAssets {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn record(&mut self, file: &FileOnDisk, id: AssetId) -> AssetId {
+        if let Some(content_hash) = file.content_hash {
+            self.by_content_hash.entry(content_hash).or_insert(id);
+        }
+        id
+    }
+}
 
 impl Document {
     /// The scene of `version`, named `name`, and the edits its files need
@@ -26,15 +52,16 @@ impl Document {
         let previous_files = previous
             .and_then(|scene| self.scenes.get(&scene))
             .and_then(|scene| scene.file_source())
-            .map(|source| source.files_by_name())
+            .map(|source| source.files_by_name().collect::<Vec<_>>())
             .unwrap_or_default();
         let mut edits = Vec::new();
+        let mut pending = PendingAssets::new();
         let source = version.source.try_map_files(|file_name, file| {
             let previous_asset = previous_files
                 .iter()
                 .find(|(name, _)| *name == file_name)
                 .map(|(_, asset)| **asset);
-            self.asset_for(file, previous_asset, previous, &mut edits)
+            self.asset_for(file, previous_asset, previous, &mut pending, &mut edits)
         })?;
         let scene = PortableScene {
             name: name.to_owned(),
@@ -45,17 +72,26 @@ impl Document {
     }
 
     /// The asset that holds `file` for the scene at `scene`, where it held
-    /// `previous`: kept when it holds the same bytes, overwritten when no
-    /// other scene uses it, otherwise the project's asset of the same bytes,
-    /// or a new one copied from `file`. A file whose bytes are not known is
-    /// never the same as another. Pushes the edits that needs.
+    /// `previous`: an asset `pending` already holds the same bytes in, kept
+    /// when it holds the same bytes, overwritten when no other scene uses it
+    /// and nothing `pending` overwrote it already, otherwise the project's
+    /// asset of the same bytes, or a new one copied from `file`. A file whose
+    /// bytes are not known is never the same as another. Pushes the edits that
+    /// needs, and records them in `pending`.
     pub fn asset_for(
         &self,
         file: &FileOnDisk,
         previous: Option<AssetId>,
         scene: Option<SceneId>,
+        pending: &mut PendingAssets,
         edits: &mut Vec<Edit>,
     ) -> Result<AssetId> {
+        if let Some(id) = file
+            .content_hash
+            .and_then(|content_hash| pending.by_content_hash.get(&content_hash))
+        {
+            return Ok(*id);
+        }
         let stored = |revision| Asset {
             file: AssetFile::stored_like(&file.path),
             copy_from: Some(file.path.clone()),
@@ -65,30 +101,38 @@ impl Document {
         };
         let previous = previous.and_then(|id| Some((id, self.assets.get(&id)?)));
         match previous {
-            Some((id, asset)) if file.content_hash.is_some() && asset.content_hash == file.content_hash => {
-                return Ok(id);
+            Some((id, asset))
+                if file.content_hash.is_some()
+                    && asset.content_hash == file.content_hash
+                    && !pending.overwritten.contains(&id) =>
+            {
+                return Ok(pending.record(file, id));
             }
-            Some((id, asset)) if !self.asset_used_elsewhere(id, scene) => {
+            Some((id, asset))
+                if !self.asset_used_elsewhere(id, scene) && !pending.overwritten.contains(&id) =>
+            {
                 edits.push(Edit::UpdateAsset {
                     id,
                     asset: stored(asset.revision + 1),
                 });
-                return Ok(id);
+                pending.overwritten.insert(id);
+                return Ok(pending.record(file, id));
             }
             _ => {}
         }
         if let Some(id) = file
             .content_hash
             .and_then(|content_hash| self.asset_holding(content_hash))
+            .filter(|id| !pending.overwritten.contains(id))
         {
-            return Ok(id);
+            return Ok(pending.record(file, id));
         }
         let id = AssetId::new()?;
         edits.push(Edit::AddAsset {
             id,
             asset: stored(0),
         });
-        Ok(id)
+        Ok(pending.record(file, id))
     }
 
     /// The scene of this origin the project already holds, to share it rather
@@ -157,13 +201,28 @@ mod tests {
     const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
 
+    /// Imports two images, `noise.png` and `grain.png`.
+    const TWO_TEXTURES: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" }, "grain": { "PATH": "grain.png" } } }*/
+void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(grain, vec2(0.5)); }"#;
+
     /// The library's `name`, importing `noise.png`, which holds `image`.
     fn entry(root: &Path, name: &str, image: &str) -> SceneInLibrary {
         let id = def_id(name);
         let folder = root.join(&id.tab).join(&id.category);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("noise.png"), image).unwrap();
-        SceneInLibrary::parse(root, &id, TEXTURED).unwrap().0
+        SceneInLibrary::parse_isf(root, &id, TEXTURED).unwrap().0
+    }
+
+    /// The library's `name`, importing `noise.png` and `grain.png`, which
+    /// hold `noise` and `grain`.
+    fn two_image_entry(root: &Path, name: &str, noise: &str, grain: &str) -> SceneInLibrary {
+        let id = def_id(name);
+        let folder = root.join(&id.tab).join(&id.category);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("noise.png"), noise).unwrap();
+        std::fs::write(folder.join("grain.png"), grain).unwrap();
+        SceneInLibrary::parse_isf(root, &id, TWO_TEXTURES).unwrap().0
     }
 
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
@@ -186,10 +245,46 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
     }
 
     fn imported(document: &Document, scene: SceneId) -> AssetId {
+        imported_as(document, scene, "noise.png")
+    }
+
+    fn imported_as(document: &Document, scene: SceneId, path: &str) -> AssetId {
         let Some(FileSource::Isf(isf)) = document.scene(scene).unwrap().file_source() else {
             panic!("no ISF");
         };
-        isf.files["noise.png"]
+        isf.files[path]
+    }
+
+    /// Two files of one scene holding the same bytes share an asset, and an
+    /// update that gives them different bytes keeps each on its own: one asset
+    /// is never overwritten twice by one update.
+    #[test]
+    fn two_files_of_one_scene_share_an_asset_until_their_bytes_differ() {
+        let root = tempfile::tempdir().unwrap();
+        let mut document = Document::new();
+        let scene = copy(
+            &mut document,
+            &two_image_entry(root.path(), "a.fs", "same", "same"),
+            None,
+        );
+        assert_eq!(
+            imported_as(&document, scene, "noise.png"),
+            imported_as(&document, scene, "grain.png")
+        );
+        assert_eq!(document.assets.len(), 1);
+
+        copy(
+            &mut document,
+            &two_image_entry(root.path(), "a.fs", "noise", "grain"),
+            Some(scene),
+        );
+        let noise = imported_as(&document, scene, "noise.png");
+        let grain = imported_as(&document, scene, "grain.png");
+        assert_ne!(noise, grain);
+        assert_ne!(
+            document.assets[&noise].content_hash,
+            document.assets[&grain].content_hash
+        );
     }
 
     /// Updating one of two ISFs sharing an image to a new version of it

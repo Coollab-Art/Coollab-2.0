@@ -142,7 +142,7 @@ pub struct Check {
 /// A user's file a scene came from, and what it held then.
 struct Watched {
     path: PathBuf,
-    content_hash: u64,
+    version_hash: u64,
     /// When it was read last.
     read: Option<Stamp>,
 }
@@ -167,13 +167,13 @@ pub fn gather(
     let watched_origins = document
         .file_scenes()
         .filter_map(|(id, scene)| {
-            let Some(Origin::File { path, content_hash }) = scene.origin() else {
+            let Some(Origin::File { path, version_hash }) = scene.origin() else {
                 return None;
             };
             changed.contains(path).then(|| {
                 let watched = Watched {
                     path: path.clone(),
-                    content_hash: *content_hash,
+                    version_hash: *version_hash,
                     read: origins.read.get(path).copied(),
                 };
                 (id, watched)
@@ -243,7 +243,7 @@ fn check(check: Check) -> Found {
             continue;
         };
         found.stamps.insert(watched.path, now);
-        let is_newer = version.origin.content_hash() != watched.content_hash;
+        let is_newer = version.origin.version_hash() != watched.version_hash;
         found.read.insert(scene, is_newer.then_some(version));
     }
     for asset in check.assets {

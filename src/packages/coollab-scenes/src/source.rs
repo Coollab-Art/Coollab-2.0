@@ -7,7 +7,7 @@ use image_file::ImageSource;
 use isf::IsfSource;
 use compiler::Signature;
 use runtime::operations::Module;
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileOnDisk, SceneFormat, stable_source_hash};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::path::Path;
@@ -36,24 +36,24 @@ impl<Location> FileSource<Location> {
     }
 
     /// Each file it reads, by name.
-    pub fn files_by_name(&self) -> Vec<(&str, &Location)> {
+    pub fn files_by_name(&self) -> Box<dyn Iterator<Item = (&str, &Location)> + '_> {
         match self {
-            FileSource::Isf(isf) => isf
-                .files
-                .iter()
-                .map(|(name, location)| (name.as_str(), location))
-                .collect(),
-            FileSource::Image(image) => image.files_by_name(),
+            FileSource::Isf(isf) => Box::new(isf.files_by_name()),
+            FileSource::Image(image) => Box::new(image.files_by_name()),
         }
     }
 }
 
 impl FileSource<FileOnDisk> {
     /// Of what it holds and the bytes of the files it reads, not of where they
-    /// are: what tells a version from another.
-    pub fn content_hash(&self) -> u64 {
+    /// are: what tells a version from another. Stable across runs.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "a source of strings and optional integers, whose maps are keyed by strings, always serializes"
+    )]
+    pub fn version_hash(&self) -> u64 {
         let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
-        scene_format::content_hash(&hashes)
+        stable_source_hash(&hashes).unwrap()
     }
 }
 
@@ -76,8 +76,8 @@ impl Format {
     }
 }
 
-/// The format of every format Coollab reads files of: a file of any of them
-/// reads into the variant of its own.
+/// Dispatches to the format of the file: `FileSource` reads any format
+/// Coollab knows.
 impl SceneFormat for FileSource<FileOnDisk> {
     fn recognizes(path: &Path) -> bool {
         Format::of(path).is_some()
@@ -94,17 +94,17 @@ impl SceneFormat for FileSource<FileOnDisk> {
         })
     }
 
-    fn signature(&self, name: &str) -> Result<(Signature, Vec<Error>)> {
+    fn signature(&self, id_scope: &str) -> Result<(Signature, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.signature(name),
-            FileSource::Image(image) => image.signature(name),
+            FileSource::Isf(isf) => isf.signature(id_scope),
+            FileSource::Image(image) => image.signature(id_scope),
         }
     }
 
-    fn compile(&self, name: &str) -> Result<Module> {
+    fn compile(&self, id_scope: &str) -> Result<Module> {
         match self {
-            FileSource::Isf(isf) => isf.compile(name),
-            FileSource::Image(image) => image.compile(name),
+            FileSource::Isf(isf) => isf.compile(id_scope),
+            FileSource::Image(image) => image.compile(id_scope),
         }
     }
 }

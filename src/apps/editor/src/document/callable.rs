@@ -1,8 +1,8 @@
-//! What the nodes placing a scene read from a file call: its `CallableScene`,
-//! derived from the scene's source and the assets it reads - never stored.
-//! Derived again when either changes, so an image relinked under an ISF is
-//! read anew, and the scene compiles again the next time a graph placing it
-//! is built.
+//! The `CallableScene` of each scene read from a file, which the nodes
+//! placing it call: derived from the scene's source and the assets it reads,
+//! never stored. Derived again when either changes, so an image relinked
+//! under an ISF is read anew, and the scene compiles again the next time a
+//! graph placing it is built.
 
 use super::store::StoredScene;
 use super::{Asset, AssetId, SceneId};
@@ -13,7 +13,10 @@ use std::hash::{Hash, Hasher};
 use utils::{Result, internal_error};
 
 /// Of what a scene's `CallableScene` is derived from: its name, its source,
-/// and the assets it reads - a revision bumped by a new file, a relink.
+/// and of each asset it reads what the derived scene reads - where its file
+/// is, its bytes' hash and its revision, bumped by a new file or a relink.
+/// Not where the file is copied in from, nor who refreshed it: finishing a
+/// copy changes neither what the scene reads nor its compile.
 /// Compared within a session only, so a hasher that is not stable across
 /// Rust versions is fine.
 fn source_hash(name: &str, source: &FileSource<AssetId>, assets: &BTreeMap<AssetId, Asset>) -> u64 {
@@ -21,7 +24,10 @@ fn source_hash(name: &str, source: &FileSource<AssetId>, assets: &BTreeMap<Asset
     name.hash(&mut hasher);
     source.hash(&mut hasher);
     for (_, id) in source.files_by_name() {
-        assets.get(id).hash(&mut hasher);
+        assets
+            .get(id)
+            .map(|asset| (asset.path(*id), asset.content_hash, asset.revision))
+            .hash(&mut hasher);
     }
     hasher.finish()
 }
@@ -37,7 +43,7 @@ fn derive_scene(
     source_hash: u64,
 ) -> CallableScene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
-        let (scene, _warnings) = CallableScene::of(name, source_hash, on_disk);
+        let scene = CallableScene::from_source(name, source_hash, on_disk);
         scene.signature()?;
         Ok(scene)
     });
@@ -66,16 +72,43 @@ fn locate_on_disk(
     })
 }
 
-/// Brings `callable` in line with the scenes read from files among `stored`,
-/// each derived against `assets` again when what it is derived from moved:
-/// the ids whose scene changed, gone ones included, for the nodes placing
-/// them to read their pins anew.
+/// Brings `callable_scenes` in line with the scenes read from files among
+/// `stored`, each derived against `assets` again when what it is derived
+/// from moved: the ids whose scene changed, gone ones included, for the
+/// nodes placing them to read their pins anew.
 pub(super) fn refresh_callable_scenes(
-    callable: &mut CallableScenes,
+    callable_scenes: &mut CallableScenes,
     stored: &BTreeMap<SceneId, StoredScene>,
     assets: &BTreeMap<AssetId, Asset>,
 ) -> BTreeSet<SceneId> {
-    let mut changed: BTreeSet<SceneId> = callable
+    let mut changed = remove_gone_scenes(callable_scenes, stored);
+    for (id, scene) in stored {
+        let Some(source) = scene.source.file_source() else {
+            continue;
+        };
+        let source_hash = source_hash(&scene.name, source, assets);
+        if callable_scenes
+            .get(*id)
+            .is_ok_and(|known| known.source_hash() == source_hash)
+        {
+            continue;
+        }
+        // TODO(Editor) show the scene's warnings (`CallableScene::warnings`,
+        // an ISF of an unsupported version read as V2) on the nodes placing
+        // it, as the library shows an entry's.
+        callable_scenes.insert(*id, derive_scene(&scene.name, source, assets, source_hash));
+        changed.insert(*id);
+    }
+    changed
+}
+
+/// Removes from `callable_scenes` the scenes `stored` no longer holds as
+/// read from a file, and returns their ids.
+fn remove_gone_scenes(
+    callable_scenes: &mut CallableScenes,
+    stored: &BTreeMap<SceneId, StoredScene>,
+) -> BTreeSet<SceneId> {
+    let gone: BTreeSet<SceneId> = callable_scenes
         .ids()
         .filter(|id| {
             stored
@@ -84,24 +117,10 @@ pub(super) fn refresh_callable_scenes(
                 .is_none()
         })
         .collect();
-    for id in &changed {
-        callable.remove(*id);
+    for id in &gone {
+        callable_scenes.remove(*id);
     }
-    for (id, scene) in stored {
-        let Some(source) = scene.source.file_source() else {
-            continue;
-        };
-        let source_hash = source_hash(&scene.name, source, assets);
-        if callable
-            .get(*id)
-            .is_ok_and(|known| known.source_hash == source_hash)
-        {
-            continue;
-        }
-        callable.insert(*id, derive_scene(&scene.name, source, assets, source_hash));
-        changed.insert(*id);
-    }
-    changed
+    gone
 }
 
 /// Every scene read from a file `loro` holds, derived: what opening a
@@ -110,7 +129,7 @@ pub(super) fn refresh_callable_scenes(
 pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<CallableScenes> {
     let scenes = super::store::scenes(loro)?;
     let assets = super::store::assets(loro)?;
-    let mut callable = CallableScenes::new();
-    refresh_callable_scenes(&mut callable, &scenes, &assets);
-    Ok(callable)
+    let mut callable_scenes = CallableScenes::new();
+    refresh_callable_scenes(&mut callable_scenes, &scenes, &assets);
+    Ok(callable_scenes)
 }

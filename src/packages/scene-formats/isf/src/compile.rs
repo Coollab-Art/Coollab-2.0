@@ -1,8 +1,6 @@
 //! ISF compilation orchestrator: an ISF's pins read from its header
-//! ([`signature`]), and its shader source (+ optional vertex shader) driven
-//! through the stages declared below into a graph ([`add_isf_nodes`]) - what
-//! compiling an ISF to a module of its own (`IsfSource::compile`) and the
-//! side-by-side helper build on.
+//! ([`signature_of`]), and its shader source (+ optional vertex shader) driven
+//! through the stages declared below into a graph ([`add_isf_nodes`]).
 
 use super::glsl_transforms::{apply_image_passes, isf_v1_to_v2, rename_vertex_main};
 use super::inputs::{
@@ -24,7 +22,7 @@ use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
 use tracing::instrument;
-use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
+use utils::{Result, ResultExt, contains_keyword, unsupported_error, user_error};
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -44,28 +42,18 @@ pub(super) fn size_field_name(image: &str) -> String {
     format!("{image}CoollabSize")
 }
 
-/// The pins of the ISF `source`, one per ISF input - image or value - named
-/// after the input, in INPUTS order. Value pins carry the metadata (range,
-/// default, options) derived from the ISF JSON, and the caller decides what
-/// feeds them (an upstream node, a constant, or a user-controlled variable via
-/// `plug_unwired_value_inputs_with_variables`). Composition roles (Modifier's
-/// `inputImage`, Transition's `startImage`/`endImage`) are a convention
-/// derived from the image pin names. Parses the JSON header only; the shader
-/// itself compiles in [`add_isf_nodes`]. Also what loaded differently from
-/// what the file asked for (`ParsedIsf::warnings`), for the app to show.
-pub(crate) fn signature(source: &IsfSource<FileOnDisk>) -> Result<(Signature, Vec<Error>)> {
-    let isf = isf::parse_isf(&source.fragment)?;
+/// One pin per ISF input, named after it, in INPUTS order.
+pub(crate) fn signature_of(isf: &isf::ParsedIsf) -> Result<Signature> {
     let inputs = isf
         .meta
         .INPUTS
         .iter()
         .filter_map(|input| input_pin_of_isf_input(input).transpose())
         .collect::<Result<Vec<_>>>()?;
-    let signature = Signature {
+    Ok(Signature {
         inputs,
         output: OutputPinSpec::new("image", DataType::Image),
-    };
-    Ok((signature, isf.warnings))
+    })
 }
 
 /// The ISF file's name without its `.fs` extension - what its sibling files are
@@ -186,13 +174,13 @@ pub(super) fn pass_output_format(pass: &isf::Pass) -> wgpu::TextureFormat {
     }
 }
 
-fn collect_named_buffers(passes: &[isf::Pass], file_name: &str) -> Vec<NamedBuffer> {
+fn collect_named_buffers(passes: &[isf::Pass], id_scope: &str) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             let format = pass_output_format(pass);
             let persistent_history_id =
-                (pass.PERSISTENT == Some(true)).then(|| FrameHistoryId::stable(file_name, target));
+                (pass.PERSISTENT == Some(true)).then(|| FrameHistoryId::stable(id_scope, target));
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 format,
@@ -220,7 +208,7 @@ fn build_shader_code(
     named_buffers: &[NamedBuffer],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph: &mut IrGraph,
-    file_name: &str,
+    id_scope: &str,
 ) -> Result<ShaderCodeBuildOutput> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniforms = UniformProducers::new();
@@ -228,7 +216,7 @@ fn build_shader_code(
 
     add_builtin_isf_uniforms(
         combined_code,
-        file_name,
+        id_scope,
         &mut code_builder,
         &mut uniforms,
         graph,
@@ -675,19 +663,18 @@ out vec4 gl_FragColor;
     }
 }
 
-/// Appends the whole compiled ISF `source`, read from the file `file_name`
-/// (UBOs, pipelines, one render pass per PASS), into `graph`, returning the
-/// final pass's image. `input_producers` feeds each ISF input, by name: every
-/// input of its [`signature`] needs one.
+/// Appends the whole compiled ISF `source`, parsed as `isf`, into `graph`
+/// (UBOs, pipelines, one render pass per PASS), returning the final pass's
+/// image. `file_name` scopes the ids it declares. `input_producers` feeds
+/// each ISF input, by name: every input of its [`signature_of`] needs one.
 #[instrument(level = "debug", skip_all)]
 pub(crate) fn add_isf_nodes(
     graph: &mut IrGraph,
+    isf: &isf::ParsedIsf,
     source: &IsfSource<FileOnDisk>,
     file_name: &str,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<DtyImage>> {
-    // Its warnings are its signature's, from the same fragment.
-    let isf = isf::parse_isf(&source.fragment)?;
     let base_name = base_name_of(file_name);
 
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
@@ -719,7 +706,7 @@ pub(crate) fn add_isf_nodes(
         code
     };
 
-    let passes = determine_passes(&isf);
+    let passes = determine_passes(isf);
     let named_buffers = collect_named_buffers(&passes, file_name);
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
     // plus the new output-size fields to add to the shared UBO.
@@ -736,7 +723,7 @@ pub(crate) fn add_isf_nodes(
         shared_image_entries,
         value_input_producers,
     } = build_shader_code(
-        &isf,
+        isf,
         &combined_code,
         &source.files,
         &named_buffers,

@@ -1,5 +1,6 @@
 use crate::IsfSource;
-use crate::compile::{add_isf_nodes, signature};
+use crate::compile::add_isf_nodes;
+use crate::parse_isf;
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::IrGraph;
 use compiler::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPin, OutputPinSpec};
@@ -85,11 +86,11 @@ void main() {{
             vertex: None,
             files: BTreeMap::new(),
         };
-        let (_signature, warnings) = signature(&source)?;
-        if !warnings.is_empty() {
+        let isf = parse_isf(&source.fragment)?;
+        if !isf.warnings.is_empty() {
             return Err(Error::with_children(
                 "the side-by-side shader we generate loads with warnings",
-                warnings,
+                isf.warnings.clone(),
             )
             .internal_context("generating the side-by-side shader"));
         }
@@ -99,6 +100,6 @@ void main() {{
             .iter()
             .map(|image| Ok((image.name.clone(), image.require_producer()?.into_output_pin())))
             .collect::<Result<HashMap<_, _>>>()?;
-        add_isf_nodes(graph, &source, "side_by_side.fs", &input_producers)
+        add_isf_nodes(graph, &isf, &source, "side_by_side.fs", &input_producers)
     }
 }

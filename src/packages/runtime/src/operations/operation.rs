@@ -311,11 +311,11 @@ impl Operation {
         deps
     }
 
-    /// Whether the op's output is always a function's it called, which that
-    /// call keeps: publishing it too would keep one output twice. A switcher
-    /// and a frame-history read forward a call's output only sometimes (a
-    /// transition blends, a ring hit calls nothing), so they publish theirs.
-    pub fn forwards_its_callee(&self) -> bool {
+    /// Whether the op's output is always a call's, which the callee keeps:
+    /// publishing it too would keep one output twice. A switcher and a
+    /// frame-history read output a call's only sometimes (a transition
+    /// blends, a ring hit calls nothing), so they publish theirs.
+    pub fn is_callee_output(&self) -> bool {
         match self {
             Operation::Call(_) => true,
             Operation::RenderPass(_)
