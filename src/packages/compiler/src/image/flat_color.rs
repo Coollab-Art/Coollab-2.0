@@ -17,11 +17,8 @@ pub fn flat_color_image(graph: &mut impl GraphBuilder, color: ColorValue) -> Out
     graph.add_node(flat_color)
 }
 
-/// [`flat_color_image`] as a gated container's body - what a `DtnStateRead`
-/// evaluates on a miss, as an image state's initial value. Transparent is the
-/// everyday correct start for a cleared buffer; a garish colour instead marks a
-/// state that should not happen.
-pub fn flat_color_fallback(color: ColorValue) -> DataGraph {
+/// A generator (no parameters, one image out) of a flat `color`.
+pub fn flat_color_initial(color: ColorValue) -> DataGraph {
     let mut graph = DataGraph::new();
     let image = flat_color_image(&mut graph, color);
     graph.set_output(image);

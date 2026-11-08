@@ -170,6 +170,21 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(noise); }"#;
         assert!(noise.content_hash.is_some());
     }
 
+    /// Two passes rendering into one persistent buffer: the first feeds the
+    /// second this frame, and only the second writes the buffer's state.
+    #[test]
+    fn two_passes_into_one_persistent_buffer_compile() {
+        const TWO_PASSES: &str = r#"/*{ "PASSES": [
+    { "TARGET": "trail", "PERSISTENT": true },
+    { "TARGET": "trail", "PERSISTENT": true },
+    {}
+] }*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(trail) + vec4(0.1); }"#;
+        let folder = tempfile::tempdir().unwrap();
+        let isf = IsfSource::read_beside(folder.path(), "a.fs", TWO_PASSES).unwrap();
+        isf.compile("a.fs").unwrap();
+    }
+
     #[test]
     fn a_missing_imported_image_is_refused() {
         let folder = tempfile::tempdir().unwrap();

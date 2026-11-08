@@ -2,6 +2,7 @@ use crate::data_graph::ErasedDataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
+use std::num::NonZeroUsize;
 
 /// A state holding a `T`, as the nodes reaching it declare it: what codegen
 /// collects into the function's `StateDeclaration`. Build one and hand it to
@@ -11,9 +12,9 @@ use std::marker::PhantomData;
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 pub struct StateSpec<T: WithDataType> {
     pub id: StateId,
-    /// How many steps back a read may look. Required: too small a depth is
-    /// a read silently showing the initial value.
-    pub history_depth: usize,
+    /// How many steps back a read may look; too small, and a read silently
+    /// shows the initial value.
+    pub history_depth: NonZeroUsize,
     /// The generator giving the state's value before anything was written -
     /// a separate compilation unit, held **unexpanded** so `codegen` puts it
     /// through the whole chain (see `compile`). Signature: no parameters, one
@@ -23,7 +24,11 @@ pub struct StateSpec<T: WithDataType> {
 }
 
 impl<T: WithDataType> StateSpec<T> {
-    pub fn new(id: StateId, history_depth: usize, initial: impl ErasedDataNode + 'static) -> Self {
+    pub fn new(
+        id: StateId,
+        history_depth: NonZeroUsize,
+        initial: impl ErasedDataNode + 'static,
+    ) -> Self {
         Self {
             id,
             history_depth,
@@ -31,4 +36,24 @@ impl<T: WithDataType> StateSpec<T> {
             data_type: PhantomData,
         }
     }
+
+    /// The spec with its data type a value, as the erased nodes hold it.
+    pub fn erase(self) -> StateSpecDyn {
+        StateSpecDyn {
+            id: self.id,
+            data_type: T::DATA_TYPE,
+            history_depth: self.history_depth,
+            initial: self.initial,
+        }
+    }
+}
+
+/// A `StateSpec` with its data type a value: what the erased
+/// `DtnStateReadDyn` / `DtnStateWriteDyn` hold.
+#[derive(Debug, Clone)]
+pub struct StateSpecDyn {
+    pub id: StateId,
+    pub data_type: DataType,
+    pub history_depth: NonZeroUsize,
+    pub initial: Box<dyn ErasedDataNode>,
 }

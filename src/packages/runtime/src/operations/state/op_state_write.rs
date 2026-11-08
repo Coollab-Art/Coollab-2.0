@@ -1,9 +1,8 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
-/// Writes `next` as the value of the state `id` in this step, keeping as many
-/// past values as the state's declaration says a read may reach. A step root:
-/// nothing reads it, and a render never runs it.
+/// Writes `next` as the value of the state `id` in this step. A sink:
+/// nothing reads it, it outputs nothing, and a render never runs it.
 ///
 /// The state lives in the simulation, under the call the op runs in, reached
 /// through the context; the function declares it (`Function::states`).
@@ -29,18 +28,18 @@ impl Execute for OpStateWrite {
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let history_depth = ctx.state_declaration(self.id)?.history_depth;
         // The `Data` itself, not a view of it: holding it is what keeps a
-        // pooled allocation alive across steps.
+        // pooled allocation alive across steps, and what keeps any op from
+        // writing into it: a write goes in place only into an allocation its
+        // writer holds alone (`225-Ownership and In-Place Writes.md`).
         let next = KeyedData {
             key: ctx.input_key(self.next.from)?,
             data: ctx.resolve_data(self.next.from)?,
         };
-        let data = next.data.clone();
-        ctx.write_state(self.id, history_depth, next)?;
-        // Pass the value through. The state holding it is what keeps any op
-        // from writing into it: a write goes in place only into an allocation
-        // its writer holds alone (`225-Ownership and In-Place Writes.md`).
-        Ok(vec![data])
+        ctx.write_state(self.id, next)?;
+        // No output: the call's root output (`CallMemory::root_outputs`) still
+        // records, under this op's key, that the write ran, and nothing reads
+        // a sink's data - returning it would only hold the allocation once more.
+        Ok(vec![])
     }
 }

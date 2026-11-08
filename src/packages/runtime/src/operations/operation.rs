@@ -222,8 +222,8 @@ impl Operation {
     /// The functions the op names - a *gated* container's body, which
     /// `compile` produced separately. A state read calls its state's
     /// initial too, which its function declares, not the op: ask
-    /// `Function::functions_called_by`, which answers for both.
-    pub(in crate::operations) fn callees_named(&self) -> Vec<FunctionId> {
+    /// `Function::callees_of`, which answers for both.
+    pub(in crate::operations) fn named_callees(&self) -> Vec<FunctionId> {
         match self {
             Operation::Switcher(op) => op
                 .scenes

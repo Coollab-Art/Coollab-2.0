@@ -41,7 +41,7 @@ pub(crate) enum KeyKind {
     // arguments of its calls (`222-Flat Module.md`).
     Switcher,
     /// The state's entry it samples, when the key pass can tell which: when
-    /// `frames_ago` comes from a source. Otherwise the step it reads in,
+    /// `steps_ago` comes from a source. Otherwise the step it reads in,
     /// which a render between two steps still finds (`223-Step and
     /// Render.md`).
     StateRead,
@@ -218,7 +218,7 @@ pub(crate) fn with_callee_leaves(
 }
 
 /// The key of a state read: its `pure` key and the key of the value it
-/// samples. When `frames_ago` comes from an op, which has not run yet, the
+/// samples. When `steps_ago` comes from an op, which has not run yet, the
 /// step instead.
 fn state_read_key(
     op: OpIndex,
@@ -226,17 +226,17 @@ fn state_read_key(
     pure: Key,
     ctx: &KeyContext<'_>,
 ) -> Result<Key> {
-    if matches!(read.frames_ago.from, OutputPinRef::Operation { .. }) {
+    if matches!(read.steps_ago.from, OutputPinRef::Operation { .. }) {
         return Ok(Key::of(&(pure, ExternalLeaf::State.current_key(op, ctx)?)));
     }
-    let frames_ago = ctx
+    let steps_ago = ctx
         .inputs
-        .resolve(&read.frames_ago, ctx.variables, ctx.render_size)?;
-    let sampled = read.sampled(
-        ctx.state.states.get(ctx.path, read.id),
-        ctx.state.step_count,
-        frames_ago.0,
-    );
+        .resolve(&read.steps_ago, ctx.variables, ctx.render_size)?;
+    let sampled = ctx
+        .state
+        .states
+        .history(ctx.path, read.id)
+        .and_then(|history| history.sample_steps_ago(ctx.state.step_count, steps_ago.0));
     Ok(Key::of(&(pure, sampled.map(|entry| entry.value.key))))
 }
 

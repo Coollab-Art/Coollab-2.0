@@ -17,6 +17,7 @@
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
 
+use derivative::Derivative;
 use crate::data_graph::DataNode;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
@@ -235,7 +236,8 @@ fn connect_checked<K: PinKind>(
 /// turns a plugged pin into a thin generated `InputPin<T>` and errors on an
 /// unplugged pin. `K` is a `Dty*` marker (compile-time wiring safety) or
 /// `TypedAtConstruction` (the `DataType` is stored, checked at connect time).
-#[derive(Debug, Clone)]
+#[derive(Derivative)]
+#[derivative(Debug(bound = ""), Clone(bound = ""))]
 pub struct InputPin<K: PinKind> {
     pub from: Option<OutputPinAddress>,
     /// Wiring identity: unique within the node, what `input_pin(name)` looks up.

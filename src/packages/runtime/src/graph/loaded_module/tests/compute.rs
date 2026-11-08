@@ -4,6 +4,7 @@
 //! copy.
 
 use super::*;
+use std::num::NonZeroUsize;
 use crate::operations::{
     BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingLocation, BindingResourceDesc,
     OpBindGroupLayout, OpComputePass, OpComputePipeline, OpUninitializedImage, OpZeroedBuffer,
@@ -59,7 +60,7 @@ fn accumulating_module() -> Arc<Module> {
         add_one(output_of(3), value_count),  // 4
         add_one(output_of(4), count),        // 5
     ];
-    operations.extend(draw(output_of(5), render_size, value_count)); // 6 to 10
+    operations.extend(draw(6, output_of(5), render_size, value_count)); // 6 to 10
     module_of(Function {
         operations,
         sources,
@@ -77,16 +78,17 @@ fn storage_buffer(read_only: bool) -> wgpu::BindingType {
     }
 }
 
-/// Ops drawing `values` with `DRAW_WGSL`, from the op after the last one
-/// before them, 6: the shader, its layout, its pipeline, the image of
-/// `render_size`, and the pass drawing (10, the image).
+/// Ops drawing `values` with `DRAW_WGSL`, the first of them at index
+/// `first`: the shader, its layout, its pipeline, the image of
+/// `render_size`, and the pass drawing (`first + 4`, the image).
 fn draw(
+    first: usize,
     values: OutputPinRef,
     render_size: OutputPinRef,
     value_count: OutputPinRef,
 ) -> Vec<Operation> {
     vec![
-        compute_shader(DRAW_WGSL), // 6
+        compute_shader(DRAW_WGSL), // first
         layout(vec![
             storage_buffer(true),
             wgpu::BindingType::StorageTexture {
@@ -94,17 +96,17 @@ fn draw(
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 view_dimension: wgpu::TextureViewDimension::D2,
             },
-        ]), // 7
-        pipeline(6, 7), // 8
+        ]), // first + 1
+        pipeline(first, first + 1), // first + 2
         Operation::UninitializedImage(OpUninitializedImage {
             label: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
-        }), // 9
+        }), // first + 3
         Operation::ComputePass(Box::new(OpComputePass {
             label: None,
-            pipeline: InputPin::new(output_of(8)),
+            pipeline: InputPin::new(output_of(first + 2)),
             bindings: vec![
                 BindingDesc {
                     location: location(0),
@@ -116,7 +118,7 @@ fn draw(
                 BindingDesc {
                     location: location(1),
                     resource: BindingResourceDesc::StorageTexture {
-                        image: InputPin::new(output_of(9)),
+                        image: InputPin::new(output_of(first + 3)),
                         format: wgpu::TextureFormat::Rgba8Unorm,
                         access: BindingAccess::Write(WriteMode::Update),
                     },
@@ -149,13 +151,15 @@ fn a_buffer_state_accumulates_across_steps() {
 /// two steps runs the update again, into a copy of what the state holds: the
 /// next step adds to what the last step wrote, exactly as without it.
 #[test]
-fn an_export_between_two_steps_leaves_a_buffer_states_next_one_as_it_would_have_been() {
+fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
     let mut runtime = Runtime::new_headless().unwrap();
     let shown = |runtime: &mut Runtime, export_size: Option<ImageSize>| {
         let mut blackboard = blackboard();
         let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
         (0..3)
-            .map(|_| pixels_after_an_export(runtime, &mut simulation, &mut blackboard, export_size))
+            .map(|_| {
+                pixels_of_a_frame_exported_at(runtime, &mut simulation, &mut blackboard, export_size)
+            })
             .collect::<Vec<_>>()
     };
     let without_export = shown(&mut runtime, None);
@@ -187,14 +191,14 @@ fn buffer_state_module() -> Arc<Module> {
     let mut sources = vec![Source::RenderSize];
     let render_size = OutputPinRef::Source(SourceIndex(0));
     let value_count = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT)));
-    let frames_ago = constant(&mut sources, Value::Int(IntValue(1)));
+    let steps_ago = constant(&mut sources, Value::Int(IntValue(1)));
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
         pipeline(0, 1),                      // 2
         Operation::StateRead(OpStateRead {
             id: STATE,
-            frames_ago: InputPin::new(frames_ago),
+            steps_ago: InputPin::new(steps_ago),
         }), // 3
         add_one(output_of(3), value_count), // 4
         Operation::StateWrite(OpStateWrite {
@@ -204,7 +208,7 @@ fn buffer_state_module() -> Arc<Module> {
             },
         }), // 5
     ];
-    operations.extend(draw(output_of(4), render_size, value_count)); // 6 to 10
+    operations.extend(draw(6, output_of(4), render_size, value_count)); // 6 to 10
     let entry = Function {
         operations,
         sources,
@@ -214,7 +218,7 @@ fn buffer_state_module() -> Arc<Module> {
             STATE,
             StateDeclaration {
                 data_type: DataType::StorageBuffer,
-                history_depth: 1,
+                history_depth: NonZeroUsize::MIN,
                 initial: zeroed,
             },
         )]),
@@ -332,12 +336,12 @@ fn pixels_of_a_frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> Vec<u8> {
-    pixels_after_an_export(runtime, simulation, blackboard, None)
+    pixels_of_a_frame_exported_at(runtime, simulation, blackboard, None)
 }
 
-/// `pixels_of_a_frame`, with an export at `export_size` rendered between the
-/// frame's step and its render.
-fn pixels_after_an_export(
+/// `pixels_of_a_frame`, with an export at `export_size`, if any, rendered
+/// between the frame's step and its render.
+fn pixels_of_a_frame_exported_at(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,

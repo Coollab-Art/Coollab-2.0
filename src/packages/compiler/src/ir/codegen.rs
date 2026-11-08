@@ -10,7 +10,6 @@
 
 use super::*;
 use crate::compile::{compile_unit, verify_signature};
-use crate::data_graph::ErasedDataNode;
 #[cfg(test)]
 use crate::ir;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
@@ -20,7 +19,7 @@ use runtime::operations::wgpu;
 use std::collections::btree_map::Entry;
 use std::collections::{HashMap, HashSet};
 use utils::{OptionExt, ResultExt};
-use utils::{Result, internal_error};
+use utils::{Result, internal_error, user_error};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a state's initial value is generated the same way)
@@ -42,8 +41,12 @@ pub(crate) fn codegen_function(root: &IrGraph, builder: &mut ModuleBuilder) -> R
     };
     let outputs = codegen.flatten_graph(root, &[])?;
     codegen.out.output = outputs.first().copied();
+    codegen.verify_states_written()?;
     Ok(codegen.out)
 }
+
+/// Two nodes of one label share one state (`StateId::stable`).
+const SAME_LABEL_FIX: &str = "rename one of the two nodes: two nodes of one label share one state";
 
 struct Codegen<'a> {
     out: Function,
@@ -80,32 +83,51 @@ struct Memo {
 }
 
 impl Codegen<'_> {
-    /// Declares the state `id` on the function, its `initial` generator
-    /// compiled into a function of the module - like a Switcher scene. Every
-    /// node reaching a state declares it, so they must agree.
-    fn declare_state(
-        &mut self,
-        id: StateId,
-        data_type: DataType,
-        history_depth: usize,
-        initial: &dyn ErasedDataNode,
-    ) -> Result<()> {
-        verify_signature(initial, &[], &[data_type])?;
-        let declaration = StateDeclaration {
-            data_type,
-            history_depth,
-            initial: compile_unit(initial.clone_box(), self.builder)?,
-        };
-        match self.out.states.entry(id) {
+    /// Declares `state` on the function, its initial generator compiled into
+    /// a function of the module - like a Switcher scene. Every node reaching
+    /// a state declares it, so they must agree.
+    fn declare_state(&mut self, state: &StateSpecDyn) -> Result<()> {
+        let declared = match self.out.states.entry(state.id) {
             Entry::Vacant(entry) => {
-                entry.insert(declaration);
+                verify_signature(state.initial.as_ref(), &[], &[state.data_type])?;
+                entry.insert(StateDeclaration {
+                    data_type: state.data_type,
+                    history_depth: state.history_depth,
+                    initial: compile_unit(state.initial.clone_box(), self.builder)?,
+                });
+                return Ok(());
             }
-            Entry::Occupied(entry) if *entry.get() == declaration => {}
-            Entry::Occupied(entry) => {
-                return Err(internal_error!(
-                    "two nodes declare the state {id:?} differently: {:?} and {declaration:?}",
-                    entry.get()
-                ));
+            Entry::Occupied(entry) => *entry.get(),
+        };
+        // The initial is compiled only when the cheap facts agree: its
+        // function's id is what tells two initials apart.
+        let agrees = declared.data_type == state.data_type
+            && declared.history_depth == state.history_depth
+            && compile_unit(state.initial.clone_box(), self.builder)? == declared.initial;
+        if !agrees {
+            return Err(user_error!(
+                "two nodes declare the state {:?} differently: one holds {:?}, {} steps deep, the other {:?}, {} steps deep, or another initial value",
+                state.id,
+                declared.data_type,
+                declared.history_depth,
+                state.data_type,
+                state.history_depth,
+            )
+            .fix(SAME_LABEL_FIX));
+        }
+        Ok(())
+    }
+
+    /// Every state the function declares is written in it: a read whose
+    /// write is in another function - a body, or the graph calling it -
+    /// would show its initial value forever.
+    fn verify_states_written(&self) -> Result<()> {
+        for id in self.out.states.keys() {
+            if !self.written_states.contains(id) {
+                return Err(user_error!(
+                    "the state {id:?} is read but never written in the same graph: it would always show its initial value"
+                )
+                .fix("write the state in the graph that reads it, not in a node inside it or around it"));
             }
         }
         Ok(())
@@ -251,40 +273,31 @@ impl Codegen<'_> {
                 )
             }
             IrNode::StateWrite(node) => {
-                self.declare_state(
-                    node.id,
-                    node.data_type,
-                    node.history_depth,
-                    node.initial.as_ref(),
-                )?;
-                if !self.written_states.insert(node.id) {
-                    return Err(internal_error!(
-                        "the state {:?} is written twice in one function: a state has one writer",
-                        node.id
-                    ));
+                self.declare_state(&node.state)?;
+                if !self.written_states.insert(node.state.id) {
+                    return Err(user_error!(
+                        "the state {:?} is written twice in one graph: a state has one writer",
+                        node.state.id
+                    )
+                    .fix(SAME_LABEL_FIX));
                 }
                 let next = self.resolve_pin(view, memo, &node.next)?;
                 op_ref(
                     self.out
                         .add_operation(Operation::StateWrite(OpStateWrite {
-                            id: node.id,
+                            id: node.state.id,
                             next: UntypedInputPin { from: next },
                         })),
                 )
             }
             IrNode::StateRead(node) => {
-                self.declare_state(
-                    node.id,
-                    node.data_type,
-                    node.history_depth,
-                    node.initial.as_ref(),
-                )?;
-                let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
+                self.declare_state(&node.state)?;
+                let steps_ago = self.resolve_pin(view, memo, &node.steps_ago)?;
                 op_ref(
                     self.out
                         .add_operation(Operation::StateRead(OpStateRead {
-                            id: node.id,
-                            frames_ago: InputPin::new(frames_ago),
+                            id: node.state.id,
+                            steps_ago: InputPin::new(steps_ago),
                         })),
                 )
             }
@@ -1328,6 +1341,8 @@ mod tests {
     use crate::compile::compile;
     use crate::data_graph::DataGraph;
     use crate::data_graph::ErasedDataNode;
+    use crate::image::flat_color_initial;
+    use std::num::NonZeroUsize;
     use std::sync::Arc;
     use values::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
     use variables::prelude::VariableId;
@@ -1806,10 +1821,9 @@ mod tests {
         graph
     }
 
-    /// The state read and written in `codegens_a_state_read_and_write`: an
-    /// image, 2 steps deep, transparent until written.
+    /// An image state, 2 steps deep, transparent until written.
     fn image_state(id: StateId) -> StateSpec<DtyImage> {
-        StateSpec::new(id, 2, transparent_generator())
+        StateSpec::new(id, NonZeroUsize::new(2).unwrap(), transparent_generator())
     }
 
     /// A `StateWrite` of a produced image and a `StateRead` serving it back
@@ -1822,7 +1836,7 @@ mod tests {
 
         let read = {
             let mut read = DtnStateRead::new(&state);
-            read.frames_ago
+            read.steps_ago
                 .connect(graph.add_node(DtnConstant::new(IntValue(1))));
             graph.add_node(read)
         };
@@ -1863,7 +1877,7 @@ mod tests {
         assert_eq!(state_write.id, state_read.id);
         let declaration = function.state(state_read.id).unwrap();
         assert_eq!(declaration.data_type, DataType::Image);
-        assert_eq!(declaration.history_depth, 2);
+        assert_eq!(declaration.history_depth.get(), 2);
         let initial = module.function(declaration.initial).unwrap();
         assert!(
             initial
@@ -1885,7 +1899,7 @@ mod tests {
         let inner_read = {
             let mut inner_read = DtnStateRead::new(&inner_state);
             inner_read
-                .frames_ago
+                .steps_ago
                 .connect(inner.add_node(DtnConstant::new(IntValue(1))));
             inner.add_node(inner_read)
         };
@@ -1901,7 +1915,7 @@ mod tests {
         let parent_read = {
             let mut parent_read = DtnStateRead::new(&parent_state);
             parent_read
-                .frames_ago
+                .steps_ago
                 .connect(parent.add_node(DtnConstant::new(IntValue(1))));
             parent.add_node(parent_read)
         };
@@ -1915,18 +1929,18 @@ mod tests {
         assert_eq!(module.entry_function().states.len(), 2);
     }
 
-    /// A state's nodes declare it each; two disagreeing on it - here its
-    /// depth - would leave the state's depth to whichever codegen met first.
+    /// Each node reaching a state declares it; two disagreeing - here on its
+    /// depth - would leave the depth to whichever codegen met first.
     #[test]
     fn two_nodes_declaring_one_state_differently_are_refused() {
         let mut graph = IrGraph::new();
         let read = {
             let mut read = DtnStateRead::new(&StateSpec::<DtyImage>::new(
                 StateId(0),
-                1,
+                NonZeroUsize::MIN,
                 transparent_generator(),
             ));
-            read.frames_ago
+            read.steps_ago
                 .connect(graph.add_node(DtnConstant::new(IntValue(1))));
             graph.add_node(read)
         };
@@ -1944,7 +1958,7 @@ mod tests {
         let state = image_state(StateId(0));
         let read = {
             let mut read = DtnStateRead::new(&state);
-            read.frames_ago
+            read.steps_ago
                 .connect(graph.add_node(DtnConstant::new(IntValue(1))));
             graph.add_node(read)
         };
@@ -1953,6 +1967,45 @@ mod tests {
             write.next.connect(read);
             graph.add_node(write);
         }
+        graph.set_output(read);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// Two nodes of one state agreeing on everything but their initial
+    /// values are refused too.
+    #[test]
+    fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
+        let mut graph = IrGraph::new();
+        let read = {
+            let mut read = DtnStateRead::new(&StateSpec::<DtyImage>::new(
+                StateId(0),
+                NonZeroUsize::new(2).unwrap(),
+                flat_color_initial(ColorValue::new(1., 0., 0., 1.)),
+            ));
+            read.steps_ago
+                .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            graph.add_node(read)
+        };
+        let mut write = DtnStateWrite::new(&image_state(StateId(0)));
+        write.next.connect(read);
+        graph.add_node(write);
+        graph.set_output(read);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// A state read with no write in its graph - as when the write is in the
+    /// graph around the body reading it - would show its initial value
+    /// forever.
+    #[test]
+    fn a_state_read_but_not_written_in_its_graph_is_refused() {
+        let mut graph = IrGraph::new();
+        let state = image_state(StateId(0));
+        let read = {
+            let mut read = DtnStateRead::new(&state);
+            read.steps_ago
+                .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            graph.add_node(read)
+        };
         graph.set_output(read);
         assert!(codegen(&graph).is_err());
     }

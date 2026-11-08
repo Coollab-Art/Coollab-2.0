@@ -1,5 +1,6 @@
 use crate::prelude::*;
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 
 /// One value a state was given, and the step that wrote it.
 #[derive(Debug, Clone)]
@@ -9,20 +10,18 @@ pub struct StateEntry {
     pub value: KeyedData,
 }
 
-/// A sparse, bounded history of one state's values. Entries are kept in
-/// ascending `step` order. It's sparse - one entry per content change -
-/// because the writer (`OpStateWrite`) only runs when its key changes, so it
-/// only writes when the value actually changed; a step with an unchanged
-/// value leaves no entry (it equals the previous one). Owns `history_depth`
-/// (the furthest back a reader may look).
+/// A bounded, sparse history of one state's values, in ascending step order:
+/// a step that left the value unchanged leaves no entry, so a lookup returns
+/// the newest entry at or before its step.
 #[derive(Debug)]
 pub struct StateHistory {
     entries: Vec<StateEntry>,
-    history_depth: usize,
+    /// How many steps back a read may look, as the last write declared it.
+    history_depth: NonZeroUsize,
 }
 
 impl StateHistory {
-    fn new(history_depth: usize) -> Self {
+    fn new(history_depth: NonZeroUsize) -> Self {
         Self {
             entries: Vec::new(),
             history_depth,
@@ -30,14 +29,15 @@ impl StateHistory {
     }
 
     /// Append this step's value, then evict entries too old to ever answer a
-    /// `frames_ago <= history_depth` lookup.
-    fn write(&mut self, step: u64, value: KeyedData) {
+    /// `steps_ago <= history_depth` lookup.
+    fn write(&mut self, history_depth: NonZeroUsize, step: u64, value: KeyedData) {
+        self.history_depth = history_depth;
         self.entries.push(StateEntry { step, value });
         // Future lookups query `target` in `[step - history_depth, step - 1]`
         // and resolve to the largest entry `<= target`. So we may drop
         // everything strictly older than the largest entry `<= step -
         // history_depth`.
-        let Some(oldest_needed) = step.checked_sub(self.history_depth as u64) else {
+        let Some(oldest_needed) = step.checked_sub(history_depth.get() as u64) else {
             return;
         };
         if let Some(cut) = self
@@ -49,11 +49,30 @@ impl StateHistory {
         }
     }
 
-    /// The newest entry at or before `target` (an *absolute* step, not a
-    /// `frames_ago` offset). `None` when nothing was written that far back
-    /// yet, or `target` predates everything still kept.
-    pub fn sample(&self, target: u64) -> Option<&StateEntry> {
+    /// The entry a read in step `step` sees `steps_ago` back: what a state
+    /// read outputs, and what the key pass keys it by. `None` is a miss:
+    /// nothing written that far back yet, or `steps_ago` outside
+    /// `1..=history_depth` - a read beyond the depth misses even while an
+    /// entry is still kept, so a read keyed before this step's write and run
+    /// after it agree.
+    pub fn sample_steps_ago(&self, step: u64, steps_ago: i64) -> Option<&StateEntry> {
+        let steps_ago = u64::try_from(steps_ago)
+            .ok()
+            .filter(|&ago| (1..=self.history_depth.get() as u64).contains(&ago))?;
+        self.sample(step.checked_sub(steps_ago)?)
+    }
+
+    /// The newest entry at or before `target`, an absolute step. `None` when
+    /// nothing was written that far back yet, or `target` predates everything
+    /// still kept.
+    fn sample(&self, target: u64) -> Option<&StateEntry> {
         self.entries.iter().rev().find(|entry| entry.step <= target)
+    }
+
+    /// The newest entry, whatever step wrote it.
+    #[cfg(test)]
+    pub(crate) fn newest(&self) -> Option<&StateEntry> {
+        self.entries.last()
     }
 }
 
@@ -66,23 +85,23 @@ pub struct StateStore {
 }
 
 impl StateStore {
-    /// Record `value` as `id`'s value in step `step` (creating its history,
-    /// `history_depth` deep, on first use).
+    /// Record `value` as `id`'s value in step `step`, keeping `history_depth`
+    /// steps of its past.
     pub fn write(
         &mut self,
         path: CallPath,
         id: StateId,
-        history_depth: usize,
+        history_depth: NonZeroUsize,
         step: u64,
         value: KeyedData,
     ) {
         self.histories
             .entry((path, id))
             .or_insert_with(|| StateHistory::new(history_depth))
-            .write(step, value);
+            .write(history_depth, step, value);
     }
 
-    pub fn get(&self, path: CallPath, id: StateId) -> Option<&StateHistory> {
+    pub fn history(&self, path: CallPath, id: StateId) -> Option<&StateHistory> {
         self.histories.get(&(path, id))
     }
 
@@ -105,20 +124,24 @@ mod tests {
         }
     }
 
+    fn depth(steps: usize) -> NonZeroUsize {
+        NonZeroUsize::new(steps).unwrap()
+    }
+
     /// A miss before anything is written, then a hit on the exact step,
     /// and the "largest step <= target" rule across a gap.
     #[test]
     fn sparse_lookup_picks_largest_not_newer_than_target() {
         let mut store = StateStore::default();
         let id = StateId(0);
-        // Deep enough that nothing is evicted during this test.
-        assert!(store.get(CallPath::entry(), id).is_none());
+        assert!(store.history(CallPath::entry(), id).is_none());
 
-        store.write(CallPath::entry(), id, 100, 1, dummy_value());
+        let deep = depth(100); // Deep enough that nothing is evicted during this test.
+        store.write(CallPath::entry(), id, deep, 1, dummy_value());
         // A gap: nothing written in steps 2 and 3 (value unchanged), step 4 differs.
-        store.write(CallPath::entry(), id, 100, 4, dummy_value());
+        store.write(CallPath::entry(), id, deep, 4, dummy_value());
 
-        let history = store.get(CallPath::entry(), id).unwrap();
+        let history = store.history(CallPath::entry(), id).unwrap();
         assert!(history.sample(0).is_none()); // before any entry
         assert_eq!(history.sample(1).unwrap().step, 1);
         assert_eq!(history.sample(3).unwrap().step, 1); // largest <= 3 is step 1
@@ -127,7 +150,7 @@ mod tests {
     }
 
     /// Within one step the write stores this step's entry, but a
-    /// `frames_ago = 1` read targets `step - 1` - so reading *after* the write
+    /// `steps_ago = 1` read targets `step - 1` - so reading *after* the write
     /// still yields the last step's value, never the one just written. This is
     /// what makes the read/write order within a step irrelevant (unlike a
     /// ping-pong swap).
@@ -136,39 +159,38 @@ mod tests {
         let mut store = StateStore::default();
         let id = StateId(0);
         // Step 4 (the last step), then step 5 (this step) written first.
-        store.write(CallPath::entry(), id, 1, 4, dummy_value());
-        store.write(CallPath::entry(), id, 1, 5, dummy_value());
-        let history = store.get(CallPath::entry(), id).unwrap();
+        store.write(CallPath::entry(), id, depth(1), 4, dummy_value());
+        store.write(CallPath::entry(), id, depth(1), 5, dummy_value());
+        let history = store.history(CallPath::entry(), id).unwrap();
         // "1 step ago" from step 5 -> target 4 -> the last step, not 5. And
         // crucially the write in step 5 did NOT evict step 4 (the entry the
         // read needs) - eviction keeps everything back to `step - history_depth`.
-        assert_eq!(history.sample(5 - 1).unwrap().step, 4);
+        assert_eq!(history.sample_steps_ago(5, 1).unwrap().step, 4);
 
         // And with only this step written (no last step yet), a 1-ago read
         // misses entirely - the current write never masquerades as "1 step ago".
         let mut store = StateStore::default();
-        store.write(CallPath::entry(), id, 1, 5, dummy_value());
+        store.write(CallPath::entry(), id, depth(1), 5, dummy_value());
         assert!(
             store
-                .get(CallPath::entry(), id)
+                .history(CallPath::entry(), id)
                 .unwrap()
-                .sample(5 - 1)
+                .sample_steps_ago(5, 1)
                 .is_none()
         );
     }
 
-    /// Old entries that can no longer answer a `frames_ago <= history_depth`
+    /// Old entries that can no longer answer a `steps_ago <= history_depth`
     /// lookup are evicted, but the boundary entry is kept so a gap query still
     /// resolves.
     #[test]
     fn evicts_entries_too_old_to_be_useful() {
         let mut store = StateStore::default();
         let id = StateId(0);
-        let history_depth = 2;
         for step in 0..10 {
-            store.write(CallPath::entry(), id, history_depth, step, dummy_value());
+            store.write(CallPath::entry(), id, depth(2), step, dummy_value());
         }
-        let history = store.get(CallPath::entry(), id).unwrap();
+        let history = store.history(CallPath::entry(), id).unwrap();
         // In step 9 with a depth of 2, the boundary is step 7. Eviction is
         // tight on both sides: step 6 (one below the boundary) IS evicted, so
         // we never keep more than needed; step 7 (the furthest-back read,
@@ -177,5 +199,19 @@ mod tests {
         assert!(history.sample(6).is_none()); // just below the boundary -> evicted
         assert_eq!(history.sample(7).unwrap().step, 7);
         assert_eq!(history.sample(8).unwrap().step, 8);
+    }
+
+    /// A read further back than the depth misses even when the entry it
+    /// would land on is still kept - as the boundary entry of a sparse
+    /// history is - so it does not hit before this step's write evicts that
+    /// entry and miss after.
+    #[test]
+    fn a_read_beyond_the_depth_misses_while_its_entry_is_kept() {
+        let mut store = StateStore::default();
+        let id = StateId(0);
+        store.write(CallPath::entry(), id, depth(1), 1, dummy_value());
+        let history = store.history(CallPath::entry(), id).unwrap();
+        assert_eq!(history.sample_steps_ago(3, 1).unwrap().step, 1);
+        assert!(history.sample_steps_ago(3, 2).is_none());
     }
 }

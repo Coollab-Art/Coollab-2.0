@@ -11,9 +11,10 @@ use variables::prelude::*;
 pub const DATE_ID: &str = "/Exposed/date";
 pub const GLOBAL_TIME_SPEED_ID: &str = "/Exposed/global_time_speed";
 /// The global, monotonically-increasing frame counter. `update_frame_index`
-/// advances every `FrameIndex` variable, so this one too. A state's past is
-/// counted in steps instead (`227-State Node.md`). TODO: Per-scene-isolated frame counts are a future
-/// concern - see `obsidian-vault/Coollab/Frame Index.md`.
+/// advances every `FrameIndex` variable, so this one too.
+///
+/// TODO(Variables) Per-scene-isolated frame counts are a future concern - see
+/// `obsidian-vault/Coollab/Frame Index.md`.
 pub const FRAME_INDEX_ID: &str = "/Exposed/frame_index";
 
 /// Register the system variables on a blackboard. The blackboard owner calls

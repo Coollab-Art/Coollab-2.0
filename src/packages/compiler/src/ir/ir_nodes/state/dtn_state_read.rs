@@ -1,21 +1,20 @@
-use super::StateSpec;
-use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
+use super::{StateSpec, StateSpecDyn};
+use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use values::prelude::{IntMetadata, ValueMetadata};
 
-/// Outputs the value `state` had `frames_ago` steps back (`>= 1`: the value
-/// this step writes is not there yet when the read runs). On a miss - nothing
-/// written that far back yet, or further back than its history reaches - it
-/// runs the state's initial generator. See `227-State Node.md`.
+/// Outputs the value `state` had `steps_ago` steps back (`>= 1`: the value
+/// this step writes is not there yet when the read runs), or on a miss its
+/// initial value (`StateDeclaration::initial`). See `227-State Node.md`.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 #[data_node(no_default)]
 pub struct DtnStateRead<T: WithDataType> {
     pub state: StateSpec<T>,
-    pub frames_ago: InputPin<DtyInt>,
+    pub steps_ago: InputPin<DtyInt>,
 }
 
 impl<T: WithDataType> DtnStateRead<T> {
@@ -23,15 +22,16 @@ impl<T: WithDataType> DtnStateRead<T> {
         let mut node = dtn_state_read_with_pins!({
             state: state.clone(),
         });
-        // 0 would be the value this step writes, which is not there yet. The
-        // runtime still guards this - a variable can drive the pin past
-        // whatever the editor allows - and treats a bad value as a miss.
-        node.frames_ago = node
-            .frames_ago
+        // 0 would be the value this step writes, which is not there yet, and
+        // past the depth nothing is kept. The runtime still guards both - a
+        // variable can drive the pin past whatever the editor allows - and
+        // treats a bad value as a miss.
+        node.steps_ago = node
+            .steps_ago
             .with_metadata(ValueMetadata::Int(IntMetadata {
                 default: 1,
                 min: Some(1),
-                max: None,
+                max: Some(i64::try_from(state.history_depth.get()).unwrap_or(i64::MAX)),
                 steps: None,
             }));
         node
@@ -46,11 +46,8 @@ impl<T: WithDataType> DtnStateRead<T> {
 impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateRead<T> {
     fn into_node(self) -> IrNode {
         IrNode::StateRead(DtnStateReadDyn {
-            id: self.state.id,
-            data_type: T::DATA_TYPE,
-            history_depth: self.state.history_depth,
-            initial: self.state.initial,
-            frames_ago: self.frames_ago,
+            state: self.state.erase(),
+            steps_ago: self.steps_ago,
         })
     }
 }
@@ -68,16 +65,13 @@ impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateRead<T> {
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnStateReadDyn {
-    pub id: StateId,
-    pub data_type: DataType,
-    pub history_depth: usize,
-    pub initial: Box<dyn ErasedDataNode>,
-    pub frames_ago: InputPin<DtyInt>,
+    pub state: StateSpecDyn,
+    pub steps_ago: InputPin<DtyInt>,
 }
 
 impl DtnStateReadDyn {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type)]
+        vec![OutputPinSpec::new("output", self.state.data_type)]
     }
 }

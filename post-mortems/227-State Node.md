@@ -1,0 +1,19 @@
+# State Node
+
+*2026 November 8*
+
+*Status: implemented - step 5c of the runtime execution-model redesign. State carried over a recompile, and state ids from authored node ids, are step 7.*
+
+State was images only, through a pair of nodes linked by a hashed label: `FrameHistoryRead` (with a fallback generator) and `FrameHistoryWrite` (with the history depth), a ring of `ImageData` per call path indexed by the `FRAMEINDEX` variable (`102-Frame History Feedback.md`). ISF `PERSISTENT` buffers were built on it; a buffer state - particles - could not be expressed. Now one state of any data type is declared once per function, read and written by id, and counted in the simulation's steps.
+
+## Alternatives considered
+
+**One declaration per function, vs. the state's facts spread over its read and its write.** `Function.states` maps a `StateId` to its `StateDeclaration` - the data type, how many past values it keeps, and the function giving its value before anything was written (today's fallback, its "initial"). The declaration is part of the function's content, and `OpStateRead { id, steps_ago }` / `OpStateWrite { id, next }` reference it. Codegen collects it from the nodes, which build it from one shared `StateSpec<T>` handed to both, and refuses, as user errors, two nodes of one id that disagree, one id written twice - which before silently shared one ring - and a state read with no write in its function: a read in a body whose write is in the graph around it would show its initial forever. An ISF TARGET several passes render into is one buffer, whose state only the last of them writes; the earlier ones feed the later ones within the frame. Rejected: the write node carrying its own initial (a writer has no use for it), and the facts repeated at each call site.
+
+**Typed nodes over erased payloads, vs. one untyped node.** `DtnStateRead<T>`/`DtnStateWrite<T>` keep a typed pin for whoever builds the graph, and erase to `Dyn` payloads in the IR, as `DtnGraphInput` does; an untyped node would have turned every connection into a fallible `try_typed`.
+
+**Any data type, a ring of `KeyedData`.** The ring keeps each value with its key - the key of the write's `next` pin - so a read is keyed by the entry it samples whatever it holds, an image's or a buffer's. The read's key is otherwise unchanged (`223-Step and Render.md`): the sampled entry when `steps_ago` comes from a source, the step otherwise. A read further back than the declared depth is a miss even while the entry it would land on is still kept, so the key pass, before this step's write evicts it, and the read, after, agree. The initial is on the declaration rather than on the read, so a read's key folds both *which* initial it serves - its configuration key is the op with its state's declaration, since two functions may declare one id with two initials and every simulation shares the store - and what that initial reads (the render size), through a function-level query of the functions an op calls (`Function::callees_of`) that includes a state read's initial.
+
+**Counted in the simulation's steps, vs. the `FRAMEINDEX` variable.** A state's past is a number of steps: independent of the blackboard, deterministic, and the same thing for a simulation stepped once per frame - the whole snapshot suite stayed unchanged. `FRAMEINDEX` keeps meaning the frame count for shaders, and resetting it no longer empties a state's past.
+
+**Updates follow the general rule.** A buffer state's update binds it `read_write`, so it writes into a copy of the value the ring still holds - the ping-pong - with nothing state-specific (`225-Ownership and In-Place Writes.md`). States updated in place are a later optimization over that rule, not a mode. The write outputs nothing: its call's root output still records, under its key, that it ran, and passing the value through would only have held the allocation once more.

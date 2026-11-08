@@ -65,7 +65,11 @@ impl LoadedFunction {
         for operation in &function.operations {
             operation.verify_supported()?;
         }
-        let config_keys = function.operations.iter().map(Key::of).collect();
+        let config_keys = function
+            .operations
+            .iter()
+            .map(|operation| config_key(&function, operation))
+            .collect::<Result<_>>()?;
         let constant_keys = function
             .sources
             .iter()
@@ -87,6 +91,17 @@ impl LoadedFunction {
             config_keys,
             constant_keys,
         })
+    }
+}
+
+/// `operation`'s configuration. A state read's folds its state's
+/// declaration, which says what its op does not: which initial a miss
+/// outputs - two functions declaring one id with two initials read two
+/// values, from a store every simulation shares.
+fn config_key(function: &Function, operation: &Operation) -> Result<Key> {
+    match operation {
+        Operation::StateRead(read) => Ok(Key::of(&(operation, function.state(read.id)?))),
+        _ => Ok(Key::of(operation)),
     }
 }
 
@@ -119,7 +134,7 @@ fn op_leaves<'a>(
             }
         }
         let mut from_callees = Vec::new();
-        for callee in function.functions_called_by(operation)? {
+        for callee in function.callees_of(operation)? {
             for leaf in leaves_of_callee(callee)? {
                 if !from_callees.contains(leaf) {
                     from_callees.push(leaf.clone());

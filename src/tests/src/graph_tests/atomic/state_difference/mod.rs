@@ -1,20 +1,21 @@
 //! End-to-end exercise of an image state's read/write split: a producer (a disk
 //! moving left->right with `iFrame`) is written by `DtnStateWrite`, and an ISF
 //! shader with two image inputs outputs the difference between the current frame
-//! (the producer directly) and `DtnStateRead(frames_ago = 1)` (last frame). The
+//! (the producer directly) and `DtnStateRead(steps_ago = 1)` (last frame). The
 //! result is the disk's moving edges (two crescents) - which only renders right
 //! if the read serves the genuine previous frame. The first frame (no last frame
 //! yet, differenced against the transparent initial value) shows the whole disk.
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::image::flat_color_fallback;
+use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use isf::IsfSource;
 use runtime::operations::prelude::{DtyImage, StateId};
 use scene_format::CallableScene;
 use shadertoy::DtnShadertoy;
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -31,12 +32,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     }",
     ));
 
-    // Each frame; we only ever read 1 frame ago. Transparent before anything
+    // Each frame; we only ever read 1 step ago. Transparent before anything
     // was written (frame 0).
     let state = StateSpec::<DtyImage>::new(
         StateId(0),
-        1,
-        flat_color_fallback(ColorValue::new(0., 0., 0., 0.)),
+        NonZeroUsize::MIN,
+        flat_color_initial(ColorValue::new(0., 0., 0., 0.)),
     );
     {
         let mut write = DtnStateWrite::new(&state);
@@ -48,7 +49,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let previous_frame = {
         let mut previous_frame = DtnStateRead::new(&state);
         previous_frame
-            .frames_ago
+            .steps_ago
             .connect(graph.add_node(DtnConstant::new(IntValue(1))));
         graph.add_node(previous_frame)
     };

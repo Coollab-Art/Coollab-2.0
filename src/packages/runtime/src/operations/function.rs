@@ -59,8 +59,6 @@ impl Function {
         }
     }
 
-    /// The declaration of the state `id`, which a module verifies every
-    /// state op of the function has (`ModuleBuilder::add`).
     pub fn state(&self, id: StateId) -> Result<&StateDeclaration> {
         self.states
             .get(&id)
@@ -70,8 +68,8 @@ impl Function {
     /// The functions `operation`, one of this function's, calls: a gated
     /// container's body, and a state read's initial, which the function
     /// declares rather than the op.
-    pub fn functions_called_by(&self, operation: &Operation) -> Result<Vec<FunctionId>> {
-        let mut called = operation.callees_named();
+    pub fn callees_of(&self, operation: &Operation) -> Result<Vec<FunctionId>> {
+        let mut called = operation.named_callees();
         if let Operation::StateRead(read) = operation {
             called.push(self.state(read.id)?.initial);
         }
@@ -79,10 +77,10 @@ impl Function {
     }
 
     /// Every function this one calls: its ops' and each state's initial.
-    pub fn called_functions(&self) -> Vec<FunctionId> {
+    pub fn callees(&self) -> Vec<FunctionId> {
         self.operations
             .iter()
-            .flat_map(Operation::callees_named)
+            .flat_map(Operation::named_callees)
             .chain(self.states.values().map(|state| state.initial))
             .collect()
     }

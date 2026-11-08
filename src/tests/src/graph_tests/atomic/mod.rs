@@ -12,8 +12,6 @@ graph_tests!(
         test_gpu_image,
     },
     flat_color_image,
-    frame_history_delay,
-    frame_history_difference,
     load_image {
         test_load_file,
         test_embedded_file,
@@ -21,4 +19,6 @@ graph_tests!(
     },
     resize_image,
     resize_image_fixed,
+    state_delay,
+    state_difference,
 );

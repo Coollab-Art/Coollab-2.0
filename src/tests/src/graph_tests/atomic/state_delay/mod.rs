@@ -1,15 +1,16 @@
 //! End-to-end proof that an image state serves frames N>2 back (not just
 //! ping-pong's last frame). A producer whose colour encodes frame index is written
-//! by `DtnStateWrite`; the graph outputs `DtnStateRead(frames_ago = 10)`, so frame
+//! by `DtnStateWrite`; the graph outputs `DtnStateRead(steps_ago = 10)`, so frame
 //! F shows the producer's colour from frame F-10 (magenta, the state's initial
 //! value, before its history has filled).
 
 use crate::Result;
 use compiler::data_graph::*;
-use compiler::image::flat_color_fallback;
+use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyImage, StateId};
 use shadertoy::DtnShadertoy;
+use std::num::NonZeroUsize;
 use values::prelude::*;
 
 // TODO(Text) the test image should be showing the frame index as text in the middle of the image. This makes it a lot easier to visually confirm the thing is working as expected.
@@ -22,12 +23,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
     ));
 
-    // Every produced frame, FRAMES_AGO deep: exactly the lookback we read.
+    // Every produced frame, STEPS_AGO deep: exactly the lookback we read.
     // Magenta until written that far back.
     let state = StateSpec::<DtyImage>::new(
         StateId(0),
-        FRAMES_AGO as usize,
-        flat_color_fallback(ColorValue::new(1., 0., 1., 1.)),
+        NonZeroUsize::new(STEPS_AGO as usize).unwrap(),
+        flat_color_initial(ColorValue::new(1., 0., 1., 1.)),
     );
     {
         let mut write = DtnStateWrite::new(&state);
@@ -35,12 +36,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(write);
     }
 
-    // Output the frame from FRAMES_AGO frames ago.
+    // Output the frame from STEPS_AGO steps ago.
     let delayed_image = {
         let mut delayed_image = DtnStateRead::new(&state);
         delayed_image
-            .frames_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(FRAMES_AGO.into()))));
+            .steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntValue(STEPS_AGO.into()))));
         graph.add_node(delayed_image)
     };
 
@@ -48,4 +49,4 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-const FRAMES_AGO: i32 = 10;
+const STEPS_AGO: i32 = 10;

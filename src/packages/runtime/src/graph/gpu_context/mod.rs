@@ -162,17 +162,13 @@ impl<'a> GpuContext<'a> {
 
     /// The history of the state `id` of the call the op runs in.
     pub fn state_history(&self, id: StateId) -> Option<&StateHistory> {
-        self.scope.state.read().states.get(self.scope.path, id)
+        self.scope.state.read().states.history(self.scope.path, id)
     }
 
     /// Records `value` as the state `id`'s value in this step: a step's
     /// work, an error in a render.
-    pub fn write_state(
-        &mut self,
-        id: StateId,
-        history_depth: usize,
-        value: KeyedData,
-    ) -> Result<()> {
+    pub fn write_state(&mut self, id: StateId, value: KeyedData) -> Result<()> {
+        let history_depth = self.scope.function.state(id)?.history_depth;
         let state = self.scope.state.changeable()?;
         let step = state.step_count;
         state

@@ -11,7 +11,7 @@ use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, SHARED_UBO_NAME, compute_render_size_fields};
 use super::source::IsfSource;
 use compiler::Signature;
-use compiler::image::flat_color_fallback;
+use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
 use glsl_utils::{
@@ -22,6 +22,7 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroUsize;
 use tracing::instrument;
 use utils::{Result, ResultExt, contains_keyword, unsupported_error, user_error};
 use values::prelude::ColorValue;
@@ -181,14 +182,19 @@ fn collect_named_buffers(passes: &[isf::Pass], id_scope: &str) -> Vec<NamedBuffe
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
+            // A TARGET several passes render into is one buffer, as its first
+            // pass describes it.
+            if named_buffers.iter().any(|buffer| buffer.name == *target) {
+                continue;
+            }
             let format = pass_output_format(pass);
             // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago,
             // and starts transparent, the expected ISF cleared-buffer start.
             let persistent_state = (pass.PERSISTENT == Some(true)).then(|| {
                 StateSpec::new(
                     StateId::stable(id_scope, target),
-                    1,
-                    flat_color_fallback(ColorValue::new(0., 0., 0., 0.)),
+                    NonZeroUsize::MIN,
+                    flat_color_initial(ColorValue::new(0., 0., 0., 0.)),
                 )
             });
             named_buffers.push(NamedBuffer {

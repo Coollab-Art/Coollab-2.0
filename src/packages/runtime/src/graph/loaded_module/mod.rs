@@ -228,7 +228,7 @@ fn load_function(
         return Ok(());
     }
     let function = module.function(id)?.clone();
-    for callee in function.called_functions() {
+    for callee in function.callees() {
         load_function(module, callee, loaded)?;
     }
     let function = LoadedFunction::new(function, |callee| {

@@ -12,6 +12,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyStorageBuffer, ImageSizeComponent, StateId};
+use std::num::NonZeroUsize;
 use values::prelude::*;
 
 const PARTICLE_COUNT: i64 = 64;
@@ -20,11 +21,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let render_size = graph.add_node(DtnRenderSize);
 
-    let positions = StateSpec::<DtyStorageBuffer>::new(StateId(0), 1, initial_positions()?);
+    let positions =
+        StateSpec::<DtyStorageBuffer>::new(StateId(0), NonZeroUsize::MIN, initial_positions()?);
     let previous_positions = {
         let mut previous_positions = DtnStateRead::new(&positions);
         previous_positions
-            .frames_ago
+            .steps_ago
             .connect(graph.add_node(DtnConstant::new(IntValue(1))));
         graph.add_node(previous_positions)
     };

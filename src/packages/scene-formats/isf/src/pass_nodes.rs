@@ -234,7 +234,7 @@ impl IsfExpansion<'_> {
         for buffer in named_buffers {
             if let Some(state) = &buffer.persistent_state {
                 let mut read = DtnStateRead::new(state);
-                read.frames_ago
+                read.steps_ago
                     .connect(graph.add_node(DtnConstant::new(IntValue(1))));
                 let source = graph.add_node(read);
                 named_buffer_sources.insert(buffer.name.clone(), source);
@@ -412,13 +412,19 @@ impl IsfExpansion<'_> {
             };
 
             // A persistent buffer writes this pass's output into its state,
-            // read back as last frame next frame.
+            // read back as last frame next frame. Only the last pass rendering
+            // into it: an earlier one feeds the later ones this frame, through
+            // `named_buffer_sources` below, and a state has one writer.
+            let is_last_into_its_target = passes[pass_index + 1..]
+                .iter()
+                .all(|later| later.TARGET != pass.TARGET);
             if let Some(state) = pass.TARGET.as_ref().and_then(|target| {
                 named_buffers
                     .iter()
                     .find(|b| b.name == *target)
                     .and_then(|b| b.persistent_state.as_ref())
-            }) {
+            }) && is_last_into_its_target
+            {
                 let mut write = DtnStateWrite::new(state);
                 write.next.connect(node);
                 graph.add_node(write);

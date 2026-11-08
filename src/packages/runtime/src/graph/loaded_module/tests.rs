@@ -8,6 +8,7 @@ use crate::operations::{
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, register_system_variables};
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 use values::prelude::*;
 use variables::prelude::*;
@@ -40,32 +41,32 @@ fn module_of(entry: Function) -> Arc<Module> {
 /// render size until written.
 fn module_with_image_state(mut entry: Function, id: StateId) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
-    declare_red_image_state(&mut functions, &mut entry, id, 1);
+    declare_image_state(&mut functions, &mut entry, id, red());
     Arc::new(functions.finish(entry).unwrap())
 }
 
-/// Declares on `function` the state `id` of images, `history_depth` deep,
-/// whose initial, red at the render size, is added to `functions`.
-fn declare_red_image_state(
+/// Declares on `function` the state `id` of images, 1 step deep, whose
+/// initial, `color` at the render size, is added to `functions`.
+fn declare_image_state(
     functions: &mut ModuleBuilder,
     function: &mut Function,
     id: StateId,
-    history_depth: usize,
+    color: Value,
 ) {
-    let initial = functions.add(red_at_render_size()).unwrap();
+    let initial = functions.add(color_at_render_size(color)).unwrap();
     function.states.insert(
         id,
         StateDeclaration {
             data_type: DataType::Image,
-            history_depth,
+            history_depth: NonZeroUsize::MIN,
             initial,
         },
     );
 }
 
-fn red_at_render_size() -> Function {
+fn color_at_render_size(color: Value) -> Function {
     let mut sources = vec![Source::RenderSize];
-    let color = constant(&mut sources, red());
+    let color = constant(&mut sources, color);
     Function {
         operations: vec![flat_color(color, OutputPinRef::Source(SourceIndex(0)))],
         sources,
@@ -130,6 +131,15 @@ fn red() -> Value {
     Value::Color(ColorValue {
         r: 1.0,
         g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    })
+}
+
+fn green() -> Value {
+    Value::Color(ColorValue {
+        r: 0.0,
+        g: 1.0,
         b: 0.0,
         a: 1.0,
     })
@@ -348,9 +358,9 @@ fn a_variable_change_reruns_only_its_consumers() {
 #[test]
 fn the_same_function_called_from_two_places_keeps_two_states() {
     let mut scenes = ModuleBuilder::new();
-    let scene = scene_function_again(&mut scenes);
+    let scene = scene_with_a_state(&mut scenes);
     let scene = scenes.add(scene).unwrap();
-    let again = scene_function_again(&mut scenes);
+    let again = scene_with_a_state(&mut scenes);
     assert_eq!(scenes.add(again).unwrap(), scene);
     let mut sources = vec![Source::Variable(VariableId("scene".to_owned()))];
     let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
@@ -394,7 +404,7 @@ fn the_same_function_called_from_two_places_keeps_two_states() {
 
 /// A scene writing a red image into its state 7, its initial added to
 /// `functions`: built twice, the same code is the same function.
-fn scene_function_again(functions: &mut ModuleBuilder) -> Function {
+fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
     let mut sources = Vec::new();
     let color = constant(&mut sources, red());
     let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
@@ -413,7 +423,7 @@ fn scene_function_again(functions: &mut ModuleBuilder) -> Function {
         variables: vec![],
         states: BTreeMap::new(),
     };
-    declare_red_image_state(functions, &mut scene, StateId(7), 1);
+    declare_image_state(functions, &mut scene, StateId(7), red());
     scene
 }
 
@@ -715,7 +725,7 @@ fn render_size_feedback() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let mut sources = vec![Source::RenderSize];
     let color = constant(&mut sources, red());
-    let frames_ago = constant(&mut sources, Value::Int(IntValue(1)));
+    let steps_ago = constant(&mut sources, Value::Int(IntValue(1)));
     let mut entry = Function {
         operations: vec![
             flat_color(color, OutputPinRef::Source(SourceIndex(0))),
@@ -727,7 +737,7 @@ fn render_size_feedback() -> Arc<Module> {
             }),
             Operation::StateRead(OpStateRead {
                 id: StateId(3),
-                frames_ago: InputPin::new(frames_ago),
+                steps_ago: InputPin::new(steps_ago),
             }),
         ],
         sources,
@@ -735,7 +745,7 @@ fn render_size_feedback() -> Arc<Module> {
         variables: vec![],
         states: BTreeMap::new(),
     };
-    declare_red_image_state(&mut functions, &mut entry, StateId(3), 1);
+    declare_image_state(&mut functions, &mut entry, StateId(3), red());
     Arc::new(functions.finish(entry).unwrap())
 }
 
@@ -794,6 +804,100 @@ fn a_render_at_the_size_of_the_step_runs_nothing() {
     assert_eq!(simulation.state.executed_ops(), stepped);
 }
 
+/// Two functions reading one state id, which only their initials tell apart:
+/// on a miss, each shows its own initial, though one store serves both.
+#[test]
+fn two_functions_reading_one_state_with_two_initials_show_two_values() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut red = runtime
+        .instantiate(reading_a_state(red(), None, 1))
+        .unwrap();
+    let mut green = runtime
+        .instantiate(reading_a_state(green(), None, 1))
+        .unwrap();
+    let mut blackboard = blackboard();
+    // Twice: a key asked for in a second step is published.
+    pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
+    let red_shown = pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
+    let green_shown = pixel_of_a_frame(&mut runtime, &mut green, &mut blackboard);
+    assert_ne!(red_shown, green_shown);
+}
+
+/// A state 1 step deep, written green each step, read 2 steps ago: past its
+/// depth, the read shows the initial, red, every frame - even once the entry
+/// it would land on is kept - and says why.
+#[test]
+fn a_read_past_the_depth_shows_the_initial_and_warns() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(reading_a_state(red(), Some(green()), 2))
+        .unwrap();
+    let mut blackboard = blackboard();
+    for _ in 0..3 {
+        let shown = pixel_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
+        assert_eq!(shown, [255, 0, 0, 255]);
+        assert!(!simulation.warnings().is_empty());
+    }
+}
+
+/// A module showing its state 3 `steps_ago` back: an image 1 step deep,
+/// `initial` at the render size until written, and written `written` at the
+/// render size each step, if given.
+fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Arc<Module> {
+    const STATE: StateId = StateId(3);
+    let mut functions = ModuleBuilder::new();
+    let mut sources = vec![Source::RenderSize];
+    let steps_ago = constant(&mut sources, Value::Int(IntValue(steps_ago)));
+    let mut operations = Vec::new();
+    if let Some(written) = written {
+        let color = constant(&mut sources, written);
+        operations.push(flat_color(color, OutputPinRef::Source(SourceIndex(0))));
+        operations.push(Operation::StateWrite(OpStateWrite {
+            id: STATE,
+            next: UntypedInputPin {
+                from: output_of(0),
+            },
+        }));
+    }
+    operations.push(Operation::StateRead(OpStateRead {
+        id: STATE,
+        steps_ago: InputPin::new(steps_ago),
+    }));
+    let mut entry = Function {
+        output: Some(output_of(operations.len() - 1)),
+        operations,
+        sources,
+        ..Function::default()
+    };
+    declare_image_state(&mut functions, &mut entry, STATE, initial);
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// Steps and renders one frame; its output's first pixel.
+fn pixel_of_a_frame(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    blackboard: &mut Blackboard,
+) -> [u8; 4] {
+    runtime
+        .step_by(
+            simulation,
+            blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+        )
+        .unwrap();
+    let output = runtime
+        .render(simulation, blackboard, size())
+        .unwrap()
+        .unwrap();
+    runtime
+        .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
+        .unwrap()
+        .get_pixel(0, 0)
+        .0
+}
+
 /// An output whose key changes every step is never asked for twice, so its
 /// render after the step does not publish it either.
 #[test]
@@ -834,11 +938,11 @@ fn an_animated_output_leaves_nothing_in_the_store() {
     assert_eq!(ram_after_each_frame[1], ram_after_each_frame[3]);
 }
 
-/// `scene_function_again` called twice, and a function passing its first
+/// `scene_with_a_state` called twice, and a function passing its first
 /// argument through, calling both: each call keeps its own state.
 fn two_calls_of_one_scene() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
-    let scene = scene_function_again(&mut functions);
+    let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let first_of_two = functions
         .add(Function {

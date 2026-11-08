@@ -394,7 +394,7 @@ struct ChainTextures {
     seeded: Vec<wgpu::Texture>,
     output: wgpu::Texture,
     output_pixels: image::RgbaImage,
-    /// The newest image of `STATE`, when the chain writes one.
+    /// The texture of `STATE`'s newest image, when the chain writes one.
     state: Option<wgpu::Texture>,
     state_pixels: Option<image::RgbaImage>,
     /// The bytes of the textures the frame created: none when every write
@@ -434,8 +434,8 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
     let state = simulation
         .state
         .states
-        .get(CallPath::entry(), STATE)
-        .and_then(|history| history.sample(u64::MAX))
+        .history(CallPath::entry(), STATE)
+        .and_then(StateHistory::newest)
         .map(|entry| match &entry.value.data {
             Data::Image(image) => image.clone(),
             other => panic!("the state holds an image, not {other:?}"),
