@@ -27,6 +27,10 @@ pub struct Preview {
 /// Draws the rendered graph, and records the size to render the *next* frame at
 /// (the graph is rendered before egui lays this out, so a resize takes one frame
 /// to follow).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "independent handles of the editor's state, not one concept to bundle"
+)]
 pub fn show_preview(
     ui: &mut egui::Ui,
     preview: Option<&Preview>,
