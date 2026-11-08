@@ -2,7 +2,7 @@ Our node-graph canvas crate (`src/packages/egui-noodle`), used by the [[Editor]]
 
 - Sibling wires leaving one node share a vertical run. `route_wire` takes a `lane_offset`; the layout never assigns one. Assign per output, by target row order, and judge it by eye.
 - A `can_connect` hook on `NodeContent` for type compatibility (image into float should refuse, or at least warn) - today only self-loops are refused and the compiler reports the mismatch later. Ties into "show only compatible nodes when dragging" in [[Nodes Menu, Categories]].
-- A popup-anchor helper (`Ui` in graph space -> global rect) so `switcher.rs` stops open-coding `layer_transform_to_global`.
+- A popup-anchor helper (`Ui` in graph space -> global rect), so a node body opening a popup (the switcher's `+` did, before it left the editor) need not open-code `layer_transform_to_global`.
 - Dragging a node while a `make_room` slide is running starts from the graph position, not the drawn one, so it jumps. Either fold the slide into the drag start or finish the slide when a drag begins.
 - `scale_style` in `node_ui.rs` scales a hand-picked list of `Spacing` and widget-visual fields for the zoomed-in nodes layer (`199-Crisp Text.md`). A widget reading a field it misses renders slightly off when zoomed in; extend the list as such widgets appear in node bodies.
 - Culled-node and frame-time stats (`CanvasStats`) are shown in the crate's demo but not in the [[Editor]]; a debug overlay there is where a 300-node graph would first show trouble.

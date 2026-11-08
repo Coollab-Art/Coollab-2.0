@@ -1,6 +1,6 @@
 //! A button or menu item that stands on its own: it issues one command that
 //! takes no arguments, named by its type, and shows the chords bound to it.
-//! A button that is one row of a list - a switcher card, a palette row - is
+//! A button that is one row of a list - a palette row - is
 //! tied to its item, carries it as an argument and has no chord, so it pushes
 //! its command directly instead. See `191-Command Buttons and Key Bindings.md`.
 

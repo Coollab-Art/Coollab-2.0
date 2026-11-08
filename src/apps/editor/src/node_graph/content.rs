@@ -1,19 +1,16 @@
-//! How Coollab's nodes look on the canvas: which pins they have, their title,
-//! and the switcher's card-row body.
+//! How Coollab's nodes look on the canvas: which pins they have, and their
+//! title.
 //!
 //! A node's pins are read off the node itself - the instance the payload
 //! carries, built by the same `instantiate` the compiler is fed. There is no
-//! second description of a node's shape here to drift out of step with it, and
-//! nothing asks a *definition* for pins: a switcher's depend on whether it has
-//! a transition. See `179-Nodes Library Prototypes.md` and
-//! `181-Pins Belong to the Node.md`.
+//! second description of a node's shape here to drift out of step with it,
+//! and nothing asks a *definition* for pins. See
+//! `179-Nodes Library Prototypes.md` and `181-Pins Belong to the Node.md`.
 
-use super::switcher::draw_switcher_body;
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    AuthoredNode, Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, input_id, output_id,
+    Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, input_id, output_id,
 };
-use coollab_scenes::SceneLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
@@ -24,7 +21,6 @@ use std::collections::BTreeMap;
 /// events. That is the golden rule (`guidelines/editor.md`) enforced by the
 /// type rather than asked for.
 pub struct GraphContent<'a> {
-    library: &'a SceneLibrary,
     document: &'a Document,
     /// The scenes whose origin holds a newer version, for the Update button.
     outdated: &'a BTreeMap<SceneId, NewVersion>,
@@ -37,7 +33,6 @@ pub struct GraphContent<'a> {
 
 impl<'a> GraphContent<'a> {
     pub fn new(
-        library: &'a SceneLibrary,
         document: &'a Document,
         outdated: &'a BTreeMap<SceneId, NewVersion>,
         commands: &'a mut CommandQueue,
@@ -45,7 +40,6 @@ impl<'a> GraphContent<'a> {
         highlighted: Option<NodeId>,
     ) -> Self {
         Self {
-            library,
             document,
             outdated,
             commands,
@@ -150,21 +144,6 @@ impl NodeContent for GraphContent<'_> {
                 Stroke::new(3.0, ui.visuals().warn_fg_color),
                 StrokeKind::Outside,
             );
-        }
-    }
-
-    fn body(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
-        match node.authored() {
-            AuthoredNode::Scene(_) => {}
-            AuthoredNode::Switcher(switcher) => draw_switcher_body(
-                ui,
-                switcher,
-                node.active_card(),
-                id,
-                self.library,
-                self.document,
-                self.commands,
-            ),
         }
     }
 

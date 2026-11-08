@@ -63,21 +63,6 @@ pub const GENERATOR: &str = r#"/*
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
-/// The three pin names that make a node a switcher transition.
-pub const TRANSITION: &str = r#"/*
-{
-  "DESCRIPTION": "crossfade",
-  "CATEGORIES": [],
-  "INPUTS": [
-{ "NAME": "startImage", "TYPE": "image" },
-{ "NAME": "endImage", "TYPE": "image" },
-{ "NAME": "progress", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0 }
-  ]
-}
-*/
-void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endImage), progress); }
-"#;
-
 /// Valid ISF metadata around GLSL that does not compile: the user's
 /// mistake, not a bug of ours.
 pub const BROKEN: &str = r#"/*
@@ -114,9 +99,6 @@ pub fn library() -> SceneLibrary {
         )
         .unwrap();
     library
-        .add_or_replace_isf(&def_id("crossfade.fs"), TRANSITION.into())
-        .unwrap();
-    library
         .add_or_replace_isf(&def_id("broken.fs"), BROKEN.into())
         .unwrap();
     library
@@ -126,7 +108,7 @@ pub fn library() -> SceneLibrary {
 pub fn copy(document: &mut Document, name: &str) -> SceneId {
     let library = library();
     let entry = library.find(&def_id(name)).unwrap();
-    let version = NewVersion::of_entry(entry).unwrap();
+    let version = NewVersion::of_entry(entry);
     if let Some(id) = document.existing_copy(&version.origin) {
         return id;
     }
@@ -149,7 +131,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .unwrap();
     let (entry, _) =
         SceneInLibrary::parse(std::path::Path::new("nodes"), &def_id(name), source).unwrap();
-    let version = NewVersion::of_entry(&entry).unwrap();
+    let version = NewVersion::of_entry(&entry);
     for edit in document.update_edits(scene, version).unwrap() {
         edit.apply(document).unwrap();
     }

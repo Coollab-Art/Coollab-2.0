@@ -5,7 +5,4 @@
 //! what any app would want belongs in `compiler` or `scene-format`. See
 //! `214-Scene Formats.md`.
 
-mod node_config;
 pub mod ui_graph;
-
-pub use node_config::NodeConfig;

@@ -25,7 +25,6 @@ pub mod process;
 pub mod project;
 pub mod render;
 pub mod scene;
-pub mod switcher;
 pub mod tasks;
 pub mod user_settings;
 pub mod window;
@@ -35,8 +34,6 @@ use crate::document::{
     AssetFile, AssetId, AuthoredNode, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
     PortableScene, SceneId, SceneNode, new_scene_id,
 };
-use crate::node_graph::SwitcherNode;
-use coollab_formats::NodeConfig;
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::NodeDefinition;
@@ -209,9 +206,7 @@ fn ensure_copy(ctx: &mut CommandContext, definition: &SceneInLibraryId) -> Resul
     let entry = ctx.library.find(definition).with_internal_context(|| {
         format!("copying {}, which the library lacks", definition.name)
     })?;
-    let version = NewVersion::of_entry(entry).with_internal_context(|| {
-        format!("{} is a builtin, which is never copied", definition.name)
-    })?;
+    let version = NewVersion::of_entry(entry);
     if let Some(existing) = ctx.document.existing_copy(&version.origin) {
         return Ok(existing);
     }
@@ -229,28 +224,15 @@ fn add_file_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<Scen
     Ok(id)
 }
 
-/// What placing the library entry at `definition` puts in the graph: a node
-/// running the project's copy of it, or for a builtin, the builtin. The one
-/// place the mapping lives - a definition whose default needs structural
-/// state authored needs a node that can hold it.
+/// What placing `placing` puts in the graph: a node running the project's
+/// copy of a library entry, or a scene of the project.
 fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNode> {
-    let config = match placing {
-        Placing::Library(entry) => ctx
-            .library
-            .find(entry)
-            .map(|entry| entry.default_config.clone()),
-        Placing::Scene(scene) => ctx
-            .document
-            .definition(*scene)
-            .map(|_| NodeConfig::Plain(())),
-    }
-    .with_context(|| format!("{} is gone", placing.name()))?;
-    Ok(match config {
-        NodeConfig::Plain(()) => AuthoredNode::Scene(SceneNode {
-            scene: placing.scene(ctx)?,
-        }),
-        NodeConfig::Switcher { .. } => AuthoredNode::Switcher(SwitcherNode::new()),
-    })
+    placing
+        .definition(ctx)
+        .with_context(|| format!("{} is gone", placing.name()))?;
+    Ok(AuthoredNode::Scene(SceneNode {
+        scene: placing.scene(ctx)?,
+    }))
 }
 
 /// Adds `nodes` to `scene`, moved by `offset`, with their pin values and the

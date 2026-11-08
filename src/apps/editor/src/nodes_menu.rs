@@ -3,7 +3,6 @@ use crate::command::{CommandQueue, commands};
 use crate::document::Document;
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use coollab_scenes::{SceneInLibrary, SceneLibrary};
-use scene_format::NodeDefinition;
 
 /// The menu's two places nodes come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -53,22 +52,10 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
     response
 }
 
-/// The grid of every node the caller accepts, from the library or the
-/// project, as the user picks at the top. Returns the node the user picked,
-/// if any.
-///
-/// `accepts` is how a menu is constrained to a role: the canvas menu takes
-/// everything, a switcher's "+" takes only generators. It is a
-/// question about the node itself - its pins - rather than about which list it
-/// was filed under, so a node answers it whatever family it comes from.
-pub fn nodes_menu(
-    ui: &mut egui::Ui,
-    library: &SceneLibrary,
-    document: &Document,
-    accepts: impl Fn(&NodeDefinition) -> bool,
-) -> Option<Placing> {
-    // The menu's choice, kept while it is closed: per menu (a switcher's
-    // card menu and the canvas's are distinct).
+/// The grid of every node, from the library or the project, as the user
+/// picks at the top. Returns the node the user picked, if any.
+fn nodes_menu(ui: &mut egui::Ui, library: &SceneLibrary, document: &Document) -> Option<Placing> {
+    // The menu's choice, kept while it is closed.
     let source_id = ui.id().with("nodes_menu_source");
     let mut source: Source = ui.data(|data| data.get_temp(source_id)).unwrap_or_default();
     ui.horizontal(|ui| {
@@ -78,21 +65,16 @@ pub fn nodes_menu(
     ui.data_mut(|data| data.insert_temp(source_id, source));
     ui.separator();
     match source {
-        Source::Library => library_menu(ui, library, accepts),
-        Source::Project => project_menu(ui, document, accepts),
+        Source::Library => library_menu(ui, library),
+        Source::Project => project_menu(ui, document),
     }
 }
 
 /// The scenes the user brought into the project.
-fn project_menu(
-    ui: &mut egui::Ui,
-    document: &Document,
-    accepts: impl Fn(&NodeDefinition) -> bool,
-) -> Option<Placing> {
+fn project_menu(ui: &mut egui::Ui, document: &Document) -> Option<Placing> {
     let imported: Vec<(&str, Placing)> = document
         .imported_scenes()
         .into_iter()
-        .filter(|(_, _, definition)| accepts(definition))
         .map(|(id, scene, _)| (scene.name(), Placing::Scene(id)))
         .collect();
     if imported.is_empty() {
@@ -130,11 +112,7 @@ fn node_grid<'a>(
     picked
 }
 
-fn library_menu(
-    ui: &mut egui::Ui,
-    library: &SceneLibrary,
-    accepts: impl Fn(&NodeDefinition) -> bool,
-) -> Option<Placing> {
+fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
     let mut picked: Option<Placing> = None;
 
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,
@@ -149,11 +127,7 @@ fn library_menu(
                     .categories
                     .iter()
                     .map(|category| {
-                        let nodes: Vec<&SceneInLibrary> = category
-                            .entries
-                            .iter()
-                            .filter(|entry| accepts(&entry.definition))
-                            .collect();
+                        let nodes: Vec<&SceneInLibrary> = category.entries.iter().collect();
                         (category.name.as_str(), nodes)
                     })
                     .filter(|(_, nodes)| !nodes.is_empty())
@@ -201,7 +175,7 @@ pub fn show_nodes_menu_modal(
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
-        if let Some(placing) = nodes_menu(ui, scene_library, document, |_| true) {
+        if let Some(placing) = nodes_menu(ui, scene_library, document) {
             picked = Some(placing);
             ui.close();
         }

@@ -1,6 +1,5 @@
 //! Which tabs the editor has, how they are laid out, and what each one draws.
 
-use coollab_scenes::SceneLibrary;
 use std::time::Duration;
 use utils::ImageSize;
 
@@ -20,7 +19,6 @@ pub enum Tab {
 }
 
 pub struct TabViewerImpl<'a> {
-    pub scene_library: &'a SceneLibrary,
     pub node_graph: &'a mut NodeGraphState,
     pub document: &'a Document,
     /// Where every tab puts what the user asked for. Read-only document,
@@ -65,7 +63,6 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 self.node_graph.show(
                     ui,
                     self.document,
-                    self.scene_library,
                     self.origins,
                     self.commands,
                     self.errors,

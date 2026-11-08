@@ -192,15 +192,14 @@ impl Origin {
 }
 
 impl NewVersion {
-    /// What a library entry holds; `None` for a builtin, which is never
-    /// copied.
-    pub fn of_entry(entry: &SceneInLibrary) -> Option<Self> {
-        let source = entry.source()?.clone();
+    /// What a library entry holds.
+    pub fn of_entry(entry: &SceneInLibrary) -> Self {
+        let source = entry.source().clone();
         let origin = Origin::Library {
             entry: entry.id.clone(),
             content_hash: source.content_hash(),
         };
-        Some(Self { origin, source })
+        Self { origin, source }
     }
 
     /// What the user's file at `path` holds.

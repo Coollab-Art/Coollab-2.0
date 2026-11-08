@@ -67,7 +67,7 @@ pub enum UserCancel {
     Refused {
         /// What the task does and what cancelling it would break, shown to
         /// whoever finds Cancel unavailable: "It loads the library files:
-        /// cancelled, the node menu would offer only the builtin nodes".
+        /// cancelled, the nodes menu would offer nothing from the library".
         why: String,
     },
 }

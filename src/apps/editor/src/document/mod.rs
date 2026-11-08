@@ -445,8 +445,6 @@ impl Document {
 mod tests {
     use super::test_support::*;
     use super::*;
-    use crate::node_graph::{SwitcherCard, SwitcherNode};
-    use coollab_formats::NodeConfig;
 
     fn document() -> (Document, NodeIdMinter) {
         (Document::new(), NodeIdMinter::new().unwrap())
@@ -461,53 +459,6 @@ mod tests {
         let pins = document.node(post).unwrap().payload.input_pins();
         let names: Vec<&str> = pins.iter().map(|pin| pin.name()).collect();
         assert_eq!(names, vec!["inputImage"]);
-    }
-
-    /// The pin set follows what the user authored, not what the definition
-    /// declares: a switcher's transition brings its own pins with it, and the
-    /// editor has only the instance to learn that from.
-    #[test]
-    fn setting_a_transition_adds_the_pins_it_drives() {
-        let (mut document, mut minter) = document();
-        let id = minter.mint();
-        let pins_of = |document: &Document| {
-            document
-                .node(id)
-                .unwrap()
-                .payload
-                .input_pins()
-                .iter()
-                .map(|pin| pin.name().to_owned())
-                .collect::<Vec<_>>()
-        };
-
-        let mut switcher = SwitcherNode::new();
-        switcher
-            .cards
-            .push(SwitcherCard::new(copy(&mut document, "generator.fs"), 0));
-        Edit::AddNode {
-            id,
-            scene: scene(&mut document),
-            authored: AuthoredNode::Switcher(switcher.clone()),
-            pos: egui::Pos2::ZERO,
-        }
-        .apply(&mut document)
-        .unwrap();
-        let without = pins_of(&document);
-
-        switcher.transition = Some(copy(&mut document, "crossfade.fs"));
-        Edit::SetAuthored {
-            id,
-            authored: AuthoredNode::Switcher(switcher),
-        }
-        .apply(&mut document)
-        .unwrap();
-        let with = pins_of(&document);
-
-        assert!(with.len() > without.len());
-        for pin in without {
-            assert!(with.contains(&pin), "{pin} was lost");
-        }
     }
 
     #[test]
@@ -591,38 +542,6 @@ mod tests {
         assert_ne!(
             ui_graph.nodes[0].instance_label,
             ui_graph.nodes[1].instance_label
-        );
-    }
-
-    /// A switcher reaches the compiler like any other node, carrying the
-    /// scenes and transition the user authored on it.
-    #[test]
-    fn a_switcher_translates_with_its_scenes_and_transition() {
-        let (mut document, mut minter) = document();
-        let id = minter.mint();
-        let (generator, crossfade) = (
-            copy(&mut document, "generator.fs"),
-            copy(&mut document, "crossfade.fs"),
-        );
-        let mut switcher = SwitcherNode::new();
-        switcher.cards.push(SwitcherCard::new(generator, 0));
-        switcher.transition = Some(crossfade);
-        Edit::AddNode {
-            id,
-            scene: scene(&mut document),
-            authored: AuthoredNode::Switcher(switcher),
-            pos: egui::Pos2::ZERO,
-        }
-        .apply(&mut document)
-        .unwrap();
-
-        let (ui_graph, _) = document.to_ui_graph(id).unwrap();
-        assert_eq!(
-            ui_graph.nodes[0].config,
-            NodeConfig::Switcher {
-                scenes: vec![generator],
-                transition: Some(crossfade),
-            }
         );
     }
 

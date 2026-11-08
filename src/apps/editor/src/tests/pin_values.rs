@@ -1,9 +1,9 @@
 //! Values set on a node's pins: they live in the document, undo like any
 //! edit, and reach the graph through the blackboard.
 
-use super::{place, redo, reload_node_file, switcher_with_cards, undo};
+use super::{place, redo, reload_node_file, undo};
 use crate::command::CommandCompletion;
-use crate::command::commands::{graph, switcher};
+use crate::command::commands::graph;
 use crate::document::NodeId;
 use crate::document::test_support::POST_PROCESS_WITH_FLOAT;
 use crate::errors::StatusKey;
@@ -90,19 +90,6 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
             Ok(CommandCompletion::Unavailable { .. })
         ));
     }
-}
-
-#[test]
-fn a_card_click_sets_the_variable_the_switcher_reads() {
-    let mut editor = TestEditor::new();
-    let node = switcher_with_cards(&mut editor, 2);
-    editor
-        .run_command(switcher::SetActiveCard { node, index: 1 })
-        .unwrap();
-    assert!(matches!(
-        editor.pin_variable(node, "active_scene"),
-        Some(Value::Int(IntValue(1)))
-    ));
 }
 
 /// The shader changed the pin's type since the value was set: the pin falls

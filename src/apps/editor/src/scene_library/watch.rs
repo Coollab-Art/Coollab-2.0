@@ -35,8 +35,8 @@ pub fn watch_node_files(
 /// Starts watching the node folder, which loads the library: the watcher
 /// is built on the Blocking lane - it walks the whole folder - and handed to
 /// the editor on the Main lane, which loads its first batch like any later
-/// change. The editor starts with the builtin nodes only, so its window is
-/// up before any file is read.
+/// change. The editor starts with an empty library, so its window is up
+/// before any file is read.
 #[derive(Debug)]
 pub struct StartWatchingNodeFiles {
     pub roots: BTreeMap<Library, PathBuf>,
@@ -81,7 +81,7 @@ impl Task for StartWatchingNodeFiles {
 
     fn user_cancel(&self) -> UserCancel {
         UserCancel::Refused {
-            why: "It loads the library files: cancelled, the nodes menu would offer only the builtin nodes".to_owned(),
+            why: "It loads the library files: cancelled, the nodes menu would offer nothing from the library".to_owned(),
         }
     }
 
@@ -95,7 +95,7 @@ impl Task for StartWatchingNodeFiles {
         task.main(|editor: &mut EditorState| match watched {
             Ok(watcher) => editor.watch_node_files(watcher),
             // Where the user looks: with no library files, the nodes menu
-            // offers only the builtins.
+            // offers nothing from the library.
             // Reported here, where the fix is known; the task then ends `Ok`,
             // so it is not reported a second time as a failure nobody read.
             Err(error) => {

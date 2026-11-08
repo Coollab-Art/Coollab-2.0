@@ -5,18 +5,15 @@
 //! The canvas is an `egui_noodle::Canvas`; it reports what the user did as
 //! events, and this module turns each into a command - it never touches the
 //! document itself. The drawing is split off: `style` builds the
-//! `CanvasStyle`, `content` says how each node looks (pins, title, body), and
-//! `switcher` holds the switcher node and its card-row body.
+//! `CanvasStyle`, and `content` says how each node looks (pins, title).
 //!
 //! Why the canvas is `egui-noodle` and not `egui-snarl`: `175-Node Graph Canvas.md`.
 
 mod content;
 mod scene_bar;
 mod style;
-mod switcher;
 
 pub use content::GraphContent;
-pub use switcher::*;
 
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
@@ -25,7 +22,6 @@ use crate::document::{Document, GraphNode, NodeId, SceneId};
 use crate::errors::{Errors, take_highlighted_node};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
-use coollab_scenes::SceneLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,
@@ -126,7 +122,6 @@ impl NodeGraphState {
         &mut self,
         ui: &mut Ui,
         document: &Document,
-        library: &SceneLibrary,
         origins: &Origins,
         commands: &mut CommandQueue,
         errors: &Errors,
@@ -143,7 +138,6 @@ impl NodeGraphState {
             ui,
             graph,
             &mut GraphContent::new(
-                library,
                 document,
                 &origins.updates,
                 commands,

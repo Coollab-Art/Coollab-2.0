@@ -1,14 +1,12 @@
 //! Commands nothing else here runs: each does what it says, and undo takes
 //! it back.
 
-use super::{
-    generator_into_post, node_pos, nodes, place, preview_root, switcher_with_cards, undo, wires,
-};
-use crate::command::commands::{canvas, graph, switcher, tasks};
+use super::{generator_into_post, node_pos, nodes, place, preview_root, undo, wires};
+use crate::command::commands::{canvas, graph, tasks};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{def_id, image_output, wire};
-use crate::document::{NodeId, input_id, output_id};
-use crate::node_graph::{DanglingWire, SwitcherNode};
+use crate::document::{input_id, output_id};
+use crate::node_graph::DanglingWire;
 use crate::test_harness::TestEditor;
 use egui::{Pos2, Vec2};
 use std::collections::BTreeSet;
@@ -98,54 +96,6 @@ fn selecting_a_single_node_previews_it_without_an_undo_entry() {
         [generator].into(),
         "the undo took the last node placed"
     );
-}
-
-fn switcher_node(editor: &TestEditor, node: NodeId) -> SwitcherNode {
-    editor
-        .document()
-        .node(node)
-        .unwrap()
-        .payload
-        .switcher()
-        .unwrap()
-        .clone()
-}
-
-fn active_card(editor: &TestEditor, node: NodeId) -> Option<usize> {
-    editor.document().node(node).unwrap().payload.active_card()
-}
-
-#[test]
-fn a_switchers_cards_and_transition_are_edits_undo_takes_back() {
-    let mut editor = TestEditor::new();
-    let node = switcher_with_cards(&mut editor, 2);
-    assert_eq!(switcher_node(&editor, node).cards.len(), 2);
-
-    editor
-        .run_command(switcher::SetActiveCard { node, index: 1 })
-        .unwrap();
-    editor
-        .run_command(switcher::SetTransition {
-            node,
-            placing: Some(def_id("crossfade.fs").into()),
-        })
-        .unwrap();
-    // Replacing the switcher for its transition keeps the active card, a
-    // value set on its pin rather than part of what it is built from.
-    assert_eq!(active_card(&editor, node), Some(1));
-    let transition = switcher_node(&editor, node).transition.unwrap();
-    let origin = editor.document().scene(transition).unwrap().origin();
-    assert_eq!(
-        origin.and_then(|origin| origin.entry()).cloned(),
-        Some(def_id("crossfade.fs"))
-    );
-
-    undo(&mut editor);
-    assert_eq!(switcher_node(&editor, node).transition, None);
-    undo(&mut editor);
-    assert_eq!(active_card(&editor, node), Some(0));
-    undo(&mut editor);
-    assert_eq!(switcher_node(&editor, node).cards.len(), 1);
 }
 
 #[test]

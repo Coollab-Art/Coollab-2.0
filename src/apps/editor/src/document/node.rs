@@ -2,13 +2,10 @@
 //! and the pin ids and helpers the commands place nodes with.
 
 use super::{NodeId, SceneId};
-use crate::node_graph::{ACTIVE_SCENE, SwitcherNode};
 use compiler::data_graph::{DataNode, ErasedDataNode};
 use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler::variable_id_of_unwired_pin;
-use coollab_formats::NodeConfig;
 use coollab_formats::ui_graph::instantiate;
-use coollab_scenes::switcher_definition_id;
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::{NodeDefinition, ResolvedScenes};
@@ -48,23 +45,14 @@ pub struct GraphNode {
 pub enum AuthoredNode {
     /// Runs a scene of the project: a copy of a library entry, for now.
     Scene(SceneNode),
-    /// A row of scene cards. The user clicks one to make it active, and the
-    /// switcher crossfades to it. See [[Image Switcher (Launchpad Node)]].
-    Switcher(SwitcherNode),
     // Future: Gradient, ImagePreview, ScriptBlock, ...
 }
 
 impl AuthoredNode {
-    /// The project's scenes it runs: its own, a switcher's cards and
-    /// transition.
+    /// The project's scenes it runs.
     pub fn scenes(&self) -> Vec<SceneId> {
         match self {
             AuthoredNode::Scene(node) => vec![node.scene],
-            AuthoredNode::Switcher(switcher) => {
-                let mut scenes = switcher.scenes();
-                scenes.extend(switcher.transition);
-                scenes
-            }
         }
     }
 
@@ -73,12 +61,6 @@ impl AuthoredNode {
     pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
         match &mut self {
             AuthoredNode::Scene(node) => node.scene = rename(node.scene),
-            AuthoredNode::Switcher(switcher) => {
-                for card in &mut switcher.cards {
-                    card.scene = rename(card.scene);
-                }
-                switcher.transition = switcher.transition.map(&rename);
-            }
         }
         self
     }
@@ -113,14 +95,13 @@ impl GraphNode {
 
     pub(super) fn reinstantiate(&mut self, scenes: &ResolvedScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
-        self.instance = instantiate(scenes, &self.config(), &self.instance_label).ok();
+        self.instance = instantiate(scenes, self.scene(), &self.instance_label).ok();
     }
 
-    /// What the node is called: its scene's name, or what it is.
+    /// What the node is called: its scene's name.
     pub fn name(&self, scenes: &ResolvedScenes) -> String {
         match &self.authored {
             AuthoredNode::Scene(node) => scenes.name(node.scene).to_owned(),
-            AuthoredNode::Switcher(_) => switcher_definition_id().name,
         }
     }
 
@@ -130,13 +111,6 @@ impl GraphNode {
 
     pub fn authored(&self) -> &AuthoredNode {
         &self.authored
-    }
-
-    pub fn switcher(&self) -> Option<&SwitcherNode> {
-        match &self.authored {
-            AuthoredNode::Scene(_) => None,
-            AuthoredNode::Switcher(switcher) => Some(switcher),
-        }
     }
 
     /// The value set on `input`; `None` when it is at its default.
@@ -176,19 +150,6 @@ impl GraphNode {
         }
     }
 
-    /// Which card a switcher shows: the value of its `active_scene` pin. `None`
-    /// for a node that is not a switcher, and for a value naming no card,
-    /// which `graph.set_pin_value` allows.
-    pub fn active_card(&self) -> Option<usize> {
-        self.switcher()?;
-        let pin = self.input_pin(input_id(ACTIVE_SCENE))?;
-        let (value, _) = self.pin_value_or_default(pin, pin.metadata()?);
-        match value.as_ref() {
-            Value::Int(index) => usize::try_from(index.0).ok(),
-            _ => None,
-        }
-    }
-
     /// The variable the compiled graph reads `pin` through while nothing is
     /// wired into it - the id `compiler::plug_inputs` declares it under.
     pub fn unwired_pin_variable(&self, pin: &dyn InputPinView) -> VariableId {
@@ -200,14 +161,10 @@ impl GraphNode {
         self.authored.scenes()
     }
 
-    /// What the user authored, in the form `coollab-formats` instantiates.
-    pub fn config(&self) -> NodeConfig<SceneId> {
+    /// The scene it places, which `coollab-formats` instantiates.
+    pub fn scene(&self) -> SceneId {
         match &self.authored {
-            AuthoredNode::Scene(node) => NodeConfig::Plain(node.scene),
-            AuthoredNode::Switcher(switcher) => NodeConfig::Switcher {
-                scenes: switcher.scenes(),
-                transition: switcher.transition,
-            },
+            AuthoredNode::Scene(node) => node.scene,
         }
     }
 

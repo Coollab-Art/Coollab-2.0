@@ -420,8 +420,8 @@ impl PreviewSource for RuntimePreview<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
     topology_revision: u64,
-    /// A switcher's scenes and transition live in its payload, so they change
-    /// what compiles just as a wire does.
+    /// Which scene each node places, and the version of each scene, live
+    /// outside the topology, so they change what compiles just as a wire does.
     payload_key: u64,
     preview_root: Option<NodeId>,
     /// `fault.compile_error`: switching it recompiles.

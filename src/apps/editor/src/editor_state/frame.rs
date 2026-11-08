@@ -212,7 +212,6 @@ impl EditorState {
 
         let style = egui_dock::Style::from_egui(ui.style());
         let mut viewer = TabViewerImpl {
-            scene_library,
             node_graph,
             document,
             commands,

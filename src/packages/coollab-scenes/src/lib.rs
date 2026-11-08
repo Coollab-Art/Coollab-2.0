@@ -13,8 +13,6 @@ mod source;
 
 pub use source::FileSource;
 
-use compiler::ir::DtnSwitcher;
-use coollab_formats::NodeConfig;
 use isf::IsfSource;
 use scene_format::{FileOnDisk, NodeDefinition, SceneFormat};
 use std::collections::BTreeMap;
@@ -61,19 +59,14 @@ pub struct Category {
     pub entries: Vec<SceneInLibrary>,
 }
 
-/// A scene at its place in a library: what a node running it runs, how a
-/// freshly placed one starts, and what a project copies of it.
+/// A scene at its place in a library: what a node running it runs, and what
+/// a project copies of it.
 #[derive(Debug, Clone)]
 pub struct SceneInLibrary {
     pub id: SceneInLibraryId,
     pub definition: NodeDefinition,
-    /// Also what tells the editor which kind of node this is: a node whose pins
-    /// are all there is to it gets `Plain`. Without its keys: the one a plain
-    /// node names is the entry itself.
-    pub default_config: NodeConfig<()>,
-    /// What the library read it from: what a project copies. `None` for a
-    /// builtin, which has no file.
-    source: Option<FileSource<FileOnDisk>>,
+    /// What the library read it from: what a project copies.
+    source: FileSource<FileOnDisk>,
 }
 
 impl SceneInLibrary {
@@ -110,54 +103,21 @@ impl SceneInLibrary {
         let entry = Self {
             id: id.clone(),
             definition,
-            default_config: NodeConfig::Plain(()),
-            source: Some(source),
+            source,
         };
         Ok((entry, warnings))
     }
 
-    /// What a node placed from it starts with.
-    pub fn default_config(&self) -> NodeConfig<SceneInLibraryId> {
-        self.default_config.map_keys(|()| self.id.clone())
-    }
-
-    /// What a project copies of it; `None` for a builtin, which is never
-    /// copied.
-    pub fn source(&self) -> Option<&FileSource<FileOnDisk>> {
-        self.source.as_ref()
+    /// What a project copies of it.
+    pub fn source(&self) -> &FileSource<FileOnDisk> {
+        &self.source
     }
 
     /// Of what it was read from, so a reload of the same content changes
-    /// nothing: an editor saving a file it did not change. `None` for a
-    /// builtin.
-    pub fn content_hash(&self) -> Option<u64> {
-        self.source.as_ref().map(FileSource::content_hash)
+    /// nothing: an editor saving a file it did not change.
+    pub fn content_hash(&self) -> u64 {
+        self.source.content_hash()
     }
-}
-
-/// The Switcher builtin's identity - what the editor places, and what it looks
-/// a placed one's pins up by.
-pub fn switcher_definition_id() -> SceneInLibraryId {
-    SceneInLibraryId {
-        library: Library::Builtin,
-        tab: "Builtin".to_owned(),
-        category: "Control".to_owned(),
-        name: "Switcher".to_owned(),
-    }
-}
-
-/// The nodes that are not read off disk. Seeded into every library.
-fn builtin_entries() -> Vec<SceneInLibrary> {
-    let switcher = switcher_definition_id();
-    vec![SceneInLibrary {
-        definition: NodeDefinition::new(switcher.name.clone(), Box::new(DtnSwitcher::new())),
-        default_config: NodeConfig::Switcher {
-            scenes: vec![],
-            transition: None,
-        },
-        source: None,
-        id: switcher,
-    }]
 }
 
 /// The folders entries are read from.
@@ -175,8 +135,6 @@ fn builtin_entries() -> Vec<SceneInLibrary> {
     schemars::JsonSchema,
 )]
 pub enum Library {
-    /// The nodes made in code, not read off disk: never copied, no folder.
-    Builtin,
     /// The library we ship.
     Shipped,
     /// The user's own folder.
@@ -247,23 +205,15 @@ impl SceneInLibraryId {
 }
 
 impl SceneLibrary {
-    /// With the shipped nodes in `builtin_root`; the user's library has no
+    /// With the shipped scenes in `shipped_root`; the user's library has no
     /// folder until [`Self::with_user_root`].
-    pub fn new(builtin_root: impl Into<PathBuf>) -> Self {
-        let mut library = Self {
+    pub fn new(shipped_root: impl Into<PathBuf>) -> Self {
+        Self {
             tabs: vec![],
             shadowed: vec![],
-            roots: BTreeMap::from([(Library::Shipped, builtin_root.into())]),
+            roots: BTreeMap::from([(Library::Shipped, shipped_root.into())]),
             revision: 0,
-        };
-        // Seeded once: a builtin has no file under the roots, so nothing a
-        // hot-reload does can drop it.
-        for entry in builtin_entries() {
-            get_or_create_tab_mut(&mut library.tabs, &entry.id.tab)
-                .get_or_create_category_mut(&entry.id.category)
-                .add_or_replace_entry(entry);
         }
-        library
     }
 
     pub fn with_user_root(mut self, root: impl Into<PathBuf>) -> Self {
@@ -305,10 +255,9 @@ impl SceneLibrary {
     /// the library already has changes nothing, not even the revision.
     pub fn add_or_replace_entry(&mut self, entry: SceneInLibrary) {
         let content_hash = entry.content_hash();
-        if content_hash.is_some()
-            && self
-                .find(&entry.id)
-                .is_some_and(|known| known.content_hash() == content_hash)
+        if self
+            .find(&entry.id)
+            .is_some_and(|known| known.content_hash() == content_hash)
         {
             return;
         }
@@ -511,20 +460,6 @@ void main() { gl_FragColor = vec4(1.0); }
 void main() { gl_FragColor = vec4(0.0); }
 "#;
 
-    const TRANSITION_ISF: &str = r#"/*
-{
-  "DESCRIPTION": "crossfade",
-  "CATEGORIES": [],
-  "INPUTS": [
-    { "NAME": "startImage", "TYPE": "image" },
-    { "NAME": "endImage", "TYPE": "image" },
-    { "NAME": "progress", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0 }
-  ]
-}
-*/
-void main() { gl_FragColor = vec4(0.0); }
-"#;
-
     fn def_id(tab: &str, category: &str, name: &str) -> SceneInLibraryId {
         SceneInLibraryId {
             library: Library::Shipped,
@@ -565,11 +500,7 @@ void main() { gl_FragColor = vec4(0.0); }
         let id = def_id("2D", "Test", "generator");
         lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
         assert_eq!(lib.find(&id).unwrap().id, id);
-        assert_eq!(
-            lib.entries().filter(|entry| entry.id == id).count(),
-            1,
-            "listed once, alongside the builtins every library is seeded with"
-        );
+        assert_eq!(lib.entries().filter(|entry| entry.id == id).count(), 1);
     }
 
     #[test]
@@ -654,60 +585,15 @@ void main() { gl_FragColor = vec4(0.0); }
         assert!(lib.find(&id).is_none());
     }
 
-    /// The library is not only what is on disk: the nodes that have no file
-    /// are seeded in, and a hot-reload cannot drop them since no path names
-    /// them.
-    #[test]
-    fn the_switcher_is_in_every_library() {
-        let switcher = switcher_definition_id();
-        let lib = library();
-        assert!(lib.find(&switcher).is_some());
-        assert_eq!(
-            lib.find(&switcher).unwrap().default_config(),
-            NodeConfig::Switcher {
-                scenes: vec![],
-                transition: None
-            }
-        );
-    }
-
-    /// The roles a switcher's two menus filter by, read off the pins rather
-    /// than off which list a node was filed under.
-    #[test]
-    fn a_generator_is_a_generator_and_a_transition_is_a_transition() {
-        let mut lib = library();
-        let generator = def_id("2D", "Test", "generator");
-        let post = def_id("2D", "Test", "post");
-        let crossfade = def_id("2D", "Test", "crossfade");
-        lib.add_or_replace_isf(&generator, GENERATOR_ISF.into())
-            .unwrap();
-        lib.add_or_replace_isf(&post, POST_PROCESS_ISF.into())
-            .unwrap();
-        lib.add_or_replace_isf(&crossfade, TRANSITION_ISF.into())
-            .unwrap();
-
-        assert!(lib.find(&generator).unwrap().definition.is_generator());
-        assert!(
-            !lib.find(&post).unwrap().definition.is_generator(),
-            "it takes an image"
-        );
-        assert!(!lib.find(&generator).unwrap().definition.is_transition());
-        assert!(lib.find(&crossfade).unwrap().definition.is_transition());
-        assert!(
-            !lib.find(&crossfade).unwrap().definition.is_generator(),
-            "a transition takes images, so it cannot be a generator"
-        );
-    }
-
     /// `NodeDefinition::default_instance` hands out the prototype and calls it
     /// the node a freshly placed instance would be. That is only true for as
-    /// long as instantiating the default config produces the same pins, and
-    /// nothing but this test holds the two together - a switcher builds its
-    /// node rather than cloning the prototype, so they could drift.
+    /// long as instantiating a scene produces the same pins, and nothing but
+    /// this test holds the two together - a node built rather than cloned
+    /// could drift.
     #[test]
     fn the_prototype_is_the_default_instance() {
         // Names and types, since that is all the callers of `default_instance`
-        // - the menus' role filters, a wire dropped on a menu entry - read.
+        // - a wire dropped on a menu entry - read.
         let pins_of = |node: &dyn DataNode| {
             let inputs: Vec<_> = node
                 .input_pins()
@@ -741,8 +627,7 @@ void main() { gl_FragColor = vec4(0.0); }
             );
         }
         for (id, entry) in ids {
-            let config = entry.default_config.map_keys(|()| id);
-            let instance = instantiate(&scenes, &config, "instance").unwrap();
+            let instance = instantiate(&scenes, id, "instance").unwrap();
             assert_eq!(
                 pins_of(entry.definition.default_instance()),
                 pins_of(instance.as_ref()),
@@ -856,7 +741,7 @@ void main() { gl_FragColor = vec4(0.0); }
         let id = def_id("2D", "Test", "a.fs");
         let hash = || {
             let (entry, _) = SceneInLibrary::parse(root.path(), &id, GENERATOR_ISF).unwrap();
-            entry.content_hash().unwrap()
+            entry.content_hash()
         };
         let without = hash();
         std::fs::write(folder.join("a.vs"), "void main() {}").unwrap();

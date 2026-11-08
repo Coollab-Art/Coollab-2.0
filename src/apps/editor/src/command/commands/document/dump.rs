@@ -76,12 +76,6 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
 fn node_json(id: NodeId, node: &Node<GraphNode>) -> serde_json::Value {
     let payload = match node.payload.authored() {
         AuthoredNode::Scene(node) => json!({ "scene": node.scene }),
-        AuthoredNode::Switcher(switcher) => json!({
-            "switcher": {
-                "cards": switcher.scenes(),
-                "transition": switcher.transition,
-            }
-        }),
     };
     // By pin name; a value whose pin is gone shows its input id.
     let pin_values: serde_json::Map<String, serde_json::Value> = node

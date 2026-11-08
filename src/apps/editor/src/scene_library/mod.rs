@@ -231,7 +231,6 @@ pub fn apply_node_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, Edit, NewVersion, SceneId, new_scene_id};
-    use coollab_formats::NodeConfig;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
 
     const GENERATOR: &str = r#"/*
@@ -284,75 +283,24 @@ void main() { gl_FragColor = vec4(1.0); }
 
     /// Every entry of `library` placed in a fresh project, the way a command
     /// places it: a project runs its own copies, never the library's files
-    /// (`211-Scenes and Library Copies.md`). Each entry's config, naming the
-    /// project's scenes, with the project to compile against.
-    fn placed_in_a_project(
-        library: &SceneLibrary,
-    ) -> (Document, Vec<(SceneInLibraryId, NodeConfig<SceneId>)>) {
+    /// (`211-Scenes and Library Copies.md`). Each entry's copy in the project,
+    /// with the project to compile against.
+    fn placed_in_a_project(library: &SceneLibrary) -> (Document, Vec<(SceneInLibraryId, SceneId)>) {
         let mut document = Document::new();
         let mut placed = Vec::new();
         for entry in library.entries() {
-            // A builtin has nothing to copy; its config names no scene.
-            let scene = match NewVersion::of_entry(entry) {
-                Some(version) => {
-                    let (scene, edits) =
-                        document.scene_from(&entry.id.name, version, None).unwrap();
-                    for edit in edits {
-                        edit.apply(&mut document).unwrap();
-                    }
-                    let id = new_scene_id().unwrap();
-                    Edit::AddFileScene { id, scene }
-                        .apply(&mut document)
-                        .unwrap();
-                    Some(id)
-                }
-                None => None,
-            };
-            let config = entry
-                .default_config
-                .map_keys(|()| scene.expect("an entry placed as a scene has one to copy"));
-            placed.push((entry.id.clone(), config));
+            let version = NewVersion::of_entry(entry);
+            let (scene, edits) = document.scene_from(&entry.id.name, version, None).unwrap();
+            for edit in edits {
+                edit.apply(&mut document).unwrap();
+            }
+            let id = new_scene_id().unwrap();
+            Edit::AddFileScene { id, scene }
+                .apply(&mut document)
+                .unwrap();
+            placed.push((entry.id.clone(), id));
         }
         (document, placed)
-    }
-
-    /// A switcher filled the way the user fills it - shipped generators as its
-    /// scenes, a shipped transition to crossfade with - must compile. Placing
-    /// one alone (the test below) only proves the *empty* case.
-    #[test]
-    fn a_switcher_of_shipped_nodes_compiles() {
-        let scene_library = load_scene_library();
-        let (document, placed) = placed_in_a_project(&scene_library);
-        let scene_of = |id: &SceneInLibraryId| match placed.iter().find(|(entry, _)| entry == id) {
-            Some((_, NodeConfig::Plain(scene))) => *scene,
-            _ => panic!("{} was not placed as a scene", id.name),
-        };
-        let scenes: Vec<SceneId> = scene_library
-            .entries()
-            .filter(|entry| entry.definition.is_generator())
-            .take(2)
-            .map(|entry| scene_of(&entry.id))
-            .collect();
-        assert_eq!(scenes.len(), 2, "we ship at least two generators");
-        let transition = scene_library
-            .entries()
-            .find(|entry| entry.definition.is_transition())
-            .map(|entry| scene_of(&entry.id))
-            .expect("we ship at least one transition");
-
-        let ui_graph = UiGraph {
-            nodes: vec![UiNode {
-                instance_label: "switcher".to_owned(),
-                config: NodeConfig::Switcher {
-                    scenes,
-                    transition: Some(transition),
-                },
-            }],
-            connections: vec![],
-            root: UiNodeIndex(0),
-        };
-        let graph = build_data_graph(&ui_graph, document.resolved_scenes()).unwrap();
-        compiler::compile(Box::new(graph)).unwrap();
     }
 
     /// Every node we ship must survive the whole path the editor puts it
@@ -371,11 +319,11 @@ void main() { gl_FragColor = vec4(1.0); }
 
         let failures: Vec<String> = placed
             .iter()
-            .filter_map(|(entry, config)| {
+            .filter_map(|(entry, scene)| {
                 let ui_graph = UiGraph {
                     nodes: vec![UiNode {
                         instance_label: entry.name.clone(),
-                        config: config.clone(),
+                        scene: *scene,
                     }],
                     connections: vec![],
                     root: UiNodeIndex(0),

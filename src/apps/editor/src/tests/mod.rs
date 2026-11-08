@@ -15,7 +15,6 @@ mod history;
 mod import;
 mod keymap;
 mod library_copies;
-mod nodes_menu;
 mod palette;
 mod pin_values;
 mod preview;
@@ -81,25 +80,6 @@ fn redo(editor: &mut TestEditor) {
     editor
         .run_command(crate::command::commands::history::Redo)
         .unwrap();
-}
-
-/// A switcher with `cards` cards, each showing the test generator.
-fn switcher_with_cards(editor: &mut TestEditor, cards: usize) -> NodeId {
-    let scene = shown_scene(editor);
-    let node = editor.node(AddNode {
-        placing: coollab_scenes::switcher_definition_id().into(),
-        scene,
-        pos: Pos2::ZERO,
-    });
-    for _ in 0..cards {
-        editor
-            .run_command(crate::command::commands::switcher::AddCard {
-                node,
-                placing: def_id("generator.fs").into(),
-            })
-            .unwrap();
-    }
-    node
 }
 
 /// `content` loaded as the node file `name`, as the watcher hands an edit on.

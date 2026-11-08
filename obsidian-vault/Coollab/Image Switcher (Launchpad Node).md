@@ -1,3 +1,5 @@
+Out of the editor and the library until its [[Pin Semantic]] redesign brings it back: `DtnSwitcher` and `OpSwitcher` stay, with their graph tests, but no node places one.
+
 ![[{4BFFEB1F-6A6D-4489-8451-AD5CF882E586}.png]]
 
 ~~Un Image Switcher, pendant une transition, si au moins l'une des deux scènes est un [[Post-Process]] alors il doit générer les deux images en s'appliquant au layer d'en dessous, puis ensuite transitionner entre ces deux images. Alors que si les deux images sont des générateurs, alors on peut transitionner les images, et ensuite seulement blend avec le layer d'en dessous~~

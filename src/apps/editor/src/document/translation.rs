@@ -16,8 +16,8 @@ impl Document {
     /// A hash rather than a revision counter because it must cover *less* than
     /// every node edit: what was authored, not the pin values, which are
     /// blackboard variables the runtime reads - changing one must not
-    /// recompile, or switching a switcher's scene would build a fresh
-    /// `OpSwitcher` and discard the crossfade it had just started.
+    /// recompile, which would discard the state the simulation keeps, a
+    /// feedback trail.
     pub fn compilation_payload_key(&self) -> u64 {
         // A within-session comparison, never stored, so a hasher that is not
         // stable across Rust versions is fine here - unlike `VariableId`'s.
@@ -72,7 +72,7 @@ impl Document {
             .nodes()
             .map(|(_, node)| UiNode {
                 instance_label: node.payload.instance_label().to_owned(),
-                config: node.payload.config(),
+                scene: node.payload.scene(),
             })
             .collect();
 

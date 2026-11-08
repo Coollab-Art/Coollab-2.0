@@ -1,5 +1,4 @@
 use compiler::data_graph::{DataNode, ErasedDataNode};
-use runtime::operations::prelude::DataType;
 
 /// What a node runs: an instance of a scene with nothing authored on it, which
 /// placing the scene clones. Where it comes from - a library, a project - is
@@ -40,43 +39,6 @@ impl NodeDefinition {
     /// `the_prototype_is_the_default_instance` holds it to.
     pub fn default_instance(&self) -> &dyn DataNode {
         self.prototype.as_ref()
-    }
-
-    /// Makes an image out of nothing - what a switcher's scenes must be:
-    /// generators. A modifier would apply itself to some default image rather
-    /// than to the scene below, which is not what picking a scene means. See
-    /// [[Image Switcher (Launchpad Node)]].
-    // TODO(PinSemantic) a kind derived from the signature, not a pin scan.
-    pub fn is_generator(&self) -> bool {
-        self.produces_an_image()
-            && !self
-                .default_instance()
-                .input_pins()
-                .iter()
-                .any(|pin| pin.data_type() == DataType::Image)
-    }
-
-    /// Blends two images by a progress - what a switcher's transition must be.
-    /// Recognised by pin *name*, the project's existing convention (the ISF
-    /// compiler reads the same three), until a pin carries a real role - see
-    /// [[Pin Semantic]].
-    pub fn is_transition(&self) -> bool {
-        let pins = self.default_instance().input_pins();
-        let has = |name: &str, data_type: DataType| {
-            pins.iter()
-                .any(|pin| pin.name() == name && pin.data_type() == data_type)
-        };
-        self.produces_an_image()
-            && has("startImage", DataType::Image)
-            && has("endImage", DataType::Image)
-            && has("progress", DataType::Float)
-    }
-
-    fn produces_an_image(&self) -> bool {
-        self.default_instance()
-            .output_pin_specs()
-            .iter()
-            .any(|spec| spec.data_type == DataType::Image)
     }
 
     /// A fresh node for a graph. `instance_label` distinguishes it from the

@@ -2,7 +2,7 @@
 //! whatever happens to the library, and takes a newer version only when the
 //! user accepts it.
 
-use super::{place, reload_node_file, switcher_with_cards, undo};
+use super::{place, reload_node_file, undo};
 use crate::command::commands::{canvas, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
@@ -83,20 +83,6 @@ fn a_library_change_applies_only_once_accepted() {
 
     undo(&mut editor);
     assert_eq!(input_names(&editor, node), before);
-}
-
-#[test]
-fn a_switchers_cards_outlive_their_library_files() {
-    let mut editor = TestEditor::new();
-    let switcher = switcher_with_cards(&mut editor, 2);
-    editor.settle();
-
-    let mut editor = editor.restart();
-    editor
-        .scene_library_mut()
-        .remove_entry(&def_id("generator.fs"));
-    preview(&mut editor, switcher);
-    assert!(editor.take_error().is_none());
 }
 
 /// The 4x4 render of what `node` shows: what the preview would.

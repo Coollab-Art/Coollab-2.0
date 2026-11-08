@@ -104,7 +104,8 @@ impl Document {
     pub fn library_update(&self, scene: SceneId, library: &SceneLibrary) -> Option<NewVersion> {
         let origin = self.scenes.get(&scene)?.origin()?;
         let entry = library.find(origin.entry()?)?;
-        NewVersion::of_entry(entry).filter(|version| version.origin != *origin)
+        let version = NewVersion::of_entry(entry);
+        (version.origin != *origin).then_some(version)
     }
 
     /// The edits that bring the scene at `scene` to `version`, the newer
@@ -167,7 +168,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
 
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
     fn copy(document: &mut Document, entry: &SceneInLibrary, previous: Option<SceneId>) -> SceneId {
-        let version = NewVersion::of_entry(entry).unwrap();
+        let version = NewVersion::of_entry(entry);
         let id = previous.unwrap_or_else(|| new_scene_id().unwrap());
         let edits = match previous {
             Some(scene) => document.update_edits(scene, version).unwrap(),

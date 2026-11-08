@@ -54,7 +54,7 @@ These exist in the [[Compiler]] but need review and tests before they reach the 
 - [[Video Playback]] and [[Webcam]].
 - Audio reactivity: audio input, FFT, volume, per-channel - see [[Audio]] and [[Audio Analysis]].
 - [[ShaderToy]] import.
-- The [[Layer]] stack: a Coollab scene format (`coollab-formats`, `214-Scene Formats.md`) that lowers to a `DataGraph`; the old linker (`link.rs`) is deleted. Blocked on the question in [[Layer]] being settled first. (The [[Switcher]] half is no longer: `compile_switcher.rs` is gone, replaced by `NodeConfig::Switcher` in `ui_graph` - see [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md).)
+- The [[Layer]] stack: a Coollab scene format (`coollab-formats`, `214-Scene Formats.md`) that lowers to a `DataGraph`; the old linker (`link.rs`) is deleted. Blocked on the question in [[Layer]] being settled first. (The [[Switcher]] half is no longer: `compile_switcher.rs` is gone, replaced by `NodeConfig::Switcher` in `ui_graph` - see [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md) - itself gone since the switcher left the editor until its [[Pin Semantic]] redesign.)
 - Date, [[Frame Index]] and [[Render Size]] as user-visible source nodes - which is entangled with the Pin semantic question above, so it may not stay a node at all.
 - The [[Text]] extras: the per-character animators have no graph tests and no composite that reaches them (`DtnText` exposes no rich-text input pin), and only float-to-text exists among the value-to-text conversions.
 
@@ -69,7 +69,7 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 - An Inspector panel showing the parameters of the currently selected node / thing.
 	- A placeholder today - it has a tab and no content. `gradient_editor.rs` is dead code (`#[allow(dead_code)]`) waiting on it: a gradient parameter is what gives that widget a home again.
 - Right-clicking the nodes canvas opens the nodes menu, **centred on screen** rather than at the pointer.
-	- The switcher's "+" menu stays anchored to its button instead, since it belongs to one node. Worth revisiting if the two conventions feel inconsistent in use.
+	- The switcher's "+" menu stayed anchored to its button instead, since it belongs to one node - to reconsider when the switcher comes back to the editor with its [[Pin Semantic]] redesign.
 - This layout is what settled the docking-library choice - see `172-Editor UI Libraries.md`.
 - Tab names are Nodes / Inspector / Preview, provisionally. "Canvas" was preferred for the graph tab - it says *this is where you make your creation* - but in art software (Photoshop, Krita, Procreate) "canvas" means the picture itself, which here is the adjacent Preview tab, so the label would point at the wrong panel of the two. Revisiting it means renaming Preview to something that doesn't compete ("Render"? "Output"?), and renaming our own internal use of "canvas" - `egui-noodle`'s `Canvas` type.
 - The node canvas is [[egui-noodle]], our own crate; its open items live in that note.

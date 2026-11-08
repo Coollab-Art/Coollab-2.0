@@ -5,12 +5,11 @@
 //! from there on - resolving definitions, wiring pins, deciding what feeds the
 //! pins the user left alone - happens here, so it is testable without a UI.
 
-use crate::NodeConfig;
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
-use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, DtnSwitcher};
+use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
-use runtime::operations::prelude::{DtyFloat, DtyImage};
+use runtime::operations::prelude::DtyImage;
 use scene_format::{ResolvedScenes, SceneId};
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
@@ -27,8 +26,8 @@ pub struct UiNode {
     /// node's variable-ID scope, so two nodes sharing one produce colliding
     /// variable IDs - see [[Node Identity]].
     pub instance_label: String,
-    /// What the user authored on this instance beyond its wires.
-    pub config: NodeConfig<SceneId>,
+    /// The scene it places.
+    pub scene: SceneId,
 }
 
 /// A wire, from a node's output to a named input pin of another.
@@ -92,7 +91,7 @@ fn add_node(
     index: UiNodeIndex,
 ) -> Result<()> {
     let ui_node = node_at(ui_graph, index)?;
-    let mut node = instantiate(scenes, &ui_node.config, &ui_node.instance_label)?;
+    let mut node = instantiate(scenes, ui_node.scene, &ui_node.instance_label)?;
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         // The caller names the node.
@@ -144,84 +143,18 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
 }
 
 /// Resolve the scene and turn it into the node the compiler runs. The project
-/// already holds each scene in the form the compiler understands, so a node
-/// with nothing authored on it is just a clone of its prototype; only a node
-/// carrying structural state needs building.
+/// already holds each scene in the form the compiler understands, so the node
+/// is a clone of its prototype, labelled.
 ///
-/// **This is also where a UI gets a node's pins from.** They depend on what the
-/// user authored - a switcher has a `transition_duration` pin only once it has
-/// a transition - so there is nothing short of the instance that knows them,
-/// and no second path that could disagree with what compiles. See
+/// **This is also where a UI gets a node's pins from**, so there is no second
+/// path that could disagree with what compiles. See
 /// `181-Pins Belong to the Node.md`.
 pub fn instantiate(
     scenes: &ResolvedScenes,
-    config: &NodeConfig<SceneId>,
+    scene: SceneId,
     instance_label: &str,
 ) -> Result<Box<dyn ErasedDataNode>> {
-    match config {
-        NodeConfig::Plain(scene) => Ok(scenes.definition(*scene)?.instantiate(instance_label)),
-        NodeConfig::Switcher {
-            scenes: cards,
-            transition,
-        } => build_switcher(scenes, instance_label, cards, *transition),
-    }
-}
-
-/// A switcher's scenes and transition are *gated units*, not nodes of the graph
-/// it sits in: each is wrapped in a `DataGraph` of its own, with its unwired
-/// pins filled in there, so the whole unit compiles and runs independently.
-fn build_switcher(
-    scenes: &ResolvedScenes,
-    instance_label: &str,
-    cards: &[SceneId],
-    transition: Option<SceneId>,
-) -> Result<Box<dyn ErasedDataNode>> {
-    let mut switcher = DtnSwitcher::new();
-    switcher.label = Some(instance_label.to_owned());
-    switcher.subgraphs = cards
-        .iter()
-        .enumerate()
-        .map(|(index, card)| {
-            let label = format!("{instance_label} scene {index}");
-            Ok(Box::new(unit_around(scenes, *card, label, |_, _| Ok(()))?) as Box<_>)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    if let Some(transition) = transition {
-        let label = format!("{instance_label} transition");
-        // The names a transition's parameters arrive under. The same three the
-        // ISF compiler recognises - see `NodeDefinition::is_transition`.
-        let unit = unit_around(scenes, transition, label, |graph, node| {
-            let start = graph.add_input::<DtyImage>("startImage");
-            let end = graph.add_input::<DtyImage>("endImage");
-            let progress = graph.add_input::<DtyFloat>("progress");
-            node.input_pin("startImage")?.connect(start)?;
-            node.input_pin("endImage")?.connect(end)?;
-            node.input_pin("progress")?.connect(progress)?;
-            Ok(())
-        })?;
-        switcher.set_transition(Some(Box::new(unit)));
-    }
-    Ok(Box::new(switcher))
-}
-
-/// One node, alone in a `DataGraph` that is its whole compilation unit.
-/// `connect_parameters` wires the unit's own inputs into it before the
-/// leftovers are plugged, so a parameter is never mistaken for something the
-/// user left alone.
-fn unit_around(
-    scenes: &ResolvedScenes,
-    id: SceneId,
-    label: String,
-    connect_parameters: impl FnOnce(&mut DataGraph, &mut Box<dyn ErasedDataNode>) -> Result<()>,
-) -> Result<DataGraph> {
-    let mut graph = DataGraph::new();
-    let mut node = scenes.definition(id)?.instantiate(label);
-    connect_parameters(&mut graph, &mut node)?;
-    plug_unwired_image_inputs_with(&mut graph, &mut node, black_image)?;
-    plug_unwired_value_inputs_with_variables(&mut graph, &mut node)?;
-    let outputs = graph.add_erased_node(node);
-    graph.set_output(outputs.output_pin()?);
-    Ok(graph)
+    Ok(scenes.definition(scene)?.instantiate(instance_label))
 }
 
 /// The nodes `root` depends on, dependency-first (a post-order walk up the
@@ -296,32 +229,16 @@ void main() { gl_FragColor = vec4(amount, 0.0, 0.0, 1.0); }
 void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
-    const TRANSITION: &str = r#"/*
-{
-  "DESCRIPTION": "crossfade",
-  "CATEGORIES": [],
-  "INPUTS": [
-    { "NAME": "startImage", "TYPE": "image" },
-    { "NAME": "endImage", "TYPE": "image" },
-    { "NAME": "progress", "TYPE": "float", "DEFAULT": 0.0, "MIN": 0.0, "MAX": 1.0 }
-  ]
-}
-*/
-void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endImage), progress); }
-"#;
-
     const GENERATOR_ID: SceneId = SceneId::from_raw(1);
     const POST_ID: SceneId = SceneId::from_raw(2);
-    const TRANSITION_ID: SceneId = SceneId::from_raw(3);
-    const MISSING_ID: SceneId = SceneId::from_raw(4);
+    const MISSING_ID: SceneId = SceneId::from_raw(3);
 
-    /// What a project resolves its scenes to, here three ISFs.
+    /// What a project resolves its scenes to, here two ISFs.
     fn scenes() -> ResolvedScenes {
         let mut scenes = ResolvedScenes::new();
         for (id, name, fragment) in [
             (GENERATOR_ID, "generator.fs", GENERATOR),
             (POST_ID, "post.fs", POST_PROCESS),
-            (TRANSITION_ID, "crossfade.fs", TRANSITION),
         ] {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
             let definition = isf.definition(name).map(|(definition, _)| definition);
@@ -340,7 +257,7 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
     fn ui_node(scene: SceneId, instance_label: &str) -> UiNode {
         UiNode {
             instance_label: instance_label.into(),
-            config: NodeConfig::Plain(scene),
+            scene,
         }
     }
 
@@ -481,64 +398,6 @@ void main() { gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endI
                 },
             ],
             root: UiNodeIndex(1),
-        };
-        assert!(compile(&ui_graph).is_err());
-    }
-
-    /// The end-to-end shape the editor produces: a switcher whose scenes and
-    /// transition are library nodes, compiled into the tree of units the
-    /// runtime executes.
-    #[test]
-    fn a_switcher_compiles_with_its_scenes_and_transition() {
-        let ui_graph = UiGraph {
-            nodes: vec![UiNode {
-                instance_label: "switcher".into(),
-                config: NodeConfig::Switcher {
-                    scenes: vec![GENERATOR_ID, GENERATOR_ID],
-                    transition: Some(TRANSITION_ID),
-                },
-            }],
-            connections: vec![],
-            root: UiNodeIndex(0),
-        };
-
-        let graph = build_data_graph(&ui_graph, &scenes()).unwrap();
-        compiler::compile(Box::new(graph)).unwrap();
-    }
-
-    /// The two scenes above are the *same* definition, so they would share a
-    /// variable-ID scope if the units were not labelled apart - the collision
-    /// codegen rejects. See [[Node Identity]].
-    #[test]
-    fn two_scenes_of_the_same_definition_do_not_collide() {
-        let ui_graph = UiGraph {
-            nodes: vec![UiNode {
-                instance_label: "switcher".into(),
-                config: NodeConfig::Switcher {
-                    scenes: vec![GENERATOR_ID, GENERATOR_ID],
-                    transition: None,
-                },
-            }],
-            connections: vec![],
-            root: UiNodeIndex(0),
-        };
-        compile(&ui_graph).unwrap();
-    }
-
-    /// A node that is not a transition would be handed parameters it does not
-    /// declare, so building the unit fails rather than the frame doing.
-    #[test]
-    fn a_transition_that_is_not_one_is_an_error() {
-        let ui_graph = UiGraph {
-            nodes: vec![UiNode {
-                instance_label: "switcher".into(),
-                config: NodeConfig::Switcher {
-                    scenes: vec![GENERATOR_ID],
-                    transition: Some(POST_ID),
-                },
-            }],
-            connections: vec![],
-            root: UiNodeIndex(0),
         };
         assert!(compile(&ui_graph).is_err());
     }
