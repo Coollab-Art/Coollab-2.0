@@ -1,27 +1,63 @@
 //! Who a render pass writes into: the attachment's own texture when nothing
 //! else holds it, another one otherwise (`225-Ownership and In-Place
-//! Writes.md`). The image the chain starts from is a texture seeded into the
-//! store's free list, so a test can tell it apart without holding it.
+//! Writes.md`). The images a chain starts from get textures seeded into the
+//! store's free list, so a test can tell them apart without holding them.
 
 use super::*;
-use crate::operations::{OpColorAttachment, OpRenderPass, OpUninitializedImage};
+use crate::image_data::upload_spec;
+use crate::operations::{
+    OpColorAttachment, OpDepthStencilAttachment, OpRenderPass, OpUninitializedDepth,
+    OpUninitializedImage, uninitialized_depth_spec, uninitialized_image_spec,
+};
 use crate::operations::{OpRenderPipeline, ShaderStage};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 #[test]
 fn two_passes_chained_through_one_attachment_write_one_texture() {
-    let (mut sources, pins) = chain_sources();
-    let mut operations = pipeline_ops();
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),
-        color_attachment(output_of(3), Some(pins.red)),
-        render_pass(vec![output_of(4)], pins.vertex_end),
-        color_attachment(output_of(5), None),
-        render_pass(vec![output_of(6)], pins.vertex_end),
+        uninitialized_image(pins.render_size),                   // 3
+        color_attachment(output_of(3), Some(pins.red)),          // 4
+        render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
+        color_attachment(output_of(5), None),                    // 6
+        render_pass(vec![output_of(6)], None, pins.vertex_end), // 7
     ]);
-    let textures = chain_textures(function_of(operations, &mut sources, 7));
-    assert_eq!(textures.output, textures.seeded);
+    let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
+    assert_eq!(textures.output, textures.seeded[0]);
+    assert_eq!(textures.created_bytes, 0);
+}
+
+/// The first pass has two readers, one per output: each output is handed
+/// over to its own, so the second pass writes both in place.
+#[test]
+fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
+    let (mut sources, pins) = chain_sources();
+    let far = constant(&mut sources, Value::Float(FloatValue(1.0)));
+    let mut operations = pipeline_ops(Some(DEPTH_FORMAT));
+    operations.extend([
+        uninitialized_image(pins.render_size),          // 3
+        color_attachment(output_of(3), Some(pins.red)), // 4
+        uninitialized_depth(pins.render_size),          // 5
+        depth_attachment(output_of(5), Some(far)),      // 6
+        render_pass(vec![output_of(4)], Some(output_of(6)), pins.vertex_end), // 7
+        color_attachment(output_of(7), None),           // 8
+        depth_attachment(
+            OutputPinRef::Operation {
+                op: OpIndex(7),
+                output: 1,
+            },
+            None,
+        ), // 9
+        render_pass(vec![output_of(8)], Some(output_of(9)), pins.vertex_end), // 10
+    ]);
+    let textures = textures_after_one_frame(
+        function_of(operations, sources, 10),
+        &[color_spec(), depth_spec()],
+    );
+    assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
 }
 
@@ -29,51 +65,72 @@ fn two_passes_chained_through_one_attachment_write_one_texture() {
 /// copy, and the ring still holds what the first wrote.
 #[test]
 fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
-    let (mut sources, pins) = chain_sources();
-    let mut operations = pipeline_ops();
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),
-        color_attachment(output_of(3), Some(pins.red)),
-        render_pass(vec![output_of(4)], pins.vertex_end),
-        color_attachment(output_of(5), None),
-        render_pass(vec![output_of(6)], pins.vertex_end),
-        ring_write(output_of(5)),
+        uninitialized_image(pins.render_size),                   // 3
+        color_attachment(output_of(3), Some(pins.red)),          // 4
+        render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
+        color_attachment(output_of(5), None),                    // 6
+        render_pass(vec![output_of(6)], None, pins.vertex_end), // 7
+        ring_write(output_of(5)),                                // 8
     ]);
-    let textures = chain_textures(function_of(operations, &mut sources, 7));
-    assert_ne!(textures.output, textures.seeded);
-    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded));
+    let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
+    assert_ne!(textures.output, textures.seeded[0]);
+    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded[0]));
 }
 
 /// A cleared attachment a ring also holds: the pass writes a fresh texture,
 /// leaving the ring's.
 #[test]
 fn a_cleared_attachment_something_else_holds_is_replaced() {
-    let (mut sources, pins) = chain_sources();
-    let mut operations = pipeline_ops();
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),
-        ring_write(output_of(3)),
-        color_attachment(output_of(3), Some(pins.red)),
-        render_pass(vec![output_of(5)], pins.vertex_end),
+        uninitialized_image(pins.render_size),                   // 3
+        ring_write(output_of(3)),                                // 4
+        color_attachment(output_of(3), Some(pins.red)),          // 5
+        render_pass(vec![output_of(5)], None, pins.vertex_end), // 6
     ]);
-    let textures = chain_textures(function_of(operations, &mut sources, 6));
-    assert_ne!(textures.output, textures.seeded);
-    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded));
+    let textures = textures_after_one_frame(function_of(operations, sources, 6), &[color_spec()]);
+    assert_ne!(textures.output, textures.seeded[0]);
+    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded[0]));
+}
+
+/// A cleared attachment that is a CPU image: the pass writes a fresh
+/// texture, without uploading the pixels it clears.
+#[test]
+fn a_cleared_cpu_image_is_replaced_without_an_upload() {
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
+    operations.extend([
+        flat_color(pins.red, pins.render_size),                  // 3
+        color_attachment(output_of(3), Some(pins.red)),          // 4
+        render_pass(vec![output_of(4)], None, pins.vertex_end), // 5
+    ]);
+    let textures = textures_after_one_frame(
+        function_of(operations, sources, 5),
+        &[upload_spec(size(), FORMAT)],
+    );
+    assert_eq!(textures.output, textures.seeded[0]);
+    assert_eq!(textures.created_bytes, 0);
 }
 
 /// Two pins of one op reading an output are two readers of it.
 #[test]
 fn an_output_read_by_two_pins_of_one_op_is_not_handed_over() {
-    let (mut sources, pins) = chain_sources();
-    let mut operations = pipeline_ops();
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
     operations.extend([
-        uninitialized_image(pins.render_size),
-        color_attachment(output_of(3), Some(pins.red)),
-        render_pass(vec![output_of(4), output_of(4)], pins.vertex_end),
+        uninitialized_image(pins.render_size),          // 3
+        color_attachment(output_of(3), Some(pins.red)), // 4
+        render_pass(vec![output_of(4), output_of(4)], None, pins.vertex_end), // 5
     ]);
     let runtime = Runtime::new_headless().unwrap();
-    let loaded = loaded_module_of(&runtime, function_of(operations, &mut sources, 5)).unwrap();
-    assert_eq!(&loaded.entry_plan().hands_over[3..], [true, false, false]);
+    let loaded = loaded_module_of(&runtime, function_of(operations, sources, 5)).unwrap();
+    let handed_over = &loaded.entry_plan().handed_over;
+    assert!(handed_over.contains(&(OpIndex(3), 0)));
+    assert!(!handed_over.contains(&(OpIndex(4), 0)));
 }
 
 struct ChainPins {
@@ -94,17 +151,18 @@ fn chain_sources() -> (Vec<Source>, ChainPins) {
     (sources, pins)
 }
 
-fn function_of(operations: Vec<Operation>, sources: &mut Vec<Source>, output: usize) -> Function {
+fn function_of(operations: Vec<Operation>, sources: Vec<Source>, output_op: usize) -> Function {
     Function {
         operations,
-        sources: std::mem::take(sources),
-        output: Some(output_of(output)),
+        sources,
+        output: Some(output_of(output_op)),
         variables: vec![],
     }
 }
 
-/// Ops 0 to 2: a pipeline drawing one triangle in one color.
-fn pipeline_ops() -> Vec<Operation> {
+/// Ops 0 to 2: a pipeline drawing one triangle in one color, and with a
+/// `depth_format`, writing a depth that always passes its test.
+fn pipeline_ops(depth_format: Option<wgpu::TextureFormat>) -> Vec<Operation> {
     let shader = |code: &str, stage| {
         Operation::ShaderModule(OpShaderModule {
             label: None,
@@ -137,7 +195,13 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
                 blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             }],
-            depth_stencil: None,
+            depth_stencil: depth_format.map(|format| wgpu::DepthStencilState {
+                format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
             bind_group_layouts: vec![],
             vertex_buffer_layouts: vec![],
         }),
@@ -152,17 +216,22 @@ fn uninitialized_image(size: OutputPinRef) -> Operation {
     })
 }
 
-/// The spec `uninitialized_image` acquires at the test's render size.
-fn uninitialized_image_spec() -> TextureSpec {
-    TextureSpec {
-        size: size(),
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
-        mip_level_count: max_mip_levels(size()),
-    }
+/// The texture `uninitialized_image` acquires at the test's render size.
+fn color_spec() -> TextureSpec {
+    uninitialized_image_spec(size(), FORMAT)
+}
+
+fn uninitialized_depth(size: OutputPinRef) -> Operation {
+    Operation::UninitializedDepth(OpUninitializedDepth {
+        label: None,
+        format: DEPTH_FORMAT,
+        size: InputPin::new(size),
+    })
+}
+
+/// The texture `uninitialized_depth` acquires at the test's render size.
+fn depth_spec() -> TextureSpec {
+    uninitialized_depth_spec(size(), DEPTH_FORMAT)
 }
 
 /// `clear_color` absent: the pass loads the image.
@@ -174,13 +243,26 @@ fn color_attachment(image: OutputPinRef, clear_color: Option<OutputPinRef>) -> O
     })
 }
 
+/// `clear_depth` absent: the pass loads the depth.
+fn depth_attachment(depth: OutputPinRef, clear_depth: Option<OutputPinRef>) -> Operation {
+    Operation::DepthStencilAttachment(OpDepthStencilAttachment {
+        label: None,
+        depth: InputPin::new(depth),
+        clear_depth: clear_depth.map(InputPin::new),
+    })
+}
+
 /// A pass of `pipeline_ops`' pipeline.
-fn render_pass(color_attachments: Vec<OutputPinRef>, vertex_end: OutputPinRef) -> Operation {
+fn render_pass(
+    color_attachments: Vec<OutputPinRef>,
+    depth_stencil_attachment: Option<OutputPinRef>,
+    vertex_end: OutputPinRef,
+) -> Operation {
     Operation::RenderPass(Box::new(OpRenderPass {
         label: None,
         pipeline: InputPin::new(output_of(2)),
         bind_groups: vec![],
-        depth_stencil_attachment: None,
+        depth_stencil_attachment: depth_stencil_attachment.map(InputPin::new),
         color_attachments: color_attachments.into_iter().map(InputPin::new).collect(),
         vertex_buffers: vec![],
         index_buffer: None,
@@ -206,8 +288,8 @@ fn ring_write(image: OutputPinRef) -> Operation {
 /// within a frame, the store lends a released texture again, so a copy can
 /// land in the very texture its source was taken out of.
 struct ChainTextures {
-    /// The texture the chain's uninitialized image is given.
-    seeded: wgpu::Texture,
+    /// The textures the chain's images are given, one per seeded spec.
+    seeded: Vec<wgpu::Texture>,
     output: wgpu::Texture,
     /// The newest image of `RING`, when the chain writes one.
     ring: Option<wgpu::Texture>,
@@ -216,15 +298,18 @@ struct ChainTextures {
     created_bytes: u64,
 }
 
-/// One frame of `function`, whose uninitialized image of the render size
-/// is given a texture the test knows: one released to the store's free list
-/// just before, which its next acquire of that spec returns.
-fn chain_textures(function: Function) -> ChainTextures {
+/// One frame of `function`, whose images of the `seeds` specs are given
+/// textures the test knows: ones released to the store's free list just
+/// before, which its next acquire of each spec returns.
+fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainTextures {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(function)).unwrap();
     let seeded = {
-        let pooled = runtime.acquire_texture(&uninitialized_image_spec()).unwrap();
-        (*pooled).clone()
+        let pooled: Vec<PooledTexture> = seeds
+            .iter()
+            .map(|spec| runtime.acquire_texture(spec).unwrap())
+            .collect();
+        pooled.iter().map(|pooled| (**pooled).clone()).collect()
     };
     let bytes_before = runtime.memory_caps_and_use().1.vram;
     let mut blackboard = blackboard();
@@ -246,7 +331,11 @@ fn chain_textures(function: Function) -> ChainTextures {
         .get(CallPath::entry(), RING)
         .and_then(|ring| ring.sample(i64::MAX))
         .map(|entry| entry.image.clone());
-    let created_bytes = runtime.memory_caps_and_use().1.vram - bytes_before;
+    let created_bytes = runtime
+        .memory_caps_and_use()
+        .1
+        .vram
+        .saturating_sub(bytes_before);
     let mut texture_of =
         |image: &ImageData| (*runtime.with_frame(|ctx| image.as_gpu_texture(ctx)).unwrap()).clone();
     ChainTextures {

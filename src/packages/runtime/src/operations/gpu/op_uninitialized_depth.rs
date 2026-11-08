@@ -20,23 +20,26 @@ impl Execute for OpUninitializedDepth {
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
         let size = ctx.resolve(&self.size)?.0;
-
-        let texture = ctx.acquire_texture(&TextureSpec {
-            size,
-            format: self.format,
-            // COPY_SRC/COPY_DST so `ImageData::into_writable` can copy a shared depth
-            // buffer via `copy_texture_to_texture` (depth formats can't blit).
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
-            mip_level_count: 1,
-        })?;
-
+        let texture = ctx.acquire_texture(&uninitialized_depth_spec(size, self.format))?;
         Ok(vec![Data::Image(ImageData::from_gpu(
             ctx.output_key(0),
             texture,
             ColorSpace::LinearRgb,
         ))])
+    }
+}
+
+/// The texture an `OpUninitializedDepth` acquires.
+pub(crate) fn uninitialized_depth_spec(size: ImageSize, format: wgpu::TextureFormat) -> TextureSpec {
+    TextureSpec {
+        size,
+        format,
+        // COPY_SRC/COPY_DST so `ImageData::into_writable` can copy a shared depth
+        // buffer via `copy_texture_to_texture` (depth formats can't blit).
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+        mip_level_count: 1,
     }
 }

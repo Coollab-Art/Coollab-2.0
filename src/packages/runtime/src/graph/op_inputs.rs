@@ -9,7 +9,7 @@ use variables::prelude::{NamedVariable, VariableId, VariableStore};
 /// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct OpInputs<'a> {
-    pub(crate) transients: &'a HashMap<OpIndex, Arc<KeyedOutputs>>,
+    pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
     pub(crate) store: &'a CacheStore,
     pub(crate) keys: &'a [Option<Key>],
@@ -21,20 +21,24 @@ pub struct OpInputs<'a> {
 impl<'a> OpInputs<'a> {
     /// One specific output of a producing operation.
     pub fn operation_output(&self, op: OpIndex, output: usize) -> Result<Data> {
-        let outputs = self.operation_outputs(op)?;
-        outputs.outputs.get(output).cloned().with_internal_context(|| {
-            format!(
-                "operation {op:?} has {} outputs but output {output} was requested (compiler bug)",
-                outputs.outputs.len()
-            )
-        })
+        if let Some(transient) = self.transients.get(&op) {
+            return transient.output(op, output).cloned();
+        }
+        self.kept_outputs(op)?.output(op, output).cloned()
     }
 
-    pub(crate) fn operation_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
-        let key = self.keys.get(op.0).copied().flatten();
-        if let Some(outputs) = self.transients.get(&op) {
-            return Ok(outputs.clone());
+    /// What degrades `op`'s outputs.
+    pub(crate) fn operation_warnings(&self, op: OpIndex) -> Result<Vec<Error>> {
+        if let Some(transient) = self.transients.get(&op) {
+            return Ok(transient.warnings.clone());
         }
+        Ok(self.kept_outputs(op)?.warnings.clone())
+    }
+
+    /// `op`'s outputs kept past this pull: the function's root's, or the
+    /// store's.
+    fn kept_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
+        let key = self.keys.get(op.0).copied().flatten();
         if let Some(outputs) = self.root_outputs.get(op.0).and_then(Option::as_ref)
             && Some(outputs.key) == key
         {
@@ -99,7 +103,8 @@ impl<'a> OpInputs<'a> {
     /// Resolve a pin to its current `Data`: a producing op's output, a
     /// constant, a variable's current value, the render size, or a value this
     /// unit was called with. Needs only `variables` and the render size, no GPU
-    /// state. Prefer `GpuContext::resolve`, which also checks the pin's type.
+    /// state. Prefer `resolve`, or `GpuContext::resolve` in an op, which also
+    /// check the pin's type.
     pub fn resolve_data(
         &self,
         from: OutputPinRef,

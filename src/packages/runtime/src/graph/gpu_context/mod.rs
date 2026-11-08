@@ -83,10 +83,11 @@ impl SharedContext<'_> {
 pub struct GpuContext<'a> {
     pub shared: SharedContext<'a>,
     pub(crate) scope: CallScope<'a>,
-    pub(crate) inputs: OpInputs<'a>,
-    /// The operands' outputs the pull handed over to the op, which no other
-    /// pin reads: what `take` returns by value.
-    handed_over: Vec<(OpIndex, Arc<KeyedOutputs>)>,
+    inputs: OpInputs<'a>,
+    /// The operands' outputs the pull handed over to the op, each read by
+    /// one of its pins alone: what `take` returns by value, `None` once
+    /// taken.
+    handed_over: Vec<((OpIndex, usize), Option<Data>)>,
     /// The running op's key.
     op_key: Key,
     /// What degrades the op's output: its own warnings, and those of the
@@ -99,7 +100,7 @@ impl<'a> GpuContext<'a> {
         shared: SharedContext<'a>,
         scope: CallScope<'a>,
         inputs: OpInputs<'a>,
-        handed_over: Vec<(OpIndex, Arc<KeyedOutputs>)>,
+        handed_over: Vec<((OpIndex, usize), Option<Data>)>,
         op_key: Key,
     ) -> Self {
         Self {

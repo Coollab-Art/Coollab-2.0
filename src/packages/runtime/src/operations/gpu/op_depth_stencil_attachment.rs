@@ -26,8 +26,7 @@ impl Execute for OpDepthStencilAttachment {
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        // Taken, so a pass holding it alone writes it in place.
-        let image = ctx.take(&self.depth)?;
+        let image = ctx.resolve(&self.depth)?;
 
         // A connected clear value clears the depth to it; otherwise the pass loads
         // (preserves) the incoming depth - the cross-pass depth-reuse case.

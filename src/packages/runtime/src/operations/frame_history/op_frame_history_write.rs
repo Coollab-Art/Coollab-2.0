@@ -31,8 +31,7 @@ impl Execute for OpFrameHistoryWrite {
         let frame_index = current_frame_index(ctx.shared.variables)?;
         // The `ImageData`, not the `PooledTexture` `resolve_image` yields:
         // retaining it is what keeps the pooled texture alive across frames.
-        // Taken, since the ring keeps it.
-        let image = ctx.take(&self.image)?;
+        let image = ctx.resolve(&self.image)?;
         ctx.write_frame_history(
             self.history_id,
             self.max_frames_ago,

@@ -19,8 +19,9 @@ pub(super) struct LoadedFunction {
 
 /// What `LoadedModule::load` derives from a function, so a pull only reads
 /// it: which ops a pull may run, which outputs may outlive it, and when the
-/// others are dropped or handed over. The runtime computes it rather than trusting the
-/// module: a wrong answer here frees a texture something still reads.
+/// others are dropped or handed over. The runtime computes it rather than
+/// trusting the module: a wrong answer here frees a texture something still
+/// reads.
 #[derive(Debug)]
 pub(super) struct ExecutionPlan {
     /// The output or a sink depends on the op: what a step may run.
@@ -36,11 +37,12 @@ pub(super) struct ExecutionPlan {
     /// The consumer with the highest index: after it ran, an unpublished
     /// output is dropped and its memory free for the next op.
     pub(super) last_reader: Vec<Option<OpIndex>>,
-    /// The op's output is handed over to its reader: neither kept past the
-    /// pull nor a root, and read by a single pin, so the pull moves it out
-    /// of its transients before that reader runs, which may then own it and
-    /// write into it in place (`225-Ownership and In-Place Writes.md`).
-    pub(super) hands_over: Vec<bool>,
+    /// The outputs, by op and output index, handed over to their reader:
+    /// neither kept past the pull nor a root's, and read by a single pin, so
+    /// the pull moves each out of its transients before that reader runs,
+    /// which may then own it and write into it in place (`225-Ownership and
+    /// In-Place Writes.md`).
+    pub(super) handed_over: HashSet<(OpIndex, usize)>,
     /// The op reads a file, or is downstream of one that does: its result
     /// can fail for a reason that comes and goes - a missing file, in a
     /// scene not shown - so a warm-up failure is left for the frame that
@@ -178,10 +180,20 @@ impl ExecutionPlan {
             reachable_ops(function, &is_output)
         };
         let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); count];
+        // One per pin, not per consumer: two pins of one op reading the same
+        // output are two readers of it.
+        let mut reading_pins: HashMap<(OpIndex, usize), usize> = HashMap::new();
         for (index, operation) in function.operations.iter().enumerate() {
-            if reachable[index] {
-                for operand in operation.input_operations() {
-                    consumers[operand.0].push(OpIndex(index));
+            if !reachable[index] {
+                continue;
+            }
+            let consumer = OpIndex(index);
+            for from in operation.inputs() {
+                if let OutputPinRef::Operation { op, output } = from {
+                    *reading_pins.entry((op, output)).or_default() += 1;
+                    if consumers[op.0].last() != Some(&consumer) {
+                        consumers[op.0].push(consumer);
+                    }
                 }
             }
         }
@@ -196,20 +208,10 @@ impl ExecutionPlan {
                             .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
             })
             .collect::<Vec<bool>>();
-        // One edge per pin, not per consumer: two pins of one op reading the
-        // same output are two readers of it.
-        let mut consumer_edges = vec![0_usize; count];
-        for (index, operation) in function.operations.iter().enumerate() {
-            if reachable[index] {
-                for from in operation.inputs() {
-                    if let OutputPinRef::Operation { op, .. } = from {
-                        consumer_edges[op.0] += 1;
-                    }
-                }
-            }
-        }
-        let hands_over = (0..count)
-            .map(|index| !is_root[index] && !publishes[index] && consumer_edges[index] == 1)
+        let handed_over = reading_pins
+            .into_iter()
+            .filter(|&((op, _), pins)| !is_root[op.0] && !publishes[op.0] && pins == 1)
+            .map(|(output, _)| output)
             .collect();
         let last_reader = consumers
             .iter()
@@ -236,7 +238,7 @@ impl ExecutionPlan {
             is_root,
             publishes,
             last_reader,
-            hands_over,
+            handed_over,
             reads_files,
             callee_leaves,
         }

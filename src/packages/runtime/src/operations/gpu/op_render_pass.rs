@@ -100,7 +100,7 @@ impl OpRenderPass {
             let attachment = ctx.take(pin)?;
             let output_index = color_attachment_images.len();
             let mode = write_mode(&attachment.ops.load);
-            let (image, view) = consume_attachment(attachment.image, mode, output_index, ctx)?;
+            let (image, view) = writable_attachment(attachment.image, mode, output_index, ctx)?;
             color_attachment_views.push(view);
             color_attachment_ops.push(attachment.ops);
             color_attachment_images.push(image);
@@ -112,7 +112,7 @@ impl OpRenderPass {
                 // The depth image comes after the color ones in the outputs.
                 let output_index = color_attachment_images.len();
                 let mode = write_mode(&attachment.depth_ops.load);
-                let (image, view) = consume_attachment(attachment.image, mode, output_index, ctx)?;
+                let (image, view) = writable_attachment(attachment.image, mode, output_index, ctx)?;
                 (Some(image), Some(view), Some(attachment.depth_ops))
             } else {
                 (None, None, None)
@@ -232,7 +232,7 @@ impl OpRenderPass {
 
 /// The incoming attachment image, made writable (`ImageData::into_writable`),
 /// and the mip-0 target view on it: the pass's output at `output_index`.
-fn consume_attachment(
+fn writable_attachment(
     image: ImageData,
     mode: WriteMode,
     output_index: usize,
@@ -249,8 +249,8 @@ fn consume_attachment(
     Ok((target, view))
 }
 
-/// Whether a pass loading `load` reads what its attachment held.
-fn write_mode<Value>(load: &wgpu::LoadOp<Value>) -> WriteMode {
+/// The `WriteMode` of a pass that loads with `load`.
+fn write_mode<ClearValue>(load: &wgpu::LoadOp<ClearValue>) -> WriteMode {
     match load {
         wgpu::LoadOp::Load => WriteMode::Update,
         wgpu::LoadOp::Clear(_) | wgpu::LoadOp::DontCare(_) => WriteMode::Overwrite,

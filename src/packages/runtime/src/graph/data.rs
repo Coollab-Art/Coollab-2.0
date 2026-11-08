@@ -3,10 +3,11 @@ use crate::gpu::cache_store::{PooledBuffer, PooledTexture};
 use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
+use crate::prelude::OpIndex;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::{Arc, Mutex};
-use utils::Error;
+use utils::{Error, OptionExt, Result};
 use values::prelude::Value;
 
 /// The universal data type that flows between operations.
@@ -202,4 +203,40 @@ pub struct KeyedOutputs {
     /// shows them: it goes away with its cause, since an output computed
     /// without the cause carries none.
     pub warnings: Vec<Error>,
+}
+
+impl KeyedOutputs {
+    /// Output `index` of `op`, which these are.
+    pub fn output(&self, op: OpIndex, index: usize) -> Result<&Data> {
+        self.outputs
+            .get(index)
+            .with_internal_context(|| no_such_output(op, index))
+    }
+}
+
+/// An op's outputs a pull holds until their last reader ran, as they are
+/// not kept past it.
+pub(crate) struct TransientOutputs {
+    /// `None` once handed over to its one reader.
+    pub(crate) outputs: Vec<Option<Data>>,
+    pub(crate) warnings: Vec<Error>,
+}
+
+impl TransientOutputs {
+    /// Output `index` of `op`, which these are.
+    pub(crate) fn output(&self, op: OpIndex, index: usize) -> Result<&Data> {
+        self.outputs
+            .get(index)
+            .with_internal_context(|| no_such_output(op, index))?
+            .as_ref()
+            .with_internal_context(|| {
+                format!(
+                    "output {index} of operation {op:?} was handed over to another reader (execution plan bug)"
+                )
+            })
+    }
+}
+
+fn no_such_output(op: OpIndex, index: usize) -> String {
+    format!("operation {op:?} has no output {index} (compiler bug)")
 }

@@ -28,38 +28,33 @@ impl GpuContext<'_> {
         into_pin_type(pin, self.resolve_data(pin.from)?)
     }
 
-    /// Resolve a typed pin to its payload by value, for an op that keeps or
-    /// writes it: the operand's output itself when the pull handed it over
-    /// to the op (`ExecutionPlan::hands_over`), a clone otherwise. An output
-    /// is handed over only to the one pin reading it, so a pin is taken
-    /// once, and not resolved after. A resource is written in place only
-    /// through what this returns, and only when uniquely held
-    /// (`ImageData::into_writable`).
+    /// By value, for an op that writes the payload in place. Take a pin at
+    /// most once, and don't resolve it afterwards. Only what this returns can
+    /// be uniquely held (`ImageData::into_writable`).
     #[track_caller]
     pub fn take<T: PinType>(&mut self, pin: &InputPin<T>) -> Result<T::Output> {
-        let data = match self.take_handed_over(pin.from)? {
-            Some(data) => data,
+        let data = match self.handed_over_slot(pin.from) {
+            Some(slot) => slot.take().with_internal_context(|| {
+                format!(
+                    "the pin reading {:?} was taken twice: an op takes a pin at most once",
+                    pin.from
+                )
+            })?,
             None => self.resolve_data(pin.from)?,
         };
         into_pin_type(pin, data)
     }
 
-    fn take_handed_over(&mut self, from: OutputPinRef) -> Result<Option<Data>> {
+    /// What the pull handed over to the op for the pin reading `from`: the
+    /// output itself, `None` once taken.
+    fn handed_over_slot(&mut self, from: OutputPinRef) -> Option<&mut Option<Data>> {
         let OutputPinRef::Operation { op, output } = from else {
-            return Ok(None);
+            return None;
         };
-        let Some(position) = self.handed_over.iter().position(|(handed, _)| *handed == op) else {
-            return Ok(None);
-        };
-        let (_, outputs) = self.handed_over.swap_remove(position);
-        let data = match Arc::try_unwrap(outputs) {
-            Ok(outputs) => outputs.outputs.into_iter().nth(output),
-            Err(outputs) => outputs.outputs.get(output).cloned(),
-        };
-        data.with_internal_context(|| {
-            format!("operation {op:?} has no output {output} (compiler bug)")
-        })
-        .map(Some)
+        self.handed_over
+            .iter_mut()
+            .find(|(handed, _)| *handed == (op, output))
+            .map(|(_, slot)| slot)
     }
 
     /// Resolve a pin whose type is only known at construction (an
@@ -120,14 +115,19 @@ impl GpuContext<'_> {
         T::resolve(&enum_value).context(T::NAME)
     }
 
-    /// Resolve an untyped pin to its `Data`. A typed pin goes through `resolve`
-    /// instead.
+    /// Resolve a pin to its `Data`, its type unchecked: what `resolve` builds
+    /// on. An op calls it only for an untyped pin.
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
+        // A handed-over operand has left the transients, so an op resolving
+        // it instead of taking it reads it here.
         if let OutputPinRef::Operation { op, output } = from
-            && let Some((_, outputs)) = self.handed_over.iter().find(|(handed, _)| *handed == op)
+            && let Some((_, slot)) = self
+                .handed_over
+                .iter()
+                .find(|(handed, _)| *handed == (op, output))
         {
-            return outputs.outputs.get(output).cloned().with_internal_context(|| {
-                format!("operation {op:?} has no output {output} (compiler bug)")
+            return slot.clone().with_internal_context(|| {
+                format!("the pin reading {from:?} was resolved after being taken")
             });
         }
         self.inputs

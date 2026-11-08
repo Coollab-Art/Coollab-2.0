@@ -5,8 +5,7 @@
     width: 192,
     height: 96,
     // Frame 5 exercises the cached path: the graph is static, so nothing
-    // re-executes after frame 0 (with copy-on-consume the render pass is
-    // version-gated like any pure op) and the served cached output must be
+    // re-executes after frame 0 and the served cached output must be
     // pixel-identical to frame 0. Accumulation/ghosting or a stale cache
     // would show here.
     frames: [0, 5],

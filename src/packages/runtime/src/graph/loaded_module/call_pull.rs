@@ -16,9 +16,8 @@ pub(super) struct CallPull<'a> {
     /// it back after; a copy a render drops.
     memory: CallMemory,
     /// This pull's outputs that are not kept past it, held until their last
-    /// reader ran, or until their one reader runs, which they are handed to
-    /// (`ExecutionPlan::hands_over`).
-    transients: HashMap<OpIndex, Arc<KeyedOutputs>>,
+    /// reader ran. One the plan hands over leaves when its reader starts.
+    transients: HashMap<OpIndex, TransientOutputs>,
     /// This pull's keys; `None` for an op that is unreachable, or that the
     /// warm-up left cold.
     keys: Vec<Option<Key>>,
@@ -91,10 +90,8 @@ impl<'a> CallPull<'a> {
             match self.execute_op(module, state, OpIndex(index), key, shared) {
                 // Without asking whether its key was asked for before: a
                 // warmed op's inputs are constants, so its key cannot move.
-                Ok(outputs) if plan.publishes[index] => {
-                    shared.frame.publish_on_submit(outputs);
-                }
-                Ok(_) => {}
+                Ok(Some(outputs)) => shared.frame.publish_on_submit(outputs),
+                Ok(None) => {}
                 // Left cold: the frame that needs it runs it, and reports it.
                 Err(_) if plan.reads_files[index] => self.keys[index] = None,
                 Err(error) => return Err(error),
@@ -131,8 +128,10 @@ impl<'a> CallPull<'a> {
                     continue;
                 };
                 let op = OpIndex(index);
-                let outputs = self.execute_op(module, state.reborrow(), op, key, shared)?;
-                if plan.publishes[index] && self.asked_before[index] {
+                let published = self.execute_op(module, state.reborrow(), op, key, shared)?;
+                if let Some(outputs) = published
+                    && self.asked_before[index]
+                {
                     state.read().keep_in_working_set(outputs.clone());
                     shared.frame.publish_on_submit(outputs);
                 }
@@ -311,11 +310,11 @@ impl<'a> CallPull<'a> {
     }
 
     /// Runs one op and keeps its outputs under `key` - as the call's root, or
-    /// as a transient until its last reader - and returns them, for the
-    /// caller to publish. Its operands' outputs must be at hand; the ones
-    /// the plan hands over leave the transients for the op, which owns them
-    /// and drops them after. What degrades its outputs comes along: the op's
-    /// own warnings, its calls' and its operands'.
+    /// as a transient until its last reader - and returns them when the plan
+    /// publishes them, for the caller to publish. Its operands' outputs must
+    /// be at hand; the ones the plan hands over leave the transients for the
+    /// op, which owns them and drops them after. What degrades its outputs
+    /// comes along: the op's own warnings, its calls' and its operands'.
     fn execute_op(
         &mut self,
         module: &LoadedModule,
@@ -323,29 +322,11 @@ impl<'a> CallPull<'a> {
         op: OpIndex,
         key: Key,
         shared: &mut SharedContext<'_>,
-    ) -> Result<Arc<KeyedOutputs>> {
+    ) -> Result<Option<Arc<KeyedOutputs>>> {
         let function = self.function;
+        let plan = &function.plan;
         let operation = &function.function.operations[op.0];
-        let operands = operation.input_operations();
-        // Before the op runs: it may take a handed-over operand, warnings
-        // and all.
-        let mut operand_warnings = Vec::new();
-        {
-            let inputs = self.inputs(shared.store);
-            for &operand in &operands {
-                operand_warnings
-                    .extend(inputs.operation_outputs(operand)?.warnings.iter().cloned());
-            }
-        }
-        let handed_over = operands
-            .into_iter()
-            .filter(|operand| function.plan.hands_over[operand.0])
-            .filter_map(|operand| {
-                self.transients
-                    .remove(&operand)
-                    .map(|outputs| (operand, outputs))
-            })
-            .collect();
+        let handed_over = self.hand_over_operands(operation);
         let (outputs, mut warnings) = {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
@@ -360,21 +341,72 @@ impl<'a> CallPull<'a> {
                 .with_context(|| format!("Operation \"{}\" failed", operation.display_label()))?;
             (outputs, ctx.take_warnings())
         };
-        warnings.extend(operand_warnings);
-        let outputs = Arc::new(KeyedOutputs {
+        {
+            let inputs = self.inputs(shared.store);
+            for operand in operation.input_operations() {
+                warnings.extend(inputs.operation_warnings(operand)?);
+            }
+        }
+        let outputs = KeyedOutputs {
             key,
             outputs,
             warnings: deduplicated(warnings),
-        });
-        if function.plan.is_root[op.0] {
+        };
+        lock(&state.read().executed).push((self.path, op));
+        if plan.is_root[op.0] {
+            let outputs = Arc::new(outputs);
             self.memory.root_outputs[op.0] = Some(outputs.clone());
-        } else {
+            return Ok(plan.publishes[op.0].then_some(outputs));
+        }
+        if plan.publishes[op.0] {
+            let outputs = Arc::new(outputs);
             // Read from here this pull even when it is published: the store
             // may not take it.
-            self.transients.insert(op, outputs.clone());
+            self.transients.insert(
+                op,
+                TransientOutputs {
+                    outputs: outputs.outputs.iter().cloned().map(Some).collect(),
+                    warnings: outputs.warnings.clone(),
+                },
+            );
+            return Ok(Some(outputs));
         }
-        lock(&state.read().executed).push((self.path, op));
-        Ok(outputs)
+        // Moved, not cloned: an output handed over to its reader is then
+        // held by the transients alone.
+        self.transients.insert(
+            op,
+            TransientOutputs {
+                outputs: outputs.outputs.into_iter().map(Some).collect(),
+                warnings: outputs.warnings,
+            },
+        );
+        Ok(None)
+    }
+
+    /// The operands' outputs the plan hands over to `operation`, out of the
+    /// transients: each is read by one of its pins alone.
+    fn hand_over_operands(
+        &mut self,
+        operation: &Operation,
+    ) -> Vec<((OpIndex, usize), Option<Data>)> {
+        let function = self.function;
+        let handed_over = &function.plan.handed_over;
+        operation
+            .inputs()
+            .into_iter()
+            .filter_map(|from| match from {
+                OutputPinRef::Operation { op, output } if handed_over.contains(&(op, output)) => {
+                    let data = self
+                        .transients
+                        .get_mut(&op)?
+                        .outputs
+                        .get_mut(output)?
+                        .take();
+                    Some(((op, output), data))
+                }
+                OutputPinRef::Operation { .. } | OutputPinRef::Source(_) => None,
+            })
+            .collect()
     }
 
     /// The call's output, with its key and what degrades it: an op's, or a
@@ -388,11 +420,7 @@ impl<'a> CallPull<'a> {
                 let Some(outputs) = &self.memory.root_outputs[op.0] else {
                     return Ok(None);
                 };
-                let data = outputs
-                    .outputs
-                    .get(output)
-                    .internal_context("the output op has no such output (compiler bug)")?
-                    .clone();
+                let data = outputs.output(op, output)?.clone();
                 Some(CallOutput {
                     data: KeyedData {
                         key: Key::of(&(outputs.key, output)),

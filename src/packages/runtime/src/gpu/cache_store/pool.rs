@@ -263,9 +263,14 @@ impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
 pub struct PooledTexture(Arc<Pooled<wgpu::Texture>>);
 
 impl PooledTexture {
-    /// Whether this is the texture's only holder: no other image, store
-    /// entry, bind group or ring can see a write into it.
+    /// No other `PooledTexture` holds it. A `wgpu::Texture` cloned through
+    /// `Deref`, or a view, is not counted.
     pub fn is_uniquely_held(&self) -> bool {
+        // Sound although pulls run on several threads, each with its own
+        // frame encoder, and the pool's open frames only protect a texture's
+        // last drop: a texture shared across simulations is also held by this
+        // simulation's working set or by the store, which keeps its count
+        // above 1.
         Arc::strong_count(&self.0) == 1
     }
 

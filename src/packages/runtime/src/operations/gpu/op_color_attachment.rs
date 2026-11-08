@@ -23,8 +23,8 @@ impl Execute for OpColorAttachment {
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        // Taken, so a pass holding it alone writes it in place.
-        let image = ctx.take(&self.image)?;
+        // Resolve image
+        let image = ctx.resolve(&self.image)?;
 
         // Resolve optional clear color
         let load = match &self.clear_color {
