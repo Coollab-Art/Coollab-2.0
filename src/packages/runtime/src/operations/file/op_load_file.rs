@@ -34,19 +34,19 @@ impl Execute for OpLoadFile {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let path = ctx.resolve(&self.path)?;
-        if path.raw().as_os_str().is_empty() {
-            return Ok(Execution::Ready(vec![Data::Bytes(BytesData(Arc::new(
-                vec![],
-            )))]));
-        }
         let root = ctx.shared.files_root.map(Path::to_owned);
-        Ok(Execution::Job(Job {
+        Ok(OpOutput::Job(Job {
             name: format!("Read {}", path.raw().display()),
             lane: JobLane::Io,
             run: Box::new(move || {
-                let bytes = read_file(root.as_deref(), &path)?;
+                // No file picked yet: nothing to read.
+                let bytes = if path.raw().as_os_str().is_empty() {
+                    Vec::new()
+                } else {
+                    read_file(root.as_deref(), &path)?
+                };
                 Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
             }),
         }))

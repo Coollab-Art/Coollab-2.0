@@ -38,7 +38,7 @@ impl OpComputePass {
     }
 
     /// Dispatches and returns the written resources, one per written binding.
-    fn dispatch(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn dispatch(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 
         // The written bindings first: an op takes what it writes before it
@@ -95,7 +95,7 @@ impl OpComputePass {
             }
         }
 
-        Ok(Execution::Ready(outputs))
+        Ok(OpOutput::Ready(outputs))
     }
 
     /// The written bindings, each taken and made writable: the pass's outputs
@@ -168,7 +168,7 @@ impl Execute for OpComputePass {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         self.dispatch(ctx)
     }
 }

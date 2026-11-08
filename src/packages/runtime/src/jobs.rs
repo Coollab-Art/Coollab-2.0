@@ -2,28 +2,29 @@
 //! font. An op that waits returns a [`Job`] - a pure function of its inputs,
 //! run off the pull - instead of its outputs, and the runtime runs it
 //! through the [`Spawn`] its app gave it: the editor's runs it as a task, the
-//! [`InlineSpawn`] at once, where there are no threads (a browser) or nothing
-//! to wait for (the tests, a warm-up). Until a job is done, its op is
-//! pending: what a pull does then is its [`EvaluationMode`]'s. See
-//! `228-Async Ops as Jobs.md`.
+//! [`InlineSpawn`] at once. Until a job is done, its op is pending: what a
+//! pull does then is its [`EvaluationMode`]'s. See `228-Async Ops as
+//! Jobs.md`.
 
 use crate::graph::{Data, Key};
 use crate::image_data::ImageData;
-use crate::operations::font_system;
+use crate::operations::default_font_system;
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Context, Poll, Waker};
-use utils::{ImageSize, Result, internal_error, lock};
+use std::time::Duration;
+use utils::{Error, ImageSize, Result, internal_error, lock};
+use web_time::Instant;
 
 /// Work an op hands off instead of doing it inside the pull: a pure function
 /// of the op's inputs, which become its outputs. It reads no GPU object and
 /// makes none: what it returns is CPU data.
 pub struct Job {
-    /// What the job is, for whoever lists it: the op's label.
+    /// What the job is, for whoever lists it.
     pub name: String,
     pub lane: JobLane,
     pub run: Box<dyn FnOnce() -> Result<Vec<Data>> + Send>,
@@ -54,10 +55,15 @@ pub trait Spawn: Send + Sync + std::fmt::Debug {
     /// Starts `job`, and returns what its result arrives through. Dropping
     /// every clone of the handle says nobody wants the job any more.
     fn spawn(&self, job: Job) -> JobHandle;
+
+    /// Whether `spawn` runs the job on the spot and returns its handle done:
+    /// a pull then counts on a job's result in the pull that starts it, and
+    /// leaves nothing pending.
+    fn is_inline(&self) -> bool;
 }
 
-/// Runs a job at once, on the calling thread: the default, for the tests, the
-/// warm-up and a build without threads.
+/// Runs each job at once, on the thread that asks for it: nothing is ever
+/// left pending, and a slow job blocks its pull.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct InlineSpawn;
 
@@ -67,20 +73,21 @@ impl Spawn for InlineSpawn {
         completer.complete((job.run)());
         handle
     }
+
+    fn is_inline(&self) -> bool {
+        true
+    }
 }
 
-/// How a consumer takes a job its evaluation needs and that is not done:
-/// what it trades for not waiting. About jobs only - an evaluation never
-/// waits on anything else.
+/// What an evaluation trades for not waiting on a job its ops need and that
+/// is not done. About jobs only: an evaluation never waits on anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvaluationMode {
-    /// Never waits: a pending op serves its last ready output, else its
-    /// placeholder, else leaves the call showing its previous output. The
-    /// preview, which shows a frame every frame.
+    /// Never waits: a pending op shows its previous output, else its
+    /// placeholder, else leaves the call showing its previous output.
     Live,
     /// Shows only what is current: a pending op makes the evaluation
-    /// [`Evaluation::Pending`], to await and evaluate again. An export, a
-    /// thumbnail, the tests.
+    /// [`Evaluation::Pending`], to await and evaluate again.
     Await,
 }
 
@@ -106,8 +113,17 @@ impl<T> Evaluation<T> {
         }
     }
 
-    /// What it gave, for a caller whose jobs are never left pending - its
-    /// runtime's spawner runs them at once: a bug otherwise.
+    /// [`Self::map`] with a `transform` that may fail.
+    pub fn try_map<U>(self, transform: impl FnOnce(T) -> Result<U>) -> Result<Evaluation<U>> {
+        Ok(match self {
+            Evaluation::Done(value) => Evaluation::Done(transform(value)?),
+            Evaluation::Loading(value) => Evaluation::Loading(transform(value)?),
+            Evaluation::Pending(jobs) => Evaluation::Pending(jobs),
+        })
+    }
+
+    /// What it gave, for a caller whose runtime's spawner is inline
+    /// ([`Spawn::is_inline`]): a bug otherwise.
     pub fn into_done(self) -> Result<T> {
         match self {
             Evaluation::Done(value) => Ok(value),
@@ -127,9 +143,9 @@ impl<T> Evaluation<T> {
 }
 
 /// What a `Live` pull shows for an op's outputs while they are pending and
-/// it has none ready from before (`Operation::placeholder_while_pending`):
-/// keyed as a constant of its type, so what is computed from it is cached
-/// like anything else.
+/// it has none from before (`Operation::placeholder_while_pending`): keyed
+/// as a constant of its type, so what is computed from it is cached like
+/// anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Placeholder {
     TransparentImage,
@@ -139,6 +155,17 @@ pub enum Placeholder {
 impl Placeholder {
     pub(crate) fn key(self) -> Key {
         Key::of(&("placeholder while pending", self))
+    }
+
+    /// Builds what is slow to build of it, so that no frame does: where a
+    /// module that may need it is loaded.
+    pub(crate) fn build_ahead(self) {
+        match self {
+            Placeholder::TransparentImage => {}
+            Placeholder::DefaultFont => {
+                default_font_system();
+            }
+        }
     }
 
     pub(crate) fn outputs(self) -> Vec<Data> {
@@ -151,9 +178,7 @@ impl Placeholder {
                 0.,
                 ImageSize::ONE_PIXEL,
             ))],
-            Placeholder::DefaultFont => vec![Data::FontSystem(Arc::new(Mutex::new(
-                font_system(&[]),
-            )))],
+            Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],
         }
     }
 }
@@ -167,20 +192,27 @@ struct JobShared {
     slot: Mutex<JobSlot>,
     /// What keeps the job running, which its spawner gave: dropped with the
     /// last handle, it may cancel the job (the editor's task handle).
-    keeps_running: Mutex<Option<Box<dyn Any + Send>>>,
+    held_while_wanted: Mutex<Option<Box<dyn Any + Send>>>,
 }
 
-#[derive(Default)]
 struct JobSlot {
-    result: Option<Result<Vec<Data>>>,
+    state: SlotState,
     wakers: Vec<Waker>,
+}
+
+enum SlotState {
+    Running,
+    Done(Result<Vec<Data>>),
+    /// Its spawner dropped it unfinished: nobody gets a result, and whoever
+    /// still wants one starts it again.
+    Cancelled,
 }
 
 impl std::fmt::Debug for JobHandle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("JobHandle")
-            .field("is_done", &self.is_done())
+            .field("is_running", &self.is_running())
             .finish()
     }
 }
@@ -191,42 +223,53 @@ impl JobHandle {
     /// handle for any more is dropped.
     pub fn new() -> (Self, JobCompleter) {
         let shared = Arc::new(JobShared {
-            slot: Mutex::default(),
-            keeps_running: Mutex::new(None),
+            slot: Mutex::new(JobSlot {
+                state: SlotState::Running,
+                wakers: Vec::new(),
+            }),
+            held_while_wanted: Mutex::new(None),
         });
         let completer = JobCompleter(Some(Arc::downgrade(&shared)));
         (Self(shared), completer)
     }
 
-    /// Keeps `keeps_running` for as long as a clone of the handle lives:
-    /// what the spawner runs the job under.
-    pub fn keep_running(&self, keeps_running: impl Any + Send) {
-        *lock(&self.0.keeps_running) = Some(Box::new(keeps_running));
+    /// Keeps `kept` for as long as a clone of the handle lives: what the
+    /// spawner runs the job under.
+    pub fn hold_while_wanted(&self, kept: impl Any + Send) {
+        *lock(&self.0.held_while_wanted) = Some(Box::new(kept));
     }
 
-    /// The job's result, once it is done.
-    pub fn try_result(&self) -> Option<Result<Vec<Data>>> {
-        lock(&self.0.slot).result.clone()
+    pub(crate) fn status(&self) -> JobStatus {
+        match &lock(&self.0.slot).state {
+            SlotState::Running => JobStatus::Running,
+            SlotState::Done(Ok(outputs)) => JobStatus::Done(outputs.clone()),
+            SlotState::Done(Err(error)) => JobStatus::Failed(error.clone()),
+            SlotState::Cancelled => JobStatus::NotStarted,
+        }
     }
 
-    pub fn is_done(&self) -> bool {
-        lock(&self.0.slot).result.is_some()
+    pub(crate) fn is_running(&self) -> bool {
+        matches!(lock(&self.0.slot).state, SlotState::Running)
     }
 
-    /// Ready once the job is done.
-    fn poll_done(&self, context: &mut Context<'_>) -> Poll<()> {
+    /// Ready once the job is no longer running.
+    fn poll_ended(&self, context: &mut Context<'_>) -> Poll<()> {
         let mut slot = lock(&self.0.slot);
-        if slot.result.is_some() {
+        if !matches!(slot.state, SlotState::Running) {
             return Poll::Ready(());
         }
-        if !slot.wakers.iter().any(|waker| waker.will_wake(context.waker())) {
+        if !slot
+            .wakers
+            .iter()
+            .any(|waker| waker.will_wake(context.waker()))
+        {
             slot.wakers.push(context.waker().clone());
         }
         Poll::Pending
     }
 }
 
-/// The jobs an evaluation waits on: a future, ready once every one is done,
+/// The jobs an evaluation waits on: a future, ready once none is running,
 /// for a caller to await outside the runtime before evaluating again.
 /// Await it by reference and keep it until then: it holds the jobs'
 /// results, which a step of the simulation in between would otherwise let
@@ -239,22 +282,27 @@ impl Future for PendingJobs {
 
     fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
         // Polls them all, so each registers the waker.
-        let mut done = true;
+        let mut ended = true;
         for job in &self.0 {
-            done &= job.poll_done(context).is_ready();
+            ended &= job.poll_ended(context).is_ready();
         }
-        if done { Poll::Ready(()) } else { Poll::Pending }
+        if ended {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
     }
 }
 
 /// Where a spawner delivers a job's result. Dropped without one, as when the
-/// job is cancelled under someone still waiting, the job fails.
+/// job is cancelled, the job is cancelled: whoever still wants it starts it
+/// again.
 pub struct JobCompleter(Option<Weak<JobShared>>);
 
 impl JobCompleter {
     pub fn complete(mut self, result: Result<Vec<Data>>) {
         if let Some(shared) = self.0.take() {
-            deliver(&shared, result);
+            end(&shared, SlotState::Done(result));
         }
     }
 }
@@ -262,22 +310,19 @@ impl JobCompleter {
 impl Drop for JobCompleter {
     fn drop(&mut self) {
         if let Some(shared) = self.0.take() {
-            deliver(
-                &shared,
-                Err(internal_error!("a job was cancelled before it finished")),
-            );
+            end(&shared, SlotState::Cancelled);
         }
     }
 }
 
-fn deliver(shared: &Weak<JobShared>, result: Result<Vec<Data>>) {
+fn end(shared: &Weak<JobShared>, state: SlotState) {
     // Nobody wants it any more.
     let Some(shared) = shared.upgrade() else {
         return;
     };
     let wakers = {
         let mut slot = lock(&shared.slot);
-        slot.result = Some(result);
+        slot.state = state;
         std::mem::take(&mut slot.wakers)
     };
     // Outside the lock: a woken poll locks it.
@@ -286,53 +331,124 @@ fn deliver(shared: &Weak<JobShared>, result: Result<Vec<Data>>) {
     }
 }
 
+/// Where the job computing an op's outputs is.
+#[derive(Debug, Clone)]
+pub(crate) enum JobStatus {
+    /// Its result: the op's outputs.
+    Done(Vec<Data>),
+    /// It failed, and is not retried yet.
+    Failed(Error),
+    Running,
+    /// Never started, cancelled, or due to be retried: the pull that needs
+    /// it starts it.
+    NotStarted,
+}
+
+/// How long a job that failed again waits before it is retried. A first
+/// failure is retried at once: a file locked for a moment while an editor
+/// saves it, a missing file that appears.
+const RETRY_A_REPEATED_FAILURE_AFTER: Duration = Duration::from_secs(1);
+
 /// The jobs under way, by the key of the op whose outputs they compute: two
 /// simulations asking for one key share one job. Holds them weakly: a job
 /// lives as long as a simulation that asked for it in its last step, or an
-/// awaiting [`PendingJobs`], holds a handle.
+/// awaiting [`PendingJobs`], holds a handle. A failure is kept until its job
+/// is retried.
 #[derive(Debug, Default)]
-pub(crate) struct JobTable(Mutex<HashMap<Key, Weak<JobShared>>>);
+pub(crate) struct JobTable(Mutex<Jobs>);
+
+#[derive(Debug, Default)]
+struct Jobs {
+    running: HashMap<Key, Weak<JobShared>>,
+    failures: HashMap<Key, Failure>,
+}
+
+#[derive(Debug)]
+struct Failure {
+    error: Error,
+    /// How many times in a row the job failed.
+    count: u32,
+    retry_at: Instant,
+}
 
 impl JobTable {
-    /// The job computing `key`'s outputs, if one is held.
-    fn find(&self, key: Key) -> Option<JobHandle> {
+    /// Where the job computing `key`'s outputs is, with its handle while it
+    /// has one worth holding.
+    fn look_up(&self, key: Key) -> (JobStatus, Option<JobHandle>) {
         let mut jobs = lock(&self.0);
-        let found = jobs.get(&key)?.upgrade().map(JobHandle);
-        if found.is_none() {
-            jobs.remove(&key);
+        if let Some(shared) = jobs.running.get(&key).and_then(Weak::upgrade) {
+            let handle = JobHandle(shared);
+            match handle.status() {
+                status @ JobStatus::Running => return (status, Some(handle)),
+                status @ JobStatus::Done(_) => {
+                    jobs.failures.remove(&key);
+                    return (status, Some(handle));
+                }
+                JobStatus::Failed(error) => {
+                    jobs.running.remove(&key);
+                    jobs.record_failure(key, error.clone());
+                    return (JobStatus::Failed(error), None);
+                }
+                JobStatus::NotStarted => {}
+            }
         }
-        found
+        jobs.running.remove(&key);
+        match jobs.failures.get(&key) {
+            Some(failure) if Instant::now() < failure.retry_at => {
+                (JobStatus::Failed(failure.error.clone()), None)
+            }
+            Some(_) | None => (JobStatus::NotStarted, None),
+        }
     }
 
-    /// The job computing `key`'s outputs, `job` spawned by `spawner` unless
-    /// one is already held.
-    fn find_or_spawn(&self, key: Key, job: Job, spawner: &dyn Spawn) -> JobHandle {
-        if let Some(found) = self.find(key) {
-            return found;
-        }
+    /// `job`, computing `key`'s outputs, started by `spawner`.
+    fn start(&self, key: Key, job: Job, spawner: &dyn Spawn) -> JobHandle {
         // Outside the lock: an inline spawner runs the job here.
-        let spawned = spawner.spawn(job);
+        let started = spawner.spawn(job);
         let mut jobs = lock(&self.0);
-        jobs.retain(|_, job| job.strong_count() > 0);
-        jobs.insert(key, Arc::downgrade(&spawned.0));
-        spawned
+        jobs.running.retain(|_, job| job.strong_count() > 0);
+        jobs.running.insert(key, Arc::downgrade(&started.0));
+        started
+    }
+
+    fn record_failure(&self, key: Key, error: Error) {
+        let mut jobs = lock(&self.0);
+        jobs.running.remove(&key);
+        jobs.record_failure(key, error);
     }
 }
 
-/// Where a job is, for a pull asking for its op's outputs.
-pub(crate) enum JobStatus {
-    /// Its result is the op's outputs.
-    Done(Result<Vec<Data>>),
-    Pending,
+impl Jobs {
+    fn record_failure(&mut self, key: Key, error: Error) {
+        let count = self.failures.get(&key).map_or(0, |failure| failure.count) + 1;
+        let wait = if count == 1 {
+            Duration::ZERO
+        } else {
+            RETRY_A_REPEATED_FAILURE_AFTER
+        };
+        self.failures.insert(
+            key,
+            Failure {
+                error,
+                count,
+                retry_at: Instant::now() + wait,
+            },
+        );
+    }
 }
 
-/// What a pull runs its ops' jobs with, and the jobs it asked for: what its
-/// simulation holds after it, so a job runs on while asked for.
+/// What a pull runs its ops' jobs with, and what it found of them: each
+/// key's status, the same for the whole pull - a job ending meanwhile shows
+/// in the next one - and the jobs it holds, which its simulation holds after
+/// it, so a job runs on while asked for.
 pub(crate) struct PullJobs<'a> {
     table: &'a JobTable,
     spawner: &'a dyn Spawn,
     pub mode: EvaluationMode,
-    asked: RefCell<HashMap<Key, JobHandle>>,
+    statuses: RefCell<HashMap<Key, JobStatus>>,
+    held: RefCell<HashMap<Key, JobHandle>>,
+    /// Something this pull computed from stands in for a pending op.
+    loading: Cell<bool>,
 }
 
 impl<'a> PullJobs<'a> {
@@ -341,35 +457,69 @@ impl<'a> PullJobs<'a> {
             table,
             spawner,
             mode,
-            asked: RefCell::default(),
+            statuses: RefCell::default(),
+            held: RefCell::default(),
+            loading: Cell::new(false),
         }
     }
 
-    /// Whether a job computing `key`'s outputs is under way and not done:
-    /// what the key pass asks before it keys the op's readers.
-    pub fn is_pending(&self, key: Key) -> bool {
-        self.table
-            .find(key)
-            .is_some_and(|job| !self.ask(key, job).is_done())
-    }
-
-    /// Where the job computing `key`'s outputs is, `job` spawned unless one
-    /// is under way already.
-    pub fn run(&self, key: Key, job: Job) -> JobStatus {
-        let job = self.ask(key, self.table.find_or_spawn(key, job, self.spawner));
-        match job.try_result() {
-            Some(result) => JobStatus::Done(result),
-            None => JobStatus::Pending,
+    /// Where the job computing `key`'s outputs is, as this pull sees it.
+    pub fn status(&self, key: Key) -> JobStatus {
+        if let Some(status) = self.statuses.borrow().get(&key) {
+            return status.clone();
         }
+        let (status, handle) = self.table.look_up(key);
+        if let Some(handle) = handle {
+            self.held.borrow_mut().insert(key, handle);
+        }
+        self.statuses.borrow_mut().insert(key, status.clone());
+        status
     }
 
-    fn ask(&self, key: Key, job: JobHandle) -> JobHandle {
-        self.asked.borrow_mut().insert(key, job.clone());
-        job
+    /// Whether the spawner runs a job on the spot, which a pull can count
+    /// on in the pull that starts it.
+    pub fn runs_jobs_at_once(&self) -> bool {
+        self.spawner.is_inline()
     }
 
-    /// The jobs the pull asked for.
-    pub fn into_asked(self) -> HashMap<Key, JobHandle> {
-        self.asked.into_inner()
+    /// Starts `job`, computing `key`'s outputs, for a later pull to find.
+    pub fn start(&self, key: Key, job: Job) {
+        let started = self.table.start(key, job, self.spawner);
+        self.held.borrow_mut().insert(key, started);
+    }
+
+    /// Runs `job`, computing `key`'s outputs, with an inline spawner: its
+    /// result. A failure is kept, as one found by a later pull would be.
+    pub fn run_at_once(&self, key: Key, job: Job) -> Result<Vec<Data>> {
+        let started = self.table.start(key, job, self.spawner);
+        let result = match started.status() {
+            JobStatus::Done(outputs) => Ok(outputs),
+            JobStatus::Failed(error) => Err(error),
+            JobStatus::Running | JobStatus::NotStarted => {
+                Err(internal_error!("an inline spawner left a job unfinished"))
+            }
+        };
+        match &result {
+            Ok(_) => {
+                self.held.borrow_mut().insert(key, started);
+            }
+            Err(error) => self.table.record_failure(key, error.clone()),
+        }
+        result
+    }
+
+    /// Says the pull computed something from what stands in for a pending
+    /// op.
+    pub fn mark_loading(&self) {
+        self.loading.set(true);
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.loading.get()
+    }
+
+    /// The jobs the pull holds.
+    pub fn into_held(self) -> HashMap<Key, JobHandle> {
+        self.held.into_inner()
     }
 }

@@ -1,12 +1,12 @@
 use super::loaded_function::ExecutionPlan;
 use super::*;
+use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
     OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpStateRead,
     OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
-use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
 use crate::{Runtime, Simulation, register_system_variables};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -15,8 +15,8 @@ use values::prelude::*;
 use variables::prelude::*;
 
 mod compute;
-mod jobs;
 mod in_place;
+mod jobs;
 
 fn shader_module_function(code: &str) -> Function {
     Function {
@@ -165,10 +165,57 @@ fn frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> Vec<OpIndex> {
-    runtime.step_by(simulation, blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
-    runtime.render(simulation, blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
-        .unwrap();
+    step_and_render(runtime, simulation, blackboard);
     simulation.state.executed_ops()
+}
+
+/// Steps one 16 ms frame at `size()`, awaiting what it needs: the inline
+/// spawner leaves nothing pending.
+fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
+    runtime
+        .step_by(
+            simulation,
+            blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+            EvaluationMode::Await,
+        )
+        .unwrap()
+        .into_done()
+        .unwrap();
+}
+
+/// Renders the simulation as its last step left it, at `render_size`.
+fn render_at(
+    runtime: &mut Runtime,
+    simulation: &Simulation,
+    blackboard: &Blackboard,
+    render_size: ImageSize,
+) -> ImageData {
+    runtime
+        .render(simulation, blackboard, render_size, EvaluationMode::Await)
+        .unwrap()
+        .into_done()
+        .unwrap()
+        .unwrap()
+}
+
+/// [`step`], then [`render_at`] the step's size: the frame's output.
+fn step_and_render(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    blackboard: &mut Blackboard,
+) -> ImageData {
+    step(runtime, simulation, blackboard);
+    render_at(runtime, simulation, blackboard, size())
+}
+
+/// The output of a pull that gave one.
+fn output_of_pull(pulled: Result<Pulled>) -> CallOutput {
+    let Pulled::Ready(Some(output)) = pulled.unwrap() else {
+        panic!("the pull gave no output");
+    };
+    output
 }
 
 fn blackboard() -> Blackboard {
@@ -621,16 +668,13 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             files_root: None,
             jobs: &jobs,
         };
-        let output = loaded
-            .pull(
-                StateAccess::Step(&mut state),
-                loaded.module().entry(),
-                CallPath::entry(),
-                std::slice::from_ref(&audio),
-                &mut shared,
-            )
-            .unwrap()
-            .unwrap();
+        let output = output_of_pull(loaded.pull(
+            StateAccess::Step(&mut state),
+            loaded.module().entry(),
+            CallPath::entry(),
+            std::slice::from_ref(&audio),
+            &mut shared,
+        ));
         let Data::MultiChannelBuffer(channels) = output.data.data else {
             panic!("per-channel outputs channels");
         };
@@ -693,16 +737,13 @@ fn a_call_with_another_argument_recomputes() {
     };
     let mut call = |argument: KeyedData, state: &mut SimulationState| {
         state.begin_step();
-        module
-            .pull(
-                StateAccess::Step(state),
-                module.module().entry(),
-                CallPath::entry(),
-                &[argument],
-                &mut shared,
-            )
-            .unwrap()
-            .unwrap()
+        output_of_pull(module.pull(
+            StateAccess::Step(state),
+            module.module().entry(),
+            CallPath::entry(),
+            &[argument],
+            &mut shared,
+        ))
     };
     call(argument(vec![0.5; 8], 1), &mut state);
     assert_eq!(state.executed_ops(), [OpIndex(0)]);
@@ -751,13 +792,11 @@ fn shown_keys(runtime: &mut Runtime, export_size: Option<ImageSize>) -> Vec<Key>
     let mut blackboard = blackboard();
     (0..3)
         .map(|_| {
-            runtime.step_by(&mut simulation, &mut blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
+            step(runtime, &mut simulation, &mut blackboard);
             if let Some(export_size) = export_size {
-                runtime.render(&simulation, &blackboard, export_size, EvaluationMode::Await).unwrap().into_done().unwrap();
+                render_at(runtime, &simulation, &blackboard, export_size);
             }
-            runtime.render(&simulation, &blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
-                .unwrap()
-                .key()
+            render_at(runtime, &simulation, &blackboard, size()).key()
         })
         .collect()
 }
@@ -775,9 +814,9 @@ fn a_render_at_the_size_of_the_step_runs_nothing() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
     let mut blackboard = blackboard();
-    runtime.step_by(&mut simulation, &mut blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
+    step(&mut runtime, &mut simulation, &mut blackboard);
     let stepped = simulation.state.executed_ops();
-    runtime.render(&simulation, &blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap();
+    render_at(&mut runtime, &simulation, &blackboard, size());
     assert_eq!(simulation.state.executed_ops(), stepped);
 }
 
@@ -854,9 +893,7 @@ fn pixel_of_a_frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> [u8; 4] {
-    runtime.step_by(simulation, blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
-    let output = runtime.render(simulation, blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
-        .unwrap();
+    let output = step_and_render(runtime, simulation, blackboard);
     runtime
         .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
         .unwrap()

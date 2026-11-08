@@ -25,7 +25,7 @@ impl Execute for OpGenerateGlyphAtlas {
         self.label.as_deref().unwrap_or("Generate Glyph Atlas")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let font_system = ctx.resolve(&self.font_system)?;
         let layout = ctx.resolve(&self.layout)?;
 
@@ -119,7 +119,7 @@ impl Execute for OpGenerateGlyphAtlas {
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the
         // mirror of this list, and `runtime` cannot see it to check.
-        Ok(Execution::Ready(vec![
+        Ok(OpOutput::Ready(vec![
             Data::Image(atlas_image),
             Data::GlyphInfoMap(Arc::new(glyph_infos)),
         ]))

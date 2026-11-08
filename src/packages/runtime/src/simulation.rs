@@ -2,9 +2,10 @@ use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedModule, SimulationState};
 use crate::jobs::JobHandle;
-use utils::lock;
 use crate::prelude::*;
+use std::sync::PoisonError;
 use std::time::Duration;
+use utils::lock;
 use values::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
@@ -55,10 +56,20 @@ impl Simulation {
         }
     }
 
-    /// Holds the jobs a render asked for too, until the next step: an
-    /// export awaiting one finds it, and its result, when it renders again.
-    pub(crate) fn hold_jobs(&self, asked: HashMap<Key, JobHandle>) {
-        lock(&self.state.jobs).extend(asked);
+    /// Holds the jobs a step held, in place of the last step's and its
+    /// renders': what it no longer asks for, nobody in it waits on any more.
+    pub(crate) fn hold_step_jobs(&mut self, held: HashMap<Key, JobHandle>) {
+        *self
+            .state
+            .jobs
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = held;
+    }
+
+    /// Holds the jobs a render held too, until the next step: an export
+    /// awaiting one finds it, and its result, when it renders again.
+    pub(crate) fn hold_render_jobs(&self, held: HashMap<Key, JobHandle>) {
+        lock(&self.state.jobs).extend(held);
     }
 
     /// The real time elapsed since the last call, none on the first, and

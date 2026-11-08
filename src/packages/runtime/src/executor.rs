@@ -8,7 +8,6 @@ use crate::image_data::ImageData;
 use crate::jobs::{
     Evaluation, EvaluationMode, InlineSpawn, JobHandle, JobTable, PendingJobs, PullJobs, Spawn,
 };
-use std::sync::PoisonError;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -302,33 +301,33 @@ impl Runtime {
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
     ) -> Result<Evaluation<()>> {
-        let begins = !simulation.unfinished_step;
-        if begins {
+        let start = match simulation.unfinished_step {
+            true => StepStart::Resume,
+            false => StepStart::Begin,
+        };
+        if start == StepStart::Begin {
             // A failed step leaves no warning of the last one standing.
             simulation.warnings.clear();
             simulation.advance_clocks(variables, real_delta)?;
             self.store.begin_step();
         }
-        let Simulation {
-            loaded,
-            state,
-            warnings,
-            generation,
-            ..
-        } = simulation;
-        let (evaluation, asked) = self.execute(
-            *generation,
-            &*variables,
-            render_size,
-            mode,
-            |shared| loaded.step_entry(state, begins, shared),
-            |output, _| Ok(output.map(|output| output.warnings).unwrap_or_default()),
-        );
-        // What it no longer asks for, nobody in it waits on any more.
-        *state.jobs.get_mut().unwrap_or_else(PoisonError::into_inner) = asked;
-        let evaluation = evaluation.map(|evaluation| {
-            evaluation.map(|step_warnings| *warnings = step_warnings)
-        });
+        let generation = simulation.generation;
+        let (evaluation, held) = {
+            let Simulation { loaded, state, .. } = &mut *simulation;
+            self.execute(
+                generation,
+                &*variables,
+                render_size,
+                mode,
+                |shared| loaded.step_entry(state, start, shared),
+                |output, _| Ok(output.map(|output| output.warnings).unwrap_or_default()),
+            )
+        };
+        if let Some(held) = held {
+            simulation.hold_step_jobs(held);
+        }
+        let evaluation = evaluation
+            .map(|evaluation| evaluation.map(|step_warnings| simulation.warnings = step_warnings));
         simulation.unfinished_step = matches!(evaluation, Ok(Evaluation::Pending(_)));
         evaluation
     }
@@ -360,7 +359,7 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        let (evaluation, asked) = self.execute(
+        let (evaluation, held) = self.execute(
             simulation.generation,
             variables,
             Some(render_size),
@@ -376,7 +375,9 @@ impl Runtime {
                 None => Ok(None),
             },
         );
-        simulation.hold_jobs(asked);
+        if let Some(held) = held {
+            simulation.hold_render_jobs(held);
+        }
         evaluation
     }
 
@@ -389,7 +390,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         mode: EvaluationMode,
     ) -> Result<Evaluation<Option<Value>>> {
-        let (evaluation, asked) = self.execute(
+        let (evaluation, held) = self.execute(
             simulation.generation,
             variables,
             None,
@@ -401,7 +402,9 @@ impl Runtime {
                 None => Ok(None),
             },
         );
-        simulation.hold_jobs(asked);
+        if let Some(held) = held {
+            simulation.hold_render_jobs(held);
+        }
         evaluation
     }
 
@@ -417,19 +420,22 @@ impl Runtime {
     /// graph, with no output node) inside the same frame, before its one
     /// submit: what the boundary does to the output - fitting it to the
     /// render size - is GPU work of the frame too. Returns the jobs the pull
-    /// asked for, failed or not, for the simulation to hold.
+    /// holds, for the simulation to hold: `None` when no pull ran, which
+    /// leaves what the simulation holds as it is.
     fn execute<T>(
         &mut self,
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
-        pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Option<CallOutput>>,
+        pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
-    ) -> (Result<Evaluation<T>>, HashMap<Key, JobHandle>) {
+    ) -> (Result<Evaluation<T>>, Option<HashMap<Key, JobHandle>>) {
         if let Some(error) = self.wgpu.take_device_lost_error() {
-            let recovered = self.recover_from_device_loss();
-            return (recovered.and(Err(error.attach(DeviceLost))), HashMap::new());
+            if let Err(recovery) = self.recover_from_device_loss() {
+                return (Err(recovery), None);
+            }
+            return (Err(error.attach(DeviceLost)), None);
         }
         if generation != self.wgpu.gpu.generation {
             return (
@@ -437,21 +443,21 @@ impl Runtime {
                     "the simulation was built for a GPU device that was lost since: instantiate it again"
                 )
                 .attach(DeviceLost)),
-                HashMap::new(),
+                None,
             );
         }
         // Catch errors left over from a previous frame (e.g. async validation errors
         // produced after the previous render() returned).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return (Err(error), HashMap::new());
+            return (Err(error), None);
         }
 
-        let (result, asked) = self.execute_graph(variables, render_size, mode, pull, finish_output);
+        let (result, held) = self.execute_graph(variables, render_size, mode, pull, finish_output);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
-            return (Err(error), asked);
+            return (Err(error), Some(held));
         }
-        (result, asked)
+        (result, Some(held))
     }
 
     fn execute_graph<T>(
@@ -459,7 +465,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
-        pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Option<CallOutput>>,
+        pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
     ) -> (Result<Evaluation<T>>, HashMap<Key, JobHandle>) {
         // Opens or closes the audio input as the leases say; what an open
@@ -468,10 +474,10 @@ impl Runtime {
 
         self.pull_count += 1;
         self.store.begin_pull(PullId(self.pull_count));
-        let mut asked = HashMap::new();
+        let mut held = HashMap::new();
         let result = self.in_frame(|runtime, frame| {
             let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, mode);
-            let output = pull(&mut SharedContext {
+            let pulled = pull(&mut SharedContext {
                 gpu: &runtime.wgpu.gpu,
                 variables,
                 render_size,
@@ -481,24 +487,28 @@ impl Runtime {
                 files_root: runtime.files_root.as_deref(),
                 jobs: &jobs,
             });
-            asked = jobs.into_asked();
-            let output = output?;
-            let pending: Vec<JobHandle> = asked
+            let loading = jobs.is_loading();
+            held = jobs.into_held();
+            let running: Vec<JobHandle> = held
                 .values()
-                .filter(|job| !job.is_done())
+                .filter(|job| job.is_running())
                 .cloned()
                 .collect();
-            Ok(match (mode, pending.is_empty()) {
-                (EvaluationMode::Await, false) => Evaluation::Pending(PendingJobs(pending)),
-                // Something stands in for a pending op only while a job
-                // is not done.
-                (EvaluationMode::Live, false) => Evaluation::Loading(finish_output(
-                    output,
-                    &mut runtime.texture_context(frame),
-                )?),
-                (EvaluationMode::Live | EvaluationMode::Await, true) => Evaluation::Done(
-                    finish_output(output, &mut runtime.texture_context(frame))?,
-                ),
+            let output = match (pulled?, mode) {
+                // A sink waiting on a job leaves the step unfinished too.
+                (Pulled::Pending, EvaluationMode::Await) => {
+                    return Ok(Evaluation::Pending(PendingJobs(running)));
+                }
+                (Pulled::Ready(_), EvaluationMode::Await) if !running.is_empty() => {
+                    return Ok(Evaluation::Pending(PendingJobs(running)));
+                }
+                (Pulled::Pending, EvaluationMode::Live) => None,
+                (Pulled::Ready(output), EvaluationMode::Live | EvaluationMode::Await) => output,
+            };
+            let finished = finish_output(output, &mut runtime.texture_context(frame))?;
+            Ok(match loading {
+                true => Evaluation::Loading(finished),
+                false => Evaluation::Done(finished),
             })
         });
         // A pull that fails still published what it ran.
@@ -506,6 +516,6 @@ impl Runtime {
             .memory_budget
             .caps(&self.wgpu.gpu.adapter, self.store.bytes_in_use());
         self.store.trim(caps);
-        (result, asked)
+        (result, held)
     }
 }

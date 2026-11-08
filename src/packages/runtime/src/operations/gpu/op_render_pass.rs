@@ -340,8 +340,8 @@ impl Execute for OpRenderPass {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
-        Ok(Execution::Ready(
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+        Ok(OpOutput::Ready(
             self.render(ctx)?.into_iter().map(Data::Image).collect(),
         ))
     }

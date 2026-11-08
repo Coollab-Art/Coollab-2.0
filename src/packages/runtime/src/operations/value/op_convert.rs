@@ -25,9 +25,11 @@ impl Execute for OpConvert {
         self.label.as_deref().unwrap_or("Convert")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let value = ctx.resolve_value(self.input.from)?;
-        Ok(Execution::Ready(vec![Data::Value(convert_value(&value, self.to)?)]))
+        Ok(OpOutput::Ready(vec![Data::Value(convert_value(
+            &value, self.to,
+        )?)]))
     }
 }
 

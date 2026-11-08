@@ -3,21 +3,22 @@ use values::prelude::{ImageSizeValue, Value, hash_value};
 use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
 /// What an operation reads while it executes: the outputs of the ops before
-/// it (this pull's transients, the function's roots, the last ready outputs
-/// standing in for pending ones, the store's published entries, found by
-/// this pull's keys), the function's source pool, and the
+/// it (this pull's transients, the function's roots, the store's published
+/// entries, found by this pull's keys), the function's source pool, and the
 /// arguments the function was called with (`GraphInput` sources). An
 /// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct OpInputs<'a> {
     pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
-    pub(crate) last_ready: &'a [Option<Arc<KeyedOutputs>>],
     pub(crate) store: &'a CacheStore,
     pub(crate) keys: &'a [Option<Key>],
     pub(crate) sources: &'a [Source],
     pub(crate) constant_keys: &'a [Option<Key>],
-    pub(crate) arguments: &'a [KeyedData],
+    pub(crate) argument_keys: &'a [Key],
+    /// Empty while the key pass plans a call before it is made: only the
+    /// arguments' keys are known then.
+    pub(crate) arguments: &'a [Data],
 }
 
 impl<'a> OpInputs<'a> {
@@ -37,16 +38,14 @@ impl<'a> OpInputs<'a> {
         Ok(self.kept_outputs(op)?.warnings.clone())
     }
 
-    /// `op`'s outputs kept past this pull: the function's root's, its last
-    /// ready ones, or the store's.
+    /// `op`'s outputs kept past this pull: the function's root's, or the
+    /// store's.
     fn kept_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
         let key = self.keys.get(op.0).copied().flatten();
-        for kept in [self.root_outputs, self.last_ready] {
-            if let Some(outputs) = kept.get(op.0).and_then(Option::as_ref)
-                && Some(outputs.key) == key
-            {
-                return Ok(outputs.clone());
-            }
+        if let Some(outputs) = self.root_outputs.get(op.0).and_then(Option::as_ref)
+            && Some(outputs.key) == key
+        {
+            return Ok(outputs.clone());
         }
         key.and_then(|key| self.store.get(key))
             .with_internal_context(|| {
@@ -62,9 +61,16 @@ impl<'a> OpInputs<'a> {
             .with_internal_context(|| format!("source {index:?} out of range"))
     }
 
-    pub fn argument(&self, slot: usize) -> Result<&KeyedData> {
+    pub fn argument(&self, slot: usize) -> Result<&Data> {
         self.arguments
             .get(slot)
+            .with_internal_context(|| format!("graph input slot {slot} not supplied"))
+    }
+
+    pub fn argument_key(&self, slot: usize) -> Result<Key> {
+        self.argument_keys
+            .get(slot)
+            .copied()
             .with_internal_context(|| format!("graph input slot {slot} not supplied"))
     }
 
@@ -95,7 +101,7 @@ impl<'a> OpInputs<'a> {
                     .internal_context("a constant source has no key"),
                 Source::Variable(id) => variable_key(variables, id),
                 Source::RenderSize => render_size_key(render_size),
-                Source::GraphInput { slot, .. } => Ok(self.argument(*slot)?.key),
+                Source::GraphInput { slot, .. } => self.argument_key(*slot),
                 // TODO(Runtime) Date source not produced yet.
                 source @ Source::Date => Err(internal_error!(
                     "pin fed by source {source:?} (compiler bug)"
@@ -125,7 +131,7 @@ impl<'a> OpInputs<'a> {
                 )))),
                 // A value this unit was called with - a transition's progress,
                 // say. The caller supplies it per invocation.
-                Source::GraphInput { slot, .. } => Ok(self.argument(*slot)?.data.clone()),
+                Source::GraphInput { slot, .. } => Ok(self.argument(*slot)?.clone()),
                 // TODO(Runtime) Date source not produced yet.
                 source @ Source::Date => Err(internal_error!(
                     "pin fed by source {source:?} (compiler bug)"

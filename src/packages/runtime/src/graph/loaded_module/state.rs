@@ -154,17 +154,18 @@ pub(super) struct CallMemory {
     /// simulation's state - happened under its key, which a store entry,
     /// written by any simulation, cannot.
     pub(super) root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
-    /// The last outputs each op computed through a job: what a `Live` pull
-    /// shows for the op while its next job is not done
-    /// (`228-Async Ops as Jobs.md`).
-    pub(super) last_ready: Vec<Option<Arc<KeyedOutputs>>>,
+    /// The key each op last had an output of its own under: what a `Live`
+    /// pull finds in the store to show for the op while it is pending
+    /// (`228-Async Ops as Jobs.md`). A key, not the outputs: the store
+    /// decides what is kept, within its budget.
+    pub(super) last_keys: Vec<Option<Key>>,
 }
 
 impl CallMemory {
     pub(super) fn new(op_count: usize) -> Self {
         Self {
             root_outputs: vec![None; op_count],
-            last_ready: vec![None; op_count],
+            last_keys: vec![None; op_count],
         }
     }
 }

@@ -47,7 +47,6 @@ impl ImageSize {
         height: 1080,
     };
 
-    /// What stands in for an image that has no size of its own yet.
     pub const ONE_PIXEL: Self = Self {
         width: 1,
         height: 1,

@@ -2,26 +2,32 @@
 //! before a pull: an op is a pure function of its inputs, so its key is its
 //! configuration hash chained with its inputs' keys, and nothing per op is
 //! needed. The exceptions are listed here, in one exhaustive match
-//! (`key_kind`), so a new op kind has to say where it belongs. See
-//! `218-Keys and Pull Execution.md`.
+//! (`key_kind`), so a new op kind has to say where it belongs - and so are
+//! the calls each op makes, which the key pass plans before it runs
+//! (`planned_calls`). See `218-Keys and Pull Execution.md` and `228-Async
+//! Ops as Jobs.md`.
 
 use crate::audio::AudioCapture;
 use crate::graph::loaded_module::SimulationState;
 use crate::graph::op_inputs::{render_size_key, variable_key};
-use crate::operations::SwitcherState;
+use crate::operations::{FunctionId, OpSwitcher, SwitcherState};
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
 use variables::prelude::{VariableId, VariableStore};
 
 /// What a pull's key pass reads: the function's inputs (with the keys
-/// computed so far - every operand's, since operands come first), each op's
-/// configuration key, the state of the simulation and the call the pull is
-/// of, and this pull's ambient values.
+/// computed so far - every operand's, since operands come first), the
+/// function and each op's configuration key, the state of the simulation
+/// and the call the pull is of, and this pull's ambient values.
 pub(crate) struct KeyContext<'a> {
     pub inputs: OpInputs<'a>,
+    pub function: &'a Function,
     pub config_keys: &'a [Key],
     pub state: &'a SimulationState,
+    /// Whether the pull is a step, which may change what an op calls (a
+    /// switcher starting a crossfade).
+    pub is_step: bool,
     pub path: CallPath,
     pub variables: &'a dyn VariableStore,
     pub render_size: Option<ImageSize>,
@@ -218,21 +224,216 @@ pub(crate) fn with_callee_leaves(
 }
 
 /// The key of a state read: its `pure` key and the key of the value it
-/// samples. When `steps_ago` comes from an op, which has not run yet, the
-/// step instead.
+/// samples. When `steps_ago` is not known before the pull runs (an op's
+/// output, an argument), the step instead.
 fn state_read_key(op: OpIndex, read: &OpStateRead, pure: Key, ctx: &KeyContext<'_>) -> Result<Key> {
-    if matches!(read.steps_ago.from, OutputPinRef::Operation { .. }) {
+    let Some(steps_ago) = ctx.resolve_before_running(&read.steps_ago) else {
         return Ok(Key::of(&(pure, ExternalLeaf::State.current_key(op, ctx)?)));
-    }
-    let steps_ago = ctx
-        .inputs
-        .resolve(&read.steps_ago, ctx.variables, ctx.render_size)?;
-    let sampled = ctx
-        .state
+    };
+    let sampled = sampled_state(read, steps_ago?.0, ctx);
+    Ok(Key::of(&(pure, sampled.map(|entry| entry.value.key))))
+}
+
+/// The entry of `read`'s state it samples `steps_ago` steps back, if kept.
+fn sampled_state<'a>(
+    read: &OpStateRead,
+    steps_ago: i64,
+    ctx: &KeyContext<'a>,
+) -> Option<&'a StateEntry> {
+    ctx.state
         .states
         .history(ctx.path, read.id)
-        .and_then(|history| history.sample_steps_ago(ctx.state.step_count, steps_ago.0));
-    Ok(Key::of(&(pure, sampled.map(|entry| entry.value.key))))
+        .and_then(|history| history.sample_steps_ago(ctx.state.step_count, steps_ago))
+}
+
+/// A call an op makes, as the key pass plans it before the op runs.
+#[derive(Debug, Clone)]
+pub(crate) struct PlannedCall {
+    pub slot: usize,
+    pub function: FunctionId,
+    pub arguments: Vec<PlannedArgument>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PlannedArgument {
+    Key(Key),
+    /// The output of one of the op's earlier calls, by its position among
+    /// them: a transition's scenes.
+    OutputOf(usize),
+}
+
+/// What the key pass knows of the calls an op makes.
+#[derive(Debug, Clone)]
+pub(crate) enum PlannedCalls {
+    Known(Vec<PlannedCall>),
+    /// They depend on what the pull computes before the op runs - a
+    /// selection read from another op, a buffer's channel count.
+    Unknown,
+}
+
+/// The calls `operation`, at `op`, makes this pull, in the order it makes
+/// them. Exhaustive, so that a new op kind says which it calls.
+pub(crate) fn planned_calls(
+    op: OpIndex,
+    operation: &Operation,
+    ctx: &KeyContext<'_>,
+) -> Result<PlannedCalls> {
+    Ok(match operation {
+        Operation::Call(call) => PlannedCalls::Known(vec![PlannedCall {
+            slot: 0,
+            function: call.function,
+            arguments: call
+                .arguments
+                .iter()
+                .map(|argument| {
+                    ctx.inputs
+                        .input_key(argument.from, ctx.variables, ctx.render_size)
+                        .map(PlannedArgument::Key)
+                })
+                .collect::<Result<_>>()?,
+        }]),
+        Operation::StateRead(read) => {
+            let Some(steps_ago) = ctx.resolve_before_running(&read.steps_ago) else {
+                return Ok(PlannedCalls::Unknown);
+            };
+            let steps_ago = steps_ago?.0;
+            let declaration = ctx.function.state(read.id)?;
+            let is_hit = steps_ago >= 1
+                && u64::try_from(steps_ago)
+                    .is_ok_and(|ago| ago <= declaration.history_depth.get() as u64)
+                && sampled_state(read, steps_ago, ctx).is_some();
+            PlannedCalls::Known(if is_hit {
+                Vec::new()
+            } else {
+                vec![PlannedCall {
+                    slot: 0,
+                    function: declaration.initial,
+                    arguments: Vec::new(),
+                }]
+            })
+        }
+        Operation::Switcher(switcher) => switcher_calls(op, switcher, ctx)?,
+        Operation::PerChannel(_) => PlannedCalls::Unknown,
+        Operation::RenderPass(_)
+        | Operation::ComputePass(_)
+        | Operation::StateWrite(_)
+        | Operation::ShaderModule(_)
+        | Operation::BindGroupLayout(_)
+        | Operation::Sampler(_)
+        | Operation::RenderPipeline(_)
+        | Operation::ComputePipeline(_)
+        | Operation::FlatColorImage(_)
+        | Operation::UninitializedDepth(_)
+        | Operation::UninitializedImage(_)
+        | Operation::ZeroedBuffer(_)
+        | Operation::LoadFile(_)
+        | Operation::EmbeddedFile(_)
+        | Operation::DecodeImage(_)
+        | Operation::VertexBuffer(_)
+        | Operation::IndexBuffer(_)
+        | Operation::UniformBuffer(_)
+        | Operation::ColorAttachment(_)
+        | Operation::DepthStencilAttachment(_)
+        | Operation::MathExpression(_)
+        | Operation::FloatToText(_)
+        | Operation::TextTemplate(_)
+        | Operation::ParseFont(_)
+        | Operation::ParseString(_)
+        | Operation::PlainTextToRichText(_)
+        | Operation::MarkdownToRichText(_)
+        | Operation::AnimateTextFall(_)
+        | Operation::AnimateTextRotate(_)
+        | Operation::AnimateTextScale(_)
+        | Operation::ShapeText(_)
+        | Operation::GenerateGlyphAtlas(_)
+        | Operation::TextMesher(_)
+        | Operation::ResizeImage(_)
+        | Operation::ImageSize(_)
+        | Operation::ImageSizeComponent(_)
+        | Operation::ImageSizeFromComponents(_)
+        | Operation::MultiChannelBufferToImage(_)
+        | Operation::Convert(_)
+        | Operation::ConvertTimeToFloat(_)
+        | Operation::ConvertFloatToInt(_)
+        | Operation::OrbitCamera(_)
+        | Operation::AudioInput(_)
+        | Operation::Fft(_)
+        | Operation::AudioVolume(_)
+        | Operation::VideoPlayer(_) => PlannedCalls::Known(Vec::new()),
+    })
+}
+
+/// The scenes a switcher shows this pull, and its transition while one
+/// runs, when its selector and its clock are known before it runs.
+// HACK(Switcher) What `OpSwitcher::execute` decides, decided again from its
+// state, until its PinSemantic redesign makes the selection and the
+// crossfade arguments of its calls.
+fn switcher_calls(
+    op: OpIndex,
+    switcher: &OpSwitcher,
+    ctx: &KeyContext<'_>,
+) -> Result<PlannedCalls> {
+    if switcher.scenes.is_empty() {
+        return Ok(PlannedCalls::Known(Vec::new()));
+    }
+    let Some(selected) = ctx.resolve_before_running(&switcher.active_scene) else {
+        return Ok(PlannedCalls::Unknown);
+    };
+    let timing = match &switcher.transition {
+        Some(transition) => {
+            let (Some(now), Some(duration)) = (
+                ctx.resolve_before_running(&transition.time),
+                ctx.resolve_before_running(&transition.duration),
+            ) else {
+                return Ok(PlannedCalls::Unknown);
+            };
+            Some((now?.time_in_seconds_f64(), duration?.0))
+        }
+        None => None,
+    };
+    let state = ctx.state.switchers.get(&(ctx.path, op));
+    let shown = switcher.scenes_shown(state, ctx.is_step, selected?.0, timing);
+    let scene = |index: usize| -> Result<PlannedCall> {
+        Ok(PlannedCall {
+            slot: index,
+            function: *switcher
+                .scenes
+                .get(index)
+                .with_internal_context(|| format!("Switcher has no scene {index}"))?,
+            arguments: Vec::new(),
+        })
+    };
+    let mut calls = vec![scene(shown.incoming)?];
+    if let (Some((outgoing, progress)), Some(transition)) = (shown.outgoing, &switcher.transition) {
+        calls.push(scene(outgoing)?);
+        calls.push(PlannedCall {
+            slot: switcher.scenes.len(),
+            function: transition.function,
+            arguments: vec![
+                PlannedArgument::OutputOf(1),
+                PlannedArgument::OutputOf(0),
+                PlannedArgument::Key(OpSwitcher::progress_key(progress)),
+            ],
+        });
+    }
+    Ok(PlannedCalls::Known(calls))
+}
+
+impl KeyContext<'_> {
+    /// `pin`'s value when the key pass can read it before anything runs: a
+    /// constant, a variable, the render size. `None` for an op's output, or
+    /// an argument, which a call planned ahead of time has not been passed.
+    fn resolve_before_running<T: PinType>(&self, pin: &InputPin<T>) -> Option<Result<T::Output>> {
+        let OutputPinRef::Source(index) = pin.from else {
+            return None;
+        };
+        match self.inputs.sources.get(index.0)? {
+            Source::Constant(_) | Source::Variable(_) | Source::RenderSize => {
+                Some(self.inputs.resolve(pin, self.variables, self.render_size))
+            }
+            Source::GraphInput { .. } | Source::Date => None,
+        }
+    }
 }
 
 /// Whose state an op reads: the simulation's, at the op's call and

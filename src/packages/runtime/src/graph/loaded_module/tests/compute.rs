@@ -3,7 +3,6 @@
 //! accumulating across steps; a target held elsewhere written fresh or into a
 //! copy.
 
-use crate::jobs::EvaluationMode;
 use super::*;
 use crate::operations::{
     BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingLocation, BindingResourceDesc,
@@ -351,12 +350,11 @@ fn pixels_of_a_frame_exported_at(
     blackboard: &mut Blackboard,
     export_size: Option<ImageSize>,
 ) -> Vec<u8> {
-    runtime.step_by(simulation, blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
+    step(runtime, simulation, blackboard);
     if let Some(export_size) = export_size {
-        runtime.render(simulation, blackboard, export_size, EvaluationMode::Await).unwrap().into_done().unwrap();
+        render_at(runtime, simulation, blackboard, export_size);
     }
-    let output = runtime.render(simulation, blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
-        .unwrap();
+    let output = render_at(runtime, simulation, blackboard, size());
     let pixels = runtime
         .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
         .unwrap();
@@ -450,9 +448,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             .unwrap();
     }
     let mut blackboard = blackboard();
-    runtime.step_by(&mut simulation, &mut blackboard, Duration::from_millis(16), Some(size()), EvaluationMode::Await).unwrap().into_done().unwrap();
-    let output = runtime.render(&simulation, &blackboard, size(), EvaluationMode::Await).unwrap().into_done().unwrap()
-        .unwrap();
+    let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     let pixels = runtime
         .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
         .unwrap();

@@ -22,7 +22,7 @@ impl Execute for OpColorAttachment {
         self.label.as_deref().unwrap_or("ColorAttachment")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         // Resolve image
         let image = ctx.resolve(&self.image)?;
 
@@ -45,9 +45,8 @@ impl Execute for OpColorAttachment {
             store: wgpu::StoreOp::Store,
         };
 
-        Ok(Execution::Ready(vec![Data::ColorAttachment(ColorAttachmentData {
-            image,
-            ops,
-        })]))
+        Ok(OpOutput::Ready(vec![Data::ColorAttachment(
+            ColorAttachmentData { image, ops },
+        )]))
     }
 }

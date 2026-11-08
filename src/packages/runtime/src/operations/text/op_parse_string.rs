@@ -18,10 +18,12 @@ impl Execute for OpParseString {
         self.label.as_deref().unwrap_or("Parse String")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bytes = ctx.resolve(&self.data)?.0;
         let string = String::from_utf8(bytes.to_vec())
             .context("ParseString failed to parse bytes as UTF-8")?;
-        Ok(Execution::Ready(vec![Data::Value(Value::String(StringValue(string)))]))
+        Ok(OpOutput::Ready(vec![Data::Value(Value::String(
+            StringValue(string),
+        ))]))
     }
 }

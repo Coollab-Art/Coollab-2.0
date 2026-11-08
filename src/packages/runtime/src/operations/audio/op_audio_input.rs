@@ -24,7 +24,7 @@ impl Execute for OpAudioInput {
         self.label.as_deref().unwrap_or("AudioInput")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let channels: Vec<Vec<f32>> = match &ctx.shared.audio_capture {
             Some(capture) => {
                 let raw = capture.latest_samples(self.input_duration);
@@ -41,9 +41,9 @@ impl Execute for OpAudioInput {
         };
 
         let channels: Vec<Arc<Vec<f32>>> = channels.into_iter().map(Arc::new).collect();
-        Ok(Execution::Ready(vec![Data::MultiChannelBuffer(MultiChannelBufferData::new(
-            channels,
-        ))]))
+        Ok(OpOutput::Ready(vec![Data::MultiChannelBuffer(
+            MultiChannelBufferData::new(channels),
+        )]))
     }
 }
 

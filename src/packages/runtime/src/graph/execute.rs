@@ -20,14 +20,17 @@ pub trait Execute {
     /// the job that computes them when that is slow work - a file read, a
     /// decode. What degrades them without failing goes to `ctx.warn`. See
     /// `125-Multi-Output Operations.md` and `228-Async Ops as Jobs.md`.
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution>;
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput>;
 }
 
 /// What running an op gives.
 #[derive(Debug)]
-pub enum Execution {
+pub enum OpOutput {
     Ready(Vec<Data>),
-    /// Slow work the runtime hands to its spawner, whose result are the
-    /// op's outputs.
+    /// Slow work the runtime hands to its spawner, whose result is the op's
+    /// outputs. Only an op `Operation::is_job` declares returns one.
     Job(Job),
+    /// A function it called has no output yet: a job it waits on is not
+    /// done ([`CallOutcome::Pending`]).
+    Pending,
 }

@@ -72,7 +72,7 @@ impl Execute for OpTextTemplate {
         self.label.as_deref().unwrap_or("Text Template")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let mut text = String::new();
         for segment in self.segments()? {
             match segment {
@@ -83,6 +83,8 @@ impl Execute for OpTextTemplate {
                 }
             }
         }
-        Ok(Execution::Ready(vec![Data::Value(Value::String(StringValue(text)))]))
+        Ok(OpOutput::Ready(vec![Data::Value(Value::String(
+            StringValue(text),
+        ))]))
     }
 }

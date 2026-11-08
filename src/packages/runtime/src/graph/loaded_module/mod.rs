@@ -29,17 +29,17 @@ pub(crate) struct InstantiationContext<'a> {
 }
 
 /// A `Module` ready to run: each function planned, its constant ops warmed.
-/// A pull of a function computes every reachable op's key, then runs, in
-/// index order, the ones whose output is not at hand - operands come before
-/// their consumers, which loading verifies. An output a later pull can reuse
-/// is published in the `CacheStore`, where any pull of any simulation finds
-/// it by key; the others are dropped after their last reader. An op nobody
-/// reaches from the output or a sink never runs. A call pulls the function
-/// it calls, the same way. An op whose job is not done is pending, which
-/// the pull keeps as a status of its outputs (`call_pull.rs`). See
-/// `85-IrGraph and OpList.md`,
-/// `graph/key_pass.rs`, `218-Keys and Pull Execution.md`, `219-Cache
-/// Store.md` and `222-Flat Module.md`.
+/// A pull of a function computes every reachable op's key and status, then
+/// runs, in index order, the ones whose output is not at hand - operands
+/// come before their consumers, which loading verifies. An output a later
+/// pull can reuse is published in the `CacheStore`, where any pull of any
+/// simulation finds it by key; the others are dropped after their last
+/// reader. An op nobody reaches from the output or a sink never runs. A call
+/// pulls the function it calls, the same way. An op whose job is not done
+/// is pending, which the pull keeps as a status of its outputs
+/// (`call_pull.rs`). See `85-IrGraph and OpList.md`, `graph/key_pass.rs`,
+/// `218-Keys and Pull Execution.md`, `219-Cache Store.md`, `222-Flat
+/// Module.md` and `228-Async Ops as Jobs.md`.
 #[derive(Debug)]
 pub struct LoadedModule {
     module: Arc<Module>,
@@ -56,16 +56,48 @@ pub struct LoadedModule {
 pub(crate) struct CallOutput {
     pub data: KeyedData,
     pub warnings: Vec<Error>,
-    /// Computed, in part, from what stands in for a pending op - a previous
-    /// output, a placeholder - so its key says less than what it holds: a
-    /// caller keys what it makes of it by that key too.
-    pub stale: bool,
 }
 
-/// Attached to the error a pull returns when its output is pending and it
-/// has no previous one to show: the op that called it is pending too.
+/// What a pull gave.
+#[derive(Debug)]
+pub(crate) enum Pulled {
+    /// Its output, `None` for a function with none.
+    Ready(Option<CallOutput>),
+    /// Its output waits on a job, and nothing stands in for it.
+    Pending,
+}
+
+/// What a call's output would be keyed by, from its keys alone: what an op
+/// calling it plans its own key by, before it runs.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct OutputPending;
+pub(crate) struct PlannedOutput {
+    /// `None` while it is pending.
+    pub key: Option<Key>,
+    /// Computed, in part, from what stands in for a pending op.
+    pub loading: bool,
+    /// Its key changes every pull (`CallPull::volatile`).
+    pub volatile: bool,
+    /// The call starts a job: its caller makes it, even with its own output
+    /// at hand.
+    pub starts_jobs: bool,
+}
+
+impl PlannedOutput {
+    pub(crate) const PENDING: Self = Self {
+        key: None,
+        loading: false,
+        volatile: false,
+        starts_jobs: false,
+    };
+}
+
+/// Whether a step begins, or finishes one that was pending: the same step,
+/// whose clocks already moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StepStart {
+    Begin,
+    Resume,
+}
 
 /// What an op running inside a call reaches of its simulation: the module
 /// to call into, and the state kept under its call path - to change in a
@@ -152,7 +184,7 @@ impl LoadedModule {
             for (&id, function) in &self.functions {
                 let executed = {
                     let memory = CallMemory::new(function.function.operations.len());
-                    CallPull::new(function, CallPath::entry(), &[], memory).warm_up(
+                    CallPull::new(function, CallPath::entry(), &[], &[], memory).warm_up(
                         self,
                         &mut state,
                         &mut shared,
@@ -176,19 +208,18 @@ impl LoadedModule {
 
     /// One step of the entry function: the pull of its output and its
     /// sinks, which moves the simulation's state (`223-Step and Render.md`).
-    /// `begins` is false for a step finishing one that was pending, which
-    /// counts as the same step.
     pub(crate) fn step_entry(
         &self,
         state: &mut SimulationState,
-        begins: bool,
+        start: StepStart,
         shared: &mut SharedContext<'_>,
-    ) -> Result<Option<CallOutput>> {
-        if begins {
-            state.begin_step();
+    ) -> Result<Pulled> {
+        match start {
+            StepStart::Begin => state.begin_step(),
+            StepStart::Resume => {}
         }
         let state = StateAccess::Step(state);
-        entry_output(self.pull(state, self.module.entry(), CallPath::entry(), &[], shared))
+        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
     }
 
     /// One render of the entry function: the pull of its output alone,
@@ -201,9 +232,9 @@ impl LoadedModule {
         &self,
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
-    ) -> Result<Option<CallOutput>> {
+    ) -> Result<Pulled> {
         let state = StateAccess::Render(state);
-        entry_output(self.pull(state, self.module.entry(), CallPath::entry(), &[], shared))
+        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
     }
 
     /// One pull of `function`, called at `path` with `arguments` - what its
@@ -218,7 +249,7 @@ impl LoadedModule {
         path: CallPath,
         arguments: &[KeyedData],
         shared: &mut SharedContext<'_>,
-    ) -> Result<Option<CallOutput>> {
+    ) -> Result<Pulled> {
         let function = self.function(function)?;
         // A render works on a copy, so that it leaves the call as the step
         // left it.
@@ -227,7 +258,12 @@ impl LoadedModule {
             StateAccess::Render(state) => state.calls.get(&path).cloned(),
         }
         .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
-        let mut pull = CallPull::new(function, path, arguments, memory);
+        let argument_keys: Vec<Key> = arguments.iter().map(|argument| argument.key).collect();
+        let argument_data: Vec<Data> = arguments
+            .iter()
+            .map(|argument| argument.data.clone())
+            .collect();
+        let mut pull = CallPull::new(function, path, &argument_keys, &argument_data, memory);
         let result = pull.run(self, state.reborrow(), shared);
         let output = pull.output(shared);
         if let StateAccess::Step(state) = state {
@@ -236,14 +272,26 @@ impl LoadedModule {
         result?;
         output
     }
-}
 
-/// The entry's output, `None` while it is pending with nothing to show yet:
-/// the pull's jobs say which.
-fn entry_output(pulled: Result<Option<CallOutput>>) -> Result<Option<CallOutput>> {
-    match pulled {
-        Err(error) if error.find::<OutputPending>().is_some() => Ok(None),
-        pulled => pulled,
+    /// What a pull of `function`, called at `path` with arguments of
+    /// `argument_keys`, would key its output by: its keys computed, nothing
+    /// run or changed.
+    pub(crate) fn plan_call(
+        &self,
+        state: &SimulationState,
+        function: FunctionId,
+        path: CallPath,
+        argument_keys: &[Key],
+        is_step: bool,
+        shared: &SharedContext<'_>,
+    ) -> Result<PlannedOutput> {
+        let function = self.function(function)?;
+        let memory = state
+            .calls
+            .get(&path)
+            .cloned()
+            .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
+        CallPull::new(function, path, argument_keys, &[], memory).plan(self, state, is_step, shared)
     }
 }
 
@@ -264,7 +312,6 @@ fn load_function(
     let function = LoadedFunction::new(function, |callee| {
         loaded
             .get(&callee)
-            .map(|callee| callee.leaves.as_slice())
             .internal_context("a callee was loaded after its caller")
     })?;
     loaded.insert(id, function);

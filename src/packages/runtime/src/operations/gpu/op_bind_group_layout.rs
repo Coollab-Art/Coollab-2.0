@@ -32,7 +32,7 @@ impl Execute for OpBindGroupLayout {
         self.label.as_deref().unwrap_or("BindGroupLayout")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let layout =
             ctx.shared
                 .gpu
@@ -41,6 +41,8 @@ impl Execute for OpBindGroupLayout {
                     entries: &self.layout.entries,
                     label: None,
                 });
-        Ok(Execution::Ready(vec![Data::BindGroupLayout(BindGroupLayoutData { layout })]))
+        Ok(OpOutput::Ready(vec![Data::BindGroupLayout(
+            BindGroupLayoutData { layout },
+        )]))
     }
 }

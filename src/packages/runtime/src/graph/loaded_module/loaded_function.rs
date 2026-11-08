@@ -15,6 +15,9 @@ pub(super) struct LoadedFunction {
     /// render size, files - its callees' included: what an op calling it
     /// folds into its key. Sorted: it is hashed in this order.
     pub(super) leaves: Vec<ExternalLeaf>,
+    /// An op of the function, or of a function it calls, is a job: its
+    /// output may be loading.
+    pub(super) runs_jobs: bool,
 }
 
 /// What `LoadedModule::load` derives from a function, so a pull only reads
@@ -52,18 +55,22 @@ pub(super) struct ExecutionPlan {
     /// What the functions each op calls read from outside their arguments,
     /// which the op's key folds in: its own inputs do not show it.
     pub(super) callee_leaves: Vec<Vec<ExternalLeaf>>,
+    /// A function the op calls runs jobs.
+    pub(super) calls_jobs: Vec<bool>,
 }
 
 impl LoadedFunction {
-    /// `function` planned; `leaves_of_callee` says what each function it
-    /// calls reads from outside its arguments.
+    /// `function` planned, against each function it calls, loaded.
     pub(super) fn new<'a>(
         function: Arc<Function>,
-        leaves_of_callee: impl Fn(FunctionId) -> Result<&'a [ExternalLeaf]>,
+        callee: impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
     ) -> Result<Self> {
         verify_operand_order(&function)?;
         for operation in &function.operations {
             operation.verify_supported()?;
+            if let Some(placeholder) = operation.placeholder_while_pending() {
+                placeholder.build_ahead();
+            }
         }
         let config_keys = function
             .operations
@@ -81,12 +88,28 @@ impl LoadedFunction {
                 | Source::GraphInput { .. } => None,
             })
             .collect();
-        let (op_leaves, callee_leaves) = op_leaves(&function, leaves_of_callee)?;
-        let plan = ExecutionPlan::new(&function, &op_leaves, callee_leaves);
+        let (op_leaves, callee_leaves) =
+            op_leaves(&function, |id| Ok(callee(id)?.leaves.as_slice()))?;
+        let calls_jobs = function
+            .operations
+            .iter()
+            .map(|operation| {
+                let callees = function.callees_of(operation)?;
+                callees
+                    .into_iter()
+                    .map(|id| Ok(callee(id)?.runs_jobs))
+                    .collect::<Result<Vec<bool>>>()
+                    .map(|runs| runs.contains(&true))
+            })
+            .collect::<Result<Vec<bool>>>()?;
+        let runs_jobs =
+            calls_jobs.contains(&true) || function.operations.iter().any(Operation::is_job);
+        let plan = ExecutionPlan::new(&function, &op_leaves, callee_leaves, calls_jobs);
         let leaves = external_leaves(&function, &plan.reachable_in_step, &op_leaves);
         Ok(Self {
             plan,
             leaves,
+            runs_jobs,
             function,
             config_keys,
             constant_keys,
@@ -181,6 +204,7 @@ impl ExecutionPlan {
         function: &Function,
         op_leaves: &[HashSet<Leaf>],
         callee_leaves: Vec<Vec<ExternalLeaf>>,
+        calls_jobs: Vec<bool>,
     ) -> Self {
         let count = function.operations.len();
         let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
@@ -212,12 +236,16 @@ impl ExecutionPlan {
                 }
             }
         }
+        // A job's output too: it is slow to compute again, and what stands
+        // in for the op while its next job runs is found there.
         let publishes = (0..count)
             .map(|index| {
+                let operation = &function.operations[index];
                 reachable[index]
-                    && !function.operations[index].is_sink()
-                    && !function.operations[index].is_callee_output()
+                    && !operation.is_sink()
+                    && !operation.is_callee_output()
                     && (is_root[index]
+                        || operation.is_job()
                         || consumers[index]
                             .iter()
                             .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
@@ -267,6 +295,7 @@ impl ExecutionPlan {
             handed_over,
             reads_files,
             callee_leaves,
+            calls_jobs,
         }
     }
 }

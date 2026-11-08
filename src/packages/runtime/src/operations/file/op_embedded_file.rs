@@ -17,7 +17,9 @@ impl Execute for OpEmbeddedFile {
         self.label.as_deref().unwrap_or("EmbeddedFile")
     }
 
-    fn execute(&self, _ctx: &mut GpuContext) -> Result<Execution> {
-        Ok(Execution::Ready(vec![Data::Bytes(BytesData(self.data.clone()))]))
+    fn execute(&self, _ctx: &mut GpuContext) -> Result<OpOutput> {
+        Ok(OpOutput::Ready(vec![Data::Bytes(BytesData(
+            self.data.clone(),
+        ))]))
     }
 }

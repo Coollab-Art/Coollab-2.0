@@ -22,7 +22,7 @@ impl Execute for OpPlainTextToRichText {
         self.label.as_deref().unwrap_or("Plain Text to Rich Text")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let text = ctx.resolve(&self.text)?;
         let style = self.style.resolve(ctx)?;
 
@@ -42,8 +42,8 @@ impl Execute for OpPlainTextToRichText {
             })
             .collect();
 
-        Ok(Execution::Ready(vec![Data::Value(Value::RichText(RichTextValue(
-            rich_chars,
-        )))]))
+        Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
+            RichTextValue(rich_chars),
+        ))]))
     }
 }

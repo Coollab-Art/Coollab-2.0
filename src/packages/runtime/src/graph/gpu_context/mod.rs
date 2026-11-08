@@ -99,10 +99,15 @@ pub struct GpuContext<'a> {
     /// What degrades the op's output: its own warnings, and those of the
     /// calls it made.
     warnings: Vec<Error>,
-    /// The keys of the outputs of the calls it made that were computed, in
-    /// part, from what stands in for a pending op: what the op's output is
-    /// keyed by instead of its own key (`228-Async Ops as Jobs.md`).
-    stale_calls: Vec<Key>,
+}
+
+/// What a call gave.
+#[derive(Debug)]
+pub enum CallOutcome {
+    Output(KeyedData),
+    /// The callee waits on a job: the op calling it has nothing to output
+    /// yet either, and returns `OpOutput::Pending`.
+    Pending,
 }
 
 impl<'a> GpuContext<'a> {
@@ -120,38 +125,32 @@ impl<'a> GpuContext<'a> {
             handed_over,
             op_key,
             warnings: Vec::new(),
-            stale_calls: Vec::new(),
         }
     }
 
     /// Calls `function` with `arguments`, as the `slot`-th call this op
     /// makes (a switcher's scene, a channel): each slot keeps a state of its
-    /// own. Its warnings become the op's. An error when its output is
-    /// pending, which the op passes on: the pull then takes the op as
-    /// pending too.
+    /// own. Its warnings become the op's.
     pub fn call(
         &mut self,
         slot: usize,
         function: FunctionId,
         arguments: &[KeyedData],
-    ) -> Result<KeyedData> {
+    ) -> Result<CallOutcome> {
         let path = self.scope.path.child(self.scope.op, slot);
-        let output = self
-            .scope
-            .module
-            .pull(
-                self.scope.state.reborrow(),
-                function,
-                path,
-                arguments,
-                &mut self.shared.reborrow(),
-            )?
-            .internal_context("a called function has no output")?;
+        let pulled = self.scope.module.pull(
+            self.scope.state.reborrow(),
+            function,
+            path,
+            arguments,
+            &mut self.shared.reborrow(),
+        )?;
+        let Pulled::Ready(output) = pulled else {
+            return Ok(CallOutcome::Pending);
+        };
+        let output = output.internal_context("a called function has no output")?;
         self.warnings.extend(output.warnings);
-        if output.stale {
-            self.stale_calls.push(output.data.key);
-        }
-        Ok(output.data)
+        Ok(CallOutcome::Output(output.data))
     }
 
     /// Something that degrades the op's output without failing it: it
@@ -162,10 +161,6 @@ impl<'a> GpuContext<'a> {
 
     pub(crate) fn take_warnings(&mut self) -> Vec<Error> {
         std::mem::take(&mut self.warnings)
-    }
-
-    pub(crate) fn take_stale_calls(&mut self) -> Vec<Key> {
-        std::mem::take(&mut self.stale_calls)
     }
 
     /// How many steps the simulation ran, this one included: what a state's

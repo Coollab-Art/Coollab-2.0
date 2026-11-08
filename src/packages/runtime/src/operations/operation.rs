@@ -4,7 +4,7 @@
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::graph::{Execute, Execution, GpuContext};
+use crate::graph::{Execute, GpuContext, OpOutput};
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
 use crate::operations::video_player_unsupported;
@@ -145,7 +145,7 @@ macro_rules! for_each_operation {
 
 impl Operation {
     /// Runs the op: what the runtime calls. See [`Execute::execute`].
-    pub fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    pub fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         for_each_operation!(self, op => op.execute(ctx))
     }
 
@@ -424,8 +424,64 @@ impl Operation {
         }
     }
 
+    /// Whether the op's work is slow - a file read, a decode, a parse - and
+    /// so a job (`OpOutput::Job`), which the key pass asks the pull's jobs
+    /// about before anything runs (`228-Async Ops as Jobs.md`).
+    pub fn is_job(&self) -> bool {
+        match self {
+            Operation::LoadFile(_) | Operation::DecodeImage(_) | Operation::ParseFont(_) => true,
+            Operation::StateWrite(_)
+            | Operation::RenderPass(_)
+            | Operation::ComputePass(_)
+            | Operation::StateRead(_)
+            | Operation::ShaderModule(_)
+            | Operation::BindGroupLayout(_)
+            | Operation::Sampler(_)
+            | Operation::RenderPipeline(_)
+            | Operation::ComputePipeline(_)
+            | Operation::FlatColorImage(_)
+            | Operation::UninitializedDepth(_)
+            | Operation::UninitializedImage(_)
+            | Operation::ZeroedBuffer(_)
+            | Operation::EmbeddedFile(_)
+            | Operation::VertexBuffer(_)
+            | Operation::IndexBuffer(_)
+            | Operation::UniformBuffer(_)
+            | Operation::ColorAttachment(_)
+            | Operation::DepthStencilAttachment(_)
+            | Operation::MathExpression(_)
+            | Operation::FloatToText(_)
+            | Operation::TextTemplate(_)
+            | Operation::ParseString(_)
+            | Operation::PlainTextToRichText(_)
+            | Operation::MarkdownToRichText(_)
+            | Operation::AnimateTextFall(_)
+            | Operation::AnimateTextRotate(_)
+            | Operation::AnimateTextScale(_)
+            | Operation::ShapeText(_)
+            | Operation::GenerateGlyphAtlas(_)
+            | Operation::TextMesher(_)
+            | Operation::ResizeImage(_)
+            | Operation::ImageSize(_)
+            | Operation::ImageSizeComponent(_)
+            | Operation::ImageSizeFromComponents(_)
+            | Operation::MultiChannelBufferToImage(_)
+            | Operation::Convert(_)
+            | Operation::ConvertTimeToFloat(_)
+            | Operation::ConvertFloatToInt(_)
+            | Operation::Switcher(_)
+            | Operation::OrbitCamera(_)
+            | Operation::AudioInput(_)
+            | Operation::Fft(_)
+            | Operation::AudioVolume(_)
+            | Operation::PerChannel(_)
+            | Operation::Call(_)
+            | Operation::VideoPlayer(_) => false,
+        }
+    }
+
     /// What a `Live` pull shows for the op's outputs while they are pending
-    /// and none is ready from before: the pull stops a pending input there
+    /// and it has no previous one: the pull stops a pending input there
     /// rather than passing it on to the op's readers. `None` passes it on,
     /// up to the call's output, which then shows its previous one (`228-Async
     /// Ops as Jobs.md`).

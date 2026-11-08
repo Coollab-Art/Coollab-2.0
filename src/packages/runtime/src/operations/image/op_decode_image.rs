@@ -34,10 +34,10 @@ impl Execute for OpDecodeImage {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bytes = ctx.resolve(&self.data)?.0;
         let key = ctx.output_key(0);
-        Ok(Execution::Job(Job {
+        Ok(OpOutput::Job(Job {
             name: self.label().to_owned(),
             lane: JobLane::Cpu,
             run: Box::new(move || Ok(vec![Data::Image(decode(&bytes, key)?)])),
@@ -59,5 +59,9 @@ fn decode(bytes: &[u8], key: Key) -> Result<ImageData> {
     } else {
         ColorSpace::Srgb
     };
-    Ok(ImageData::from_cpu(key, CpuImage(Arc::new(image)), color_space))
+    Ok(ImageData::from_cpu(
+        key,
+        CpuImage(Arc::new(image)),
+        color_space,
+    ))
 }

@@ -110,16 +110,8 @@ impl OpSwitcher {
         let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
         let scene = self.scenes.get(index).copied();
         let state = ctx.change_switcher_state()?;
-        // Switching away from a scene that was itself still fading in keeps
-        // the one actually on screen as the outgoing image, rather than one
-        // the user never saw settle.
-        if let (Some(previous), Some(started_at_in_seconds)) =
-            (state.active_index, started_at_in_seconds)
-        {
-            state.crossfade = Some(Crossfade {
-                from_scene: previous,
-                started_at_in_seconds,
-            });
+        if let Some(crossfade) = crossfade_on_switch(state.active_index, started_at_in_seconds) {
+            state.crossfade = Some(crossfade);
         }
         state.reset_pending = if reset_time { scene } else { None };
         state.active_index = Some(index);
@@ -137,23 +129,15 @@ impl OpSwitcher {
         ) else {
             return Ok(None);
         };
-        // A zero duration is a cut the user asked for, not an error: it lands
-        // past the end of the range checked below.
         let duration_in_seconds = transition.duration_in_seconds(ctx)?;
-        let progress = if duration_in_seconds > 0.0 {
-            (transition.now_in_seconds(ctx)? - crossfade.started_at_in_seconds)
-                / duration_in_seconds
-        } else {
-            1.0
-        };
-        Ok((0.0..1.0)
-            .contains(&progress)
-            .then_some((crossfade, progress)))
+        let now_in_seconds = transition.now_in_seconds(ctx)?;
+        Ok(progress(crossfade, now_in_seconds, duration_in_seconds)
+            .map(|progress| (crossfade, progress)))
     }
 
     /// The image one scene produces this frame: its call is its index, so
     /// each scene keeps its own state.
-    fn render_scene(&self, index: usize, ctx: &mut GpuContext) -> Result<KeyedData> {
+    fn render_scene(&self, index: usize, ctx: &mut GpuContext) -> Result<CallOutcome> {
         let scene = *self
             .scenes
             .get(index)
@@ -161,6 +145,88 @@ impl OpSwitcher {
         // Scenes are generators (no parent inputs).
         ctx.call(index, scene, &[])
     }
+
+    /// The scenes a run of the switcher shows, from `state`, in a step or
+    /// not: what the key pass plans its calls by before it runs. `selected`
+    /// is the selector's value; `timing`, the clock's and the duration's,
+    /// in seconds, which only a switcher with a transition reads.
+    pub(crate) fn scenes_shown(
+        &self,
+        state: Option<&SwitcherState>,
+        is_step: bool,
+        selected: i64,
+        timing: Option<(f64, f64)>,
+    ) -> ScenesShown {
+        let incoming = self.wrap(selected);
+        let shown = state.and_then(|state| state.active_index);
+        let mut crossfade = state.and_then(|state| state.crossfade);
+        let now_in_seconds = timing.map(|(now, _)| now);
+        if is_step
+            && shown != Some(incoming)
+            && let Some(started) = crossfade_on_switch(shown, now_in_seconds)
+        {
+            crossfade = Some(started);
+        }
+        let outgoing = match (crossfade, timing) {
+            (Some(crossfade), Some((now_in_seconds, duration_in_seconds))) => {
+                progress(crossfade, now_in_seconds, duration_in_seconds)
+                    .map(|progress| (crossfade.from_scene, progress))
+            }
+            (Some(_), None) | (None, _) => None,
+        };
+        ScenesShown { incoming, outgoing }
+    }
+
+    /// The transition's progress, as the value it is called with.
+    fn progress_argument(progress: f64) -> KeyedData {
+        // The progress is keyed by its value, so the transition's ops run as
+        // it moves and stop when it stops.
+        let progress = Value::Float(FloatValue(progress));
+        KeyedData {
+            key: Key::of(&progress),
+            data: Data::Value(progress),
+        }
+    }
+
+    /// The key of the transition's progress argument.
+    pub(crate) fn progress_key(progress: f64) -> Key {
+        Self::progress_argument(progress).key
+    }
+}
+
+/// What a switcher shows in a run: the scene selected, and while a
+/// crossfade is under way, the scene fading out and how far along it is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScenesShown {
+    pub incoming: usize,
+    pub outgoing: Option<(usize, f64)>,
+}
+
+/// The crossfade a switch starts, from the scene `shown` until then, at
+/// `now_in_seconds` on the transition's clock: none without a transition
+/// to time, nor from nothing. Switching away from a scene that was itself
+/// still fading in keeps the one actually on screen as the outgoing image,
+/// rather than one the user never saw settle.
+fn crossfade_on_switch(shown: Option<usize>, now_in_seconds: Option<f64>) -> Option<Crossfade> {
+    let (Some(from_scene), Some(started_at_in_seconds)) = (shown, now_in_seconds) else {
+        return None;
+    };
+    Some(Crossfade {
+        from_scene,
+        started_at_in_seconds,
+    })
+}
+
+/// How far along `crossfade` is, `None` once it is over.
+fn progress(crossfade: Crossfade, now_in_seconds: f64, duration_in_seconds: f64) -> Option<f64> {
+    // A zero duration is a cut the user asked for, not an error: it lands
+    // past the end of the range checked below.
+    let progress = if duration_in_seconds > 0.0 {
+        (now_in_seconds - crossfade.started_at_in_seconds) / duration_in_seconds
+    } else {
+        1.0
+    };
+    (0.0..1.0).contains(&progress).then_some(progress)
 }
 
 impl Execute for OpSwitcher {
@@ -168,7 +234,7 @@ impl Execute for OpSwitcher {
         self.label.as_deref().unwrap_or("Switcher")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         if self.scenes.is_empty() {
             // A switcher with nothing to switch between still owes its consumer an
             // image, so it makes a transparent one - which needs a size, and a
@@ -178,7 +244,7 @@ impl Execute for OpSwitcher {
                 .render_size
                 .context("an empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either")
                 .fix("give the switcher a scene")?;
-            return Ok(Execution::Ready(vec![Data::Image(ImageData::flat_color(
+            return Ok(OpOutput::Ready(vec![Data::Image(ImageData::flat_color(
                 ctx.output_key(0),
                 0.,
                 0.,
@@ -197,7 +263,9 @@ impl Execute for OpSwitcher {
             self.start_switch_to(index, ctx)?;
         }
 
-        let incoming = self.render_scene(index, ctx)?;
+        let CallOutcome::Output(incoming) = self.render_scene(index, ctx)? else {
+            return Ok(OpOutput::Pending);
+        };
 
         let Some((crossfade, progress)) = self.crossfade_progress(ctx)? else {
             let is_fading = ctx
@@ -206,10 +274,12 @@ impl Execute for OpSwitcher {
             if ctx.is_step() && is_fading {
                 ctx.change_switcher_state()?.crossfade = None;
             }
-            return Ok(Execution::Ready(vec![incoming.data]));
+            return Ok(OpOutput::Ready(vec![incoming.data]));
         };
 
-        let outgoing = self.render_scene(crossfade.from_scene, ctx)?;
+        let CallOutcome::Output(outgoing) = self.render_scene(crossfade.from_scene, ctx)? else {
+            return Ok(OpOutput::Pending);
+        };
         // `crossfade_progress` answered `Some`, which it only does with a
         // transition in hand.
         let Some(transition) = &self.transition else {
@@ -217,21 +287,13 @@ impl Execute for OpSwitcher {
                 "the Switcher's transition vanished mid-frame"
             ));
         };
-        // The progress is keyed by its value, so the transition's ops run as
-        // it moves and stop when it stops.
-        let progress = Value::Float(FloatValue(progress));
-        let arguments = [
-            outgoing,
-            incoming,
-            KeyedData {
-                key: Key::of(&progress),
-                data: Data::Value(progress),
-            },
-        ];
+        let arguments = [outgoing, incoming, Self::progress_argument(progress)];
         // The transition's call comes after the scenes'.
-        Ok(Execution::Ready(vec![
+        let CallOutcome::Output(blended) =
             ctx.call(self.scenes.len(), transition.function, &arguments)?
-                .data,
-        ]))
+        else {
+            return Ok(OpOutput::Pending);
+        };
+        Ok(OpOutput::Ready(vec![blended.data]))
     }
 }

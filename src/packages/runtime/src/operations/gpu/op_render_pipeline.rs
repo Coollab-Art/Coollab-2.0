@@ -48,7 +48,7 @@ impl Execute for OpRenderPipeline {
         self.label.as_deref().unwrap_or("RenderPipeline")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
         let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
         if bind_group_count > max_bind_groups {
@@ -80,24 +80,26 @@ impl Execute for OpRenderPipeline {
             &bind_group_layouts,
             &vertex_buffer_layouts,
         )?;
-        Ok(Execution::Ready(vec![Data::RenderPipeline(Arc::new(RenderPipelineData {
-            pipeline,
-            vertex_step_modes: self
-                .vertex_buffer_layouts
-                .iter()
-                .map(|layout| layout.step_mode)
-                .collect(),
-            color_formats: self
-                .color_targets
-                .iter()
-                .map(|target| target.format)
-                .collect(),
-            depth_format: self
-                .depth_stencil
-                .as_ref()
-                .map(|depth_stencil| depth_stencil.format),
-            bind_group_layouts,
-        }))]))
+        Ok(OpOutput::Ready(vec![Data::RenderPipeline(Arc::new(
+            RenderPipelineData {
+                pipeline,
+                vertex_step_modes: self
+                    .vertex_buffer_layouts
+                    .iter()
+                    .map(|layout| layout.step_mode)
+                    .collect(),
+                color_formats: self
+                    .color_targets
+                    .iter()
+                    .map(|target| target.format)
+                    .collect(),
+                depth_format: self
+                    .depth_stencil
+                    .as_ref()
+                    .map(|depth_stencil| depth_stencil.format),
+                bind_group_layouts,
+            },
+        ))]))
     }
 }
 

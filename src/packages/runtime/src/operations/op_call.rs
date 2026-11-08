@@ -27,7 +27,7 @@ impl Execute for OpCall {
         self.label.as_deref().unwrap_or("Call")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let arguments = self
             .arguments
             .iter()
@@ -39,6 +39,9 @@ impl Execute for OpCall {
             })
             .collect::<Result<Vec<_>>>()?;
         // One callee per op: its call is slot 0.
-        Ok(Execution::Ready(vec![ctx.call(0, self.function, &arguments)?.data]))
+        let CallOutcome::Output(output) = ctx.call(0, self.function, &arguments)? else {
+            return Ok(OpOutput::Pending);
+        };
+        Ok(OpOutput::Ready(vec![output.data]))
     }
 }

@@ -1,7 +1,7 @@
 use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
 use cosmic_text::FontSystem;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Debug, Clone, Hash)]
 pub struct OpParseFont {
@@ -20,9 +20,9 @@ impl Execute for OpParseFont {
         self.label.as_deref().unwrap_or("Parse Font")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bytes = ctx.resolve(&self.data)?.0;
-        Ok(Execution::Job(Job {
+        Ok(OpOutput::Job(Job {
             name: self.label().to_owned(),
             lane: JobLane::Cpu,
             run: Box::new(move || {
@@ -34,8 +34,18 @@ impl Execute for OpParseFont {
     }
 }
 
+/// The default font, built once: what stands in for a font still loading.
+/// Building it parses a font, so the first call is best made outside any
+/// frame.
+pub(crate) fn default_font_system() -> Arc<Mutex<FontSystem>> {
+    static DEFAULT: OnceLock<Arc<Mutex<FontSystem>>> = OnceLock::new();
+    DEFAULT
+        .get_or_init(|| Arc::new(Mutex::new(font_system(&[]))))
+        .clone()
+}
+
 /// The fonts in `bytes`, or the default font when there are none.
-pub(crate) fn font_system(bytes: &[u8]) -> FontSystem {
+fn font_system(bytes: &[u8]) -> FontSystem {
     let mut db = cosmic_text::fontdb::Database::new();
     if bytes.is_empty() {
         db.load_font_data(

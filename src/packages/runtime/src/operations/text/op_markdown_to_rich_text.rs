@@ -22,16 +22,16 @@ impl Execute for OpMarkdownToRichText {
         self.label.as_deref().unwrap_or("Markdown to Rich Text")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let text = ctx.resolve(&self.text)?;
         let style = self.style.resolve(ctx)?;
 
         let rich_chars =
             parse_inline_markdown(&text.0, style.font_size, style.font_unit, style.color);
 
-        Ok(Execution::Ready(vec![Data::Value(Value::RichText(RichTextValue(
-            rich_chars,
-        )))]))
+        Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
+            RichTextValue(rich_chars),
+        ))]))
     }
 }
 

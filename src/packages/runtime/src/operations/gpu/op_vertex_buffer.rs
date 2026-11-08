@@ -33,13 +33,15 @@ impl Execute for OpVertexBuffer {
     }
 
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let buffer =
             ctx.upload_buffer(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&self.data))?;
 
-        Ok(Execution::Ready(vec![Data::VertexBuffer(VertexBufferData {
-            buffer,
-            element_count: self.element_count,
-        })]))
+        Ok(OpOutput::Ready(vec![Data::VertexBuffer(
+            VertexBufferData {
+                buffer,
+                element_count: self.element_count,
+            },
+        )]))
     }
 }

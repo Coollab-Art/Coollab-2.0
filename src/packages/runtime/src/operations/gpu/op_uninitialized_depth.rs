@@ -18,10 +18,10 @@ impl Execute for OpUninitializedDepth {
         self.label.as_deref().unwrap_or("UninitializedDepth")
     }
 
-    fn execute(&self, ctx: &mut GpuContext) -> Result<Execution> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_depth_spec(size, self.format))?;
-        Ok(Execution::Ready(vec![Data::Image(ImageData::from_gpu(
+        Ok(OpOutput::Ready(vec![Data::Image(ImageData::from_gpu(
             ctx.output_key(0),
             texture,
             ColorSpace::LinearRgb,
