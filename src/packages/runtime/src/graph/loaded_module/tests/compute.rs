@@ -1,6 +1,7 @@
 //! Compute passes writing what they bind: two dispatches accumulating into one
-//! storage buffer, then one drawing it into an image; a target held elsewhere
-//! written fresh or into a copy.
+//! storage buffer, then one drawing it into an image; a buffer state
+//! accumulating across steps; a target held elsewhere written fresh or into a
+//! copy.
 
 use super::*;
 use crate::operations::{
@@ -47,12 +48,7 @@ fn accumulating_module() -> Arc<Module> {
     let size_in_bytes = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT * 4)));
     sources.push(Source::Variable(VariableId("count".to_owned())));
     let count = OutputPinRef::Source(SourceIndex(sources.len() - 1));
-    let storage_buffer = |read_only| wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Storage { read_only },
-        has_dynamic_offset: false,
-        min_binding_size: None,
-    };
-    let operations = vec![
+    let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
         pipeline(0, 1),                      // 2
@@ -62,7 +58,35 @@ fn accumulating_module() -> Arc<Module> {
         }), // 3
         add_one(output_of(3), value_count),  // 4
         add_one(output_of(4), count),        // 5
-        compute_shader(DRAW_WGSL),           // 6
+    ];
+    operations.extend(draw(output_of(5), render_size, value_count)); // 6 to 10
+    module_of(Function {
+        operations,
+        sources,
+        output: Some(output_of(10)),
+        variables: vec![],
+        states: BTreeMap::new(),
+    })
+}
+
+fn storage_buffer(read_only: bool) -> wgpu::BindingType {
+    wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Storage { read_only },
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    }
+}
+
+/// Ops drawing `values` with `DRAW_WGSL`, from the op after the last one
+/// before them, 6: the shader, its layout, its pipeline, the image of
+/// `render_size`, and the pass drawing (10, the image).
+fn draw(
+    values: OutputPinRef,
+    render_size: OutputPinRef,
+    value_count: OutputPinRef,
+) -> Vec<Operation> {
+    vec![
+        compute_shader(DRAW_WGSL), // 6
         layout(vec![
             storage_buffer(true),
             wgpu::BindingType::StorageTexture {
@@ -71,7 +95,7 @@ fn accumulating_module() -> Arc<Module> {
                 view_dimension: wgpu::TextureViewDimension::D2,
             },
         ]), // 7
-        pipeline(6, 7),                      // 8
+        pipeline(6, 7), // 8
         Operation::UninitializedImage(OpUninitializedImage {
             label: None,
             format: wgpu::TextureFormat::Rgba8Unorm,
@@ -85,7 +109,7 @@ fn accumulating_module() -> Arc<Module> {
                 BindingDesc {
                     location: location(0),
                     resource: BindingResourceDesc::StorageBuffer {
-                        buffer: InputPin::new(output_of(5)),
+                        buffer: InputPin::new(values),
                         access: BindingAccess::Read,
                     },
                 },
@@ -102,14 +126,100 @@ fn accumulating_module() -> Arc<Module> {
             workgroup_count_y: None,
             workgroup_count_z: None,
         })), // 10
+    ]
+}
+
+/// Each step adds one to every value the buffer state held the step before:
+/// after N steps, every value is N, which each frame draws.
+#[test]
+fn a_buffer_state_accumulates_across_steps() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut blackboard = blackboard();
+    let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
+    let reds: Vec<u8> = (0..3)
+        .map(|_| pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard)[0])
+        .collect();
+    // A quarter per unit: 1, 2 and 3 quarters of full red.
+    assert!(reds[0].abs_diff(64) <= 1, "{reds:?}");
+    assert!(reds[1].abs_diff(128) <= 1, "{reds:?}");
+    assert!(reds[2].abs_diff(191) <= 1, "{reds:?}");
+}
+
+/// An export rendering a buffer state's simulation at another size between
+/// two steps runs the update again, into a copy of what the state holds: the
+/// next step adds to what the last step wrote, exactly as without it.
+#[test]
+fn an_export_between_two_steps_leaves_a_buffer_states_next_one_as_it_would_have_been() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let shown = |runtime: &mut Runtime, export_size: Option<ImageSize>| {
+        let mut blackboard = blackboard();
+        let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
+        (0..3)
+            .map(|_| pixels_after_an_export(runtime, &mut simulation, &mut blackboard, export_size))
+            .collect::<Vec<_>>()
+    };
+    let without_export = shown(&mut runtime, None);
+    let with_export = shown(&mut runtime, Some(ImageSize::new(8, 8).unwrap()));
+    assert_eq!(with_export, without_export);
+}
+
+/// Ops: `ADD_ONE_WGSL`'s pipeline (0 to 2), the state's value a step ago (3),
+/// one added to each value (4), written as its next value (5), and drawn as
+/// in `accumulating_module` (6 to 10). The state starts zeroed.
+fn buffer_state_module() -> Arc<Module> {
+    const STATE: StateId = StateId(0);
+    let mut functions = ModuleBuilder::new();
+    let zeroed = {
+        let mut sources = Vec::new();
+        let size_in_bytes = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT * 4)));
+        functions
+            .add(Function {
+                operations: vec![Operation::ZeroedBuffer(OpZeroedBuffer {
+                    label: None,
+                    size_in_bytes: InputPin::new(size_in_bytes),
+                })],
+                sources,
+                output: Some(output_of(0)),
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let mut sources = vec![Source::RenderSize];
+    let render_size = OutputPinRef::Source(SourceIndex(0));
+    let value_count = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT)));
+    let frames_ago = constant(&mut sources, Value::Int(IntValue(1)));
+    let mut operations = vec![
+        compute_shader(ADD_ONE_WGSL),        // 0
+        layout(vec![storage_buffer(false)]), // 1
+        pipeline(0, 1),                      // 2
+        Operation::StateRead(OpStateRead {
+            id: STATE,
+            frames_ago: InputPin::new(frames_ago),
+        }), // 3
+        add_one(output_of(3), value_count), // 4
+        Operation::StateWrite(OpStateWrite {
+            id: STATE,
+            next: UntypedInputPin {
+                from: output_of(4),
+            },
+        }), // 5
     ];
-    module_of(Function {
+    operations.extend(draw(output_of(4), render_size, value_count)); // 6 to 10
+    let entry = Function {
         operations,
         sources,
         output: Some(output_of(10)),
         variables: vec![],
-        states: BTreeMap::new(),
-    })
+        states: BTreeMap::from([(
+            STATE,
+            StateDeclaration {
+                data_type: DataType::StorageBuffer,
+                history_depth: 1,
+                initial: zeroed,
+            },
+        )]),
+    };
+    Arc::new(functions.finish(entry).unwrap())
 }
 
 const ADD_ONE_WGSL: &str = r"
@@ -222,6 +332,17 @@ fn pixels_of_a_frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> Vec<u8> {
+    pixels_after_an_export(runtime, simulation, blackboard, None)
+}
+
+/// `pixels_of_a_frame`, with an export at `export_size` rendered between the
+/// frame's step and its render.
+fn pixels_after_an_export(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    blackboard: &mut Blackboard,
+    export_size: Option<ImageSize>,
+) -> Vec<u8> {
     runtime
         .step_by(
             simulation,
@@ -230,6 +351,9 @@ fn pixels_of_a_frame(
             Some(size()),
         )
         .unwrap();
+    if let Some(export_size) = export_size {
+        runtime.render(simulation, blackboard, export_size).unwrap();
+    }
     let output = runtime
         .render(simulation, blackboard, size())
         .unwrap()
