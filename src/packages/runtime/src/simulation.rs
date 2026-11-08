@@ -13,7 +13,7 @@ use web_time::Instant;
 pub struct DeviceLost;
 
 /// A module the `Runtime` runs, with everything that is its own and not the
-/// runtime's: the module loaded, its state (frame-history rings, each call's
+/// runtime's: the module loaded, its state (its states' past values, each call's
 /// last outputs), its clock, the audio it leases, and which GPU device it was
 /// built for. Owned by whoever renders it - the preview, an export, a test -
 /// which steps it and renders it through the `Runtime`: a step moves it, a

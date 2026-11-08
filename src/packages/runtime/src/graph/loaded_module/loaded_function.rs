@@ -119,7 +119,7 @@ fn op_leaves<'a>(
             }
         }
         let mut from_callees = Vec::new();
-        for callee in operation.called_functions() {
+        for callee in function.functions_called_by(operation)? {
             for leaf in leaves_of_callee(callee)? {
                 if !from_callees.contains(leaf) {
                     from_callees.push(leaf.clone());

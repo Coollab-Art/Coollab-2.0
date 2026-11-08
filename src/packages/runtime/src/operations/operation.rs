@@ -33,8 +33,8 @@ pub enum Operation {
     // Boxed because OpRenderPass is much larger than the other variants.
     RenderPass(Box<OpRenderPass>),
     ComputePass(Box<OpComputePass>),
-    FrameHistoryRead(OpFrameHistoryRead),
-    FrameHistoryWrite(OpFrameHistoryWrite),
+    StateRead(OpStateRead),
+    StateWrite(OpStateWrite),
     ShaderModule(OpShaderModule),
     BindGroupLayout(OpBindGroupLayout),
     Sampler(OpSampler),
@@ -90,8 +90,8 @@ macro_rules! for_each_operation {
         match $operation {
             Operation::RenderPass($op) => $body,
             Operation::ComputePass($op) => $body,
-            Operation::FrameHistoryRead($op) => $body,
-            Operation::FrameHistoryWrite($op) => $body,
+            Operation::StateRead($op) => $body,
+            Operation::StateWrite($op) => $body,
             Operation::ShaderModule($op) => $body,
             Operation::BindGroupLayout($op) => $body,
             Operation::Sampler($op) => $body,
@@ -168,8 +168,8 @@ impl Operation {
         match self {
             Operation::RenderPass(op) => op.label.as_deref(),
             Operation::ComputePass(op) => op.label.as_deref(),
-            Operation::FrameHistoryRead(_) => None,
-            Operation::FrameHistoryWrite(_) => None,
+            Operation::StateRead(_) => None,
+            Operation::StateWrite(_) => None,
             Operation::ShaderModule(op) => op.label.as_deref(),
             Operation::BindGroupLayout(op) => op.label.as_deref(),
             Operation::Sampler(op) => op.label.as_deref(),
@@ -219,9 +219,11 @@ impl Operation {
         }
     }
 
-    /// The functions this op calls - a *gated* container's body, which
-    /// `compile` produced separately. Every other op calls none.
-    pub fn called_functions(&self) -> Vec<FunctionId> {
+    /// The functions the op names - a *gated* container's body, which
+    /// `compile` produced separately. A state read calls its state's
+    /// initial too, which its function declares, not the op: ask
+    /// `Function::functions_called_by`, which answers for both.
+    pub(in crate::operations) fn callees_named(&self) -> Vec<FunctionId> {
         match self {
             Operation::Switcher(op) => op
                 .scenes
@@ -229,12 +231,12 @@ impl Operation {
                 .copied()
                 .chain(op.transition.as_ref().map(|transition| transition.function))
                 .collect(),
-            Operation::FrameHistoryRead(op) => vec![op.fallback],
             Operation::PerChannel(op) => vec![op.body],
             Operation::Call(op) => vec![op.function],
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
-            | Operation::FrameHistoryWrite(_)
+            | Operation::StateRead(_)
+            | Operation::StateWrite(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
             | Operation::Sampler(_)
@@ -307,15 +309,15 @@ impl Operation {
 
     /// Whether the op's output is always a call's, which the callee keeps:
     /// publishing it too would keep one output twice. A switcher and a
-    /// frame-history read output a call's only sometimes (a transition
-    /// blends, a ring hit calls nothing), so they publish theirs.
+    /// state read output a call's only sometimes (a transition blends, a
+    /// read of a written value calls nothing), so they publish theirs.
     pub fn is_callee_output(&self) -> bool {
         match self {
             Operation::Call(_) => true,
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
-            | Operation::FrameHistoryRead(_)
-            | Operation::FrameHistoryWrite(_)
+            | Operation::StateRead(_)
+            | Operation::StateWrite(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
             | Operation::Sampler(_)
@@ -368,10 +370,10 @@ impl Operation {
     /// something a later pull reads.
     pub fn is_sink(&self) -> bool {
         match self {
-            Operation::FrameHistoryWrite(_) => true,
+            Operation::StateWrite(_) => true,
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
-            | Operation::FrameHistoryRead(_)
+            | Operation::StateRead(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
             | Operation::Sampler(_)
@@ -471,8 +473,8 @@ impl Operation {
             | Operation::OrbitCamera(_)
             | Operation::Fft(_)
             | Operation::AudioVolume(_) => true,
-            Operation::FrameHistoryRead(_)
-            | Operation::FrameHistoryWrite(_)
+            Operation::StateRead(_)
+            | Operation::StateWrite(_)
             | Operation::Switcher(_)
             | Operation::AudioInput(_)
             | Operation::PerChannel(_)
@@ -489,8 +491,8 @@ impl Operation {
             Operation::AudioInput(op) => Some(op.input_duration),
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
-            | Operation::FrameHistoryRead(_)
-            | Operation::FrameHistoryWrite(_)
+            | Operation::StateRead(_)
+            | Operation::StateWrite(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
             | Operation::Sampler(_)

@@ -2,6 +2,8 @@
 
 *2026 June 28*
 
+*Superseded by [227-State Node.md](227-State%20Node.md) - describes the frame-history pair, images only, with a ring per `FrameHistoryId` indexed by `FRAMEINDEX` and a fallback on the read; a state of any data type is now declared once per function, read and written by `StateRead`/`StateWrite`, and counted in steps.*
+
 Feedback (Game of Life, trails, N-frame delay) was a 2-frame ping-pong: a `PingPongTexture` resource with a read side and a write side, swapped each frame, with `IrnPingPongRead` (a source) reading last frame and `OpRenderPass`'s `OutputTargetDesc::PingPongWrite` rendering into the write side. This baked "feedback" into the render pass, capped history at 2 frames, and needed a swap whose ordering had to be reasoned about. The change replaces it with a generic N-frame **frame-history ring** and decouples "store a frame for feedback" from the render pass: a `FrameHistoryWrite` operation captures a frame into a ring keyed by `FrameHistoryId`, a `FrameHistoryRead` operation serves a frame `frames_ago` back, and the render pass becomes fully feedback-unaware (always outputs a transient texture). Implemented and validated: every ISF feedback/multipass snapshot renders pixel-identical, plus a new irgraph test proving a 10-frame delay. Fuller rejected-alternatives list and rationale in `obsidian-vault/Coollab/Feedback.md`.
 
 ## Alternatives considered

@@ -149,31 +149,35 @@ impl<'a> GpuContext<'a> {
         std::mem::take(&mut self.warnings)
     }
 
-    /// The ring `id` of the call the op runs in.
-    pub fn frame_history(&self, id: FrameHistoryId) -> Option<&FrameHistory> {
-        self.scope
-            .state
-            .read()
-            .frame_histories
-            .get(self.scope.path, id)
+    /// How many steps the simulation ran, this one included: what a state's
+    /// past is counted in.
+    pub fn step_count(&self) -> u64 {
+        self.scope.state.read().step_count
     }
 
-    /// Records `image` as the ring `id`'s frame `frame_index`: a step's
+    /// What the function the op runs in declares of its state `id`.
+    pub fn state_declaration(&self, id: StateId) -> Result<StateDeclaration> {
+        self.scope.function.state(id).copied()
+    }
+
+    /// The history of the state `id` of the call the op runs in.
+    pub fn state_history(&self, id: StateId) -> Option<&StateHistory> {
+        self.scope.state.read().states.get(self.scope.path, id)
+    }
+
+    /// Records `value` as the state `id`'s value in this step: a step's
     /// work, an error in a render.
-    pub fn write_frame_history(
+    pub fn write_state(
         &mut self,
-        id: FrameHistoryId,
-        max_frames_ago: usize,
-        frame_index: i64,
-        image: ImageData,
+        id: StateId,
+        history_depth: usize,
+        value: KeyedData,
     ) -> Result<()> {
-        self.scope.state.changeable()?.frame_histories.write(
-            self.scope.path,
-            id,
-            max_frames_ago,
-            frame_index,
-            image,
-        );
+        let state = self.scope.state.changeable()?;
+        let step = state.step_count;
+        state
+            .states
+            .write(self.scope.path, id, history_depth, step, value);
         Ok(())
     }
 

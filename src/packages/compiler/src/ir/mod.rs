@@ -45,8 +45,8 @@ pub enum IrNode {
     RenderPass(Box<DtnRenderPass>),
     // Boxed: same reason as `RenderPass` - it carries several fat IR pin vectors.
     ComputePass(Box<DtnComputePass>),
-    FrameHistoryRead(DtnFrameHistoryRead),
-    FrameHistoryWrite(DtnFrameHistoryWrite),
+    StateRead(DtnStateReadDyn),
+    StateWrite(DtnStateWriteDyn),
     // Boxed: the inline shader source / fat IR pins make them much larger than
     // the other variants.
     ShaderModule(Box<DtnShaderModule>),
@@ -119,8 +119,8 @@ macro_rules! with_node {
         match $self {
             IrNode::RenderPass($node) => $body,
             IrNode::ComputePass($node) => $body,
-            IrNode::FrameHistoryRead($node) => $body,
-            IrNode::FrameHistoryWrite($node) => $body,
+            IrNode::StateRead($node) => $body,
+            IrNode::StateWrite($node) => $body,
             IrNode::ShaderModule($node) => $body,
             IrNode::BindGroupLayout($node) => $body,
             IrNode::Sampler($node) => $body,

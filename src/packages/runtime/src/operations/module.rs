@@ -1,7 +1,7 @@
 //! `Module`: what the compiler emits and the runtime runs - a set of
 //! functions addressed by their content, one of them the entry. A function
-//! never nests another: an op that runs one (a switcher's scene, a frame
-//! history's fallback, a per-channel body) calls it by id through the
+//! never nests another: an op that runs one (a switcher's scene, a state's
+//! initial value, a per-channel body) calls it by id through the
 //! executor. See `222-Flat Module.md`.
 
 use crate::graph::Key;
@@ -98,9 +98,7 @@ impl Module {
             }
             let function = self.function(id)?;
             variables.extend(function.variables.iter().map(|(id, _)| id.clone()));
-            for operation in &function.operations {
-                to_visit.extend(operation.called_functions());
-            }
+            to_visit.extend(function.called_functions());
         }
         Ok(variables)
     }
@@ -158,13 +156,12 @@ impl ModuleBuilder {
     /// Adds `function`, by its content: adding the same code twice adds it
     /// once.
     pub fn add(&mut self, function: Function) -> Result<FunctionId> {
-        for operation in &function.operations {
-            for callee in operation.called_functions() {
-                if !self.functions.contains_key(&callee) {
-                    return Err(internal_error!(
-                        "a function calls {callee:?}, which was not added before it (compiler bug)"
-                    ));
-                }
+        function.verify_states_declared()?;
+        for callee in function.called_functions() {
+            if !self.functions.contains_key(&callee) {
+                return Err(internal_error!(
+                    "a function calls {callee:?}, which was not added before it (compiler bug)"
+                ));
             }
         }
         let id = FunctionId(Key::of(&function));
@@ -178,6 +175,7 @@ impl ModuleBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
     use values::prelude::{TimeMetadata, TimeValue, ValueWithMetadata};
 
     fn calling(callee: FunctionId) -> Function {
@@ -195,6 +193,7 @@ mod tests {
             }],
             output: None,
             variables: vec![],
+            states: BTreeMap::new(),
         }
     }
 

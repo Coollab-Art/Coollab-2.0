@@ -7,8 +7,7 @@
 
 ## Followups from [8-Multipass ISF and Resource System](../../post-mortems/8-Multipass%20ISF%20and%20Resource%20System.md)
 
-- **Content-preserving resize**: When PingPongTextures resize, state is lost. Could optionally upscale/downscale to preserve content.
-- **First-frame initialization**: PingPongTexture read side is GPU-uninitialized on first use. ISF shaders typically guard with `if (FRAMEINDEX == 0)`. Could clear to transparent on allocation.
+- **Content-preserving resize**: When the render size changes, an image state (an [[ISF]] persistent buffer) keeps its old-size image, read at the wrong size until rewritten. Could optionally upscale/downscale to preserve content.
 
 ## Code-quality followups
 
@@ -22,7 +21,7 @@ Direction set while designing the [[Task]] system, landed as far as instances go
 
 - Two threads instantiating the same shader at once want a pending marker so it is built once (`219-Cache Store.md`).
 - Per-consumer memory policy (cf. [[Caching]]: the preview optimizes for speed, an export minimizes memory). A burst of thumbnails must not evict what the live output reuses every frame, so pooled resources carry an owner or a priority.
-- Per-instance state (frame history, switcher, video players) stays in the instance.
+- Per-instance state (states, switcher, video players) stays in the instance.
 - Who delivers GPU completions once there are several render loops (output windows on their own threads, as `runtime::render_loop` did for `editor-dioxus`): today the editor's frame calls `Runtime::poll_device` after the Gpu lane, because a `map_async` callback (every `PendingReadback`) only fires when some thread submits or polls the device, and a cached frame submits nothing (`192-Task System.md`). With one shared device, any loop's poll delivers every callback, so several loops make it easier, not harder - but which thread owns the Gpu lane, and whether the poll moves into the `Runtime` (one "reactor step" per frame of whoever renders), is decided with the shared `Runtime` itself. Until then the editor's one call stays.
 - Planned together with the update/render split, IR mutation and the cache redesign: [[Runtime Redesign]].
 

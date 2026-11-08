@@ -27,7 +27,7 @@ impl CallPath {
 }
 
 /// What a simulation keeps between pulls. A step changes it - each call's
-/// roots' last outputs and keys, the frame-history rings, the switchers'
+/// roots' last outputs and keys, the states' histories, the switchers'
 /// selection - and a render only reads it; what a render may still change,
 /// behind a lock, changes nothing it shows: what its ops keep between
 /// frames (a video decoder's cursor), what it read, what ran.
@@ -37,10 +37,11 @@ pub(crate) struct SimulationState {
     /// content hash keys itself on (`KeyKind::UnhashedFile`).
     pub instance: u64,
     /// How many steps ran: what an op reading state keys itself on, so a
-    /// render between two steps finds the step's outputs.
+    /// render between two steps finds the step's outputs, and what a state's
+    /// past is counted in.
     pub step_count: u64,
     pub(super) calls: HashMap<CallPath, CallMemory>,
-    pub frame_histories: FrameHistoryStore,
+    pub states: StateStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
     pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
@@ -64,7 +65,7 @@ impl SimulationState {
             instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
             step_count: 0,
             calls: HashMap::new(),
-            frame_histories: FrameHistoryStore::default(),
+            states: StateStore::default(),
             switchers: HashMap::new(),
             op_states: Mutex::default(),
             working_set: Mutex::default(),
@@ -144,7 +145,7 @@ impl StateAccess<'_> {
 pub(super) struct CallMemory {
     /// The last outputs of the output op and of the sinks. The output op's
     /// is what the call returns; a sink's proves its effect - writing this
-    /// simulation's ring - happened under its key, which a store entry,
+    /// simulation's state - happened under its key, which a store entry,
     /// written by any simulation, cannot.
     pub(super) root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
 }

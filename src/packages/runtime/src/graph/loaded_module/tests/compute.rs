@@ -108,6 +108,7 @@ fn accumulating_module() -> Arc<Module> {
         sources,
         output: Some(output_of(10)),
         variables: vec![],
+        states: BTreeMap::new(),
     })
 }
 
@@ -241,7 +242,7 @@ fn pixels_of_a_frame(
         .collect()
 }
 
-/// A target something else also holds - here a ring, as the store does with
+/// A target something else also holds - here a state, as the store does with
 /// a published one - is written into a fresh texture when the pass says its
 /// content is dead, and into a copy otherwise: the seeded texture is painted
 /// green, and the row the shader leaves alone shows which it got.
@@ -256,7 +257,7 @@ fn a_shared_target_overwritten_is_never_copied() {
 }
 
 /// The pixel the compute pass leaves alone in its target, written with
-/// `mode` while a ring holds the target too.
+/// `mode` while a state holds the target too.
 fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     let mut sources = vec![Source::RenderSize];
     let render_size = OutputPinRef::Source(SourceIndex(0));
@@ -275,10 +276,11 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // 3
-        Operation::FrameHistoryWrite(OpFrameHistoryWrite {
-            history_id: FrameHistoryId(7),
-            max_frames_ago: 1,
-            image: InputPin::new(output_of(3)),
+        Operation::StateWrite(OpStateWrite {
+            id: StateId(7),
+            next: UntypedInputPin {
+                from: output_of(3),
+            },
         }), // 4
         Operation::ComputePass(Box::new(OpComputePass {
             label: None,
@@ -298,12 +300,16 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     ];
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(module_of(Function {
-            operations,
-            sources,
-            output: Some(output_of(5)),
-            variables: vec![],
-        }))
+        .instantiate(module_with_image_state(
+            Function {
+                operations,
+                sources,
+                output: Some(output_of(5)),
+                variables: vec![],
+                states: BTreeMap::new(),
+            },
+            StateId(7),
+        ))
         .unwrap();
     // Released to the free list painted green: the target's next acquire.
     {

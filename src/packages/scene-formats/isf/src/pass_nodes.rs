@@ -9,7 +9,7 @@ use super::parse as isf;
 use compiler::convert_to_if_needed;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnConstantSampler, DtnInitialColorAttachment, NO_ANISOTROPY};
-use compiler::image::{flat_color_fallback, flat_color_image};
+use compiler::image::flat_color_image;
 use compiler::ir::*;
 use compiler::pin::*;
 use compiler::shader_interface::{BindGroupLayouts, PassBinding};
@@ -24,7 +24,6 @@ use values::prelude::*;
 
 pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 
-const TRANSPARENT: ColorValue = ColorValue::new(0., 0., 0., 0.);
 /// Loud on purpose - it only ever shows when a TARGET is read out of order.
 const MAGENTA: ColorValue = ColorValue::new(1., 0., 1., 1.);
 
@@ -223,19 +222,18 @@ impl IsfExpansion<'_> {
             graph,
         } = self;
         // Seed the named-buffer read sources. A persistent buffer reads last frame
-        // from its frame history (seeded here). A transient buffer is filled in as
+        // from its state (seeded here). A transient buffer is filled in as
         // its writing pass is built (below); until then it has no source.
         //
         // The two have different "not written yet" fallbacks, deliberately:
-        //  - persistent, frame-0 warmup (ring miss) -> transparent, the expected ISF
+        //  - persistent, frame-0 warmup (state miss) -> transparent, the expected ISF
         //    cleared-buffer start (an everyday correct state);
         //  - transient, read by a pass before the pass that writes it this frame ->
         //    magenta (below), a debug signal that a TARGET is read out of order.
         let mut named_buffer_sources: HashMap<String, OutputPin<DtyImage>> = HashMap::new();
         for buffer in named_buffers {
-            if let Some(history_id) = buffer.persistent_history_id {
-                let mut read =
-                    DtnFrameHistoryRead::new(history_id, flat_color_fallback(TRANSPARENT));
+            if let Some(state) = &buffer.persistent_state {
+                let mut read = DtnStateRead::new(state);
                 read.frames_ago
                     .connect(graph.add_node(DtnConstant::new(IntValue(1))));
                 let source = graph.add_node(read);
@@ -260,7 +258,7 @@ impl IsfExpansion<'_> {
                 // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
                 // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
                 // need linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
-                let filter = if buffer.persistent_history_id.is_some() && !buffer.has_custom_size {
+                let filter = if buffer.persistent_state.is_some() && !buffer.has_custom_size {
                     SamplerFilter::Nearest
                 } else {
                     SamplerFilter::Linear
@@ -413,17 +411,16 @@ impl IsfExpansion<'_> {
                     .try_typed::<DtyImage>()?
             };
 
-            // A persistent buffer captures this pass's output into its frame history,
+            // A persistent buffer writes this pass's output into its state,
             // read back as last frame next frame.
-            if let Some(history_id) = pass.TARGET.as_ref().and_then(|target| {
+            if let Some(state) = pass.TARGET.as_ref().and_then(|target| {
                 named_buffers
                     .iter()
                     .find(|b| b.name == *target)
-                    .and_then(|b| b.persistent_history_id)
+                    .and_then(|b| b.persistent_state.as_ref())
             }) {
-                // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago.
-                let mut write = DtnFrameHistoryWrite::new(history_id, 1);
-                write.image.connect(node);
+                let mut write = DtnStateWrite::new(state);
+                write.next.connect(node);
                 graph.add_node(write);
             }
 

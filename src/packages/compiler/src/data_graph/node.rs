@@ -62,7 +62,7 @@ pub trait DataNode: std::fmt::Debug + Send {
 /// putting it into a graph: an atomic pushes its single `IrNode`, a composite
 /// appends the many nodes it stands for. `Outputs` is what the caller gets back,
 /// per node: `OutputPin<T>` for a single statically-typed output, `()` for a
-/// sink (`DtnFrameHistoryWrite`), `OutputPins` when the output *set* is only
+/// sink (`DtnStateWrite`), `OutputPins` when the output *set* is only
 /// known at build time (a render pass, a graph), and `Result<..>` for a
 /// composite, whose expansion can fail. Keeping it an associated type is what
 /// makes `pin.connect(graph.add_node(node))` a *compile*-time type check.

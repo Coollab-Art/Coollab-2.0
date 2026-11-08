@@ -9,7 +9,7 @@ use utils::internal_error;
 
 /// **The whole compiler**: expand `node` into a fresh `IrGraph`, then codegen
 /// that into the module the runtime runs, `node` its entry function. Each
-/// *gated* container body (a switcher scene, a frame-history fallback, a
+/// *gated* container body (a switcher scene, a state's initial value, a
 /// `PerChannel` body) is a compilation unit of its own (`compile_unit`), a
 /// function of the module its container calls. A unit's own blackboard
 /// variables travel on its function (each `DtnVariable` carries its
@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn verify_signature_checks_parameters_and_outputs() {
         // A generator: no parameters, one Image out - a switcher scene or a
-        // frame-history fallback.
+        // state's initial value.
         let mut generator = DataGraph::new();
         let size = generator.add_node(DtnRenderSize);
         let flat_color = {

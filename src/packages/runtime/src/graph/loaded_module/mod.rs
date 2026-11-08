@@ -60,6 +60,8 @@ pub(crate) struct CallOutput {
 /// step, to read in a render.
 pub struct CallScope<'a> {
     pub(crate) module: &'a LoadedModule,
+    /// The function the call runs: what declares its states.
+    pub(crate) function: &'a Function,
     pub(crate) state: StateAccess<'a>,
     pub(crate) path: CallPath,
     pub(crate) op: OpIndex,
@@ -226,11 +228,7 @@ fn load_function(
         return Ok(());
     }
     let function = module.function(id)?.clone();
-    for callee in function
-        .operations
-        .iter()
-        .flat_map(Operation::called_functions)
-    {
+    for callee in function.called_functions() {
         load_function(module, callee, loaded)?;
     }
     let function = LoadedFunction::new(function, |callee| {

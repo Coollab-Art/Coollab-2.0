@@ -3,25 +3,27 @@
 //! node resolves to an `OutputPinRef` - operations append to the ordered
 //! execution list, sources to the resolved-on-reference pool - and a graph
 //! input becomes the function's *parameter* (`Source::GraphInput`). A **gated
-//! container** (a switcher scene, a frame-history fallback, a `PerChannel`
+//! container** (a switcher scene, a state's initial value, a `PerChannel`
 //! body) holds an unexpanded node and is a separate compilation unit, a
 //! function of the module it calls (`compile_unit`). An unplugged pin is a
 //! codegen error. See `85-IrGraph and OpList.md` and `222-Flat Module.md`.
 
 use super::*;
 use crate::compile::{compile_unit, verify_signature};
+use crate::data_graph::ErasedDataNode;
 #[cfg(test)]
 use crate::ir;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use runtime::operations::wgpu;
-use std::collections::HashMap;
+use std::collections::btree_map::Entry;
+use std::collections::{HashMap, HashSet};
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
-/// Switcher scene or a FrameHistoryRead fallback is generated the same way)
+/// Switcher scene or a state's initial value is generated the same way)
 /// into a module whose entry it is. The node has no parent inputs; its
 /// primary output is the entry's output. See `107-Ir Holds a Node.md`.
 pub fn codegen(root: &IrGraph) -> Result<Module> {
@@ -36,6 +38,7 @@ pub(crate) fn codegen_function(root: &IrGraph, builder: &mut ModuleBuilder) -> R
     let mut codegen = Codegen {
         out: Function::default(),
         builder,
+        written_states: HashSet::new(),
     };
     let outputs = codegen.flatten_graph(root, &[])?;
     codegen.out.output = outputs.first().copied();
@@ -46,6 +49,8 @@ struct Codegen<'a> {
     out: Function,
     /// Where the functions this unit calls go.
     builder: &'a mut ModuleBuilder,
+    /// The states a `StateWrite` of the unit writes: each has one writer.
+    written_states: HashSet<StateId>,
 }
 
 /// Immutable view of the node list currently being flattened.
@@ -75,6 +80,37 @@ struct Memo {
 }
 
 impl Codegen<'_> {
+    /// Declares the state `id` on the function, its `initial` generator
+    /// compiled into a function of the module - like a Switcher scene. Every
+    /// node reaching a state declares it, so they must agree.
+    fn declare_state(
+        &mut self,
+        id: StateId,
+        data_type: DataType,
+        history_depth: usize,
+        initial: &dyn ErasedDataNode,
+    ) -> Result<()> {
+        verify_signature(initial, &[], &[data_type])?;
+        let declaration = StateDeclaration {
+            data_type,
+            history_depth,
+            initial: compile_unit(initial.clone_box(), self.builder)?,
+        };
+        match self.out.states.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(declaration);
+            }
+            Entry::Occupied(entry) if *entry.get() == declaration => {}
+            Entry::Occupied(entry) => {
+                return Err(internal_error!(
+                    "two nodes declare the state {id:?} differently: {:?} and {declaration:?}",
+                    entry.get()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Force-resolve every operation node (preserves side-effecting / unreferenced
     /// ones), in node order; sources are added lazily when first referenced.
     fn flatten_nodes(&mut self, view: &GraphView, memo: &mut Memo) -> Result<()> {
@@ -214,29 +250,41 @@ impl Codegen<'_> {
                         }))),
                 )
             }
-            IrNode::FrameHistoryWrite(node) => {
-                let image = self.resolve_pin(view, memo, &node.image)?;
+            IrNode::StateWrite(node) => {
+                self.declare_state(
+                    node.id,
+                    node.data_type,
+                    node.history_depth,
+                    node.initial.as_ref(),
+                )?;
+                if !self.written_states.insert(node.id) {
+                    return Err(internal_error!(
+                        "the state {:?} is written twice in one function: a state has one writer",
+                        node.id
+                    ));
+                }
+                let next = self.resolve_pin(view, memo, &node.next)?;
                 op_ref(
                     self.out
-                        .add_operation(Operation::FrameHistoryWrite(OpFrameHistoryWrite {
-                            history_id: node.history_id,
-                            max_frames_ago: node.max_frames_ago,
-                            image: InputPin::new(image),
+                        .add_operation(Operation::StateWrite(OpStateWrite {
+                            id: node.id,
+                            next: UntypedInputPin { from: next },
                         })),
                 )
             }
-            IrNode::FrameHistoryRead(node) => {
+            IrNode::StateRead(node) => {
+                self.declare_state(
+                    node.id,
+                    node.data_type,
+                    node.history_depth,
+                    node.initial.as_ref(),
+                )?;
                 let frames_ago = self.resolve_pin(view, memo, &node.frames_ago)?;
-                // The fallback is a generator (no parent inputs), generated as its own
-                // self-contained sequence - like a Switcher scene.
-                verify_signature(node.fallback.as_ref(), &[], &[DataType::Image])?;
-                let fallback = compile_unit(node.fallback.clone_box(), self.builder)?;
                 op_ref(
                     self.out
-                        .add_operation(Operation::FrameHistoryRead(OpFrameHistoryRead {
-                            history_id: node.history_id,
+                        .add_operation(Operation::StateRead(OpStateRead {
+                            id: node.id,
                             frames_ago: InputPin::new(frames_ago),
-                            fallback,
                         })),
                 )
             }
@@ -1218,8 +1266,8 @@ fn is_operation(node: &IrNode) -> bool {
         IrNode::RenderPass(_)
         | IrNode::ComputePass(_)
         | IrNode::ComputePipeline(_)
-        | IrNode::FrameHistoryRead(_)
-        | IrNode::FrameHistoryWrite(_)
+        | IrNode::StateRead(_)
+        | IrNode::StateWrite(_)
         | IrNode::ShaderModule(_)
         | IrNode::BindGroupLayout(_)
         | IrNode::Sampler(_)
@@ -1744,8 +1792,8 @@ mod tests {
         graph.add_node(flat)
     }
 
-    /// A generator unit (no parameters, one Image out) - what a frame-history
-    /// fallback needs.
+    /// A generator unit (no parameters, one Image out) - what an image
+    /// state's initial value needs.
     fn transparent_generator() -> DataGraph {
         let mut graph = DataGraph::new();
         let color = graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.)));
@@ -1758,16 +1806,22 @@ mod tests {
         graph
     }
 
-    /// A `FrameHistoryWrite` capturing a produced image and a `FrameHistoryRead`
-    /// serving it back both codegen to operations sharing the buffer id; the read's
-    /// fallback codegens to its own nested sub-sequence.
+    /// The state read and written in `codegens_a_state_read_and_write`: an
+    /// image, 2 steps deep, transparent until written.
+    fn image_state(id: StateId) -> StateSpec<DtyImage> {
+        StateSpec::new(id, 2, transparent_generator())
+    }
+
+    /// A `StateWrite` of a produced image and a `StateRead` serving it back
+    /// both codegen to operations naming one state, which the function
+    /// declares once; its initial generator is a function of its own.
     #[test]
-    fn codegens_frame_history_read_and_write() {
+    fn codegens_a_state_read_and_write() {
         let mut graph = IrGraph::new();
-        let history_id = FrameHistoryId(0);
+        let state = image_state(StateId(0));
 
         let read = {
-            let mut read = DtnFrameHistoryRead::new(history_id, transparent_generator());
+            let mut read = DtnStateRead::new(&state);
             read.frames_ago
                 .connect(graph.add_node(DtnConstant::new(IntValue(1))));
             graph.add_node(read)
@@ -1781,8 +1835,8 @@ mod tests {
             graph.add_node(produced)
         };
 
-        let mut write = DtnFrameHistoryWrite::new(history_id, 2);
-        write.image.connect(produced);
+        let mut write = DtnStateWrite::new(&state);
+        write.next.connect(produced);
         graph.add_node(write); // a sink; force-resolved as an operation
 
         graph.set_output(read);
@@ -1790,93 +1844,117 @@ mod tests {
         let module = codegen(&graph).unwrap();
         let function = module.entry_function();
 
-        let history_write = function
+        let state_write = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::FrameHistoryWrite(frame_history_write) => Some(frame_history_write),
+                Operation::StateWrite(state_write) => Some(state_write),
                 _ => None,
             })
-            .expect("expected a FrameHistoryWrite operation");
-        assert_eq!(history_write.history_id, history_id);
-        assert_eq!(history_write.max_frames_ago, 2);
-
-        let history_read = function
+            .expect("expected a StateWrite operation");
+        let state_read = function
             .operations
             .iter()
             .find_map(|op| match op {
-                Operation::FrameHistoryRead(frame_history_read) => Some(frame_history_read),
+                Operation::StateRead(state_read) => Some(state_read),
                 _ => None,
             })
-            .expect("expected a FrameHistoryRead operation");
-        assert_eq!(history_read.history_id, history_id);
-        // The fallback is a function of the module, with its own output.
-        let fallback = module.function(history_read.fallback).unwrap();
-        assert!(fallback.output.is_some());
+            .expect("expected a StateRead operation");
+        assert_eq!(state_write.id, state_read.id);
+        let declaration = function.state(state_read.id).unwrap();
+        assert_eq!(declaration.data_type, DataType::Image);
+        assert_eq!(declaration.history_depth, 2);
+        let initial = module.function(declaration.initial).unwrap();
         assert!(
-            fallback
+            initial
                 .operations
                 .iter()
                 .any(|op| matches!(op, Operation::FlatColorImage(_)))
         );
     }
 
-    /// Two rings named distinctly stay distinct after a subgraph is inlined into
-    /// its parent (both run in one call, with one ring store). Ids are derived
-    /// from what the ring *is*, so nesting can't collide them and nothing has to
-    /// offset them per inline.
+    /// Two states named distinctly stay distinct after a subgraph is inlined
+    /// into its parent (both run in one call, with one state store). Ids are
+    /// derived from what the state *is*, so nesting can't collide them and
+    /// nothing has to offset them per inline.
     #[test]
-    fn frame_history_ids_stay_distinct_across_a_nested_data_graph() {
-        // Inner generator: owns a ring and writes to it.
-        let inner_id = FrameHistoryId::stable("test", "inner");
+    fn state_ids_stay_distinct_across_a_nested_data_graph() {
+        // Inner generator: owns a state and writes to it.
+        let inner_state = image_state(StateId::stable("test", "inner"));
         let mut inner = DataGraph::new();
         let inner_read = {
-            let mut inner_read = DtnFrameHistoryRead::new(inner_id, transparent_generator());
+            let mut inner_read = DtnStateRead::new(&inner_state);
             inner_read
                 .frames_ago
                 .connect(inner.add_node(DtnConstant::new(IntValue(1))));
             inner.add_node(inner_read)
         };
-        let mut inner_write = DtnFrameHistoryWrite::new(inner_id, 2);
-        inner_write.image.connect(inner_read);
+        let mut inner_write = DtnStateWrite::new(&inner_state);
+        inner_write.next.connect(inner_read);
         inner.add_node(inner_write);
         inner.set_output(inner_read);
 
-        // Parent: its own ring, and it inlines `inner`.
-        let parent_id = FrameHistoryId::stable("test", "parent");
-        assert_ne!(inner_id, parent_id);
+        // Parent: its own state, and it inlines `inner`.
+        let parent_state = image_state(StateId::stable("test", "parent"));
+        assert_ne!(inner_state.id, parent_state.id);
         let mut parent = IrGraph::new();
         let parent_read = {
-            let mut parent_read = DtnFrameHistoryRead::new(parent_id, transparent_generator());
+            let mut parent_read = DtnStateRead::new(&parent_state);
             parent_read
                 .frames_ago
                 .connect(parent.add_node(DtnConstant::new(IntValue(1))));
             parent.add_node(parent_read)
         };
-        let mut parent_write = DtnFrameHistoryWrite::new(parent_id, 2);
-        parent_write.image.connect(parent_read);
+        let mut parent_write = DtnStateWrite::new(&parent_state);
+        parent_write.next.connect(parent_read);
         parent.add_node(parent_write);
         let subgraph = parent.add_node(inner).unwrap();
         parent.set_output(subgraph.output_pin().unwrap());
 
         let module = codegen(&parent).unwrap();
-        let function = module.entry_function();
+        assert_eq!(module.entry_function().states.len(), 2);
+    }
 
-        let history_ids: Vec<u64> = function
-            .operations
-            .iter()
-            .filter_map(|op| match op {
-                Operation::FrameHistoryWrite(frame_history_write) => {
-                    Some(frame_history_write.history_id.0)
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(history_ids.len(), 2, "both writes should be present");
-        assert_ne!(
-            history_ids[0], history_ids[1],
-            "ids from one ctx stay distinct through inlining"
-        );
+    /// A state's nodes declare it each; two disagreeing on it - here its
+    /// depth - would leave the state's depth to whichever codegen met first.
+    #[test]
+    fn two_nodes_declaring_one_state_differently_are_refused() {
+        let mut graph = IrGraph::new();
+        let read = {
+            let mut read = DtnStateRead::new(&StateSpec::<DtyImage>::new(
+                StateId(0),
+                1,
+                transparent_generator(),
+            ));
+            read.frames_ago
+                .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            graph.add_node(read)
+        };
+        let mut write = DtnStateWrite::new(&image_state(StateId(0)));
+        write.next.connect(read);
+        graph.add_node(write);
+        graph.set_output(read);
+        assert!(codegen(&graph).is_err());
+    }
+
+    /// Two writers of one state in one step would each overwrite the other.
+    #[test]
+    fn a_state_written_twice_is_refused() {
+        let mut graph = IrGraph::new();
+        let state = image_state(StateId(0));
+        let read = {
+            let mut read = DtnStateRead::new(&state);
+            read.frames_ago
+                .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            graph.add_node(read)
+        };
+        for _ in 0..2 {
+            let mut write = DtnStateWrite::new(&state);
+            write.next.connect(read);
+            graph.add_node(write);
+        }
+        graph.set_output(read);
+        assert!(codegen(&graph).is_err());
     }
 
     /// Constant sources fold into the pool; the operation references them, and

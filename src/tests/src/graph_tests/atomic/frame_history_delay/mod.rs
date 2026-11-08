@@ -1,14 +1,14 @@
-//! End-to-end proof that the frame-history ring serves frames N>2 back (not just
-//! ping-pong's last frame). A producer whose colour encodes frame index is captured
-//! by `FrameHistoryWrite`; the graph outputs `FrameHistoryRead(frames_ago = 10)`,
-//! so frame F shows the producer's colour from frame F-10 (magenta before the
-//! ring has filled).
+//! End-to-end proof that an image state serves frames N>2 back (not just
+//! ping-pong's last frame). A producer whose colour encodes frame index is written
+//! by `DtnStateWrite`; the graph outputs `DtnStateRead(frames_ago = 10)`, so frame
+//! F shows the producer's colour from frame F-10 (magenta, the state's initial
+//! value, before its history has filled).
 
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::flat_color_fallback;
 use compiler::ir::*;
-use runtime::operations::prelude::FrameHistoryId;
+use runtime::operations::prelude::{DtyImage, StateId};
 use shadertoy::DtnShadertoy;
 use values::prelude::*;
 
@@ -22,20 +22,22 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
     ));
 
-    // Capture every produced frame; FRAMES_AGO is exactly the lookback we read.
-    let history_id = FrameHistoryId(0);
+    // Every produced frame, FRAMES_AGO deep: exactly the lookback we read.
+    // Magenta until written that far back.
+    let state = StateSpec::<DtyImage>::new(
+        StateId(0),
+        FRAMES_AGO as usize,
+        flat_color_fallback(ColorValue::new(1., 0., 1., 1.)),
+    );
     {
-        let mut history_write = DtnFrameHistoryWrite::new(history_id, FRAMES_AGO as usize);
-        history_write.image.connect(image);
-        graph.add_node(history_write);
+        let mut write = DtnStateWrite::new(&state);
+        write.next.connect(image);
+        graph.add_node(write);
     }
 
-    // Output the frame from FRAMES_AGO frames ago; magenta during warmup.
+    // Output the frame from FRAMES_AGO frames ago.
     let delayed_image = {
-        let mut delayed_image = DtnFrameHistoryRead::new(
-            history_id,
-            flat_color_fallback(ColorValue::new(1., 0., 1., 1.)),
-        );
+        let mut delayed_image = DtnStateRead::new(&state);
         delayed_image
             .frames_ago
             .connect(graph.add_node(DtnConstant::new(IntValue(FRAMES_AGO.into()))));

@@ -10,7 +10,6 @@ use crate::graph::loaded_module::SimulationState;
 use crate::graph::op_inputs::{render_size_key, variable_key};
 use crate::operations::SwitcherState;
 use crate::prelude::*;
-use crate::system_variables::current_frame_index;
 use std::hash::Hash;
 use std::path::Path;
 use variables::prelude::{VariableId, VariableStore};
@@ -41,11 +40,11 @@ pub(crate) enum KeyKind {
     // HACK(Switcher) Until its PinSemantic redesign makes its clocks
     // arguments of its calls (`222-Flat Module.md`).
     Switcher,
-    /// The ring entry it samples, when the key pass can tell which: when
+    /// The state's entry it samples, when the key pass can tell which: when
     /// `frames_ago` comes from a source. Otherwise the step it reads in,
     /// which a render between two steps still finds (`223-Step and
     /// Render.md`).
-    FrameHistoryRead,
+    StateRead,
     /// The audio capture's version: whether new samples arrived.
     // TODO(Audio) Audio becomes a value a step advances, read by a render.
     AudioCapture,
@@ -63,7 +62,7 @@ impl KeyKind {
     pub(crate) fn leaf(self) -> Option<ExternalLeaf> {
         match self {
             KeyKind::Pure => None,
-            KeyKind::Switcher | KeyKind::FrameHistoryRead => Some(ExternalLeaf::State),
+            KeyKind::Switcher | KeyKind::StateRead => Some(ExternalLeaf::State),
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::UnhashedFile => Some(ExternalLeaf::FilesRoot),
         }
@@ -111,14 +110,14 @@ impl ExternalLeaf {
 pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
     match operation {
         Operation::Switcher(_) => KeyKind::Switcher,
-        Operation::FrameHistoryRead(_) => KeyKind::FrameHistoryRead,
+        Operation::StateRead(_) => KeyKind::StateRead,
         Operation::AudioInput(_) => KeyKind::AudioCapture,
         Operation::LoadFile(load) if load.content_hash.is_none() => KeyKind::UnhashedFile,
         Operation::LoadFile(_)
         | Operation::GenerateGlyphAtlas(_)
         | Operation::RenderPass(_)
         | Operation::ComputePass(_)
-        | Operation::FrameHistoryWrite(_)
+        | Operation::StateWrite(_)
         | Operation::ShaderModule(_)
         | Operation::BindGroupLayout(_)
         | Operation::Sampler(_)
@@ -181,11 +180,11 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
                 version,
             )))
         }
-        KeyKind::FrameHistoryRead => {
-            let Operation::FrameHistoryRead(read) = operation else {
-                return Err(internal_error!("only a frame-history read is keyed as one"));
+        KeyKind::StateRead => {
+            let Operation::StateRead(read) = operation else {
+                return Err(internal_error!("only a state read is keyed as one"));
             };
-            frame_history_read_key(op, read, pure_key(config, operation, ctx)?, ctx)
+            state_read_key(op, read, pure_key(config, operation, ctx)?, ctx)
         }
         KeyKind::AudioCapture => Ok(Key::of(&(
             config,
@@ -218,12 +217,12 @@ pub(crate) fn with_callee_leaves(
     Ok(hasher.finish_key())
 }
 
-/// The key of a frame-history read: its `pure` key and the key of the image
-/// it samples. When `frames_ago` comes from an op, which has not run yet,
-/// the step instead.
-fn frame_history_read_key(
+/// The key of a state read: its `pure` key and the key of the value it
+/// samples. When `frames_ago` comes from an op, which has not run yet, the
+/// step instead.
+fn state_read_key(
     op: OpIndex,
-    read: &OpFrameHistoryRead,
+    read: &OpStateRead,
     pure: Key,
     ctx: &KeyContext<'_>,
 ) -> Result<Key> {
@@ -234,11 +233,11 @@ fn frame_history_read_key(
         .inputs
         .resolve(&read.frames_ago, ctx.variables, ctx.render_size)?;
     let sampled = read.sampled(
-        ctx.state.frame_histories.get(ctx.path, read.history_id),
-        current_frame_index(ctx.variables)?,
+        ctx.state.states.get(ctx.path, read.id),
+        ctx.state.step_count,
         frames_ago.0,
     );
-    Ok(Key::of(&(pure, sampled.map(|entry| entry.image.key()))))
+    Ok(Key::of(&(pure, sampled.map(|entry| entry.value.key))))
 }
 
 /// Whose state an op reads: the simulation's, at the op's call and

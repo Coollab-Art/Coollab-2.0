@@ -61,8 +61,8 @@ fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
     assert_eq!(textures.created_bytes, 0);
 }
 
-/// The first pass's output is also kept by a ring: the second pass writes a
-/// copy, and the ring still holds what the first wrote.
+/// The first pass's output is also kept by a state: the second pass writes a
+/// copy, and the state still holds what the first wrote.
 #[test]
 fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
     let (sources, pins) = chain_sources();
@@ -73,28 +73,28 @@ fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
         render_pass(vec![output_of(4)], None, pins.bottom_left), // 5
         color_attachment(output_of(5), None),                    // 6
         render_pass(vec![output_of(6)], None, pins.bottom_left), // 7
-        ring_write(output_of(5)),                                // 8
+        state_write(output_of(5)),                                // 8
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
-    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded[0]));
+    assert_eq!(textures.state.as_ref(), Some(&textures.seeded[0]));
 }
 
-/// A cleared attachment a ring also holds: the pass writes a fresh texture,
-/// leaving the ring's.
+/// A cleared attachment a state also holds: the pass writes a fresh texture,
+/// leaving the state's.
 #[test]
 fn a_cleared_attachment_something_else_holds_is_replaced() {
     let (sources, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
-        ring_write(output_of(3)),                                // 4
+        state_write(output_of(3)),                                // 4
         color_attachment(output_of(3), Some(pins.red)),          // 5
         render_pass(vec![output_of(5)], None, pins.bottom_left), // 6
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 6), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
-    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded[0]));
+    assert_eq!(textures.state.as_ref(), Some(&textures.seeded[0]));
 }
 
 /// A cleared attachment that is a CPU image: the pass writes a fresh
@@ -156,14 +156,14 @@ fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
         color_attachment(output_of(5), None),                    // 6
         render_pass(vec![output_of(6)], None, pins.bottom_left), // 7
         render_pass(vec![output_of(6)], None, pins.top_right),   // 8
-        ring_write(output_of(7)),                                // 9
+        state_write(output_of(7)),                                // 9
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
     assert_eq!(textures.output, textures.seeded[0]);
-    assert_ne!(textures.ring.as_ref(), Some(&textures.seeded[0]));
-    let ring_pixels = textures.ring_pixels.unwrap();
-    assert_eq!(ring_pixels.get_pixel(0, 3).0, [255, 255, 255, 255]);
-    assert_eq!(ring_pixels.get_pixel(3, 0).0, [255, 0, 0, 255]);
+    assert_ne!(textures.state.as_ref(), Some(&textures.seeded[0]));
+    let state_pixels = textures.state_pixels.unwrap();
+    assert_eq!(state_pixels.get_pixel(0, 3).0, [255, 255, 255, 255]);
+    assert_eq!(state_pixels.get_pixel(3, 0).0, [255, 0, 0, 255]);
     assert_eq!(
         textures.output_pixels.get_pixel(0, 3).0,
         [255, 255, 255, 255]
@@ -174,7 +174,7 @@ fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
     );
 }
 
-/// A ring keeps the first pass's output before the second pass loads it: the
+/// A state keeps the first pass's output before the second pass loads it: the
 /// second writes a copy, although it is the output's last reader.
 #[test]
 fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
@@ -184,13 +184,13 @@ fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
         uninitialized_image(pins.render_size),                   // 3
         color_attachment(output_of(3), Some(pins.red)),          // 4
         render_pass(vec![output_of(4)], None, pins.bottom_left), // 5
-        ring_write(output_of(5)),                                // 6
+        state_write(output_of(5)),                                // 6
         color_attachment(output_of(5), None),                    // 7
         render_pass(vec![output_of(7)], None, pins.bottom_left), // 8
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
-    assert_eq!(textures.ring.as_ref(), Some(&textures.seeded[0]));
+    assert_eq!(textures.state.as_ref(), Some(&textures.seeded[0]));
 }
 
 /// An output its last reader reads on two pins is not handed over: one pin
@@ -251,6 +251,7 @@ fn function_of(operations: Vec<Operation>, sources: Vec<Source>, output_op: usiz
         sources,
         output: Some(output_of(output_op)),
         variables: vec![],
+        states: BTreeMap::new(),
     }
 }
 
@@ -374,18 +375,17 @@ fn render_pass(
     }))
 }
 
-const RING: FrameHistoryId = FrameHistoryId(7);
+const STATE: StateId = StateId(7);
 
-fn ring_write(image: OutputPinRef) -> Operation {
-    Operation::FrameHistoryWrite(OpFrameHistoryWrite {
-        history_id: RING,
-        max_frames_ago: 1,
-        image: InputPin::new(image),
+fn state_write(image: OutputPinRef) -> Operation {
+    Operation::StateWrite(OpStateWrite {
+        id: STATE,
+        next: UntypedInputPin { from: image },
     })
 }
 
 /// The textures a frame of a chain ends with, compared by identity, and the
-/// pixels of its output and its ring. Identity alone cannot tell a texture
+/// pixels of its output and its state. Identity alone cannot tell a texture
 /// written in place from one a copy went into: within a frame, the store
 /// lends a released texture again, so a copy can land in the very texture its
 /// source was taken out of.
@@ -394,9 +394,9 @@ struct ChainTextures {
     seeded: Vec<wgpu::Texture>,
     output: wgpu::Texture,
     output_pixels: image::RgbaImage,
-    /// The newest image of `RING`, when the chain writes one.
-    ring: Option<wgpu::Texture>,
-    ring_pixels: Option<image::RgbaImage>,
+    /// The newest image of `STATE`, when the chain writes one.
+    state: Option<wgpu::Texture>,
+    state_pixels: Option<image::RgbaImage>,
     /// The bytes of the textures the frame created: none when every write
     /// went in place.
     created_bytes: u64,
@@ -407,7 +407,9 @@ struct ChainTextures {
 /// before, which its next acquire of each spec returns.
 fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainTextures {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(function)).unwrap();
+    let mut simulation = runtime
+        .instantiate(module_with_image_state(function, STATE))
+        .unwrap();
     let seeded = {
         let pooled: Vec<PooledTexture> = seeds
             .iter()
@@ -429,12 +431,15 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
         .render(&simulation, &blackboard, size())
         .unwrap()
         .unwrap();
-    let ring = simulation
+    let state = simulation
         .state
-        .frame_histories
-        .get(CallPath::entry(), RING)
-        .and_then(|ring| ring.sample(i64::MAX))
-        .map(|entry| entry.image.clone());
+        .states
+        .get(CallPath::entry(), STATE)
+        .and_then(|history| history.sample(u64::MAX))
+        .map(|entry| match &entry.value.data {
+            Data::Image(image) => image.clone(),
+            other => panic!("the state holds an image, not {other:?}"),
+        });
     let created_bytes = runtime
         .memory_caps_and_use()
         .1
@@ -446,14 +451,14 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
             .unwrap()
     };
     let output_pixels = pixels_of(&output);
-    let ring_pixels = ring.as_ref().map(&mut pixels_of);
+    let state_pixels = state.as_ref().map(&mut pixels_of);
     let mut texture_of =
         |image: &ImageData| (*runtime.with_frame(|ctx| image.as_gpu_texture(ctx)).unwrap()).clone();
     ChainTextures {
         output: texture_of(&output),
         output_pixels,
-        ring: ring.as_ref().map(&mut texture_of),
-        ring_pixels,
+        state: state.as_ref().map(&mut texture_of),
+        state_pixels,
         seeded,
         created_bytes,
     }

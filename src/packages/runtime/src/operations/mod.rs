@@ -15,13 +15,12 @@
 //! `131-IrNode and Operation Folders.md`.
 //!
 //! An op is plain data, run through `Execute` with `&self`: what it keeps
-//! between runs - a decoder's cursor, a frame-history ring, a call's last
+//! between runs - a decoder's cursor, a state's past values, a call's last
 //! outputs - is the simulation's, reached through the context. See
 //! `91-IrNode Unification.md` and `222-Flat Module.md`.
 
 mod audio;
 mod file;
-mod frame_history;
 mod function;
 mod gpu;
 mod image;
@@ -36,13 +35,13 @@ mod pin;
 pub mod prelude;
 mod shader_type;
 mod source;
+mod state;
 mod text;
 mod typed_value;
 mod value;
 
 pub use audio::*;
 pub use file::*;
-pub use frame_history::*;
 pub use gpu::*;
 pub use image::*;
 pub use interpolation_filter::*;
@@ -50,6 +49,7 @@ pub use module::*;
 pub use op_call::*;
 pub use op_switcher::*;
 pub use op_video_player::*;
+pub use state::*;
 pub use text::*;
 pub use value::*;
 pub use wgpu; // TODO(RuntimeDesc) we should only expose a few parts (like the texture formats)

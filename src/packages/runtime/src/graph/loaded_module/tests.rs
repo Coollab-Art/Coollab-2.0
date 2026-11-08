@@ -2,11 +2,12 @@ use super::loaded_function::ExecutionPlan;
 use super::*;
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpFrameHistoryRead,
-    OpFrameHistoryWrite, OpImageSize, OpLoadFile, OpSwitcher,
+    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpStateRead,
+    OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, register_system_variables};
+use std::collections::BTreeMap;
 use std::time::Duration;
 use values::prelude::*;
 use variables::prelude::*;
@@ -26,12 +27,51 @@ fn shader_module_function(code: &str) -> Function {
         sources: vec![],
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     }
 }
 
 /// A module of `entry` alone.
 fn module_of(entry: Function) -> Arc<Module> {
     Arc::new(ModuleBuilder::new().finish(entry).unwrap())
+}
+
+/// A module of `entry`, which declares the state `id`: one image, red at the
+/// render size until written.
+fn module_with_image_state(mut entry: Function, id: StateId) -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    declare_red_image_state(&mut functions, &mut entry, id, 1);
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// Declares on `function` the state `id` of images, `history_depth` deep,
+/// whose initial, red at the render size, is added to `functions`.
+fn declare_red_image_state(
+    functions: &mut ModuleBuilder,
+    function: &mut Function,
+    id: StateId,
+    history_depth: usize,
+) {
+    let initial = functions.add(red_at_render_size()).unwrap();
+    function.states.insert(
+        id,
+        StateDeclaration {
+            data_type: DataType::Image,
+            history_depth,
+            initial,
+        },
+    );
+}
+
+fn red_at_render_size() -> Function {
+    let mut sources = vec![Source::RenderSize];
+    let color = constant(&mut sources, red());
+    Function {
+        operations: vec![flat_color(color, OutputPinRef::Source(SourceIndex(0)))],
+        sources,
+        output: Some(output_of(0)),
+        ..Function::default()
+    }
 }
 
 /// A module of `entry` alone, loaded against a store of its own.
@@ -144,6 +184,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
         sources,
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(function)).unwrap();
@@ -175,6 +216,7 @@ fn constant_size_variable_color() -> Function {
         sources,
         output: Some(output_of(2)),
         variables: vec![],
+        states: BTreeMap::new(),
     }
 }
 
@@ -204,6 +246,7 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
         sources,
         output: Some(output_of(2)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
     let loaded = loaded_module_of(&runtime, function).unwrap();
@@ -301,30 +344,14 @@ fn a_variable_change_reruns_only_its_consumers() {
 }
 
 /// One function - two switcher scenes with the same code - called from
-/// two places: each call keeps its own ring.
+/// two places: each call keeps its own state.
 #[test]
-fn the_same_function_called_from_two_places_keeps_two_rings() {
-    let scene = {
-        let mut sources = Vec::new();
-        let color = constant(&mut sources, red());
-        let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-        Function {
-            operations: vec![
-                flat_color(color, size),
-                Operation::FrameHistoryWrite(OpFrameHistoryWrite {
-                    history_id: FrameHistoryId(7),
-                    max_frames_ago: 1,
-                    image: InputPin::new(output_of(0)),
-                }),
-            ],
-            sources,
-            output: Some(output_of(0)),
-            variables: vec![],
-        }
-    };
+fn the_same_function_called_from_two_places_keeps_two_states() {
     let mut scenes = ModuleBuilder::new();
-    let scene = scenes.add(scene.clone()).unwrap();
-    assert_eq!(scenes.add(scene_function_again()).unwrap(), scene);
+    let scene = scene_function_again(&mut scenes);
+    let scene = scenes.add(scene).unwrap();
+    let again = scene_function_again(&mut scenes);
+    assert_eq!(scenes.add(again).unwrap(), scene);
     let mut sources = vec![Source::Variable(VariableId("scene".to_owned()))];
     let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
     let function = Function {
@@ -338,6 +365,7 @@ fn the_same_function_called_from_two_places_keeps_two_rings() {
         sources,
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
@@ -361,28 +389,32 @@ fn the_same_function_called_from_two_places_keeps_two_rings() {
     };
     *selected = IntValue(1);
     frame(&mut runtime, &mut simulation, &mut blackboard);
-    assert_eq!(simulation.state.frame_histories.ring_count(), 2);
+    assert_eq!(simulation.state.states.history_count(), 2);
 }
 
-/// The scene of `the_same_function_called_from_two_places_keeps_two_rings`,
-/// built anew: the same code is the same function.
-fn scene_function_again() -> Function {
+/// A scene writing a red image into its state 7, its initial added to
+/// `functions`: built twice, the same code is the same function.
+fn scene_function_again(functions: &mut ModuleBuilder) -> Function {
     let mut sources = Vec::new();
     let color = constant(&mut sources, red());
     let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-    Function {
+    let mut scene = Function {
         operations: vec![
             flat_color(color, size),
-            Operation::FrameHistoryWrite(OpFrameHistoryWrite {
-                history_id: FrameHistoryId(7),
-                max_frames_ago: 1,
-                image: InputPin::new(output_of(0)),
+            Operation::StateWrite(OpStateWrite {
+                id: StateId(7),
+                next: UntypedInputPin {
+                    from: output_of(0),
+                },
             }),
         ],
         sources,
         output: Some(output_of(0)),
         variables: vec![],
-    }
+        states: BTreeMap::new(),
+    };
+    declare_red_image_state(functions, &mut scene, StateId(7), 1);
+    scene
 }
 
 /// Scene 1 loads a file that does not exist: were it pulled, the render
@@ -398,6 +430,7 @@ fn an_unselected_switcher_scene_never_executes() {
             sources,
             output: Some(output_of(0)),
             variables: vec![],
+            states: BTreeMap::new(),
         }
     };
     let scene_1 = {
@@ -422,6 +455,7 @@ fn an_unselected_switcher_scene_never_executes() {
             sources,
             output: Some(output_of(1)),
             variables: vec![],
+            states: BTreeMap::new(),
         }
     };
     let mut scenes = ModuleBuilder::new();
@@ -440,6 +474,7 @@ fn an_unselected_switcher_scene_never_executes() {
         sources,
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
@@ -469,6 +504,7 @@ fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
         sources,
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     })
 }
 
@@ -499,6 +535,7 @@ fn a_forward_operand_reference_is_refused() {
         sources,
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
     assert!(loaded_module_of(&runtime, function).is_err());
@@ -522,6 +559,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             ],
             output: Some(OutputPinRef::Source(SourceIndex(1))),
             variables: vec![],
+            states: BTreeMap::new(),
         })
         .unwrap();
     let entry = Function {
@@ -536,6 +574,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         }],
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
@@ -620,6 +659,7 @@ fn a_call_with_another_argument_recomputes() {
         }],
         output: Some(output_of(0)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
@@ -669,43 +709,33 @@ fn a_call_with_another_argument_recomputes() {
     assert_eq!(state.executed_ops(), []);
 }
 
-/// A feedback graph whose ring holds an image of the render size: each
+/// A feedback graph whose state holds an image of the render size: each
 /// frame shows what the step before wrote.
 fn render_size_feedback() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
-    let fallback = functions
-        .add({
-            let mut sources = vec![Source::RenderSize];
-            let color = constant(&mut sources, red());
-            Function {
-                operations: vec![flat_color(color, OutputPinRef::Source(SourceIndex(0)))],
-                sources,
-                output: Some(output_of(0)),
-                variables: vec![],
-            }
-        })
-        .unwrap();
     let mut sources = vec![Source::RenderSize];
     let color = constant(&mut sources, red());
     let frames_ago = constant(&mut sources, Value::Int(IntValue(1)));
-    let entry = Function {
+    let mut entry = Function {
         operations: vec![
             flat_color(color, OutputPinRef::Source(SourceIndex(0))),
-            Operation::FrameHistoryWrite(OpFrameHistoryWrite {
-                history_id: FrameHistoryId(3),
-                max_frames_ago: 1,
-                image: InputPin::new(output_of(0)),
+            Operation::StateWrite(OpStateWrite {
+                id: StateId(3),
+                next: UntypedInputPin {
+                    from: output_of(0),
+                },
             }),
-            Operation::FrameHistoryRead(OpFrameHistoryRead {
-                history_id: FrameHistoryId(3),
+            Operation::StateRead(OpStateRead {
+                id: StateId(3),
                 frames_ago: InputPin::new(frames_ago),
-                fallback,
             }),
         ],
         sources,
         output: Some(output_of(2)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
+    declare_red_image_state(&mut functions, &mut entry, StateId(3), 1);
     Arc::new(functions.finish(entry).unwrap())
 }
 
@@ -805,10 +835,11 @@ fn an_animated_output_leaves_nothing_in_the_store() {
 }
 
 /// `scene_function_again` called twice, and a function passing its first
-/// argument through, calling both: each call keeps its own ring.
+/// argument through, calling both: each call keeps its own state.
 fn two_calls_of_one_scene() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
-    let scene = functions.add(scene_function_again()).unwrap();
+    let scene = scene_function_again(&mut functions);
+    let scene = functions.add(scene).unwrap();
     let first_of_two = functions
         .add(Function {
             operations: vec![],
@@ -824,6 +855,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
             ],
             output: Some(OutputPinRef::Source(SourceIndex(0))),
             variables: vec![],
+            states: BTreeMap::new(),
         })
         .unwrap();
     let call = |function, arguments: Vec<OutputPinRef>| {
@@ -845,16 +877,17 @@ fn two_calls_of_one_scene() -> Arc<Module> {
         sources: vec![],
         output: Some(output_of(2)),
         variables: vec![],
+        states: BTreeMap::new(),
     };
     Arc::new(functions.finish(entry).unwrap())
 }
 
 #[test]
-fn two_calls_of_one_function_keep_two_rings() {
+fn two_calls_of_one_function_keep_two_states() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(two_calls_of_one_scene()).unwrap();
     frame(&mut runtime, &mut simulation, &mut blackboard());
-    assert_eq!(simulation.state.frame_histories.ring_count(), 2);
+    assert_eq!(simulation.state.states.history_count(), 2);
 }
 
 /// A call's output is its callee's, which the callee keeps: the call is never

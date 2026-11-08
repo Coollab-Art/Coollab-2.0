@@ -332,6 +332,7 @@ impl<'a> CallPull<'a> {
             let inputs = self.inputs(shared.store);
             let scope = CallScope {
                 module,
+                function: &function.function,
                 state: state.reborrow(),
                 path: self.path,
                 op,

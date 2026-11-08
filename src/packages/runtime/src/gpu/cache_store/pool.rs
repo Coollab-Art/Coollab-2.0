@@ -177,7 +177,7 @@ pub(crate) fn texture_bytes(spec: &TextureSpec) -> u64 {
 /// An allocation lent by the [`CacheStore`]: back on its free list when the
 /// last clone drops. Holding a clone is what keeps it out of reuse - the
 /// lease any holder outside the executor needs (the preview's image, a
-/// frame-history ring, a readback in flight).
+/// state's history, a readback in flight).
 #[derive(Debug)]
 struct Pooled<Allocation: PooledAllocation>(Lent<Allocation>);
 

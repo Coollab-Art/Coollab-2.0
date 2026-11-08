@@ -11,6 +11,7 @@ use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, SHARED_UBO_NAME, compute_render_size_fields};
 use super::source::IsfSource;
 use compiler::Signature;
+use compiler::image::flat_color_fallback;
 use compiler::ir::*;
 use compiler::pin::*;
 use glsl_utils::{
@@ -23,6 +24,7 @@ use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
 use tracing::instrument;
 use utils::{Result, ResultExt, contains_keyword, unsupported_error, user_error};
+use values::prelude::ColorValue;
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -139,7 +141,8 @@ fn determine_passes(isf: &isf::ParsedIsf) -> Vec<isf::Pass> {
 pub(super) struct NamedBuffer {
     pub name: String,
     pub format: wgpu::TextureFormat,
-    pub persistent_history_id: Option<FrameHistoryId>, // None for transient buffers
+    /// The state keeping its last frame; `None` for a transient buffer.
+    pub persistent_state: Option<StateSpec<DtyImage>>,
     pub has_custom_size: bool,
 }
 
@@ -179,12 +182,19 @@ fn collect_named_buffers(passes: &[isf::Pass], id_scope: &str) -> Vec<NamedBuffe
     for pass in passes {
         if let Some(target) = &pass.TARGET {
             let format = pass_output_format(pass);
-            let persistent_history_id =
-                (pass.PERSISTENT == Some(true)).then(|| FrameHistoryId::stable(id_scope, target));
+            // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago,
+            // and starts transparent, the expected ISF cleared-buffer start.
+            let persistent_state = (pass.PERSISTENT == Some(true)).then(|| {
+                StateSpec::new(
+                    StateId::stable(id_scope, target),
+                    1,
+                    flat_color_fallback(ColorValue::new(0., 0., 0., 0.)),
+                )
+            });
             named_buffers.push(NamedBuffer {
                 name: target.clone(),
                 format,
-                persistent_history_id,
+                persistent_state,
                 has_custom_size: has_custom_size(pass),
             });
         }

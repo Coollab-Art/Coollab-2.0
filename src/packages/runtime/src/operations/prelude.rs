@@ -5,9 +5,6 @@ pub use crate::operations::audio::{
     OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage,
 };
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
-pub use crate::operations::frame_history::{
-    FrameHistoryId, OpFrameHistoryRead, OpFrameHistoryWrite,
-};
 pub use crate::operations::function::Function;
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
@@ -26,6 +23,7 @@ pub use crate::operations::operation::*;
 pub use crate::operations::pin::*;
 pub use crate::operations::shader_type::ShaderType;
 pub use crate::operations::source::Source;
+pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, StateId};
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,
     OpAnimateTextScale, OpFloatToText, OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont,
