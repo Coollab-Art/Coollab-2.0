@@ -4,12 +4,12 @@
 //! copy.
 
 use super::*;
-use std::num::NonZeroUsize;
 use crate::operations::{
     BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingLocation, BindingResourceDesc,
     OpBindGroupLayout, OpComputePass, OpComputePipeline, OpUninitializedImage, OpZeroedBuffer,
     uninitialized_image_spec,
 };
+use std::num::NonZeroUsize;
 
 const VALUE_COUNT: i64 = 4;
 
@@ -158,7 +158,12 @@ fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
         let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
         (0..3)
             .map(|_| {
-                pixels_of_a_frame_exported_at(runtime, &mut simulation, &mut blackboard, export_size)
+                pixels_of_a_frame_exported_at(
+                    runtime,
+                    &mut simulation,
+                    &mut blackboard,
+                    export_size,
+                )
             })
             .collect::<Vec<_>>()
     };
@@ -200,12 +205,10 @@ fn buffer_state_module() -> Arc<Module> {
             id: STATE,
             steps_ago: InputPin::new(steps_ago),
         }), // 3
-        add_one(output_of(3), value_count), // 4
+        add_one(output_of(3), value_count),  // 4
         Operation::StateWrite(OpStateWrite {
             id: STATE,
-            next: UntypedInputPin {
-                from: output_of(4),
-            },
+            next: UntypedInputPin { from: output_of(4) },
         }), // 5
     ];
     operations.extend(draw(6, output_of(4), render_size, value_count)); // 6 to 10
@@ -406,9 +409,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         }), // 3
         Operation::StateWrite(OpStateWrite {
             id: StateId(7),
-            next: UntypedInputPin {
-                from: output_of(3),
-            },
+            next: UntypedInputPin { from: output_of(3) },
         }), // 4
         Operation::ComputePass(Box::new(OpComputePass {
             label: None,

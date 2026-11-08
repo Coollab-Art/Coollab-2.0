@@ -220,12 +220,7 @@ pub(crate) fn with_callee_leaves(
 /// The key of a state read: its `pure` key and the key of the value it
 /// samples. When `steps_ago` comes from an op, which has not run yet, the
 /// step instead.
-fn state_read_key(
-    op: OpIndex,
-    read: &OpStateRead,
-    pure: Key,
-    ctx: &KeyContext<'_>,
-) -> Result<Key> {
+fn state_read_key(op: OpIndex, read: &OpStateRead, pure: Key, ctx: &KeyContext<'_>) -> Result<Key> {
     if matches!(read.steps_ago.from, OutputPinRef::Operation { .. }) {
         return Ok(Key::of(&(pure, ExternalLeaf::State.current_key(op, ctx)?)));
     }

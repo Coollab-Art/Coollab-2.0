@@ -1,30 +1,7 @@
-One redesign of how the [[Runtime]] instantiates, executes, caches and holds state, planned as a whole because each topic reshapes the same thing - the `Operation` contract and who owns an `RtFunction` - then landed in steps that each keep the snapshot suite green. Being planned; nothing below is decided except the requirements.
+One redesign of how the [[Runtime]] instantiates, executes, caches and holds state. Steps 1 to 5 landed, each with its post-mortem: a shared runtime and caller-owned simulations (`216-Shared Runtime and Simulation.md`), instantiation off the UI thread (`217`), keys and pull execution (`218`), one cache store (`219`), a measured memory budget (`220`), images as handles (`221`), a flat module of called functions (`222`), step and render (`223`), scenes as called functions (`224`), in-place writes (`225`), compute passes on pins (`226`), one state node (`227`). What is still open:
 
-- Topics designed together:
-	- One shared [[Runtime]], executions owned by their callers (the section of that name in [[Runtime]]).
-	- Update split from render.
-	- Finishing the [[Compute Shader]] API, with mutation in the IR graph (a compute pass writing a buffer or texture in place).
-	- A redesign of caching (see [[Caching]], [[Pipeline Caching]]): the user finds the current one clunky.
-	- Async ops, already decided in `192-Task System.md` ("Async per package").
-	- Building shader modules and pipelines at instantiation, inside the compile task ([[Graph Warm-Up]]).
-- Requirements from the user:
-	- An image export shows exactly what the preview shows. Exact at the preview size; at other sizes, state resampled is acceptable.
-	- Not disturbing the preview's state while exporting is nice to have, not required.
-	- Preferred over forking the preview's instance for the export: splitting update from render, cleaner and useful elsewhere.
-	- Fixed-timestep simulation works: several updates per render ([[Fluid Simulation]], physics).
-	- One frame off is tolerable; exact is preferred when cheap.
-	- Several live outputs (two screens of a show, see [[Render Output]]) simulate at the largest output's resolution and downscale for the others.
-- Proposal on the table, to challenge:
-	- Three phases instead of one `execute`: `step(dt)`, run 0..N times a frame by a fixed-timestep accumulator, where simulation state changes; `render(&self)`, pure, so the compiler enforces that a render mutates nothing; and state derived from a render ([[Feedback]], frame history) committed at the start of the *next* frame. Deferring the commit is what makes a render between two frames (an export, a second output) see exactly the state the visible frame used.
-	- Mutation in the IR as versioned resources, SSA-style: a mutation consumes a resource and produces its next version, so the IR stays a DAG and caching stays sound; the runtime writes in place when no reader of the old version remains.
-	- One state (delay) node for frame history, [[ISF]] persistent buffers, feedback and physics state, instead of a mechanism each.
-	- What an op writes on the GPU comes from the context's pools, not from the op: `OpUniformBuffer` owns and rewrites its `wgpu::Buffer` today, which a render-only pass at another size would clobber.
-	- A render-only pass reuses what does not depend on size (decoded images, pipelines) through the shared keyed store (step 3b of the plan in [[Runtime]]), and keeps nothing of its own.
-	- Ops that only memoize stop owning their caches (`OpParseFont`, `OpGenerateGlyphAtlas`, `OpTextTemplate`, `OpMathExpression`): the cache mechanism is their cache.
-	- Landing order: shared Runtime, then the data model (versioned resources, the state node), then step and render, then caches, then async ops; the warm-up anywhere.
-- Open questions:
-	- How does an ISF `PERSISTENT` buffer map onto the state node? How does the split meet [[Switcher]] scenes that are not live, per-channel nesting and video decode?
-	- Who picks a state's resolution: the largest live output, or a setting of the graph?
-	- Keys landed (`218-Keys and Pull Execution.md`); open: what a state's version contributes to a key once resources are versioned (step 5).
-	- In the shared Runtime: who owns the audio capture, the texture pool's priorities, the device-loss generation, the clock (today `last_update_instant` on the `Runtime`), the warnings of each instance?
-	- Does waiting live in `step` only, so a render never waits?
+- Async ops (step 6), already decided in `192-Task System.md` ("Async per package"): does waiting live in `step` only, so a render never waits?
+- Fixed-timestep simulation, several updates per render ([[Fluid Simulation]], physics): a per-scene update rate comes with [[Pin Semantic]].
+- Who picks a state's resolution: the largest live output, or a setting of the graph? A state is pulled at the size its step runs at.
+- State carried over a recompile, call sites and state ids from authored node ids (step 7).
+- In-place state updates: an optimization pass over the general in-place rule - reordering a state's readers before its update, a ring handing its previous value over during a step (`225-Ownership and In-Place Writes.md`).

@@ -17,8 +17,8 @@
 //! `116-Ir Prefix and Pin Type Naming.md`, `117-Typed Producers.md`, and
 //! `119-Unified Pin Connect.md`.
 
-use derivative::Derivative;
 use crate::data_graph::DataNode;
+use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 use values::prelude::ValueMetadata;

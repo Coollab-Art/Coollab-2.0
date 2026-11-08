@@ -413,9 +413,7 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
             flat_color(color, size),
             Operation::StateWrite(OpStateWrite {
                 id: StateId(7),
-                next: UntypedInputPin {
-                    from: output_of(0),
-                },
+                next: UntypedInputPin { from: output_of(0) },
             }),
         ],
         sources,
@@ -731,9 +729,7 @@ fn render_size_feedback() -> Arc<Module> {
             flat_color(color, OutputPinRef::Source(SourceIndex(0))),
             Operation::StateWrite(OpStateWrite {
                 id: StateId(3),
-                next: UntypedInputPin {
-                    from: output_of(0),
-                },
+                next: UntypedInputPin { from: output_of(0) },
             }),
             Operation::StateRead(OpStateRead {
                 id: StateId(3),
@@ -854,9 +850,7 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         operations.push(flat_color(color, OutputPinRef::Source(SourceIndex(0))));
         operations.push(Operation::StateWrite(OpStateWrite {
             id: STATE,
-            next: UntypedInputPin {
-                from: output_of(0),
-            },
+            next: UntypedInputPin { from: output_of(0) },
         }));
     }
     operations.push(Operation::StateRead(OpStateRead {

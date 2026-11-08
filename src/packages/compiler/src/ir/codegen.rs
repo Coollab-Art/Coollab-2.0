@@ -282,24 +282,18 @@ impl Codegen<'_> {
                     .fix(SAME_LABEL_FIX));
                 }
                 let next = self.resolve_pin(view, memo, &node.next)?;
-                op_ref(
-                    self.out
-                        .add_operation(Operation::StateWrite(OpStateWrite {
-                            id: node.state.id,
-                            next: UntypedInputPin { from: next },
-                        })),
-                )
+                op_ref(self.out.add_operation(Operation::StateWrite(OpStateWrite {
+                    id: node.state.id,
+                    next: UntypedInputPin { from: next },
+                })))
             }
             IrNode::StateRead(node) => {
                 self.declare_state(&node.state)?;
                 let steps_ago = self.resolve_pin(view, memo, &node.steps_ago)?;
-                op_ref(
-                    self.out
-                        .add_operation(Operation::StateRead(OpStateRead {
-                            id: node.state.id,
-                            steps_ago: InputPin::new(steps_ago),
-                        })),
-                )
+                op_ref(self.out.add_operation(Operation::StateRead(OpStateRead {
+                    id: node.state.id,
+                    steps_ago: InputPin::new(steps_ago),
+                })))
             }
             IrNode::ShaderModule(node) => op_ref(self.out.add_operation(Operation::ShaderModule(
                 OpShaderModule {

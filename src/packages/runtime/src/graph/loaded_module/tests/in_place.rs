@@ -73,7 +73,7 @@ fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
         render_pass(vec![output_of(4)], None, pins.bottom_left), // 5
         color_attachment(output_of(5), None),                    // 6
         render_pass(vec![output_of(6)], None, pins.bottom_left), // 7
-        state_write(output_of(5)),                                // 8
+        state_write(output_of(5)),                               // 8
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
@@ -88,7 +88,7 @@ fn a_cleared_attachment_something_else_holds_is_replaced() {
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
-        state_write(output_of(3)),                                // 4
+        state_write(output_of(3)),                               // 4
         color_attachment(output_of(3), Some(pins.red)),          // 5
         render_pass(vec![output_of(5)], None, pins.bottom_left), // 6
     ]);
@@ -156,7 +156,7 @@ fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
         color_attachment(output_of(5), None),                    // 6
         render_pass(vec![output_of(6)], None, pins.bottom_left), // 7
         render_pass(vec![output_of(6)], None, pins.top_right),   // 8
-        state_write(output_of(7)),                                // 9
+        state_write(output_of(7)),                               // 9
     ]);
     let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
     assert_eq!(textures.output, textures.seeded[0]);
@@ -184,7 +184,7 @@ fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
         uninitialized_image(pins.render_size),                   // 3
         color_attachment(output_of(3), Some(pins.red)),          // 4
         render_pass(vec![output_of(4)], None, pins.bottom_left), // 5
-        state_write(output_of(5)),                                // 6
+        state_write(output_of(5)),                               // 6
         color_attachment(output_of(5), None),                    // 7
         render_pass(vec![output_of(7)], None, pins.bottom_left), // 8
     ]);
