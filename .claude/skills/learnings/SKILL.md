@@ -83,7 +83,7 @@ Match the existing style of each section.
 - Rank the new entry *and* the existing ones by one test: is it needed by tasks in several areas, or can it be broken from anywhere? Move the least global ones - new or old - to their area file until the total is under budget, with a one-line pointer in `GENERAL.md` only if that area file isn't listed there yet. Do it without asking (moving a rule changes no behavior), and name every moved entry in the report so the user can veto it.
 - When every entry passes the test, move nothing: propose raising `BUDGET_IN_BYTES` in the script, with the reason. Raising it is the user's call, never yours.
 
-If a rule section in an area file grows too large to scan, propose splitting off a new area file (and adding a pointer from `GENERAL.md`) - surface it to the user, don't do it silently.
+If a rule or `## Gotchas` section in an area file grows too large to scan, propose splitting off a new area file (and adding a pointer from `GENERAL.md`) - surface it to the user, don't do it silently.
 
 ## After adding the rule
 
