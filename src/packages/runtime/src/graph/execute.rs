@@ -70,6 +70,10 @@ pub(crate) struct Traits<Op> {
     /// functions it calls answer for themselves
     /// (`Module::max_audio_input_duration`).
     pub audio_input_duration: fn(&Op) -> Option<Duration>,
+    /// Why this build cannot run it, if it cannot (a feature left out, a
+    /// browser): checked when a module loads, so it fails at instantiation
+    /// rather than mid-show.
+    pub unsupported: fn() -> Option<Error>,
 }
 
 /// An op kind's `Traits`.

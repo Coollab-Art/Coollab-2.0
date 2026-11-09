@@ -62,5 +62,6 @@ impl OpTraits for OpMatchOption {
         placeholder_while_pending: |op| op.placeholder_while_pending,
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
+        unsupported: || None,
     };
 }

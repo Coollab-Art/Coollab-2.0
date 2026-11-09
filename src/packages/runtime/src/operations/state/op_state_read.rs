@@ -62,5 +62,6 @@ impl OpTraits for OpStateRead {
         placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::StateRead,
         audio_input_duration: |_| None,
+        unsupported: || None,
     };
 }

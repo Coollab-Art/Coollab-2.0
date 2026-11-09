@@ -49,6 +49,7 @@ impl OpTraits for OpAudioInput {
         placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::AudioCapture,
         audio_input_duration: |op| Some(op.input_duration),
+        unsupported: || None,
     };
 }
 

@@ -61,6 +61,7 @@ impl OpTraits for OpUniformBuffer {
         placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
+        unsupported: || None,
     };
 }
 

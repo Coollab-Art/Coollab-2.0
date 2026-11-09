@@ -33,6 +33,7 @@ impl OpTraits for OpParseFont {
         placeholder_while_pending: |_| Some(Placeholder::DefaultFont),
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
+        unsupported: || None,
     };
 }
 

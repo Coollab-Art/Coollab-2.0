@@ -60,6 +60,7 @@ impl OpTraits for OpLoadFile {
             None => KeyKind::UnhashedFile,
         },
         audio_input_duration: |_| None,
+        unsupported: || None,
     };
 }
 

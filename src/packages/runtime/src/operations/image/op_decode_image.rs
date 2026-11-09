@@ -44,6 +44,7 @@ impl OpTraits for OpDecodeImage {
         placeholder_while_pending: |_| Some(Placeholder::TransparentImage),
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
+        unsupported: || None,
     };
 }
 

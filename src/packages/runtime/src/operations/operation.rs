@@ -8,7 +8,6 @@
 use crate::graph::{Execute, ExecuteJob, KeyKind, OpTraits};
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
-use crate::operations::video_player_unsupported;
 use utils::Result;
 
 pub use super::audio::OpPerChannel;
@@ -223,14 +222,9 @@ impl Operation {
         self.user_label().unwrap_or_else(|| self.into())
     }
 
-    /// Whether this build can run the op: checked when a module is loaded,
-    /// so it fails at instantiation rather than mid-show.
+    /// See `Traits::unsupported`.
     pub fn verify_supported(&self) -> Result<()> {
-        match self {
-            Operation::VideoPlayer(_) => video_player_unsupported().map_or(Ok(()), Err),
-            // Every other op runs wherever the runtime does.
-            _ => Ok(()),
-        }
+        for_each_operation!(self, op => (op.traits().unsupported)()).map_or(Ok(()), Err)
     }
 
     /// The label the author gave the op, if any.
