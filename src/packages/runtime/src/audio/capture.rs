@@ -51,14 +51,16 @@ struct AudioBuffer {
 }
 
 impl AudioBuffer {
-    fn new(channel_count: u32, capacity: u32) -> Self {
+    fn new(channel_count: u32, capacity: usize) -> Self {
+        // The ring's positions wrap modulo its capacity, so never zero.
+        let capacity = capacity.max(1);
         Self {
             channels: (0..channel_count)
-                .map(|_| vec![0.0; capacity as usize])
+                .map(|_| vec![0.0; capacity])
                 .collect(),
             write_pos: 0,
             total_written: 0,
-            capacity: capacity as usize,
+            capacity,
         }
     }
 
@@ -85,22 +87,22 @@ impl AudioBuffer {
         if new_capacity <= self.capacity {
             return;
         }
+        // At most `capacity`: the samples still in the ring.
         let available = self.total_written;
+        let start = (self.write_pos + self.capacity - available) % self.capacity;
         for channel in &mut self.channels {
             // Copy existing samples into the beginning of the new buffer, in order
-            let to_copy = available.min(self.capacity);
-            let start = (self.write_pos + self.capacity - to_copy) % self.capacity;
             *channel = channel
                 .iter()
                 .cycle()
                 .skip(start)
-                .take(to_copy)
+                .take(available)
                 .copied()
                 .chain(std::iter::repeat(0.0))
                 .take(new_capacity)
                 .collect();
         }
-        self.write_pos = available.min(self.capacity);
+        self.write_pos = available;
         self.capacity = new_capacity;
     }
 
@@ -109,17 +111,11 @@ impl AudioBuffer {
     /// Returns a copy (not an iterator) so the mutex is released immediately
     /// and the audio callback thread can keep writing.
     fn latest_samples(&self, count: usize) -> Vec<Vec<f32>> {
-        let available = self.total_written;
-
+        let to_read = count.min(self.total_written);
+        let start = (self.write_pos + self.capacity - to_read) % self.capacity;
         self.channels
             .iter()
             .map(|channel| {
-                let to_read = count.min(available);
-                let start = if available >= to_read {
-                    (self.write_pos + self.capacity - to_read) % self.capacity
-                } else {
-                    0
-                };
                 std::iter::repeat_n(0.0, count - to_read)
                     .chain(channel.iter().cycle().skip(start).take(to_read).copied())
                     .collect()
@@ -201,9 +197,10 @@ impl AudioCapture {
         let config = device.default_input_config()?;
         let channel_count = config.channels() as u32;
         let sample_rate_in_hertz = config.sample_rate();
-        let buffer_size = (buffer_duration.as_secs_f32() * sample_rate_in_hertz as f32) as u32;
-
-        let buffer = Arc::new(Mutex::new(AudioBuffer::new(channel_count, buffer_size)));
+        let buffer = Arc::new(Mutex::new(AudioBuffer::new(
+            channel_count,
+            sample_count(buffer_duration, sample_rate_in_hertz),
+        )));
         let version = Arc::new(AtomicU64::new(0));
         let events = Arc::new(StreamEvents::default());
 
@@ -256,23 +253,15 @@ impl AudioCapture {
         Ok(stream)
     }
 
-    /// Returns per-channel raw samples covering the given duration.
+    /// Returns per-channel raw samples covering the given duration, as received from the device.
     /// Typically in [-1, 1] range.
     /// Returns a copy so the mutex is released immediately and the audio callback thread can keep writing.
     /// Automatically grows the ring buffer if needed.
     pub fn latest_samples(&self, duration: Duration) -> Vec<Vec<f32>> {
-        let count = (duration.as_secs_f32() * self.sample_rate_in_hertz as f32) as u32;
-        self.latest_n_samples(count)
-    }
-
-    /// Returns the latest `count` per-channel raw samples as received from the device.
-    /// Typically in [-1, 1] range.
-    /// Returns a copy so the mutex is released immediately and the audio callback thread can keep writing.
-    /// Automatically grows the ring buffer if needed.
-    fn latest_n_samples(&self, count: u32) -> Vec<Vec<f32>> {
+        let count = sample_count(duration, self.sample_rate_in_hertz);
         let mut buffer = lock(&self.buffer);
-        buffer.grow_if_necessary(count as usize);
-        buffer.latest_samples(count as usize)
+        buffer.grow_if_necessary(count);
+        buffer.latest_samples(count)
     }
 
     /// Moves whenever new samples arrive.
@@ -286,8 +275,7 @@ impl AudioCapture {
 
     /// Ensure the ring buffer can hold at least `duration` worth of samples. Preserves existing data.
     pub fn ensure_buffer_duration(&self, duration: Duration) {
-        let needed = (duration.as_secs_f32() * self.sample_rate_in_hertz as f32) as usize;
-        lock(&self.buffer).grow_if_necessary(needed);
+        lock(&self.buffer).grow_if_necessary(sample_count(duration, self.sample_rate_in_hertz));
     }
 
     /// Called once per frame: logs what the stream went through that needs
@@ -350,7 +338,7 @@ impl AudioCapture {
             .context("could not read the audio device's settings")?;
         let channel_count = config.channels() as u32;
         self.sample_rate_in_hertz = config.sample_rate();
-        *lock(&self.buffer) = AudioBuffer::new(channel_count, self.buffer_size());
+        *lock(&self.buffer) = AudioBuffer::new(channel_count, self.buffer_size() as usize);
         let stream = Self::build_stream(
             &device,
             &config,
@@ -429,6 +417,11 @@ fn stream_failure(error: cpal::Error) -> Error {
     Error::from(error)
         .context("the audio input stopped")
         .fix(fix)
+}
+
+/// How many samples a channel takes to cover `duration`.
+fn sample_count(duration: Duration, sample_rate_in_hertz: u32) -> usize {
+    (duration.as_secs_f32() * sample_rate_in_hertz as f32) as usize
 }
 
 /// `None` while it is not connected.
