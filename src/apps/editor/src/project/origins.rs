@@ -29,6 +29,9 @@ pub struct Origins {
     /// The assets whose file is nowhere: a stored one gone from `assets` and
     /// from where it is copied from, a linked one moved or deleted.
     pub missing: BTreeSet<AssetId>,
+    /// The scenes whose origin file cannot be read, with why: their updates
+    /// are not offered.
+    pub unreadable: BTreeMap<SceneId, Error>,
     /// The part of `updates` the checks of the user's files found.
     file_updates: BTreeMap<SceneId, NewVersion>,
     /// When each origin file was read last, and how big it was then: one the
@@ -75,13 +78,9 @@ impl Origins {
     }
 
     /// Takes what a check of the user's files found. Returns the stored
-    /// assets whose file is gone and can be copied in again, whether a
-    /// linked file changed, and for each scene whose origin was looked at,
-    /// why it could not be read, `None` once it could.
-    pub fn checked(
-        &mut self,
-        found: Found,
-    ) -> (Vec<AssetId>, bool, BTreeMap<SceneId, Option<Error>>) {
+    /// assets whose file is gone and can be copied in again, and whether a
+    /// linked file changed.
+    pub fn checked(&mut self, found: Found) -> (Vec<AssetId>, bool) {
         let Found {
             read,
             mut stamps,
@@ -96,11 +95,17 @@ impl Origins {
                 None => self.file_updates.remove(&scene),
             };
         }
+        for (scene, error) in unreadable {
+            match error {
+                Some(error) => self.unreadable.insert(scene, error),
+                None => self.unreadable.remove(&scene),
+            };
+        }
         self.read.append(&mut stamps);
         self.missing = missing;
         self.computed_at = None;
         self.has_checked = true;
-        (lost, links_changed, unreadable)
+        (lost, links_changed)
     }
 }
 

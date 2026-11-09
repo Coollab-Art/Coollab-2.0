@@ -183,12 +183,15 @@ impl Errors {
 
     /// An ongoing condition, replacing the previous one under the same key.
     /// Logged when it starts and when it changes, not every frame it is
-    /// re-set with the same error.
+    /// re-set with the same error, nor when only the nodes it is on change.
     pub fn set_status(&mut self, key: StatusKey, error: Error, location: Option<Location>) {
-        if let Some(current) = self.status(&key)
+        if let Some((_, current)) = self.statuses.iter_mut().find(|(current, _)| *current == key)
             && current.error.same_text(&error)
-            && current.location == location
         {
+            if current.location != location {
+                current.location = location;
+                self.request_repaint();
+            }
             return;
         }
         self.clear_status(&key);

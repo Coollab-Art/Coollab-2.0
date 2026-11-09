@@ -339,10 +339,53 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
     assert_eq!(status.nodes(), [node]);
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
+    // On the nodes running the scene now.
+    editor
+        .run_command(crate::command::commands::graph::Duplicate {
+            nodes: Some([node].into()),
+        })
+        .unwrap();
+    editor.settle();
+    let status = editor.errors.status(&StatusKey::Origin(scene)).unwrap();
+    assert_eq!(status.nodes().len(), 2);
+
     std::fs::write(&path, format!("{WHITE}\n")).unwrap();
     editor.step_until("the file reads again", |editor| {
         editor.errors.status(&StatusKey::Origin(scene)).is_none()
     });
+}
+
+/// A scene removed takes the status of its unreadable origin with it.
+#[test]
+fn an_unreadable_origin_says_nothing_once_its_scene_is_removed() {
+    const WHITE: &str = r#"/*{ "INPUTS": [] }*/ void main() { gl_FragColor = vec4(1.0); }"#;
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("white.fs");
+    std::fs::write(&path, WHITE).unwrap();
+    let node = import_and_place(&mut editor, &path);
+    let (scene, _) = editor.document().isfs().next().unwrap();
+    std::fs::write(&path, "not an ISF").unwrap();
+    editor.step_until("the file is read", |editor| {
+        editor.errors.status(&StatusKey::Origin(scene)).is_some()
+    });
+    assert!(editor.take_error().is_some(), "the status was surfaced");
+
+    editor
+        .run_command(crate::command::commands::graph::Delete {
+            nodes: vec![node],
+            wires: vec![],
+            bridges: vec![],
+        })
+        .unwrap();
+    editor
+        .run_command(crate::command::commands::project::CleanUp {
+            scenes: vec![scene],
+            assets: vec![],
+        })
+        .unwrap();
+    editor.settle();
+    assert!(editor.errors.status(&StatusKey::Origin(scene)).is_none());
 }
 
 /// Locating one missing file brings back the others found next to it, as

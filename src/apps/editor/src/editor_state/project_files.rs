@@ -110,23 +110,7 @@ impl EditorState {
     /// gone - copied in again when they can be - and the linked files that
     /// changed, read again.
     pub fn project_files_checked(&mut self, found: Found, watch_failure: Option<Error>) {
-        let (lost, links_changed, unreadable) = self.origins.checked(found);
-        for (scene, error) in unreadable {
-            let key = StatusKey::Origin(scene);
-            match error {
-                Some(error) => {
-                    let nodes = self
-                        .document
-                        .nodes()
-                        .filter(|(_, node)| node.payload.scenes().contains(&scene))
-                        .map(|(id, _)| id)
-                        .collect();
-                    self.errors
-                        .set_status(key, error, Some(Location::Nodes(nodes)));
-                }
-                None => self.errors.clear_status(&key),
-            }
-        }
+        let (lost, links_changed) = self.origins.checked(found);
         if links_changed {
             self.recompile();
         }
@@ -134,7 +118,7 @@ impl EditorState {
             self.copies_failed(lost);
             self.copies_looked_for_at = None;
         }
-        self.report_missing_files();
+        self.report_origin_problems();
         self.share_missing_files();
         if let Some(error) = watch_failure {
             self.errors.report(error, None);
@@ -146,7 +130,43 @@ impl EditorState {
     pub(super) fn refresh_origins(&mut self) {
         if self.origins.refresh(&self.document, &self.scene_library) {
             self.follow_origins();
+            // On the nodes using them now: a node placed or deleted since,
+            // a scene removed, changes which.
+            self.report_origin_problems();
         }
+    }
+
+    /// The statuses of what the last check of the user's files found: the
+    /// files the project misses, the origins that cannot be read.
+    fn report_origin_problems(&mut self) {
+        self.report_missing_files();
+        self.report_unreadable_origins();
+    }
+
+    /// One status per scene whose origin file cannot be read, on the nodes
+    /// running it, and none for the others.
+    fn report_unreadable_origins(&mut self) {
+        let statuses: Vec<_> = self
+            .origins
+            .unreadable
+            .iter()
+            .filter(|(scene, _)| self.document.scene(**scene).is_some())
+            .map(|(scene, error)| {
+                let nodes = self
+                    .document
+                    .nodes()
+                    .filter(|(_, node)| node.payload.scenes().contains(scene))
+                    .map(|(id, _)| id)
+                    .collect();
+                (
+                    StatusKey::Origin(*scene),
+                    error.clone(),
+                    Some(Location::Nodes(nodes)),
+                )
+            })
+            .collect();
+        self.errors
+            .replace_statuses(|key| matches!(key, StatusKey::Origin(_)), statuses);
     }
 
     /// Updates each scene that follows its origin to the newer version on
