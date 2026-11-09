@@ -6,18 +6,12 @@ use values::prelude::*;
 /// inputs by `{name}` placeholder (`floor({width}/2.0)`), baked into `segments`
 /// by codegen; its label is the expression as the author wrote it.
 /// See `98-Pure Operations and Derived Versioning.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMathExpression {
     pub label: Option<String>,
     pub segments: Vec<Segment>,
     /// One per distinct `{name}` the expression references.
     pub inputs: Vec<InputPin<DtyFloat>>,
-}
-
-impl OpMathExpression {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.inputs.iter().map(|input| input.from).collect()
-    }
 }
 
 impl OpMathExpression {
@@ -39,10 +33,6 @@ impl OpMathExpression {
 }
 
 impl Execute for OpMathExpression {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Math Expression")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let expression = self.parsed()?;
         let mut context = meval::Context::new();

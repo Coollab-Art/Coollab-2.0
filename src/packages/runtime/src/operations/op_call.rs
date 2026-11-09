@@ -11,7 +11,7 @@ pub struct AuthoredId(pub u64);
 /// in a graph, whose code is a function of the module rather than pasted into
 /// its caller. Its output is the callee's, which the callee keeps: a call
 /// is never published itself (`ExecutionPlan`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, InputPins)]
 pub struct OpCall {
     pub label: Option<String>,
     pub function: FunctionId,
@@ -44,20 +44,9 @@ impl std::hash::Hash for OpCall {
 impl OpCall {
     /// The call slot of the function it runs, its only one.
     pub(crate) const FUNCTION_SLOT: usize = 0;
-
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.arguments
-            .iter()
-            .map(|argument| argument.from)
-            .collect()
-    }
 }
 
 impl Execute for OpCall {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Call")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let arguments = self
             .arguments

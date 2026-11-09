@@ -6,27 +6,19 @@ use crate::prelude::*;
 ///
 /// The state lives in the simulation, under the call the op runs in, reached
 /// through the context; the function declares it (`Function::states`).
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpStateWrite {
+    // TODO(Feedback) maybe nice to show the state id in the label?
+    pub label: Option<String>,
     pub id: StateId,
     /// Of the state's declared data type, which only the declaration says.
+    /// The step is read from the simulation, not an input: only `next` keys
+    /// the op, so an unchanged value is a cache hit and writes no redundant
+    /// entry.
     pub next: UntypedInputPin,
 }
 
-impl OpStateWrite {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        // The step is read from the simulation, not an input: only `next` keys
-        // the op, so an unchanged value is a cache hit and writes no redundant
-        // entry.
-        vec![self.next.from]
-    }
-}
-
 impl Execute for OpStateWrite {
-    fn label(&self) -> &str {
-        "StateWrite" // TODO(Feedback) maybe nice to show the state id in the label?
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         // The `Data` itself, not a view of it: holding it is what keeps a
         // pooled allocation alive across steps, and what keeps any op from

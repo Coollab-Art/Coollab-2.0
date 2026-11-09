@@ -23,7 +23,7 @@ pub enum TimeUnit {
     Milliseconds,
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertTimeToFloat {
     pub label: Option<String>,
     pub input: InputPin<DtyTime>,
@@ -31,17 +31,7 @@ pub struct OpConvertTimeToFloat {
     pub unit: TimeUnit,
 }
 
-impl OpConvertTimeToFloat {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.input.from]
-    }
-}
-
 impl Execute for OpConvertTimeToFloat {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Time to Float")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let time = ctx.resolve(&self.input)?;
         Ok(OpOutput::Ready(vec![Data::Value(Value::Float(

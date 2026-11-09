@@ -5,24 +5,14 @@ use values::prelude::{FloatValue, Value};
 /// Calls `body` once per channel of its multi-channel audio input: a
 /// function from a channel's buffer, its one `GraphInput`, to a buffer or a
 /// Float value (one sample). See `57-PerChannel Decorator Node.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPerChannel {
     pub label: Option<String>,
     pub audio: InputPin<DtyMultiChannelBuffer>,
     pub body: FunctionId,
 }
 
-impl OpPerChannel {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.audio.from]
-    }
-}
-
 impl Execute for OpPerChannel {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("PerChannel")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let audio_key = ctx.input_key(self.audio.from)?;
         let channels = ctx.resolve(&self.audio)?.into_channels();

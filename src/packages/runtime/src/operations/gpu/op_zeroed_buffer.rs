@@ -4,23 +4,13 @@ use crate::storage_buffer_data::storage_buffer_spec;
 /// A storage buffer of `size_in_bytes` holding zeros: a reused buffer holds
 /// garbage, and a pass accumulating into one needs a known start. Cleared in
 /// the frame's encoder.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpZeroedBuffer {
     pub label: Option<String>,
     pub size_in_bytes: InputPin<DtyInt>,
 }
 
-impl OpZeroedBuffer {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.size_in_bytes.from]
-    }
-}
-
 impl Execute for OpZeroedBuffer {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("ZeroedBuffer")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let size_in_bytes = u64::from(ctx.resolve_count(&self.size_in_bytes, "size_in_bytes")?);
         if size_in_bytes == 0 || !size_in_bytes.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT) {

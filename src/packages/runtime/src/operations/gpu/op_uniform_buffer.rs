@@ -4,7 +4,7 @@ use values::prelude::*;
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct Uniform {
     pub offset_in_bytes: u32,
     pub value: UntypedInputPin,
@@ -18,27 +18,15 @@ pub struct Uniform {
 /// an output cached under a key has to stay what it was for whoever still
 /// reads it under that key, and holding it is what keeps the buffer out of
 /// reuse. See `6-Uniform Buffer as RuntimeNode.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUniformBuffer {
     pub label: Option<String>,
     pub size_in_bytes: u32,
+    #[input_pins]
     pub uniforms: Vec<Uniform>,
 }
 
-impl OpUniformBuffer {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.uniforms
-            .iter()
-            .map(|uniform| uniform.value.from)
-            .collect()
-    }
-}
-
 impl Execute for OpUniformBuffer {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("UniformBuffer")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let mut buffer_data = vec![0u8; self.size_in_bytes as usize];

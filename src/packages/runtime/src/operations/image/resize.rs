@@ -1,6 +1,6 @@
 use crate::operations::input_pin::InputPin;
 use crate::operations::interpolation_filter::{DtyInterpolationFilter, InterpolationFilter};
-use runtime_derive::EnumDataType;
+use runtime_derive::{EnumDataType, InputPins};
 use utils::Rect;
 use values::EnumValueBridge;
 
@@ -10,7 +10,7 @@ pub struct ResizeBehaviour {
     pub filter: InterpolationFilter,
 }
 
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug, Hash, InputPins)]
 pub struct ResizeBehaviourPins {
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,

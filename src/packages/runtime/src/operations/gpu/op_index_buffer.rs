@@ -53,23 +53,13 @@ impl IndexData {
     }
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpIndexBuffer {
     pub label: Option<String>,
     pub data: IndexData,
 }
 
-impl OpIndexBuffer {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![]
-    }
-}
-
 impl Execute for OpIndexBuffer {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("IndexBuffer")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::INDEX, self.data.bytes())?;

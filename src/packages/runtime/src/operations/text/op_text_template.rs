@@ -7,7 +7,7 @@ use values::prelude::*;
 /// makes no formatting decision of its own - every input is already text,
 /// produced by the conversion node that owns that type's formatting options
 /// (`OpFloatToText`). See `98-Pure Operations and Derived Versioning.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpTextTemplate {
     pub label: Option<String>,
     pub segments: Vec<Segment>,
@@ -15,27 +15,16 @@ pub struct OpTextTemplate {
     pub inputs: Vec<InputPin<DtyString>>,
 }
 
-impl OpTextTemplate {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.inputs.iter().map(|input| input.from).collect()
-    }
-}
-
 impl Execute for OpTextTemplate {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Text Template")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let mut text = String::new();
         for segment in &self.segments {
             match segment {
                 Segment::Literal(literal) => text.push_str(literal),
                 Segment::Input(index) => {
-                    let input = self
-                        .inputs
-                        .get(*index)
-                        .with_internal_context(|| format!("a template reads input {index}, of {}", self.inputs.len()))?;
+                    let input = self.inputs.get(*index).with_internal_context(|| {
+                        format!("a template reads input {index}, of {}", self.inputs.len())
+                    })?;
                     text.push_str(&ctx.resolve(input)?.0);
                 }
             }

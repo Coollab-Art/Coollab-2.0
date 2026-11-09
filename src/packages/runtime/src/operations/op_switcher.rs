@@ -6,7 +6,7 @@ use values::prelude::*;
 
 /// See `54-Switcher Node.md`. Each scene is a function it calls; only the
 /// active one runs, except while a transition is under way.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSwitcher {
     pub label: Option<String>,
     pub active_scene: InputPin<DtyInt>,
@@ -15,12 +15,13 @@ pub struct OpSwitcher {
     /// Never empty: codegen makes a switcher with no scene a flat color.
     pub scenes: Vec<FunctionId>,
     /// `None` cuts.
+    #[input_pins]
     pub transition: Option<Transition>,
 }
 
 /// A crossfade and what it takes to time one. They travel together because
 /// neither pin means anything without a transition to run.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct Transition {
     /// `(outgoing image, incoming image, progress) -> image`.
     pub function: FunctionId,
@@ -28,16 +29,6 @@ pub struct Transition {
     pub time: InputPin<DtyTime>,
     /// In seconds.
     pub duration: InputPin<DtyFloat>,
-}
-
-impl OpSwitcher {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = vec![self.active_scene.from, self.reset_time_on_scene_change.from];
-        if let Some(transition) = &self.transition {
-            inputs.extend([transition.time.from, transition.duration.from]);
-        }
-        inputs
-    }
 }
 
 /// The transition's clock reading and duration, which only a switcher with a
@@ -105,7 +96,10 @@ impl OpSwitcher {
     /// The function each call slot runs, indexed by `scene_slot` and
     /// `transition_slot`.
     pub(crate) fn slot_functions(&self) -> Vec<FunctionId> {
-        let transition = self.transition.as_ref().map(|transition| transition.function);
+        let transition = self
+            .transition
+            .as_ref()
+            .map(|transition| transition.function);
         self.scenes.iter().copied().chain(transition).collect()
     }
 
@@ -218,10 +212,6 @@ fn progress(crossfade: Crossfade, timing: TransitionTiming) -> Option<f64> {
 }
 
 impl Execute for OpSwitcher {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Switcher")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         if self.scenes.is_empty() {
             return Err(internal_error!(
@@ -326,5 +316,15 @@ mod tests {
         });
         let shown = switcher().scenes_shown(Some(&state), PullKind::Step, 0, Some(AT_TEN_SECONDS));
         assert_eq!(shown.outgoing, None);
+    }
+
+    /// `InputPins` reaches into a field holding pins of its own: the
+    /// transition's clock and duration key the switcher while it has one.
+    #[test]
+    fn a_transitions_pins_are_inputs_while_there_is_one() {
+        let mut switcher = switcher();
+        assert_eq!(switcher.inputs().len(), 4);
+        switcher.transition = None;
+        assert_eq!(switcher.inputs().len(), 2);
     }
 }

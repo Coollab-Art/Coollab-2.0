@@ -379,6 +379,7 @@ const STATE: StateId = StateId(7);
 
 fn state_write(image: OutputPinRef) -> Operation {
     Operation::StateWrite(OpStateWrite {
+        label: None,
         id: STATE,
         next: UntypedInputPin { from: image },
     })

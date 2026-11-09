@@ -3,27 +3,17 @@ use crate::prelude::*;
 use cosmic_text::FontSystem;
 use std::sync::{Arc, Mutex, OnceLock};
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpParseFont {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
 }
 
-impl OpParseFont {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.data.from]
-    }
-}
-
 impl Execute for OpParseFont {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Parse Font")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bytes = ctx.resolve(&self.data)?.0;
         Ok(OpOutput::Job(Job {
-            name: self.label().to_owned(),
+            name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
             run: Box::new(move || {
                 Ok(vec![Data::FontSystem(Arc::new(Mutex::new(font_system(

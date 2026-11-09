@@ -50,3 +50,50 @@ impl std::hash::Hash for UntypedInputPin {
         let UntypedInputPin { from: _ } = self;
     }
 }
+
+/// What an op reads: every pin's producer, in field order. Derived
+/// (`#[derive(InputPins)]`) rather than listed by hand, so a pin cannot be
+/// left out of the op's key.
+pub trait InputPins {
+    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>);
+
+    fn inputs(&self) -> Vec<OutputPinRef> {
+        let mut inputs = Vec::new();
+        self.push_inputs(&mut inputs);
+        inputs
+    }
+}
+
+impl<T> InputPins for InputPin<T> {
+    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+        inputs.push(self.from);
+    }
+}
+
+impl InputPins for UntypedInputPin {
+    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+        inputs.push(self.from);
+    }
+}
+
+impl<Pins: InputPins> InputPins for Option<Pins> {
+    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+        if let Some(pins) = self {
+            pins.push_inputs(inputs);
+        }
+    }
+}
+
+impl<Pins: InputPins> InputPins for Vec<Pins> {
+    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+        for pins in self {
+            pins.push_inputs(inputs);
+        }
+    }
+}
+
+impl<Pins: InputPins> InputPins for Box<Pins> {
+    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+        Pins::push_inputs(self, inputs);
+    }
+}

@@ -3,28 +3,14 @@ use crate::prelude::*;
 /// Resolves a depth texture + its load/clear ops into a `Data::DepthStencilAttachment`
 /// for the render pass. Mirror of `OpColorAttachment`. See
 /// `128-Depth-Stencil Attachment.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDepthStencilAttachment {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
     pub clear_depth: Option<InputPin<DtyFloat>>,
 }
 
-impl OpDepthStencilAttachment {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut res = vec![self.depth.from];
-        if let Some(clear_depth) = &self.clear_depth {
-            res.push(clear_depth.from);
-        }
-        res
-    }
-}
-
 impl Execute for OpDepthStencilAttachment {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("DepthStencilAttachment")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let image = ctx.resolve(&self.depth)?;
 

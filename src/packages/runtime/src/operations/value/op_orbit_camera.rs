@@ -2,7 +2,7 @@ use crate::prelude::*;
 use glam::dcamera::rh;
 use values::prelude::*;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpOrbitCamera {
     pub label: Option<String>,
     pub orbit: InputPin<DtyVec3>,
@@ -10,17 +10,7 @@ pub struct OpOrbitCamera {
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl OpOrbitCamera {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.orbit.from, self.target.from, self.render_size.from]
-    }
-}
-
 impl Execute for OpOrbitCamera {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Orbit Camera")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let orbit = ctx.resolve(&self.orbit)?.0;
         let target = ctx.resolve(&self.target)?.0;

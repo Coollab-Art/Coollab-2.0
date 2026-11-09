@@ -7,27 +7,14 @@ pub enum ImageSizeComponent {
     Height,
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpImageSizeComponent {
     pub label: Option<String>,
     pub component: ImageSizeComponent,
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpImageSizeComponent {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.size.from]
-    }
-}
-
 impl Execute for OpImageSizeComponent {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or(match self.component {
-            ImageSizeComponent::Width => "Width",
-            ImageSizeComponent::Height => "Height",
-        })
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let size = ctx.resolve(&self.size)?;
         let component = match self.component {

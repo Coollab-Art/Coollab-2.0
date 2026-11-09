@@ -23,7 +23,7 @@ impl VertexBufferLayoutDesc {
 /// no bind group at draw). Its output carries the layouts, which the render
 /// pass builds its bind groups on. See
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpRenderPipeline {
     pub label: Option<String>,
     pub vertex_shader: InputPin<DtyShader>,
@@ -35,19 +35,7 @@ pub struct OpRenderPipeline {
     pub vertex_buffer_layouts: Vec<VertexBufferLayoutDesc>,
 }
 
-impl OpRenderPipeline {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = vec![self.vertex_shader.from, self.fragment_shader.from];
-        inputs.extend(self.bind_group_layouts.iter().flatten().map(|pin| pin.from));
-        inputs
-    }
-}
-
 impl Execute for OpRenderPipeline {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("RenderPipeline")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
         let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;

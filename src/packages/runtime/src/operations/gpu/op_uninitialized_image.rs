@@ -1,7 +1,7 @@
 use crate::image_data::with_render_usage_where_supported;
 use crate::prelude::*;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedImage {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
@@ -11,17 +11,7 @@ pub struct OpUninitializedImage {
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpUninitializedImage {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.size.from]
-    }
-}
-
 impl Execute for OpUninitializedImage {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("UninitializedImage")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_image_spec(

@@ -8,10 +8,6 @@ use std::sync::Mutex;
 /// The decoder and its cursor are the simulation's (`Playback`), kept per
 /// call: the op itself is plain data.
 impl Execute for OpVideoPlayer {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("VideoPlayer")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         ctx.with_op_state(|playback: &mut Playback, ctx| self.frame_at_time(playback, ctx))
             .map(OpOutput::Ready)

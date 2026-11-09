@@ -5,24 +5,14 @@ use values::prelude::*;
 /// Converts a value pin from one data type to another (e.g. `ImageSize` -> `Vec2`
 /// so a float uniform can read an integer size). The target type is fixed config.
 /// See `97-ImageSize Value and Conversions.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvert {
     pub label: Option<String>,
     pub input: UntypedInputPin,
     pub to: DataType,
 }
 
-impl OpConvert {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.input.from]
-    }
-}
-
 impl Execute for OpConvert {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Convert")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let value = ctx.resolve_value(self.input.from)?;
         Ok(OpOutput::Ready(vec![Data::Value(convert_value(
@@ -79,11 +69,9 @@ fn conversion(from: DataType, to: DataType) -> Option<Conversion> {
             _ => None,
         },
         (DataType::Event, DataType::Int) => |value| match value {
-            Value::Event(value) => Some(Value::Int(IntValue(if value.triggered() {
-                1
-            } else {
-                0
-            }))),
+            Value::Event(value) => {
+                Some(Value::Int(IntValue(if value.triggered() { 1 } else { 0 })))
+            }
             _ => None,
         },
         (DataType::Enum, DataType::Int) => |value| match value {

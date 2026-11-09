@@ -9,24 +9,14 @@ pub enum RoundingMode {
     Round,
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertFloatToInt {
     pub label: Option<String>,
     pub rounding: RoundingMode,
     pub float: InputPin<DtyFloat>,
 }
 
-impl OpConvertFloatToInt {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.float.from]
-    }
-}
-
 impl Execute for OpConvertFloatToInt {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Float to Int")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let float = ctx.resolve(&self.float)?;
         Ok(OpOutput::Ready(vec![Data::Value(Value::Int(IntValue(

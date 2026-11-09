@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, InputPins)]
 pub struct OpVertexBuffer {
     pub label: Option<String>,
     pub data: Vec<f32>,
@@ -26,17 +26,7 @@ impl std::hash::Hash for OpVertexBuffer {
     }
 }
 
-impl OpVertexBuffer {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![]
-    }
-}
-
 impl Execute for OpVertexBuffer {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("VertexBuffer")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let buffer =

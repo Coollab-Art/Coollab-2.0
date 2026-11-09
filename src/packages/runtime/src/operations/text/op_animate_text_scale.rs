@@ -2,7 +2,7 @@ use crate::operations::text::easing::staggered_ease_out_cubic;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAnimateTextScale {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
@@ -15,24 +15,7 @@ pub struct OpAnimateTextScale {
     pub end_scale: InputPin<DtyFloat>,
 }
 
-impl OpAnimateTextScale {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![
-            self.text.from,
-            self.time.from,
-            self.duration.from,
-            self.delay_per_char.from,
-            self.start_scale.from,
-            self.end_scale.from,
-        ]
-    }
-}
-
 impl Execute for OpAnimateTextScale {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Animate Text Scale")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let rich_text = ctx.resolve(&self.text)?;
         let time = ctx.resolve(&self.time)?.0 as f32;

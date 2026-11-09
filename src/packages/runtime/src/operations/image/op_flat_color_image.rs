@@ -1,23 +1,13 @@
 use crate::prelude::*;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFlatColorImage {
     pub label: Option<String>,
     pub color: InputPin<DtyColor>,
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpFlatColorImage {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.color.from, self.size.from]
-    }
-}
-
 impl Execute for OpFlatColorImage {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("FlatColorImage")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;

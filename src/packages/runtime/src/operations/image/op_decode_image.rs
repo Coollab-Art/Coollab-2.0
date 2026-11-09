@@ -1,16 +1,10 @@
 use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDecodeImage {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
-}
-
-impl OpDecodeImage {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.data.from]
-    }
 }
 
 /// The extensions of the image files `OpDecodeImage` can decode, lowercase
@@ -29,16 +23,12 @@ pub fn is_image_file(path: &std::path::Path) -> bool {
 }
 
 impl Execute for OpDecodeImage {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("DecodeImage")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bytes = ctx.resolve(&self.data)?.0;
         let key = ctx.output_key(0);
         Ok(OpOutput::Job(Job {
-            name: self.label().to_owned(),
+            name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
             run: Box::new(move || Ok(vec![Data::Image(decode(&bytes, key)?)])),
         }))

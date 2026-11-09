@@ -11,23 +11,13 @@ pub struct BindGroupLayoutDesc {
 }
 
 /// A `wgpu::BindGroupLayout` built from its baked descriptor, at instantiation.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpBindGroupLayout {
     pub label: Option<String>,
     pub layout: BindGroupLayoutDesc,
 }
 
-impl OpBindGroupLayout {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![]
-    }
-}
-
 impl Execute for OpBindGroupLayout {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("BindGroupLayout")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let gpu = ctx.shared.gpu;
         let layout = gpu.catch_errors("create a bind group layout", || {

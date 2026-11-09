@@ -286,6 +286,7 @@ impl Codegen<'_> {
                 }
                 let next = self.resolve_pin(view, memo, &node.next)?;
                 op_ref(self.out.add_operation(Operation::StateWrite(OpStateWrite {
+                    label: None,
                     id: node.state.id,
                     next: UntypedInputPin { from: next },
                 })))
@@ -294,6 +295,7 @@ impl Codegen<'_> {
                 self.declare_state(&node.state)?;
                 let steps_ago = self.resolve_pin(view, memo, &node.steps_ago)?;
                 op_ref(self.out.add_operation(Operation::StateRead(OpStateRead {
+                    label: None,
                     id: node.state.id,
                     steps_ago: InputPin::new(steps_ago),
                 })))
@@ -1704,15 +1706,16 @@ mod tests {
         let OutputPinRef::Operation { op, .. } = output else {
             panic!("the output is an op's");
         };
-        let reads_render_size = function.operations[op.0]
-            .inputs()
-            .iter()
-            .any(|input| match input {
-                OutputPinRef::Source(source) => {
-                    matches!(function.sources[source.0], Source::RenderSize)
-                }
-                OutputPinRef::Operation { .. } => false,
-            });
+        let reads_render_size =
+            function.operations[op.0]
+                .inputs()
+                .iter()
+                .any(|input| match input {
+                    OutputPinRef::Source(source) => {
+                        matches!(function.sources[source.0], Source::RenderSize)
+                    }
+                    OutputPinRef::Operation { .. } => false,
+                });
         assert!(reads_render_size);
     }
 

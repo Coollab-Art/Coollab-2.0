@@ -5,7 +5,7 @@ use std::borrow::Cow;
 /// Compiles one shader stage into a `wgpu::ShaderModule`, at instantiation (its
 /// config is all baked). See `109-Baked Shader Source.md` and
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpShaderModule {
     pub label: Option<String>,
     pub code: String,
@@ -14,18 +14,7 @@ pub struct OpShaderModule {
     pub entry_point: String,
 }
 
-impl OpShaderModule {
-    /// No pins - all config is baked.
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![]
-    }
-}
-
 impl Execute for OpShaderModule {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("ShaderModule")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let source = match self.language {
             ShaderLanguage::Wgsl => wgpu::ShaderSource::Wgsl(Cow::Borrowed(&self.code)),

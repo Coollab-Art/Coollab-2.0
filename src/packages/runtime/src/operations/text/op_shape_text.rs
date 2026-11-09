@@ -27,7 +27,7 @@ impl TextAlign {
 /// The base size the `Em` unit multiplies.
 const BASE_FONT_SIZE: f32 = 16.0;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpShapeText {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,
@@ -45,27 +45,7 @@ pub struct OpShapeText {
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl OpShapeText {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![
-            self.font_system.from,
-            self.text.from,
-            self.line_height_multiplier.from,
-            self.letter_spacing.from,
-            self.letter_spacing_unit.from,
-            self.alignment.from,
-            self.max_width.from,
-            self.max_width_unit.from,
-            self.render_size.from,
-        ]
-    }
-}
-
 impl Execute for OpShapeText {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Shape Text")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let font_system = ctx.resolve(&self.font_system)?;
         let rich_text = ctx.resolve(&self.text)?.0;

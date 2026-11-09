@@ -12,9 +12,6 @@ use crate::prelude::*;
 /// `crate::operations::Operation`. See `85-IrGraph and OpList.md`,
 /// `98-Pure Operations and Derived Versioning.md` and `222-Flat Module.md`.
 pub trait Execute {
-    /// Human-readable label for debugging and GPU resource labeling.
-    fn label(&self) -> &str;
-
     /// Run this op, resolving its input pins via `ctx`: its outputs, one
     /// `Data` per output in the order the compiler's node declares them, or
     /// the job that computes them when that is slow work - a file read, a

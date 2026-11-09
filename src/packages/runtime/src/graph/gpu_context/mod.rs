@@ -5,8 +5,8 @@ mod resolve;
 
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
-use crate::jobs::PullJobs;
 use crate::graph::PullKind;
+use crate::jobs::PullJobs;
 use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
@@ -289,6 +289,18 @@ impl<'a> GpuContext<'a> {
             .or_default();
         state.version += 1;
         Ok(state)
+    }
+
+    /// What the running op is called (`Operation::display_label`).
+    pub fn op_label(&self) -> Result<&str> {
+        let op = self.scope.op;
+        Ok(self
+            .scope
+            .function
+            .operations
+            .get(op.0)
+            .with_internal_context(|| format!("the running op {op:?} is not in its function"))?
+            .display_label())
     }
 
     /// The key of the running op's output at `index`: what an image the op

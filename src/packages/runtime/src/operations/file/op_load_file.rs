@@ -8,7 +8,7 @@ use values::prelude::PathValue;
 /// Read again when its content hash changes, or, without one, by every new
 /// function instance (`KeyKind::UnhashedFile`). See
 /// `148-Load Image Split.md` and `219-Cache Store.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpLoadFile {
     pub label: Option<String>,
     pub path: InputPin<DtyPath>,
@@ -22,17 +22,7 @@ pub struct OpLoadFile {
     pub content_hash: Option<u64>,
 }
 
-impl OpLoadFile {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.path.from]
-    }
-}
-
 impl Execute for OpLoadFile {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("LoadFile")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let path = ctx.resolve(&self.path)?;

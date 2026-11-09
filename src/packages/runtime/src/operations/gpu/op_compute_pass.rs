@@ -1,5 +1,6 @@
-use crate::image_data::warn_if_narrowing;
-use crate::operations::gpu::{BoundResource, create_bind_groups};
+use crate::operations::gpu::{
+    BoundResource, create_bind_groups, regenerate_mipmaps, writable_texture,
+};
 use crate::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
@@ -8,7 +9,7 @@ use crate::prelude::*;
 /// writes consumes its resource and outputs the next version of it: in place
 /// when the pass holds it alone, written into a copy otherwise. See
 /// `225-Ownership and In-Place Writes.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpComputePass {
     pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,
@@ -16,6 +17,7 @@ pub struct OpComputePass {
     /// The written ones, in this order, are the pass's outputs - the order
     /// `output_pin_specs` uses on the compiler side, which cannot see this
     /// file.
+    #[input_pins]
     pub bindings: Vec<Binding>,
     pub workgroup_count_x: InputPin<DtyInt>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
@@ -24,19 +26,6 @@ pub struct OpComputePass {
 }
 
 impl OpComputePass {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = vec![self.pipeline.from];
-        inputs.extend(self.bindings.iter().map(Binding::source));
-        inputs.push(self.workgroup_count_x.from);
-        if let Some(pin) = &self.workgroup_count_y {
-            inputs.push(pin.from);
-        }
-        if let Some(pin) = &self.workgroup_count_z {
-            inputs.push(pin.from);
-        }
-        inputs
-    }
-
     /// Dispatches and returns the written resources, one per written binding.
     fn dispatch(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let pipeline_data = ctx.resolve(&self.pipeline)?;
@@ -86,14 +75,11 @@ impl OpComputePass {
             );
         }
 
-        // Mipmaps so downstream passes that sample the written images get
-        // proper filtering.
-        for output in &outputs {
-            if let Data::Image(image) = output {
-                let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
-                ctx.generate_mipmaps(&texture)?;
-            }
-        }
+        let written_images = outputs.iter().filter_map(|output| match output {
+            Data::Image(image) => Some(image),
+            _ => None,
+        });
+        regenerate_mipmaps(written_images, ctx)?;
 
         Ok(OpOutput::Ready(outputs))
     }
@@ -116,26 +102,21 @@ impl OpComputePass {
             };
             let bound = match &binding.resource {
                 BindingResource::StorageTexture { image, format, .. } => {
-                    let key = ctx.output_key(outputs.len());
                     let image = ctx.take(image)?;
-                    if mode == WriteMode::Update {
-                        warn_if_narrowing(ctx, &image, *format, || {
+                    let (image, texture) = writable_texture(
+                        image,
+                        mode,
+                        wgpu::TextureUsages::STORAGE_BINDING,
+                        *format,
+                        outputs.len(),
+                        || {
                             format!(
                                 "writing the storage texture at group {}, binding {}",
                                 binding.location.group_index, binding.location.binding_index
                             )
-                        });
-                    }
-                    let image = image.into_writable(
-                        key,
-                        mode,
-                        TextureRequirement {
-                            usage: wgpu::TextureUsages::STORAGE_BINDING,
-                            format: *format,
                         },
-                        &mut ctx.frame_context(),
+                        ctx,
                     )?;
-                    let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
                     outputs.push(Data::Image(image));
                     BoundResource::storage(texture)
                 }
@@ -161,10 +142,6 @@ impl OpComputePass {
 }
 
 impl Execute for OpComputePass {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("ComputePass")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         self.dispatch(ctx)

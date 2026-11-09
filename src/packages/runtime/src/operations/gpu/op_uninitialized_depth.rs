@@ -1,23 +1,13 @@
 use crate::prelude::*;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedDepth {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
     pub size: InputPin<DtyImageSize>,
 }
 
-impl OpUninitializedDepth {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.size.from]
-    }
-}
-
 impl Execute for OpUninitializedDepth {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("UninitializedDepth")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_depth_spec(size, self.format))?;

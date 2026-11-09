@@ -6085,6 +6085,7 @@ dependencies = [
  "serde",
  "serde_json",
  "siphasher",
+ "strum",
  "sys-locale",
  "sysinfo",
  "tempfile",
@@ -6103,6 +6104,7 @@ dependencies = [
 name = "runtime_derive"
 version = "0.0.0"
 dependencies = [
+ "proc-macro2",
  "quote",
  "syn 3.0.6",
 ]

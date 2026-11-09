@@ -12,24 +12,14 @@ pub enum FloatTextFormat {
     Decimals(u32),
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFloatToText {
     pub label: Option<String>,
     pub format: FloatTextFormat,
     pub float: InputPin<DtyFloat>,
 }
 
-impl OpFloatToText {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.float.from]
-    }
-}
-
 impl Execute for OpFloatToText {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Float to Text")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let float = ctx.resolve(&self.float)?;
         Ok(OpOutput::Ready(vec![Data::Value(Value::String(

@@ -5,7 +5,7 @@ use values::prelude::FontUnit;
 /// The styling pins shared by the text-to-rich-text conversion ops
 /// (`OpPlainTextToRichText`, `OpMarkdownToRichText`): the uniform style every
 /// produced `RichChar` starts with.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct RichTextStyle {
     pub font_size: InputPin<DtyFloat>,
     pub font_unit: InputPin<DtyFontUnit>,
@@ -20,10 +20,6 @@ pub struct ResolvedRichTextStyle {
 }
 
 impl RichTextStyle {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.font_size.from, self.font_unit.from, self.color.from]
-    }
-
     pub fn resolve(&self, ctx: &GpuContext) -> Result<ResolvedRichTextStyle> {
         let font_size = ctx.resolve(&self.font_size)?;
         let color = ctx.resolve(&self.color)?;

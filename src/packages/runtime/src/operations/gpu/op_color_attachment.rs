@@ -1,27 +1,13 @@
 use crate::prelude::*;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpColorAttachment {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
     pub clear_color: Option<InputPin<DtyColor>>,
 }
 
-impl OpColorAttachment {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut res = vec![self.image.from];
-        if let Some(c) = &self.clear_color {
-            res.push(c.from);
-        }
-        res
-    }
-}
-
 impl Execute for OpColorAttachment {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("ColorAttachment")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let image = ctx.resolve(&self.image)?;
         let load = match &self.clear_color {

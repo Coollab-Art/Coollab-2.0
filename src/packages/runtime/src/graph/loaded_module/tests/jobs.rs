@@ -2,7 +2,6 @@
 //! test releases it: what a `Live` pull shows meanwhile, what an `Await` one
 //! returns, and who shares a job.
 
-use utils::lock;
 use super::*;
 use crate::jobs::{Evaluation, EvaluationMode, Job, JobCompleter, JobHandle, Spawn};
 use std::future::Future;
@@ -10,6 +9,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::{Context, Waker};
+use utils::lock;
 
 /// Holds each job it is given until `release`.
 #[derive(Debug, Default)]
@@ -538,6 +538,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
             load_file(path, None),
             decode_image(output_of(0)),
             Operation::StateWrite(OpStateWrite {
+                label: None,
                 id: STATE,
                 next: UntypedInputPin { from: output_of(1) },
             }),

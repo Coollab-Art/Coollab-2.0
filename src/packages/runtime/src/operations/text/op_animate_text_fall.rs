@@ -2,7 +2,7 @@ use crate::operations::text::easing::staggered_ease_out_cubic;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAnimateTextFall {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
@@ -15,23 +15,7 @@ pub struct OpAnimateTextFall {
     pub fall_distance: InputPin<DtyFloat>,
 }
 
-impl OpAnimateTextFall {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![
-            self.text.from,
-            self.time.from,
-            self.duration.from,
-            self.delay_per_char.from,
-            self.fall_distance.from,
-        ]
-    }
-}
-
 impl Execute for OpAnimateTextFall {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Animate Text Fall")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let rich_text = ctx.resolve(&self.text)?;
         let time = ctx.resolve(&self.time)?.0 as f32;

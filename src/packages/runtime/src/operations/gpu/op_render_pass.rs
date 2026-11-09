@@ -1,9 +1,10 @@
-use crate::image_data::warn_if_narrowing;
-use crate::operations::gpu::create_bind_groups;
+use crate::index_buffer_data::IndexBufferData;
+use crate::operations::gpu::{create_bind_groups, regenerate_mipmaps, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
+use std::ops::Range;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpRenderPass {
     pub label: Option<String>,
     /// The linked pipeline to render with. Carries the output format and the
@@ -13,6 +14,7 @@ pub struct OpRenderPass {
     /// Order-independent. The pass builds its bind groups from them when it
     /// runs, on the pipeline's layouts; codegen verified they cover each
     /// layout exactly. See `121-Render Pass Bind Group Indices.md`.
+    #[input_pins]
     pub bindings: Vec<Binding>,
     pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
@@ -29,37 +31,6 @@ pub struct OpRenderPass {
 }
 
 impl OpRenderPass {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = Vec::new();
-        inputs.push(self.pipeline.from);
-        inputs.extend(self.bindings.iter().map(Binding::source));
-        if let Some(dt) = &self.depth_stencil_attachment {
-            inputs.push(dt.from);
-        }
-        for ca in &self.color_attachments {
-            inputs.push(ca.from);
-        }
-        for vb in &self.vertex_buffers {
-            inputs.push(vb.from);
-        }
-        if let Some(ib) = &self.index_buffer {
-            inputs.push(ib.from);
-        }
-        if let Some(ve) = &self.vertex_end {
-            inputs.push(ve.from);
-        }
-        if let Some(vs) = &self.vertex_start {
-            inputs.push(vs.from);
-        }
-        if let Some(ic) = &self.instance_end {
-            inputs.push(ic.from);
-        }
-        if let Some(is) = &self.instance_start {
-            inputs.push(is.from);
-        }
-        inputs
-    }
-
     /// Runs the pass and returns the written-to images: one per color attachment
     /// (in pin order), then the depth image if present. Each is the image that
     /// arrived through the attachment pin, written in place when the pass
@@ -74,58 +45,19 @@ impl OpRenderPass {
         }
 
         let pipeline_data = ctx.resolve(&self.pipeline)?;
-
         let vertex_buffers_data = self
             .vertex_buffers
             .iter()
             .map(|pin| ctx.resolve(pin))
             .collect::<Result<Vec<_>>>()?;
-
         let index_buffer_data = self
             .index_buffer
             .as_ref()
             .map(|pin| ctx.resolve(pin))
             .transpose()?;
 
-        let mut color_attachment_images = Vec::new();
-        let mut color_attachment_views = Vec::new();
-        let mut color_attachment_ops = Vec::new();
-        for pin in &self.color_attachments {
-            let attachment = ctx.take(pin)?;
-            let output_index = color_attachment_images.len();
-            let mode = write_mode(&attachment.ops.load);
-            let format = pipeline_data
-                .color_formats
-                .get(output_index)
-                .copied()
-                .with_internal_context(|| {
-                    format!(
-                        "the render pass has a color attachment at @location({output_index}), but its pipeline has no color target there"
-                    )
-                })?;
-            let (image, view) =
-                writable_attachment(attachment.image, mode, format, output_index, ctx)?;
-            color_attachment_views.push(view);
-            color_attachment_ops.push(attachment.ops);
-            color_attachment_images.push(image);
-        }
-
-        let (depth_image, depth_texture_view, depth_ops) =
-            if let Some(pin) = &self.depth_stencil_attachment {
-                let attachment = ctx.take(pin)?;
-                // The depth image comes after the color ones in the outputs.
-                let output_index = color_attachment_images.len();
-                let mode = write_mode(&attachment.depth_ops.load);
-                let format = pipeline_data.depth_format.with_internal_context(|| {
-                    "the render pass has a depth attachment, but its pipeline has no depth state"
-                        .to_owned()
-                })?;
-                let (image, view) =
-                    writable_attachment(attachment.image, mode, format, output_index, ctx)?;
-                (Some(image), Some(view), Some(attachment.depth_ops))
-            } else {
-                (None, None, None)
-            };
+        let (color_images, color_targets) = self.take_color_attachments(&pipeline_data, ctx)?;
+        let depth = self.take_depth_attachment(color_images.len(), &pipeline_data, ctx)?;
 
         // Take before resolve (`guidelines/runtime.md`), so a texture both
         // bound and written is held twice and its write goes to a copy. Held
@@ -142,70 +74,34 @@ impl OpRenderPass {
             &bound_resources,
         )?;
 
-        // No pin = "everything the buffers hold", and each buffer knows how much
-        // that is: an indexed draw counts indices, otherwise the per-vertex
-        // buffers must agree. A connected pin always wins, so a sub-range or an
-        // animated range stays expressible.
-        let vertex_end = match ctx.resolve_optional_count(&self.vertex_end, "vertex_end")? {
-            Some(count) => count,
-            None => match &index_buffer_data {
-                Some(indices) => indices.index_count,
-                None => self.agreed_element_count(
-                    &vertex_buffers_data,
-                    &pipeline_data.vertex_step_modes,
-                    wgpu::VertexStepMode::Vertex,
-                    "vertex_end",
-                )?,
-            },
-        };
-        let vertex_start = ctx
-            .resolve_optional_count(&self.vertex_start, "vertex_start")?
-            .unwrap_or(0);
-        let instance_start = ctx
-            .resolve_optional_count(&self.instance_start, "instance_start")?
-            .unwrap_or(0);
-        // No pin and no per-instance buffer = the identity range: a single,
-        // non-instanced draw. With such a buffer, its length is the count.
-        let instance_end = match ctx.resolve_optional_count(&self.instance_end, "instance_end")? {
-            Some(count) => count,
-            None if pipeline_data
-                .vertex_step_modes
-                .contains(&wgpu::VertexStepMode::Instance) =>
-            {
-                self.agreed_element_count(
-                    &vertex_buffers_data,
-                    &pipeline_data.vertex_step_modes,
-                    wgpu::VertexStepMode::Instance,
-                    "instance_end",
-                )?
-            }
-            None => 1,
-        };
+        let (vertices, instances) = self.draw_ranges(
+            &pipeline_data,
+            &vertex_buffers_data,
+            index_buffer_data.as_ref(),
+            ctx,
+        )?;
 
-        // Render pass + mipmap generation
+        // Record the pass
         {
-            let encoder = ctx.shared.frame.encoder();
-
-            let mut wgpu_color_attachments = Vec::new();
-            for (view, ops) in color_attachment_views
+            let color_attachments: Vec<_> = color_targets
                 .iter()
-                .zip(color_attachment_ops.iter())
-            {
-                wgpu_color_attachments.push(Some(wgpu::RenderPassColorAttachment {
-                    depth_slice: None,
-                    view,
-                    resolve_target: None,
-                    ops: *ops,
-                }));
-            }
-
+                .map(|(view, ops)| {
+                    Some(wgpu::RenderPassColorAttachment {
+                        depth_slice: None,
+                        view,
+                        resolve_target: None,
+                        ops: *ops,
+                    })
+                })
+                .collect();
+            let encoder = ctx.shared.frame.encoder();
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: self.label.as_deref(),
-                color_attachments: &wgpu_color_attachments,
-                depth_stencil_attachment: depth_texture_view.as_ref().map(|view| {
+                color_attachments: &color_attachments,
+                depth_stencil_attachment: depth.as_ref().map(|(_, view, depth_ops)| {
                     wgpu::RenderPassDepthStencilAttachment {
                         view,
-                        depth_ops,
+                        depth_ops: Some(*depth_ops),
                         stencil_ops: None,
                     }
                 }),
@@ -223,34 +119,128 @@ impl OpRenderPass {
             // visible glyph) from tripping `wgpu::Buffer::slice`'s panic on an
             // empty buffer. The pass itself still ran, so its attachments are
             // cleared either way.
-            if vertex_end > vertex_start && instance_end > instance_start {
+            if !vertices.is_empty() && !instances.is_empty() {
                 for (index, vertex_buffer) in vertex_buffers_data.iter().enumerate() {
                     render_pass.set_vertex_buffer(index as u32, vertex_buffer.buffer.slice(..));
                 }
                 if let Some(index_buffer) = index_buffer_data {
                     render_pass
                         .set_index_buffer(index_buffer.buffer.slice(..), index_buffer.format);
-                    render_pass.draw_indexed(
-                        vertex_start..vertex_end,
-                        0,
-                        instance_start..instance_end,
-                    );
+                    render_pass.draw_indexed(vertices, 0, instances);
                 } else {
-                    render_pass.draw(vertex_start..vertex_end, instance_start..instance_end);
+                    render_pass.draw(vertices, instances);
                 }
             }
         }
 
-        // Generate mipmaps so downstream passes that sample this texture get proper filtering
-        for image in &color_attachment_images {
-            let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
-            ctx.generate_mipmaps(&texture)?;
-        }
-
-        Ok(color_attachment_images
+        regenerate_mipmaps(&color_images, ctx)?;
+        Ok(color_images
             .into_iter()
-            .chain(depth_image)
+            .chain(depth.map(|(image, _, _)| image))
             .collect())
+    }
+
+    /// The color attachments taken and made writable, and the target each
+    /// renders into: the pass's first outputs, in pin order.
+    #[expect(
+        clippy::type_complexity,
+        reason = "the outputs and their targets, returned together and read once"
+    )]
+    fn take_color_attachments(
+        &self,
+        pipeline_data: &RenderPipelineData,
+        ctx: &mut GpuContext,
+    ) -> Result<(
+        Vec<ImageData>,
+        Vec<(wgpu::TextureView, wgpu::Operations<wgpu::Color>)>,
+    )> {
+        let mut images = Vec::with_capacity(self.color_attachments.len());
+        let mut targets = Vec::with_capacity(self.color_attachments.len());
+        for pin in &self.color_attachments {
+            let attachment = ctx.take(pin)?;
+            let output_index = images.len();
+            let format = pipeline_data
+                .color_formats
+                .get(output_index)
+                .copied()
+                .with_internal_context(|| {
+                    format!(
+                        "the render pass has a color attachment at @location({output_index}), but its pipeline has no color target there"
+                    )
+                })?;
+            let mode = write_mode(&attachment.ops.load);
+            let (image, view) =
+                writable_attachment(attachment.image, mode, format, output_index, ctx)?;
+            images.push(image);
+            targets.push((view, attachment.ops));
+        }
+        Ok((images, targets))
+    }
+
+    /// The depth attachment taken and made writable, and its target: the
+    /// pass's output at `output_index`, after the color ones.
+    fn take_depth_attachment(
+        &self,
+        output_index: usize,
+        pipeline_data: &RenderPipelineData,
+        ctx: &mut GpuContext,
+    ) -> Result<Option<(ImageData, wgpu::TextureView, wgpu::Operations<f32>)>> {
+        let Some(pin) = &self.depth_stencil_attachment else {
+            return Ok(None);
+        };
+        let attachment = ctx.take(pin)?;
+        let format = pipeline_data.depth_format.with_internal_context(|| {
+            "the render pass has a depth attachment, but its pipeline has no depth state".to_owned()
+        })?;
+        let mode = write_mode(&attachment.depth_ops.load);
+        let (image, view) = writable_attachment(attachment.image, mode, format, output_index, ctx)?;
+        Ok(Some((image, view, attachment.depth_ops)))
+    }
+
+    /// The vertices and the instances to draw. No pin = "everything the
+    /// buffers hold", and each buffer knows how much that is: an indexed draw
+    /// counts indices, otherwise the per-vertex buffers must agree. A
+    /// connected pin always wins, so a sub-range or an animated range stays
+    /// expressible.
+    fn draw_ranges(
+        &self,
+        pipeline_data: &RenderPipelineData,
+        vertex_buffers: &[VertexBufferData],
+        index_buffer: Option<&IndexBufferData>,
+        ctx: &GpuContext,
+    ) -> Result<(Range<u32>, Range<u32>)> {
+        let step_modes = &pipeline_data.vertex_step_modes;
+        let vertex_end = match ctx.resolve_optional_count(&self.vertex_end, "vertex_end")? {
+            Some(count) => count,
+            None => match index_buffer {
+                Some(indices) => indices.index_count,
+                None => agreed_element_count(
+                    vertex_buffers,
+                    step_modes,
+                    wgpu::VertexStepMode::Vertex,
+                    "vertex_end",
+                )?,
+            },
+        };
+        let vertex_start = ctx
+            .resolve_optional_count(&self.vertex_start, "vertex_start")?
+            .unwrap_or(0);
+        let instance_start = ctx
+            .resolve_optional_count(&self.instance_start, "instance_start")?
+            .unwrap_or(0);
+        // No pin and no per-instance buffer = the identity range: a single,
+        // non-instanced draw. With such a buffer, its length is the count.
+        let instance_end = match ctx.resolve_optional_count(&self.instance_end, "instance_end")? {
+            Some(count) => count,
+            None if step_modes.contains(&wgpu::VertexStepMode::Instance) => agreed_element_count(
+                vertex_buffers,
+                step_modes,
+                wgpu::VertexStepMode::Instance,
+                "instance_end",
+            )?,
+            None => 1,
+        };
+        Ok((vertex_start..vertex_end, instance_start..instance_end))
     }
 }
 
@@ -264,28 +254,21 @@ fn writable_attachment(
     output_index: usize,
     ctx: &mut GpuContext,
 ) -> Result<(ImageData, wgpu::TextureView)> {
-    let key = ctx.output_key(output_index);
-    if mode == WriteMode::Update {
-        warn_if_narrowing(ctx, &image, format, || {
-            format!("rendering into the attachment at output {output_index}")
-        });
-    }
-    let target = image.into_writable(
-        key,
+    let (image, texture) = writable_texture(
+        image,
         mode,
-        TextureRequirement {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-        },
-        &mut ctx.frame_context(),
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        output_index,
+        || format!("rendering into the attachment at output {output_index}"),
+        ctx,
     )?;
-    let texture = target.to_gpu_texture(&mut ctx.frame_context())?;
     let view = texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: 0,
         mip_level_count: Some(1),
         ..Default::default()
     });
-    Ok((target, view))
+    Ok((image, view))
 }
 
 /// The `WriteMode` of a pass that loads with `load`.
@@ -296,49 +279,43 @@ fn write_mode<ClearValue>(load: &wgpu::LoadOp<ClearValue>) -> WriteMode {
     }
 }
 
-impl OpRenderPass {
-    /// How many elements the buffers of one step mode hold, for an absent
-    /// `vertex_end` / `instance_end`. They must agree: two buffers advancing at
-    /// the same rate but holding different counts cannot both be drawn in full,
-    /// and guessing which one the author meant would silently draw the wrong
-    /// geometry. Slot N's step mode comes from the pipeline, which is where the
-    /// vertex layouts live.
-    fn agreed_element_count(
-        &self,
-        buffers: &[VertexBufferData],
-        step_modes: &[wgpu::VertexStepMode],
-        wanted: wgpu::VertexStepMode,
-        pin_name: &str,
-    ) -> Result<u32> {
-        let mut agreed: Option<u32> = None;
-        for (index, buffer) in buffers.iter().enumerate() {
-            if step_modes.get(index) != Some(&wanted) {
-                continue;
-            }
-            match agreed {
-                None => agreed = Some(buffer.element_count),
-                Some(count) if count == buffer.element_count => {}
-                Some(count) => {
-                    return Err(internal_error!(
-                        "the {wanted:?}-step vertex buffers disagree on how many elements they hold ({count} and {}), so '{pin_name}' cannot be derived - connect it to say how much to draw",
-                        buffer.element_count
-                    ));
-                }
+/// How many elements the buffers of one step mode hold, for an absent
+/// `vertex_end` / `instance_end`. They must agree: two buffers advancing at
+/// the same rate but holding different counts cannot both be drawn in full,
+/// and guessing which one the author meant would silently draw the wrong
+/// geometry. Slot N's step mode comes from the pipeline, which is where the
+/// vertex layouts live.
+// TODO(Runtime) both errors are our bug while only our code builds render
+// passes; revisit them, as user errors with a fix, once a raw render-pass node
+// is user-facing.
+fn agreed_element_count(
+    buffers: &[VertexBufferData],
+    step_modes: &[wgpu::VertexStepMode],
+    wanted: wgpu::VertexStepMode,
+    pin_name: &str,
+) -> Result<u32> {
+    let mut agreed: Option<u32> = None;
+    for (buffer, step_mode) in buffers.iter().zip(step_modes) {
+        if *step_mode != wanted {
+            continue;
+        }
+        match agreed {
+            None => agreed = Some(buffer.element_count),
+            Some(count) if count == buffer.element_count => {}
+            Some(count) => {
+                return Err(internal_error!(
+                    "the {wanted:?}-step vertex buffers disagree on how many elements they hold ({count} and {}), so '{pin_name}' cannot be derived",
+                    buffer.element_count
+                ));
             }
         }
-        agreed.with_context(|| {
-            format!(
-                "'{pin_name}' is not connected and there is no {wanted:?}-step vertex buffer to derive it from - connect it to say how much to draw"
-            )
-        })
     }
+    agreed.with_internal_context(|| {
+        format!("'{pin_name}' is not connected and there is no {wanted:?}-step vertex buffer to derive it from")
+    })
 }
 
 impl Execute for OpRenderPass {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("RenderPass")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         Ok(OpOutput::Ready(

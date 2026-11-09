@@ -92,7 +92,7 @@ impl Default for SamplerAddressModes {
     }
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSampler {
     pub label: Option<String>,
     /// Filtering when a fragment covers less than one texel.
@@ -109,32 +109,7 @@ pub struct OpSampler {
     pub anisotropy: u16,
 }
 
-impl OpSampler {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = vec![
-            self.magnification.from,
-            self.minification.from,
-            self.mipmap_mode.from,
-        ];
-        for pin in [
-            &self.address_mode_u,
-            &self.address_mode_v,
-            &self.address_mode_w,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            inputs.push(pin.from);
-        }
-        inputs
-    }
-}
-
 impl Execute for OpSampler {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Sampler")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let magnification: SamplerFilter = ctx.resolve_enum(&self.magnification)?;
         let minification: SamplerFilter = ctx.resolve_enum(&self.minification)?;

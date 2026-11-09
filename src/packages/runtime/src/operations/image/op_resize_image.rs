@@ -6,30 +6,16 @@ use crate::prelude::*;
 /// For deliberate, in-graph resizing to a chosen resolution. NOT how the graph
 /// output is fit to the requested render size - the runtime does that at the
 /// output boundary. See `81-Render Size at the Output Boundary.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpResizeImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
     pub target_size: InputPin<DtyImageSize>,
+    #[input_pins]
     pub behaviour: ResizeBehaviourPins,
 }
 
-impl OpResizeImage {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![
-            self.image.from,
-            self.target_size.from,
-            self.behaviour.placement.from,
-            self.behaviour.filter.from,
-        ]
-    }
-}
-
 impl Execute for OpResizeImage {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("ResizeImage")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {

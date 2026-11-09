@@ -29,7 +29,8 @@ pub use super::value::OpMathExpression;
 /// here); subgraphs are inlined away by `codegen` (no variant), and a gated
 /// body is a function an op calls. Each variant holds one `Op*` struct, run
 /// through `Execute`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, strum::IntoStaticStr)]
+#[strum(serialize_all = "title_case")]
 pub enum Operation {
     // Boxed because OpRenderPass is much larger than the other variants.
     RenderPass(Box<OpRenderPass>),
@@ -77,6 +78,7 @@ pub enum Operation {
     Switcher(OpSwitcher),
     OrbitCamera(OpOrbitCamera),
     AudioInput(OpAudioInput),
+    #[strum(serialize = "FFT")]
     Fft(OpFft),
     AudioVolume(OpAudioVolume),
     PerChannel(OpPerChannel),
@@ -149,9 +151,10 @@ impl Operation {
         for_each_operation!(self, op => op.execute(ctx))
     }
 
-    /// What errors and GPU objects name the op by. See [`Execute::label`].
+    /// What errors and GPU objects name the op by: the author's label, else
+    /// its kind (`Render Pass`).
     pub fn display_label(&self) -> &str {
-        for_each_operation!(self, op => op.label())
+        self.user_label().unwrap_or_else(|| self.into())
     }
 
     /// Whether this build can run the op: checked when a module is loaded,
@@ -166,58 +169,7 @@ impl Operation {
 
     /// The label the author gave the op, if any.
     pub fn user_label(&self) -> Option<&str> {
-        match self {
-            Operation::RenderPass(op) => op.label.as_deref(),
-            Operation::ComputePass(op) => op.label.as_deref(),
-            Operation::StateRead(_) => None,
-            Operation::StateWrite(_) => None,
-            Operation::ShaderModule(op) => op.label.as_deref(),
-            Operation::BindGroupLayout(op) => op.label.as_deref(),
-            Operation::Sampler(op) => op.label.as_deref(),
-            Operation::RenderPipeline(op) => op.label.as_deref(),
-            Operation::ComputePipeline(op) => op.label.as_deref(),
-            Operation::FlatColorImage(op) => op.label.as_deref(),
-            Operation::UninitializedDepth(op) => op.label.as_deref(),
-            Operation::UninitializedImage(op) => op.label.as_deref(),
-            Operation::ZeroedBuffer(op) => op.label.as_deref(),
-            Operation::LoadFile(op) => op.label.as_deref(),
-            Operation::EmbeddedFile(op) => op.label.as_deref(),
-            Operation::DecodeImage(op) => op.label.as_deref(),
-            Operation::VertexBuffer(op) => op.label.as_deref(),
-            Operation::IndexBuffer(op) => op.label.as_deref(),
-            Operation::UniformBuffer(op) => op.label.as_deref(),
-            Operation::ColorAttachment(op) => op.label.as_deref(),
-            Operation::DepthStencilAttachment(op) => op.label.as_deref(),
-            Operation::MathExpression(op) => op.label.as_deref(),
-            Operation::FloatToText(op) => op.label.as_deref(),
-            Operation::TextTemplate(op) => op.label.as_deref(),
-            Operation::ParseFont(op) => op.label.as_deref(),
-            Operation::ParseString(op) => op.label.as_deref(),
-            Operation::PlainTextToRichText(op) => op.label.as_deref(),
-            Operation::MarkdownToRichText(op) => op.label.as_deref(),
-            Operation::AnimateTextFall(op) => op.label.as_deref(),
-            Operation::AnimateTextRotate(op) => op.label.as_deref(),
-            Operation::AnimateTextScale(op) => op.label.as_deref(),
-            Operation::ShapeText(op) => op.label.as_deref(),
-            Operation::GenerateGlyphAtlas(op) => op.label.as_deref(),
-            Operation::TextMesher(op) => op.label.as_deref(),
-            Operation::ResizeImage(op) => op.label.as_deref(),
-            Operation::ImageSize(op) => op.label.as_deref(),
-            Operation::ImageSizeComponent(op) => op.label.as_deref(),
-            Operation::ImageSizeFromComponents(op) => op.label.as_deref(),
-            Operation::MultiChannelBufferToImage(op) => op.label.as_deref(),
-            Operation::Convert(op) => op.label.as_deref(),
-            Operation::ConvertTimeToFloat(op) => op.label.as_deref(),
-            Operation::ConvertFloatToInt(op) => op.label.as_deref(),
-            Operation::Switcher(op) => op.label.as_deref(),
-            Operation::OrbitCamera(op) => op.label.as_deref(),
-            Operation::AudioInput(op) => op.label.as_deref(),
-            Operation::Fft(op) => op.label.as_deref(),
-            Operation::AudioVolume(op) => op.label.as_deref(),
-            Operation::PerChannel(op) => op.label.as_deref(),
-            Operation::Call(op) => op.label.as_deref(),
-            Operation::VideoPlayer(op) => op.label.as_deref(),
-        }
+        for_each_operation!(self, op => op.label.as_deref())
     }
 
     /// The function each of the op's call slots runs: the one place that
@@ -281,7 +233,7 @@ impl Operation {
         })
     }
 
-    /// Every input pin's producer, in pin order. The single source of truth for
+    /// Every input pin's producer, in field order (`InputPins`, derived). The single source of truth for
     /// an op's inputs - drives both the key pass (`graph/key_pass.rs`) and the
     /// executor's reachability (via `input_operations`). `Source` references
     /// included; the op resolves each by `OutputPinRef`. See

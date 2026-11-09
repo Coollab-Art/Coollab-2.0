@@ -3,26 +3,16 @@ use crate::prelude::*;
 
 /// Packs the glyphs of `layout` into one image, in the order the layout meets
 /// them.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpGenerateGlyphAtlas {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,
     pub layout: InputPin<DtyTextLayout>,
 }
 
-impl OpGenerateGlyphAtlas {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.font_system.from, self.layout.from]
-    }
-}
-
 const ATLAS_SIZE: i32 = 1024;
 
 impl Execute for OpGenerateGlyphAtlas {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Generate Glyph Atlas")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let font_system = ctx.resolve(&self.font_system)?;
         let layout = ctx.resolve(&self.layout)?;

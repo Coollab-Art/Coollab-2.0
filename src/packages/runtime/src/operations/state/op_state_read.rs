@@ -5,8 +5,9 @@ use crate::prelude::*;
 ///
 /// The state lives in the simulation, under the call the op runs in, reached
 /// through the context; the function declares it (`Function::states`).
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpStateRead {
+    pub label: Option<String>,
     pub id: StateId,
     pub steps_ago: InputPin<DtyInt>,
 }
@@ -14,17 +15,9 @@ pub struct OpStateRead {
 impl OpStateRead {
     /// The call slot of the state's initial-value function, its only one.
     pub(crate) const INITIAL_SLOT: usize = 0;
-
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.steps_ago.from]
-    }
 }
 
 impl Execute for OpStateRead {
-    fn label(&self) -> &str {
-        "StateRead"
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let steps_ago = ctx.resolve(&self.steps_ago)?.0;
         let declaration = ctx.state_declaration(self.id)?;

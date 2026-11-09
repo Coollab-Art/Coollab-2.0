@@ -3,30 +3,20 @@ use crate::prelude::*;
 use std::time::Duration;
 
 /// Reads from the runtime's active `AudioCapture` and outputs a
-/// `MultiChannelBufferData` of recent samples. See `56-ISF Audio.md`.
-#[derive(Debug, Clone, Hash)]
+/// `MultiChannelBufferData` of recent samples. No input pins: it reads the
+/// audio device ambiently, keyed by the capture's version
+/// (`KeyKind::AudioCapture`). See `56-ISF Audio.md`.
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAudioInput {
     pub label: Option<String>,
     pub input_duration: Duration,
     pub output_sample_count: Option<u32>,
 }
 
-impl OpAudioInput {
-    /// No input pins - reads the audio device ambiently (impure; keyed by the
-    /// capture's version, `KeyKind::AudioCapture`).
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![]
-    }
-}
-
 /// How long the silence is, with no audio device and no sample count asked.
 const SILENT_SAMPLE_COUNT: u32 = 256;
 
 impl Execute for OpAudioInput {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("AudioInput")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let channels: Vec<Vec<f32>> = match &ctx.shared.audio_capture {
             Some(capture) => {

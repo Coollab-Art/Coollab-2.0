@@ -12,13 +12,14 @@ pub struct BindingLocation {
 /// shader-side name was resolved to these numbers at graph build; the runtime
 /// binds positionally, no name matching. See
 /// `114-Positional Runtime Bind Groups.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct Binding {
     pub location: BindingLocation,
+    #[input_pins]
     pub resource: BindingResource,
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub enum BindingResource {
     UniformBuffer(InputPin<DtyUniformBuffer>),
     Texture(InputPin<DtyImage>),
@@ -76,17 +77,6 @@ impl BindingAccess {
 }
 
 impl Binding {
-    pub(crate) fn source(&self) -> OutputPinRef {
-        match &self.resource {
-            BindingResource::UniformBuffer(pin) => pin.from,
-            BindingResource::Texture(pin) => pin.from,
-            BindingResource::DepthTexture(pin) => pin.from,
-            BindingResource::Sampler(pin) => pin.from,
-            BindingResource::StorageTexture { image, .. } => image.from,
-            BindingResource::StorageBuffer { buffer, .. } => buffer.from,
-        }
-    }
-
     pub fn access(&self) -> BindingAccess {
         match &self.resource {
             BindingResource::UniformBuffer(_)
@@ -109,9 +99,7 @@ impl Binding {
             BindingResource::Texture(pin) => BoundResource::sampled(ctx.resolve_image(pin)?),
             // Identical to `Texture` on purpose: the split exists for
             // graph-build validation, not for execution.
-            BindingResource::DepthTexture(pin) => {
-                BoundResource::sampled(ctx.resolve_image(pin)?)
-            }
+            BindingResource::DepthTexture(pin) => BoundResource::sampled(ctx.resolve_image(pin)?),
             BindingResource::Sampler(pin) => BoundResource::Sampler(ctx.resolve(pin)?),
             BindingResource::StorageTexture {
                 image,
@@ -186,6 +174,45 @@ impl BoundResource {
             view,
         }
     }
+}
+
+/// `image` made writable for a pass writing it as `usage` in `format`
+/// (`ImageData::into_writable`), and its texture: the pass's output at
+/// `output_index`. An update narrowing the image's format warns, saying what
+/// the pass was `doing`.
+pub(crate) fn writable_texture(
+    image: ImageData,
+    mode: WriteMode,
+    usage: wgpu::TextureUsages,
+    format: wgpu::TextureFormat,
+    output_index: usize,
+    doing: impl FnOnce() -> String,
+    ctx: &mut GpuContext,
+) -> Result<(ImageData, PooledTexture)> {
+    if mode == WriteMode::Update {
+        warn_if_narrowing(ctx, &image, format, doing);
+    }
+    let image = image.into_writable(
+        ctx.output_key(output_index),
+        mode,
+        TextureRequirement { usage, format },
+        &mut ctx.frame_context(),
+    )?;
+    let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
+    Ok((image, texture))
+}
+
+/// Regenerates the mipmaps of what a pass wrote, so a pass sampling it
+/// filters properly.
+pub(crate) fn regenerate_mipmaps<'a>(
+    images: impl IntoIterator<Item = &'a ImageData>,
+    ctx: &mut GpuContext,
+) -> Result<()> {
+    for image in images {
+        let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
+        ctx.generate_mipmaps(&texture)?;
+    }
+    Ok(())
 }
 
 /// One bind group per layout the pipeline was created with, each built over

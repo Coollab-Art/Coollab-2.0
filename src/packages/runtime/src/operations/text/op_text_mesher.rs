@@ -16,7 +16,7 @@ use utils::ImageSize;
 // glyph re-uploads its quad every frame. Instancing (one quad plus a per-glyph
 // transform attribute) would fix that if glyph counts ever hurt; the shader is a
 // passthrough today precisely because nothing needs it yet.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpTextMesher {
     pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,
@@ -26,21 +26,7 @@ pub struct OpTextMesher {
     pub render_size: InputPin<DtyImageSize>,
 }
 
-impl OpTextMesher {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![
-            self.layout.from,
-            self.glyph_info.from,
-            self.render_size.from,
-        ]
-    }
-}
-
 impl Execute for OpTextMesher {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("TextMesher")
-    }
-
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let layout = ctx.resolve(&self.layout)?;

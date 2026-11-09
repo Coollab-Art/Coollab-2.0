@@ -2,26 +2,15 @@ use crate::operations::text::rich_text_style::RichTextStyle;
 use crate::prelude::*;
 use values::prelude::{FontUnit, RichChar, RichTextValue, Value};
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMarkdownToRichText {
     pub label: Option<String>,
     pub text: InputPin<DtyString>,
+    #[input_pins]
     pub style: RichTextStyle,
 }
 
-impl OpMarkdownToRichText {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = vec![self.text.from];
-        inputs.extend(self.style.inputs());
-        inputs
-    }
-}
-
 impl Execute for OpMarkdownToRichText {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("Markdown to Rich Text")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let text = ctx.resolve(&self.text)?;
         let style = self.style.resolve(ctx)?;

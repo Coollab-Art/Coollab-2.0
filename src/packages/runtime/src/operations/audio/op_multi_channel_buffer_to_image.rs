@@ -6,23 +6,13 @@ use crate::prelude::*;
 /// transforms (centering, RGBA replication) happen in the shader sampling
 /// functions the compiler generates. See `56-ISF Audio.md` and
 /// `111-Audio as Image Node.md`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMultiChannelBufferToImage {
     pub label: Option<String>,
     pub buffer: InputPin<DtyMultiChannelBuffer>,
 }
 
-impl OpMultiChannelBufferToImage {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.buffer.from]
-    }
-}
-
 impl Execute for OpMultiChannelBufferToImage {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("MultiChannelBufferToImage")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let buffer = ctx.resolve(&self.buffer)?;
 

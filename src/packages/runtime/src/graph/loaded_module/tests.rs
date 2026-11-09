@@ -453,6 +453,7 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
         operations: vec![
             flat_color(color, size),
             Operation::StateWrite(OpStateWrite {
+                label: None,
                 id: StateId(7),
                 next: UntypedInputPin { from: output_of(0) },
             }),
@@ -647,10 +648,9 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     );
     let audio = KeyedData {
         key: Key::of(&1u64),
-        data: Data::MultiChannelBuffer(crate::audio::MultiChannelBufferData::new(vec![Arc::new(
-            vec![0.0; 4],
-        )])
-        .unwrap()),
+        data: Data::MultiChannelBuffer(
+            crate::audio::MultiChannelBufferData::new(vec![Arc::new(vec![0.0; 4])]).unwrap(),
+        ),
     };
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
@@ -770,10 +770,12 @@ fn render_size_feedback() -> Arc<Module> {
         operations: vec![
             flat_color(color, OutputPinRef::Source(SourceIndex(0))),
             Operation::StateWrite(OpStateWrite {
+                label: None,
                 id: StateId(3),
                 next: UntypedInputPin { from: output_of(0) },
             }),
             Operation::StateRead(OpStateRead {
+                label: None,
                 id: StateId(3),
                 steps_ago: InputPin::new(steps_ago),
             }),
@@ -871,11 +873,13 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         let color = constant(&mut sources, written);
         operations.push(flat_color(color, OutputPinRef::Source(SourceIndex(0))));
         operations.push(Operation::StateWrite(OpStateWrite {
+            label: None,
             id: STATE,
             next: UntypedInputPin { from: output_of(0) },
         }));
     }
     operations.push(Operation::StateRead(OpStateRead {
+        label: None,
         id: STATE,
         steps_ago: InputPin::new(steps_ago),
     }));

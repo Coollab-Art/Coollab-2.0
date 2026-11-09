@@ -9,17 +9,11 @@ mod ffmpeg;
 
 use crate::prelude::*;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
     pub time_in_seconds: InputPin<DtyFloat>,
-}
-
-impl OpVideoPlayer {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.time_in_seconds.from]
-    }
 }
 
 /// Why a video player cannot run in this build, if it cannot: checked when a
@@ -44,10 +38,6 @@ pub(crate) fn video_player_unsupported() -> Option<Error> {
 
 #[cfg(not(all(feature = "video", not(target_arch = "wasm32"))))]
 impl Execute for OpVideoPlayer {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("VideoPlayer")
-    }
-
     fn execute(&self, _ctx: &mut GpuContext) -> Result<OpOutput> {
         Err(video_player_unsupported().unwrap_or_else(|| {
             internal_error!("video playback is supported in this build, yet its stub ran")

@@ -5,26 +5,14 @@ use crate::prelude::*;
 /// requirement; a `None` slot is an empty `@group(N)` that needs no bind group
 /// at dispatch). Its output carries the layouts, which the compute pass builds
 /// its bind groups on. The render twin is `OpRenderPipeline`.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpComputePipeline {
     pub label: Option<String>,
     pub compute_shader: InputPin<DtyShader>,
     pub bind_group_layouts: Vec<Option<InputPin<DtyBindGroupLayout>>>,
 }
 
-impl OpComputePipeline {
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
-        let mut inputs = vec![self.compute_shader.from];
-        inputs.extend(self.bind_group_layouts.iter().flatten().map(|pin| pin.from));
-        inputs
-    }
-}
-
 impl Execute for OpComputePipeline {
-    fn label(&self) -> &str {
-        self.label.as_deref().unwrap_or("ComputePipeline")
-    }
-
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let bind_group_count = self.bind_group_layouts.len() as u32;
         let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
