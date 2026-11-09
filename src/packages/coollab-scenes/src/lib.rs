@@ -93,7 +93,7 @@ impl SceneInLibrary {
 
     /// The entry at `id` holding `source`; an error if its signature does
     /// not load.
-    pub fn from_source(
+    fn from_source(
         id: &SceneInLibraryId,
         source: FileSource<FileOnDisk>,
     ) -> Result<(Self, Vec<Error>)> {
@@ -286,9 +286,7 @@ impl SceneLibrary {
             }
             _ => {}
         }
-        get_or_create_tab_mut(&mut self.tabs, &entry.id.tab)
-            .get_or_create_category_mut(&entry.id.category)
-            .add_or_replace_entry(entry);
+        self.show(entry);
     }
 
     /// A shipped entry the removed one hid shows again. Removing an entry the
@@ -309,10 +307,31 @@ impl SceneLibrary {
             .position(|shadowed| shadowed.id.same_place(id))
         {
             let hidden = self.shadowed.remove(position);
-            get_or_create_tab_mut(&mut self.tabs, &hidden.id.tab)
-                .get_or_create_category_mut(&hidden.id.category)
-                .add_or_replace_entry(hidden);
+            self.show(hidden);
         }
+    }
+
+    /// Puts `entry` in the tabs, at its tab and category, made if missing.
+    fn show(&mut self, entry: SceneInLibrary) {
+        self.get_or_create_tab_mut(&entry.id.tab)
+            .get_or_create_category_mut(&entry.id.category)
+            .add_or_replace_entry(entry);
+    }
+
+    /// Kept in name order: inserted at its position.
+    // TODO(Compiler) add a "priority" to tabs and sort according to that
+    fn get_or_create_tab_mut(&mut self, tab_name: &str) -> &mut Tab {
+        let position = match self
+            .tabs
+            .binary_search_by(|tab| tab.name.as_str().cmp(tab_name))
+        {
+            Ok(position) => position,
+            Err(position) => {
+                self.tabs.insert(position, Tab::new(tab_name.into()));
+                position
+            }
+        };
+        &mut self.tabs[position]
     }
 
     /// The entry the tabs show at `id`'s tab, category and name, whichever
@@ -373,21 +392,8 @@ impl SceneLibrary {
     }
 }
 
-/// Kept in name order: inserted at its position.
-// TODO(Compiler) add a "priority" to tabs and sort according to that
-fn get_or_create_tab_mut<'a>(tabs: &'a mut Vec<Tab>, tab_name: &str) -> &'a mut Tab {
-    let position = match tabs.binary_search_by(|tab| tab.name.as_str().cmp(tab_name)) {
-        Ok(position) => position,
-        Err(position) => {
-            tabs.insert(position, Tab::new(tab_name.into()));
-            position
-        }
-    };
-    &mut tabs[position]
-}
-
 impl Tab {
-    pub fn new(name: String) -> Self {
+    fn new(name: String) -> Self {
         Self {
             name,
             categories: vec![],
@@ -413,7 +419,7 @@ impl Tab {
 }
 
 impl Category {
-    pub fn new(name: String) -> Self {
+    fn new(name: String) -> Self {
         Self {
             name,
             entries: vec![],
