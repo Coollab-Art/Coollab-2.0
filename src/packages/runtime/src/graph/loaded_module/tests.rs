@@ -1,10 +1,10 @@
 use super::loaded_function::ExecutionPlan;
 use super::*;
-use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
+use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpStateRead,
-    OpStateWrite, OpSwitcher, StateDeclaration, StateId,
+    NoneWarning, OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile,
+    OpMatchOption, OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, register_system_variables};
@@ -159,6 +159,52 @@ fn flat_color(color: OutputPinRef, size: OutputPinRef) -> Operation {
         color: InputPin::new(color),
         size: InputPin::new(size),
     })
+}
+
+/// The image at `path`, as the compiler loads one, as a function's first
+/// two ops: a file read, then a match decoding what it read, or with no file
+/// picked giving a transparent image at the render size - the image is op
+/// 1's output. The cases' functions are added to `functions`.
+fn load_image(
+    functions: &mut ModuleBuilder,
+    path: OutputPinRef,
+    content_hash: Option<u64>,
+) -> [Operation; 2] {
+    let decode = functions
+        .add(Function {
+            operations: vec![Operation::DecodeImage(OpDecodeImage {
+                label: None,
+                data: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
+            })],
+            sources: vec![Source::GraphInput {
+                slot: 0,
+                data_type: DataType::Bytes,
+            }],
+            output: Some(output_of(0)),
+            ..Function::default()
+        })
+        .unwrap();
+    let transparent = Value::Color(ColorValue::new(0., 0., 0., 0.));
+    let nothing = functions.add(color_at_render_size(transparent)).unwrap();
+    [
+        Operation::LoadFile(OpLoadFile {
+            label: None,
+            path: InputPin::new(path),
+            is_hot_reloaded: false,
+            content_hash,
+        }),
+        Operation::MatchOption(OpMatchOption {
+            label: None,
+            option: UntypedInputPin { from: output_of(0) },
+            some: decode,
+            none: nothing,
+            none_warning: Some(NoneWarning {
+                headline: "No image file is picked".to_owned(),
+                fix: "pick an image file".to_owned(),
+            }),
+            placeholder_while_pending: Some(Placeholder::TransparentImage),
+        }),
+    ]
 }
 
 /// Steps and renders one frame; the ops that ran.
@@ -513,6 +559,7 @@ fn an_unselected_switcher_scene_never_executes() {
             states: BTreeMap::new(),
         }
     };
+    let mut scenes = ModuleBuilder::new();
     let scene_1 = {
         let mut sources = Vec::new();
         let path = constant(
@@ -520,25 +567,13 @@ fn an_unselected_switcher_scene_never_executes() {
             Value::Path(PathValue::new("/this/file/does/not/exist.png")),
         );
         Function {
-            operations: vec![
-                Operation::LoadFile(OpLoadFile {
-                    label: None,
-                    path: InputPin::new(path),
-                    is_hot_reloaded: false,
-                    content_hash: None,
-                }),
-                Operation::DecodeImage(OpDecodeImage {
-                    label: None,
-                    data: InputPin::new(output_of(0)),
-                }),
-            ],
+            operations: load_image(&mut scenes, path, None).into(),
             sources,
             output: Some(output_of(1)),
             variables: vec![],
             states: BTreeMap::new(),
         }
     };
-    let mut scenes = ModuleBuilder::new();
     let scenes_ids = vec![scenes.add(scene_0).unwrap(), scenes.add(scene_1).unwrap()];
     let mut sources = Vec::new();
     let active = constant(&mut sources, Value::Int(IntValue(0)));

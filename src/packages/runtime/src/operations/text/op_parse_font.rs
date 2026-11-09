@@ -30,32 +30,30 @@ impl OpTraits for OpParseFont {
         callee_output: false,
         warmable: true,
         reads_files: false,
-        placeholder_while_pending: Some(Placeholder::DefaultFont),
+        placeholder_while_pending: |_| Some(Placeholder::DefaultFont),
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
     };
 }
 
-/// The default font, built once: what stands in for a font still loading.
+/// The default font, built once: what text is set in with no font file
+/// picked (`OpDefaultFont`), and what stands in for a font still loading.
 /// Building it parses a font, so the first call is best made outside any
 /// frame.
 pub(crate) fn default_font_system() -> Arc<Mutex<FontSystem>> {
     static DEFAULT: OnceLock<Arc<Mutex<FontSystem>>> = OnceLock::new();
     DEFAULT
-        .get_or_init(|| Arc::new(Mutex::new(font_system(&[]))))
+        .get_or_init(|| {
+            Arc::new(Mutex::new(font_system(include_bytes!(
+                "../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf"
+            ))))
+        })
         .clone()
 }
 
-/// The fonts in `bytes`, or the default font when there are none.
 fn font_system(bytes: &[u8]) -> FontSystem {
-    let mut db = cosmic_text::fontdb::Database::new();
-    if bytes.is_empty() {
-        db.load_font_data(
-            include_bytes!("../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf").to_vec(),
-        );
-    } else {
-        db.load_font_data(bytes.to_vec());
-    }
+    let mut database = cosmic_text::fontdb::Database::new();
+    database.load_font_data(bytes.to_vec());
     let locale = sys_locale::get_locale().unwrap_or_else(|| String::from("en-US"));
-    FontSystem::new_with_locale_and_db(locale, db)
+    FontSystem::new_with_locale_and_db(locale, database)
 }

@@ -5,9 +5,11 @@ use std::path::Path;
 use utils::desktop_only;
 use values::prelude::PathValue;
 
-/// Read again when its content hash changes, or, without one, by every new
-/// function instance (`KeyKind::UnhashedFile`). See
-/// `148-Load Image Split.md` and `219-Cache Store.md`.
+/// The file's bytes, or `None` with no file picked (an empty path), which an
+/// `OpMatchOption` decides about (`228-Async Ops as Jobs.md`). Read again
+/// when its content hash changes, or, without one, by every new function
+/// instance (`KeyKind::UnhashedFile`). See `148-Load Image Split.md` and
+/// `219-Cache Store.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpLoadFile {
     pub label: Option<String>,
@@ -33,11 +35,12 @@ impl ExecuteJob for OpLoadFile {
             run: Box::new(move || {
                 // No file picked yet: nothing to read.
                 let bytes = if path.raw().as_os_str().is_empty() {
-                    Vec::new()
+                    None
                 } else {
-                    read_file(root.as_deref(), &path)?
+                    let bytes = read_file(root.as_deref(), &path)?;
+                    Some(Box::new(Data::Bytes(BytesData(Arc::new(bytes)))))
                 };
-                Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
+                Ok(vec![Data::Option(bytes)])
             }),
         })
     }
@@ -49,7 +52,7 @@ impl OpTraits for OpLoadFile {
         callee_output: false,
         warmable: true,
         reads_files: true,
-        placeholder_while_pending: None,
+        placeholder_while_pending: |_| None,
         key_kind: |op| match op.content_hash {
             Some(_) => KeyKind::Pure,
             None => KeyKind::UnhashedFile,

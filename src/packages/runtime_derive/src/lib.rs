@@ -29,8 +29,9 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
         pub struct #marker;
 
         impl ::runtime::operations::prelude::WithDataType for #marker {
-            const DATA_TYPE: ::runtime::operations::prelude::DataType =
-                ::runtime::operations::prelude::DataType::Enum;
+            fn data_type() -> ::runtime::operations::prelude::DataType {
+                ::runtime::operations::prelude::DataType::Enum
+            }
         }
 
         impl ::runtime::operations::prelude::PinKind for #marker {

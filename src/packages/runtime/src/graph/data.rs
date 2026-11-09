@@ -40,6 +40,9 @@ pub enum Data {
     FontSystem(Arc<Mutex<cosmic_text::FontSystem>>),
     TextLayout(Arc<TextLayoutData>),
     GlyphInfoMap(Arc<GlyphInfoMap>),
+    /// What may be missing: a file not picked yet. An `OpMatchOption`
+    /// decides what each case does.
+    Option(Option<Box<Data>>),
 }
 
 impl Data {
@@ -53,6 +56,7 @@ impl Data {
             Data::MultiChannelBuffer(buffer) => {
                 buffer.num_samples() as usize * buffer.num_channels() as usize * size_of::<f32>()
             }
+            Data::Option(data) => return data.as_ref().map_or(0, |data| data.cpu_bytes()),
             Data::Value(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
@@ -86,6 +90,9 @@ impl Data {
             | Data::StorageBuffer(StorageBufferData { buffer, .. })
             | Data::VertexBuffer(VertexBufferData { buffer, .. })
             | Data::IndexBuffer(IndexBufferData { buffer, .. }) => buffer.bytes_held_alone(),
+            Data::Option(data) => data
+                .as_ref()
+                .map_or(0, |data| data.pooled_bytes_held_alone()),
             Data::Value(_)
             | Data::Bytes(_)
             | Data::Buffer(_)
@@ -106,6 +113,7 @@ impl Data {
     pub(crate) fn holds_gpu_objects(&self) -> bool {
         match self {
             Data::Image(image) => image.is_made_on_gpu(),
+            Data::Option(data) => data.as_ref().is_some_and(|data| data.holds_gpu_objects()),
             Data::Value(_)
             | Data::Bytes(_)
             | Data::Buffer(_)

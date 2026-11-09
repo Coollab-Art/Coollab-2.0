@@ -16,7 +16,7 @@ impl Execute for OpConvert {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let value = ctx.resolve_value(self.input.from)?;
         Ok(OpOutput::Ready(vec![Data::Value(convert_value(
-            &value, self.to,
+            &value, &self.to,
         )?)]))
     }
 }
@@ -27,23 +27,23 @@ impl OpTraits for OpConvert {
         callee_output: false,
         warmable: true,
         reads_files: false,
-        placeholder_while_pending: None,
+        placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
     };
 }
 
 /// Converts a CPU value to another data type, erroring on an unsupported pair.
-pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
+pub fn convert_value(value: &Value, to: &DataType) -> Result<Value> {
     let from = DataType::of_value(value);
-    conversion(from, to)
+    conversion(&from, to)
         .and_then(|convert| convert(value))
         .with_internal_context(|| format!("no conversion from a {from:?} value to {to:?}"))
 }
 
 /// Whether `convert_value` supports `from -> to`. Lets the compiler reject an
 /// impossible conversion at codegen time rather than at frame time.
-pub fn is_convertible(from: DataType, to: DataType) -> bool {
+pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     conversion(from, to).is_some()
 }
 
@@ -52,7 +52,7 @@ type Conversion = fn(&Value) -> Option<Value>;
 
 /// Every conversion there is: the one table `convert_value` and
 /// `is_convertible` both read.
-fn conversion(from: DataType, to: DataType) -> Option<Conversion> {
+fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
     let conversion: Conversion = match (from, to) {
         (DataType::ImageSize, DataType::Vec2) => |value| match value {
             Value::ImageSize(size) => Some(Value::Vec2(Vec2Value(glam::DVec2::new(
@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn image_size_to_vec2() {
         let value = Value::ImageSize(ImageSizeValue(ImageSize::new(1920, 1080).unwrap()));
-        let Value::Vec2(Vec2Value(vec2)) = convert_value(&value, DataType::Vec2).unwrap() else {
+        let Value::Vec2(Vec2Value(vec2)) = convert_value(&value, &DataType::Vec2).unwrap() else {
             panic!("expected a Vec2");
         };
         assert_eq!(vec2, glam::DVec2::new(1920.0, 1080.0));
@@ -162,18 +162,18 @@ mod tests {
     #[test]
     fn unsupported_pair_errors() {
         let value = Value::Path(PathValue::new("a/b.png"));
-        assert!(convert_value(&value, DataType::Image).is_err());
+        assert!(convert_value(&value, &DataType::Image).is_err());
     }
 
     #[test]
     fn bool_converts_to_int_zero_or_one() {
         let Value::Int(IntValue(one)) =
-            convert_value(&Value::Bool(BoolValue(true)), DataType::Int).unwrap()
+            convert_value(&Value::Bool(BoolValue(true)), &DataType::Int).unwrap()
         else {
             panic!("expected an Int");
         };
         let Value::Int(IntValue(zero)) =
-            convert_value(&Value::Bool(BoolValue(false)), DataType::Int).unwrap()
+            convert_value(&Value::Bool(BoolValue(false)), &DataType::Int).unwrap()
         else {
             panic!("expected an Int");
         };
@@ -187,7 +187,7 @@ mod tests {
         let off_list = EnumValue::label_only("not-a-real-option");
         assert!(off_list.as_int().is_none());
         let Value::Int(IntValue(as_int)) =
-            convert_value(&Value::Enum(off_list), DataType::Int).unwrap()
+            convert_value(&Value::Enum(off_list), &DataType::Int).unwrap()
         else {
             panic!("expected an Int");
         };

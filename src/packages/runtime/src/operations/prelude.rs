@@ -27,9 +27,10 @@ pub use crate::operations::source::Source;
 pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, StateId};
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,
-    OpAnimateTextScale, OpFloatToText, OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont,
-    OpParseString, OpPlainTextToRichText, OpShapeText, OpTextMesher, OpTextTemplate, RichTextStyle,
-    Segment, TemplateSegment, TextAlign, bake_template, names_used_in_template, parse_template,
+    OpAnimateTextScale, OpDefaultFont, OpFloatToText, OpGenerateGlyphAtlas, OpMarkdownToRichText,
+    OpParseFont, OpParseString, OpPlainTextToRichText, OpShapeText, OpTextMesher, OpTextTemplate,
+    RichTextStyle, Segment, TemplateSegment, TextAlign, bake_template, names_used_in_template,
+    parse_template,
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{

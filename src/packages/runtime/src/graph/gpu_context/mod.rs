@@ -208,8 +208,8 @@ impl<'a> GpuContext<'a> {
     }
 
     /// What the function the op runs in declares of its state `id`.
-    pub fn state_declaration(&self, id: StateId) -> Result<StateDeclaration> {
-        self.scope.function.state(id).copied()
+    pub fn state_declaration(&self, id: StateId) -> Result<&StateDeclaration> {
+        self.scope.function.state(id)
     }
 
     /// The history of the state `id` of the call the op runs in.

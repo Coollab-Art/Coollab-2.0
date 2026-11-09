@@ -63,7 +63,7 @@ pub(crate) struct Traits<Op> {
     /// than passing it on to its readers. `None` passes it on, up to the
     /// call's output, which then shows its previous one (`228-Async Ops as
     /// Jobs.md`).
-    pub placeholder_while_pending: Option<Placeholder>,
+    pub placeholder_while_pending: fn(&Op) -> Option<Placeholder>,
     /// How its key is made.
     pub key_kind: fn(&Op) -> KeyKind,
     /// How much audio it reads itself, if it reads the audio input. The

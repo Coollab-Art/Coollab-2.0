@@ -11,7 +11,9 @@ use values::prelude::{EnumValueBridge, FontUnit, Value, ValueMetadata};
 pub struct DtyFontUnit;
 
 impl WithDataType for DtyFontUnit {
-    const DATA_TYPE: DataType = DataType::Enum;
+    fn data_type() -> DataType {
+        DataType::Enum
+    }
 }
 
 impl PinKind for DtyFontUnit {

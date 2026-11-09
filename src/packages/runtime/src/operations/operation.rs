@@ -18,9 +18,10 @@ pub use super::gpu::{
 };
 pub use super::image::OpResizeImage;
 pub use super::op_call::OpCall;
+pub use super::op_match_option::{NoneWarning, OpMatchOption};
 pub use super::op_switcher::{OpSwitcher, Transition};
 pub use super::text::{
-    OpAnimateTextFall, OpAnimateTextRotate, OpAnimateTextScale, OpFloatToText,
+    OpAnimateTextFall, OpAnimateTextRotate, OpAnimateTextScale, OpDefaultFont, OpFloatToText,
     OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont, OpParseString, OpPlainTextToRichText,
     OpShapeText, OpTextMesher, OpTextTemplate,
 };
@@ -59,6 +60,7 @@ pub enum Operation {
     FloatToText(OpFloatToText),
     TextTemplate(OpTextTemplate),
     ParseFont(OpParseFont),
+    DefaultFont(OpDefaultFont),
     ParseString(OpParseString),
     PlainTextToRichText(OpPlainTextToRichText),
     MarkdownToRichText(OpMarkdownToRichText),
@@ -84,6 +86,7 @@ pub enum Operation {
     AudioVolume(OpAudioVolume),
     PerChannel(OpPerChannel),
     Call(OpCall),
+    MatchOption(OpMatchOption),
     VideoPlayer(OpVideoPlayer),
 }
 
@@ -118,6 +121,7 @@ macro_rules! for_each_operation {
             Operation::FloatToText($op) => $body,
             Operation::TextTemplate($op) => $body,
             Operation::ParseFont($op) => $body,
+            Operation::DefaultFont($op) => $body,
             Operation::ParseString($op) => $body,
             Operation::PlainTextToRichText($op) => $body,
             Operation::MarkdownToRichText($op) => $body,
@@ -142,6 +146,7 @@ macro_rules! for_each_operation {
             Operation::AudioVolume($op) => $body,
             Operation::PerChannel($op) => $body,
             Operation::Call($op) => $body,
+            Operation::MatchOption($op) => $body,
             Operation::VideoPlayer($op) => $body,
         }
     };
@@ -201,6 +206,8 @@ impl Operation {
             Operation::AudioVolume(op) => RunsAs::Inline(op),
             Operation::PerChannel(op) => RunsAs::Inline(op),
             Operation::Call(op) => RunsAs::Inline(op),
+            Operation::MatchOption(op) => RunsAs::Inline(op),
+            Operation::DefaultFont(op) => RunsAs::Inline(op),
             Operation::VideoPlayer(op) => RunsAs::Inline(op),
         }
     }
@@ -241,6 +248,8 @@ impl Operation {
             Operation::PerChannel(op) => CallSlots::Repeated(op.body),
             // The one slot, `OpCall::FUNCTION_SLOT`.
             Operation::Call(op) => CallSlots::Fixed(vec![op.function]),
+            // `OpMatchOption::SOME_SLOT` then `OpMatchOption::NONE_SLOT`.
+            Operation::MatchOption(op) => CallSlots::Fixed(op.slot_functions()),
             // The one slot, `OpStateRead::INITIAL_SLOT`.
             Operation::StateRead(op) => CallSlots::Fixed(vec![function.state(op.id)?.initial]),
             Operation::RenderPass(_)
@@ -267,6 +276,7 @@ impl Operation {
             | Operation::FloatToText(_)
             | Operation::TextTemplate(_)
             | Operation::ParseFont(_)
+            | Operation::DefaultFont(_)
             | Operation::ParseString(_)
             | Operation::PlainTextToRichText(_)
             | Operation::MarkdownToRichText(_)
@@ -331,7 +341,7 @@ impl Operation {
 
     /// See `Traits::placeholder_while_pending`.
     pub(crate) fn placeholder_while_pending(&self) -> Option<Placeholder> {
-        for_each_operation!(self, op => op.traits().placeholder_while_pending)
+        for_each_operation!(self, op => (op.traits().placeholder_while_pending)(op))
     }
 
     /// See `Traits::warmable`.
@@ -369,7 +379,7 @@ pub enum CallSlots {
     /// The op makes no call.
     None,
     /// One function per slot: a switcher's scenes then its transition, a
-    /// call's callee, a state read's initial.
+    /// call's callee, a state read's initial, a match's `some` then `none`.
     Fixed(Vec<FunctionId>),
     /// The same function at every slot: a per-channel body, once per
     /// channel.

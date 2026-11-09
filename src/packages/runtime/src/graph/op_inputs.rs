@@ -194,7 +194,7 @@ pub(crate) fn into_pin_type<T: PinType>(pin: &InputPin<T>, data: Data) -> Result
         Ok(output) => Ok(output),
         Err(data) => Err(internal_error!(
             "{:?} pin fed by {:?}, which holds {data:?}, resolved at {resolved_at} (compiler bug)",
-            T::DATA_TYPE,
+            T::data_type(),
             pin.from
         )),
     }

@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 
 /// What a function declares of one of its states. Part of the function's
 /// content: two functions declaring a state differently are two functions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StateDeclaration {
     /// What the state holds: what a read outputs, and what its write is fed.
     pub data_type: DataType,

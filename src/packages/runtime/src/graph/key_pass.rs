@@ -256,6 +256,12 @@ pub(crate) fn predicted_calls(
         }
         Operation::Switcher(switcher) => switcher_calls(op, switcher, ctx)?,
         Operation::PerChannel(_) => PredictedCalls::Unknown,
+        // Which case runs is read off the option, which the pull computes:
+        // in `Live`, a match with a case that may run jobs is volatile, so it
+        // and its readers are keyed anew every pull.
+        // TODO(Runtime) The lazy pull ("C", `Runtime.md` in the vault)
+        // decides the match when it reaches it, with the option at hand.
+        Operation::MatchOption(_) => PredictedCalls::Unknown,
         Operation::RenderPass(_)
         | Operation::ComputePass(_)
         | Operation::StateWrite(_)
@@ -280,6 +286,7 @@ pub(crate) fn predicted_calls(
         | Operation::FloatToText(_)
         | Operation::TextTemplate(_)
         | Operation::ParseFont(_)
+        | Operation::DefaultFont(_)
         | Operation::ParseString(_)
         | Operation::PlainTextToRichText(_)
         | Operation::MarkdownToRichText(_)

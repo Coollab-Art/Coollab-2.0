@@ -42,7 +42,7 @@ impl OpTraits for OpStateWrite {
         callee_output: false,
         warmable: false,
         reads_files: false,
-        placeholder_while_pending: None,
+        placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
     };

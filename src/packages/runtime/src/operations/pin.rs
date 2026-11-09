@@ -19,9 +19,9 @@ pub enum OutputPinRef {
 /// known at Rust compile time, nothing stored) or `TypedAtConstruction` (data
 /// type fixed when the pin is created, stored as a `DataType`). `Stored` is the
 /// per-pin payload that yields the data type: `()` for a `Dty*` marker (it
-/// comes from `WithDataType::DATA_TYPE`), `DataType` for `TypedAtConstruction`.
+/// comes from `WithDataType::data_type`), `DataType` for `TypedAtConstruction`.
 pub trait PinKind {
-    type Stored: Copy + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
+    type Stored: Clone + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
     fn data_type_of(stored: &Self::Stored) -> DataType;
     /// The metadata a fresh pin of this kind carries before any explicit
     /// `with_metadata`: a registered Rust enum's marker builds its real dropdown
@@ -36,7 +36,7 @@ pub trait PinKind {
 /// with the `TypedAtConstruction` impl.
 macro_rules! impl_static_pin_kind {
     ($($marker:ident),* $(,)?) => { pastey::paste! { $(
-        impl WithDataType for [<Dty $marker>] { const DATA_TYPE: DataType = DataType::$marker; }
+        impl WithDataType for [<Dty $marker>] { fn data_type() -> DataType { DataType::$marker } }
         impl PinKind for [<Dty $marker>] {
             type Stored = ();
             fn data_type_of(_: &()) -> DataType { DataType::$marker }
@@ -108,7 +108,7 @@ macro_rules! define_pin_data_types {
 
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
         /// and connection validation.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum DataType {
             Image,
             Depth,
@@ -129,12 +129,14 @@ macro_rules! define_pin_data_types {
             FontSystem,
             TextLayout,
             GlyphInfoMap,
+            /// What may be missing, of the type it holds (`DtyOption`).
+            Option(Box<DataType>),
             $( $variant, )*
         }
 
         /// Maps a phantom data-type marker to its runtime `DataType`.
         pub trait WithDataType: Send + Sync {
-            const DATA_TYPE: DataType;
+            fn data_type() -> DataType;
         }
 
         impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, StorageBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
@@ -154,7 +156,7 @@ macro_rules! define_pin_data_types {
             /// for `Enum`, whose options (its domain) are unknowable from the bare
             /// `DataType` - only a registered Rust enum's `Dty*` marker knows them
             /// (`PinKind::default_metadata`). See `133-ISF Inputs as Boundary Ports.md`.
-            pub fn default_metadata(self) -> Option<values::prelude::ValueMetadata> {
+            pub fn default_metadata(&self) -> Option<values::prelude::ValueMetadata> {
                 use values::prelude::*;
                 match self {
                     $( DataType::$variant => value_kind_default_metadata!($variant, $meta), )*
@@ -236,4 +238,39 @@ impl_data_pin_type! {
     FontSystem => FontSystem, std::sync::Arc<std::sync::Mutex<cosmic_text::FontSystem>>;
     TextLayout => TextLayout, std::sync::Arc<crate::text_data::TextLayoutData>;
     GlyphInfoMap => GlyphInfoMap, std::sync::Arc<crate::text_data::GlyphInfoMap>;
+}
+
+/// A value that may be missing - a file not picked yet - of `Inner`'s type.
+/// What `None` does is decided by an `OpMatchOption`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DtyOption<Inner>(std::marker::PhantomData<Inner>);
+
+impl<Inner: WithDataType> WithDataType for DtyOption<Inner> {
+    fn data_type() -> DataType {
+        DataType::Option(Box::new(Inner::data_type()))
+    }
+}
+
+impl<Inner: WithDataType> PinKind for DtyOption<Inner> {
+    type Stored = ();
+    fn data_type_of(_: &()) -> DataType {
+        Self::data_type()
+    }
+    fn default_metadata(_: &()) -> Option<values::prelude::ValueMetadata> {
+        None
+    }
+}
+
+impl<Inner: PinType> PinType for DtyOption<Inner> {
+    type Output = Option<Inner::Output>;
+    fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
+        use crate::graph::Data;
+        match data {
+            Data::Option(None) => Ok(None),
+            Data::Option(Some(inner)) => Inner::from_data(*inner)
+                .map(Some)
+                .map_err(|inner| Box::new(Data::Option(Some(inner)))),
+            other => Err(Box::new(other)),
+        }
+    }
 }

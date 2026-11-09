@@ -9,6 +9,7 @@
 use crate::graph::{Data, Key};
 use crate::image_data::ImageData;
 use crate::operations::default_font_system;
+use crate::operations::prelude::DataType;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -153,6 +154,15 @@ pub enum Placeholder {
 }
 
 impl Placeholder {
+    /// What stands in for a pending output of `data_type`, if anything does.
+    pub fn of_data_type(data_type: &DataType) -> Option<Self> {
+        match data_type {
+            DataType::Image => Some(Placeholder::TransparentImage),
+            DataType::FontSystem => Some(Placeholder::DefaultFont),
+            _ => None,
+        }
+    }
+
     pub(crate) fn key(self) -> Key {
         Key::of(&("placeholder while pending", self))
     }

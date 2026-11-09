@@ -53,7 +53,7 @@ impl OpTraits for OpAnimateTextScale {
         callee_output: false,
         warmable: true,
         reads_files: false,
-        placeholder_while_pending: None,
+        placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Pure,
         audio_input_duration: |_| None,
     };
