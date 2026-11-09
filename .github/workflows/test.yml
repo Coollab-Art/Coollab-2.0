@@ -176,6 +176,15 @@ jobs:
       - name: Every TODO and HACK is tagged
         run: python scripts/check_todo_tags.py
 
+      # Rustdoc renders a wiki-link as a broken link, and a grep for the
+      # note's file name misses it.
+      - name: Vault notes cited by file name
+        run: python scripts/check_wiki_links_in_comments.py
+
+      # A `check_` hides whether it returns a bool, errors or panics.
+      - name: No function named check_
+        run: python scripts/check_function_names.py
+
       # ALSA for cpal. FFmpeg (libav*-dev) for the `video` clippy step, and
       # libblas3, which Ubuntu's libavfilter dlopens.
       - name: Install system libraries

@@ -2,14 +2,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    check_ffmpeg_available();
+    require_ffmpeg_available();
     copy_ffmpeg_dlls();
 }
 
 /// Fails the build with a friendly, project-specific error if the host can't
 /// find FFmpeg headers/libs. Catches two common mistakes: forgetting xtask on
 /// Windows (`FFMPEG_DIR` unset), and missing system FFmpeg on Linux/macOS.
-fn check_ffmpeg_available() {
+fn require_ffmpeg_available() {
     println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
 
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -27,14 +27,14 @@ fn check_ffmpeg_available() {
             if ffmpeg_dir_set {
                 return;
             }
-            check_pkg_config_and_ffmpeg(&target_os);
+            require_pkg_config_and_ffmpeg(&target_os);
         }
         // Other targets (wasi, android, ...): no opinion, trust the build chain.
         _ => {}
     }
 }
 
-fn check_pkg_config_and_ffmpeg(target_os: &str) {
+fn require_pkg_config_and_ffmpeg(target_os: &str) {
     let pkg_config_ok = Command::new("pkg-config")
         .arg("--version")
         .output()

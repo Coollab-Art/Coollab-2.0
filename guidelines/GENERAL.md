@@ -41,7 +41,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 - Use dedicated Rust types for units when they exist (e.g. `std::time::Duration` not `f32` for durations)
 - Encode units in variable names when there's no dedicated type (e.g. `sample_rate_in_hertz` not `sample_rate`)
 - Include the return type in getter names when the type isn't obvious or when two functions are only distinguished by return type (e.g. `time_in_seconds_f64()` and `time_in_seconds_i64()` not `time_in_seconds()`)
-- Name a function for its contract, not a vague verb - `is_`/`has_` return a `bool` to branch on; `verify_` returns `Result` and errors when the condition doesn't hold. Avoid bare `check_`, it hides whether the function returns a bool, errors, or panics (e.g. `verify_no_unexpanded_image_calls` not `check_unexpanded_image_calls`)
+- Name a function for its contract, not a vague verb - `is_`/`has_` return a `bool` to branch on; `verify_` returns `Result` and errors when the condition doesn't hold. Avoid bare `check_` (`scripts/check_function_names.py`, run in CI), it hides whether the function returns a bool, errors, or panics (e.g. `verify_no_unexpanded_image_calls` not `check_unexpanded_image_calls`)
 - Prefer `i64` over `f32`/`f64` for time accumulation - floats lose precision, integers don't. Store nanoseconds as `i64`, convert to float only at boundaries (e.g. GPU uniforms)
 - Use enums instead of bools for classification (e.g. `ColorSpace::Srgb`/`ColorSpace::LinearRgb` not `is_srgb() -> bool`)
 - No default trait implementations for classification methods (e.g. `Task::family() -> Family`): each implementor must explicitly specify
