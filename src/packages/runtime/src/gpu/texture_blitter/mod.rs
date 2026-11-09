@@ -6,131 +6,13 @@
 use utils::Rect;
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingType, BlendState, Buffer, BufferBindingType, ColorTargetState,
+    BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, ColorTargetState,
     ColorWrites, CommandEncoder, Device, FilterMode, FragmentState, FrontFace, LoadOp,
     MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState,
     PrimitiveTopology, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
     ShaderStages, StoreOp, TextureFormat, TextureSampleType, TextureView, TextureViewDimension,
     VertexState, include_wgsl,
 };
-
-/// A builder for the [`TextureBlitter`] utility.
-/// If you want the default [`TextureBlitter`] use [`TextureBlitter::new`] instead.
-pub struct TextureBlitterBuilder<'a> {
-    device: &'a Device,
-    format: TextureFormat,
-    blend_state: Option<BlendState>,
-}
-
-impl<'a> TextureBlitterBuilder<'a> {
-    /// Returns a new [`TextureBlitterBuilder`]
-    ///
-    /// # Arguments
-    /// - `device` - A [`Device`]
-    /// - `format` - The [`TextureFormat`] of the texture that will be copied to. This has to have the `RENDER_TARGET` usage.
-    pub fn new(device: &'a Device, format: TextureFormat) -> Self {
-        Self {
-            device,
-            format,
-            blend_state: None,
-        }
-    }
-
-    /// Returns a new [`TextureBlitter`] with given settings.
-    pub fn build(self) -> TextureBlitter {
-        let bind_group_layout = self
-            .device
-            .create_bind_group_layout(&BindGroupLayoutDescriptor {
-                label: Some("TextureBlitter::bind_group_layout"),
-                entries: &[
-                    BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: ShaderStages::FRAGMENT,
-                        ty: BindingType::Texture {
-                            // The shader uses `textureLoad`, which doesn't
-                            // require a filterable texture.
-                            sample_type: TextureSampleType::Float { filterable: false },
-                            view_dimension: TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: ShaderStages::FRAGMENT,
-                        ty: BindingType::Buffer {
-                            ty: BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            });
-
-        let pipeline_layout = self
-            .device
-            .create_pipeline_layout(&PipelineLayoutDescriptor {
-                label: Some("TextureBlitter::pipeline_layout"),
-                bind_group_layouts: &[Some(&bind_group_layout)],
-                immediate_size: 0,
-            });
-
-        let shader = self.device.create_shader_module(include_wgsl!("blit.wgsl"));
-
-        let make_pipeline = |entry_point: &str| {
-            self.device
-                .create_render_pipeline(&RenderPipelineDescriptor {
-                    label: Some("TextureBlitter::pipeline"),
-                    layout: Some(&pipeline_layout),
-                    vertex: VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_main"),
-                        compilation_options: PipelineCompilationOptions::default(),
-                        buffers: &[],
-                    },
-                    primitive: PrimitiveState {
-                        topology: PrimitiveTopology::TriangleList,
-                        strip_index_format: None,
-                        front_face: FrontFace::Ccw,
-                        cull_mode: None,
-                        unclipped_depth: false,
-                        polygon_mode: wgpu::PolygonMode::Fill,
-                        conservative: false,
-                    },
-                    depth_stencil: None,
-                    multisample: MultisampleState::default(),
-                    fragment: Some(FragmentState {
-                        module: &shader,
-                        entry_point: Some(entry_point),
-                        compilation_options: PipelineCompilationOptions::default(),
-                        targets: &[Some(ColorTargetState {
-                            format: self.format,
-                            blend: self.blend_state,
-                            write_mask: ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
-        };
-
-        let pipeline = make_pipeline("fs_main");
-        // Only create the sRGB->linear pipeline when the destination format is sRGB,
-        // since it's the only case where the conversion is needed.
-        let srgb_to_linear_pipeline = if self.format.is_srgb() {
-            Some(make_pipeline("fs_main_srgb_to_linear"))
-        } else {
-            None
-        };
-
-        TextureBlitter {
-            pipeline,
-            srgb_to_linear_pipeline,
-            bind_group_layout,
-        }
-    }
-}
 
 /// Where a blit writes and how it samples.
 #[derive(Debug, Clone, Copy)]
@@ -190,15 +72,97 @@ pub struct TextureBlitter {
 }
 
 impl TextureBlitter {
-    /// Returns a [`TextureBlitter`] with default settings.
-    ///
-    /// # Arguments
-    /// - `device` - A [`Device`]
-    /// - `format` - The [`TextureFormat`] of the texture that will be copied to. This has to have the `RENDER_TARGET` usage.
-    ///
-    /// Properties of the blitting (such as the [`BlendState`]) can be customised by using [`TextureBlitterBuilder`] instead.
+    /// A blitter writing to `format`, which the destination must have, with
+    /// the `RENDER_ATTACHMENT` usage.
     pub fn new(device: &Device, format: TextureFormat) -> Self {
-        TextureBlitterBuilder::new(device, format).build()
+        let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
+                label: Some("TextureBlitter::bind_group_layout"),
+                entries: &[
+                    BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: ShaderStages::FRAGMENT,
+                        ty: BindingType::Texture {
+                            // The shader uses `textureLoad`, which doesn't
+                            // require a filterable texture.
+                            sample_type: TextureSampleType::Float { filterable: false },
+                            view_dimension: TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: ShaderStages::FRAGMENT,
+                        ty: BindingType::Buffer {
+                            ty: BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+
+        let pipeline_layout = device
+            .create_pipeline_layout(&PipelineLayoutDescriptor {
+                label: Some("TextureBlitter::pipeline_layout"),
+                bind_group_layouts: &[Some(&bind_group_layout)],
+                immediate_size: 0,
+            });
+
+        let shader = device.create_shader_module(include_wgsl!("blit.wgsl"));
+
+        let make_pipeline = |entry_point: &str| {
+            device
+                .create_render_pipeline(&RenderPipelineDescriptor {
+                    label: Some("TextureBlitter::pipeline"),
+                    layout: Some(&pipeline_layout),
+                    vertex: VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    primitive: PrimitiveState {
+                        topology: PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: MultisampleState::default(),
+                    fragment: Some(FragmentState {
+                        module: &shader,
+                        entry_point: Some(entry_point),
+                        compilation_options: PipelineCompilationOptions::default(),
+                        targets: &[Some(ColorTargetState {
+                            format,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+
+        let pipeline = make_pipeline("fs_main");
+        // Only create the sRGB->linear pipeline when the destination format is sRGB,
+        // since it's the only case where the conversion is needed.
+        let srgb_to_linear_pipeline = if format.is_srgb() {
+            Some(make_pipeline("fs_main_srgb_to_linear"))
+        } else {
+            None
+        };
+
+        TextureBlitter {
+            pipeline,
+            srgb_to_linear_pipeline,
+            bind_group_layout,
+        }
     }
 
     /// Copies the data from the source [`TextureView`] to the destination [`TextureView`]

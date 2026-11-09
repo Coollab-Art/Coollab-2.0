@@ -728,14 +728,14 @@ impl Future for PendingReadback {
 /// explicit mid-pull submit, since the CPU can only map what was submitted.
 fn submit_gpu_readback(
     ctx: &mut FrameContext<'_>,
-    texture: &wgpu::Texture,
+    texture: &PooledTexture,
 ) -> Result<PendingReadback> {
-    let width = texture.width();
-    let height = texture.height();
+    let size = texture.spec().size;
+    let (width, height) = (size.width(), size.height());
 
     // Copy to our texture to make sure it's in the right format
     let staging_texture = ctx.acquire_texture(&TextureSpec {
-        size: ImageSize::new_clamped(width, height),
+        size,
         format: wgpu::TextureFormat::Rgba8Unorm, // Rgba8Unorm round-trips 8-bit values perfectly and is compatible with the TextureBlitter (which outputs vec4<f32>). Rgba8Uint would require a separate blit shader for no precision benefit.
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         mip_level_count: 1,
@@ -747,7 +747,7 @@ fn submit_gpu_readback(
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
         BlitSettings {
-            destination_rect: Rect::from_size(ImageSize::new_clamped(width, height)),
+            destination_rect: Rect::from_size(size),
             // Same-size blit: Nearest copies texels exactly.
             filter: wgpu::FilterMode::Nearest,
             source_is_srgb: false,
@@ -793,7 +793,7 @@ fn submit_gpu_readback(
     Ok(PendingReadback {
         buffer,
         device: ctx.gpu.device.clone(),
-        size: ImageSize::new_clamped(width, height),
+        size,
         unpadded_bytes_per_row,
         padded_bytes_per_row,
         mapping: None,
@@ -810,7 +810,7 @@ fn copied(
     required: TextureRequirement,
     ctx: &mut FrameContext<'_>,
 ) -> Result<PooledTexture> {
-    let size = ImageSize::new_clamped(source.width(), source.height());
+    let size = source.spec().size;
     let features = ctx.gpu.device.features();
 
     // `copy_texture_to_texture` when the formats match and the source allows
@@ -1054,12 +1054,7 @@ fn convert_image_to_format(
         }
         wgpu::TextureFormat::Rgba32Float => {
             let rgba = image.to_rgba32f();
-            let bytes: Vec<u8> = rgba
-                .as_raw()
-                .iter()
-                .flat_map(|value| value.to_le_bytes())
-                .collect();
-            Ok((bytes, 16))
+            Ok((bytemuck::cast_slice(rgba.as_raw()).to_vec(), 16))
         }
         _ => Err(unsupported_error!(
             "the texture format {format:?} cannot be converted from the CPU to the GPU yet"
@@ -1347,10 +1342,10 @@ mod tests {
     /// A red image in a texture a compute pass can write, held alone.
     fn storage_image(ctx: &mut FrameContext<'_>) -> ImageData {
         let red = red(1);
+        let base = upload_spec(red.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm);
         let spec = TextureSpec {
-            usage: upload_spec(red.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm).usage
-                | wgpu::TextureUsages::STORAGE_BINDING,
-            ..upload_spec(red.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm)
+            usage: base.usage | wgpu::TextureUsages::STORAGE_BINDING,
+            ..base
         };
         let texture = ctx.acquire_texture(&spec).unwrap();
         let upload = red.to_gpu_texture(ctx).unwrap();

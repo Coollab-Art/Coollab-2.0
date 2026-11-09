@@ -64,6 +64,16 @@ struct Keyed {
     asked_for: HashMap<Key, u64>,
 }
 
+impl Keyed {
+    /// The published outputs under `key`, marked as used this pull.
+    fn get_and_mark_used(&mut self, key: Key) -> Option<Arc<KeyedOutputs>> {
+        let pull = self.current_pull;
+        let entry = self.entries.get_mut(&key)?;
+        entry.last_used = pull;
+        Some(entry.outputs.clone())
+    }
+}
+
 struct Entry {
     outputs: Arc<KeyedOutputs>,
     last_used: PullId,
@@ -112,11 +122,7 @@ impl MemoryBytes {
 impl CacheStore {
     /// The published outputs under `key`, marked as used this pull.
     pub fn get(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
-        let mut keyed = lock(&self.keyed);
-        let pull = keyed.current_pull;
-        let entry = keyed.entries.get_mut(&key)?;
-        entry.last_used = pull;
-        Some(entry.outputs.clone())
+        lock(&self.keyed).get_and_mark_used(key)
     }
 
     /// Keeps `outputs` for whoever asks for their key next, in this
@@ -149,17 +155,12 @@ impl CacheStore {
     /// (`219-Cache Store.md`, `223-Step and Render.md`).
     pub(crate) fn get_and_record_ask(&self, key: Key) -> (Option<Arc<KeyedOutputs>>, KeyAsked) {
         let mut keyed = lock(&self.keyed);
-        let pull = keyed.current_pull;
         let step = keyed.current_step;
         let asked = match keyed.asked_for.insert(key, step) {
             Some(asked_in) if asked_in != step => KeyAsked::Again,
             Some(_) | None => KeyAsked::FirstTime,
         };
-        let found = keyed.entries.get_mut(&key).map(|entry| {
-            entry.last_used = pull;
-            entry.outputs.clone()
-        });
-        (found, asked)
+        (keyed.get_and_mark_used(key), asked)
     }
 
     /// What the store's allocations take on the GPU, and its entries in RAM.

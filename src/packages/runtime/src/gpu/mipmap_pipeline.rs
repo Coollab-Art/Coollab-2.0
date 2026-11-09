@@ -90,12 +90,7 @@ impl MipmapPipeline {
 
     /// No-op for textures with a single mip level.
     pub fn generate(&self, device: &Device, encoder: &mut CommandEncoder, texture: &wgpu::Texture) {
-        let mip_count = texture.mip_level_count();
-        if mip_count <= 1 {
-            return;
-        }
-
-        for level in 1..mip_count {
+        for level in 1..texture.mip_level_count() {
             let source_view = texture.create_view(&TextureViewDescriptor {
                 base_mip_level: level - 1,
                 mip_level_count: Some(1),
