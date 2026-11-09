@@ -59,7 +59,7 @@ use crate::import_prompt::LargeImport;
 use crate::logging::LibraryEvents;
 use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
-use crate::preview::Preview;
+use crate::preview::PreviewTexture;
 use crate::preview_png::WindowCaptureSender;
 use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
@@ -181,7 +181,7 @@ pub struct EditorState {
     /// The runtime, the preview's simulation and its variables: what the
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
-    preview_texture: Option<Preview>,
+    preview_texture: Option<PreviewTexture>,
     /// Since when the preview shows, in part, what stands in for a file
     /// still loading - a previous image, a placeholder - while one is.
     preview_loading_since: Option<Instant>,

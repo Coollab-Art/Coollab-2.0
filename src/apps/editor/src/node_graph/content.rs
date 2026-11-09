@@ -65,8 +65,8 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn outputs(&mut self, node: &GraphNode) -> Vec<OutputSpec> {
-        node.output_pin_specs()
-            .iter()
+        node.output_pin_spec()
+            .into_iter()
             .map(|spec| OutputSpec {
                 id: output_id(&spec.name),
                 label: spec.name.clone(),
@@ -84,9 +84,10 @@ impl NodeContent for GraphContent<'_> {
     /// an error toast points at it.
     fn header(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
         let title = self.title(node);
-        let outdated: Vec<SceneId> = node
-            .scenes()
-            .into_iter()
+        let scenes = node.scenes();
+        let outdated: Vec<SceneId> = scenes
+            .iter()
+            .copied()
             .filter(|scene| self.outdated.contains_key(scene))
             .collect();
         ui.horizontal(|ui| {
@@ -95,7 +96,6 @@ impl NodeContent for GraphContent<'_> {
                     .selectable(false)
                     .sense(egui::Sense::click()),
             );
-            let scenes = node.scenes();
             if !scenes.is_empty() {
                 title.context_menu(|ui| {
                     for scene in scenes {

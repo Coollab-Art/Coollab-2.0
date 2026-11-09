@@ -1,7 +1,7 @@
 //! The document the user authors: its scenes - node graphs, and the scenes
 //! read from files their nodes run - and their translation into the
-//! UI-agnostic `UiGraph` that `coollab-formats` compiles. View state - pan, zoom, selection, what
-//! the preview shows - lives in `node_graph`, not here.
+//! UI-agnostic `UiGraph` that `coollab-formats` compiles. View state - pan,
+//! zoom, selection, what the preview shows - lives in `node_graph`, not here.
 //!
 //! The graph is private: the only way to change it is an [`Edit`], applied
 //! by a command. That is what makes undo, scripting and remote control
@@ -265,7 +265,8 @@ impl Document {
         self.scenes.contains_key(&id)
     }
 
-    /// The graph of `scene`; `None` for a scene read from a file, or one that is not there.
+    /// The graph of `scene`; `None` for a scene read from a file, or one that
+    /// is not there.
     pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<GraphNode, NodeId>> {
         Some(self.scenes.get(&scene)?.graph_source()?.graph())
     }

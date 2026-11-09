@@ -188,21 +188,19 @@ impl GraphNode {
             .collect()
     }
 
-    pub fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
-        self.signature
-            .iter()
-            .map(|signature| signature.output.clone())
-            .collect()
+    /// The pin it outputs; `None` while its signature is unknown.
+    pub fn output_pin_spec(&self) -> Option<&OutputPinSpec> {
+        self.signature.as_ref().map(|signature| &signature.output)
     }
 
     /// The pin an image wire plugs into - see [`first_image_input_of_signature`].
     pub fn first_image_input(&self) -> Option<InputId> {
-        first_image_input_of_pins(&self.input_pins())
+        first_image_input_of_signature(self.signature.as_deref()?)
     }
 
     /// The pin an image wire leaves from. `None` for a node producing no image.
     pub fn image_output(&self) -> Option<OutputId> {
-        image_output_of_specs(&self.output_pin_specs())
+        image_output_of_signature(self.signature.as_deref()?)
     }
 }
 
@@ -228,29 +226,16 @@ pub fn output_id(name: &str) -> OutputId {
 /// image is what a wire carries, and it is not always declared first. `None`
 /// for a node that takes no image.
 pub fn first_image_input_of_signature(signature: &Signature) -> Option<InputId> {
-    let pins: Vec<&dyn InputPinView> = signature
+    signature
         .inputs
         .iter()
-        .map(|pin| pin as &dyn InputPinView)
-        .collect();
-    first_image_input_of_pins(&pins)
+        .find(|pin| pin.data_type() == DataType::Image)
+        .map(|pin| input_id(pin.name()))
 }
 
 /// The pin an image wire would leave a node placing a scene of `signature`
 /// by - see [`first_image_input_of_signature`].
 pub fn image_output_of_signature(signature: &Signature) -> Option<OutputId> {
-    image_output_of_specs(std::slice::from_ref(&signature.output))
-}
-
-fn first_image_input_of_pins(pins: &[&dyn InputPinView]) -> Option<InputId> {
-    pins.iter()
-        .find(|pin| pin.data_type() == DataType::Image)
-        .map(|pin| input_id(pin.name()))
-}
-
-fn image_output_of_specs(specs: &[OutputPinSpec]) -> Option<OutputId> {
-    specs
-        .iter()
-        .find(|spec| spec.data_type == DataType::Image)
-        .map(|spec| output_id(&spec.name))
+    let output = &signature.output;
+    (output.data_type == DataType::Image).then(|| output_id(&output.name))
 }

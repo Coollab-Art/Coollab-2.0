@@ -12,7 +12,7 @@ use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::{NodeId, input_id};
 use crate::errors::{Location, StatusKey};
-use crate::preview::Preview;
+use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
@@ -280,22 +280,7 @@ impl EditorState {
             self.egui_renderer.free_texture(&preview_texture.texture_id);
         }
     }
-}
 
-impl GpuLane {
-    /// Starts the preview over on the module it runs, its variables seeded
-    /// afresh: the next frame projects the document's values onto them.
-    pub(super) fn restart_preview(&mut self) -> Result<()> {
-        let Some(simulation) = &mut self.simulation else {
-            return Ok(()); // Nothing compiled yet.
-        };
-        self.blackboard = seeded_blackboard(simulation.module())?;
-        simulation.restart();
-        Ok(())
-    }
-}
-
-impl EditorState {
     /// Fills the variables the graph reads its unwired value pins through
     /// from the document: the value the user set on the pin, or its default.
     /// The document is the only source, so an undo and a redo reach the
@@ -379,11 +364,8 @@ impl EditorState {
         let rendered =
             stepped.and_then(|_| runtime.render(simulation, blackboard, render_size, mode));
         let loading = matches!(rendered, Ok(Evaluation::Loading(_)));
-        self.preview_loading_since = match (loading, self.preview_loading_since) {
-            (true, Some(since)) => Some(since),
-            (true, None) => Some(Instant::now()),
-            (false, _) => None,
-        };
+        self.preview_loading_since =
+            loading.then(|| self.preview_loading_since.unwrap_or_else(Instant::now));
         let image = match rendered {
             Ok(Evaluation::Done(Some(image)) | Evaluation::Loading(Some(image))) => image,
             // Nothing to show yet while its first files load: the last image
@@ -426,7 +408,7 @@ impl EditorState {
                     &view,
                     wgpu::FilterMode::Linear,
                 );
-                self.preview_texture = Some(Preview { image, texture_id });
+                self.preview_texture = Some(PreviewTexture { image, texture_id });
             }
         }
         Ok(())
@@ -434,8 +416,8 @@ impl EditorState {
 
     /// Applies the library files read and parsed since the last time, added,
     /// changed or removed on disk, and records whether the folder could be
-    /// watched as the `LibraryFolder` status. What `ReloadLibraryFiles` does on the
-    /// Main lane, once the slow part is done.
+    /// watched as the `LibraryFolder` status. What `ReloadLibraryFiles` does on
+    /// the Main lane, once the slow part is done.
     pub fn apply_library_reload(
         &mut self,
         changes: Vec<LibraryFileChange>,
@@ -483,11 +465,24 @@ impl EditorState {
     }
 }
 
+impl GpuLane {
+    /// Starts the preview over on the module it runs, its variables seeded
+    /// afresh: the next frame projects the document's values onto them.
+    pub(super) fn restart_preview(&mut self) -> Result<()> {
+        let Some(simulation) = &mut self.simulation else {
+            return Ok(()); // Nothing compiled yet.
+        };
+        self.blackboard = seeded_blackboard(simulation.module())?;
+        simulation.restart();
+        Ok(())
+    }
+}
+
 /// The preview as `preview.screenshot` reads it: frames read back from
 /// the GPU and PNG-encoded by a task.
 pub(super) struct RuntimePreview<'a> {
     pub runtime: &'a mut Runtime,
-    pub preview_texture: Option<&'a Preview>,
+    pub preview_texture: Option<&'a PreviewTexture>,
     pub has_simulation: bool,
 }
 

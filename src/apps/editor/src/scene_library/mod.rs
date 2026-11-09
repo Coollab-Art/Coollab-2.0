@@ -142,7 +142,7 @@ pub fn read_library_file_changes(
                         changes.push(LibraryFileChange::Upsert { entry, warnings });
                     }
                     Err(error) => changes.push(LibraryFileChange::Invalid {
-                        id: id.clone(),
+                        id,
                         error: error
                             .context(format!("the library file '{}' is invalid", path.display()))
                             .fix("fix the file - the node keeps its last good version until then"),

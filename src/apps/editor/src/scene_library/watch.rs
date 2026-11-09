@@ -110,9 +110,10 @@ impl Task for StartWatchingLibraryFiles {
     }
 }
 
-/// Picks up what changed in the library files, once the changes have settled: the files are read and parsed on
-/// the Blocking lane, and only the result is applied on the Main lane, where
-/// the library and the document are.
+/// Picks up what changed in the library files, once the changes have
+/// settled: the files are read and parsed on the Blocking lane, and only the
+/// result is applied on the Main lane, where the library and the document
+/// are.
 struct ReloadLibraryFiles {
     watcher: Weak<foldwatch::Watcher>,
     roots: BTreeMap<Library, PathBuf>,

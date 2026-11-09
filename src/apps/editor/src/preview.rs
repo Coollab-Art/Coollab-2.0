@@ -17,7 +17,7 @@ pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
 }
 
 /// The last frame the graph produced, and its binding into egui.
-pub struct Preview {
+pub struct PreviewTexture {
     /// Held so the runtime's texture pool cannot recycle the texture egui is
     /// about to sample: it only reuses one nothing else still references.
     pub image: ImageData,
@@ -33,7 +33,7 @@ pub struct Preview {
 )]
 pub fn show_preview(
     ui: &mut egui::Ui,
-    preview_texture: Option<&Preview>,
+    preview_texture: Option<&PreviewTexture>,
     preview_size: &mut Option<ImageSize>,
     errors: &Errors,
     commands: &mut CommandQueue,

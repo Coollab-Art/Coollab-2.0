@@ -204,8 +204,8 @@ impl GraphSource {
     /// Shows the wires the document holds, less those whose nodes are gone
     /// (one deleted by a teammate while another wired it) and those into an
     /// input the node no longer declares. A node whose pins are not known
-    /// yet keeps its wires: nothing is known about its inputs. Returns the nodes at the
-    /// ends of the wires that changed.
+    /// yet keeps its wires: nothing is known about its inputs. Returns the
+    /// nodes at the ends of the wires that changed.
     fn project_wires(&mut self) -> Result<BTreeSet<NodeId>> {
         let shown: BTreeSet<Wire<NodeId>> = self
             .stored_wires

@@ -1,8 +1,9 @@
 //! The simplest compute pass: no inputs at all, one storage texture the pass
-//! gets a fresh target for and fills. Proves the dispatch reaches every pixel - including the
-//! partial workgroups at the right and bottom edges, since the render size is
-//! not a multiple of the shader's `@workgroup_size(8, 8)`. A wrong
-//! invocation->workgroup ceil-div leaves those edges black.
+//! gets a fresh target for and fills. Proves the dispatch reaches every
+//! pixel - including the partial workgroups at the right and bottom edges,
+//! since the render size is not a multiple of the shader's
+//! `@workgroup_size(8, 8)`. A wrong invocation->workgroup ceil-div leaves
+//! those edges black.
 
 use crate::Result;
 use compiler::data_graph::*;

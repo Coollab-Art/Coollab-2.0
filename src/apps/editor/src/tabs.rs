@@ -7,7 +7,7 @@ use crate::command::CommandQueue;
 use crate::document::Document;
 use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
-use crate::preview::{Preview, show_preview};
+use crate::preview::{PreviewTexture, show_preview};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 
@@ -24,7 +24,7 @@ pub struct TabViewerImpl<'a> {
     /// Where every tab puts what the user asked for. Read-only document,
     /// write-only commands: no tab changes anything directly.
     pub commands: &'a mut CommandQueue,
-    pub preview_texture: Option<&'a Preview>,
+    pub preview_texture: Option<&'a PreviewTexture>,
     pub preview_size: &'a mut Option<ImageSize>,
     pub errors: &'a Errors,
     /// What the files the project's scenes came from hold now.
