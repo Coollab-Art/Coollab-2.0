@@ -51,18 +51,9 @@ impl Execute for OpCall {
         let arguments = self
             .arguments
             .iter()
-            .map(|argument| {
-                Ok(KeyedData {
-                    key: ctx.input_key(argument.from)?,
-                    data: ctx.resolve_data(argument.from)?,
-                })
-            })
+            .map(|argument| ctx.resolve_keyed(argument.from))
             .collect::<Result<Vec<_>>>()?;
-        // One callee per op: its call is slot 0.
-        let CallOutcome::Output(output) = ctx.call(Self::FUNCTION_SLOT, &arguments)? else {
-            return Ok(OpOutput::Pending);
-        };
-        Ok(OpOutput::Ready(vec![output.data]))
+        Ok(ctx.call(Self::FUNCTION_SLOT, &arguments)?.into())
     }
 }
 

@@ -19,6 +19,15 @@ impl GpuContext<'_> {
             .input_key(from, self.shared.variables, self.shared.render_size)
     }
 
+    /// What feeds a pin, with its key (`input_key`): an argument to pass on,
+    /// or a value to keep.
+    pub fn resolve_keyed(&self, from: OutputPinRef) -> Result<KeyedData> {
+        Ok(KeyedData {
+            key: self.input_key(from)?,
+            data: self.resolve_data(from)?,
+        })
+    }
+
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a
     /// `FloatValue`, `InputPin<DtyBuffer>` the samples). A pin fed by the wrong
     /// type is a compiler bug, reported by `into_pin_type`.

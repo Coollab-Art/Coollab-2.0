@@ -46,10 +46,7 @@ impl Execute for OpMatchOption {
                 ));
             }
         };
-        let CallOutcome::Output(output) = outcome else {
-            return Ok(OpOutput::Pending);
-        };
-        Ok(OpOutput::Ready(vec![output.data]))
+        Ok(outcome.into())
     }
 }
 

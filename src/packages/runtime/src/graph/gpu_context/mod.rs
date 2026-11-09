@@ -150,6 +150,16 @@ pub enum CallOutcome {
     Pending,
 }
 
+/// What an op whose output is the call's returns.
+impl From<CallOutcome> for OpOutput {
+    fn from(outcome: CallOutcome) -> Self {
+        match outcome {
+            CallOutcome::Output(output) => OpOutput::Ready(vec![output.data]),
+            CallOutcome::Pending => OpOutput::Pending,
+        }
+    }
+}
+
 impl<'a> GpuContext<'a> {
     pub(crate) fn new(
         shared: SharedContext<'a>,

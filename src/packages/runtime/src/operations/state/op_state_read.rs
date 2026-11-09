@@ -46,10 +46,7 @@ impl Execute for OpStateRead {
             ),
             Err(StateMiss::NotWrittenYet) => {}
         }
-        let CallOutcome::Output(initial) = ctx.call(Self::INITIAL_SLOT, &[])? else {
-            return Ok(OpOutput::Pending);
-        };
-        Ok(OpOutput::Ready(vec![initial.data]))
+        Ok(ctx.call(Self::INITIAL_SLOT, &[])?.into())
     }
 }
 

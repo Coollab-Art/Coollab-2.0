@@ -261,10 +261,7 @@ impl Execute for OpSwitcher {
             return Ok(OpOutput::Pending);
         };
         let arguments = [outgoing, incoming, Self::progress_argument(progress)];
-        let CallOutcome::Output(blended) = ctx.call(self.transition_slot(), &arguments)? else {
-            return Ok(OpOutput::Pending);
-        };
-        Ok(OpOutput::Ready(vec![blended.data]))
+        Ok(ctx.call(self.transition_slot(), &arguments)?.into())
     }
 }
 

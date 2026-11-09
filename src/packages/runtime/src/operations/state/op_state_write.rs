@@ -24,10 +24,7 @@ impl Execute for OpStateWrite {
         // pooled allocation alive across steps, and what keeps any op from
         // writing into it: a write goes in place only into an allocation its
         // writer holds alone (`225-Ownership and In-Place Writes.md`).
-        let next = KeyedData {
-            key: ctx.input_key(self.next.from)?,
-            data: ctx.resolve_data(self.next.from)?,
-        };
+        let next = ctx.resolve_keyed(self.next.from)?;
         ctx.write_state(self.id, next)?;
         // No output: the call's root output (`CallMemory::root_outputs`) still
         // records, under this op's key, that the write ran, and nothing reads
