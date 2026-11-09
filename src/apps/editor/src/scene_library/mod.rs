@@ -200,7 +200,8 @@ fn library_file_events(
 /// scenes that may read an image. A folder that can't be read holds none:
 /// the watcher reports what kept it from being watched.
 // TODO(Scene) the formats should say which files they read and watch, so
-// this stops knowing that ISFs IMPORT images and nothing else does.
+// this stops knowing that ISFs IMPORT images and nothing else does. `Format`
+// should declare its extensions, which `watch_library_folders` then watches.
 fn library_files_in(root: &Path) -> Vec<PathBuf> {
     let children = |folder: &Path| utils::dir_entries(folder).unwrap_or_default();
     children(root)

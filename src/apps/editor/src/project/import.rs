@@ -6,9 +6,8 @@
 
 use crate::command::schema;
 use crate::document::{Asset, AssetFile, AssetId, SceneId};
-use coollab_scenes::FileSource;
+use coollab_scenes::{FileSource, Format};
 use egui::Pos2;
-use runtime::operations::is_image_file;
 use scene_format::{FileOnDisk, SceneFormat};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -72,7 +71,7 @@ pub struct Candidate {
     /// The folders it sits in, under the one picked: `"Clips/Day 1"`.
     tags: BTreeSet<String>,
     size_in_bytes: u64,
-    is_isf: bool,
+    format: Format,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -94,11 +93,10 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
         // Named after the folders from the one picked down, that one included.
         let base = picked.parent().unwrap_or(picked);
         for path in files {
-            let is_isf = !is_image_file(&path);
-            if !FileSource::<FileOnDisk>::recognizes(&path) {
+            let Some(format) = FileSource::<FileOnDisk>::format_of(&path) else {
                 skipped.push(path);
                 continue;
-            }
+            };
             let folder = path
                 .parent()
                 .and_then(|folder| folder.strip_prefix(base).ok())
@@ -114,7 +112,7 @@ pub fn find_candidates(paths: &[PathBuf]) -> Result<(Vec<Candidate>, Vec<PathBuf
                 path,
                 tags,
                 size_in_bytes,
-                is_isf,
+                format,
             });
         }
     }
@@ -182,21 +180,15 @@ fn import_content(
     machine_id: &str,
 ) -> Result<ImportedContent> {
     let path = &candidate.path;
-    if candidate.is_isf {
-        return Ok(ImportedContent::Copied {
-            path: path.clone(),
-            source: FileSource::read(path)?,
-        });
-    }
-    let file = match mode {
-        ImportMode::Copy => {
+    let file = match (candidate.format, mode) {
+        (Format::Isf, _) | (Format::Image, ImportMode::Copy) => {
             return Ok(ImportedContent::Copied {
                 path: path.clone(),
                 source: FileSource::read(path)?,
             });
         }
-        ImportMode::Link => AssetFile::linked(path, folder, machine_id)?,
-        ImportMode::Move => AssetFile::stored_like(path),
+        (Format::Image, ImportMode::Link) => AssetFile::linked(path, folder, machine_id)?,
+        (Format::Image, ImportMode::Move) => AssetFile::stored_like(path),
     };
     let content_hash =
         utils::hash_file(path)?.with_context(|| format!("'{}' is gone", path.display()))?;

@@ -11,7 +11,7 @@
 
 mod source;
 
-pub use source::FileSource;
+pub use source::{FileSource, Format};
 
 use compiler::Signature;
 use isf::IsfSource;

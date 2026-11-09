@@ -317,6 +317,34 @@ fn a_missing_file_is_reported_once_on_its_nodes() {
     assert_eq!(missing, [2]);
 }
 
+/// The file a scene came from that cannot be read says so on its nodes,
+/// rather than offer no update without a word, until it reads again.
+#[test]
+fn an_origin_that_cannot_be_read_is_a_status_until_it_reads_again() {
+    const WHITE: &str = r#"/*{ "INPUTS": [] }*/ void main() { gl_FragColor = vec4(1.0); }"#;
+    const IMPORTS_NOTHING_THERE: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "gone": { "PATH": "gone.png" } } }*/
+void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("white.fs");
+    std::fs::write(&path, WHITE).unwrap();
+    let node = import_and_place(&mut editor, &path);
+    let (scene, _) = editor.document().isfs().next().unwrap();
+
+    std::fs::write(&path, IMPORTS_NOTHING_THERE).unwrap();
+    editor.step_until("the file is read", |editor| {
+        editor.errors.status(&StatusKey::Origin(scene)).is_some()
+    });
+    let status = editor.errors.status(&StatusKey::Origin(scene)).unwrap();
+    assert_eq!(status.nodes(), [node]);
+    assert!(editor.take_error().is_some(), "the status was surfaced");
+
+    std::fs::write(&path, format!("{WHITE}\n")).unwrap();
+    editor.step_until("the file reads again", |editor| {
+        editor.errors.status(&StatusKey::Origin(scene)).is_none()
+    });
+}
+
 /// Locating one missing file brings back the others found next to it, as
 /// when a folder of clips moved.
 #[test]

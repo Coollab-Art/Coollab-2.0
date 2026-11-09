@@ -75,12 +75,17 @@ impl Origins {
     }
 
     /// Takes what a check of the user's files found. Returns the stored
-    /// assets whose file is gone and can be copied in again, and whether a
-    /// linked file changed.
-    pub fn checked(&mut self, found: Found) -> (Vec<AssetId>, bool) {
+    /// assets whose file is gone and can be copied in again, whether a
+    /// linked file changed, and for each scene whose origin was looked at,
+    /// why it could not be read, `None` once it could.
+    pub fn checked(
+        &mut self,
+        found: Found,
+    ) -> (Vec<AssetId>, bool, BTreeMap<SceneId, Option<Error>>) {
         let Found {
             read,
             mut stamps,
+            unreadable,
             missing,
             lost,
             links_changed,
@@ -95,7 +100,7 @@ impl Origins {
         self.missing = missing;
         self.computed_at = None;
         self.has_checked = true;
-        (lost, links_changed)
+        (lost, links_changed, unreadable)
     }
 }
 
@@ -205,6 +210,9 @@ pub struct Found {
     read: BTreeMap<SceneId, Option<NewVersion>>,
     /// The origin files read, by when.
     stamps: BTreeMap<PathBuf, Stamp>,
+    /// Why each origin file looked at could not be read, `None` when it
+    /// could, or is gone.
+    unreadable: BTreeMap<SceneId, Option<Error>>,
     /// The assets whose file is nowhere.
     missing: BTreeSet<AssetId>,
     /// The stored assets whose file is gone, which can be copied in again.
@@ -227,6 +235,7 @@ fn check(check: Check) -> Found {
     let mut found = Found {
         read: BTreeMap::new(),
         stamps: BTreeMap::new(),
+        unreadable: BTreeMap::new(),
         missing: BTreeSet::new(),
         lost: Vec::new(),
         links_changed: false,
@@ -234,15 +243,25 @@ fn check(check: Check) -> Found {
     for (scene, watched) in check.origins {
         let Some(now) = stamp(&watched.path) else {
             // Gone: nothing to update to; the scene keeps working.
+            found.unreadable.insert(scene, None);
             continue;
         };
         if watched.read == Some(now) {
             continue;
         }
-        // Mid-save, say: read again on the next change.
-        let Some(version) = read(&watched) else {
-            continue;
+        let version = match read(&watched) {
+            Ok(Some(version)) => version,
+            Ok(None) => {
+                found.unreadable.insert(scene, None);
+                continue;
+            }
+            // Mid-save, say: read again on the next change.
+            Err(error) => {
+                found.unreadable.insert(scene, Some(error));
+                continue;
+            }
         };
+        found.unreadable.insert(scene, None);
         found.stamps.insert(watched.path, now);
         let is_newer = version.origin.version_hash() != watched.version_hash;
         found.read.insert(scene, is_newer.then_some(version));
@@ -262,11 +281,20 @@ fn check(check: Check) -> Found {
     found
 }
 
-/// What the file holds, read; `None` when it can't be.
-fn read(watched: &Watched) -> Option<NewVersion> {
+/// What the file holds, read; `None` when it is gone.
+fn read(watched: &Watched) -> Result<Option<NewVersion>> {
     let path = &watched.path;
-    let source = FileSource::read(path).ok()?;
-    Some(NewVersion::of_file(path.clone(), source))
+    let source = match FileSource::read(path) {
+        Ok(source) => source,
+        Err(_) if !path.exists() => return Ok(None),
+        Err(error) => {
+            return Err(error.context(format!(
+                "'{}', which a scene came from, cannot be read: its updates are not offered",
+                utils::display_filename(path)
+            )));
+        }
+    };
+    Ok(Some(NewVersion::of_file(path.clone(), source)))
 }
 
 /// Builds the watcher of the project's files - on the Blocking lane, since

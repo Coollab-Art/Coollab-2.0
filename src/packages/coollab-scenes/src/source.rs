@@ -59,12 +59,24 @@ impl FileSource<FileOnDisk> {
         let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
         utils::stable_hash(&serde_json::to_string(&hashes).unwrap())
     }
+
+    /// The format of the file at `path`, told from its name; `None` for a
+    /// format we don't read.
+    pub fn format_of(path: &Path) -> Option<Format> {
+        if IsfSource::<FileOnDisk>::recognizes(path) {
+            Some(Format::Isf)
+        } else if ImageSource::<FileOnDisk>::recognizes(path) {
+            Some(Format::Image)
+        } else {
+            None
+        }
+    }
 }
 
 /// The formats, each reading its own files: what `FileSource::read`
 /// dispatches on, listed once.
-#[derive(Clone, Copy, EnumIter)]
-enum Format {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
+pub enum Format {
     Isf,
     Image,
 }
@@ -77,27 +89,17 @@ impl Format {
             Format::Image => "an image",
         }
     }
-
-    fn of(path: &Path) -> Option<Self> {
-        if IsfSource::<FileOnDisk>::recognizes(path) {
-            Some(Format::Isf)
-        } else if ImageSource::<FileOnDisk>::recognizes(path) {
-            Some(Format::Image)
-        } else {
-            None
-        }
-    }
 }
 
 /// Dispatches to the format of the file: `FileSource` reads any format
 /// Coollab knows.
 impl SceneFormat for FileSource<FileOnDisk> {
     fn recognizes(path: &Path) -> bool {
-        Format::of(path).is_some()
+        Self::format_of(path).is_some()
     }
 
     fn read(path: &Path) -> Result<Self> {
-        let format = Format::of(path).ok_or_else(|| {
+        let format = Self::format_of(path).ok_or_else(|| {
             let formats: Vec<&str> = Format::iter().map(Format::description).collect();
             user_error!("'{}' is not a file of a format we read", path.display())
                 .fix(format!("import {}", formats.join(" or ")))

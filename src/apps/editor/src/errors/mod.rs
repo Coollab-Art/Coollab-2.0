@@ -23,7 +23,7 @@ mod window;
 pub use widget::{highlight_node, show_error_body, show_location_link, take_highlighted_node};
 pub use window::{show_errors_menu, show_errors_window};
 
-use crate::document::{AssetId, NodeId};
+use crate::document::{AssetId, NodeId, SceneId};
 use coollab_scenes::SceneInLibraryId;
 use std::collections::{BTreeMap, VecDeque};
 use utils::{Error, ErrorKind};
@@ -67,6 +67,9 @@ pub enum StatusKey {
     /// A file of the project is nowhere: one status per file, on every node
     /// using it.
     MissingFile(AssetId),
+    /// The file the scene came from cannot be read, so its updates are not
+    /// offered: on every node running it.
+    Origin(SceneId),
     HttpServer,
 }
 

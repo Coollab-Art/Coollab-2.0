@@ -106,10 +106,27 @@ impl EditorState {
     }
 
     /// Takes what a check of the project's files found: the newer versions of
-    /// the files scenes came from, the files gone - copied in again when they
-    /// can be - and the linked files that changed, read again.
+    /// the files scenes came from and those that cannot be read, the files
+    /// gone - copied in again when they can be - and the linked files that
+    /// changed, read again.
     pub fn project_files_checked(&mut self, found: Found, watch_failure: Option<Error>) {
-        let (lost, links_changed) = self.origins.checked(found);
+        let (lost, links_changed, unreadable) = self.origins.checked(found);
+        for (scene, error) in unreadable {
+            let key = StatusKey::Origin(scene);
+            match error {
+                Some(error) => {
+                    let nodes = self
+                        .document
+                        .nodes()
+                        .filter(|(_, node)| node.payload.scenes().contains(&scene))
+                        .map(|(id, _)| id)
+                        .collect();
+                    self.errors
+                        .set_status(key, error, Some(Location::Nodes(nodes)));
+                }
+                None => self.errors.clear_status(&key),
+            }
+        }
         if links_changed {
             self.recompile();
         }
