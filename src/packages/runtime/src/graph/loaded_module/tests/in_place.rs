@@ -435,15 +435,10 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
         .1
         .vram
         .saturating_sub(bytes_before);
-    let mut pixels_of = |image: &ImageData| {
-        runtime
-            .with_frame(|ctx| image.to_cpu_image_rgba8(ctx))
-            .unwrap()
-    };
+    let mut pixels_of = |image: &ImageData| runtime.to_cpu_image_rgba8(image).unwrap();
     let output_pixels = pixels_of(&output);
     let state_pixels = state.as_ref().map(&mut pixels_of);
-    let mut texture_of =
-        |image: &ImageData| (*runtime.with_frame(|ctx| image.to_gpu_texture(ctx)).unwrap()).clone();
+    let mut texture_of = |image: &ImageData| (*runtime.to_gpu_texture(image).unwrap()).clone();
     ChainTextures {
         output: texture_of(&output),
         output_pixels,

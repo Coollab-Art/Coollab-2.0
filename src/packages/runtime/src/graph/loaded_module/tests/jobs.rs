@@ -73,11 +73,6 @@ const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
 const TRANSPARENT: [u8; 4] = [0, 0, 0, 0];
 
-fn variable(sources: &mut Vec<Source>, id: &str) -> OutputPinRef {
-    sources.push(Source::Variable(VariableId(id.to_owned())));
-    OutputPinRef::Source(SourceIndex(sources.len() - 1))
-}
-
 /// The image at the path the `path` variable holds, decoded: neither the
 /// read nor the decode warms, so both are jobs at the first frame.
 fn decoded_file(content_hash: Option<u64>) -> Arc<Module> {
@@ -109,19 +104,6 @@ fn set_tint(blackboard: &mut Blackboard, color: Value) {
     );
 }
 
-fn set(blackboard: &mut Blackboard, id: &str, value: ValueWithMetadata) {
-    match blackboard.get_mut(VariableIdRef::new(id)) {
-        Some(variable) => variable.value = value,
-        None => blackboard.register(
-            VariableId(id.to_owned()),
-            NamedVariable {
-                name: id.to_owned(),
-                value,
-            },
-        ),
-    }
-}
-
 /// Steps and renders one `Live` frame: its output's key and first pixel,
 /// and whether it was loading.
 fn live_frame(
@@ -146,14 +128,6 @@ fn live_frame(
     assert_eq!(loading, matches!(stepped, Evaluation::Loading(_)));
     let image = rendered.into_value().unwrap().unwrap();
     (image.key(), first_pixel(runtime, &image), loading)
-}
-
-fn first_pixel(runtime: &mut Runtime, image: &ImageData) -> [u8; 4] {
-    runtime
-        .with_frame(|ctx| image.to_cpu_image_rgba8(ctx))
-        .unwrap()
-        .get_pixel(0, 0)
-        .0
 }
 
 fn is_ready(jobs: &mut crate::PendingJobs) -> bool {

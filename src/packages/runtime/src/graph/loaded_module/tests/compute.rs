@@ -21,10 +21,10 @@ const VALUE_COUNT: i64 = 4;
 fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_gives() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut blackboard = system_blackboard();
-    register_count(&mut blackboard, 1);
+    set_int(&mut blackboard, "count", 1);
     let mut simulation = runtime.instantiate(accumulating_module()).unwrap();
     let first = pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
-    set_count(&mut blackboard, 2);
+    set_int(&mut blackboard, "count", 2);
     let second = pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
 
     let mut cold_simulation = runtime.instantiate(accumulating_module()).unwrap();
@@ -47,8 +47,7 @@ fn accumulating_module() -> Arc<Module> {
     let render_size = OutputPinRef::Source(SourceIndex(0));
     let value_count = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT)));
     let size_in_bytes = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT * 4)));
-    sources.push(Source::Variable(VariableId("count".to_owned())));
-    let count = OutputPinRef::Source(SourceIndex(sources.len() - 1));
+    let count = variable(&mut sources, "count");
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
@@ -313,27 +312,6 @@ fn add_one(values: OutputPinRef, count: OutputPinRef) -> Operation {
     }))
 }
 
-fn register_count(blackboard: &mut Blackboard, count: i64) {
-    blackboard.register(
-        VariableId("count".to_owned()),
-        NamedVariable {
-            name: "count".to_owned(),
-            value: ValueWithMetadata::Int(IntValue(count), IntMetadata::default()),
-        },
-    );
-}
-
-fn set_count(blackboard: &mut Blackboard, count: i64) {
-    let ValueWithMetadata::Int(value, _) = &mut blackboard
-        .get_mut(VariableIdRef::new("count"))
-        .unwrap()
-        .value
-    else {
-        panic!("the count is an int");
-    };
-    *value = IntValue(count);
-}
-
 /// The red of the first row's pixels after one frame: value N, a quarter per
 /// unit, at pixel N.
 fn pixels_of_a_frame(
@@ -357,9 +335,7 @@ fn pixels_of_a_frame_exported_at(
         render_at(runtime, simulation, blackboard, export_size);
     }
     let output = render_at(runtime, simulation, blackboard, size());
-    let pixels = runtime
-        .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
-        .unwrap();
+    let pixels = runtime.to_cpu_image_rgba8(&output).unwrap();
     (0..VALUE_COUNT as u32)
         .map(|x| pixels.get_pixel(x, 0).0[0])
         .collect()
@@ -452,10 +428,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     }
     let mut blackboard = system_blackboard();
     let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
-    let pixels = runtime
-        .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
-        .unwrap();
-    pixels.get_pixel(0, 1).0
+    runtime.to_cpu_image_rgba8(&output).unwrap().get_pixel(0, 1).0
 }
 
 const FIRST_PIXEL_WGSL: &str = r"

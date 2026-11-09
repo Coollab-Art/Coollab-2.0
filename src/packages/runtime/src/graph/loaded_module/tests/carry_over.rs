@@ -173,8 +173,7 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
 
 /// Shows scene 0 of `scenes`, then whatever the `active` variable selects.
 fn switcher(sources: &mut Vec<Source>, scenes: Vec<FunctionId>) -> Operation {
-    sources.push(Source::Variable(VariableId("active".to_owned())));
-    let active = OutputPinRef::Source(SourceIndex(sources.len() - 1));
+    let active = variable(sources, "active");
     let reset = constant(sources, Value::Bool(BoolValue(false)));
     Operation::Switcher(OpSwitcher {
         label: None,
@@ -223,13 +222,7 @@ fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
 /// A blackboard whose `active` variable selects scene 1.
 fn selecting_scene_1() -> Blackboard {
     let mut blackboard = system_blackboard();
-    blackboard.register(
-        VariableId("active".to_owned()),
-        NamedVariable {
-            name: "active".to_owned(),
-            value: ValueWithMetadata::Int(IntValue(1), IntMetadata::default()),
-        },
-    );
+    set_int(&mut blackboard, "active", 1);
     blackboard
 }
 

@@ -169,6 +169,37 @@ fn constant(sources: &mut Vec<Source>, value: Value) -> OutputPinRef {
     OutputPinRef::Source(SourceIndex(sources.len() - 1))
 }
 
+fn variable(sources: &mut Vec<Source>, id: &str) -> OutputPinRef {
+    sources.push(Source::Variable(VariableId(id.to_owned())));
+    OutputPinRef::Source(SourceIndex(sources.len() - 1))
+}
+
+/// Gives the variable `id` `value`, registering it the first time.
+fn set(blackboard: &mut Blackboard, id: &str, value: ValueWithMetadata) {
+    match blackboard.get_mut(VariableIdRef::new(id)) {
+        Some(variable) => variable.value = value,
+        None => blackboard.register(
+            VariableId(id.to_owned()),
+            NamedVariable {
+                name: id.to_owned(),
+                value,
+            },
+        ),
+    }
+}
+
+fn set_int(blackboard: &mut Blackboard, id: &str, value: i64) {
+    set(
+        blackboard,
+        id,
+        ValueWithMetadata::Int(IntValue(value), IntMetadata::default()),
+    );
+}
+
+fn first_pixel(runtime: &mut Runtime, image: &ImageData) -> [u8; 4] {
+    runtime.to_cpu_image_rgba8(image).unwrap().get_pixel(0, 0).0
+}
+
 fn output_of(op: usize) -> OutputPinRef {
     OutputPinRef::Operation {
         op: OpIndex(op),
@@ -345,8 +376,7 @@ fn constant_size_variable_color() -> Function {
     let mut sources = Vec::new();
     let color = constant(&mut sources, red());
     let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
-    sources.push(Source::Variable(VariableId("tint".to_owned())));
-    let tint = OutputPinRef::Source(SourceIndex(sources.len() - 1));
+    let tint = variable(&mut sources, "tint");
     Function {
         operations: vec![
             flat_color(color, size),
@@ -373,8 +403,7 @@ fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
 #[test]
 fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
     let mut sources = Vec::new();
-    sources.push(Source::Variable(VariableId("tint".to_owned())));
-    let tint = OutputPinRef::Source(SourceIndex(0));
+    let tint = variable(&mut sources, "tint");
     let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
     let color = constant(&mut sources, red());
     let function = Function {
@@ -494,12 +523,13 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
     let scene = scenes.add(scene).unwrap();
     let again = scene_with_a_state(&mut scenes);
     assert_eq!(scenes.add(again).unwrap(), scene);
-    let mut sources = vec![Source::Variable(VariableId("scene".to_owned()))];
+    let mut sources = Vec::new();
+    let selected = variable(&mut sources, "scene");
     let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
     let function = Function {
         operations: vec![Operation::Switcher(OpSwitcher {
             label: None,
-            active_scene: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
+            active_scene: InputPin::new(selected),
             reset_time_on_scene_change: InputPin::new(reset),
             scenes: vec![scene, scene],
             transition: None,
@@ -514,25 +544,8 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
         .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
     let mut blackboard = system_blackboard();
-    blackboard.register(
-        VariableId("scene".to_owned()),
-        NamedVariable {
-            name: "scene".to_owned(),
-            value: ValueWithMetadata::Int(IntValue(0), IntMetadata::default()),
-        },
-    );
+    set_int(&mut blackboard, "scene", 0);
     (runtime, simulation, blackboard)
-}
-
-fn select_scene(blackboard: &mut Blackboard, scene: i64) {
-    let ValueWithMetadata::Int(selected, _) = &mut blackboard
-        .get_mut(VariableIdRef::new("scene"))
-        .unwrap()
-        .value
-    else {
-        panic!("the scene is an int");
-    };
-    *selected = IntValue(scene);
 }
 
 /// One function called from two places keeps a state per call.
@@ -540,7 +553,7 @@ fn select_scene(blackboard: &mut Blackboard, scene: i64) {
 fn the_same_function_called_from_two_places_keeps_two_states() {
     let (mut runtime, mut simulation, mut blackboard) = switching_between_two_states();
     frame(&mut runtime, &mut simulation, &mut blackboard);
-    select_scene(&mut blackboard, 1);
+    set_int(&mut blackboard, "scene", 1);
     frame(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!(simulation.state.states.history_count(), 2);
 }
@@ -551,7 +564,7 @@ fn the_same_function_called_from_two_places_keeps_two_states() {
 fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
     let (mut runtime, mut simulation, mut blackboard) = switching_between_two_states();
     frame(&mut runtime, &mut simulation, &mut blackboard);
-    select_scene(&mut blackboard, 1);
+    set_int(&mut blackboard, "scene", 1);
     frame(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!(simulation.state.calls.len(), 3);
     frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -1024,11 +1037,7 @@ fn pixel_of_a_frame(
     blackboard: &mut Blackboard,
 ) -> [u8; 4] {
     let output = step_and_render(runtime, simulation, blackboard);
-    runtime
-        .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
-        .unwrap()
-        .get_pixel(0, 0)
-        .0
+    first_pixel(runtime, &output)
 }
 
 /// An output whose key changes every step is never asked for twice, so its
