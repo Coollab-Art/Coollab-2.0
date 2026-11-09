@@ -76,7 +76,7 @@
 ## Followups from [133-ISF Inputs as Boundary Ports](../../post-mortems/133-ISF%20Inputs%20as%20Boundary%20Ports.md)
 
 - ISF value inputs are pins of the scene's signature, on the `DtnCall` placing it; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by `ui_graph` and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the entry `Function` (see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an arguments parameter on `Runtime::step`/`render`, which pull the entry function with none today (`LoadedModule::step_entry`).
-- The frontend still registers `Time` / `FrameIndex` / `VideoTime` / `/Exposed/date` variables (the runtime mutates them per frame, and pause/speed is genuine user control). Should these also become input pins fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])?
+- The frontend still registers `Time` / `FrameIndex` / `/Exposed/date` variables (the runtime mutates them per frame, and pause/speed is genuine user control). Should these also become input pins fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])?
 - Variable ID collision: see [[Node Identity]].
 
 ## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)
@@ -84,7 +84,7 @@
 - A declaration now rides on the `DtnVariable` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Switcher]] scene, [[Feedback]] fallback, PerChannel body) declares variables like any other, and `variables_per_subgraph` is gone - each scene's variables are on its own `Function`.
 - Consequence worth knowing: a variable is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnVariable` node nobody consumes contributes nothing.
 - Id collisions are the remaining hole, now shared by variables and state ids alike - moved to [[Node Identity]], which is where the fix belongs. Flagged there as a release blocker.
-- Still open, and now the *only* motivation left for it: should `Time` / `FrameIndex` / `VideoTime` become caller-fed ports rather than frontend-declared variables, so a [[Switcher]] can drive each scene's clock? The bookkeeping half of the argument died with `variables_per_subgraph`; what remains is genuine per-scene clock control. Agreed to be the proper end state, deliberately deferred - it needs an arguments channel through `Runtime::step`/`render` and a rework of every ISF/Shadertoy time source. See the pin-semantics note in [[Roadmap Dev]].
+- Still open, and now the *only* motivation left for it: should `Time` / `FrameIndex` become caller-fed ports rather than frontend-declared variables, so a [[Switcher]] can drive each scene's clock? The bookkeeping half of the argument died with `variables_per_subgraph`; what remains is genuine per-scene clock control. Agreed to be the proper end state, deliberately deferred - it needs an arguments channel through `Runtime::step`/`render` and a rework of every ISF/Shadertoy time source. See the pin-semantics note in [[Roadmap Dev]].
 
 ## Followups from [162-Value Widths and Shader Types](../../post-mortems/162-Value%20Widths%20and%20Shader%20Types.md)
 

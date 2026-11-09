@@ -81,6 +81,6 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 
 - Undo switching to the change's scene, once there are scenes ([[Scene]], `209-Undo Scope and Drag Preview.md`).
 
-- `GraphNode::signature` being `None` means three things: not read yet, scene missing, scene does not load. The projection reads every `None` again on every projection, as it did with the instance it replaced.
+- `Document::signature` being `None` means three things: not read yet, scene missing, scene does not load. The projection reads every `None` again on every projection, as it did with the instance it replaced.
 - `AuthoredNode` has one variant since the switcher left (`224-Scenes as Called Functions.md`), which makes `scene()`, `name()` and `scenes()` trivial matches; it comes back to life with the next node kind.
 - The store keeps graphs unparsed, so its `StoredSource` mirrors `SceneSource` variant for variant.

@@ -511,7 +511,7 @@ pub struct GpuLane {
 }
 
 impl GpuLane {
-    /// `Runtime::catch_errors`, around a callback that needs the whole lane.
+    /// `GpuDevice::catch_errors`, around a callback that needs the whole lane.
     pub fn catch_errors<T>(
         &mut self,
         what_failed: &str,
