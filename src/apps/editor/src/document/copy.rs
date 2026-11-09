@@ -53,23 +53,23 @@ impl AssetPlan {
         {
             return Ok(*id);
         }
-        let id = match self.reuse_previous(document, file, previous_asset, scene) {
+        let reused = self
+            .reuse_previous(document, file, previous_asset, scene)
+            .or_else(|| {
+                file.content_hash
+                    .and_then(|content_hash| document.asset_holding(content_hash))
+                    .filter(|id| !self.overwritten.contains(id))
+            });
+        let id = match reused {
             Some(id) => id,
-            None => match file
-                .content_hash
-                .and_then(|content_hash| document.asset_holding(content_hash))
-                .filter(|id| !self.overwritten.contains(id))
-            {
-                Some(shared) => shared,
-                None => {
-                    let id = AssetId::new()?;
-                    self.edits.push(Edit::AddAsset {
-                        id,
-                        asset: stored_asset(document, file, 0),
-                    });
-                    id
-                }
-            },
+            None => {
+                let id = AssetId::new()?;
+                self.edits.push(Edit::AddAsset {
+                    id,
+                    asset: stored_asset(document, file, 0),
+                });
+                id
+            }
         };
         if let Some(content_hash) = file.content_hash {
             self.by_content_hash.entry(content_hash).or_insert(id);

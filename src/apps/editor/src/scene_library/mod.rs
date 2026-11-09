@@ -163,37 +163,37 @@ fn library_file_events(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Library, PathBuf>,
 ) -> BTreeMap<PathBuf, foldwatch::Event> {
-    let mut node_events = BTreeMap::new();
+    let mut library_events = BTreeMap::new();
     // The libraries an image changed in: each walked once, however many of
     // its images changed.
     let mut images_changed_in = BTreeSet::new();
     for (path, event) in events {
         match path.extension().and_then(|extension| extension.to_str()) {
             Some("fs") => {
-                node_events.insert(path, event);
+                library_events.insert(path, event);
             }
             Some("vs") => {
                 let library_file = path.with_extension("fs");
                 if library_file.is_file() {
-                    node_events
+                    library_events
                         .entry(library_file)
                         .or_insert(foldwatch::Event::Changed);
                 }
             }
             _ => {
                 images_changed_in.extend(roots.values().filter(|root| path.starts_with(root)));
-                node_events.insert(path, event);
+                library_events.insert(path, event);
             }
         }
     }
     for root in images_changed_in {
         for library_file in library_files_in(root) {
-            node_events
+            library_events
                 .entry(library_file)
                 .or_insert(foldwatch::Event::Changed);
         }
     }
-    node_events
+    library_events
 }
 
 /// The `<tab>/<category>/<name>.fs` files of the library at `root`: the

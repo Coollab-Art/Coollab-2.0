@@ -249,19 +249,14 @@ fn check(check: Check) -> Found {
         if watched.read == Some(now) {
             continue;
         }
-        let version = match read(&watched) {
-            Ok(Some(version)) => version,
-            Ok(None) => {
-                found.unreadable.insert(scene, None);
-                continue;
-            }
-            // Mid-save, say: read again on the next change.
-            Err(error) => {
-                found.unreadable.insert(scene, Some(error));
-                continue;
-            }
+        let outcome = read(&watched);
+        found
+            .unreadable
+            .insert(scene, outcome.as_ref().err().cloned());
+        // Gone, or mid-save, say: read again on the next change.
+        let Ok(Some(version)) = outcome else {
+            continue;
         };
-        found.unreadable.insert(scene, None);
         found.stamps.insert(watched.path, now);
         let is_newer = version.origin.version_hash() != watched.version_hash;
         found.read.insert(scene, is_newer.then_some(version));
