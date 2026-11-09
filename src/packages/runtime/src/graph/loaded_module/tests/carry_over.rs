@@ -83,7 +83,7 @@ fn path_placed_by(module: &Module, node: u64) -> CallPath {
 /// taking its state.
 fn recompiled(before: Arc<Module>, steps: usize, after: Arc<Module>) -> (Runtime, Simulation) {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     let mut previous = runtime.instantiate(before).unwrap();
     for _ in 0..steps {
         step(&mut runtime, &mut previous, &mut blackboard);
@@ -103,7 +103,7 @@ fn a_state_whose_call_survived_the_edit_is_kept_with_the_step_count() {
     let (mut runtime, mut simulation) = recompiled(placing(&[1], 0), 3, after.clone());
     assert!(has_state(&simulation, &path_placed_by(&after, 1)));
     assert_eq!(simulation.state.step_count, 3);
-    step(&mut runtime, &mut simulation, &mut blackboard());
+    step(&mut runtime, &mut simulation, &mut system_blackboard());
     assert_eq!(simulation.state.step_count, 4);
 }
 
@@ -222,7 +222,7 @@ fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
 
 /// A blackboard whose `active` variable selects scene 1.
 fn selecting_scene_1() -> Blackboard {
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     blackboard.register(
         VariableId("active".to_owned()),
         NamedVariable {

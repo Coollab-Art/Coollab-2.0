@@ -167,7 +167,7 @@ fn a_first_load_serves_the_image_placeholder_until_both_jobs_are_done() {
     let red = image_file(folder.path(), "red.png", RED, 4);
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
 
     // The file read is pending: its decode serves the image placeholder.
@@ -188,7 +188,7 @@ fn a_first_load_serves_the_image_placeholder_until_both_jobs_are_done() {
 fn no_file_picked_shows_a_transparent_image_and_warns() {
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, Path::new(""));
     let mut pixel = RED;
     let mut loading = true;
@@ -236,7 +236,7 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
     let green_file = image_file(folder.path(), "green.png", GREEN, 4);
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(tinted_at_the_size_of_a_file()).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &small_red);
     set_tint(&mut blackboard, red());
     while live_frame(&mut runtime, &mut simulation, &mut blackboard).2 {
@@ -281,7 +281,7 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     let red = image_file(folder.path(), "red.png", RED, 4);
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
     let mode = EvaluationMode::Await;
     let mut step = |runtime: &mut Runtime, simulation: &mut Simulation| {
@@ -324,7 +324,7 @@ fn two_simulations_asking_for_one_file_share_one_job() {
     let folder = tempfile::tempdir().unwrap();
     let red = image_file(folder.path(), "red.png", RED, 4);
     let (mut runtime, spawner) = runtime_holding_jobs();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
     // Hashed: one key, whichever simulation reads it.
     let mut first = runtime.instantiate(decoded_file(Some(1))).unwrap();
@@ -358,7 +358,7 @@ fn the_warm_up_runs_its_jobs_at_once() {
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(module).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0), OpIndex(1)]);
-    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard());
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut system_blackboard());
     assert_eq!((pixel, loading), (RED, false));
     assert_eq!(spawner.spawned(), 0);
 }
@@ -398,7 +398,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
 
     let (loading_key, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -421,7 +421,7 @@ fn a_failed_job_is_retried_on_the_next_pull() {
     let path = folder.path().join("red.png");
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &path);
 
     live_frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -457,7 +457,7 @@ fn a_new_simulation_finds_a_file_another_one_loaded_without_a_placeholder() {
     let folder = tempfile::tempdir().unwrap();
     let red = image_file(folder.path(), "red.png", RED, 4);
     let (mut runtime, spawner) = runtime_holding_jobs();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
     // Hashed: one key, whichever simulation reads it.
     let mut first = runtime.instantiate(decoded_file(Some(1))).unwrap();
@@ -517,7 +517,7 @@ fn await_with_a_pending_callee_runs_nothing_that_reads_the_call() {
     let red = image_file(folder.path(), "red.png", RED, 4);
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(sized_by_a_loading_scene()).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
     let mut step = |runtime: &mut Runtime, simulation: &mut Simulation| {
         runtime
@@ -579,7 +579,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set(
         &mut blackboard,
         "width",
@@ -620,7 +620,7 @@ fn a_job_in_flight_goes_on_in_the_simulation_taking_its_state() {
     let folder = tempfile::tempdir().unwrap();
     let red = image_file(folder.path(), "red.png", RED, 4);
     let (mut runtime, spawner) = runtime_holding_jobs();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
     let mut previous = runtime.instantiate(decoded_file(Some(1))).unwrap();
     assert!(live_frame(&mut runtime, &mut previous, &mut blackboard).2);

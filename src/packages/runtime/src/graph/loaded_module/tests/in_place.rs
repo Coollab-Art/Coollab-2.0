@@ -419,7 +419,7 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
         pooled.iter().map(|pooled| (**pooled).clone()).collect()
     };
     let bytes_before = runtime.memory_caps_and_use().1.vram;
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     let state = simulation
         .state

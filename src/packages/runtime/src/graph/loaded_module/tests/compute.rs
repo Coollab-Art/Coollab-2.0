@@ -20,7 +20,7 @@ const VALUE_COUNT: i64 = 4;
 #[test]
 fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_gives() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     register_count(&mut blackboard, 1);
     let mut simulation = runtime.instantiate(accumulating_module()).unwrap();
     let first = pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -136,7 +136,7 @@ fn draw(
 #[test]
 fn a_buffer_state_accumulates_across_steps() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
     let reds: Vec<u8> = (0..3)
         .map(|_| pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard)[0])
@@ -154,7 +154,7 @@ fn a_buffer_state_accumulates_across_steps() {
 fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
     let mut runtime = Runtime::new_headless().unwrap();
     let shown = |runtime: &mut Runtime, export_size: Option<ImageSize>| {
-        let mut blackboard = blackboard();
+        let mut blackboard = system_blackboard();
         let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
         (0..3)
             .map(|_| {
@@ -450,7 +450,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             })
             .unwrap();
     }
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     let pixels = runtime
         .with_frame(|ctx| output.to_cpu_image_rgba8(ctx))
