@@ -21,7 +21,6 @@ persistence = {path = "../../packages/persistence"}
 runtime = {path = "../../packages/runtime"}
 scene-format = {path = "../../packages/scene-format"}
 tasks = {path = "../../packages/tasks"}
-# runtime_desc = {path = "../../packages/runtime_desc"}
 utils = {path = "../../packages/utils"}
 values = {path = "../../packages/values"}
 variables = {path = "../../packages/variables"}
@@ -96,6 +95,8 @@ egui_kittest = {workspace = true}
 rmcp = {workspace = true, features = ["client"]}
 # Each test editor's own user data folder.
 tempfile = {workspace = true}
+# Reads the editor's own manifest, to check every crate of ours logs as one.
+toml = {workspace = true}
 tower = {workspace = true, features = ["util"]}
 
 [lints]
