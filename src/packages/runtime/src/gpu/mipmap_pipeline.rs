@@ -15,6 +15,16 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
     largest_side.ilog2() + 1
 }
 
+/// A view of the single mip `level` of `texture`: what a render attachment
+/// or a storage binding addresses.
+pub fn mip_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
+    texture.create_view(&TextureViewDescriptor {
+        base_mip_level: level,
+        mip_level_count: Some(1),
+        ..Default::default()
+    })
+}
+
 // TODO(GPU) Since ISF sampling reads mip 0 only
 // (`132-Texture Sampling and VVISF Parity.md`), mips are consumed solely by the blit's minification and by 3D
 // mipmapped bindings - yet they are regenerated after every write. Worth
@@ -91,16 +101,8 @@ impl MipmapPipeline {
     /// No-op for textures with a single mip level.
     pub fn generate(&self, device: &Device, encoder: &mut CommandEncoder, texture: &wgpu::Texture) {
         for level in 1..texture.mip_level_count() {
-            let source_view = texture.create_view(&TextureViewDescriptor {
-                base_mip_level: level - 1,
-                mip_level_count: Some(1),
-                ..Default::default()
-            });
-            let destination_view = texture.create_view(&TextureViewDescriptor {
-                base_mip_level: level,
-                mip_level_count: Some(1),
-                ..Default::default()
-            });
+            let source_view = mip_view(texture, level - 1);
+            let destination_view = mip_view(texture, level);
 
             let bind_group = device.create_bind_group(&BindGroupDescriptor {
                 label: Some("MipmapPipeline::bind_group"),

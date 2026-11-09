@@ -332,11 +332,7 @@ impl ImageData {
 
         let blitter = ctx.blitter(source.format())?;
 
-        let destination_view = destination.create_view(&wgpu::TextureViewDescriptor {
-            base_mip_level: 0,
-            mip_level_count: Some(1),
-            ..Default::default()
-        });
+        let destination_view = mip_view(&destination, 0);
 
         // Clear destination first; the subsequent blit writes only `destination_rect`.
         ctx.frame
@@ -838,12 +834,7 @@ fn copied(
         ctx.blit(
             &blitter,
             &source.create_view(&Default::default()),
-            &destination.create_view(&wgpu::TextureViewDescriptor {
-                // Render attachment must target exactly one mip level
-                base_mip_level: 0,
-                mip_level_count: Some(1),
-                ..Default::default()
-            }),
+            &mip_view(&destination, 0),
             BlitSettings {
                 destination_rect: Rect::from_size(size),
                 // Same-size blit: Nearest copies texels exactly.

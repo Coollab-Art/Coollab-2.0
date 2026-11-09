@@ -263,12 +263,7 @@ fn writable_attachment(
         || format!("rendering into the attachment at output {output_index}"),
         ctx,
     )?;
-    let view = texture.create_view(&wgpu::TextureViewDescriptor {
-        base_mip_level: 0,
-        mip_level_count: Some(1),
-        ..Default::default()
-    });
-    Ok((image, view))
+    Ok((image, mip_view(&texture, 0)))
 }
 
 /// The `WriteMode` of a pass that loads with `load`.

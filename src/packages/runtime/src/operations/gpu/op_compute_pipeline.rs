@@ -1,3 +1,4 @@
+use crate::operations::gpu::{create_pipeline_layout, resolve_bind_group_layouts};
 use crate::prelude::*;
 
 /// Links a compute shader module into a `wgpu::ComputePipeline`, against the
@@ -14,23 +15,7 @@ pub struct OpComputePipeline {
 
 impl Execute for OpComputePipeline {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        let bind_group_count = self.bind_group_layouts.len() as u32;
-        let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
-        if bind_group_count > max_bind_groups {
-            return Err(user_error!(
-                "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
-            )
-            .fix("use fewer textures and uniforms in the shader"));
-        }
-        let bind_group_layouts = self
-            .bind_group_layouts
-            .iter()
-            .map(|pin| {
-                pin.as_ref()
-                    .map(|pin| Ok(ctx.resolve(pin)?.layout))
-                    .transpose()
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let bind_group_layouts = resolve_bind_group_layouts(&self.bind_group_layouts, ctx)?;
         let compute = ctx.resolve(&self.compute_shader)?;
         let pipeline = self.link(ctx.shared.gpu, &compute, &bind_group_layouts)?;
         Ok(OpOutput::Ready(vec![Data::ComputePipeline(Arc::new(
@@ -64,19 +49,8 @@ impl OpComputePipeline {
         bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
     ) -> Result<wgpu::ComputePipeline> {
         gpu.catch_errors("link compute pipeline", || {
-            let bind_group_layouts_refs = bind_group_layouts
-                .iter()
-                .map(|layout| layout.as_ref())
-                .collect::<Vec<Option<&wgpu::BindGroupLayout>>>();
-
             let pipeline_layout =
-                gpu.device
-                    .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: self.label.as_deref(),
-                        bind_group_layouts: &bind_group_layouts_refs,
-                        immediate_size: 0,
-                    });
-
+                create_pipeline_layout(gpu, self.label.as_deref(), bind_group_layouts);
             gpu.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: self.label.as_deref(),

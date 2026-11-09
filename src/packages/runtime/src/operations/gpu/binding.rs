@@ -164,11 +164,7 @@ impl BoundResource {
 
     /// Through a view of mip 0: a storage binding addresses a single level.
     pub(crate) fn storage(texture: PooledTexture) -> Self {
-        let view = texture.create_view(&wgpu::TextureViewDescriptor {
-            base_mip_level: 0,
-            mip_level_count: Some(1),
-            ..Default::default()
-        });
+        let view = mip_view(&texture, 0);
         BoundResource::Texture {
             _texture: texture,
             view,
@@ -213,6 +209,47 @@ pub(crate) fn regenerate_mipmaps<'a>(
         ctx.generate_mipmaps(&texture)?;
     }
     Ok(())
+}
+
+/// A pipeline's bind group layouts, resolved from their pins (position =
+/// group index; a `None` is an empty `@group(N)`). More groups than the GPU
+/// supports is a user error.
+pub(crate) fn resolve_bind_group_layouts(
+    pins: &[Option<InputPin<DtyBindGroupLayout>>],
+    ctx: &GpuContext,
+) -> Result<Vec<Option<wgpu::BindGroupLayout>>> {
+    let bind_group_count = pins.len() as u32;
+    let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
+    if bind_group_count > max_bind_groups {
+        return Err(user_error!(
+            "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
+        )
+        .fix("use fewer textures and uniforms in the shader"));
+    }
+    pins.iter()
+        .map(|pin| {
+            pin.as_ref()
+                .map(|pin| Ok(ctx.resolve(pin)?.layout))
+                .transpose()
+        })
+        .collect()
+}
+
+/// The layout of a pipeline binding `bind_group_layouts`, to be created
+/// inside the pipeline's `catch_errors`.
+pub(crate) fn create_pipeline_layout(
+    gpu: &GpuDevice,
+    label: Option<&str>,
+    bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
+) -> wgpu::PipelineLayout {
+    let bind_group_layouts: Vec<Option<&wgpu::BindGroupLayout>> =
+        bind_group_layouts.iter().map(Option::as_ref).collect();
+    gpu.device
+        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label,
+            bind_group_layouts: &bind_group_layouts,
+            immediate_size: 0,
+        })
 }
 
 /// One bind group per layout the pipeline was created with, each built over

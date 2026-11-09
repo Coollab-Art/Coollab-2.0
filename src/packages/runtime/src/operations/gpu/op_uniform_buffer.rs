@@ -89,7 +89,7 @@ fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8
             let ValueRef::Float(value) = value else {
                 return Err(mismatch());
             };
-            buffer.extend_from_slice(bytemuck::bytes_of(&(value.0 as f32)));
+            write_floats(buffer, [value.0]);
         }
         ShaderType::Int => {
             let ValueRef::Int(value) = value else {
@@ -165,9 +165,7 @@ fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8
             // (glam packs a Mat3 as 3 tight vec3s, which is *not* the std140
             // layout, so pad each column explicitly.)
             for column in value.0.to_cols_array_2d() {
-                for component in column {
-                    buffer.extend_from_slice(bytemuck::bytes_of(&(component as f32)));
-                }
+                write_floats(buffer, column);
                 buffer.extend_from_slice(&[0u8; 4]);
             }
         }
@@ -175,9 +173,7 @@ fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8
             let ValueRef::Mat4(value) = value else {
                 return Err(mismatch());
             };
-            for component in value.0.to_cols_array() {
-                buffer.extend_from_slice(bytemuck::bytes_of(&(component as f32)));
-            }
+            write_floats(buffer, value.0.to_cols_array());
         }
     }
     Ok(())

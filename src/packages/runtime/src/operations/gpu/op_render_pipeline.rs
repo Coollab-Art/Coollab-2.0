@@ -1,3 +1,4 @@
+use crate::operations::gpu::{create_pipeline_layout, resolve_bind_group_layouts};
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
@@ -37,23 +38,7 @@ pub struct OpRenderPipeline {
 
 impl Execute for OpRenderPipeline {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        let bind_group_count = self.bind_group_layouts.len() as u32;
-        let max_bind_groups = ctx.shared.gpu.device.limits().max_bind_groups;
-        if bind_group_count > max_bind_groups {
-            return Err(user_error!(
-                "the shader needs {bind_group_count} bind groups, but this GPU only supports {max_bind_groups}"
-            )
-            .fix("use fewer textures and uniforms in the shader"));
-        }
-        let bind_group_layouts = self
-            .bind_group_layouts
-            .iter()
-            .map(|pin| {
-                pin.as_ref()
-                    .map(|pin| Ok(ctx.resolve(pin)?.layout))
-                    .transpose()
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let bind_group_layouts = resolve_bind_group_layouts(&self.bind_group_layouts, ctx)?;
         let vertex = ctx.resolve(&self.vertex_shader)?;
         let fragment = ctx.resolve(&self.fragment_shader)?;
         let vertex_buffer_layouts: Vec<_> = self
@@ -120,18 +105,8 @@ impl OpRenderPipeline {
         vertex_buffer_layouts: &[Option<wgpu::VertexBufferLayout>],
     ) -> Result<wgpu::RenderPipeline> {
         gpu.catch_errors("link render pipeline", || {
-            let bind_group_layouts_refs = bind_group_layouts
-                .iter()
-                .map(|layout| layout.as_ref())
-                .collect::<Vec<Option<&wgpu::BindGroupLayout>>>();
-
             let pipeline_layout =
-                gpu.device
-                    .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: self.label.as_deref(),
-                        bind_group_layouts: &bind_group_layouts_refs,
-                        immediate_size: 0,
-                    });
+                create_pipeline_layout(gpu, self.label.as_deref(), bind_group_layouts);
 
             let targets: Vec<Option<wgpu::ColorTargetState>> = self
                 .color_targets
