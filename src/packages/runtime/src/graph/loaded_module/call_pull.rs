@@ -1,3 +1,11 @@
+// TODO(Runtime) every per-op table here is a `Vec` indexed by `op.0`, sized to
+// the function's operations: an `OpTable<T>` indexed by `OpIndex` would hold
+// that invariant in one place, and this `expect` would go.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
+)]
+
 use super::loaded_function::LoadedFunction;
 use super::state::{CallMemory, CallPath, PullKind, SimulationState, StateAccess};
 use super::{CallOutput, CallScope, LoadedModule, PlannedOutput, Pulled};

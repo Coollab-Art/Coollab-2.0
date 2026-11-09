@@ -1,6 +1,7 @@
 use crate::operations::text::font_unit_pin::DtyFontUnit;
 use crate::prelude::*;
 use runtime_derive::EnumDataType;
+use utils::lock;
 use values::EnumValueBridge;
 use values::prelude::FontUnit;
 
@@ -77,9 +78,7 @@ impl Execute for OpShapeText {
             }
         }
 
-        let mut font_system = font_system
-            .lock()
-            .map_err(|_| internal_error!("Shape-Text: the font system mutex was poisoned"))?;
+        let mut font_system = lock(&font_system);
 
         // The buffer metrics are a default; each span overrides them.
         let mut buffer = cosmic_text::Buffer::new(
@@ -189,7 +188,13 @@ impl Execute for OpShapeText {
                     translation,
                     scale,
                     rotation,
-                    color: std::array::from_fn(|i| span_color[i] * color[i]),
+                    color: {
+                        let mut final_color = span_color;
+                        for (component, own) in final_color.iter_mut().zip(color) {
+                            *component *= own;
+                        }
+                        final_color
+                    },
                 });
                 max_x = max_x.max(physical.x as f32 + glyph.w);
             }

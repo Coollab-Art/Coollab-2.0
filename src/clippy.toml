@@ -4,6 +4,7 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-print-in-tests = true
 allow-dbg-in-tests = true
+allow-indexing-slicing-in-tests = true
 
 # `warn!` and `error!` are written only by the editor's error sink (`guidelines/GENERAL.md`, Logging).
 # The editor has its own `clippy.toml`, so this reaches the packages only.

@@ -66,7 +66,13 @@ impl AudioBuffer {
         let channel_count = self.channels.len();
         for (i, &sample) in data.iter().enumerate() {
             let channel = i % channel_count;
-            self.channels[channel][self.write_pos] = sample;
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "`channel` is below the channel count, and `write_pos` below `capacity`, every channel's length"
+            )]
+            {
+                self.channels[channel][self.write_pos] = sample;
+            }
             if channel == channel_count - 1 {
                 self.write_pos = (self.write_pos + 1) % self.capacity;
                 self.total_written = (self.total_written + 1).min(self.capacity);
@@ -81,19 +87,18 @@ impl AudioBuffer {
         }
         let available = self.total_written;
         for channel in &mut self.channels {
-            let mut new_buf = vec![0.0; new_capacity];
             // Copy existing samples into the beginning of the new buffer, in order
             let to_copy = available.min(self.capacity);
             let start = (self.write_pos + self.capacity - to_copy) % self.capacity;
-            #[expect(
-                clippy::needless_range_loop,
-                reason = "`i` also computes `src_idx`, the wrapped source index, so indexing keeps both from one counter"
-            )]
-            for i in 0..to_copy {
-                let src_idx = (start + i) % self.capacity;
-                new_buf[i] = channel[src_idx];
-            }
-            *channel = new_buf;
+            *channel = channel
+                .iter()
+                .cycle()
+                .skip(start)
+                .take(to_copy)
+                .copied()
+                .chain(std::iter::repeat(0.0))
+                .take(new_capacity)
+                .collect();
         }
         self.write_pos = available.min(self.capacity);
         self.capacity = new_capacity;
@@ -109,19 +114,15 @@ impl AudioBuffer {
         self.channels
             .iter()
             .map(|channel| {
-                let mut result = vec![0.0; count];
                 let to_read = count.min(available);
                 let start = if available >= to_read {
                     (self.write_pos + self.capacity - to_read) % self.capacity
                 } else {
                     0
                 };
-                let dest_offset = count - to_read;
-                for i in 0..to_read {
-                    let idx = (start + i) % self.capacity;
-                    result[dest_offset + i] = channel[idx];
-                }
-                result
+                std::iter::repeat_n(0.0, count - to_read)
+                    .chain(channel.iter().cycle().skip(start).take(to_read).copied())
+                    .collect()
             })
             .collect()
     }
@@ -269,9 +270,9 @@ impl AudioCapture {
     /// Returns a copy so the mutex is released immediately and the audio callback thread can keep writing.
     /// Automatically grows the ring buffer if needed.
     fn latest_n_samples(&self, count: u32) -> Vec<Vec<f32>> {
-        let mut buf = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
-        buf.grow_if_necessary(count as usize);
-        buf.latest_samples(count as usize)
+        let mut buffer = lock(&self.buffer);
+        buffer.grow_if_necessary(count as usize);
+        buffer.latest_samples(count as usize)
     }
 
     /// Version counter, incremented each time new audio data arrives.
@@ -281,17 +282,13 @@ impl AudioCapture {
     }
 
     pub fn buffer_size(&self) -> u32 {
-        self.buffer
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .capacity as u32
+        lock(&self.buffer).capacity as u32
     }
 
     /// Ensure the ring buffer can hold at least `duration` worth of samples. Preserves existing data.
     pub fn ensure_buffer_duration(&self, duration: Duration) {
         let needed = (duration.as_secs_f32() * self.sample_rate_in_hertz as f32) as usize;
-        let mut buf = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
-        buf.grow_if_necessary(needed);
+        lock(&self.buffer).grow_if_necessary(needed);
     }
 
     /// Called once per frame: logs what the stream went through that needs
@@ -453,6 +450,18 @@ fn device_name(device: &cpal::Device) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ring that wrapped reads back oldest first, zero-padded in front
+    /// when more is asked than it holds, and keeps that order when it grows.
+    #[test]
+    fn a_wrapped_ring_reads_back_in_order() {
+        let mut buffer = AudioBuffer::new(1, 4);
+        buffer.write_interleaved(&[1., 2., 3., 4., 5., 6.]);
+        assert_eq!(buffer.latest_samples(3), [vec![4., 5., 6.]]);
+        assert_eq!(buffer.latest_samples(6), [vec![0., 0., 3., 4., 5., 6.]]);
+        buffer.grow_if_necessary(8);
+        assert_eq!(buffer.latest_samples(4), [vec![3., 4., 5., 6.]]);
+    }
 
     /// What the user can't act on is counted or flagged, never shown; what
     /// they can is a failure that says what to do.

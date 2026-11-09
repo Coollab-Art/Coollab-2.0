@@ -17,6 +17,9 @@
 // Proving a `Simulation` is `Send` (a worker instantiates one) unfolds every
 // op and wgpu's types deeper than the default limit of 128.
 #![recursion_limit = "256"]
+// Never panic, even on programming errors (`guidelines/GENERAL.md`): an index
+// out of range is one more panic to refuse. Test code is exempt (`clippy.toml`).
+#![warn(clippy::indexing_slicing)]
 
 // Lets the `EnumDataType` derive's emitted `::runtime::...` paths resolve when
 // the deriving enum is defined inside this crate.

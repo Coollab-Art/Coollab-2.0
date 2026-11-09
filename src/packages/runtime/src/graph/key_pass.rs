@@ -171,7 +171,10 @@ pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
 
 /// The key of `op`'s outputs this pull.
 pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
-    let config = ctx.config_keys[op.0];
+    let config = *ctx
+        .config_keys
+        .get(op.0)
+        .with_internal_context(|| format!("{op:?} has no configuration key"))?;
     match key_kind(operation) {
         KeyKind::Pure => pure_key(config, operation, ctx),
         KeyKind::Switcher => {

@@ -39,26 +39,20 @@ fn parse_inline_markdown(
     font_unit: FontUnit,
     color: [f32; 4],
 ) -> Vec<RichChar> {
-    let chars: Vec<char> = input.chars().collect();
-    let len = chars.len();
-    let mut result = Vec::with_capacity(len);
-    let mut i = 0;
+    let mut result = Vec::with_capacity(input.len());
+    let mut characters = input.chars().peekable();
     let mut bold = false;
     let mut italic = false;
 
-    while i < len {
-        let ch = chars[i];
-
+    while let Some(character) = characters.next() {
         // Check for `*` or `_` delimiter sequences.
-        if ch == '*' || ch == '_' {
-            let delimiter = ch;
-            let run_start = i;
-            while i < len && chars[i] == delimiter {
-                i += 1;
+        if character == '*' || character == '_' {
+            let mut run_length = 1;
+            while characters.next_if_eq(&character).is_some() {
+                run_length += 1;
             }
-            let run_len = i - run_start;
 
-            match run_len {
+            match run_length {
                 1 => italic = !italic,
                 2 => bold = !bold,
                 _ => {
@@ -71,7 +65,7 @@ fn parse_inline_markdown(
         }
 
         result.push(RichChar {
-            character: ch,
+            character,
             bold,
             italic,
             font_size,
@@ -81,7 +75,6 @@ fn parse_inline_markdown(
             scale: [1.0, 1.0],
             rotation: 0.0,
         });
-        i += 1;
     }
 
     result

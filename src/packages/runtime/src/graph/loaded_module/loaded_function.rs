@@ -1,3 +1,9 @@
+// TODO(Runtime) see `call_pull.rs`: an `OpTable<T>` indexed by `OpIndex`.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
+)]
+
 use crate::graph::key_pass::{ExternalLeaf, Leaf, key_kind};
 use crate::graph::PullKind;
 use crate::operations::FunctionId;

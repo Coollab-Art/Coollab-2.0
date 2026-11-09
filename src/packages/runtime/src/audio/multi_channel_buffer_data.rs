@@ -14,7 +14,10 @@ impl MultiChannelBufferData {
     /// Channels of unequal lengths are our bug.
     pub fn new(channels: Vec<Arc<Vec<f32>>>) -> Result<Self> {
         let lengths: Vec<usize> = channels.iter().map(|channel| channel.len()).collect();
-        if lengths.iter().any(|&length| Some(&length) != lengths.first()) {
+        if lengths
+            .iter()
+            .any(|&length| Some(&length) != lengths.first())
+        {
             return Err(internal_error!(
                 "a multi-channel buffer's channels are of unequal lengths: {lengths:?}"
             ));

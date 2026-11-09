@@ -187,10 +187,15 @@ fn query_vulkan_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
         budget_in_bytes: 0,
         usage_in_bytes: 0,
     };
-    for (index, heap) in heaps.memory_heaps_as_slice().iter().enumerate() {
+    let heaps_with_budget = heaps
+        .memory_heaps_as_slice()
+        .iter()
+        .zip(budget.heap_budget)
+        .zip(budget.heap_usage);
+    for ((heap, heap_budget), heap_usage) in heaps_with_budget {
         if heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL) {
-            report.budget_in_bytes += budget.heap_budget[index];
-            report.usage_in_bytes += budget.heap_usage[index];
+            report.budget_in_bytes += heap_budget;
+            report.usage_in_bytes += heap_usage;
         }
     }
     Some(report).filter(|report| report.budget_in_bytes > 0)

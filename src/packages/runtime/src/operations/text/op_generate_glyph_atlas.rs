@@ -1,5 +1,6 @@
 use crate::image_data::{ColorSpace, CpuImage, ImageData};
 use crate::prelude::*;
+use utils::lock;
 
 /// Packs the glyphs of `layout` into one image, in the order the layout meets
 /// them.
@@ -17,9 +18,7 @@ impl Execute for OpGenerateGlyphAtlas {
         let font_system = ctx.resolve(&self.font_system)?;
         let layout = ctx.resolve(&self.layout)?;
 
-        let mut font_system = font_system.lock().map_err(|_| {
-            internal_error!("Generate-Glyph-Atlas: the font system mutex was poisoned")
-        })?;
+        let mut font_system = lock(&font_system);
         let mut allocator = etagere::AtlasAllocator::new(etagere::size2(ATLAS_SIZE, ATLAS_SIZE));
         let mut atlas = image::RgbaImage::new(ATLAS_SIZE as u32, ATLAS_SIZE as u32);
         let mut swash_cache = cosmic_text::SwashCache::new();
