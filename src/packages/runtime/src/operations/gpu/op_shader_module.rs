@@ -37,6 +37,18 @@ impl Execute for OpShaderModule {
     }
 }
 
+impl OpTraits for OpShaderModule {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 /// Captures wgpu's async errors, which `create_shader_module` alone
 /// would not surface (see `27-Wgpu Error Handling.md`).
 fn make_shader_module(

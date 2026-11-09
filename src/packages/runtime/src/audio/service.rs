@@ -3,6 +3,7 @@ use crate::prelude::*;
 use derivative::Derivative;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+use utils::lock;
 
 /// What the leases share: how long a buffer each needs, so the capture is
 /// sized for the longest.
@@ -34,7 +35,7 @@ impl AudioLeases {
     /// Registers a need for `duration` of audio, kept until the lease is
     /// dropped. Cheap and thread-safe: the device opens on the next poll.
     pub fn lease(&self, duration: Duration) -> AudioLease {
-        let mut leases = utils::lock(&self.leases);
+        let mut leases = lock(&self.leases);
         let id = leases.next_id;
         leases.next_id += 1;
         leases.revision += 1;
@@ -59,7 +60,7 @@ pub struct AudioLease {
 impl Drop for AudioLease {
     fn drop(&mut self) {
         if let Some(leases) = self.leases.upgrade() {
-            let mut leases = utils::lock(&leases);
+            let mut leases = lock(&leases);
             leases.revision += 1;
             leases.durations.retain(|(id, _)| *id != self.id);
         }
@@ -105,7 +106,7 @@ impl AudioService {
     /// went through and reconnect if lost.
     pub fn poll(&mut self) {
         let (longest, revision) = {
-            let leases = utils::lock(&self.leases);
+            let leases = lock(&self.leases);
             (leases.longest(), leases.revision)
         };
         let Some(duration) = longest else {
@@ -156,7 +157,7 @@ impl AudioService {
 
     /// Only has effect while some simulation needs audio.
     pub fn set_device(&mut self, device: &AudioDeviceInfo) -> Result<()> {
-        let Some(duration) = utils::lock(&self.leases).longest() else {
+        let Some(duration) = lock(&self.leases).longest() else {
             return Ok(());
         };
         self.capture = Some(AudioCapture::new_from_device_info(device, duration)?);

@@ -12,7 +12,7 @@ pub struct OpInputs<'a> {
     pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
     pub(crate) store: &'a CacheStore,
-    pub(crate) keys: &'a [Option<Key>],
+    pub(crate) op_keys: &'a [Option<Key>],
     pub(crate) sources: &'a [Source],
     pub(crate) constant_keys: &'a [Option<Key>],
     pub(crate) argument_keys: &'a [Key],
@@ -41,7 +41,7 @@ impl<'a> OpInputs<'a> {
     /// `op`'s outputs kept past this pull: the function's root's, or the
     /// store's.
     fn kept_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
-        let key = self.keys.get(op.0).copied().flatten();
+        let key = self.op_keys.get(op.0).copied().flatten();
         if let Some(outputs) = self.root_outputs.get(op.0).and_then(Option::as_ref)
             && Some(outputs.key) == key
         {
@@ -85,7 +85,7 @@ impl<'a> OpInputs<'a> {
     ) -> Result<Key> {
         match from {
             OutputPinRef::Operation { op, .. } => self
-                .keys
+                .op_keys
                 .get(op.0)
                 .copied()
                 .flatten()
@@ -171,7 +171,7 @@ pub(crate) fn render_size_key(render_size: Option<ImageSize>) -> Result<Key> {
 fn variable<'a>(variables: &'a dyn VariableStore, id: &VariableId) -> Result<&'a NamedVariable> {
     variables
         .get(id)
-        .with_context(|| format!("value pin's variable '{id}' not found"))
+        .with_internal_context(|| format!("value pin's variable '{id}' not found"))
 }
 
 /// A graph producing a value rather than an image has no render size, so

@@ -330,7 +330,7 @@ impl Runtime {
             )
         };
         if let Some(held) = held {
-            simulation.hold_step_jobs(held);
+            simulation.replace_held_jobs(held);
         }
         let evaluation = evaluation
             .map(|evaluation| evaluation.map(|step_warnings| simulation.warnings = step_warnings));
@@ -382,7 +382,7 @@ impl Runtime {
             },
         );
         if let Some(held) = held {
-            simulation.hold_render_jobs(held);
+            simulation.extend_held_jobs(held);
         }
         evaluation
     }
@@ -409,7 +409,7 @@ impl Runtime {
             },
         );
         if let Some(held) = held {
-            simulation.hold_render_jobs(held);
+            simulation.extend_held_jobs(held);
         }
         evaluation
     }
@@ -435,7 +435,7 @@ impl Runtime {
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<CallOutput>, &mut FrameContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<Evaluation<T>>, Option<HashMap<Key, JobHandle>>) {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             if let Err(recovery) = self.recover_from_device_loss() {
@@ -472,7 +472,7 @@ impl Runtime {
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<CallOutput>, &mut FrameContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<Evaluation<T>>, HashMap<Key, JobHandle>) {
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.

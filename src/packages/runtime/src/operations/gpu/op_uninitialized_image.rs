@@ -28,6 +28,18 @@ impl Execute for OpUninitializedImage {
     }
 }
 
+impl OpTraits for OpUninitializedImage {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 /// The texture an `OpUninitializedImage` acquires. Rendering is allowed only
 /// for a format that supports it (`with_render_usage_where_supported`).
 pub(crate) fn uninitialized_image_spec(

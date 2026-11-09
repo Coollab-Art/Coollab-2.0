@@ -19,6 +19,18 @@ impl Execute for OpUninitializedDepth {
     }
 }
 
+impl OpTraits for OpUninitializedDepth {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 /// The texture an `OpUninitializedDepth` acquires.
 pub(crate) fn uninitialized_depth_spec(
     size: ImageSize,

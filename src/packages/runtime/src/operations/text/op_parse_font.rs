@@ -1,4 +1,4 @@
-use crate::jobs::{Job, JobLane};
+use crate::jobs::{Job, JobLane, Placeholder};
 use crate::prelude::*;
 use cosmic_text::FontSystem;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -9,10 +9,10 @@ pub struct OpParseFont {
     pub data: InputPin<DtyBytes>,
 }
 
-impl Execute for OpParseFont {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+impl ExecuteJob for OpParseFont {
+    fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let bytes = ctx.resolve(&self.data)?.0;
-        Ok(OpOutput::Job(Job {
+        Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
             run: Box::new(move || {
@@ -20,8 +20,20 @@ impl Execute for OpParseFont {
                     &bytes,
                 ))))])
             }),
-        }))
+        })
     }
+}
+
+impl OpTraits for OpParseFont {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: Some(Placeholder::DefaultFont),
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
 }
 
 /// The default font, built once: what stands in for a font still loading.

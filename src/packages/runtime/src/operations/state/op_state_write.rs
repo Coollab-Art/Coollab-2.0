@@ -35,3 +35,15 @@ impl Execute for OpStateWrite {
         Ok(OpOutput::Ready(vec![]))
     }
 }
+
+impl OpTraits for OpStateWrite {
+    const TRAITS: Traits<Self> = Traits {
+        sink: true,
+        callee_output: false,
+        warmable: false,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}

@@ -1,4 +1,4 @@
-use crate::jobs::{Job, JobLane};
+use crate::jobs::{Job, JobLane, Placeholder};
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
@@ -22,17 +22,29 @@ pub fn is_image_file(path: &std::path::Path) -> bool {
         .is_some_and(|extension| image_file_extensions().contains(&extension.as_str()))
 }
 
-impl Execute for OpDecodeImage {
+impl ExecuteJob for OpDecodeImage {
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let bytes = ctx.resolve(&self.data)?.0;
         let key = ctx.output_key(0);
-        Ok(OpOutput::Job(Job {
+        Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
             run: Box::new(move || Ok(vec![Data::Image(decode(&bytes, key)?)])),
-        }))
+        })
     }
+}
+
+impl OpTraits for OpDecodeImage {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: Some(Placeholder::TransparentImage),
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
 }
 
 /// `bytes` decoded, as an image of `key`.

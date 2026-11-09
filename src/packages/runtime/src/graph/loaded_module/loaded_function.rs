@@ -4,8 +4,8 @@
     reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
 )]
 
-use crate::graph::key_pass::{ExternalLeaf, Leaf, key_kind};
 use crate::graph::PullKind;
+use crate::graph::key_pass::{ExternalLeaf, Leaf};
 use crate::operations::FunctionId;
 use crate::prelude::*;
 use std::collections::{BTreeSet, HashSet};
@@ -24,8 +24,11 @@ pub(super) struct LoadedFunction {
     pub(super) leaves: Vec<ExternalLeaf>,
     /// An op of the function, or of a function it calls, is a job: its
     /// output may be loading.
-    pub(super) runs_jobs: bool,
+    pub(super) may_run_jobs: bool,
 }
+
+/// An op reading an output, by the output: its op and its index.
+type ReaderOfOutput = HashMap<(OpIndex, usize), OpIndex>;
 
 /// What `LoadedModule::load` derives from a function, so a pull only reads
 /// it: which ops a pull may run, which outputs may outlive it, and when the
@@ -44,6 +47,8 @@ pub(super) struct ExecutionPlan {
     /// one a consumer re-reads while it stays valid. Never a sink
     /// (`219-Cache Store.md`).
     pub(super) publishes: Vec<bool>,
+    /// Each op's distinct operands (`Operation::input_operations`).
+    pub(super) operands: Vec<Vec<OpIndex>>,
     /// The consumer with the highest index: after it ran, an unpublished
     /// output is dropped and its memory free for the next op.
     pub(super) last_reader: Vec<Option<OpIndex>>,
@@ -53,7 +58,7 @@ pub(super) struct ExecutionPlan {
     /// transients before that reader runs, which may then own it and write
     /// into it in place - when no earlier reader kept a reference to it
     /// (`225-Ownership and In-Place Writes.md`).
-    pub(super) handed_over: HashMap<(OpIndex, usize), OpIndex>,
+    pub(super) handed_over: ReaderOfOutput,
     /// The op reads a file, or is downstream of one that does: its result
     /// can fail for a reason that comes and goes - a missing file, in a
     /// scene not shown - so a warm-up failure is left for the frame that
@@ -63,7 +68,7 @@ pub(super) struct ExecutionPlan {
     /// which the op's key folds in: its own inputs do not show it.
     pub(super) callee_leaves: Vec<Vec<ExternalLeaf>>,
     /// A function the op calls runs jobs.
-    pub(super) calls_jobs: Vec<bool>,
+    pub(super) calls_job_functions: Vec<bool>,
 }
 
 impl LoadedFunction {
@@ -97,26 +102,26 @@ impl LoadedFunction {
             .collect();
         let (op_leaves, callee_leaves) =
             op_leaves(&function, |id| Ok(callee(id)?.leaves.as_slice()))?;
-        let calls_jobs = function
+        let calls_job_functions = function
             .operations
             .iter()
             .map(|operation| {
                 let callees = operation.call_slots(&function)?.functions();
                 callees
                     .into_iter()
-                    .map(|id| Ok(callee(id)?.runs_jobs))
+                    .map(|id| Ok(callee(id)?.may_run_jobs))
                     .collect::<Result<Vec<bool>>>()
                     .map(|runs| runs.contains(&true))
             })
             .collect::<Result<Vec<bool>>>()?;
-        let runs_jobs =
-            calls_jobs.contains(&true) || function.operations.iter().any(Operation::is_job);
-        let plan = ExecutionPlan::new(&function, &op_leaves, callee_leaves, calls_jobs);
+        let may_run_jobs = calls_job_functions.contains(&true)
+            || function.operations.iter().any(Operation::is_job);
+        let plan = ExecutionPlan::new(&function, &op_leaves, callee_leaves, calls_job_functions);
         let leaves = external_leaves(&function, &plan.reachable_in_step, &op_leaves);
         Ok(Self {
             plan,
             leaves,
-            runs_jobs,
+            may_run_jobs,
             function,
             config_keys,
             constant_keys,
@@ -124,10 +129,9 @@ impl LoadedFunction {
     }
 }
 
-/// `operation`'s configuration. A state read's folds its state's
-/// declaration, which says what its op does not: which initial a miss
-/// outputs - two functions declaring one id with two initials read two
-/// values, from a store every simulation shares.
+/// `operation`'s configuration. A state read's includes its state's
+/// declaration, so two functions whose reads differ only in their initial
+/// value key differently in the store every simulation shares.
 fn config_key(function: &Function, operation: &Operation) -> Result<Key> {
     match operation {
         Operation::StateRead(read) => Ok(Key::of(&(operation, function.state(read.id)?))),
@@ -150,8 +154,9 @@ fn op_leaves<'a>(
     // In index order, so an op's operands are done before it.
     let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
     for operation in &function.operations {
-        let mut own: HashSet<Leaf> = key_kind(operation)
-            .leaf()
+        let mut own: HashSet<Leaf> = operation
+            .key_kind()
+            .external_leaf()
             .map(Leaf::External)
             .into_iter()
             .collect();
@@ -179,7 +184,7 @@ fn op_leaves<'a>(
 }
 
 /// What the function reads from outside: every reachable op's, and a source
-/// it returns as is, but its arguments, which its callers key themselves.
+/// it returns as is, except its arguments, which its callers key themselves.
 fn external_leaves(
     function: &Function,
     reachable: &[bool],
@@ -219,7 +224,7 @@ impl ExecutionPlan {
         function: &Function,
         op_leaves: &[HashSet<Leaf>],
         callee_leaves: Vec<Vec<ExternalLeaf>>,
-        calls_jobs: Vec<bool>,
+        calls_job_functions: Vec<bool>,
     ) -> Self {
         let count = function.operations.len();
         let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
@@ -234,85 +239,120 @@ impl ExecutionPlan {
             }
             reachable_ops(function, &is_output)
         };
-        let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); count];
-        // Per output, the last op reading it so far.
-        let mut output_last_reader: HashMap<(OpIndex, usize), OpIndex> = HashMap::new();
-        for (index, operation) in function.operations.iter().enumerate() {
-            if !reachable[index] {
-                continue;
-            }
-            let consumer = OpIndex(index);
-            for from in operation.inputs() {
-                if let OutputPinRef::Operation { op, output } = from {
-                    output_last_reader.insert((op, output), consumer);
-                    if consumers[op.0].last() != Some(&consumer) {
-                        consumers[op.0].push(consumer);
-                    }
-                }
-            }
-        }
-        // A job's output too: it is slow to compute again, and what stands
-        // in for the op while its next job runs is found there.
-        let publishes = (0..count)
-            .map(|index| {
-                let operation = &function.operations[index];
-                reachable[index]
-                    && !operation.is_sink()
-                    && !operation.is_callee_output()
-                    && (is_root[index]
-                        || operation.is_job()
-                        || consumers[index]
-                            .iter()
-                            .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
-            })
-            .collect::<Vec<bool>>();
-        // To the last reader in a step's order, whatever the number of
-        // readers: a render runs a subset of the step's ops in the same
-        // order, so when it runs that reader, no op reading the output runs
-        // after it either. A reader taking it on one pin while another pin
-        // reads it would write what it reads, so it must read it on one pin.
-        let handed_over = output_last_reader
-            .into_iter()
-            .filter(|&((op, output), reader)| {
-                let reading_pins = function.operations[reader.0]
-                    .inputs()
-                    .into_iter()
-                    .filter(|&from| from == OutputPinRef::Operation { op, output })
-                    .count();
-                !is_root[op.0] && !publishes[op.0] && reading_pins == 1
-            })
-            .collect();
-        let last_reader = consumers
+        let (consumers, output_last_reader) = readers(function, &reachable);
+        let publishes = publishing_ops(function, &reachable, &is_root, &consumers, op_leaves);
+        let handed_over = handed_over_outputs(function, output_last_reader, &is_root, &publishes);
+        let operands: Vec<Vec<OpIndex>> = function
+            .operations
             .iter()
-            .map(|consumers| {
-                consumers
-                    .iter()
-                    .map(|consumer| consumer.0)
-                    .max()
-                    .map(OpIndex)
-            })
+            .map(Operation::input_operations)
             .collect();
-        // In index order, so an op's operands are done before it.
-        let mut reads_files = vec![false; count];
-        for (index, operation) in function.operations.iter().enumerate() {
-            reads_files[index] = matches!(operation, Operation::LoadFile(_))
-                || operation
-                    .input_operations()
-                    .iter()
-                    .any(|operand| reads_files[operand.0]);
-        }
         Self {
+            reads_files: file_reading_ops(function, &operands),
+            operands,
             reachable_in_step: reachable,
             reachable_in_render,
             is_root,
             publishes,
-            last_reader,
+            last_reader: last_readers(&consumers),
             handed_over,
-            reads_files,
             callee_leaves,
-            calls_jobs,
+            calls_job_functions,
         }
     }
+}
+
+/// Each op's consumers among the `reachable` ops, in index order, and the
+/// last of them reading each output.
+fn readers(function: &Function, reachable: &[bool]) -> (Vec<Vec<OpIndex>>, ReaderOfOutput) {
+    let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); function.operations.len()];
+    let mut output_last_reader = ReaderOfOutput::new();
+    for (index, operation) in function.operations.iter().enumerate() {
+        if !reachable[index] {
+            continue;
+        }
+        let consumer = OpIndex(index);
+        for from in operation.inputs() {
+            if let OutputPinRef::Operation { op, output } = from {
+                output_last_reader.insert((op, output), consumer);
+                if consumers[op.0].last() != Some(&consumer) {
+                    consumers[op.0].push(consumer);
+                }
+            }
+        }
+    }
+    (consumers, output_last_reader)
+}
+
+/// `ExecutionPlan::publishes`: a root's output, a job's - slow to compute
+/// again, and what stands in for the op while its next job runs is found
+/// there - and one a consumer re-reads while it stays valid, its key moving
+/// with fewer leaves than the consumer's.
+fn publishing_ops(
+    function: &Function,
+    reachable: &[bool],
+    is_root: &[bool],
+    consumers: &[Vec<OpIndex>],
+    op_leaves: &[HashSet<Leaf>],
+) -> Vec<bool> {
+    function
+        .operations
+        .iter()
+        .enumerate()
+        .map(|(index, operation)| {
+            reachable[index]
+                && !operation.is_sink()
+                && !operation.is_callee_output()
+                && (is_root[index]
+                    || operation.is_job()
+                    || consumers[index]
+                        .iter()
+                        .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
+        })
+        .collect()
+}
+
+/// `ExecutionPlan::handed_over`. To the last reader in a step's order,
+/// whatever the number of readers: a render runs a subset of the step's ops
+/// in the same order, so when it runs that reader, no op reading the output
+/// runs after it either. A reader taking it on one pin while another pin
+/// reads it would write what it reads, so it must read it on one pin.
+fn handed_over_outputs(
+    function: &Function,
+    output_last_reader: ReaderOfOutput,
+    is_root: &[bool],
+    publishes: &[bool],
+) -> ReaderOfOutput {
+    output_last_reader
+        .into_iter()
+        .filter(|&((op, output), reader)| {
+            let reading_pins = function.operations[reader.0]
+                .inputs()
+                .into_iter()
+                .filter(|&from| from == OutputPinRef::Operation { op, output })
+                .count();
+            !is_root[op.0] && !publishes[op.0] && reading_pins == 1
+        })
+        .collect()
+}
+
+/// `ExecutionPlan::last_reader`, from each op's `consumers`.
+fn last_readers(consumers: &[Vec<OpIndex>]) -> Vec<Option<OpIndex>> {
+    consumers
+        .iter()
+        .map(|consumers| consumers.iter().max_by_key(|consumer| consumer.0).copied())
+        .collect()
+}
+
+/// `ExecutionPlan::reads_files`.
+fn file_reading_ops(function: &Function, operands: &[Vec<OpIndex>]) -> Vec<bool> {
+    // In index order, so an op's operands are done before it.
+    let mut reads_files = vec![false; function.operations.len()];
+    for (index, operation) in function.operations.iter().enumerate() {
+        reads_files[index] =
+            operation.reads_files() || operands[index].iter().any(|operand| reads_files[operand.0]);
+    }
+    reads_files
 }
 
 fn source_leaf(source: &Source) -> Option<Leaf> {
@@ -326,7 +366,7 @@ fn source_leaf(source: &Source) -> Option<Leaf> {
     }
 }
 
-// Every operand must come before its consumer, and every index must be in
+/// Every operand must come before its consumer, and every index must be in
 /// range: what codegen guarantees (`Function::add_operation`) and the
 /// executor relies on, so a violation is a compiler bug.
 fn verify_operand_order(function: &Function) -> Result<()> {

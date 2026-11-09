@@ -175,6 +175,7 @@ impl ModuleBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operations::input_pin::InputPin;
     use std::collections::BTreeMap;
     use values::prelude::{TimeMetadata, TimeValue, ValueWithMetadata};
 
@@ -182,9 +183,7 @@ mod tests {
         Function {
             operations: vec![Operation::PerChannel(OpPerChannel {
                 label: None,
-                audio: crate::operations::input_pin::InputPin::new(OutputPinRef::Source(
-                    SourceIndex(0),
-                )),
+                audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
                 body: callee,
             })],
             sources: vec![Source::GraphInput {
@@ -254,5 +253,37 @@ mod tests {
         let caller = module.add(calling(callee)).unwrap();
         assert_ne!(caller, callee);
         assert_eq!(module.functions.len(), 2);
+    }
+
+    #[test]
+    fn two_functions_differing_only_in_a_pin_source_are_two_functions() {
+        let flat_color_of = |color: usize| Function {
+            operations: vec![Operation::FlatColorImage(OpFlatColorImage {
+                label: None,
+                color: InputPin::new(OutputPinRef::Source(SourceIndex(color))),
+                size: InputPin::new(OutputPinRef::Source(SourceIndex(2))),
+            })],
+            sources: vec![
+                Source::GraphInput {
+                    slot: 0,
+                    data_type: DataType::Color,
+                },
+                Source::GraphInput {
+                    slot: 1,
+                    data_type: DataType::Color,
+                },
+                Source::RenderSize,
+            ],
+            output: Some(OutputPinRef::Operation {
+                op: OpIndex(0),
+                output: 0,
+            }),
+            ..Function::default()
+        };
+        let mut module = ModuleBuilder::new();
+        assert_ne!(
+            module.add(flat_color_of(0)).unwrap(),
+            module.add(flat_color_of(1)).unwrap()
+        );
     }
 }

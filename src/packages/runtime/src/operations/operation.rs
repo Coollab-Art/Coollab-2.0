@@ -1,10 +1,11 @@
 //! The generated, executable ops. `Operation` is the closed opcode set, one
-//! variant per `Op*` struct, run through `Execute`. Each variant
+//! variant per `Op*` struct, run through `Execute` or, for a job, through
+//! `ExecuteJob`; each kind answers its `Traits` in its own file. Each variant
 //! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::graph::{Execute, GpuContext, OpOutput};
+use crate::graph::{Execute, ExecuteJob, KeyKind, OpTraits};
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
 use crate::operations::video_player_unsupported;
@@ -86,8 +87,9 @@ pub enum Operation {
     VideoPlayer(OpVideoPlayer),
 }
 
-/// `$body` for whichever op `$operation` is, bound to `$op`: the one place
-/// every variant is listed for running an op, so a new one cannot be missed.
+/// `$body` for whichever op `$operation` is, bound to `$op`: what an op says
+/// in its own file, the same for every kind. Running it goes through
+/// `Operation::runs_as`, which lists the job kinds apart.
 macro_rules! for_each_operation {
     ($operation:expr, $op:ident => $body:expr) => {
         match $operation {
@@ -146,9 +148,66 @@ macro_rules! for_each_operation {
 }
 
 impl Operation {
-    /// Runs the op: what the runtime calls. See [`Execute::execute`].
-    pub fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        for_each_operation!(self, op => op.execute(ctx))
+    /// How the op runs: the one place job ops are listed apart, so which
+    /// trait a kind implements is what makes it a job.
+    pub(crate) fn runs_as(&self) -> RunsAs<'_> {
+        match self {
+            Operation::LoadFile(op) => RunsAs::Job(op),
+            Operation::DecodeImage(op) => RunsAs::Job(op),
+            Operation::ParseFont(op) => RunsAs::Job(op),
+            Operation::RenderPass(op) => RunsAs::Inline(&**op),
+            Operation::ComputePass(op) => RunsAs::Inline(&**op),
+            Operation::StateRead(op) => RunsAs::Inline(op),
+            Operation::StateWrite(op) => RunsAs::Inline(op),
+            Operation::ShaderModule(op) => RunsAs::Inline(op),
+            Operation::BindGroupLayout(op) => RunsAs::Inline(op),
+            Operation::Sampler(op) => RunsAs::Inline(op),
+            Operation::RenderPipeline(op) => RunsAs::Inline(op),
+            Operation::ComputePipeline(op) => RunsAs::Inline(op),
+            Operation::FlatColorImage(op) => RunsAs::Inline(op),
+            Operation::UninitializedDepth(op) => RunsAs::Inline(op),
+            Operation::UninitializedImage(op) => RunsAs::Inline(op),
+            Operation::ZeroedBuffer(op) => RunsAs::Inline(op),
+            Operation::EmbeddedFile(op) => RunsAs::Inline(op),
+            Operation::VertexBuffer(op) => RunsAs::Inline(op),
+            Operation::IndexBuffer(op) => RunsAs::Inline(op),
+            Operation::UniformBuffer(op) => RunsAs::Inline(op),
+            Operation::ColorAttachment(op) => RunsAs::Inline(op),
+            Operation::DepthStencilAttachment(op) => RunsAs::Inline(op),
+            Operation::MathExpression(op) => RunsAs::Inline(op),
+            Operation::FloatToText(op) => RunsAs::Inline(op),
+            Operation::TextTemplate(op) => RunsAs::Inline(op),
+            Operation::ParseString(op) => RunsAs::Inline(op),
+            Operation::PlainTextToRichText(op) => RunsAs::Inline(op),
+            Operation::MarkdownToRichText(op) => RunsAs::Inline(op),
+            Operation::AnimateTextFall(op) => RunsAs::Inline(op),
+            Operation::AnimateTextRotate(op) => RunsAs::Inline(op),
+            Operation::AnimateTextScale(op) => RunsAs::Inline(op),
+            Operation::ShapeText(op) => RunsAs::Inline(op),
+            Operation::GenerateGlyphAtlas(op) => RunsAs::Inline(op),
+            Operation::TextMesher(op) => RunsAs::Inline(op),
+            Operation::ResizeImage(op) => RunsAs::Inline(op),
+            Operation::ImageSize(op) => RunsAs::Inline(op),
+            Operation::ImageSizeComponent(op) => RunsAs::Inline(op),
+            Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
+            Operation::MultiChannelBufferToImage(op) => RunsAs::Inline(op),
+            Operation::Convert(op) => RunsAs::Inline(op),
+            Operation::ConvertTimeToFloat(op) => RunsAs::Inline(op),
+            Operation::ConvertFloatToInt(op) => RunsAs::Inline(op),
+            Operation::Switcher(op) => RunsAs::Inline(op),
+            Operation::OrbitCamera(op) => RunsAs::Inline(op),
+            Operation::AudioInput(op) => RunsAs::Inline(op),
+            Operation::Fft(op) => RunsAs::Inline(op),
+            Operation::AudioVolume(op) => RunsAs::Inline(op),
+            Operation::PerChannel(op) => RunsAs::Inline(op),
+            Operation::Call(op) => RunsAs::Inline(op),
+            Operation::VideoPlayer(op) => RunsAs::Inline(op),
+        }
+    }
+
+    /// Whether the op's work is slow, and so a job (`ExecuteJob`).
+    pub(crate) fn is_job(&self) -> bool {
+        matches!(self.runs_as(), RunsAs::Job(_))
     }
 
     /// What errors and GPU objects name the op by: the author's label, else
@@ -173,8 +232,8 @@ impl Operation {
     }
 
     /// The function each of the op's call slots runs: the one place that
-    /// says it. Executing and planning only choose which slots run. A state
-    /// read's initial is declared by `function`, the op's
+    /// says it. Executing and predicting only choose which slots run. A
+    /// state read's initial is declared by `function`, the op's
     /// (`229-State Across Recompiles.md`).
     pub fn call_slots(&self, function: &Function) -> Result<CallSlots> {
         Ok(match self {
@@ -233,11 +292,12 @@ impl Operation {
         })
     }
 
-    /// Every input pin's producer, in field order (`InputPins`, derived). The single source of truth for
-    /// an op's inputs - drives both the key pass (`graph/key_pass.rs`) and the
-    /// executor's reachability (via `input_operations`). `Source` references
-    /// included; the op resolves each by `OutputPinRef`. See
-    /// `98-Pure Operations and Derived Versioning.md`.
+    /// Every input pin's producer, in field order (`InputPins`, derived). The
+    /// single source of truth for an op's inputs - drives both the key pass
+    /// (`graph/key_pass.rs`) and the executor's reachability (via
+    /// `input_operations`). `Source` references included; the op resolves
+    /// each by `OutputPinRef`. See `98-Pure Operations and Derived
+    /// Versioning.md`.
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         for_each_operation!(self, op => op.inputs())
     }
@@ -246,366 +306,61 @@ impl Operation {
     /// reachability walk. `Source` references are not operations. Order is
     /// irrelevant - ops resolve pins by `OutputPinRef`.
     pub fn input_operations(&self) -> Vec<OpIndex> {
-        let mut deps = Vec::new();
+        let mut operands = Vec::new();
         for from in self.inputs() {
             if let OutputPinRef::Operation { op, .. } = from
-                && !deps.contains(&op)
+                && !operands.contains(&op)
             {
-                deps.push(op);
+                operands.push(op);
             }
         }
-        deps
+        operands
     }
 
-    /// Whether the op's output is always a call's, which the callee keeps:
-    /// publishing it too would keep one output twice. A switcher and a
-    /// state read output a call's only sometimes (a transition blends, a
-    /// read of a written value calls nothing), so they publish theirs.
-    pub fn is_callee_output(&self) -> bool {
-        match self {
-            Operation::Call(_) => true,
-            Operation::RenderPass(_)
-            | Operation::ComputePass(_)
-            | Operation::StateRead(_)
-            | Operation::StateWrite(_)
-            | Operation::ShaderModule(_)
-            | Operation::BindGroupLayout(_)
-            | Operation::Sampler(_)
-            | Operation::RenderPipeline(_)
-            | Operation::ComputePipeline(_)
-            | Operation::FlatColorImage(_)
-            | Operation::UninitializedDepth(_)
-            | Operation::UninitializedImage(_)
-            | Operation::ZeroedBuffer(_)
-            | Operation::LoadFile(_)
-            | Operation::EmbeddedFile(_)
-            | Operation::DecodeImage(_)
-            | Operation::VertexBuffer(_)
-            | Operation::IndexBuffer(_)
-            | Operation::UniformBuffer(_)
-            | Operation::ColorAttachment(_)
-            | Operation::DepthStencilAttachment(_)
-            | Operation::MathExpression(_)
-            | Operation::FloatToText(_)
-            | Operation::TextTemplate(_)
-            | Operation::ParseFont(_)
-            | Operation::ParseString(_)
-            | Operation::PlainTextToRichText(_)
-            | Operation::MarkdownToRichText(_)
-            | Operation::AnimateTextFall(_)
-            | Operation::AnimateTextRotate(_)
-            | Operation::AnimateTextScale(_)
-            | Operation::ShapeText(_)
-            | Operation::GenerateGlyphAtlas(_)
-            | Operation::TextMesher(_)
-            | Operation::ResizeImage(_)
-            | Operation::ImageSize(_)
-            | Operation::ImageSizeComponent(_)
-            | Operation::ImageSizeFromComponents(_)
-            | Operation::MultiChannelBufferToImage(_)
-            | Operation::Convert(_)
-            | Operation::ConvertTimeToFloat(_)
-            | Operation::ConvertFloatToInt(_)
-            | Operation::Switcher(_)
-            | Operation::OrbitCamera(_)
-            | Operation::AudioInput(_)
-            | Operation::Fft(_)
-            | Operation::AudioVolume(_)
-            | Operation::PerChannel(_)
-            | Operation::VideoPlayer(_) => false,
-        }
+    /// See `Traits::callee_output`. A switcher and a state read output a
+    /// call's only sometimes (a transition blends, a read of a written value
+    /// calls nothing), so they publish theirs.
+    pub(crate) fn is_callee_output(&self) -> bool {
+        for_each_operation!(self, op => op.traits().callee_output)
     }
 
-    /// Whether the op is a root of a pull though nothing reads it: it writes
-    /// something a later pull reads.
-    pub fn is_sink(&self) -> bool {
-        match self {
-            Operation::StateWrite(_) => true,
-            Operation::RenderPass(_)
-            | Operation::ComputePass(_)
-            | Operation::StateRead(_)
-            | Operation::ShaderModule(_)
-            | Operation::BindGroupLayout(_)
-            | Operation::Sampler(_)
-            | Operation::RenderPipeline(_)
-            | Operation::ComputePipeline(_)
-            | Operation::FlatColorImage(_)
-            | Operation::UninitializedDepth(_)
-            | Operation::UninitializedImage(_)
-            | Operation::ZeroedBuffer(_)
-            | Operation::LoadFile(_)
-            | Operation::EmbeddedFile(_)
-            | Operation::DecodeImage(_)
-            | Operation::VertexBuffer(_)
-            | Operation::IndexBuffer(_)
-            | Operation::UniformBuffer(_)
-            | Operation::ColorAttachment(_)
-            | Operation::DepthStencilAttachment(_)
-            | Operation::MathExpression(_)
-            | Operation::FloatToText(_)
-            | Operation::TextTemplate(_)
-            | Operation::ParseFont(_)
-            | Operation::ParseString(_)
-            | Operation::PlainTextToRichText(_)
-            | Operation::MarkdownToRichText(_)
-            | Operation::AnimateTextFall(_)
-            | Operation::AnimateTextRotate(_)
-            | Operation::AnimateTextScale(_)
-            | Operation::ShapeText(_)
-            | Operation::GenerateGlyphAtlas(_)
-            | Operation::TextMesher(_)
-            | Operation::ResizeImage(_)
-            | Operation::ImageSize(_)
-            | Operation::ImageSizeComponent(_)
-            | Operation::ImageSizeFromComponents(_)
-            | Operation::MultiChannelBufferToImage(_)
-            | Operation::Convert(_)
-            | Operation::ConvertTimeToFloat(_)
-            | Operation::ConvertFloatToInt(_)
-            | Operation::Switcher(_)
-            | Operation::OrbitCamera(_)
-            | Operation::AudioInput(_)
-            | Operation::Fft(_)
-            | Operation::AudioVolume(_)
-            | Operation::PerChannel(_)
-            | Operation::Call(_)
-            | Operation::VideoPlayer(_) => false,
-        }
+    /// See `Traits::sink`.
+    pub(crate) fn is_sink(&self) -> bool {
+        for_each_operation!(self, op => op.traits().sink)
     }
 
-    /// Whether the op's work is slow - a file read, a decode, a parse - and
-    /// so a job (`OpOutput::Job`), which the key pass asks the pull's jobs
-    /// about before anything runs (`228-Async Ops as Jobs.md`).
-    pub fn is_job(&self) -> bool {
-        match self {
-            Operation::LoadFile(_) | Operation::DecodeImage(_) | Operation::ParseFont(_) => true,
-            Operation::StateWrite(_)
-            | Operation::RenderPass(_)
-            | Operation::ComputePass(_)
-            | Operation::StateRead(_)
-            | Operation::ShaderModule(_)
-            | Operation::BindGroupLayout(_)
-            | Operation::Sampler(_)
-            | Operation::RenderPipeline(_)
-            | Operation::ComputePipeline(_)
-            | Operation::FlatColorImage(_)
-            | Operation::UninitializedDepth(_)
-            | Operation::UninitializedImage(_)
-            | Operation::ZeroedBuffer(_)
-            | Operation::EmbeddedFile(_)
-            | Operation::VertexBuffer(_)
-            | Operation::IndexBuffer(_)
-            | Operation::UniformBuffer(_)
-            | Operation::ColorAttachment(_)
-            | Operation::DepthStencilAttachment(_)
-            | Operation::MathExpression(_)
-            | Operation::FloatToText(_)
-            | Operation::TextTemplate(_)
-            | Operation::ParseString(_)
-            | Operation::PlainTextToRichText(_)
-            | Operation::MarkdownToRichText(_)
-            | Operation::AnimateTextFall(_)
-            | Operation::AnimateTextRotate(_)
-            | Operation::AnimateTextScale(_)
-            | Operation::ShapeText(_)
-            | Operation::GenerateGlyphAtlas(_)
-            | Operation::TextMesher(_)
-            | Operation::ResizeImage(_)
-            | Operation::ImageSize(_)
-            | Operation::ImageSizeComponent(_)
-            | Operation::ImageSizeFromComponents(_)
-            | Operation::MultiChannelBufferToImage(_)
-            | Operation::Convert(_)
-            | Operation::ConvertTimeToFloat(_)
-            | Operation::ConvertFloatToInt(_)
-            | Operation::Switcher(_)
-            | Operation::OrbitCamera(_)
-            | Operation::AudioInput(_)
-            | Operation::Fft(_)
-            | Operation::AudioVolume(_)
-            | Operation::PerChannel(_)
-            | Operation::Call(_)
-            | Operation::VideoPlayer(_) => false,
-        }
+    /// See `Traits::placeholder_while_pending`.
+    pub(crate) fn placeholder_while_pending(&self) -> Option<Placeholder> {
+        for_each_operation!(self, op => op.traits().placeholder_while_pending)
     }
 
-    /// What a `Live` pull shows for the op's outputs while they are pending
-    /// and it has no previous one: the pull stops a pending input there
-    /// rather than passing it on to the op's readers. `None` passes it on,
-    /// up to the call's output, which then shows its previous one (`228-Async
-    /// Ops as Jobs.md`).
-    pub fn placeholder_while_pending(&self) -> Option<Placeholder> {
-        match self {
-            Operation::DecodeImage(_) => Some(Placeholder::TransparentImage),
-            Operation::ParseFont(_) => Some(Placeholder::DefaultFont),
-            Operation::RenderPass(_)
-            | Operation::ComputePass(_)
-            | Operation::StateRead(_)
-            | Operation::StateWrite(_)
-            | Operation::ShaderModule(_)
-            | Operation::BindGroupLayout(_)
-            | Operation::Sampler(_)
-            | Operation::RenderPipeline(_)
-            | Operation::ComputePipeline(_)
-            | Operation::FlatColorImage(_)
-            | Operation::UninitializedDepth(_)
-            | Operation::UninitializedImage(_)
-            | Operation::ZeroedBuffer(_)
-            | Operation::LoadFile(_)
-            | Operation::EmbeddedFile(_)
-            | Operation::VertexBuffer(_)
-            | Operation::IndexBuffer(_)
-            | Operation::UniformBuffer(_)
-            | Operation::ColorAttachment(_)
-            | Operation::DepthStencilAttachment(_)
-            | Operation::MathExpression(_)
-            | Operation::FloatToText(_)
-            | Operation::TextTemplate(_)
-            | Operation::ParseString(_)
-            | Operation::PlainTextToRichText(_)
-            | Operation::MarkdownToRichText(_)
-            | Operation::AnimateTextFall(_)
-            | Operation::AnimateTextRotate(_)
-            | Operation::AnimateTextScale(_)
-            | Operation::ShapeText(_)
-            | Operation::GenerateGlyphAtlas(_)
-            | Operation::TextMesher(_)
-            | Operation::ResizeImage(_)
-            | Operation::ImageSize(_)
-            | Operation::ImageSizeComponent(_)
-            | Operation::ImageSizeFromComponents(_)
-            | Operation::MultiChannelBufferToImage(_)
-            | Operation::Convert(_)
-            | Operation::ConvertTimeToFloat(_)
-            | Operation::ConvertFloatToInt(_)
-            | Operation::Switcher(_)
-            | Operation::OrbitCamera(_)
-            | Operation::AudioInput(_)
-            | Operation::Fft(_)
-            | Operation::AudioVolume(_)
-            | Operation::PerChannel(_)
-            | Operation::Call(_)
-            | Operation::VideoPlayer(_) => None,
-        }
+    /// See `Traits::warmable`.
+    pub(crate) fn is_warmable(&self) -> bool {
+        for_each_operation!(self, op => op.traits().warmable)
     }
 
-    /// Whether instantiation may run the op early, when all its inputs are
-    /// constants (`LoadedModule::load`'s warm-up, on the instantiating thread):
-    /// it reads nothing a frame provides and has no effect beyond its outputs.
-    /// The others keep state across frames, read a device, or write somewhere
-    /// a later frame reads.
-    pub fn is_warmable(&self) -> bool {
-        match self {
-            Operation::RenderPass(_)
-            | Operation::ComputePass(_)
-            | Operation::ShaderModule(_)
-            | Operation::BindGroupLayout(_)
-            | Operation::Sampler(_)
-            | Operation::RenderPipeline(_)
-            | Operation::ComputePipeline(_)
-            | Operation::FlatColorImage(_)
-            | Operation::UninitializedDepth(_)
-            | Operation::UninitializedImage(_)
-            | Operation::ZeroedBuffer(_)
-            | Operation::LoadFile(_)
-            | Operation::EmbeddedFile(_)
-            | Operation::DecodeImage(_)
-            | Operation::VertexBuffer(_)
-            | Operation::IndexBuffer(_)
-            | Operation::UniformBuffer(_)
-            | Operation::ColorAttachment(_)
-            | Operation::DepthStencilAttachment(_)
-            | Operation::MathExpression(_)
-            | Operation::FloatToText(_)
-            | Operation::TextTemplate(_)
-            | Operation::ParseFont(_)
-            | Operation::ParseString(_)
-            | Operation::PlainTextToRichText(_)
-            | Operation::MarkdownToRichText(_)
-            | Operation::AnimateTextFall(_)
-            | Operation::AnimateTextRotate(_)
-            | Operation::AnimateTextScale(_)
-            | Operation::ShapeText(_)
-            | Operation::GenerateGlyphAtlas(_)
-            | Operation::TextMesher(_)
-            | Operation::ResizeImage(_)
-            | Operation::ImageSize(_)
-            | Operation::ImageSizeComponent(_)
-            | Operation::ImageSizeFromComponents(_)
-            | Operation::MultiChannelBufferToImage(_)
-            | Operation::Convert(_)
-            | Operation::ConvertTimeToFloat(_)
-            | Operation::ConvertFloatToInt(_)
-            | Operation::OrbitCamera(_)
-            | Operation::Fft(_)
-            | Operation::AudioVolume(_) => true,
-            Operation::StateRead(_)
-            | Operation::StateWrite(_)
-            | Operation::Switcher(_)
-            | Operation::AudioInput(_)
-            | Operation::PerChannel(_)
-            | Operation::Call(_)
-            | Operation::VideoPlayer(_) => false,
-        }
+    /// See `Traits::reads_files`.
+    pub(crate) fn reads_files(&self) -> bool {
+        for_each_operation!(self, op => op.traits().reads_files)
     }
 
-    /// How much audio the op itself reads, if it reads the audio input. The
-    /// functions it calls answer for themselves
-    /// (`Module::max_audio_input_duration`).
-    pub fn audio_input_duration(&self) -> Option<std::time::Duration> {
-        match self {
-            Operation::AudioInput(op) => Some(op.input_duration),
-            Operation::RenderPass(_)
-            | Operation::ComputePass(_)
-            | Operation::StateRead(_)
-            | Operation::StateWrite(_)
-            | Operation::ShaderModule(_)
-            | Operation::BindGroupLayout(_)
-            | Operation::Sampler(_)
-            | Operation::RenderPipeline(_)
-            | Operation::ComputePipeline(_)
-            | Operation::FlatColorImage(_)
-            | Operation::UninitializedDepth(_)
-            | Operation::UninitializedImage(_)
-            | Operation::ZeroedBuffer(_)
-            | Operation::LoadFile(_)
-            | Operation::EmbeddedFile(_)
-            | Operation::DecodeImage(_)
-            | Operation::VertexBuffer(_)
-            | Operation::IndexBuffer(_)
-            | Operation::UniformBuffer(_)
-            | Operation::ColorAttachment(_)
-            | Operation::DepthStencilAttachment(_)
-            | Operation::MathExpression(_)
-            | Operation::FloatToText(_)
-            | Operation::TextTemplate(_)
-            | Operation::ParseFont(_)
-            | Operation::ParseString(_)
-            | Operation::PlainTextToRichText(_)
-            | Operation::MarkdownToRichText(_)
-            | Operation::AnimateTextFall(_)
-            | Operation::AnimateTextRotate(_)
-            | Operation::AnimateTextScale(_)
-            | Operation::ShapeText(_)
-            | Operation::GenerateGlyphAtlas(_)
-            | Operation::TextMesher(_)
-            | Operation::ResizeImage(_)
-            | Operation::ImageSize(_)
-            | Operation::ImageSizeComponent(_)
-            | Operation::ImageSizeFromComponents(_)
-            | Operation::MultiChannelBufferToImage(_)
-            | Operation::Convert(_)
-            | Operation::ConvertTimeToFloat(_)
-            | Operation::ConvertFloatToInt(_)
-            | Operation::Switcher(_)
-            | Operation::OrbitCamera(_)
-            | Operation::Fft(_)
-            | Operation::AudioVolume(_)
-            | Operation::PerChannel(_)
-            | Operation::Call(_)
-            | Operation::VideoPlayer(_) => None,
-        }
+    /// See `Traits::key_kind`.
+    pub(crate) fn key_kind(&self) -> KeyKind {
+        for_each_operation!(self, op => (op.traits().key_kind)(op))
     }
+
+    /// See `Traits::audio_input_duration`.
+    pub(crate) fn audio_input_duration(&self) -> Option<std::time::Duration> {
+        for_each_operation!(self, op => (op.traits().audio_input_duration)(op))
+    }
+}
+
+/// How an op runs (`Operation::runs_as`).
+pub(crate) enum RunsAs<'a> {
+    /// It computes its outputs as it runs.
+    Inline(&'a dyn Execute),
+    /// It hands its slow work to a job.
+    Job(&'a dyn ExecuteJob),
 }
 
 /// What an op's call slots run (`Operation::call_slots`).

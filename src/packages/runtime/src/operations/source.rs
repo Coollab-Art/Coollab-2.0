@@ -18,7 +18,7 @@ pub enum Source {
     RenderSize,
     /// The ambient wall-clock date.
     Date,
-    /// Supplied by the enclosing context (a Switcher scene / PerChannel loop,
-    /// a call), read by `slot`; `data_type` is what the caller must pass.
+    /// An argument its caller passes, by `slot`; `data_type` is what the
+    /// caller must pass.
     GraphInput { slot: usize, data_type: DataType },
 }

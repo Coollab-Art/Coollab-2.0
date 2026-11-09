@@ -20,35 +20,47 @@ impl OpStateRead {
 impl Execute for OpStateRead {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let steps_ago = ctx.resolve(&self.steps_ago)?.0;
-        let declaration = ctx.state_declaration(self.id)?;
-
+        let depth = ctx.state_declaration(self.id)?.history_depth;
+        let sampled = sample_state(
+            ctx.state_history(self.id),
+            ctx.step_count(),
+            steps_ago,
+            depth,
+        )
+        .map(|entry| entry.value.data.clone());
         // A read outside `1..=history_depth` is a runtime user error (the pin
         // can be driven by any variable), not a compiler bug - treat it as a
         // miss and serve the initial value rather than failing the whole
         // render, and say so.
-        let history_depth = declaration.history_depth.get();
-        if steps_ago < 1 {
-            ctx.warn(
+        match sampled {
+            Ok(data) => return Ok(OpOutput::Ready(vec![data])),
+            Err(StateMiss::NotInThePast) => ctx.warn(
                 user_error!("a state is read {steps_ago} steps ago: it shows its initial value")
                     .fix("read it 1 step ago or more"),
-            );
-        } else if u64::try_from(steps_ago).is_ok_and(|ago| ago > history_depth as u64) {
-            ctx.warn(
+            ),
+            Err(StateMiss::TooFarBack { depth }) => ctx.warn(
                 user_error!(
-                    "a state is read {steps_ago} steps ago, further back than the {history_depth} it keeps: it shows its initial value"
+                    "a state is read {steps_ago} steps ago, further back than the {depth} it keeps: it shows its initial value"
                 )
-                .fix(format!("read it {history_depth} steps ago or less")),
-            );
-        } else if let Some(entry) = ctx
-            .state_history(self.id)
-            .and_then(|history| history.sample_steps_ago(ctx.step_count(), steps_ago))
-        {
-            return Ok(OpOutput::Ready(vec![entry.value.data.clone()]));
+                .fix(format!("read it {depth} steps ago or less")),
+            ),
+            Err(StateMiss::NotWrittenYet) => {}
         }
-
         let CallOutcome::Output(initial) = ctx.call(Self::INITIAL_SLOT, &[])? else {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![initial.data]))
     }
+}
+
+impl OpTraits for OpStateRead {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: false,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::StateRead,
+        audio_input_duration: |_| None,
+    };
 }

@@ -1,11 +1,6 @@
-//! The key of every op output and every source, computed by the executor
-//! before a pull: an op is a pure function of its inputs, so its key is its
-//! configuration hash chained with its inputs' keys, and nothing per op is
-//! needed. The exceptions are listed here, in one exhaustive match
-//! (`key_kind`), so a new op kind has to say where it belongs - and so are
-//! the calls each op makes, which the key pass plans before it runs
-//! (`planned_calls`). See `218-Keys and Pull Execution.md` and `228-Async
-//! Ops as Jobs.md`.
+//! The key of every op output and every source, computed before a pull: an
+//! op is a pure function of its inputs, so its key is its configuration
+//! chained with its inputs' keys. A few kinds fold in more.
 
 use crate::audio::AudioCapture;
 use crate::graph::loaded_module::{PullKind, SimulationState};
@@ -16,10 +11,8 @@ use std::hash::Hash;
 use std::path::Path;
 use variables::prelude::{VariableId, VariableStore};
 
-/// What a pull's key pass reads: the function's inputs (with the keys
-/// computed so far - every operand's, since operands come first), the
-/// function and each op's configuration key, the state of the simulation
-/// and the call the pull is of, and this pull's ambient values.
+/// What a pull's key pass reads. Its inputs hold the keys computed so far:
+/// every operand's, since operands come first.
 pub(crate) struct KeyContext<'a> {
     pub inputs: OpInputs<'a>,
     pub function: &'a Function,
@@ -36,7 +29,8 @@ pub(crate) struct KeyContext<'a> {
 }
 
 /// How an op's key is made. Every op but a handful is `Pure`; the others
-/// read something the key pass has to fold in itself.
+/// read something the key pass has to fold in itself. See `218-Keys and
+/// Pull Execution.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyKind {
     /// Its configuration chained with its inputs' keys.
@@ -54,8 +48,8 @@ pub(crate) enum KeyKind {
     /// The audio capture's version: whether new samples arrived.
     // TODO(Audio) Audio becomes a value a step advances, read by a render.
     AudioCapture,
-    /// A file read with no content hash: `Pure`, plus the function instance
-    /// and the files root. A relative path reads another file under another
+    /// A file read with no content hash: `Pure`, plus the simulation's
+    /// instance and the files root. A relative path reads another file under another
     /// root, and an instance re-reads its files - a recompile is how an edit
     /// on disk reaches the graph. A hashed file is `Pure`: the hash is in its
     /// configuration.
@@ -65,12 +59,12 @@ pub(crate) enum KeyKind {
 impl KeyKind {
     /// What the key reads beyond the op's inputs that changes from outside
     /// the function; `None` when nothing does.
-    pub(crate) fn leaf(self) -> Option<ExternalLeaf> {
+    pub(crate) fn external_leaf(self) -> Option<ExternalLeaf> {
         match self {
             KeyKind::Pure => None,
             KeyKind::Switcher | KeyKind::StateRead => Some(ExternalLeaf::State),
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
-            KeyKind::UnhashedFile => Some(ExternalLeaf::FilesRoot),
+            KeyKind::UnhashedFile => Some(ExternalLeaf::UnhashedFiles),
         }
     }
 }
@@ -97,7 +91,9 @@ pub(crate) enum ExternalLeaf {
     // in its switcher every step.
     State,
     AudioCapture,
-    FilesRoot,
+    /// What a file read with no content hash keys itself on: the
+    /// simulation's instance and the files root.
+    UnhashedFiles,
 }
 
 impl ExternalLeaf {
@@ -108,64 +104,8 @@ impl ExternalLeaf {
             ExternalLeaf::RenderSize => render_size_key(ctx.render_size)?,
             ExternalLeaf::State => Key::of(&(state_owner(op, ctx), ctx.state.step_count)),
             ExternalLeaf::AudioCapture => Key::of(&ctx.audio_capture.map(AudioCapture::version)),
-            ExternalLeaf::FilesRoot => Key::of(&(ctx.state.instance, ctx.files_root)),
+            ExternalLeaf::UnhashedFiles => Key::of(&(ctx.state.instance, ctx.files_root)),
         })
-    }
-}
-
-pub(crate) fn key_kind(operation: &Operation) -> KeyKind {
-    match operation {
-        Operation::Switcher(_) => KeyKind::Switcher,
-        Operation::StateRead(_) => KeyKind::StateRead,
-        Operation::AudioInput(_) => KeyKind::AudioCapture,
-        Operation::LoadFile(load) if load.content_hash.is_none() => KeyKind::UnhashedFile,
-        Operation::LoadFile(_)
-        | Operation::GenerateGlyphAtlas(_)
-        | Operation::RenderPass(_)
-        | Operation::ComputePass(_)
-        | Operation::StateWrite(_)
-        | Operation::ShaderModule(_)
-        | Operation::BindGroupLayout(_)
-        | Operation::Sampler(_)
-        | Operation::RenderPipeline(_)
-        | Operation::ComputePipeline(_)
-        | Operation::FlatColorImage(_)
-        | Operation::UninitializedDepth(_)
-        | Operation::UninitializedImage(_)
-        | Operation::ZeroedBuffer(_)
-        | Operation::EmbeddedFile(_)
-        | Operation::DecodeImage(_)
-        | Operation::VertexBuffer(_)
-        | Operation::IndexBuffer(_)
-        | Operation::UniformBuffer(_)
-        | Operation::ColorAttachment(_)
-        | Operation::DepthStencilAttachment(_)
-        | Operation::MathExpression(_)
-        | Operation::FloatToText(_)
-        | Operation::TextTemplate(_)
-        | Operation::ParseFont(_)
-        | Operation::ParseString(_)
-        | Operation::PlainTextToRichText(_)
-        | Operation::MarkdownToRichText(_)
-        | Operation::AnimateTextFall(_)
-        | Operation::AnimateTextRotate(_)
-        | Operation::AnimateTextScale(_)
-        | Operation::ShapeText(_)
-        | Operation::TextMesher(_)
-        | Operation::ResizeImage(_)
-        | Operation::ImageSize(_)
-        | Operation::ImageSizeComponent(_)
-        | Operation::ImageSizeFromComponents(_)
-        | Operation::MultiChannelBufferToImage(_)
-        | Operation::Convert(_)
-        | Operation::ConvertTimeToFloat(_)
-        | Operation::ConvertFloatToInt(_)
-        | Operation::OrbitCamera(_)
-        | Operation::Fft(_)
-        | Operation::AudioVolume(_)
-        | Operation::PerChannel(_)
-        | Operation::Call(_)
-        | Operation::VideoPlayer(_) => KeyKind::Pure,
     }
 }
 
@@ -175,7 +115,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         .config_keys
         .get(op.0)
         .with_internal_context(|| format!("{op:?} has no configuration key"))?;
-    match key_kind(operation) {
+    match operation.key_kind() {
         KeyKind::Pure => pure_key(config, operation, ctx),
         KeyKind::Switcher => {
             let version = ctx
@@ -201,7 +141,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         ))),
         KeyKind::UnhashedFile => Ok(Key::of(&(
             pure_key(config, operation, ctx)?,
-            ExternalLeaf::FilesRoot.current_key(op, ctx)?,
+            ExternalLeaf::UnhashedFiles.current_key(op, ctx)?,
         ))),
     }
 }
@@ -233,32 +173,36 @@ fn state_read_key(op: OpIndex, read: &OpStateRead, pure: Key, ctx: &KeyContext<'
     let Some(steps_ago) = ctx.resolve_before_running(&read.steps_ago) else {
         return Ok(Key::of(&(pure, ExternalLeaf::State.current_key(op, ctx)?)));
     };
-    let sampled = sampled_state(read, steps_ago?.0, ctx);
+    let sampled = sampled_state(read, steps_ago?.0, ctx)?;
     Ok(Key::of(&(pure, sampled.map(|entry| entry.value.key))))
 }
 
-/// The entry of `read`'s state it samples `steps_ago` steps back, if kept.
+/// The entry of `read`'s state it samples `steps_ago` steps back; `None`
+/// when it misses.
 fn sampled_state<'a>(
     read: &OpStateRead,
     steps_ago: i64,
     ctx: &KeyContext<'a>,
-) -> Option<&'a StateEntry> {
-    ctx.state
-        .states
-        .history(&ctx.path, read.id)
-        .and_then(|history| history.sample_steps_ago(ctx.state.step_count, steps_ago))
+) -> Result<Option<&'a StateEntry>> {
+    Ok(sample_state(
+        ctx.state.states.history(&ctx.path, read.id),
+        ctx.state.step_count,
+        steps_ago,
+        ctx.function.state(read.id)?.history_depth,
+    )
+    .ok())
 }
 
-/// A call an op makes, as the key pass plans it before the op runs: which
+/// A call an op makes, as the key pass predicts it before the op runs: which
 /// slot, whose function `Operation::call_slots` says.
 #[derive(Debug, Clone)]
-pub(crate) struct PlannedCall {
+pub(crate) struct PredictedCall {
     pub slot: usize,
-    pub arguments: Vec<PlannedArgument>,
+    pub arguments: Vec<PredictedArgument>,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum PlannedArgument {
+pub(crate) enum PredictedArgument {
     Key(Key),
     /// The output of one of the op's earlier calls, by its position among
     /// them: a transition's scenes.
@@ -267,22 +211,23 @@ pub(crate) enum PlannedArgument {
 
 /// What the key pass knows of the calls an op makes.
 #[derive(Debug, Clone)]
-pub(crate) enum PlannedCalls {
-    Known(Vec<PlannedCall>),
+pub(crate) enum PredictedCalls {
+    Known(Vec<PredictedCall>),
     /// They depend on what the pull computes before the op runs - a
     /// selection read from another op, a buffer's channel count.
     Unknown,
 }
 
 /// The calls `operation`, at `op`, makes this pull, in the order it makes
-/// them. Exhaustive, so that a new op kind says which it calls.
-pub(crate) fn planned_calls(
+/// them, predicted before it runs. Exhaustive, so that a new op kind says
+/// which it calls (`228-Async Ops as Jobs.md`).
+pub(crate) fn predicted_calls(
     op: OpIndex,
     operation: &Operation,
     ctx: &KeyContext<'_>,
-) -> Result<PlannedCalls> {
+) -> Result<PredictedCalls> {
     Ok(match operation {
-        Operation::Call(call) => PlannedCalls::Known(vec![PlannedCall {
+        Operation::Call(call) => PredictedCalls::Known(vec![PredictedCall {
             slot: OpCall::FUNCTION_SLOT,
             arguments: call
                 .arguments
@@ -290,31 +235,27 @@ pub(crate) fn planned_calls(
                 .map(|argument| {
                     ctx.inputs
                         .input_key(argument.from, ctx.variables, ctx.render_size)
-                        .map(PlannedArgument::Key)
+                        .map(PredictedArgument::Key)
                 })
                 .collect::<Result<_>>()?,
         }]),
         Operation::StateRead(read) => {
             let Some(steps_ago) = ctx.resolve_before_running(&read.steps_ago) else {
-                return Ok(PlannedCalls::Unknown);
+                return Ok(PredictedCalls::Unknown);
             };
-            let steps_ago = steps_ago?.0;
-            let declaration = ctx.function.state(read.id)?;
-            let is_hit = steps_ago >= 1
-                && u64::try_from(steps_ago)
-                    .is_ok_and(|ago| ago <= declaration.history_depth.get() as u64)
-                && sampled_state(read, steps_ago, ctx).is_some();
-            PlannedCalls::Known(if is_hit {
+            let is_hit = sampled_state(read, steps_ago?.0, ctx)?.is_some();
+            PredictedCalls::Known(if is_hit {
                 Vec::new()
             } else {
-                vec![PlannedCall {
+                // A miss calls the state's initial-value function.
+                vec![PredictedCall {
                     slot: OpStateRead::INITIAL_SLOT,
                     arguments: Vec::new(),
                 }]
             })
         }
         Operation::Switcher(switcher) => switcher_calls(op, switcher, ctx)?,
-        Operation::PerChannel(_) => PlannedCalls::Unknown,
+        Operation::PerChannel(_) => PredictedCalls::Unknown,
         Operation::RenderPass(_)
         | Operation::ComputePass(_)
         | Operation::StateWrite(_)
@@ -360,7 +301,7 @@ pub(crate) fn planned_calls(
         | Operation::AudioInput(_)
         | Operation::Fft(_)
         | Operation::AudioVolume(_)
-        | Operation::VideoPlayer(_) => PlannedCalls::Known(Vec::new()),
+        | Operation::VideoPlayer(_) => PredictedCalls::Known(Vec::new()),
     })
 }
 
@@ -373,9 +314,9 @@ fn switcher_calls(
     op: OpIndex,
     switcher: &OpSwitcher,
     ctx: &KeyContext<'_>,
-) -> Result<PlannedCalls> {
+) -> Result<PredictedCalls> {
     let Some(selected) = ctx.resolve_before_running(&switcher.active_scene) else {
-        return Ok(PlannedCalls::Unknown);
+        return Ok(PredictedCalls::Unknown);
     };
     let timing = match &switcher.transition {
         Some(transition) => {
@@ -383,7 +324,7 @@ fn switcher_calls(
                 ctx.resolve_before_running(&transition.time),
                 ctx.resolve_before_running(&transition.duration),
             ) else {
-                return Ok(PlannedCalls::Unknown);
+                return Ok(PredictedCalls::Unknown);
             };
             Some(TransitionTiming {
                 now_in_seconds: now?.time_in_seconds_f64(),
@@ -394,23 +335,25 @@ fn switcher_calls(
     };
     let state = ctx.state.switchers.get(&(ctx.path.clone(), op));
     let shown = switcher.scenes_shown(state, ctx.pull, selected?.0, timing);
-    let scene = |index: usize| PlannedCall {
+    let scene = |index: usize| PredictedCall {
         slot: OpSwitcher::scene_slot(index),
         arguments: Vec::new(),
     };
     let mut calls = vec![scene(shown.incoming)];
     if let (Some((outgoing, progress)), Some(_)) = (shown.outgoing, &switcher.transition) {
         calls.push(scene(outgoing));
-        calls.push(PlannedCall {
+        calls.push(PredictedCall {
             slot: switcher.transition_slot(),
+            // The transition's (from: the outgoing scene, to: the incoming
+            // one, progress).
             arguments: vec![
-                PlannedArgument::OutputOf(1),
-                PlannedArgument::OutputOf(0),
-                PlannedArgument::Key(OpSwitcher::progress_key(progress)),
+                PredictedArgument::OutputOf(1),
+                PredictedArgument::OutputOf(0),
+                PredictedArgument::Key(OpSwitcher::progress_key(progress)),
             ],
         });
     }
-    Ok(PlannedCalls::Known(calls))
+    Ok(PredictedCalls::Known(calls))
 }
 
 impl KeyContext<'_> {

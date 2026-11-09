@@ -22,12 +22,12 @@ pub struct OpLoadFile {
     pub content_hash: Option<u64>,
 }
 
-impl Execute for OpLoadFile {
+impl ExecuteJob for OpLoadFile {
     #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let path = ctx.resolve(&self.path)?;
         let root = ctx.shared.files_root.map(Path::to_owned);
-        Ok(OpOutput::Job(Job {
+        Ok(Job {
             name: format!("Read {}", path.raw().display()),
             lane: JobLane::Io,
             run: Box::new(move || {
@@ -39,8 +39,23 @@ impl Execute for OpLoadFile {
                 };
                 Ok(vec![Data::Bytes(BytesData(Arc::new(bytes)))])
             }),
-        }))
+        })
     }
+}
+
+impl OpTraits for OpLoadFile {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: true,
+        placeholder_while_pending: None,
+        key_kind: |op| match op.content_hash {
+            Some(_) => KeyKind::Pure,
+            None => KeyKind::UnhashedFile,
+        },
+        audio_input_duration: |_| None,
+    };
 }
 
 /// A relative `path` is relative to `root`.

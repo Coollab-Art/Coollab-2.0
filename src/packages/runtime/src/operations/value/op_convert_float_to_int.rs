@@ -25,6 +25,18 @@ impl Execute for OpConvertFloatToInt {
     }
 }
 
+impl OpTraits for OpConvertFloatToInt {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 fn float_as_int(value: f64, rounding: RoundingMode) -> i64 {
     let rounded = match rounding {
         RoundingMode::Truncate => value.trunc(),

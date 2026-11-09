@@ -1,5 +1,5 @@
 use crate::jobs::JobHandle;
-use crate::operations::{AuthoredId, OpCall, SwitcherState};
+use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState};
 use crate::prelude::*;
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,12 +15,12 @@ use utils::lock;
 pub struct CallPath {
     key: Key,
     /// `None` at the entry.
-    last: Option<Arc<CallStep>>,
+    last: Option<Arc<CallLink>>,
 }
 
-/// The last call of a route.
+/// The last call of a route: one link of it.
 #[derive(Debug)]
-pub(crate) struct CallStep {
+pub(crate) struct CallLink {
     pub caller: CallPath,
     pub site: CallSite,
     pub slot: usize,
@@ -40,7 +40,7 @@ impl CallPath {
         let site = CallSite::of(function, op);
         Self {
             key: Key::of(&(self.key, site, slot)),
-            last: Some(Arc::new(CallStep {
+            last: Some(Arc::new(CallLink {
                 caller: self.clone(),
                 site,
                 slot,
@@ -48,8 +48,23 @@ impl CallPath {
         }
     }
 
+    /// What the `slot`-th call made by `op`, one of the ops of `function`,
+    /// which runs at this path, runs, and the path of that call.
+    pub(crate) fn call_at(
+        &self,
+        function: &Function,
+        op: OpIndex,
+        slot: usize,
+    ) -> Result<(FunctionId, Self)> {
+        let callee = function
+            .call_slots(op)?
+            .function_at(slot)
+            .with_internal_context(|| format!("the op makes no call at slot {slot}"))?;
+        Ok((callee, self.child(function, op, slot)))
+    }
+
     /// `None` at the entry.
-    pub(crate) fn last_step(&self) -> Option<&CallStep> {
+    pub(crate) fn last_link(&self) -> Option<&CallLink> {
         self.last.as_deref()
     }
 }
@@ -71,14 +86,14 @@ impl std::hash::Hash for CallPath {
 /// The route, from the entry.
 impl std::fmt::Debug for CallPath {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut steps = Vec::new();
+        let mut links = Vec::new();
         let mut path = self;
-        while let Some(step) = path.last_step() {
-            steps.push((step.site, step.slot));
-            path = &step.caller;
+        while let Some(link) = path.last_link() {
+            links.push((link.site, link.slot));
+            path = &link.caller;
         }
-        steps.reverse();
-        formatter.debug_list().entries(steps).finish()
+        links.reverse();
+        formatter.debug_list().entries(links).finish()
     }
 }
 
@@ -135,6 +150,9 @@ pub(crate) struct SimulationState {
     /// render between two steps finds the step's outputs, and what a state's
     /// past is counted in.
     pub step_count: u64,
+    /// What each call keeps between pulls, of the calls the last step
+    /// pulled: what a step no longer pulls - a scene not shown, a state's
+    /// initial once written - holds no GPU memory past the next step.
     pub(super) calls: HashMap<CallPath, CallMemory>,
     pub states: StateStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
@@ -142,7 +160,7 @@ pub(crate) struct SimulationState {
     pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
     /// What an op keeps between frames that is no output - a video
     /// decoder's cursor - per call and op.
-    pub op_states: Mutex<HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>>,
+    pub op_memory: Mutex<HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>>,
     /// The store entries read or published since the last step began,
     /// renders included: held, so a trim leaves them be (`223-Step and
     /// Render.md`).
@@ -166,7 +184,7 @@ impl SimulationState {
             calls: HashMap::new(),
             states: StateStore::default(),
             switchers: HashMap::new(),
-            op_states: Mutex::default(),
+            op_memory: Mutex::default(),
             working_set: Mutex::default(),
             jobs: Mutex::default(),
             executed: Mutex::default(),
@@ -183,8 +201,12 @@ impl SimulationState {
             .collect()
     }
 
-    /// Begins a step: what ran and what was used are the step's from now.
+    /// Begins a step: what ran and what was used are the step's from now,
+    /// and the calls the last step did not pull are forgotten.
     pub(super) fn begin_step(&mut self) {
+        let last_step = self.step_count;
+        self.calls
+            .retain(|_, memory| memory.pulled_in_step == last_step);
         self.step_count += 1;
         self.executed
             .get_mut()
@@ -264,6 +286,8 @@ pub(super) struct CallMemory {
     /// (`228-Async Ops as Jobs.md`). A key, not the outputs: the store
     /// decides what is kept, within its budget.
     pub(super) last_keys: Vec<Option<Key>>,
+    /// The `step_count` of the last step that pulled the call.
+    pub(super) pulled_in_step: u64,
 }
 
 impl CallMemory {
@@ -271,6 +295,7 @@ impl CallMemory {
         Self {
             root_outputs: vec![None; op_count],
             last_keys: vec![None; op_count],
+            pulled_in_step: 0,
         }
     }
 }

@@ -1,7 +1,7 @@
 //! The system variables the runtime requires on every blackboard. They are the
 //! runtime's own execution-model state (`Date` from the wall clock,
-//! `Global Time Speed` scaling time advancement), read each frame by
-//! `Runtime::update_time` / `update_date` - so their definition lives next to
+//! `Global Time Speed` scaling time advancement), advanced at the start of
+//! each step (`Simulation::advance_clocks`) - so their definition lives next to
 //! their consumption, and the ID strings are shared via the consts below rather
 //! than restated at each use site.
 
@@ -18,8 +18,8 @@ pub const GLOBAL_TIME_SPEED_ID: &str = "/Exposed/global_time_speed";
 pub const FRAME_INDEX_ID: &str = "/Exposed/frame_index";
 
 /// Register the system variables on a blackboard. The blackboard owner calls
-/// this before seeding the graph's own declared variables; the runtime panics
-/// at render time if they are missing.
+/// this before seeding the graph's own declared variables; a step errors if
+/// they are missing.
 pub fn register_system_variables(store: &mut dyn VariableStore) {
     store.register(
         VariableId(DATE_ID.to_owned()),

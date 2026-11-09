@@ -140,7 +140,8 @@ pub struct GpuContext<'a> {
     warnings: Vec<Error>,
 }
 
-/// What a call gave.
+/// What `ctx.call` gave an op: the callee's output (its warnings already the
+/// op's), or pending.
 #[derive(Debug)]
 pub enum CallOutcome {
     Output(KeyedData),
@@ -171,16 +172,10 @@ impl<'a> GpuContext<'a> {
     /// runs what `Operation::call_slots` says, with `arguments`: each slot
     /// keeps a state of its own. Its warnings become the op's.
     pub fn call(&mut self, slot: usize, arguments: &[KeyedData]) -> Result<CallOutcome> {
-        let function = self
-            .scope
-            .function
-            .call_slots(self.scope.op)?
-            .function_at(slot)
-            .with_internal_context(|| format!("the op makes no call at slot {slot}"))?;
-        let path = self
+        let (function, path) = self
             .scope
             .path
-            .child(self.scope.function, self.scope.op, slot);
+            .call_at(self.scope.function, self.scope.op, slot)?;
         let pulled = self.scope.module.pull(
             self.scope.state.reborrow(),
             function,
@@ -248,12 +243,12 @@ impl<'a> GpuContext<'a> {
     /// call and position - a fresh `State` the first time - and keeps it for
     /// the next frame, whatever `work` returns. A render may run it too: what
     /// an op keeps this way (a decoder's cursor) changes no pixel it shows.
-    pub fn with_op_state<State: Default + Send + 'static, Output>(
+    pub fn with_op_memory<State: Default + Send + 'static, Output>(
         &mut self,
         work: impl FnOnce(&mut State, &mut Self) -> Result<Output>,
     ) -> Result<Output> {
         let key = (self.scope.path.clone(), self.scope.op);
-        let kept = lock(&self.scope.state.read().op_states).remove(&key);
+        let kept = lock(&self.scope.state.read().op_memory).remove(&key);
         let mut state = match kept {
             Some(state) => (state as Box<dyn std::any::Any>)
                 .downcast::<State>()
@@ -262,7 +257,7 @@ impl<'a> GpuContext<'a> {
             None => Box::default(),
         };
         let output = work(&mut state, self);
-        lock(&self.scope.state.read().op_states).insert(key, state);
+        lock(&self.scope.state.read().op_memory).insert(key, state);
         output
     }
 
@@ -306,7 +301,7 @@ impl<'a> GpuContext<'a> {
     /// The key of the running op's output at `index`: what an image the op
     /// makes is identified by.
     pub fn output_key(&self, index: usize) -> Key {
-        Key::of(&(self.op_key, index))
+        self.op_key.of_output(index)
     }
 
     pub fn frame_context(&mut self) -> FrameContext<'_> {

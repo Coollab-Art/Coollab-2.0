@@ -9,7 +9,7 @@ use std::sync::Mutex;
 /// call: the op itself is plain data.
 impl Execute for OpVideoPlayer {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        ctx.with_op_state(|playback: &mut Playback, ctx| self.frame_at_time(playback, ctx))
+        ctx.with_op_memory(|playback: &mut Playback, ctx| self.frame_at_time(playback, ctx))
             .map(OpOutput::Ready)
     }
 }

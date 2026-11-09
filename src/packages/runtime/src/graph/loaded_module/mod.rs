@@ -30,17 +30,7 @@ pub(crate) struct InstantiationContext<'a> {
 }
 
 /// A `Module` ready to run: each function planned, its constant ops warmed.
-/// A pull of a function computes every reachable op's key and status, then
-/// runs, in index order, the ones whose output is not at hand - operands
-/// come before their consumers, which loading verifies. An output a later
-/// pull can reuse is published in the `CacheStore`, where any pull of any
-/// simulation finds it by key; the others are dropped after their last
-/// reader. An op nobody reaches from the output or a sink never runs. A call
-/// pulls the function it calls, the same way. An op whose job is not done
-/// is pending, which the pull keeps as a status of its outputs
-/// (`call_pull.rs`). See `85-IrGraph and OpList.md`, `graph/key_pass.rs`,
-/// `218-Keys and Pull Execution.md`, `219-Cache Store.md`, `222-Flat
-/// Module.md` and `228-Async Ops as Jobs.md`.
+/// How a pull runs is on `CallPull`.
 #[derive(Debug)]
 pub struct LoadedModule {
     module: Arc<Module>,
@@ -52,9 +42,9 @@ pub struct LoadedModule {
     warmed: Vec<(FunctionId, OpIndex)>,
 }
 
-/// What a call returned: its output, keyed, and what degrades it.
+/// What a `Pulled::Ready` carries: the output, keyed, and what degrades it.
 #[derive(Debug, Clone)]
-pub(crate) struct CallOutput {
+pub(crate) struct PulledOutput {
     pub data: KeyedData,
     pub warnings: Vec<Error>,
 }
@@ -63,15 +53,15 @@ pub(crate) struct CallOutput {
 #[derive(Debug)]
 pub(crate) enum Pulled {
     /// Its output, `None` for a function with none.
-    Ready(Option<CallOutput>),
+    Ready(Option<PulledOutput>),
     /// Its output waits on a job, and nothing stands in for it.
     Pending,
 }
 
 /// What a call's output would be keyed by, from its keys alone: what an op
-/// calling it plans its own key by, before it runs.
+/// calling it predicts its own key by, before it runs.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PlannedOutput {
+pub(crate) struct PredictedOutput {
     /// `None` while it is pending.
     pub key: Option<Key>,
     /// Computed, in part, from what stands in for a pending op.
@@ -83,7 +73,7 @@ pub(crate) struct PlannedOutput {
     pub starts_jobs: bool,
 }
 
-impl PlannedOutput {
+impl PredictedOutput {
     pub(crate) const PENDING: Self = Self {
         key: None,
         loading: false,
@@ -113,7 +103,14 @@ pub struct CallScope<'a> {
 }
 
 impl LoadedModule {
-    pub(crate) fn load(context: &InstantiationContext, module: Arc<Module>) -> Result<Self> {
+    /// `module`, loaded for the simulation of `state`, which the warm-up
+    /// keys its ops for: a file read with no content hash is keyed by its
+    /// simulation, which then finds it done.
+    pub(crate) fn load(
+        context: &InstantiationContext,
+        module: Arc<Module>,
+        state: &mut SimulationState,
+    ) -> Result<Self> {
         let mut functions = HashMap::new();
         for (id, _) in module.functions() {
             load_function(&module, id, &mut functions)?;
@@ -123,7 +120,7 @@ impl LoadedModule {
             functions,
             warmed: Vec::new(),
         };
-        loaded.warmed = loaded.warm_up(context)?;
+        loaded.warmed = loaded.warm_up(context, state)?;
         Ok(loaded)
     }
 
@@ -156,11 +153,14 @@ impl LoadedModule {
     /// already published is not run again. See the vault's `Graph
     /// Warm-Up.md`, `217-Instantiation Off the UI Thread.md` and `219-Cache
     /// Store.md`.
-    fn warm_up(&self, context: &InstantiationContext) -> Result<Vec<(FunctionId, OpIndex)>> {
+    fn warm_up(
+        &self,
+        context: &InstantiationContext,
+        state: &mut SimulationState,
+    ) -> Result<Vec<(FunctionId, OpIndex)>> {
         // These ops read nothing a frame provides: no variables, no render
         // size, no state.
         let no_variables = Blackboard::default();
-        let mut state = SimulationState::new();
         // Its slow ops' jobs run on the instantiating thread.
         let table = JobTable::default();
         let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
@@ -187,7 +187,7 @@ impl LoadedModule {
                     let memory = CallMemory::new(function.function.operations.len());
                     CallPull::new(function, CallPath::entry(), &[], &[], memory).warm_up(
                         self,
-                        &mut state,
+                        state,
                         &mut shared,
                     )?;
                     std::mem::take(
@@ -201,6 +201,7 @@ impl LoadedModule {
             }
             Ok(())
         })();
+        // Flushed even when a warm-up fails: what it recorded is submitted.
         let flushed = frame.flush();
         result?;
         flushed?;
@@ -223,12 +224,10 @@ impl LoadedModule {
         self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
     }
 
-    /// One render of the entry function: the pull of its output alone,
-    /// which reads the simulation's state and changes nothing a later frame
-    /// shows (`SimulationState`) - at the size the last step pulled at, it
-    /// finds the step's output, but on a frame whose step changed a
-    /// switcher's state: the switcher was keyed by its state from before,
-    /// and runs again.
+    /// One render of the entry function: reads the simulation's state,
+    /// changes nothing a later frame shows. At the size the last step pulled
+    /// at, it finds the step's output - except after a step that changed a
+    /// switcher's state, which the switcher was keyed before: it runs again.
     pub(crate) fn render_entry(
         &self,
         state: &SimulationState,
@@ -238,11 +237,9 @@ impl LoadedModule {
         self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
     }
 
-    /// One pull of `function`, called at `path` with `arguments` - what its
-    /// `GraphInput` sources read (the entry passes `&[]`; a `PerChannel` the
-    /// channel buffer; a transition its two images and the progress).
-    /// Computes every reachable op's key, then runs the ops whose output is
-    /// not at hand, in index order.
+    /// One pull of `function`, called at `path` with `arguments`, what its
+    /// `GraphInput` sources read. Computes every reachable op's key, then
+    /// runs the ops whose output is not at hand, in index order.
     pub(crate) fn pull(
         &self,
         mut state: StateAccess<'_>,
@@ -271,19 +268,23 @@ impl LoadedModule {
             &argument_data,
             memory,
         );
-        let result = pull.run(self, state.reborrow(), shared);
-        let output = pull.output(shared);
+        let output = pull
+            .run(self, state.reborrow(), shared)
+            .and_then(|()| pull.output(shared));
+        // Kept even when the pull failed: what ran is still what the call
+        // last made.
         if let StateAccess::Step(state) = state {
-            state.calls.insert(path, pull.into_memory());
+            let mut memory = pull.into_memory();
+            memory.pulled_in_step = state.step_count;
+            state.calls.insert(path, memory);
         }
-        result?;
         output
     }
 
     /// What a pull of `function`, called at `path` with arguments of
     /// `argument_keys`, would key its output by: its keys computed, nothing
     /// run or changed.
-    pub(crate) fn plan_call(
+    pub(crate) fn predict_call(
         &self,
         state: &SimulationState,
         function: FunctionId,
@@ -291,14 +292,15 @@ impl LoadedModule {
         argument_keys: &[Key],
         pull: PullKind,
         shared: &SharedContext<'_>,
-    ) -> Result<PlannedOutput> {
+    ) -> Result<PredictedOutput> {
         let function = self.function(function)?;
         let memory = state
             .calls
             .get(&path)
             .cloned()
             .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
-        CallPull::new(function, path, argument_keys, &[], memory).plan(self, state, pull, shared)
+        CallPull::new(function, path, argument_keys, &[], memory)
+            .predict_output(self, state, pull, shared)
     }
 }
 

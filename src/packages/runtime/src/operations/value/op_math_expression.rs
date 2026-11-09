@@ -52,6 +52,18 @@ impl Execute for OpMathExpression {
     }
 }
 
+impl OpTraits for OpMathExpression {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 /// By position, not by name: a free-form placeholder name could collide once
 /// sanitized, or shadow a built-in.
 fn meval_variable(index: usize) -> String {

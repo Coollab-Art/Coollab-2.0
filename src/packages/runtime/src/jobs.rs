@@ -134,7 +134,7 @@ impl<T> Evaluation<T> {
     }
 
     /// What it gave, `None` while it is pending.
-    pub fn value(self) -> Option<T> {
+    pub fn into_value(self) -> Option<T> {
         match self {
             Evaluation::Done(value) | Evaluation::Loading(value) => Some(value),
             Evaluation::Pending(_) => None,
@@ -171,7 +171,7 @@ impl Placeholder {
     pub(crate) fn outputs(self) -> Vec<Data> {
         match self {
             Placeholder::TransparentImage => vec![Data::Image(ImageData::flat_color(
-                Key::of(&(self.key(), 0)),
+                self.key().of_output(0),
                 0.,
                 0.,
                 0.,
@@ -302,7 +302,7 @@ pub struct JobCompleter(Option<Weak<JobShared>>);
 impl JobCompleter {
     pub fn complete(mut self, result: Result<Vec<Data>>) {
         if let Some(shared) = self.0.take() {
-            end(&shared, SlotState::Done(result));
+            settle_job(&shared, SlotState::Done(result));
         }
     }
 }
@@ -310,12 +310,12 @@ impl JobCompleter {
 impl Drop for JobCompleter {
     fn drop(&mut self) {
         if let Some(shared) = self.0.take() {
-            end(&shared, SlotState::Cancelled);
+            settle_job(&shared, SlotState::Cancelled);
         }
     }
 }
 
-fn end(shared: &Weak<JobShared>, state: SlotState) {
+fn settle_job(shared: &Weak<JobShared>, state: SlotState) {
     // Nobody wants it any more.
     let Some(shared) = shared.upgrade() else {
         return;
@@ -349,16 +349,21 @@ pub(crate) enum JobStatus {
 /// saves it, a missing file that appears.
 const RETRY_A_REPEATED_FAILURE_AFTER: Duration = Duration::from_secs(1);
 
+/// How long a failure nobody asks for is kept: its count, which spaces its
+/// retries, outlives a few retries, and a key nobody asks for again - a
+/// path typed one letter at a time - is forgotten.
+const FORGET_A_FAILURE_NOT_ASKED_FOR_AFTER: Duration = Duration::from_secs(10);
+
 /// The jobs under way, by the key of the op whose outputs they compute: two
 /// simulations asking for one key share one job. Holds them weakly: a job
 /// lives as long as a simulation that asked for it in its last step, or an
-/// awaiting [`PendingJobs`], holds a handle. A failure is kept until its job
-/// is retried.
+/// awaiting [`PendingJobs`], holds a handle. A failure is kept while its
+/// key is asked for.
 #[derive(Debug, Default)]
-pub(crate) struct JobTable(Mutex<Jobs>);
+pub(crate) struct JobTable(Mutex<JobTableEntries>);
 
 #[derive(Debug, Default)]
-struct Jobs {
+struct JobTableEntries {
     running: HashMap<Key, Weak<JobShared>>,
     failures: HashMap<Key, Failure>,
 }
@@ -369,57 +374,73 @@ struct Failure {
     /// How many times in a row the job failed.
     count: u32,
     retry_at: Instant,
+    last_asked: Instant,
 }
 
 impl JobTable {
     /// Where the job computing `key`'s outputs is, with its handle while it
-    /// has one worth holding.
+    /// has one worth holding; records a job found failed, which is then not
+    /// retried before its time.
     fn look_up(&self, key: Key) -> (JobStatus, Option<JobHandle>) {
-        let mut jobs = lock(&self.0);
-        if let Some(shared) = jobs.running.get(&key).and_then(Weak::upgrade) {
-            let handle = JobHandle(shared);
-            match handle.status() {
-                status @ JobStatus::Running => return (status, Some(handle)),
-                status @ JobStatus::Done(_) => {
-                    jobs.failures.remove(&key);
-                    return (status, Some(handle));
-                }
-                JobStatus::Failed(error) => {
-                    jobs.running.remove(&key);
-                    jobs.record_failure(key, error.clone());
-                    return (JobStatus::Failed(error), None);
-                }
-                JobStatus::NotStarted => {}
-            }
-        }
-        jobs.running.remove(&key);
-        match jobs.failures.get(&key) {
-            Some(failure) if Instant::now() < failure.retry_at => {
-                (JobStatus::Failed(failure.error.clone()), None)
-            }
-            Some(_) | None => (JobStatus::NotStarted, None),
-        }
+        lock(&self.0).look_up(key, Instant::now())
     }
 
     /// `job`, computing `key`'s outputs, started by `spawner`.
     fn start(&self, key: Key, job: Job, spawner: &dyn Spawn) -> JobHandle {
         // Outside the lock: an inline spawner runs the job here.
         let started = spawner.spawn(job);
-        let mut jobs = lock(&self.0);
-        jobs.running.retain(|_, job| job.strong_count() > 0);
-        jobs.running.insert(key, Arc::downgrade(&started.0));
+        lock(&self.0).insert_started(key, &started, Instant::now());
         started
     }
 
     fn record_failure(&self, key: Key, error: Error) {
         let mut jobs = lock(&self.0);
-        jobs.running.remove(&key);
-        jobs.record_failure(key, error);
+        jobs.record_failure(key, error, Instant::now());
     }
 }
 
-impl Jobs {
-    fn record_failure(&mut self, key: Key, error: Error) {
+impl JobTableEntries {
+    fn look_up(&mut self, key: Key, now: Instant) -> (JobStatus, Option<JobHandle>) {
+        if let Some(shared) = self.running.get(&key).and_then(Weak::upgrade) {
+            let handle = JobHandle(shared);
+            match handle.status() {
+                status @ JobStatus::Running => return (status, Some(handle)),
+                status @ JobStatus::Done(_) => {
+                    self.failures.remove(&key);
+                    return (status, Some(handle));
+                }
+                JobStatus::Failed(error) => {
+                    self.record_failure(key, error.clone(), now);
+                    return (JobStatus::Failed(error), None);
+                }
+                JobStatus::NotStarted => {}
+            }
+        }
+        self.running.remove(&key);
+        let Some(failure) = self.failures.get_mut(&key) else {
+            return (JobStatus::NotStarted, None);
+        };
+        failure.last_asked = now;
+        if now < failure.retry_at {
+            (JobStatus::Failed(failure.error.clone()), None)
+        } else {
+            (JobStatus::NotStarted, None)
+        }
+    }
+
+    /// Records `started` under `key`, and forgets the jobs nobody holds and
+    /// the failures nobody asked for in a while.
+    fn insert_started(&mut self, key: Key, started: &JobHandle, now: Instant) {
+        self.running.retain(|_, job| job.strong_count() > 0);
+        self.failures.retain(|_, failure| {
+            now.saturating_duration_since(failure.last_asked) < FORGET_A_FAILURE_NOT_ASKED_FOR_AFTER
+        });
+        self.running.insert(key, Arc::downgrade(&started.0));
+    }
+
+    /// Records that the job of `key` failed, which no longer runs.
+    fn record_failure(&mut self, key: Key, error: Error, now: Instant) {
+        self.running.remove(&key);
         let count = self.failures.get(&key).map_or(0, |failure| failure.count) + 1;
         let wait = if count == 1 {
             Duration::ZERO
@@ -431,7 +452,8 @@ impl Jobs {
             Failure {
                 error,
                 count,
-                retry_at: Instant::now() + wait,
+                retry_at: now + wait,
+                last_asked: now,
             },
         );
     }
@@ -521,5 +543,48 @@ impl<'a> PullJobs<'a> {
     /// The jobs the pull holds.
     pub fn into_held(self) -> HashMap<Key, JobHandle> {
         self.held.into_inner()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed_once(key: Key, now: Instant) -> JobTableEntries {
+        let mut jobs = JobTableEntries::default();
+        jobs.record_failure(key, internal_error!("the file is missing"), now);
+        jobs
+    }
+
+    fn start_another(jobs: &mut JobTableEntries, now: Instant) {
+        let (started, _completer) = JobHandle::new();
+        jobs.insert_started(Key::of(&"another"), &started, now);
+    }
+
+    #[test]
+    fn a_failure_nobody_asks_for_is_forgotten() {
+        let key = Key::of(&"typed");
+        let start = Instant::now();
+        let mut jobs = failed_once(key, start);
+        start_another(&mut jobs, start + FORGET_A_FAILURE_NOT_ASKED_FOR_AFTER);
+        assert!(jobs.failures.is_empty());
+    }
+
+    #[test]
+    fn a_failure_asked_for_every_pull_keeps_its_count() {
+        let key = Key::of(&"missing");
+        let start = Instant::now();
+        let mut jobs = failed_once(key, start);
+        let mut now = start;
+        while now < start + FORGET_A_FAILURE_NOT_ASKED_FOR_AFTER * 2 {
+            now += Duration::from_secs(1);
+            jobs.look_up(key, now);
+            start_another(&mut jobs, now);
+        }
+        jobs.record_failure(key, internal_error!("still missing"), now);
+        assert_eq!(
+            jobs.failures.get(&key).map(|failure| failure.count),
+            Some(2)
+        );
     }
 }

@@ -40,6 +40,18 @@ impl Execute for OpAudioInput {
     }
 }
 
+impl OpTraits for OpAudioInput {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: false,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::AudioCapture,
+        audio_input_duration: |op| Some(op.input_duration),
+    };
+}
+
 /// Downsample each channel to the target count by averaging groups of consecutive samples.
 /// Matches the VVISFKit reference implementation for audio waveform downsampling.
 fn downsample_channels(channels: &[Vec<f32>], target_count: usize) -> Vec<Vec<f32>> {

@@ -87,6 +87,7 @@ fn loaded_module_of(runtime: &Runtime, entry: Function) -> Result<LoadedModule> 
             files_root: None,
         },
         Arc::new(ModuleBuilder::new().finish(entry)?),
+        &mut SimulationState::new(),
     )
 }
 
@@ -212,7 +213,7 @@ fn step_and_render(
 }
 
 /// The output of a pull that gave one.
-fn output_of_pull(pulled: Result<Pulled>) -> CallOutput {
+fn output_of_pull(pulled: Result<Pulled>) -> PulledOutput {
     let Pulled::Ready(Some(output)) = pulled.unwrap() else {
         panic!("the pull gave no output");
     };
@@ -394,10 +395,9 @@ fn a_variable_change_reruns_only_its_consumers() {
     );
 }
 
-/// One function - two switcher scenes with the same code - called from
-/// two places: each call keeps its own state.
-#[test]
-fn the_same_function_called_from_two_places_keeps_two_states() {
+/// A switcher showing one of two scenes with the same code, a scene with a
+/// state, by the variable `scene`, which the blackboard has at 0.
+fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
     let mut scenes = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut scenes);
     let scene = scenes.add(scene).unwrap();
@@ -418,8 +418,8 @@ fn the_same_function_called_from_two_places_keeps_two_states() {
         variables: vec![],
         states: BTreeMap::new(),
     };
-    let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime
+    let runtime = Runtime::new_headless().unwrap();
+    let simulation = runtime
         .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
     let mut blackboard = blackboard();
@@ -430,7 +430,10 @@ fn the_same_function_called_from_two_places_keeps_two_states() {
             value: ValueWithMetadata::Int(IntValue(0), IntMetadata::default()),
         },
     );
-    frame(&mut runtime, &mut simulation, &mut blackboard);
+    (runtime, simulation, blackboard)
+}
+
+fn select_scene(blackboard: &mut Blackboard, scene: i64) {
     let ValueWithMetadata::Int(selected, _) = &mut blackboard
         .get_mut(VariableIdRef::new("scene"))
         .unwrap()
@@ -438,8 +441,35 @@ fn the_same_function_called_from_two_places_keeps_two_states() {
     else {
         panic!("the scene is an int");
     };
-    *selected = IntValue(1);
+    *selected = IntValue(scene);
+}
+
+/// One function called from two places keeps a state per call.
+#[test]
+fn the_same_function_called_from_two_places_keeps_two_states() {
+    let (mut runtime, mut simulation, mut blackboard) = switching_between_two_states();
     frame(&mut runtime, &mut simulation, &mut blackboard);
+    select_scene(&mut blackboard, 1);
+    frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(simulation.state.states.history_count(), 2);
+}
+
+/// A scene no longer shown keeps its states, but no outputs past the next
+/// step: what a step does not pull holds no GPU memory.
+#[test]
+fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
+    let (mut runtime, mut simulation, mut blackboard) = switching_between_two_states();
+    frame(&mut runtime, &mut simulation, &mut blackboard);
+    select_scene(&mut blackboard, 1);
+    frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(simulation.state.calls.len(), 3);
+    frame(&mut runtime, &mut simulation, &mut blackboard);
+    let scene_0 = {
+        let entry = simulation.module().entry_function();
+        CallPath::entry().child(entry, OpIndex(0), 0)
+    };
+    assert!(!simulation.state.calls.contains_key(&scene_0));
+    assert_eq!(simulation.state.calls.len(), 2);
     assert_eq!(simulation.state.states.history_count(), 2);
 }
 
@@ -569,6 +599,17 @@ fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes
     assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
 }
 
+/// The warm-up keys the read by the simulation's instance, which its first
+/// step then finds done.
+#[test]
+fn a_file_with_no_content_hash_warmed_at_instantiation_is_not_read_again_by_the_first_step() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(load_manifest(None)).unwrap();
+    assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
+    step(&mut runtime, &mut simulation, &mut blackboard());
+    assert_eq!(simulation.state.executed_ops(), []);
+}
+
 #[test]
 fn a_forward_operand_reference_is_refused() {
     let mut sources = Vec::new();
@@ -635,6 +676,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             files_root: None,
         },
         Arc::new(functions.finish(entry).unwrap()),
+        &mut SimulationState::new(),
     )
     .unwrap();
     let mut state = SimulationState::new();
@@ -1017,6 +1059,7 @@ fn a_call_is_never_published() {
             files_root: None,
         },
         module,
+        &mut SimulationState::new(),
     )
     .unwrap();
     let publishes = &loaded.entry_plan().publishes;

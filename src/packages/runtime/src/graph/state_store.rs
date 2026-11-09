@@ -13,21 +13,46 @@ pub struct StateEntry {
 /// A bounded, sparse history of one state's values, in ascending step order:
 /// a step that left the value unchanged leaves no entry, so a lookup returns
 /// the newest entry at or before its step.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct StateHistory {
     entries: Vec<StateEntry>,
-    /// How many steps back a read may look, as the last write declared it.
-    history_depth: NonZeroUsize,
+}
+
+/// Why a state read misses, and outputs its state's initial value instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StateMiss {
+    /// `steps_ago` is below 1: the past starts a step back.
+    NotInThePast,
+    /// Further back than the `depth` steps the state keeps.
+    TooFarBack { depth: NonZeroUsize },
+    /// Nothing was written that far back yet.
+    NotWrittenYet,
+}
+
+/// The entry a read in step `step` sees `steps_ago` back, in `history`, of a
+/// state keeping `depth` steps: what a state read outputs, and what the key
+/// pass keys it by. A read beyond the depth misses even while an entry is
+/// still kept, so a read keyed before this step's write and run after it
+/// agree.
+pub(crate) fn sample_state(
+    history: Option<&StateHistory>,
+    step: u64,
+    steps_ago: i64,
+    depth: NonZeroUsize,
+) -> std::result::Result<&StateEntry, StateMiss> {
+    let Some(ago) = u64::try_from(steps_ago).ok().filter(|&ago| ago >= 1) else {
+        return Err(StateMiss::NotInThePast);
+    };
+    if ago > depth.get() as u64 {
+        return Err(StateMiss::TooFarBack { depth });
+    }
+    history
+        .zip(step.checked_sub(ago))
+        .and_then(|(history, target)| history.sample(target))
+        .ok_or(StateMiss::NotWrittenYet)
 }
 
 impl StateHistory {
-    fn new(history_depth: NonZeroUsize) -> Self {
-        Self {
-            entries: Vec::new(),
-            history_depth,
-        }
-    }
-
     /// Append this step's value, then evict entries too old to ever answer a
     /// `steps_ago <= history_depth` lookup.
     fn write(&mut self, history_depth: NonZeroUsize, step: u64, value: KeyedData) {
@@ -37,7 +62,6 @@ impl StateHistory {
 
     /// Keeps `history_depth` steps of the past, as seen from step `step`.
     fn trim_to_depth(&mut self, history_depth: NonZeroUsize, step: u64) {
-        self.history_depth = history_depth;
         // Future lookups query `target` in `[step - history_depth, step - 1]`
         // and resolve to the largest entry `<= target`. So we may drop
         // everything strictly older than the largest entry `<= step -
@@ -52,19 +76,6 @@ impl StateHistory {
         {
             self.entries.drain(0..cut);
         }
-    }
-
-    /// The entry a read in step `step` sees `steps_ago` back: what a state
-    /// read outputs, and what the key pass keys it by. `None` is a miss:
-    /// nothing written that far back yet, or `steps_ago` outside
-    /// `1..=history_depth` - a read beyond the depth misses even while an
-    /// entry is still kept, so a read keyed before this step's write and run
-    /// after it agree.
-    pub fn sample_steps_ago(&self, step: u64, steps_ago: i64) -> Option<&StateEntry> {
-        let steps_ago = u64::try_from(steps_ago)
-            .ok()
-            .filter(|&ago| (1..=self.history_depth.get() as u64).contains(&ago))?;
-        self.sample(step.checked_sub(steps_ago)?)
     }
 
     /// The newest entry at or before `target`, an absolute step. `None` when
@@ -104,7 +115,7 @@ impl StateStore {
             .entry(path.clone())
             .or_default()
             .entry(id)
-            .or_insert_with(|| StateHistory::new(history_depth))
+            .or_default()
             .write(history_depth, step, value);
     }
 
@@ -196,18 +207,16 @@ mod tests {
         // "1 step ago" from step 5 -> target 4 -> the last step, not 5. And
         // crucially the write in step 5 did NOT evict step 4 (the entry the
         // read needs) - eviction keeps everything back to `step - history_depth`.
-        assert_eq!(history.sample_steps_ago(5, 1).unwrap().step, 4);
+        assert_eq!(sample_state(Some(history), 5, 1, depth(1)).unwrap().step, 4);
 
         // And with only this step written (no last step yet), a 1-ago read
         // misses entirely - the current write never masquerades as "1 step ago".
         let mut store = StateStore::default();
         store.write(&CallPath::entry(), id, depth(1), 5, dummy_value());
-        assert!(
-            store
-                .history(&CallPath::entry(), id)
-                .unwrap()
-                .sample_steps_ago(5, 1)
-                .is_none()
+        let history = store.history(&CallPath::entry(), id);
+        assert_eq!(
+            sample_state(history, 5, 1, depth(1)).err(),
+            Some(StateMiss::NotWrittenYet)
         );
     }
 
@@ -249,7 +258,6 @@ mod tests {
         let history = store.history(&CallPath::entry(), kept).unwrap();
         assert!(history.sample(3).is_none());
         assert_eq!(history.sample(4).unwrap().step, 4);
-        assert!(history.sample_steps_ago(5, 2).is_none());
     }
 
     /// A read further back than the depth misses even when the entry it
@@ -261,8 +269,23 @@ mod tests {
         let mut store = StateStore::default();
         let id = StateId(0);
         store.write(&CallPath::entry(), id, depth(1), 1, dummy_value());
-        let history = store.history(&CallPath::entry(), id).unwrap();
-        assert_eq!(history.sample_steps_ago(3, 1).unwrap().step, 1);
-        assert!(history.sample_steps_ago(3, 2).is_none());
+        let history = store.history(&CallPath::entry(), id);
+        assert_eq!(sample_state(history, 3, 1, depth(1)).unwrap().step, 1);
+        assert_eq!(
+            sample_state(history, 3, 2, depth(1)).err(),
+            Some(StateMiss::TooFarBack { depth: depth(1) })
+        );
+    }
+
+    #[test]
+    fn a_read_of_this_step_or_later_misses() {
+        let mut store = StateStore::default();
+        let id = StateId(0);
+        store.write(&CallPath::entry(), id, depth(1), 1, dummy_value());
+        let history = store.history(&CallPath::entry(), id);
+        assert_eq!(
+            sample_state(history, 1, 0, depth(1)).err(),
+            Some(StateMiss::NotInThePast)
+        );
     }
 }

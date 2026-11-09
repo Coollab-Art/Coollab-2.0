@@ -52,6 +52,18 @@ impl Execute for OpUniformBuffer {
     }
 }
 
+impl OpTraits for OpUniformBuffer {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 impl Uniform {
     /// Clears `out` first. Reuse the same `out` Vec across calls to avoid per-uniform allocations.
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<()> {

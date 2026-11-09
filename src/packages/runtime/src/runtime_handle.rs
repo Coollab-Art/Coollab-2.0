@@ -1,6 +1,6 @@
 use crate::audio::AudioLeases;
 use crate::gpu::wgpu_context::GpuDevice;
-use crate::graph::{InstantiationContext, LoadedModule};
+use crate::graph::{InstantiationContext, LoadedModule, SimulationState};
 use crate::prelude::*;
 use crate::simulation::Simulation;
 use std::path::PathBuf;
@@ -10,6 +10,7 @@ use std::path::PathBuf;
 /// that compiles. Instantiating on a worker is what keeps the
 /// shader compiles off the UI thread (`217-Instantiation Off the UI
 /// Thread.md`).
+///
 /// Stamped with the device generation it was taken under: a simulation
 /// built through it after a device loss is refused at render. Carries the
 /// files root it was taken with, which the warm-up reads files under.
@@ -42,20 +43,19 @@ impl RuntimeHandle {
     /// them ready. Leases the audio input if the module reads it.
     #[instrument(level = "debug", skip_all)]
     pub fn instantiate(&self, module: Arc<Module>) -> Result<Simulation> {
-        // The runtime consumes the generated `Module`; a frontend builds the
-        // `IrGraph` that `compiler::compile` turns into it. See
-        // `85-IrGraph and OpList.md`.
         let audio = module
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
-        let module = LoadedModule::load(
+        let mut state = SimulationState::new();
+        let loaded = LoadedModule::load(
             &InstantiationContext {
                 gpu: &self.gpu,
                 store: &self.store,
                 files_root: self.files_root.as_deref(),
             },
             module,
+            &mut state,
         )?;
-        Ok(Simulation::new(module, self.gpu.generation, audio))
+        Ok(Simulation::new(loaded, state, self.gpu.generation, audio))
     }
 }

@@ -40,6 +40,18 @@ impl Execute for OpConvertTimeToFloat {
     }
 }
 
+impl OpTraits for OpConvertTimeToFloat {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 fn time_component_as_f64(time: &TimeValue, component: TimeComponent, unit: TimeUnit) -> f64 {
     match component {
         TimeComponent::Time => in_unit(time.time_in_seconds_f64(), unit),

@@ -1,7 +1,7 @@
 //! What a simulation keeps of the one it replaces when its graph recompiles:
 //! its states, found again by the call they belong to.
 
-use super::state::{CallPath, CallSite, CallStep, SimulationState};
+use super::state::{CallLink, CallPath, CallSite, SimulationState};
 use crate::graph::StateStore;
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
@@ -50,7 +50,7 @@ impl SimulationState {
             if let Some(Operation::Switcher(_)) =
                 module.function(resolved.current)?.operations.get(op.0)
             {
-                self.switchers.insert((path, op), switcher);
+                self.switchers.insert((path, op), switcher.carried_over());
             }
         }
         // A load in flight goes on. The calls' memories (the code changed),
@@ -74,7 +74,7 @@ impl SimulationState {
 /// found by walking its route through both.
 struct CallPathResolver<'a> {
     previous: &'a Module,
-    module: &'a Module,
+    current: &'a Module,
     resolved: HashMap<CallPath, Option<ResolvedCall>>,
 }
 
@@ -85,42 +85,42 @@ struct ResolvedCall {
 }
 
 impl<'a> CallPathResolver<'a> {
-    fn new(previous: &'a Module, module: &'a Module) -> Self {
+    fn new(previous: &'a Module, current: &'a Module) -> Self {
         Self {
             previous,
-            module,
+            current,
             resolved: HashMap::new(),
         }
     }
 
     /// `None` when the new module makes no such call.
     fn resolve(&mut self, path: &CallPath) -> Result<Option<ResolvedCall>> {
-        let Some(step) = path.last_step() else {
+        let Some(link) = path.last_link() else {
             return Ok(Some(ResolvedCall {
                 previous: self.previous.entry(),
-                current: self.module.entry(),
+                current: self.current.entry(),
             }));
         };
         if let Some(resolved) = self.resolved.get(path) {
             return Ok(*resolved);
         }
-        let resolved = match self.resolve(&step.caller)? {
-            Some(caller) => self.resolve_step(caller, step)?,
+        let resolved = match self.resolve(&link.caller)? {
+            Some(caller) => self.resolve_link(caller, link)?,
             None => None,
         };
         self.resolved.insert(path.clone(), resolved);
         Ok(resolved)
     }
 
-    /// What the call `step` makes from `caller` runs, `None` when the new
+    /// What the call `link` makes from `caller` runs, `None` when the new
     /// caller makes no such call: no op at its site, or an op of another
-    /// kind there - another op at an index.
-    fn resolve_step(&self, caller: ResolvedCall, step: &CallStep) -> Result<Option<ResolvedCall>> {
+    /// kind there (a call site by index now holding a different op).
+    fn resolve_link(&self, caller: ResolvedCall, link: &CallLink) -> Result<Option<ResolvedCall>> {
         let previous_caller = self.previous.function(caller.previous)?;
-        let current_caller = self.module.function(caller.current)?;
+        let current_caller = self.current.function(caller.current)?;
         let (Some(previous_op), Some(current_op)) = (
-            operation_at(step.site, previous_caller),
-            operation_at(step.site, current_caller),
+            operation_at(link.site, previous_caller),
+            operation_at(link.site, current_caller),
         ) else {
             return Ok(None);
         };
@@ -129,10 +129,10 @@ impl<'a> CallPathResolver<'a> {
         }
         let previous = previous_op
             .call_slots(previous_caller)?
-            .function_at(step.slot);
+            .function_at(link.slot);
         let current = current_op
             .call_slots(current_caller)?
-            .function_at(step.slot);
+            .function_at(link.slot);
         Ok(previous
             .zip(current)
             .map(|(previous, current)| ResolvedCall { previous, current }))

@@ -72,6 +72,28 @@ pub(crate) struct SwitcherState {
     pub(crate) version: u64,
 }
 
+impl SwitcherState {
+    /// What a recompiled module's switcher at the same place keeps: the
+    /// selection and the crossfade, not the reset asked for - the variables
+    /// restart on a recompile, so it already happened, and the scene it
+    /// names may be gone. Destructured, so a new field says whether it is
+    /// carried over.
+    pub(crate) fn carried_over(self) -> Self {
+        let Self {
+            active_index,
+            reset_pending: _,
+            crossfade,
+            version,
+        } = self;
+        Self {
+            active_index,
+            reset_pending: None,
+            crossfade,
+            version,
+        }
+    }
+}
+
 /// What a switcher shows in a run: the scene selected, and while a
 /// crossfade is under way, the scene fading out and how far along it is.
 #[derive(Debug, Clone, Copy)]
@@ -244,6 +266,18 @@ impl Execute for OpSwitcher {
         };
         Ok(OpOutput::Ready(vec![blended.data]))
     }
+}
+
+impl OpTraits for OpSwitcher {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: false,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Switcher,
+        audio_input_duration: |_| None,
+    };
 }
 
 #[cfg(test)]

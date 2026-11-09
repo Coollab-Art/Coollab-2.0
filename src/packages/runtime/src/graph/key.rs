@@ -3,8 +3,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A 128-bit content hash: of an op's configuration and its inputs' keys,
-/// of a source's value, of a call argument - computed by `graph/key_pass.rs`. Deterministic across processes
-/// (fixed hasher keys), so a store may persist it.
+/// of a source's value, of a call argument - computed by
+/// `graph/key_pass.rs`. Deterministic within a build (fixed hasher keys);
+/// not for storing - a stored hash comes from `utils::stable_hash*`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key(u128);
 
@@ -20,6 +21,11 @@ impl Key {
     pub fn unique() -> Key {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Key::of(&("unique", NEXT.fetch_add(1, Ordering::Relaxed)))
+    }
+
+    /// The key of output `index` of outputs keyed by `self`.
+    pub fn of_output(self, index: usize) -> Key {
+        Key::of(&(self, index))
     }
 }
 
@@ -65,7 +71,7 @@ mod tests {
     use values::prelude::*;
 
     #[test]
-    fn a_desc_hash_is_its_configuration_not_its_pin_addresses() {
+    fn an_op_hash_is_its_configuration_not_its_pin_addresses() {
         let plugged_into = |op: usize| OpImageSize {
             label: None,
             image: InputPin::new(OutputPinRef::Operation {

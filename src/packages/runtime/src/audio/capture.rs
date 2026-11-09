@@ -275,8 +275,7 @@ impl AudioCapture {
         buffer.latest_samples(count as usize)
     }
 
-    /// Version counter, incremented each time new audio data arrives.
-    /// What `AudioInput` is keyed on (`graph/key_pass.rs`).
+    /// Moves whenever new samples arrive.
     pub fn version(&self) -> u64 {
         self.version.load(Ordering::Relaxed)
     }

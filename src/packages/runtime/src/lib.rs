@@ -1,18 +1,9 @@
-//! Runs compiled functions. A `Runtime` holds what every function shares:
-//! the GPU device and the caches on it, the audio input (`216-Shared Runtime
-//! and Simulation.md`). `Runtime::instantiate`, or a `RuntimeHandle` on a
-//! worker, instantiates a `crate::operations::Module` into a `Simulation` -
-//! the module loaded, its state and clock - which its owner (the
-//! preview, an export, a test) steps and renders through the `Runtime`
-//! (`217-Instantiation Off the UI Thread.md`). A render is a pull: every op
-//! output has a content key, and only the ops whose key is not cached run,
-//! all their GPU work recorded into one encoder submitted once
-//! (`218-Keys and Pull Execution.md`). Slow work - a file read, a decode -
-//! is a job the app's `Spawn` runs off the pull; until it is done, a `Live`
-//! pull shows what stands in for it and an `Await` one returns `Pending`
-//! (`jobs.rs`, `228-Async Ops as Jobs.md`). App-agnostic: every app (editor,
-//! MapGyver, future tools) drives the same `Runtime`. See
-//! `85-IrGraph and OpList.md`.
+//! Runs compiled modules, for any app (editor, MapGyver, future tools). A
+//! `Runtime` holds what every module shares: the GPU device and the caches
+//! on it, the audio input. A `Simulation` is a `crate::operations::Module`
+//! instantiated - the module loaded, its state and clock - which its owner
+//! (the preview, an export, a test) steps and renders through the
+//! `Runtime`. See `216-Shared Runtime and Simulation.md`.
 
 // Proving a `Simulation` is `Send` (a worker instantiates one) unfolds every
 // op and wgpu's types deeper than the default limit of 128.

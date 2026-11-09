@@ -23,7 +23,7 @@ pub enum Data {
     Image(ImageData),
     UniformBuffer(UniformBufferData),
     StorageBuffer(StorageBufferData),
-    Buffer(Arc<Vec<f32>>), // TODO rename as AudioBuffer ?
+    Buffer(Arc<Vec<f32>>), // TODO(Audio) rename as AudioBuffer?
     MultiChannelBuffer(MultiChannelBufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
@@ -138,8 +138,8 @@ pub struct BytesData(pub Arc<Vec<u8>>);
 /// pin-mismatch error messages and `#[instrument]` spans, and a whole PNG in a
 /// log line helps nobody.
 impl std::fmt::Debug for BytesData {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "BytesData({} bytes)", self.0.len())
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "BytesData({} bytes)", self.0.len())
     }
 }
 

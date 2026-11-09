@@ -3,6 +3,8 @@ use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedModule, SimulationState};
 use crate::jobs::JobHandle;
 use crate::prelude::*;
+use crate::system_variables::GLOBAL_TIME_SPEED_ID;
+use chrono::{Datelike, Timelike};
 use std::sync::PoisonError;
 use std::time::Duration;
 use utils::lock;
@@ -40,14 +42,16 @@ pub struct Simulation {
 }
 
 impl Simulation {
+    /// `state` is the one `loaded`'s warm-up ran for.
     pub(crate) fn new(
         loaded: LoadedModule,
+        state: SimulationState,
         generation: DeviceGeneration,
         audio: Option<AudioLease>,
     ) -> Self {
         Self {
             loaded,
-            state: SimulationState::new(),
+            state,
             warnings: Vec::new(),
             generation,
             _audio: audio,
@@ -56,9 +60,8 @@ impl Simulation {
         }
     }
 
-    /// Holds the jobs a step held, in place of the last step's and its
-    /// renders': what it no longer asks for, nobody in it waits on any more.
-    pub(crate) fn hold_step_jobs(&mut self, held: HashMap<Key, JobHandle>) {
+    /// Holds only the jobs `held`, which a step asked for, dropping the rest.
+    pub(crate) fn replace_held_jobs(&mut self, held: HashMap<Key, JobHandle>) {
         *self
             .state
             .jobs
@@ -66,9 +69,9 @@ impl Simulation {
             .unwrap_or_else(PoisonError::into_inner) = held;
     }
 
-    /// Holds the jobs a render held too, until the next step: an export
+    /// Holds the jobs a render asked for too, until the next step: an export
     /// awaiting one finds it, and its result, when it renders again.
-    pub(crate) fn hold_render_jobs(&self, held: HashMap<Key, JobHandle>) {
+    pub(crate) fn extend_held_jobs(&self, held: HashMap<Key, JobHandle>) {
         lock(&self.state.jobs).extend(held);
     }
 
@@ -126,8 +129,9 @@ impl Simulation {
     }
 
     /// Starts over on the same module: its states, its step count and its
-    /// clock as at instantiation. The jobs it holds go on, for a step still
-    /// wanting them. Its variables are the caller's to restart.
+    /// clock as at instantiation, and a file read with no content hash is
+    /// read again, as after a recompile. The jobs it holds go on, for a step
+    /// still wanting them. Its variables are the caller's to restart.
     pub fn restart(&mut self) {
         let jobs = std::mem::take(&mut self.state.jobs);
         self.state = SimulationState::new();
@@ -168,9 +172,7 @@ fn update_time(
     variables: &mut dyn VariableStore,
     real_delta_time_in_nanoseconds: i64,
 ) -> Result<()> {
-    let global_time_speed = match variables.get(VariableIdRef::new(
-        crate::system_variables::GLOBAL_TIME_SPEED_ID,
-    )) {
+    let global_time_speed = match variables.get(VariableIdRef::new(GLOBAL_TIME_SPEED_ID)) {
         Some(NamedVariable {
             value: ValueWithMetadata::Float(value, _),
             ..
@@ -194,8 +196,8 @@ fn update_time(
             }
             if metadata.is_paused {
                 // set_time with same value produces delta_time=0
-                let t = value.time_in_nanoseconds_i64();
-                value.set_time_in_nanoseconds_i64(t);
+                let time_in_nanoseconds = value.time_in_nanoseconds_i64();
+                value.set_time_in_nanoseconds_i64(time_in_nanoseconds);
                 return;
             }
             let speed = metadata.speed * global_time_speed;
@@ -230,11 +232,11 @@ fn update_frame_index(variables: &mut dyn VariableStore) {
 /// so shaders see the current date even when simulation time is paused.
 fn update_date(variables: &mut dyn VariableStore) {
     let now = chrono::Local::now();
-    let seconds_in_day = chrono::Timelike::num_seconds_from_midnight(&now) as f64
-        + chrono::Timelike::nanosecond(&now) as f64 / 1_000_000_000.0;
-    let year = chrono::Datelike::year(&now) as f64;
-    let month = chrono::Datelike::month(&now) as f64;
-    let day = chrono::Datelike::day(&now) as f64;
+    let seconds_in_day =
+        now.num_seconds_from_midnight() as f64 + now.nanosecond() as f64 / 1_000_000_000.0;
+    let year = now.year() as f64;
+    let month = now.month() as f64;
+    let day = now.day() as f64;
 
     variables.for_each_mut(&mut |_, named_variable| {
         if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value

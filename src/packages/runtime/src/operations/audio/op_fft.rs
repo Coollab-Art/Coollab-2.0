@@ -36,6 +36,18 @@ impl Execute for OpFft {
     }
 }
 
+impl OpTraits for OpFft {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 /// Applies a Hann window before the FFT to reduce spectral leakage.
 fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> Result<Vec<f32>> {
     let mut windowed: Vec<f32> = samples

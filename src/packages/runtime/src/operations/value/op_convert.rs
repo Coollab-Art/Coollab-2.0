@@ -21,6 +21,18 @@ impl Execute for OpConvert {
     }
 }
 
+impl OpTraits for OpConvert {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 /// Converts a CPU value to another data type, erroring on an unsupported pair.
 pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
     let from = DataType::of_value(value);

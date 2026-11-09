@@ -158,7 +158,7 @@ fn live_frame(
         .unwrap();
     let loading = matches!(rendered, Evaluation::Loading(_));
     assert_eq!(loading, matches!(stepped, Evaluation::Loading(_)));
-    let image = rendered.value().unwrap().unwrap();
+    let image = rendered.into_value().unwrap().unwrap();
     (image.key(), first_pixel(runtime, &image), loading)
 }
 

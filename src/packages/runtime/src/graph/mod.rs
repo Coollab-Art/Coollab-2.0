@@ -11,6 +11,7 @@ pub use data::*;
 pub use execute::*;
 pub use gpu_context::*;
 pub use key::*;
+pub(crate) use key_pass::KeyKind;
 pub use loaded_module::*;
 pub use op_inputs::*;
 pub use state_store::*;

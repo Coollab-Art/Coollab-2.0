@@ -72,6 +72,18 @@ impl Execute for OpIndexBuffer {
     }
 }
 
+impl OpTraits for OpIndexBuffer {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        warmable: true,
+        reads_files: false,
+        placeholder_while_pending: None,
+        key_kind: |_| KeyKind::Pure,
+        audio_input_duration: |_| None,
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
