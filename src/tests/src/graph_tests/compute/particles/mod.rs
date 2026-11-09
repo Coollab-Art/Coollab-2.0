@@ -11,6 +11,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
+use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DtyStorageBuffer, StateId};
 use std::num::NonZeroUsize;
 use values::prelude::*;
@@ -19,12 +20,22 @@ const PARTICLE_COUNT: i64 = 64;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let render_size = graph.add_node(DtnRenderSize);
-
     let positions =
         StateSpec::<DtyStorageBuffer>::new(StateId(0), NonZeroUsize::MIN, initial_positions()?);
+    let advanced_positions = advance(&mut graph, &positions)?;
+    let particles = draw(&mut graph, advanced_positions)?;
+    graph.set_output(particles);
+    Ok(Box::new(graph))
+}
+
+/// The positions of the step before, advanced, and written to `positions`
+/// for the next step to read.
+fn advance(
+    graph: &mut DataGraph,
+    positions: &StateSpec<DtyStorageBuffer>,
+) -> Result<OutputPin<TypedAtConstruction>> {
     let previous_positions = {
-        let mut previous_positions = DtnStateRead::new(&positions);
+        let mut previous_positions = DtnStateRead::new(positions);
         previous_positions
             .steps_ago
             .connect(graph.add_node(DtnConstant::new(IntValue(1))));
@@ -37,28 +48,29 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         pass.input_pin("positions")?.connect(previous_positions)?;
         graph.add_node(pass).output_pin_named("positions")?
     };
-    {
-        let mut write = DtnStateWrite::new(&positions);
-        write.next.connect(advanced_positions.clone())?;
-        graph.add_node(write);
-    }
+    let mut write = DtnStateWrite::new(positions);
+    write.next.connect(advanced_positions.clone())?;
+    graph.add_node(write);
+    Ok(advanced_positions)
+}
 
+/// The particles at `positions` drawn as disks, one invocation per pixel.
+fn draw(
+    graph: &mut DataGraph,
+    positions: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let render_size = graph.add_node(DtnRenderSize);
     let size = {
         let mut size = DtnSplitImageSize::new();
         size.size.connect(render_size);
         graph.add_node(size)
     };
-    let particles = {
-        let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
-        pass.output_size()?.connect(render_size);
-        pass.invocation_count_x.connect(size.width);
-        pass.set_invocation_count_y(size.height);
-        pass.input_pin("positions")?.connect(advanced_positions)?;
-        graph.add_node(pass)
-    };
-    graph.set_output(particles.output_pin_named("image")?);
-
-    Ok(Box::new(graph))
+    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
+    pass.output_size()?.connect(render_size);
+    pass.invocation_count_x.connect(size.width);
+    pass.set_invocation_count_y(size.height);
+    pass.input_pin("positions")?.connect(positions)?;
+    graph.add_node(pass).output_pin_named("image")
 }
 
 /// The state's initial value: the particles on an 8x8 grid.

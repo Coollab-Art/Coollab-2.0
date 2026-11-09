@@ -9,50 +9,56 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
-use compiler::pin::IntoOutputPin;
+use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use values::prelude::*;
 
 const VALUE_COUNT: i64 = 64;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
+    let values = zeroed_values(&mut graph);
+    let ramp = dispatch_adding_into(&mut graph, ADD_RAMP_WGSL, values)?;
+    let striped_ramp = dispatch_adding_into(&mut graph, ADD_STRIPES_WGSL, ramp)?;
+    let drawn = draw(&mut graph, striped_ramp)?;
+    graph.set_output(drawn);
+    Ok(Box::new(graph))
+}
+
+/// `VALUE_COUNT` zeroed `f32`s.
+fn zeroed_values(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
+    let mut values = DtnZeroedBuffer::new();
+    values
+        .size_in_bytes
+        .connect(graph.add_node(DtnConstant::new(IntValue(VALUE_COUNT * 4))));
+    graph.add_node(values).into_output_pin()
+}
+
+/// `values` drawn as column bands, one invocation per pixel.
+fn draw(
+    graph: &mut DataGraph,
+    values: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.add_node(DtnRenderSize);
-
-    let values = {
-        let mut values = DtnZeroedBuffer::new();
-        values
-            .size_in_bytes
-            .connect(graph.add_node(DtnConstant::new(IntValue(VALUE_COUNT * 4))));
-        graph.add_node(values)
-    };
-    let ramp = add_to(&mut graph, ADD_RAMP_WGSL, values)?;
-    let striped_ramp = add_to(&mut graph, ADD_STRIPES_WGSL, ramp)?;
-
     let size = {
         let mut size = DtnSplitImageSize::new();
         size.size.connect(render_size);
         graph.add_node(size)
     };
-    let drawn = {
-        let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
-        pass.output_size()?.connect(render_size);
-        pass.invocation_count_x.connect(size.width);
-        pass.set_invocation_count_y(size.height);
-        pass.input_pin("values")?.connect(striped_ramp)?;
-        graph.add_node(pass)
-    };
-    graph.set_output(drawn.output_pin_named("image")?);
-
-    Ok(Box::new(graph))
+    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
+    pass.output_size()?.connect(render_size);
+    pass.invocation_count_x.connect(size.width);
+    pass.set_invocation_count_y(size.height);
+    pass.input_pin("values")?.connect(values)?;
+    graph.add_node(pass).output_pin_named("image")
 }
 
 /// One dispatch of `wgsl` over every value, adding to `values` - the
 /// buffer it writes.
-fn add_to(
+fn dispatch_adding_into(
     graph: &mut DataGraph,
     wgsl: &str,
     values: impl IntoOutputPin,
-) -> Result<compiler::pin::OutputPin<compiler::pin::TypedAtConstruction>> {
+) -> Result<OutputPin<TypedAtConstruction>> {
     let mut pass = DtnAllInOneComputePass::new(wgsl)?;
     pass.invocation_count_x
         .connect(graph.add_node(DtnConstant::new(IntValue(VALUE_COUNT))));

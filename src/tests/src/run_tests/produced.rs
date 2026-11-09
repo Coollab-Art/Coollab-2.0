@@ -6,7 +6,7 @@ use crate::test_definition::TestOutput;
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
-use runtime::{EvaluationMode, Runtime, Simulation};
+use runtime::{EvaluationMode, ImageData, Runtime, Simulation};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
@@ -37,8 +37,8 @@ const EVALUATION_MODE: EvaluationMode = EvaluationMode::Await;
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame. `render_size` is `Some`
 /// exactly when the test outputs an image; `None` runs the graph for its value
-/// instead. The benchmark timing only covers the target frame - its step and
-/// its render; intermediates are warm-up.
+/// instead. The benchmark timing only covers the target frame - its step, its
+/// render and its readback; intermediates are warm-up.
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
@@ -48,71 +48,30 @@ pub(super) fn produce_up_to_target_frame(
     target_frame: u32,
     benchmark: bool,
 ) -> Result<(Produced, Option<Duration>)> {
-    let advance = |runtime: &mut Runtime,
-                   simulation: &mut Simulation,
-                   blackboard: &mut Blackboard|
-     -> Result<()> {
-        runtime
-            .step_by(
-                simulation,
-                blackboard,
-                FRAME_DELTA,
-                render_size,
-                EVALUATION_MODE,
-            )?
-            .into_done()?;
-        match render_size {
-            Some(render_size) => {
-                runtime
-                    .render(simulation, blackboard, render_size, EVALUATION_MODE)?
-                    .into_done()?;
-            }
-            None => {
-                runtime
-                    .execute_value(simulation, blackboard, EVALUATION_MODE)?
-                    .into_done()?;
-            }
-        }
-        Ok(())
-    };
-
     while *current_frame < target_frame {
-        advance(runtime, simulation, blackboard)
+        advance(runtime, simulation, blackboard, render_size)
             .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
         *current_frame += 1;
     }
 
     let start = benchmark.then(Instant::now);
-    runtime
-        .step_by(
-            simulation,
-            blackboard,
-            FRAME_DELTA,
-            render_size,
-            EVALUATION_MODE,
-        )
-        .and_then(|step| step.into_done())
-        .context("Failed to step")?;
-    let produced = match render_size {
-        Some(render_size) => {
-            let image_data = runtime
-                .render(simulation, blackboard, render_size, EVALUATION_MODE)
-                .and_then(|render| render.into_done())
-                .context("Failed to render")?
+    let produced = match advance(runtime, simulation, blackboard, render_size)? {
+        Frame::Image {
+            image,
+            rendered_size,
+        } => {
+            let image_data = image
                 .context("the graph has no output node, so it produced nothing to snapshot")?;
             let cpu_image = runtime
                 .to_cpu_image_rgba8(&image_data)
                 .context("Failed to get cpu data")?;
             Produced::Image {
                 cpu_image,
-                rendered_size: render_size,
+                rendered_size,
             }
         }
-        None => {
-            let value = runtime
-                .execute_value(simulation, blackboard, EVALUATION_MODE)
-                .and_then(|value| value.into_done())
-                .context("Failed to execute")?
+        Frame::Value(value) => {
+            let value = value
                 .context("the graph has no output node, so it produced nothing to snapshot")?;
             let Value::String(text) = value else {
                 return Err(user_error!(
@@ -123,7 +82,51 @@ pub(super) fn produce_up_to_target_frame(
             Produced::Text(text.0)
         }
     };
-    Ok((produced, start.map(|s| s.elapsed())))
+    Ok((produced, start.map(|start| start.elapsed())))
+}
+
+/// What one frame of the graph gave, still on the GPU for an image.
+enum Frame {
+    Image {
+        image: Option<ImageData>,
+        rendered_size: ImageSize,
+    },
+    Value(Option<Value>),
+}
+
+/// Steps the simulation by one frame, then renders it at `render_size`, or
+/// runs it for its value without one.
+fn advance(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    blackboard: &mut Blackboard,
+    render_size: Option<ImageSize>,
+) -> Result<Frame> {
+    runtime
+        .step_by(
+            simulation,
+            blackboard,
+            FRAME_DELTA,
+            render_size,
+            EVALUATION_MODE,
+        )
+        .and_then(|step| step.into_done())
+        .context("Failed to step")?;
+    Ok(match render_size {
+        Some(render_size) => Frame::Image {
+            image: runtime
+                .render(simulation, blackboard, render_size, EVALUATION_MODE)
+                .and_then(|render| render.into_done())
+                .context("Failed to render")?,
+            rendered_size: render_size,
+        },
+        None => Frame::Value(
+            runtime
+                .execute_value(simulation, blackboard, EVALUATION_MODE)
+                .and_then(|value| value.into_done())
+                .context("Failed to execute")?,
+        ),
+    })
 }
 
 pub(super) fn save_reference(

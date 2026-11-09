@@ -48,7 +48,7 @@ Apps live in `src/apps/`:
 
 - `editor` - main Coollab app (egui/winit). All new UI work goes here.
 - `editor-mcp` - the `coollab-mcp` stdio shim that proxies a running editor's MCP tools.
-- `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only.
+- `editor-dioxus` - **deprecated**, previous proof-of-concept with Dioxus as the UI framework, kept for reference only. It no longer builds: it depends on packages since removed.
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 

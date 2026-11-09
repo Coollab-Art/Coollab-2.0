@@ -420,7 +420,7 @@ cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_wit
   running codegen - for a model test this is where the mesh and its textures are
   read off disk) plus `instantiate` (the blackboard and `Runtime::instantiate`,
   summed over the test's variants).
-- **Render**, per frame: the time inside `runtime.render()`.
+- **Render**, per frame: the time to step the simulation, render it and read the frame back.
 
 They are separate because a single total hides which of the two a slow test is
 actually spending its time in - and the answer is not always the obvious one. For
