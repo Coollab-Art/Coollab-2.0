@@ -1,0 +1,27 @@
+# State Across Recompiles
+
+*2026 November 9*
+
+*Status: implemented - step 7 of the runtime execution-model redesign.*
+
+Every graph edit that recompiled built a new `Simulation` whose state started empty: feedback trails, ISF `PERSISTENT` buffers and buffer states all restarted on any edit. Nothing could carry them over: a call path hashed the calling op's index, which any structural edit shifts; a state id hashed a name scoped by the scene's label; the only per-node identity reaching the compiler was the `instance_label` string. Now the new simulation takes from the one it replaces the states of the calls it still makes.
+
+## Alternatives considered
+
+**A call site is the authored node, not the op's index nor its label.** The op index shifts on any structural edit; `instance_label` is a label, which two nodes may share. The editor derives an `AuthoredId` from its `NodeId` with a stable hash, and it travels `UiNode::authored_id` -> `DtnCall::placed_by` -> `OpCall::placed_by`. A step of a call path is `(CallSite, slot)`, `CallSite { Authored(AuthoredId), Op(OpIndex) }`: the ops a format generates (a per-channel body, the switcher, a state read's initial) have no node and fall back to their index, and a site by index matches across a recompile only when the op there is the same kind of op - otherwise a different calling op that landed at that index would inherit unrelated state.
+
+**The node is out of the op's key but in the function's id.** Out of the key: two placements of a stateless scene with the same inputs keep sharing one output (`224-Scenes as Called Functions.md`), hence `OpCall`'s hand-written `Hash` skipping `placed_by`. In the function's id, decided after review: otherwise two different scenes with identical code dedupe to one function and share one copy of their inner call sites - those of whichever the module builder saw first - so an unrelated edit could flip which one it was and drop both scenes' states. The cost accepted: two different scenes with byte-identical code no longer share a function or their outputs. Copies of one scene still do, since a scene's inner nodes are its own. Codegen refuses two calls placed by one node in one function, as an internal error: their states would be one.
+
+**A state id is unique within its function, not scoped by the scene's label.** `StateId::named` - an ISF `PERSISTENT` buffer is its TARGET - and the call path makes it unique in the simulation. Renaming a scene keeps its states. The state-id clashes codegen refuses (two declarations that disagree, one id written twice) became internal errors: with the label gone from the id, no user action reaches them.
+
+**`Simulation::take_state_from(previous)` on install, with the path resolved through both modules.** On the same device generation only, it keeps the step count; each state whose call path still resolves to a function declaring that id with the same data type, its history trimmed to the new depth; the switchers' states; the jobs held (loads in flight go on). It drops the calls' memories (the code changed), the ops' own states (a video decoder reopens) and the working set, and the new simulation keeps its fresh `instance`, so a file nobody hashed is read again. Rejected: matching states by `(path hash, StateId)` and data type alone, without resolving the path - nothing could tell a removed node's state from a kept one, so it would linger, or be taken by nothing. Rejected too, the first implementation: a recorded `call_origins` table, where each step noted the caller, site and slot of every call so the opaque hash could be inverted; it had to carry origins forward from simulation to simulation and needed a special case for a switcher's hidden scene. Chosen: `CallPath` keeps its route, `Arc`-linked steps of `(CallSite, slot)` with the hash cached for equality, and `CallPathResolver` walks it through the previous module and the new one. It is no longer `Copy`.
+
+**One table says what each call slot runs: `Operation::call_slots`, exhaustive.** Before, four places restated it: each op's `ctx.call(slot, function, ..)`, the key pass's `PlannedCall`, `named_callees`/`callees_of`, and resolving a path, with a `_ => None` - a new calling op would have silently dropped its callees' states at every recompile. Now `ctx.call(slot, arguments)` and the planning look the function up; planning and executing choose which slots run, never what a slot runs.
+
+**Restarting is in place, not a recompile.** The "Restart the preview" command, asked for when planning, calls `Simulation::restart()` and seeds the blackboard again. Rejected: a recompile carrying a "restart" flag - a compile already in flight would consume the flag, and the one asked for would carry the old state again. Its risk is `Risk::NonDestructive`, the user's call: it loses the trails, which a running scene draws again, and nothing of the project.
+
+**Opening another project drops the preview**, so its simulation never hands its state to another project's.
+
+**Variables are not carried over** - the user's call when planning, left to the variables redesign done with PinSemantic: Time and FrameIndex restart on every recompile, while the states and the step count go on.
+
+Gaps: an image state keeps its size and its texture format across a recompile, since `DataType::Image` carries no format - the `carried_over` closure in `carry_over.rs` is where a check goes once the declaration has one. The variable ids of unwired pins stay scoped by the instance label.

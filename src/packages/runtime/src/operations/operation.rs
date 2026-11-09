@@ -222,7 +222,8 @@ impl Operation {
 
     /// The function each of the op's call slots runs: the one place that
     /// says it. Executing and planning only choose which slots run. A state
-    /// read's initial is declared by `function`, the op's.
+    /// read's initial is declared by `function`, the op's
+    /// (`229-State Across Recompiles.md`).
     pub fn call_slots(&self, function: &Function) -> Result<CallSlots> {
         Ok(match self {
             Operation::Switcher(op) => CallSlots::Fixed(

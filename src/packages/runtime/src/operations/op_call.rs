@@ -24,7 +24,9 @@ pub struct OpCall {
 
 /// Not the node placing it: two placements of a scene with the same
 /// arguments compute the same output, and share it (`224-Scenes as Called
-/// Functions.md`). The function holding it hashes it instead.
+/// Functions.md`). The function holding it hashes it instead, so two scenes
+/// of identical code placing calls by two different nodes stay two functions
+/// (`229-State Across Recompiles.md`).
 impl std::hash::Hash for OpCall {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let OpCall {

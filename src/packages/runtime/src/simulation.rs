@@ -109,7 +109,8 @@ impl Simulation {
     /// one replaces, its graph edited and compiled again - still has a place
     /// in this one, not stepped yet: the states of the calls it still makes,
     /// its jobs in flight, and its step count, which keeps counting while
-    /// FrameIndex restarts with the variables, which are the caller's.
+    /// FrameIndex restarts with the variables, which are the caller's
+    /// (`229-State Across Recompiles.md`).
     pub fn take_state_from(&mut self, previous: Simulation) -> Result<()> {
         let Simulation {
             loaded,

@@ -10,7 +10,7 @@ use utils::lock;
 /// it. What a call's state is kept under, so the same function called from
 /// two places keeps two states, and what a recompile finds the call again
 /// by, walking its route through the new module. Compared and hashed by the
-/// whole route's hash, computed once.
+/// whole route's hash, computed once (`229-State Across Recompiles.md`).
 #[derive(Clone)]
 pub struct CallPath {
     key: Key,

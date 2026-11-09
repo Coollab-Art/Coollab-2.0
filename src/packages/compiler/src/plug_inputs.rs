@@ -20,17 +20,11 @@ use runtime::operations::prelude::{DataType, DtyImage};
 use utils::Result;
 use variables::prelude::*;
 
-/// Plug every still-unwired value input of `node` with a blackboard variable
-/// node added to `graph` - the node carries the variable's declaration, so it
-/// reaches the function of whatever unit it lands in. Call before appending `node`
-/// to the graph. Pins without metadata are left alone: non-value pins (Image,
-/// Buffer, ...) never carry any, and value pins carry their kind's defaults
-/// from construction unless explicitly cleared.
-// TODO(Variables) two nodes with the same label (e.g. two layers using the same
-// ISF file) produce colliding variable IDs. Within one compilation unit codegen
-// now catches it; across units it still reaches `Blackboard::register`'s
+// TODO(Variables) two nodes with the same label (every node without one shares
+// `UNNAMED_SCOPE`) produce colliding variable IDs. Within one compilation unit
+// codegen now catches it; across units it still reaches `Blackboard::register`'s
 // debug_assert. Needs a real per-node identity, as a call's state has
-// (`AuthoredId`).
+// (`AuthoredId`, `229-State Across Recompiles.md`).
 /// The scope a node with no label of its own gets. Every such node shares it,
 /// which is the collision the TODO above is about.
 const UNNAMED_SCOPE: &str = "<unnamed>";
@@ -45,6 +39,12 @@ pub fn variable_id_of_unwired_pin(node_label: &str, pin_label: &str, pin_name: &
     VariableId::stable(pin_label, node_label, pin_name)
 }
 
+/// Plug every still-unwired value input of `node` with a blackboard variable
+/// node added to `graph` - the node carries the variable's declaration, so it
+/// reaches the function of whatever unit it lands in. Call before appending `node`
+/// to the graph. Pins without metadata are left alone: non-value pins (Image,
+/// Buffer, ...) never carry any, and value pins carry their kind's defaults
+/// from construction unless explicitly cleared.
 pub fn plug_unwired_value_inputs_with_variables(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
