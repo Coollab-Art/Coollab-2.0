@@ -531,8 +531,8 @@ impl<'a> CallPull<'a> {
             .output_pin()
             .internal_context("a called function has no output")?;
         // An op of the call, or a function one calls, starts a job.
-        let starts_jobs = self.jobs_to_start.iter().any(Option::is_some)
-            || self.calls_start_jobs.contains(&true);
+        let starts_jobs =
+            self.jobs_to_start.iter().any(Option::is_some) || self.calls_start_jobs.contains(&true);
         let (key, loading, volatile) = match output {
             OutputPinRef::Operation { op, output } => (
                 self.keys[op.0].map(|key| key.of_output(output)),
@@ -969,7 +969,11 @@ fn volatile_key(key: Key) -> Key {
 /// constants or other such ops, and which call nothing, or functions that can
 /// run at load when the warm-up `makes_calls`. In index order, so an op's
 /// inputs are classified before it.
-fn warmable_ops(function: &Function, calls_at_load: &[CallsAtLoad], makes_calls: bool) -> Vec<bool> {
+fn warmable_ops(
+    function: &Function,
+    calls_at_load: &[CallsAtLoad],
+    makes_calls: bool,
+) -> Vec<bool> {
     let mut warmable = vec![false; function.operations.len()];
     for (index, operation) in function.operations.iter().enumerate() {
         let calls_run = match calls_at_load[index] {

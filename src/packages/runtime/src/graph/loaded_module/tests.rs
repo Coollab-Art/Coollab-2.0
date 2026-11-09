@@ -3,8 +3,8 @@ use super::*;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile,
-    OpMatchOption, OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
+    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpMatchOption,
+    OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, system_blackboard};
@@ -262,7 +262,10 @@ fn load_image(
     let nothing = {
         let mut sources = Vec::new();
         let color = constant(&mut sources, Value::Color(ColorValue::TRANSPARENT));
-        let pixel = constant(&mut sources, Value::ImageSize(ImageSizeValue(ImageSize::ONE_PIXEL)));
+        let pixel = constant(
+            &mut sources,
+            Value::ImageSize(ImageSizeValue(ImageSize::ONE_PIXEL)),
+        );
         functions
             .add(Function {
                 operations: vec![flat_color(color, pixel)],

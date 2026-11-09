@@ -591,7 +591,10 @@ fn inner_generic_argument(ty: &Type) -> Option<&Type> {
 
 /// Whether a `Vec<_>` / `Option<_>` wraps an `InputPin`.
 fn inner_type_is_pin(ty: &Type) -> bool {
-    inner_generic_argument(ty).and_then(last_segment_ident).as_deref() == Some("InputPin")
+    inner_generic_argument(ty)
+        .and_then(last_segment_ident)
+        .as_deref()
+        == Some("InputPin")
 }
 
 fn has_data_node_flag(attrs: &[syn::Attribute], flag: &str) -> bool {

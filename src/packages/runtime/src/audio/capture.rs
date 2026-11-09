@@ -55,9 +55,7 @@ impl AudioBuffer {
         // The ring's positions wrap modulo its capacity, so never zero.
         let capacity = capacity.max(1);
         Self {
-            channels: (0..channel_count)
-                .map(|_| vec![0.0; capacity])
-                .collect(),
+            channels: (0..channel_count).map(|_| vec![0.0; capacity]).collect(),
             write_pos: 0,
             total_written: 0,
             capacity,

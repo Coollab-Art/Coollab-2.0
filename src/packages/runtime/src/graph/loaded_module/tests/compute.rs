@@ -428,7 +428,11 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     }
     let mut blackboard = system_blackboard();
     let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
-    runtime.to_cpu_image_rgba8(&output).unwrap().get_pixel(0, 1).0
+    runtime
+        .to_cpu_image_rgba8(&output)
+        .unwrap()
+        .get_pixel(0, 1)
+        .0
 }
 
 const FIRST_PIXEL_WGSL: &str = r"

@@ -1,11 +1,11 @@
 //! UBO and per-pass runtime-node construction for an ISF shader.
 
-use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
 use super::buffer_reads::textures_reached;
 use super::compile::{
     CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
     pass_output_format, sampler_binding_name, size_field_name, texture_binding_name,
 };
+use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
 use super::parse as isf;
 use compiler::convert_to_if_needed;
 use compiler::data_graph::*;

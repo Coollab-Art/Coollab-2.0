@@ -25,7 +25,9 @@ impl MultiChannelBufferData {
     }
 
     pub fn num_samples(&self) -> u32 {
-        self.channels.first().map_or(0, |channel| channel.len() as u32)
+        self.channels
+            .first()
+            .map_or(0, |channel| channel.len() as u32)
     }
 
     pub fn num_channels(&self) -> u32 {

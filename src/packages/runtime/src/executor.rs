@@ -261,10 +261,7 @@ impl Runtime {
 
     /// Non-blocking: the returned `PendingReadback` is awaited later, or
     /// waited for with `wait_and_read`.
-    pub fn submit_image_readback(
-        &mut self,
-        image_data: &ImageData,
-    ) -> Result<PendingReadback> {
+    pub fn submit_image_readback(&mut self, image_data: &ImageData) -> Result<PendingReadback> {
         self.with_frame(|ctx| image_data.submit_readback(ctx))
     }
 
@@ -392,17 +389,13 @@ impl Runtime {
         variables: &dyn VariableStore,
         mode: EvaluationMode,
     ) -> Result<Evaluation<Option<Value>>> {
-        self.render_entry(
-            simulation,
-            variables,
-            None,
-            mode,
-            |output, _| match output.map(|output| output.data.data) {
-                Some(Data::Value(value)) => Ok(Some(value)),
-                Some(_) => Err(internal_error!("Output node should produce a Value")),
-                None => Ok(None),
-            },
-        )
+        self.render_entry(simulation, variables, None, mode, |output, _| match output
+            .map(|output| output.data.data)
+        {
+            Some(Data::Value(value)) => Ok(Some(value)),
+            Some(_) => Err(internal_error!("Output node should produce a Value")),
+            None => Ok(None),
+        })
     }
 
     /// A render of `simulation`'s entry, its output through `finish_output`
