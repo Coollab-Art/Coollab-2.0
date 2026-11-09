@@ -170,5 +170,5 @@ pub(super) fn poll_all(tasks: &Tasks, lane: Lane) -> PollOutcome {
 }
 
 pub(super) fn logged(log: &Log) -> Vec<&'static str> {
-    lock(&log).clone()
+    lock(log).clone()
 }
