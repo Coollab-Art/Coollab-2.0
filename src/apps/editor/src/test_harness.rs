@@ -7,6 +7,7 @@
 //! editor surfaced that it did not take with `take_error`. Why it is shaped
 //! this way: `194-Editor UI Tests.md`.
 
+use utils::lock;
 use crate::command::registry::{self, CommandCall};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::NodeId;
@@ -18,7 +19,7 @@ use crate::logging::test_support::LogCapture;
 use egui_kittest::Harness;
 use runtime::{Runtime, request_gpu};
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tasks::{Family, TaskEnd};
 use tempfile::TempDir;
@@ -63,9 +64,7 @@ impl TestEditor {
     fn with_user_data(user_data: TempDir) -> Self {
         // A test that failed while holding it leaves nothing behind that the
         // next one depends on: every editor resets the debug options.
-        let one_at_a_time = ONE_EDITOR_AT_A_TIME
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let one_at_a_time = lock(&ONE_EDITOR_AT_A_TIME);
         let log = LogCapture::start();
         let textures_delta = Arc::new(Mutex::new(egui::TexturesDelta::default()));
         let mut harness = Harness::builder()
@@ -98,7 +97,7 @@ impl TestEditor {
             clock: Some({
                 let clock_offset = clock_offset.clone();
                 Arc::new(move || {
-                    Instant::now() + *clock_offset.lock().unwrap_or_else(PoisonError::into_inner)
+                    Instant::now() + *lock(&clock_offset)
                 })
             }),
         };
@@ -148,10 +147,8 @@ impl TestEditor {
     /// passed: what wakes a task sleeping that long. Wall-clock times written
     /// in files - heartbeats - do not move.
     pub fn advance(&mut self, by: Duration) {
-        *self
-            .clock_offset
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) += by;
+        *lock(&self
+            .clock_offset) += by;
         self.tasks().clock_moved();
     }
 
@@ -183,10 +180,8 @@ impl TestEditor {
     /// `window.screenshot`.
     fn paint(&mut self) {
         let textures_delta = std::mem::take(
-            &mut *self
-                .textures_delta
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
+            &mut *lock(&self
+                .textures_delta),
         );
         let output = self.harness.output();
         let shapes = output.shapes.clone();
@@ -372,9 +367,7 @@ struct DeltaCollector(Arc<Mutex<egui::TexturesDelta>>);
 
 impl egui_kittest::TestRenderer for DeltaCollector {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        lock(&self.0)
             .append(std::mem::take(delta));
     }
 }

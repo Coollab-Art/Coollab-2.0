@@ -1,3 +1,4 @@
+use utils::lock;
 use super::*;
 use utils::user_error;
 
@@ -499,7 +500,7 @@ struct DropsHandleOnWake(Mutex<Option<TaskHandle<u32>>>);
 
 impl std::task::Wake for DropsHandleOnWake {
     fn wake(self: Arc<Self>) {
-        drop(self.0.lock().unwrap().take());
+        drop(lock(&self.0).take());
     }
 }
 
@@ -525,7 +526,7 @@ fn a_handle_dropped_by_the_wake_of_its_output_does_not_cancel_what_the_task_left
             .poll(&mut std::task::Context::from_waker(&waker))
             .is_pending()
     );
-    *awaiter.0.lock().unwrap() = Some(parent);
+    *lock(&awaiter.0) = Some(parent);
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(logged(&log), ["parent", "child"]);
     assert_eq!(tasks.info(parent_id).unwrap().state, TaskState::Done);
@@ -541,7 +542,7 @@ struct PollsAgainOnWake(Mutex<Option<TaskHandle<u32>>>);
 
 impl std::task::Wake for PollsAgainOnWake {
     fn wake(self: Arc<Self>) {
-        if let Some(handle) = self.0.lock().unwrap().as_mut() {
+        if let Some(handle) = lock(&self.0).as_mut() {
             let waker = std::task::Waker::noop();
             let poll = Pin::new(handle).poll(&mut std::task::Context::from_waker(waker));
             assert!(poll.is_ready());
@@ -560,7 +561,7 @@ fn an_awaiter_may_poll_its_handle_again_from_inside_its_wake() {
             .poll(&mut std::task::Context::from_waker(&waker))
             .is_pending()
     );
-    *awaiter.0.lock().unwrap() = Some(handle);
+    *lock(&awaiter.0) = Some(handle);
     // On its own thread with a timeout: the failure mode is the output
     // slot's waker lock taken twice, which hangs rather than panics.
     let (done, finished) = std::sync::mpsc::channel();
@@ -617,8 +618,8 @@ fn try_end_answers_only_once_the_task_is_terminal() {
     }
     impl std::task::Wake for Observer {
         fn wake(self: Arc<Self>) {
-            let handle = self.handle.lock().unwrap();
-            *self.seen.lock().unwrap() =
+            let handle = lock(&self.handle);
+            *lock(&self.seen) =
                 Some((handle.try_output().is_some(), handle.try_end().is_some()));
         }
     }
@@ -628,14 +629,14 @@ fn try_end_answers_only_once_the_task_is_terminal() {
     });
     let waker = std::task::Waker::from(observer.clone());
     assert!(
-        Pin::new(&mut *handle.lock().unwrap())
+        Pin::new(&mut *lock(&handle))
             .poll(&mut std::task::Context::from_waker(&waker))
             .is_pending()
     );
     poll_all(&tasks, Lane::Cpu);
-    assert_eq!(*observer.seen.lock().unwrap(), Some((true, false)));
+    assert_eq!(*lock(&observer.seen), Some((true, false)));
     assert!(matches!(
-        handle.lock().unwrap().try_end(),
+        lock(&handle).try_end(),
         Some(TaskEnd::Done(1))
     ));
 }

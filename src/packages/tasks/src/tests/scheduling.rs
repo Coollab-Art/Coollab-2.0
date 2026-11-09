@@ -1,3 +1,4 @@
+use utils::lock;
 use super::*;
 
 #[test]
@@ -197,7 +198,7 @@ fn a_yielding_task_lets_a_more_urgent_task_in_but_stays_ahead_of_its_equals() {
     let resumed_log = log.clone();
     yielder.body = body(move |task| async move {
         task.yield_now().await;
-        resumed_log.lock().unwrap().push("yielder resumed");
+        lock(&resumed_log).push("yielder resumed");
         Ok(1)
     });
     tasks.spawn(yielder).unwrap();
@@ -315,7 +316,7 @@ fn the_wake_hook_names_each_lane_that_gets_work() {
     let woken: Arc<Mutex<Vec<Lane>>> = Arc::new(Mutex::new(Vec::new()));
     tasks.set_wake_hook({
         let woken = woken.clone();
-        move |lane| woken.lock().unwrap().push(lane)
+        move |lane| lock(&woken).push(lane)
     });
     let mut task = probe("task", Family::Visible, &log);
     task.body = body(|task| async move {
@@ -330,7 +331,7 @@ fn the_wake_hook_names_each_lane_that_gets_work() {
     // The spawn, the Gpu slice, the re-queue after it, the Main slice, the
     // re-queue after that.
     assert_eq!(
-        *woken.lock().unwrap(),
+        *lock(&woken),
         [Lane::Cpu, Lane::Gpu, Lane::Cpu, Lane::Main, Lane::Cpu]
     );
 }

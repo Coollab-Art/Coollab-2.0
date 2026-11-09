@@ -55,9 +55,12 @@ impl Runtime {
         // TODO(Runtime) we shouldn't depend on the window like that
         // TODO(Web) a browser can't block on the adapter and device requests:
         // constructing a `Runtime` has to become async.
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "TODO(Web): a browser cannot block on the GPU requests"
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(
+                clippy::disallowed_methods,
+                reason = "TODO(Web): a browser cannot block on the GPU requests"
+            )
         )]
         let wgpu = {
             pollster::block_on(WgpuContext::new(window, window_size))? // TODO(Runtime) instead of pollster, reuse the tokio runtime?
@@ -68,7 +71,10 @@ impl Runtime {
 
     /// Create a headless Runtime without a window surface.
     pub fn new_headless() -> Result<Self> {
-        #[allow(clippy::disallowed_methods, reason = "TODO(Web): see `new`")]
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(clippy::disallowed_methods, reason = "TODO(Web): see `new`")
+        )]
         let wgpu = pollster::block_on(WgpuContext::new_headless())?;
         Ok(Self::create(wgpu, None))
     }

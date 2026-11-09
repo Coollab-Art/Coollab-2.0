@@ -57,9 +57,12 @@ impl IsfSource<FileOnDisk> {
     /// a caller holding the text.
     // TODO(Web) a browser build gets an ISF's sibling files from wherever it
     // gets the library from, not from disk.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "fires in the browser build only, where reading from disk is the TODO(Web) above"
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::disallowed_methods,
+            reason = "reading from disk is the TODO(Web) above"
+        )
     )]
     pub fn read_beside(folder: &Path, file_name: &str, fragment: &str) -> Result<Self> {
         let isf = parse_isf(fragment)?;
@@ -102,9 +105,12 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 
     // TODO(Web) a file the user picked reaches a browser build as bytes, not
     // a path.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "fires in the browser build only, where reading from a path is the TODO(Web) above"
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::disallowed_methods,
+            reason = "reading from a path is the TODO(Web) above"
+        )
     )]
     fn read(path: &Path) -> Result<Self> {
         let fragment = std::fs::read_to_string(path)

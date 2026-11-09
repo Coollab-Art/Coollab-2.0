@@ -44,7 +44,7 @@ pub fn padded_buffer_size(byte_count: usize) -> wgpu::BufferAddress {
 impl CacheStore {
     /// A texture of `spec`, from the free list or new. Its contents are
     /// whatever its last user left: treat them as garbage.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the store's own allocation, scoped and counted"
     )]
@@ -88,7 +88,7 @@ impl CacheStore {
 
     /// A buffer of `spec`, from the free list or new. Its contents are
     /// whatever its last user left.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "the store's own allocation, scoped and counted"
     )]
@@ -111,7 +111,7 @@ impl CacheStore {
     /// A buffer of its own, neither pooled nor counted, for what dies with
     /// the frame it is recorded in (an upload too big for the staging
     /// belt). Out of GPU memory, it trims to nothing and tries once more.
-    #[allow(
+    #[expect(
         clippy::disallowed_methods,
         reason = "a transient buffer, scoped like the store's allocations"
     )]

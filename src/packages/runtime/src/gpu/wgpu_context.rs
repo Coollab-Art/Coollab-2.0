@@ -56,9 +56,12 @@ impl GpuDevice {
         // TODO(Web) a browser can't block on the pops, which resolve as promises:
         // the error would have to be reported a frame late. See
         // `150-Encoder Submit Error Scope.md`.
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "TODO(Web): see the comment above"
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(
+                clippy::disallowed_methods,
+                reason = "TODO(Web): see the comment above"
+            )
         )]
         for error_scope in error_scopes.into_iter().rev() {
             if let Some(error) = pollster::block_on(error_scope.pop()) {
@@ -246,9 +249,12 @@ impl WgpuContext {
     /// replacement, and the generation moves so that what was built for the
     /// lost device is refused.
     pub fn recreate_device(&mut self) -> Result<()> {
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "TODO(Web): a browser cannot block on the device request"
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(
+                clippy::disallowed_methods,
+                reason = "TODO(Web): a browser cannot block on the device request"
+            )
         )]
         let (device, queue) = pollster::block_on(
             self.gpu

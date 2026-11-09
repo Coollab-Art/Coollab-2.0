@@ -1,6 +1,7 @@
 //! The only tests that start worker threads: the handshakes between a
 //! worker and another thread, which hand polling cannot reach.
 
+use utils::lock;
 use super::*;
 
 /// Fails loudly instead of hanging: a stuck task is what these races produce.
@@ -192,9 +193,7 @@ fn stress_supersede_storm_leaves_exactly_one_winner_per_round() {
                             Ok(1)
                         });
                         let handle = tasks.spawn(task).unwrap();
-                        records
-                            .lock()
-                            .unwrap()
+                        lock(&records)
                             .push(Arc::downgrade(handle.record()));
                         jitter(&mut seed);
                         wait_until_finished(&handle);
@@ -241,9 +240,7 @@ fn stress_dedup_storm_shares_one_task_per_key_at_a_time() {
                             Ok(1)
                         });
                         let handle = tasks.spawn(task).unwrap();
-                        records
-                            .lock()
-                            .unwrap()
+                        lock(&records)
                             .push(Arc::downgrade(handle.record()));
                         jitter(&mut seed);
                         // Every joiner gets the one output; a handle dropped
@@ -285,7 +282,7 @@ fn stress_handle_drop_storm_leaves_nothing_waiting() {
                         });
                         let handle = tasks.spawn(task).unwrap();
                         let record = handle.record().clone();
-                        records.lock().unwrap().push(Arc::downgrade(&record));
+                        lock(&records).push(Arc::downgrade(&record));
                         jitter(&mut seed);
                         drop(handle);
                         let dropped_at = Instant::now();
@@ -429,9 +426,7 @@ fn stress_perform_toggled_during_a_storm_never_runs_a_held_task_in_perform() {
                             Ok(1)
                         });
                         let handle = tasks.spawn(task).unwrap();
-                        records
-                            .lock()
-                            .unwrap()
+                        lock(&records)
                             .push(Arc::downgrade(handle.record()));
                         jitter(&mut seed);
                         if seed % 2 == 0 {

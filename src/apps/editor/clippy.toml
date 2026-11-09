@@ -1,7 +1,8 @@
 # Calls that block the UI thread, which never waits on anything: slow work
 # is a task (`guidelines/tasks.md`). The `tests` app may block, and does.
 # And the egui calls whose plain form makes a UI mistake easy, which
-# `widgets.rs` wraps (`guidelines/editor.md`).
+# `widgets.rs` wraps (`guidelines/editor.md`). And the GPU allocation and mutex
+# rules of `src/clippy.toml`.
 
 disallowed-methods = [
     { path = "runtime::Runtime::to_cpu_image_rgba8", reason = "blocks the UI thread on a GPU readback: await `Runtime::submit_image_readback` in a task" },
@@ -12,6 +13,13 @@ disallowed-methods = [
     { path = "egui::UiBuilder::disabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::CollapsingHeader::enabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::TextEdit::hint_text", reason = "egui's hint reads as text already typed in: use `widgets::text_field`" },
+    # Repeated from `src/clippy.toml`.
+    { path = "wgpu::Device::create_texture", reason = "get a texture from `CacheStore::acquire_texture` (`FrameContext::acquire_texture`)" },
+    { path = "wgpu::Device::create_buffer", reason = "get a buffer from `FrameContext::upload_buffer` or `CacheStore::acquire_buffer`" },
+    { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "upload through `FrameContext::upload_buffer`; this one panics after a device loss" },
+    { path = "wgpu::Queue::write_buffer", reason = "record the upload in the frame: `FrameEncoder::write_buffer`" },
+    { path = "wgpu::Queue::write_texture", reason = "record the upload in the frame: `FrameEncoder::write_texture`" },
+    { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
 ]
 
 # Test code may panic: a failing test is the point (`guidelines/GENERAL.md`). Repeated from

@@ -12,6 +12,7 @@ mod slices;
 mod threads;
 mod triggers;
 
+use utils::lock;
 use crate::scheduler::Clock;
 use crate::*;
 use std::future::Future;
@@ -89,7 +90,7 @@ impl Task for Probe {
     }
 
     async fn run(self, task: TaskContext) -> Result<u32> {
-        self.log.lock().unwrap().push(self.name);
+        lock(&self.log).push(self.name);
         match self.body {
             Some(body) => body(task).await,
             None => Ok(1),
@@ -123,15 +124,15 @@ impl TestClock {
     fn new() -> (Self, Clock) {
         let now = Arc::new(Mutex::new(Instant::now()));
         let clock = now.clone();
-        (Self(now), Arc::new(move || *clock.lock().unwrap()))
+        (Self(now), Arc::new(move || *lock(&clock)))
     }
 
     pub fn advance(&self, by: Duration) {
-        *self.0.lock().unwrap() += by;
+        *lock(&self.0) += by;
     }
 
     pub fn now(&self) -> Instant {
-        *self.0.lock().unwrap()
+        *lock(&self.0)
     }
 }
 
@@ -169,5 +170,5 @@ pub(super) fn poll_all(tasks: &Tasks, lane: Lane) -> PollOutcome {
 }
 
 pub(super) fn logged(log: &Log) -> Vec<&'static str> {
-    log.lock().unwrap().clone()
+    lock(&log).clone()
 }

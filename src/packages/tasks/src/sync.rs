@@ -33,6 +33,11 @@ pub(crate) fn try_update(
 }
 
 /// `mutex.lock()` with poisoning ignored, as `utils::lock` does for `std`'s.
+// `loom`'s mutex is not `std`'s, which alone the lint refuses.
+#[cfg_attr(
+    not(loom),
+    expect(clippy::disallowed_methods, reason = "the crate's one place a mutex is locked")
+)]
 pub(crate) fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     ignore_poison(mutex.lock())
 }

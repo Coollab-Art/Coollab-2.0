@@ -127,7 +127,7 @@ impl Output for WindowOutput {
 
 /// A buffer holding the blit's parameters: presenting runs outside any pull,
 /// with no frame or store to upload them through.
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "outside any pull, the buffer is scoped here"
 )]

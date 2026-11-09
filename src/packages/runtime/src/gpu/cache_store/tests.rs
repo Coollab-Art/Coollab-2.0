@@ -218,7 +218,7 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
 /// generation: it is never counted in the new one, where its release could
 /// never subtract it.
 #[test]
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "plays the store's own allocation"
 )]

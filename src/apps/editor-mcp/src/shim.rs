@@ -1,6 +1,7 @@
 //! The MCP server the client sees: the shim's own tools, and every other
 //! call forwarded to the chosen editor.
 
+use utils::lock;
 use crate::instances::{choose, describe_instances, running_sessions};
 use editor_session::SessionRecord;
 use rmcp::model::{
@@ -362,12 +363,4 @@ fn text_result(text: String) -> CallToolResult {
 
 fn error_result(text: String) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(text)])
-}
-
-/// A poisoned lock only means another call panicked mid-update; the maps and
-/// the selection stay usable.
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

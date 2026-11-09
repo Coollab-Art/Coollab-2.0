@@ -1,3 +1,4 @@
+use utils::lock;
 use super::*;
 
 #[test]
@@ -9,14 +10,14 @@ fn slices_start_eagerly_and_their_results_are_awaited_later() {
         let first = task.cpu({
             let log = slice_log.clone();
             move || {
-                log.lock().unwrap().push("slice 1");
+                lock(&log).push("slice 1");
                 10
             }
         });
         let second = task.cpu({
             let log = slice_log.clone();
             move || {
-                log.lock().unwrap().push("slice 2");
+                lock(&log).push("slice 2");
                 20
             }
         });
@@ -35,7 +36,7 @@ fn cancelling_a_task_skips_the_slices_it_had_started() {
     let slice_log = log.clone();
     export.body = body(move |task| async move {
         let slice = task.cpu(move || {
-            slice_log.lock().unwrap().push("slice");
+            lock(&slice_log).push("slice");
             10
         });
         slice.await
@@ -92,7 +93,7 @@ fn dropping_a_slice_handle_before_it_runs_skips_the_slice() {
     let mut task = probe("task", Family::Visible, &log);
     let slice_log = log.clone();
     task.body = body(move |task| async move {
-        drop(task.cpu(move || slice_log.lock().unwrap().push("slice")));
+        drop(task.cpu(move || lock(&slice_log).push("slice")));
         Ok(1)
     });
     let handle = tasks.spawn(task).unwrap();
@@ -107,7 +108,7 @@ fn pausing_a_task_holds_the_slices_it_had_started() {
     let mut task = probe("task", Family::Visible, &log);
     let slice_log = log.clone();
     task.body = body(move |task| async move {
-        task.cpu(move || slice_log.lock().unwrap().push("slice"))
+        task.cpu(move || lock(&slice_log).push("slice"))
             .await?;
         Ok(1)
     });
@@ -153,7 +154,7 @@ fn a_slice_of_an_older_task_runs_before_a_newer_task_of_its_family() {
     let mut older = probe("older", Family::Visible, &log);
     let slice_log = log.clone();
     older.body = body(move |task| async move {
-        task.cpu(move || slice_log.lock().unwrap().push("older slice"))
+        task.cpu(move || lock(&slice_log).push("older slice"))
             .await?;
         Ok(1)
     });
@@ -176,7 +177,7 @@ fn a_slice_started_by_a_cancelled_task_is_skipped() {
         // Cancelled after the cascade to its children ran, so a slice it
         // starts now has to see it on its own.
         canceller.cancel(task.id());
-        task.cpu(move || slice_log.lock().unwrap().push("slice"))
+        task.cpu(move || lock(&slice_log).push("slice"))
             .await?;
         Ok(1)
     });
@@ -212,7 +213,7 @@ fn a_slice_runs_as_its_parents_deadline_says() {
     due.deadline = Some(Duration::from_millis(10));
     let slice_log = log.clone();
     due.body = body(move |task| async move {
-        task.cpu(move || slice_log.lock().unwrap().push("due slice"))
+        task.cpu(move || lock(&slice_log).push("due slice"))
             .await?;
         Ok(1)
     });
@@ -233,7 +234,7 @@ fn a_slice_is_lifted_with_its_parent_after_it_was_queued() {
     let mut background = probe("background", Family::Background, &log);
     let slice_log = log.clone();
     background.body = body(move |task| async move {
-        task.cpu(move || slice_log.lock().unwrap().push("background slice"))
+        task.cpu(move || lock(&slice_log).push("background slice"))
             .await?;
         Ok(1)
     });
@@ -289,7 +290,7 @@ fn slices_run_in_the_order_they_were_started() {
             .into_iter()
             .map(|name| {
                 let log = slice_log.clone();
-                task.cpu(move || log.lock().unwrap().push(name))
+                task.cpu(move || lock(&log).push(name))
             })
             .collect();
         for slice in slices {
@@ -325,7 +326,7 @@ fn a_cancelled_slice_is_not_promoted_above_live_work() {
     let mut task = probe("task", Family::Background, &log);
     let slice_log = log.clone();
     task.body = body(move |task| async move {
-        let slice = task.cpu(move || slice_log.lock().unwrap().push("slice"));
+        let slice = task.cpu(move || lock(&slice_log).push("slice"));
         drop(slice);
         std::future::pending::<()>().await;
         Ok(1)
@@ -345,9 +346,9 @@ fn a_lanes_scope_wraps_each_slice_and_its_error_fails_the_slice() {
     let (tasks, _, log) = tasks();
     let scope_log = log.clone();
     tasks.set_slice_scope(Lane::Gpu, move |counter: &mut u32, slice| {
-        scope_log.lock().unwrap().push("enter");
+        lock(&scope_log).push("enter");
         slice(counter);
-        scope_log.lock().unwrap().push("exit");
+        lock(&scope_log).push("exit");
         if *counter > 1 {
             return Err(utils::user_error!("the scope caught something"));
         }

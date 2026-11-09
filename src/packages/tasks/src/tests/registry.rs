@@ -1,3 +1,4 @@
+use utils::lock;
 use super::*;
 use utils::user_error;
 
@@ -375,7 +376,7 @@ fn a_failure_whose_awaiter_drops_its_handle_on_wake_is_read() {
     struct DropOnWake(Mutex<Option<TaskHandle<u32>>>);
     impl Wake for DropOnWake {
         fn wake(self: Arc<Self>) {
-            self.0.lock().unwrap().take();
+            lock(&self.0).take();
         }
     }
 
@@ -385,7 +386,7 @@ fn a_failure_whose_awaiter_drops_its_handle_on_wake_is_read() {
     let awaiter = Arc::new(DropOnWake(Mutex::new(Some(tasks.spawn(failing).unwrap()))));
     let waker = Waker::from(awaiter.clone());
     {
-        let mut handle = awaiter.0.lock().unwrap();
+        let mut handle = lock(&awaiter.0);
         let handle = handle.as_mut().unwrap();
         assert!(
             std::pin::Pin::new(handle)
@@ -394,6 +395,6 @@ fn a_failure_whose_awaiter_drops_its_handle_on_wake_is_read() {
         );
     }
     poll_all(&tasks, Lane::Cpu);
-    assert!(awaiter.0.lock().unwrap().is_none(), "woken");
+    assert!(lock(&awaiter.0).is_none(), "woken");
     assert!(tasks.take_unread_failures().is_empty());
 }

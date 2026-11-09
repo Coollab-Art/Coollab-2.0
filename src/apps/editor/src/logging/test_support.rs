@@ -1,5 +1,6 @@
 //! Capturing what the log writes, for the tests that check it.
 
+use utils::lock;
 use super::line_format::LineFormat;
 use std::sync::{Arc, Mutex};
 use tracing::subscriber::DefaultGuard;
@@ -12,7 +13,7 @@ struct Buffer(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for Buffer {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        lock(&self.0).extend_from_slice(buf);
         Ok(buf.len())
     }
 
@@ -54,7 +55,7 @@ impl LogCapture {
     }
 
     pub fn text(&self) -> String {
-        String::from_utf8(self.buffer.0.lock().unwrap().clone()).unwrap()
+        String::from_utf8(lock(&self.buffer.0).clone()).unwrap()
     }
 }
 

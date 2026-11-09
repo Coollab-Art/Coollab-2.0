@@ -17,6 +17,7 @@ editor-session = {path = "../../packages/editor-session"}
 rmcp = {workspace = true, features = ["client", "server", "transport-io", "transport-streamable-http-client-reqwest"]}
 serde_json = {workspace = true}
 tokio = {workspace = true, features = ["macros", "rt", "sync", "time"]}
+utils = {path = "../../packages/utils"}
 
 [lints]
 workspace = true

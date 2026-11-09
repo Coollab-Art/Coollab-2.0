@@ -8,6 +8,7 @@ pub fn ignore_poison<T>(result: LockResult<T>) -> T {
 }
 
 /// `mutex.lock()` with poisoning ignored - see [`ignore_poison`].
+#[expect(clippy::disallowed_methods, reason = "the one place a std mutex is locked")]
 pub fn lock<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     ignore_poison(mutex.lock())
 }

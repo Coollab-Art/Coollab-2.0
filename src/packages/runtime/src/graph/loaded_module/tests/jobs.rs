@@ -2,6 +2,7 @@
 //! test releases it: what a `Live` pull shows meanwhile, what an `Await` one
 //! returns, and who shares a job.
 
+use utils::lock;
 use super::*;
 use crate::jobs::{Evaluation, EvaluationMode, Job, JobCompleter, JobHandle, Spawn};
 use std::future::Future;
@@ -28,8 +29,8 @@ impl std::fmt::Debug for HeldJob {
 impl Spawn for HeldSpawn {
     fn spawn(&self, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
-        self.held.lock().unwrap().push(HeldJob(job, completer));
-        *self.spawned.lock().unwrap() += 1;
+        lock(&self.held).push(HeldJob(job, completer));
+        *lock(&self.spawned) += 1;
         handle
     }
 
@@ -41,14 +42,14 @@ impl Spawn for HeldSpawn {
 impl HeldSpawn {
     /// Runs every job held, the first spawned first.
     fn release(&self) {
-        let held = std::mem::take(&mut *self.held.lock().unwrap());
+        let held = std::mem::take(&mut *lock(&self.held));
         for HeldJob(job, completer) in held {
             completer.complete((job.run)());
         }
     }
 
     fn spawned(&self) -> usize {
-        *self.spawned.lock().unwrap()
+        *lock(&self.spawned)
     }
 }
 

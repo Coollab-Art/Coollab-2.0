@@ -32,6 +32,13 @@ disallowed-methods = [
     { path = "std::time::Instant::now", reason = "panics in a browser - use `web_time::Instant`" },
     { path = "std::time::SystemTime::now", reason = "panics in a browser - use `web_time::SystemTime`" },
     { path = "pollster::block_on", reason = "a browser can't block on a future - it has to be awaited", allow-invalid = true },
+    # Repeated from `src/clippy.toml`, so an `#[expect]` for them holds on both targets.
+    { path = "wgpu::Device::create_texture", reason = "get a texture from `CacheStore::acquire_texture` (`FrameContext::acquire_texture`)" },
+    { path = "wgpu::Device::create_buffer", reason = "get a buffer from `FrameContext::upload_buffer` or `CacheStore::acquire_buffer`" },
+    { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "upload through `FrameContext::upload_buffer`; this one panics after a device loss" },
+    { path = "wgpu::Queue::write_buffer", reason = "record the upload in the frame: `FrameEncoder::write_buffer`" },
+    { path = "wgpu::Queue::write_texture", reason = "record the upload in the frame: `FrameEncoder::write_texture`" },
+    { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
 ]
 
 # Test code may panic: a failing test is the point (`guidelines/GENERAL.md`). Repeated from
