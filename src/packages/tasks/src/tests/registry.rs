@@ -1,5 +1,5 @@
-use utils::lock;
 use super::*;
+use utils::lock;
 use utils::user_error;
 
 #[test]

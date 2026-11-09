@@ -12,7 +12,6 @@ mod slices;
 mod threads;
 mod triggers;
 
-use utils::lock;
 use crate::scheduler::Clock;
 use crate::*;
 use std::future::Future;
@@ -20,6 +19,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use utils::Result;
+use utils::lock;
 use web_time::Instant;
 
 pub(super) type Log = Arc<Mutex<Vec<&'static str>>>;

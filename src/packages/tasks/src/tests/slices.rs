@@ -1,5 +1,5 @@
-use utils::lock;
 use super::*;
+use utils::lock;
 
 #[test]
 fn slices_start_eagerly_and_their_results_are_awaited_later() {
@@ -108,8 +108,7 @@ fn pausing_a_task_holds_the_slices_it_had_started() {
     let mut task = probe("task", Family::Visible, &log);
     let slice_log = log.clone();
     task.body = body(move |task| async move {
-        task.cpu(move || lock(&slice_log).push("slice"))
-            .await?;
+        task.cpu(move || lock(&slice_log).push("slice")).await?;
         Ok(1)
     });
     let handle = tasks.spawn(task).unwrap();
@@ -177,8 +176,7 @@ fn a_slice_started_by_a_cancelled_task_is_skipped() {
         // Cancelled after the cascade to its children ran, so a slice it
         // starts now has to see it on its own.
         canceller.cancel(task.id());
-        task.cpu(move || lock(&slice_log).push("slice"))
-            .await?;
+        task.cpu(move || lock(&slice_log).push("slice")).await?;
         Ok(1)
     });
     let handle = tasks.spawn(task).unwrap();
@@ -213,8 +211,7 @@ fn a_slice_runs_as_its_parents_deadline_says() {
     due.deadline = Some(Duration::from_millis(10));
     let slice_log = log.clone();
     due.body = body(move |task| async move {
-        task.cpu(move || lock(&slice_log).push("due slice"))
-            .await?;
+        task.cpu(move || lock(&slice_log).push("due slice")).await?;
         Ok(1)
     });
     tasks.spawn(due).unwrap();

@@ -1,5 +1,5 @@
-use utils::lock;
 use super::*;
+use utils::lock;
 use utils::user_error;
 
 #[test]
@@ -619,8 +619,7 @@ fn try_end_answers_only_once_the_task_is_terminal() {
     impl std::task::Wake for Observer {
         fn wake(self: Arc<Self>) {
             let handle = lock(&self.handle);
-            *lock(&self.seen) =
-                Some((handle.try_output().is_some(), handle.try_end().is_some()));
+            *lock(&self.seen) = Some((handle.try_output().is_some(), handle.try_end().is_some()));
         }
     }
     let observer = Arc::new(Observer {
@@ -635,10 +634,7 @@ fn try_end_answers_only_once_the_task_is_terminal() {
     );
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(*lock(&observer.seen), Some((true, false)));
-    assert!(matches!(
-        lock(&handle).try_end(),
-        Some(TaskEnd::Done(1))
-    ));
+    assert!(matches!(lock(&handle).try_end(), Some(TaskEnd::Done(1))));
 }
 
 #[test]

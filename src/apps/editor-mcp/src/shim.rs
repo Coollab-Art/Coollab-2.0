@@ -1,7 +1,6 @@
 //! The MCP server the client sees: the shim's own tools, and every other
 //! call forwarded to the chosen editor.
 
-use utils::lock;
 use crate::instances::{choose, describe_instances, running_sessions};
 use editor_session::SessionRecord;
 use rmcp::model::{
@@ -21,6 +20,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::broadcast;
+use utils::lock;
 
 #[derive(Clone)]
 pub struct Shim {

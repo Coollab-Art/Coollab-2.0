@@ -1,5 +1,5 @@
-use utils::lock;
 use super::*;
+use utils::lock;
 
 #[test]
 fn families_run_in_order_of_importance() {
