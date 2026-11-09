@@ -16,8 +16,8 @@ pub struct OpVideoPlayer {
     pub time_in_seconds: InputPin<DtyFloat>,
 }
 
-/// Why a video player cannot run in this build, if it cannot: checked when a
-/// module is loaded, so it fails at instantiation rather than mid-show.
+/// Why a video player cannot run in this build, if it cannot
+/// (`Traits::unsupported`).
 pub(crate) fn video_player_unsupported() -> Option<Error> {
     #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
     return None;

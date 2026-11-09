@@ -1,8 +1,8 @@
-// Re-export the `Op*` structs defined in their operation files so the
-// rest of the crate sees them alongside the ones from `operation`.
+// What the ops' files, the rest of the crate and the compiler work with: every
+// `Op*` struct and what it is built from, but `InputPin` (see its doc).
 pub use crate::image_data::WriteMode;
 pub use crate::operations::audio::{
-    OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage,
+    OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage, OpPerChannel,
 };
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
 pub use crate::operations::function::{Function, FunctionOutput};
@@ -10,15 +10,19 @@ pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, DtyMipmapMode,
     DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
-    OpComputePipeline, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
-    OpUninitializedDepth, SamplerAddressMode, SamplerAddressModes, SamplerFilter, Uniform,
-    VertexBufferLayoutDesc,
+    OpColorAttachment, OpComputePass, OpComputePipeline, OpDepthStencilAttachment, OpIndexBuffer,
+    OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
+    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer,
+    SamplerAddressMode, SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
-pub use crate::operations::image::{OpDecodeImage, OpFlatColorImage, OpImageSize};
+pub use crate::operations::image::{OpDecodeImage, OpFlatColorImage, OpImageSize, OpResizeImage};
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;
 pub use crate::operations::module::{FunctionId, Module, ModuleBuilder};
+pub use crate::operations::op_call::OpCall;
+pub use crate::operations::op_match_option::OpMatchOption;
+pub use crate::operations::op_switcher::{OpSwitcher, Transition};
 pub use crate::operations::op_video_player::OpVideoPlayer;
 pub use crate::operations::operation::*;
 pub use crate::operations::pin::*;
@@ -29,8 +33,7 @@ pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,
     OpAnimateTextScale, OpDefaultFont, OpFloatToText, OpGenerateGlyphAtlas, OpMarkdownToRichText,
     OpParseFont, OpParseString, OpPlainTextToRichText, OpShapeText, OpTextMesher, OpTextTemplate,
-    RichTextStyle, Segment, TemplateSegment, TextAlign, bake_template, names_used_in_template,
-    parse_template,
+    Segment, TemplateSegment, TextAlign, bake_template, names_used_in_template, parse_template,
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{

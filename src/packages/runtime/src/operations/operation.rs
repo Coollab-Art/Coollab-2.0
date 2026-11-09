@@ -10,22 +10,6 @@ use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
 use utils::Result;
 
-pub use super::audio::OpPerChannel;
-pub use super::gpu::{
-    OpColorAttachment, OpComputePass, OpDepthStencilAttachment, OpIndexBuffer, OpRenderPass,
-    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer,
-};
-pub use super::image::OpResizeImage;
-pub use super::op_call::OpCall;
-pub use super::op_match_option::OpMatchOption;
-pub use super::op_switcher::{OpSwitcher, Transition};
-pub use super::text::{
-    OpAnimateTextFall, OpAnimateTextRotate, OpAnimateTextScale, OpDefaultFont, OpFloatToText,
-    OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont, OpParseString, OpPlainTextToRichText,
-    OpShapeText, OpTextMesher, OpTextTemplate,
-};
-pub use super::value::OpMathExpression;
-
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
 /// here); subgraphs are inlined away by `codegen` (no variant), and a gated
 /// body is a function an op calls. Each variant holds one `Op*` struct, run
