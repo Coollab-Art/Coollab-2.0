@@ -1,5 +1,4 @@
 use crate::prelude::*;
-// use crate::render_targets_library::RenderTargetsLibrary;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -38,7 +37,51 @@ impl GpuDevice {
     /// The error scopes are per thread, so a worker's errors are its own.
     /// See `27-Wgpu Error Handling.md`.
     pub fn catch_errors<T>(&self, what_failed: &str, callback: impl FnOnce() -> T) -> Result<T> {
-        catch_device_errors(&self.device, what_failed, callback)
+        // A scope captures only its own kind of error and lets the others through to
+        // the uncaptured handler, so being exhaustive means one scope per kind. They
+        // are thread-local and must be popped in reverse order, hence pushing and
+        // popping in this one function; the pops resolve without polling the device.
+        let error_scopes = [
+            wgpu::ErrorFilter::OutOfMemory,
+            wgpu::ErrorFilter::Validation,
+            wgpu::ErrorFilter::Internal,
+        ]
+        .map(|filter| self.device.push_error_scope(filter));
+
+        let value = callback();
+
+        // Pop every scope even once one has reported, otherwise the stack is unbalanced
+        // and the next `pop` panics.
+        let mut first_error = None;
+        // TODO(Web) a browser can't block on the pops, which resolve as promises:
+        // the error would have to be reported a frame late. See
+        // `150-Encoder Submit Error Scope.md`.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "TODO(Web): see the comment above"
+        )]
+        for error_scope in error_scopes.into_iter().rev() {
+            if let Some(error) = pollster::block_on(error_scope.pop()) {
+                first_error = first_error.or(Some(error));
+            }
+        }
+        match first_error {
+            // Running out of memory is the user's scene being too big for
+            // the GPU; anything else is a call of ours the GPU refused.
+            Some(error) => {
+                let out_of_memory = matches!(error, wgpu::Error::OutOfMemory { .. });
+                let context = format!("the GPU failed to {what_failed}");
+                Err(if out_of_memory {
+                    Error::from(error)
+                        .context(context)
+                        .fix("lower the render size, or close other apps that use the GPU")
+                        .attach(OutOfGpuMemory)
+                } else {
+                    Error::from(error).internal_context(context)
+                })
+            }
+            None => Ok(value),
+        }
     }
 
     /// The only place render-pass validation errors can be caught: wgpu defers them
@@ -52,21 +95,20 @@ impl GpuDevice {
     }
 }
 
-/// The [`GpuDevice`] with its error handlers and (optionally) a surface.
-/// Created once per `Runtime`. Sets up custom error handlers so device-loss
-/// and uncaptured wgpu errors surface as `Result`s instead of panicking -
-/// see `27-Wgpu Error Handling.md` and `32-Device Loss Check in render().md`.
-// TODO(GPU) the surface half wants a type of its own, so a headless context holds no `Option<Surface>` and `WindowOutput::new` takes the windowed one
+/// The [`GpuDevice`] and (optionally) a surface. Created once per
+/// `Runtime`, with error handlers that turn a device loss and an uncaptured
+/// wgpu error into `Result`s instead of panics - see
+/// `27-Wgpu Error Handling.md` and `32-Device Loss Check in render().md`.
+// TODO(GPU) the surface half wants a type of its own (does the context need to store the surface at all?), so a headless context holds no `Option<Surface>` and `WindowOutput::new` takes the windowed one - which makes its missing-surface error impossible
 #[derive(Debug)]
 pub struct WgpuContext {
     pub gpu: GpuDevice,
-    pub surface: Option<wgpu::Surface<'static>>, // TODO(GPU) do we really store the surface? Also this forces the WgpuContext and all its parents to have a lifetime
+    pub surface: Option<wgpu::Surface<'static>>,
     pub surface_config: Option<wgpu::SurfaceConfiguration>,
     /// Checked and cleared by `take_device_lost_error()`.
     device_lost_message: Arc<Mutex<Option<Error>>>,
     /// Checked and cleared by `take_uncaptured_error()`.
     uncaptured_error: Arc<Mutex<Option<Error>>>,
-    // pub render_targets_library: RenderTargetsLibrary,
 }
 
 fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
@@ -75,7 +117,7 @@ fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'_> {
         experimental_features: ExperimentalFeatures::disabled(),
         memory_hints: MemoryHints::Performance,
         required_features: wgpu::Features::FLOAT32_FILTERABLE // ISF buffers might want Rgba32f
-            | wgpu::Features::POLYGON_MODE_LINE, // TODO: remove (used for 3D tests using wireframe renderer)
+            | wgpu::Features::POLYGON_MODE_LINE, // TODO(3D) remove (used for 3D tests using wireframe renderer)
         required_limits: adapter.limits(),
         trace: Trace::Off,
     }
@@ -153,7 +195,7 @@ impl WgpuContext {
             &context.gpu.device,
             &surface_capabilities,
             window_size,
-        );
+        )?;
         context.surface = Some(surface);
         context.surface_config = Some(surface_config);
         Ok(context)
@@ -197,30 +239,13 @@ impl WgpuContext {
         compatible_surface: Option<&wgpu::Surface<'_>>,
     ) -> Result<Self> {
         let (adapter, device, queue) = request_gpu(instance, compatible_surface).await?;
-
-        let device_lost_message = Arc::new(Mutex::new(None));
-        let uncaptured_error = Arc::new(Mutex::new(None));
-        setup_device_error_handlers(&device, &device_lost_message, &uncaptured_error);
-
-        Ok(WgpuContext {
-            gpu: GpuDevice {
-                adapter,
-                device,
-                queue,
-                generation: DeviceGeneration(0),
-            },
-            surface: None,
-            surface_config: None,
-            device_lost_message,
-            uncaptured_error,
-        })
+        Ok(Self::new_from_existing(adapter, device, queue))
     }
 
     /// The adapter and surface survive device loss; only device + queue need
     /// replacement, and the generation moves so that what was built for the
     /// lost device is refused.
     pub fn recreate_device(&mut self) -> Result<()> {
-        // TODO(Web) a browser can't block on the device request.
         #[allow(
             clippy::disallowed_methods,
             reason = "TODO(Web): a browser cannot block on the device request"
@@ -230,7 +255,7 @@ impl WgpuContext {
                 .adapter
                 .request_device(&device_descriptor(&self.gpu.adapter)),
         )
-        .context("Failed to recreate GPU device")?;
+        .context("recreating the GPU device")?;
 
         setup_device_error_handlers(&device, &self.device_lost_message, &self.uncaptured_error);
         *lock(&self.device_lost_message) = None;
@@ -266,68 +291,19 @@ impl WgpuContext {
     }
 }
 
-/// [`GpuDevice::catch_errors`].
-fn catch_device_errors<T>(
-    device: &wgpu::Device,
-    what_failed: &str,
-    callback: impl FnOnce() -> T,
-) -> Result<T> {
-    // A scope captures only its own kind of error and lets the others through to
-    // the uncaptured handler, so being exhaustive means one scope per kind. They
-    // are thread-local and must be popped in reverse order, hence pushing and
-    // popping in this one function; the pops resolve without polling the device.
-    let error_scopes = [
-        wgpu::ErrorFilter::OutOfMemory,
-        wgpu::ErrorFilter::Validation,
-        wgpu::ErrorFilter::Internal,
-    ]
-    .map(|filter| device.push_error_scope(filter));
-
-    let value = callback();
-
-    // Pop every scope even once one has reported, otherwise the stack is unbalanced
-    // and the next `pop` panics.
-    let mut first_error = None;
-    // TODO(Web) a browser can't block on the pops, which resolve as promises:
-    // the error would have to be reported a frame late. See
-    // `150-Encoder Submit Error Scope.md`.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "TODO(Web): a browser cannot block on the error-scope pops"
-    )]
-    for error_scope in error_scopes.into_iter().rev() {
-        if let Some(error) = pollster::block_on(error_scope.pop()) {
-            first_error = first_error.or(Some(error));
-        }
-    }
-    match first_error {
-        // Running out of memory is the user's scene being too big for
-        // the GPU; anything else is a call of ours the GPU refused.
-        Some(error) => {
-            let out_of_memory = matches!(error, wgpu::Error::OutOfMemory { .. });
-            let context = format!("the GPU failed to {what_failed}");
-            Err(if out_of_memory {
-                Error::from(error)
-                    .context(context)
-                    .fix("lower the render size, or close other apps that use the GPU")
-                    .attach(OutOfGpuMemory)
-            } else {
-                Error::from(error).internal_context(context)
-            })
-        }
-        None => Ok(value),
-    }
-}
-
 /// Picks a non-sRGB surface format so that the shaders' sRGB output passes through
-/// unchanged. Falls back to the first available format if they are all sRGB.
+/// unchanged. Falls back to the first available format if they are all sRGB, and
+/// errs when there is none: a surface the adapter cannot present to.
 /// See `59-Surface Color Space Handling.md`.
-pub fn prefer_non_srgb_surface_format(formats: &[wgpu::TextureFormat]) -> wgpu::TextureFormat {
+pub fn prefer_non_srgb_surface_format(
+    formats: &[wgpu::TextureFormat],
+) -> Result<wgpu::TextureFormat> {
     formats
         .iter()
-        .find(|f| !f.is_srgb())
+        .find(|format| !format.is_srgb())
+        .or_else(|| formats.first())
         .copied()
-        .unwrap_or(formats[0]) // wgpu guarantees at least one format
+        .internal_context("the surface supports no format on this GPU")
 }
 
 /// Returns the resulting `SurfaceConfiguration` so callers can keep it around for resize.
@@ -336,20 +312,24 @@ pub fn configure_default_surface(
     device: &wgpu::Device,
     capabilities: &wgpu::SurfaceCapabilities,
     size: ImageSize,
-) -> wgpu::SurfaceConfiguration {
+) -> Result<wgpu::SurfaceConfiguration> {
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        format: prefer_non_srgb_surface_format(&capabilities.formats),
+        format: prefer_non_srgb_surface_format(&capabilities.formats)?,
         width: size.width(),
         height: size.height(),
         present_mode: wgpu::PresentMode::Fifo,
         // `Auto` is supported for every format in `capabilities.formats` and
         // keeps the pre-30 behaviour; HDR output would pick a space here.
         color_space: wgpu::SurfaceColorSpace::Auto,
-        alpha_mode: capabilities.alpha_modes[0],
+        alpha_mode: capabilities
+            .alpha_modes
+            .first()
+            .copied()
+            .internal_context("the surface supports no alpha mode on this GPU")?,
         view_formats: vec![],
         desired_maximum_frame_latency: 2,
     };
     surface.configure(device, &config);
-    config
+    Ok(config)
 }

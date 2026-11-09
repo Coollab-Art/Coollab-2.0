@@ -9,8 +9,7 @@ impl GpuContext<'_> {
         &mut self,
         pin: &InputPin<T>,
     ) -> Result<PooledTexture> {
-        self.resolve(pin)?
-            .as_gpu_texture(&mut self.texture_context())
+        self.resolve(pin)?.to_gpu_texture(&mut self.frame_context())
     }
 
     /// The key of what feeds a pin this pull: the producer's, or the source's

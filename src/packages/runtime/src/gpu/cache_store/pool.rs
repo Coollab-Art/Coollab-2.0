@@ -1,8 +1,9 @@
 use super::open_frame::{FrameReleases, OPEN_FRAMES};
-use super::{CacheStore, MemoryBytes, Pool};
+use super::{CacheStore, Generation, MemoryBytes, Pool};
 use crate::gpu::wgpu_context::OutOfGpuMemory;
 use crate::prelude::*;
 use derivative::Derivative;
+use std::collections::VecDeque;
 use std::hash::Hash;
 use std::sync::{Mutex, Weak};
 use tracing::debug;
@@ -43,32 +44,42 @@ pub fn padded_buffer_size(byte_count: usize) -> wgpu::BufferAddress {
 impl CacheStore {
     /// A texture of `spec`, from the free list or new. Its contents are
     /// whatever its last user left: treat them as garbage.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the store's own allocation, scoped and counted"
+    )]
     pub fn acquire_texture(&self, gpu: &GpuDevice, spec: &TextureSpec) -> Result<PooledTexture> {
         let (free, generation) = self.take_free::<wgpu::Texture>(spec);
         let texture = match free {
             Some(texture) => texture,
-            None => self.allocate_counted(gpu, texture_bytes(spec), "create a texture", || {
-                debug!(
-                    "Creating a texture ({}x{}, {:?})",
-                    spec.size.width(),
-                    spec.size.height(),
-                    spec.format
-                );
-                gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("PooledTexture"),
-                    size: wgpu::Extent3d {
-                        width: spec.size.width(),
-                        height: spec.size.height(),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: spec.mip_level_count,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: spec.format,
-                    usage: spec.usage,
-                    view_formats: &[],
-                })
-            })?,
+            None => self.allocate_counted(
+                gpu,
+                texture_bytes(spec),
+                generation,
+                "create a texture",
+                || {
+                    debug!(
+                        "Creating a texture ({}x{}, {:?})",
+                        spec.size.width(),
+                        spec.size.height(),
+                        spec.format
+                    );
+                    gpu.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("PooledTexture"),
+                        size: wgpu::Extent3d {
+                            width: spec.size.width(),
+                            height: spec.size.height(),
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: spec.mip_level_count,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: spec.format,
+                        usage: spec.usage,
+                        view_formats: &[],
+                    })
+                },
+            )?,
         };
         Ok(PooledTexture(Arc::new(
             self.lend(texture, *spec, generation),
@@ -76,13 +87,16 @@ impl CacheStore {
     }
 
     /// A buffer of `spec`, from the free list or new. Its contents are
-    /// whatever its last user left. Unlabelled: a pooled buffer serves one
-    /// op after another.
+    /// whatever its last user left.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the store's own allocation, scoped and counted"
+    )]
     pub fn acquire_buffer(&self, gpu: &GpuDevice, spec: &BufferSpec) -> Result<PooledBuffer> {
         let (free, generation) = self.take_free::<wgpu::Buffer>(spec);
         let buffer = match free {
             Some(buffer) => buffer,
-            None => self.allocate_counted(gpu, spec.size, "create a buffer", || {
+            None => self.allocate_counted(gpu, spec.size, generation, "create a buffer", || {
                 gpu.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("PooledBuffer"),
                     size: spec.size,
@@ -94,33 +108,66 @@ impl CacheStore {
         Ok(PooledBuffer(Arc::new(self.lend(buffer, *spec, generation))))
     }
 
-    /// Counts `bytes` against the budget for what `allocate` makes. Out of
-    /// GPU memory, it trims to nothing and tries once more.
-    fn allocate_counted<Allocation>(
+    /// A buffer of its own, neither pooled nor counted, for what dies with
+    /// the frame it is recorded in (an upload too big for the staging
+    /// belt). Out of GPU memory, it trims to nothing and tries once more.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a transient buffer, scoped like the store's allocations"
+    )]
+    pub(crate) fn create_transient_buffer(
+        &self,
+        gpu: &GpuDevice,
+        descriptor: &wgpu::BufferDescriptor,
+    ) -> Result<wgpu::Buffer> {
+        self.create_or_trim_and_retry(gpu, "create a buffer", || {
+            gpu.device.create_buffer(descriptor)
+        })
+    }
+
+    /// Adds `bytes` to what the allocations take, unless the store was
+    /// cleared since `generation`: the allocation then belongs to no
+    /// generation it counts. Out of GPU memory, it trims to nothing and
+    /// tries once more.
+    pub(super) fn allocate_counted<Allocation>(
         &self,
         gpu: &GpuDevice,
         bytes: u64,
+        generation: Generation,
         what_failed: &str,
         allocate: impl Fn() -> Allocation,
     ) -> Result<Allocation> {
-        let allocation = match gpu.catch_errors(what_failed, &allocate) {
+        let allocation = self.create_or_trim_and_retry(gpu, what_failed, allocate)?;
+        let mut pool = lock(&self.pool);
+        if pool.generation == generation {
+            pool.allocated_bytes += bytes;
+        }
+        Ok(allocation)
+    }
+
+    fn create_or_trim_and_retry<Allocation>(
+        &self,
+        gpu: &GpuDevice,
+        what_failed: &str,
+        create: impl Fn() -> Allocation,
+    ) -> Result<Allocation> {
+        match gpu.catch_errors(what_failed, &create) {
             Err(error) if error.find::<OutOfGpuMemory>().is_some() => {
                 self.trim(MemoryBytes::ZERO);
-                gpu.catch_errors(what_failed, &allocate)?
+                gpu.catch_errors(what_failed, &create)
             }
-            result => result?,
-        };
-        lock(&self.pool).allocated_bytes += bytes;
-        Ok(allocation)
+            result => result,
+        }
     }
 
     /// A free allocation of `spec`: first one this thread's open frame
     /// released (reusing it within the frame that last used it is ordered
-    /// by the frame's encoder), then one of the pool's.
-    fn take_free<Allocation: PooledAllocation>(
+    /// by the frame's encoder), then the pool's most recently released.
+    /// Also the generation a new allocation is lent in.
+    pub(super) fn take_free<Allocation: PooledAllocation>(
         &self,
         spec: &Allocation::Spec,
-    ) -> (Option<Allocation>, u64) {
+    ) -> (Option<Allocation>, Generation) {
         let mut pool = lock(&self.pool);
         let generation = pool.generation;
         let released_by_this_frame = OPEN_FRAMES
@@ -137,9 +184,13 @@ impl CacheStore {
             .ok()
             .flatten();
         let free = released_by_this_frame.or_else(|| {
-            Allocation::free_list(&mut pool, *spec)
-                .pop()
-                .map(|(allocation, _)| allocation)
+            let lists = Allocation::free_lists(&mut pool);
+            let list = lists.get_mut(spec)?;
+            let (allocation, _) = list.pop_back()?;
+            if list.is_empty() {
+                lists.remove(spec);
+            }
+            Some(allocation)
         });
         (free, generation)
     }
@@ -148,14 +199,14 @@ impl CacheStore {
         &self,
         allocation: Allocation,
         spec: Allocation::Spec,
-        generation: u64,
+        generation: Generation,
     ) -> Pooled<Allocation> {
-        Pooled(Lent {
+        Pooled(Some(Lent {
             allocation,
             spec,
             generation,
             pool: Arc::downgrade(&self.pool),
-        })
+        }))
     }
 }
 
@@ -174,12 +225,19 @@ pub(crate) fn texture_bytes(spec: &TextureSpec) -> u64 {
         .sum()
 }
 
-/// An allocation lent by the [`CacheStore`]: back on its free list when the
-/// last clone drops. Holding a clone is what keeps it out of reuse - the
-/// lease any holder outside the executor needs (the preview's image, a
-/// state's history, a readback in flight).
+/// An allocation lent by the [`CacheStore`]: holding a clone keeps it out of
+/// reuse, and the last clone dropped returns it to its free list.
 #[derive(Debug)]
-struct Pooled<Allocation: PooledAllocation>(Lent<Allocation>);
+struct Pooled<Allocation: PooledAllocation>(Option<Lent<Allocation>>);
+
+impl<Allocation: PooledAllocation> Pooled<Allocation> {
+    #[expect(clippy::expect_used, reason = "only `drop` takes it out")]
+    fn lent(&self) -> &Lent<Allocation> {
+        self.0
+            .as_ref()
+            .expect("a pooled allocation is lent until dropped")
+    }
+}
 
 /// A lent allocation, with what it returns to.
 #[derive(Derivative)]
@@ -188,7 +246,7 @@ pub(super) struct Lent<Allocation: PooledAllocation> {
     allocation: Allocation,
     spec: Allocation::Spec,
     /// The pool's generation when it was lent.
-    generation: u64,
+    generation: Generation,
     #[derivative(Debug = "ignore")]
     pool: Weak<Mutex<Pool>>,
 }
@@ -204,20 +262,27 @@ impl<Allocation: PooledAllocation> Lent<Allocation> {
             return;
         }
         let released = pool.current_pull;
-        Allocation::free_list(&mut pool, self.spec).push((self.allocation, released));
+        Allocation::free_lists(&mut pool)
+            .entry(self.spec)
+            .or_default()
+            .push_back((self.allocation, released));
     }
 }
 
-pub(super) trait PooledAllocation: Clone + std::fmt::Debug {
+/// The free allocations of one kind, by spec, each list in release order:
+/// the oldest released first.
+pub(super) type FreeLists<Spec, Allocation> = HashMap<Spec, VecDeque<(Allocation, PullId)>>;
+
+pub(super) trait PooledAllocation: std::fmt::Debug + Sized {
     type Spec: Copy + std::fmt::Debug + Hash + Eq;
-    fn free_list(pool: &mut Pool, spec: Self::Spec) -> &mut Vec<(Self, PullId)>;
+    fn free_lists(pool: &mut Pool) -> &mut FreeLists<Self::Spec, Self>;
     fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>>;
 }
 
 impl PooledAllocation for wgpu::Texture {
     type Spec = TextureSpec;
-    fn free_list(pool: &mut Pool, spec: TextureSpec) -> &mut Vec<(Self, PullId)> {
-        pool.free_textures.entry(spec).or_default()
+    fn free_lists(pool: &mut Pool) -> &mut FreeLists<TextureSpec, Self> {
+        &mut pool.free_textures
     }
     fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>> {
         &mut frame.textures
@@ -226,8 +291,8 @@ impl PooledAllocation for wgpu::Texture {
 
 impl PooledAllocation for wgpu::Buffer {
     type Spec = BufferSpec;
-    fn free_list(pool: &mut Pool, spec: BufferSpec) -> &mut Vec<(Self, PullId)> {
-        pool.free_buffers.entry(spec).or_default()
+    fn free_lists(pool: &mut Pool) -> &mut FreeLists<BufferSpec, Self> {
+        &mut pool.free_buffers
     }
     fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>> {
         &mut frame.buffers
@@ -236,12 +301,7 @@ impl PooledAllocation for wgpu::Buffer {
 
 impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
     fn drop(&mut self) {
-        let mut lent = Some(Lent {
-            allocation: self.0.allocation.clone(),
-            spec: self.0.spec,
-            generation: self.0.generation,
-            pool: self.0.pool.clone(),
-        });
+        let mut lent = self.0.take();
         // Held by this thread's open frame, which may have recorded a
         // command using it; returned at once when no frame is open, or when
         // the thread is shutting down.
@@ -275,14 +335,24 @@ impl PooledTexture {
     }
 
     pub fn spec(&self) -> TextureSpec {
-        self.0.0.spec
+        self.0.lent().spec
+    }
+
+    /// What dropping this holder returns to the free list: the texture's
+    /// bytes when it is the only holder, nothing otherwise.
+    pub(crate) fn bytes_held_alone(&self) -> u64 {
+        if self.is_uniquely_held() {
+            texture_bytes(&self.spec())
+        } else {
+            0
+        }
     }
 }
 
 impl std::ops::Deref for PooledTexture {
     type Target = wgpu::Texture;
     fn deref(&self) -> &wgpu::Texture {
-        &self.0.0.allocation
+        &self.0.lent().allocation
     }
 }
 
@@ -295,11 +365,20 @@ impl PooledBuffer {
     pub fn is_uniquely_held(&self) -> bool {
         Arc::strong_count(&self.0) == 1
     }
+
+    /// As `PooledTexture::bytes_held_alone`.
+    pub(crate) fn bytes_held_alone(&self) -> u64 {
+        if self.is_uniquely_held() {
+            self.0.lent().spec.size
+        } else {
+            0
+        }
+    }
 }
 
 impl std::ops::Deref for PooledBuffer {
     type Target = wgpu::Buffer;
     fn deref(&self) -> &wgpu::Buffer {
-        &self.0.0.allocation
+        &self.0.lent().allocation
     }
 }

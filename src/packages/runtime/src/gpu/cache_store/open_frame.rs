@@ -49,8 +49,9 @@ impl OpenFrame {
     }
 
     /// What the frame released goes to other threads, through the frame it
-    /// is nested in if any, whose own commands may still read it.
-    pub fn on_submitted(&self) {
+    /// is nested in if any, whose own commands may still read it: once the
+    /// frame is submitted, or dropped unsubmitted.
+    pub fn hand_over_releases(&self) {
         let released = OPEN_FRAMES
             .try_with(|frames| {
                 let mut frames = frames.borrow_mut();
@@ -81,7 +82,7 @@ impl Drop for OpenFrame {
     /// What was recorded and not submitted never runs, so what the frame
     /// released is free either way.
     fn drop(&mut self) {
-        self.on_submitted();
+        self.hand_over_releases();
         let _ = OPEN_FRAMES.try_with(|frames| {
             let mut frames = frames.borrow_mut();
             debug_assert_eq!(frames.len(), self.depth + 1, "frames close innermost first");
@@ -90,8 +91,8 @@ impl Drop for OpenFrame {
     }
 }
 
-/// While it lives, this thread's open frames hold nothing released: for
-/// what was read by no command they recorded.
+/// While it lives, allocations released on this thread go straight to the
+/// shared free lists: for dropping what no recorded command reads.
 pub(super) struct SuspendedFrames(Vec<FrameReleases>);
 
 impl SuspendedFrames {

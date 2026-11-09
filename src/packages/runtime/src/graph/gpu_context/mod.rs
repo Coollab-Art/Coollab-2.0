@@ -12,23 +12,61 @@ use std::path::Path;
 use utils::lock;
 use variables::prelude::VariableStore;
 
-/// GPU resources for texture-oriented `ImageData` operations (upload, resize,
-/// readback), and the frame encoder they record into. From
-/// `GpuContext::texture_context` in an op, `Runtime::with_frame` outside a pull.
-pub struct TextureContext<'a> {
+/// What records into the frame and allocates from the store, in an op
+/// (`GpuContext::frame_context`) or outside a pull (`Runtime::with_frame`).
+pub struct FrameContext<'a> {
     pub gpu: &'a GpuDevice,
     pub store: &'a CacheStore,
     pub frame: &'a mut FrameEncoder,
 }
 
-impl TextureContext<'_> {
-    /// Ops get textures from here, never `device.create_texture()`.
+impl FrameContext<'_> {
+    /// Textures come from here, never `device.create_texture()`.
     pub fn acquire_texture(&self, spec: &TextureSpec) -> Result<PooledTexture> {
         self.store.acquire_texture(self.gpu, spec)
     }
 
+    /// A buffer from the free list, holding `bytes` once the frame's upload
+    /// ran. `usage` is what the buffer is bound as; `COPY_DST` is added.
+    pub fn upload_buffer(
+        &mut self,
+        usage: wgpu::BufferUsages,
+        bytes: &[u8],
+    ) -> Result<PooledBuffer> {
+        let buffer = self.store.acquire_buffer(
+            self.gpu,
+            &BufferSpec {
+                size: padded_buffer_size(bytes.len()),
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+            },
+        )?;
+        self.frame.write_buffer(&buffer, bytes)?;
+        Ok(buffer)
+    }
+
     pub fn blitter(&self, format: wgpu::TextureFormat) -> Result<Arc<TextureBlitter>> {
         self.store.blitter(self.gpu, format)
+    }
+
+    /// Records a blit of `source` into `destination` with `blitter`, its
+    /// parameters uploaded in the frame.
+    pub fn blit(
+        &mut self,
+        blitter: &TextureBlitter,
+        source: &wgpu::TextureView,
+        destination: &wgpu::TextureView,
+        settings: BlitSettings,
+    ) -> Result<()> {
+        let params = self.upload_buffer(wgpu::BufferUsages::UNIFORM, &settings.uniform_bytes())?;
+        blitter.blit(
+            &self.gpu.device,
+            self.frame.encoder(),
+            source,
+            destination,
+            settings.source_is_srgb,
+            &params,
+        );
+        Ok(())
     }
 
     /// No-op for a texture with a single mip level.
@@ -256,38 +294,29 @@ impl<'a> GpuContext<'a> {
         Key::of(&(self.op_key, index))
     }
 
-    pub fn texture_context(&mut self) -> TextureContext<'_> {
-        TextureContext {
+    pub fn frame_context(&mut self) -> FrameContext<'_> {
+        FrameContext {
             gpu: self.shared.gpu,
             store: self.shared.store,
             frame: self.shared.frame,
         }
     }
 
-    /// Ops get textures from here, never `device.create_texture()`.
+    /// As `FrameContext::acquire_texture`.
     pub fn acquire_texture(&mut self, spec: &TextureSpec) -> Result<PooledTexture> {
-        self.texture_context().acquire_texture(spec)
+        self.frame_context().acquire_texture(spec)
     }
 
-    /// A buffer from the free list, holding `bytes` once the frame's upload
-    /// ran. `usage` is what the buffer is bound as; `COPY_DST` is added.
+    /// As `FrameContext::upload_buffer`.
     pub fn upload_buffer(
         &mut self,
         usage: wgpu::BufferUsages,
         bytes: &[u8],
     ) -> Result<PooledBuffer> {
-        let buffer = self.shared.store.acquire_buffer(
-            self.shared.gpu,
-            &BufferSpec {
-                size: padded_buffer_size(bytes.len()),
-                usage: usage | wgpu::BufferUsages::COPY_DST,
-            },
-        )?;
-        self.shared.frame.write_buffer(&buffer, bytes)?;
-        Ok(buffer)
+        self.frame_context().upload_buffer(usage, bytes)
     }
 
     pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
-        self.texture_context().generate_mipmaps(texture)
+        self.frame_context().generate_mipmaps(texture)
     }
 }

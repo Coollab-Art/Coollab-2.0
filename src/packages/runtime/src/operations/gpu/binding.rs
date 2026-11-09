@@ -129,7 +129,7 @@ impl BindingDesc {
                         self.location.group_index, self.location.binding_index
                     )
                 });
-                BoundResource::storage(image.texture_for_use(required, &mut ctx.texture_context())?)
+                BoundResource::storage(image.bindable_texture(required, &mut ctx.frame_context())?)
             }
             BindingResourceDesc::StorageBuffer {
                 buffer,

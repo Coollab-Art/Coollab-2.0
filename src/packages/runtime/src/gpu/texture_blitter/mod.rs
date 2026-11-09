@@ -4,10 +4,9 @@
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use utils::Rect;
-use wgpu::util::DeviceExt;
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingType, BlendState, BufferBindingType, ColorTargetState,
+    BindGroupLayoutEntry, BindingType, BlendState, Buffer, BufferBindingType, ColorTargetState,
     ColorWrites, CommandEncoder, Device, FilterMode, FragmentState, FrontFace, LoadOp,
     MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState,
     PrimitiveTopology, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
@@ -137,14 +136,31 @@ impl<'a> TextureBlitterBuilder<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct BlitSettings {
     /// The rect of the destination to write into; fragments outside it are left
-    /// untouched. Use `Rect::from_size(dst_size)` to fill the whole destination.
-    pub dst_rect: Rect<f32>,
+    /// untouched. Use `Rect::from_size(destination_size)` to fill the whole destination.
+    pub destination_rect: Rect<f32>,
     /// How to interpolate between source texels.
     pub filter: FilterMode,
     /// When the source holds sRGB values *and* the destination format is sRGB,
     /// converts to linear first so the hardware's linear->sRGB encoding cancels out
     /// and the original values survive. See `59-Surface Color Space Handling.md`.
-    pub src_is_srgb: bool,
+    pub source_is_srgb: bool,
+}
+
+impl BlitSettings {
+    /// The parameters [`TextureBlitter::blit`] binds, to upload in a
+    /// `UNIFORM` buffer.
+    pub fn uniform_bytes(&self) -> [u8; size_of::<BlitParams>()] {
+        let rect = self.destination_rect;
+        let params = BlitParams {
+            rect: [rect.x, rect.y, rect.w, rect.h],
+            filter_mode: match self.filter {
+                FilterMode::Nearest => 0,
+                FilterMode::Linear => 1,
+            },
+            _padding: [0; 3],
+        };
+        bytemuck::cast(params)
+    }
 }
 
 /// Matches the `BlitParams` struct in blit.wgsl (uniform layout: vec4<f32> + u32,
@@ -190,48 +206,30 @@ impl TextureBlitter {
     /// # Arguments
     /// - `device` - A [`Device`]
     /// - `encoder` - A [`CommandEncoder`]
-    /// - `src` - A [`TextureView`] that gets copied. The format does not matter.
-    /// - `dst` - A [`TextureView`] that gets the data copied from the `src`. It has to be the same format as the format specified in [`TextureBlitter::new`]
-    /// - `settings` - Where in the destination to write, and how to sample the source.
+    /// - `source` - A [`TextureView`] that gets copied. The format does not matter.
+    /// - `destination` - A [`TextureView`] that gets the data copied from the `source`. It has to be the same format as the format specified in [`TextureBlitter::new`]
+    /// - `source_is_srgb` - As [`BlitSettings::source_is_srgb`].
+    /// - `params` - A `UNIFORM` buffer holding the settings' [`BlitSettings::uniform_bytes`].
     pub fn blit(
         &self,
         device: &Device,
         encoder: &mut CommandEncoder,
-        src: &TextureView,
-        dst: &TextureView,
-        settings: BlitSettings,
+        source: &TextureView,
+        destination: &TextureView,
+        source_is_srgb: bool,
+        params: &Buffer,
     ) {
-        let BlitSettings {
-            dst_rect,
-            filter,
-            src_is_srgb,
-        } = settings;
-        let params = BlitParams {
-            rect: [dst_rect.x, dst_rect.y, dst_rect.w, dst_rect.h],
-            filter_mode: match filter {
-                FilterMode::Nearest => 0,
-                FilterMode::Linear => 1,
-            },
-            _padding: [0; 3],
-        };
-        // TODO(Runtime) Go through `GpuContext::upload_buffer()` like every other buffer
-        // (`guidelines/runtime.md`): `create_buffer_init` panics after device loss.
-        let params_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("TextureBlitter::params"),
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("TextureBlitter::bind_group"),
             layout: &self.bind_group_layout,
             entries: &[
                 BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(src),
+                    resource: wgpu::BindingResource::TextureView(source),
                 },
                 BindGroupEntry {
                     binding: 1,
-                    resource: params_buffer.as_entire_binding(),
+                    resource: params.as_entire_binding(),
                 },
             ],
         });
@@ -239,7 +237,7 @@ impl TextureBlitter {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("TextureBlitter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: dst,
+                view: destination,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -252,7 +250,7 @@ impl TextureBlitter {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let pipeline = if src_is_srgb {
+        let pipeline = if source_is_srgb {
             // Falls back to the normal pipeline if destination is not sRGB (no conversion needed)
             self.srgb_to_linear_pipeline
                 .as_ref()

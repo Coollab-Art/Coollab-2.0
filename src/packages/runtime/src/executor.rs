@@ -198,9 +198,9 @@ impl Runtime {
     /// frame encoder of its own and submitted after `work`.
     pub fn with_frame<T>(
         &mut self,
-        work: impl FnOnce(&mut TextureContext<'_>) -> Result<T>,
+        work: impl FnOnce(&mut FrameContext<'_>) -> Result<T>,
     ) -> Result<T> {
-        self.in_frame(|runtime, frame| work(&mut runtime.texture_context(frame)))
+        self.in_frame(|runtime, frame| work(&mut runtime.frame_context(frame)))
     }
 
     /// Runs `work` with a frame encoder of its own, then submits what it
@@ -220,8 +220,8 @@ impl Runtime {
         Ok(value)
     }
 
-    fn texture_context<'a>(&'a mut self, frame: &'a mut FrameEncoder) -> TextureContext<'a> {
-        TextureContext {
+    fn frame_context<'a>(&'a mut self, frame: &'a mut FrameEncoder) -> FrameContext<'a> {
+        FrameContext {
             gpu: &self.wgpu.gpu,
             store: &self.store,
             frame,
@@ -234,8 +234,8 @@ impl Runtime {
             .internal_context("a frame is already in flight on this runtime")
     }
 
-    pub fn as_gpu_texture(&mut self, image_data: &ImageData) -> Result<PooledTexture> {
-        self.with_frame(|ctx| image_data.as_gpu_texture(ctx))
+    pub fn to_gpu_texture(&mut self, image_data: &ImageData) -> Result<PooledTexture> {
+        self.with_frame(|ctx| image_data.to_gpu_texture(ctx))
     }
 
     /// Delivers what the GPU has finished since the last call: the map
@@ -429,7 +429,7 @@ impl Runtime {
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<CallOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<Evaluation<T>>, Option<HashMap<Key, JobHandle>>) {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             if let Err(recovery) = self.recover_from_device_loss() {
@@ -466,7 +466,7 @@ impl Runtime {
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<CallOutput>, &mut TextureContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<CallOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<Evaluation<T>>, HashMap<Key, JobHandle>) {
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
@@ -505,7 +505,7 @@ impl Runtime {
                 (Pulled::Pending, EvaluationMode::Live) => None,
                 (Pulled::Ready(output), EvaluationMode::Live | EvaluationMode::Await) => output,
             };
-            let finished = finish_output(output, &mut runtime.texture_context(frame))?;
+            let finished = finish_output(output, &mut runtime.frame_context(frame))?;
             Ok(match loading {
                 true => Evaluation::Loading(finished),
                 false => Evaluation::Done(finished),

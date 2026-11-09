@@ -7,7 +7,7 @@
 use crate::gpu::cache_store::MemoryBytes;
 use derivative::Derivative;
 use std::time::Duration;
-use tracing::debug;
+use tracing::{debug, trace};
 use web_time::Instant;
 
 /// The share of the OS's GPU budget the store may fill, the process's other
@@ -21,12 +21,17 @@ const FALLBACK_CAP_IN_BYTES: u64 = 1 << 30;
 /// The budget moves with the other apps; reading it is a syscall.
 const REMEASURE_INTERVAL: Duration = Duration::from_secs(1);
 
+/// How far a cap moves before the move is worth a line in a verbose log.
+const LOGGED_CHANGE_IN_PERCENT: u64 = 10;
+
 /// The caps, re-measured at most every `REMEASURE_INTERVAL`.
 #[derive(Default, Derivative)]
 #[derivative(Debug)]
 pub(crate) struct MemoryBudget {
     measured: Option<(Instant, Measurement)>,
-    /// What the debug option forcing a tiny budget sets: both caps.
+    /// The caps last logged at `debug`.
+    logged_caps: Option<MemoryBytes>,
+    /// Both caps, overriding the measurement.
     pub override_in_bytes: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
     #[derivative(Debug = "ignore")]
@@ -55,33 +60,43 @@ impl MemoryBudget {
                 ram: bytes,
             };
         }
-        let (measure, is_new) = match self.measured {
-            Some((at, measure)) if at.elapsed() < REMEASURE_INTERVAL => (measure, false),
+        let (measurement, is_new) = match self.measured {
+            Some((at, measurement)) if at.elapsed() < REMEASURE_INTERVAL => (measurement, false),
             _ => {
-                let measure = Measurement {
+                let measurement = Measurement {
                     vram: query_vram(adapter),
                     available_ram: self.available_ram(),
                 };
-                self.measured = Some((Instant::now(), measure));
-                (measure, true)
+                self.measured = Some((Instant::now(), measurement));
+                (measurement, true)
             }
         };
         let caps = MemoryBytes {
-            vram: measure.vram.map_or(FALLBACK_CAP_IN_BYTES, |report| {
+            vram: measurement.vram.map_or(FALLBACK_CAP_IN_BYTES, |report| {
                 let share = report.budget_in_bytes / 100 * SHARE_OF_THE_BUDGET_IN_PERCENT;
                 let outside_the_store = report.usage_in_bytes.saturating_sub(in_use.vram);
                 share.saturating_sub(outside_the_store)
             }),
-            ram: measure
+            ram: measurement
                 .available_ram
                 .map_or(FALLBACK_CAP_IN_BYTES, |available| {
                     (available + in_use.ram) / 2
                 }),
         };
         if is_new {
-            debug!(
-                "Memory budget: measured {measure:?}, the store holds {in_use:?}, caps {caps:?}"
-            );
+            if self
+                .logged_caps
+                .is_none_or(|logged| caps_moved_noticeably(logged, caps))
+            {
+                self.logged_caps = Some(caps);
+                debug!(
+                    "Memory budget: measured {measurement:?}, the store holds {in_use:?}, caps {caps:?}"
+                );
+            } else {
+                trace!(
+                    "Memory budget: measured {measurement:?}, the store holds {in_use:?}, caps {caps:?}"
+                );
+            }
         }
         caps
     }
@@ -97,6 +112,13 @@ impl MemoryBudget {
     fn available_ram(&mut self) -> Option<u64> {
         None
     }
+}
+
+/// Whether a cap moved by more than `LOGGED_CHANGE_IN_PERCENT` of its old
+/// value.
+fn caps_moved_noticeably(old: MemoryBytes, new: MemoryBytes) -> bool {
+    let moved = |old: u64, new: u64| old.abs_diff(new) > old / 100 * LOGGED_CHANGE_IN_PERCENT;
+    moved(old.vram, new.vram) || moved(old.ram, new.ram)
 }
 
 /// Through the backend's own API: wgpu exposes no budget number.

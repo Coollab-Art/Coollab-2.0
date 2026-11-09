@@ -1,4 +1,4 @@
-use crate::image_data::rendered_where_supported;
+use crate::image_data::with_render_usage_where_supported;
 use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash)]
@@ -39,14 +39,14 @@ impl Execute for OpUninitializedImage {
 }
 
 /// The texture an `OpUninitializedImage` acquires. Rendering is allowed only
-/// for a format that supports it (`rendered_where_supported`).
+/// for a format that supports it (`with_render_usage_where_supported`).
 pub(crate) fn uninitialized_image_spec(
     size: ImageSize,
     format: wgpu::TextureFormat,
     extra_usage: wgpu::TextureUsages,
     features: wgpu::Features,
 ) -> TextureSpec {
-    rendered_where_supported(
+    with_render_usage_where_supported(
         TextureSpec {
             size,
             format,

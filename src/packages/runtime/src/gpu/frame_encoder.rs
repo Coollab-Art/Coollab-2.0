@@ -56,7 +56,7 @@ impl FrameEncoder {
 
     /// What this frame holds under `key`, to publish or for itself: the
     /// store does not have it yet, and this frame may read it.
-    pub fn held(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
+    pub fn find_held(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
         self.to_publish
             .iter()
             .chain(&self.held_for_the_frame)
@@ -84,8 +84,7 @@ impl FrameEncoder {
         bytes_per_row: u32,
         size: ImageSize,
     ) -> Result<()> {
-        let padded_bytes_per_row = bytes_per_row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_bytes_per_row = padded_bytes_per_row(bytes_per_row);
         let expected_len = bytes_per_row as usize * size.height() as usize;
         if rows.len() != expected_len {
             return Err(internal_error!(
@@ -95,34 +94,20 @@ impl FrameEncoder {
                 size.height()
             ));
         }
-        let padded_len = padded_bytes_per_row as u64 * size.height() as u64;
-        let staging_len = wgpu::BufferSize::new(padded_len)
+        let staging_len = wgpu::BufferSize::new(padded_bytes_per_row as u64 * size.height() as u64)
             .internal_context("uploading an empty image to a texture")?;
-        let copy_rows = |view: &mut wgpu::BufferViewMut| {
-            for (row_index, row) in rows.chunks_exact(bytes_per_row as usize).enumerate() {
-                let start = row_index * padded_bytes_per_row as usize;
-                view.slice(start..start + bytes_per_row as usize)
-                    .copy_from_slice(row);
-            }
-        };
         // A row-aligned allocation keeps the copy's offset aligned too.
-        let alignment = wgpu::BufferSize::new(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64)
-            .internal_context("the copy alignment is zero")?;
-        let (buffer, offset) = if padded_len <= STAGING_CHUNK_SIZE {
-            let slice = self.belt.allocate(staging_len, alignment);
-            copy_rows(&mut slice.get_mapped_range_mut()?);
-            (slice.buffer().clone(), slice.offset())
-        } else {
-            let buffer = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("texture upload"),
-                size: padded_len,
-                usage: wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: true,
-            });
-            copy_rows(&mut buffer.slice(..).get_mapped_range_mut()?);
-            buffer.unmap();
-            (buffer, 0)
-        };
+        let (buffer, offset) = self.staging(
+            staging_len,
+            wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
+            |view| {
+                for (row_index, row) in rows.chunks_exact(bytes_per_row as usize).enumerate() {
+                    let start = row_index * padded_bytes_per_row as usize;
+                    view.slice(start..start + bytes_per_row as usize)
+                        .copy_from_slice(row);
+                }
+            },
+        )?;
         self.encoder().copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
@@ -156,41 +141,126 @@ impl FrameEncoder {
         ) else {
             return Ok(()); // Nothing to write.
         };
-        // `encoder()` would borrow all of `self`, and the belt is borrowed
-        // alongside.
-        let encoder = self.encoder.get_or_insert_with(|| {
-            self.gpu
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("frame"),
-                })
-        });
-        let mut view = self.belt.write_buffer(encoder, buffer, 0, size);
-        view.slice(..bytes.len()).copy_from_slice(bytes);
-        view.slice(bytes.len()..)
-            .copy_from_slice(&vec![0; size.get() as usize - bytes.len()]);
+        let (staging, offset) = self.staging(size, wgpu::COPY_BUFFER_ALIGNMENT, |view| {
+            view.slice(..bytes.len()).copy_from_slice(bytes);
+            view.slice(bytes.len()..).fill(0);
+        })?;
+        self.encoder()
+            .copy_buffer_to_buffer(&staging, offset, buffer, 0, size.get());
         Ok(())
     }
 
+    /// `len` bytes of staging memory, filled by `fill`, to copy from at the
+    /// returned offset: a slice of the belt, or a buffer of its own above
+    /// `STAGING_CHUNK_SIZE`.
+    fn staging(
+        &mut self,
+        len: wgpu::BufferSize,
+        alignment: wgpu::BufferAddress,
+        fill: impl FnOnce(&mut wgpu::BufferViewMut),
+    ) -> Result<(wgpu::Buffer, wgpu::BufferAddress)> {
+        if len.get() <= STAGING_CHUNK_SIZE {
+            let alignment =
+                wgpu::BufferSize::new(alignment).internal_context("the copy alignment is zero")?;
+            let slice = self.belt.allocate(len, alignment);
+            fill(&mut slice.get_mapped_range_mut()?);
+            return Ok((slice.buffer().clone(), slice.offset()));
+        }
+        let buffer = self.store.create_transient_buffer(
+            &self.gpu,
+            &wgpu::BufferDescriptor {
+                label: Some("large upload"),
+                size: len.get(),
+                usage: wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: true,
+            },
+        )?;
+        fill(&mut buffer.slice(..).get_mapped_range_mut()?);
+        buffer.unmap();
+        Ok((buffer, 0))
+    }
+
     /// Submits what was recorded, nothing when nothing was, and hands the
-    /// staging memory back to the belt once the GPU is done with it. With no
-    /// encoder nothing was allocated either: every upload records a copy.
-    /// Then publishes and releases what was held for the submit.
+    /// staging memory back to the belt once the GPU is done with it. Then
+    /// publishes what was held for the submit, once it succeeded: a failed
+    /// submit ran none of the commands that wrote it.
     pub fn flush(&mut self) -> Result<()> {
-        if let Some(encoder) = self.encoder.take() {
-            self.belt.finish_and_recall_on_submit(&encoder);
-            self.gpu.submit(encoder)?;
-        }
-        for outputs in std::mem::take(&mut self.to_publish) {
-            self.store.publish(outputs);
-        }
+        let to_publish = std::mem::take(&mut self.to_publish);
         self.held_for_the_frame.clear();
-        self.open_frame.on_submitted();
-        Ok(())
+        // With no encoder nothing was allocated either: every upload
+        // records a copy.
+        let submitted = match self.encoder.take() {
+            Some(encoder) => {
+                self.belt.finish_and_recall_on_submit(&encoder);
+                self.gpu.submit(encoder)
+            }
+            None => Ok(()),
+        };
+        if submitted.is_ok() {
+            for outputs in to_publish {
+                self.store.publish(outputs);
+            }
+        }
+        // Free either way: unsubmitted commands never run.
+        self.open_frame.hand_over_releases();
+        submitted
     }
 
     /// The belt, to keep for the next frame.
     pub fn into_belt(self) -> StagingBelt {
         self.belt
+    }
+}
+
+/// What a copy between a texture and a buffer takes for a row of
+/// `bytes_per_row` bytes: rows start on `COPY_BYTES_PER_ROW_ALIGNMENT`.
+pub(crate) fn padded_bytes_per_row(bytes_per_row: u32) -> u32 {
+    bytes_per_row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Runtime;
+
+    /// What a frame would publish is written by its commands: when the
+    /// submit fails they never ran, and nothing is published, not even by
+    /// the next flush.
+    #[test]
+    fn a_failed_submit_publishes_nothing() {
+        let runtime = Runtime::new_headless().unwrap();
+        let gpu = runtime.gpu();
+        let store = CacheStore::default();
+        let mut frame = FrameEncoder::new(
+            gpu.clone(),
+            StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
+            store.clone(),
+        );
+        let key = Key::of(&1u8);
+        frame.publish_on_submit(Arc::new(KeyedOutputs {
+            key,
+            outputs: vec![Data::Image(ImageData::flat_color(
+                key,
+                1.,
+                0.,
+                0.,
+                1.,
+                ImageSize::new(1, 1).unwrap(),
+            ))],
+            warnings: Vec::new(),
+        }));
+        // A copy out of a buffer that allows none: refused at submit.
+        let spec = BufferSpec {
+            size: 4,
+            usage: wgpu::BufferUsages::UNIFORM,
+        };
+        let source = store.acquire_buffer(gpu, &spec).unwrap();
+        let destination = store.acquire_buffer(gpu, &spec).unwrap();
+        frame
+            .encoder()
+            .copy_buffer_to_buffer(&source, 0, &destination, 0, 4);
+        assert!(frame.flush().is_err());
+        frame.flush().unwrap();
+        assert!(store.get(key).is_none());
     }
 }

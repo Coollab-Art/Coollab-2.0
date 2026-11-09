@@ -44,22 +44,26 @@ pub trait Output: Send + Sync + std::fmt::Debug {
 // TODO(Runtime) should be renamed PreviewOutput?
 #[derive(Debug)]
 pub struct WindowOutput {
-    // output_texture: Option<wgpu::Texture>,
     output_blitter: TextureBlitter,
 }
 
 impl WindowOutput {
     pub fn new(ctx: &WgpuContext) -> Result<Self> {
-        // TODO(Runtime) a windowed context type of its own (the surface half of `WgpuContext`, `GpuDevice` being the other) would make this error impossible
+        // The surface half of `WgpuContext` as a type of its own would make this
+        // error impossible: see the TODO(GPU) on `WgpuContext`.
         let surface = ctx
             .surface
             .as_ref()
             .internal_context("a window output needs a GPU context with a surface")?;
         let swapchain_capabilities = surface.get_capabilities(&ctx.gpu.adapter);
-        let swapchain_format = prefer_non_srgb_surface_format(&swapchain_capabilities.formats);
+        let swapchain_format = prefer_non_srgb_surface_format(&swapchain_capabilities.formats)?;
 
         Ok(Self {
-            output_blitter: TextureBlitter::new(&ctx.gpu.device, swapchain_format),
+            output_blitter: ctx
+                .gpu
+                .catch_errors("create the window output's blitter", || {
+                    TextureBlitter::new(&ctx.gpu.device, swapchain_format)
+                })?,
         })
     }
 }
@@ -71,9 +75,10 @@ impl Output for WindowOutput {
         preview_rect: &PreviewRect,
         output_texture_view: wgpu::TextureView,
     ) -> Result<PresentOutcome> {
-        let surface = ctx.surface.as_ref().context(
-            "WindowOutput needs a WgpuContext with a surface - it cannot present in headless mode",
-        )?;
+        let surface = ctx
+            .surface
+            .as_ref()
+            .internal_context("a window output needs a GPU context with a surface")?;
         // Exit as early as possible if no texture is available for rendering
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
@@ -89,6 +94,13 @@ impl Output for WindowOutput {
                 return Err(internal_error!("A validation error was raised while acquiring the next surface frame - see the error scope / uncaptured error for the cause"));
             }
         };
+        let settings = BlitSettings {
+            destination_rect: preview_rect.0,
+            filter: wgpu::FilterMode::Linear,
+            source_is_srgb: true,
+        };
+        let params = blit_params_buffer(&ctx.gpu, &settings.uniform_bytes())?;
+        // Outside any pull: presenting records and submits an encoder of its own.
         let mut encoder = ctx
             .gpu
             .device
@@ -103,15 +115,35 @@ impl Output for WindowOutput {
             &frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
-            BlitSettings {
-                dst_rect: preview_rect.0,
-                filter: wgpu::FilterMode::Linear,
-                src_is_srgb: true,
-            },
+            settings.source_is_srgb,
+            &params,
         );
 
         ctx.gpu.submit(encoder)?;
         ctx.gpu.queue.present(frame);
         Ok(PresentOutcome::Presented)
     }
+}
+
+/// A buffer holding the blit's parameters: presenting runs outside any pull,
+/// with no frame or store to upload them through.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "outside any pull, the buffer is scoped here"
+)]
+fn blit_params_buffer(gpu: &GpuDevice, bytes: &[u8]) -> Result<wgpu::Buffer> {
+    let buffer = gpu.catch_errors("create the blit parameters", || {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("WindowOutput blit parameters"),
+            size: padded_buffer_size(bytes.len()),
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: true,
+        })
+    })?;
+    {
+        let mut view = buffer.slice(..).get_mapped_range_mut()?;
+        view.slice(..bytes.len()).copy_from_slice(bytes);
+    }
+    buffer.unmap();
+    Ok(buffer)
 }

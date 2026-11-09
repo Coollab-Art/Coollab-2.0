@@ -11,3 +11,13 @@ disallowed-macros = [
     { path = "tracing::warn", reason = "a package reports through `Result` or a returned warning; only the editor's error sink logs `warn!`" },
     { path = "tracing::error", reason = "a package reports through `Result`; only the editor's error sink logs `error!`" },
 ]
+
+# A texture or a buffer comes from the cache store, and an upload is recorded in the frame
+# (`guidelines/runtime.md`): counted against the budget, scoped, ordered with the frame's commands.
+disallowed-methods = [
+    { path = "wgpu::Device::create_texture", reason = "get a texture from `CacheStore::acquire_texture` (`FrameContext::acquire_texture`)" },
+    { path = "wgpu::Device::create_buffer", reason = "get a buffer from `FrameContext::upload_buffer` or `CacheStore::acquire_buffer`" },
+    { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "upload through `FrameContext::upload_buffer`; this one panics after a device loss" },
+    { path = "wgpu::Queue::write_buffer", reason = "record the upload in the frame: `FrameEncoder::write_buffer`" },
+    { path = "wgpu::Queue::write_texture", reason = "record the upload in the frame: `FrameEncoder::write_texture`" },
+]

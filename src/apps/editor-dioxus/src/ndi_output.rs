@@ -216,7 +216,7 @@ fn run_ndi_thread(
                     placement: ResizePlacement::Fit,
                     filter: InterpolationFilter::Linear,
                 };
-                match rt.as_gpu_texture(&image_data) {
+                match rt.to_gpu_texture(&image_data) {
                     Ok(_) => {}
                     Err(error) => tracing::error!("NDI GPU upload error: {error}"),
                 }

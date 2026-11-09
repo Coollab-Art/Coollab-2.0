@@ -44,9 +44,9 @@ impl Execute for OpResizeImage {
 
         // TODO(GPU) benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize.
         // Ensure GPU texture exists so resized() takes the fast GPU blit path.
-        input_image.as_gpu_texture(&mut ctx.texture_context())?;
+        input_image.to_gpu_texture(&mut ctx.frame_context())?;
 
-        let resized = input_image.resized(target_size, behaviour, &mut ctx.texture_context())?;
+        let resized = input_image.resized(target_size, behaviour, &mut ctx.frame_context())?;
         Ok(OpOutput::Ready(vec![Data::Image(resized)]))
     }
 }

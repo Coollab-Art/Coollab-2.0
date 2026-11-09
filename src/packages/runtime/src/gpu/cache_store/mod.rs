@@ -9,11 +9,14 @@ pub(crate) use open_frame::OpenFrame;
 pub(crate) use pool::texture_bytes;
 pub use pool::{BufferSpec, PooledBuffer, PooledTexture, TextureSpec, padded_buffer_size};
 
+use pool::FreeLists;
+
 use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
 use derivative::Derivative;
 use std::any::{Any, TypeId};
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use tracing::debug;
 use utils::lock;
@@ -31,15 +34,17 @@ use utils::lock;
 pub struct CacheStore {
     // A lock each, held for a lookup, an insert or a trim: an allocation or a
     // pipeline is created outside them, after a miss, and an allocation
-    // released while `published` is locked returns to `pool` under its own.
+    // released while `keyed` is locked returns to `pool` under its own.
     #[derivative(Debug = "ignore")]
-    published: Arc<Mutex<Published>>,
+    keyed: Arc<Mutex<Keyed>>,
     #[derivative(Debug = "ignore")]
     pool: Arc<Mutex<Pool>>,
 }
 
+/// What the store holds by key: the published outputs, the memos and the
+/// keys asked for.
 #[derive(Default)]
-struct Published {
+struct Keyed {
     entries: HashMap<Key, Entry>,
     /// What the entries hold in RAM.
     cpu_bytes: u64,
@@ -54,7 +59,8 @@ struct Published {
     /// by.
     current_step: u64,
     /// The keys asked for - op outputs and uploads - and in which step: what
-    /// is asked for in a single step is not worth keeping (`ask_for`).
+    /// is asked for in a single step is not worth keeping
+    /// (`get_and_record_ask`).
     asked_for: HashMap<Key, u64>,
 }
 
@@ -69,16 +75,27 @@ struct Entry {
 /// free ones, by spec, the oldest released first.
 #[derive(Default)]
 struct Pool {
-    free_textures: HashMap<TextureSpec, Vec<(wgpu::Texture, PullId)>>,
-    free_buffers: HashMap<BufferSpec, Vec<(wgpu::Buffer, PullId)>>,
+    free_textures: FreeLists<TextureSpec, wgpu::Texture>,
+    free_buffers: FreeLists<BufferSpec, wgpu::Buffer>,
     current_pull: PullId,
-    /// Moves when the store is cleared: an allocation lent before is
-    /// dropped when released rather than returned - after a device loss it
-    /// belongs to the lost device.
-    generation: u64,
+    generation: Generation,
     /// Of every allocation of this generation still alive - lent, in an
     /// entry, or free - estimated from its spec.
     allocated_bytes: u64,
+}
+
+/// Moves when the store is cleared: an allocation lent before is dropped
+/// when released rather than returned - after a device loss it belongs to
+/// the lost device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Generation(u64);
+
+/// Whether a key was asked for in an earlier step too: only then are its
+/// outputs worth keeping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KeyAsked {
+    Again,
+    FirstTime,
 }
 
 /// Bytes on the GPU and in RAM: what the store may hold, or what it holds.
@@ -89,16 +106,15 @@ pub struct MemoryBytes {
 }
 
 impl MemoryBytes {
-    /// What an out-of-memory error trims to.
     const ZERO: Self = Self { vram: 0, ram: 0 };
 }
 
 impl CacheStore {
     /// The published outputs under `key`, marked as used this pull.
     pub fn get(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
-        let mut published = lock(&self.published);
-        let pull = published.current_pull;
-        let entry = published.entries.get_mut(&key)?;
+        let mut keyed = lock(&self.keyed);
+        let pull = keyed.current_pull;
+        let entry = keyed.entries.get_mut(&key)?;
         entry.last_used = pull;
         Some(entry.outputs.clone())
     }
@@ -106,21 +122,21 @@ impl CacheStore {
     /// Keeps `outputs` for whoever asks for their key next, in this
     /// simulation or another, unless outputs of that key are already kept:
     /// those may be read by a frame not submitted yet, and the same key
-    /// means the same content. Called once the commands that wrote them are
-    /// submitted (`FrameEncoder::publish_on_submit`).
+    /// means the same content. Call only once the commands that wrote them
+    /// are submitted.
     pub(crate) fn publish(&self, outputs: Arc<KeyedOutputs>) {
-        let mut published = lock(&self.published);
-        if published.entries.contains_key(&outputs.key) {
+        let mut keyed = lock(&self.keyed);
+        if keyed.entries.contains_key(&outputs.key) {
             return;
         }
         let cpu_bytes = outputs.outputs.iter().map(Data::cpu_bytes).sum();
         let entry = Entry {
             outputs,
-            last_used: published.current_pull,
+            last_used: keyed.current_pull,
             cpu_bytes,
         };
-        published.cpu_bytes += cpu_bytes;
-        published.entries.insert(entry.outputs.key, entry);
+        keyed.cpu_bytes += cpu_bytes;
+        keyed.entries.insert(entry.outputs.key, entry);
     }
 
     /// The published outputs under `key`, marked as used this pull, and
@@ -131,38 +147,38 @@ impl CacheStore {
     /// nobody. Dated by steps, not pulls, so that the renders of a step -
     /// which ask for the step's keys again - count as the step
     /// (`219-Cache Store.md`, `223-Step and Render.md`).
-    pub(crate) fn ask_for(&self, key: Key) -> (Option<Arc<KeyedOutputs>>, bool) {
-        let mut published = lock(&self.published);
-        let pull = published.current_pull;
-        let step = published.current_step;
-        let asked_before = published
-            .asked_for
-            .insert(key, step)
-            .is_some_and(|asked_in| asked_in != step);
-        let found = published.entries.get_mut(&key).map(|entry| {
+    pub(crate) fn get_and_record_ask(&self, key: Key) -> (Option<Arc<KeyedOutputs>>, KeyAsked) {
+        let mut keyed = lock(&self.keyed);
+        let pull = keyed.current_pull;
+        let step = keyed.current_step;
+        let asked = match keyed.asked_for.insert(key, step) {
+            Some(asked_in) if asked_in != step => KeyAsked::Again,
+            Some(_) | None => KeyAsked::FirstTime,
+        };
+        let found = keyed.entries.get_mut(&key).map(|entry| {
             entry.last_used = pull;
             entry.outputs.clone()
         });
-        (found, asked_before)
+        (found, asked)
     }
 
-    /// What the store's allocations take on the GPU, and its entries in RAM:
-    /// what the runtime measures its caps against.
+    /// What the store's allocations take on the GPU, and its entries in RAM.
     pub fn bytes_in_use(&self) -> MemoryBytes {
-        // One lock at a time: `trim` takes them in the other order.
+        // Never hold `pool` while locking `keyed`: an allocation released
+        // under `keyed` locks `pool`.
         let vram = lock(&self.pool).allocated_bytes;
-        let ram = lock(&self.published).cpu_bytes;
+        let ram = lock(&self.keyed).cpu_bytes;
         MemoryBytes { vram, ram }
     }
 
     /// A step of some simulation begins: what a key asked for from now on
     /// is dated by.
     pub fn begin_step(&self) {
-        lock(&self.published).current_step += 1;
+        lock(&self.keyed).current_step += 1;
     }
 
     pub fn begin_pull(&self, pull: PullId) {
-        lock(&self.published).current_pull = pull;
+        lock(&self.keyed).current_pull = pull;
         lock(&self.pool).current_pull = pull;
     }
 
@@ -206,21 +222,17 @@ impl CacheStore {
         build: impl FnOnce() -> Result<Memo>,
     ) -> Result<Arc<Memo>> {
         let key = (TypeId::of::<Memo>(), key);
-        let found = lock(&self.published).memos.get(&key).cloned();
+        let found = lock(&self.keyed).memos.get(&key).cloned();
         let memo = match found {
             Some(memo) => memo,
             None => {
                 let built: Arc<dyn Any + Send + Sync> = Arc::new(build()?);
-                lock(&self.published)
-                    .memos
-                    .entry(key)
-                    .or_insert(built)
-                    .clone()
+                lock(&self.keyed).memos.entry(key).or_insert(built).clone()
             }
         };
-        #[expect(clippy::unwrap_used, reason = "stored under its own type's id")]
-        let memo = memo.downcast::<Memo>().ok().unwrap();
-        Ok(memo)
+        memo.downcast::<Memo>()
+            .ok()
+            .internal_context("a memo was stored under another type's id")
     }
 
     /// Drops everything the store holds: for a benchmark, which measures
@@ -244,24 +256,27 @@ impl CacheStore {
     /// when released.
     fn reset(&self, keep_entry: impl Fn(&Entry) -> bool) {
         let dropped = {
-            let mut published = lock(&self.published);
+            let mut keyed = lock(&self.keyed);
             let (kept, dropped): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
-                std::mem::take(&mut published.entries)
+                std::mem::take(&mut keyed.entries)
                     .into_iter()
                     .partition(|(_, entry)| keep_entry(entry));
-            published.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
-            published.entries = kept;
-            (dropped, std::mem::take(&mut published.memos))
+            keyed.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
+            keyed.entries = kept;
+            (dropped, std::mem::take(&mut keyed.memos))
         };
         drop(dropped);
         let mut pool = lock(&self.pool);
         debug!(
             "Resetting the cache store ({} free textures)",
-            pool.free_textures.values().map(Vec::len).sum::<usize>()
+            pool.free_textures
+                .values()
+                .map(VecDeque::len)
+                .sum::<usize>()
         );
         pool.free_textures.clear();
         pool.free_buffers.clear();
-        pool.generation += 1;
+        pool.generation = Generation(pool.generation.0 + 1);
         pool.allocated_bytes = 0;
     }
 }

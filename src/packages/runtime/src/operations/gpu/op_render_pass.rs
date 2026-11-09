@@ -243,7 +243,7 @@ impl OpRenderPass {
 
         // Generate mipmaps so downstream passes that sample this texture get proper filtering
         for image in &color_attachment_images {
-            let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
+            let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
             ctx.generate_mipmaps(&texture)?;
         }
 
@@ -277,9 +277,9 @@ fn writable_attachment(
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
         },
-        &mut ctx.texture_context(),
+        &mut ctx.frame_context(),
     )?;
-    let texture = target.as_gpu_texture(&mut ctx.texture_context())?;
+    let texture = target.to_gpu_texture(&mut ctx.frame_context())?;
     let view = texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: 0,
         mip_level_count: Some(1),

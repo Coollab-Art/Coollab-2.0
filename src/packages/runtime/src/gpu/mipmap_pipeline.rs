@@ -11,16 +11,16 @@ use wgpu::{
 /// How many mip levels a texture of `size` has down to 1x1.
 pub fn max_mip_levels(size: ImageSize) -> u32 {
     // No zero guard needed: `ImageSize` is at least 1x1 by construction.
-    let max_dim = size.width().max(size.height());
-    (max_dim as f32).log2().floor() as u32 + 1
+    let largest_side = size.width().max(size.height());
+    largest_side.ilog2() + 1
 }
 
 // TODO(GPU) Since ISF sampling reads mip 0 only (`132-Texture Sampling and VVISF
 // Parity.md`), mips are consumed solely by the blit's minification and by 3D
 // mipmapped bindings - yet they are regenerated after every write. Worth
 // profiling whether ISF-only chains should allocate single-mip textures instead.
-/// Generates a texture's mipmaps, for one format; the `CacheStore` keeps
-/// one per format. See `24-Mipmap Generation and LOD Bias.md`.
+/// Generates a texture's mipmaps for one format. See
+/// `24-Mipmap Generation and LOD Bias.md`.
 pub struct MipmapPipeline {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,

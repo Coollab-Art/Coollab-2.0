@@ -75,7 +75,7 @@ impl EditorWindow {
             &device,
             &surface_caps,
             ImageSize::new_clamped(size.width, size.height),
-        );
+        )?;
 
         let egui_ctx = egui::Context::default();
         let egui_winit_state = egui_winit::State::new(

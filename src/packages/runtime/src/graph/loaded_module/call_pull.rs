@@ -1,6 +1,7 @@
 use super::loaded_function::LoadedFunction;
 use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
 use super::{CallOutput, CallScope, LoadedModule, PlannedOutput, Pulled};
+use crate::gpu::cache_store::KeyAsked;
 use crate::graph::key_pass::{
     KeyContext, PlannedArgument, PlannedCall, PlannedCalls, op_key, planned_calls,
     with_callee_leaves,
@@ -46,7 +47,7 @@ pub(super) struct CallPull<'a> {
     /// what reads it.
     volatile: Vec<bool>,
     /// Whether each op's key was asked for in an earlier step: what its
-    /// output is published on (`CacheStore::ask_for`).
+    /// output is published on (`CacheStore::get_and_record_ask`).
     asked_before: Vec<bool>,
     /// Something this pull computes from stands in for a pending op.
     loading: bool,
@@ -522,7 +523,8 @@ impl<'a> CallPull<'a> {
                 continue;
             };
             let (published, asked_before) = if in_step {
-                shared.store.ask_for(key)
+                let (published, asked) = shared.store.get_and_record_ask(key);
+                (published, asked == KeyAsked::Again)
             } else {
                 (shared.store.get(key), false)
             };

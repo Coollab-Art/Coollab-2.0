@@ -90,7 +90,7 @@ impl OpComputePass {
         // proper filtering.
         for output in &outputs {
             if let Data::Image(image) = output {
-                let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
+                let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
                 ctx.generate_mipmaps(&texture)?;
             }
         }
@@ -133,16 +133,14 @@ impl OpComputePass {
                             usage: wgpu::TextureUsages::STORAGE_BINDING,
                             format: *format,
                         },
-                        &mut ctx.texture_context(),
+                        &mut ctx.frame_context(),
                     )?;
-                    let texture = image.as_gpu_texture(&mut ctx.texture_context())?;
+                    let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
                     outputs.push(Data::Image(image));
                     BoundResource::storage(texture)
                 }
                 BindingResourceDesc::StorageBuffer { buffer, .. } => {
-                    let buffer = ctx
-                        .take(buffer)?
-                        .into_writable(&mut ctx.texture_context())?;
+                    let buffer = ctx.take(buffer)?.into_writable(&mut ctx.frame_context())?;
                     outputs.push(Data::StorageBuffer(buffer.clone()));
                     BoundResource::StorageBuffer(buffer)
                 }

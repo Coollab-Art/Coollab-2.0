@@ -7,7 +7,7 @@ use std::sync::Mutex;
 /// Decodes the video at `path` and outputs the frame at the time pin. The
 /// decoder and its cursor are the simulation's (`Playback`), kept per call:
 /// the op itself is plain data. CPU-only - the render loop must call
-/// `as_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
+/// `to_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
 impl Execute for OpVideoPlayer {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("VideoPlayer")

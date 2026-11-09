@@ -25,7 +25,7 @@ impl Key {
 
 /// One pull's number, unique for the runtime's lifetime: the clock the
 /// cache store dates its entries and asked-for keys with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct PullId(pub u64);
 
 /// The one hasher keys come from: SipHash-1-3 with fixed keys, 128-bit out.

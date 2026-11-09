@@ -442,7 +442,7 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
     let output_pixels = pixels_of(&output);
     let state_pixels = state.as_ref().map(&mut pixels_of);
     let mut texture_of =
-        |image: &ImageData| (*runtime.with_frame(|ctx| image.as_gpu_texture(ctx)).unwrap()).clone();
+        |image: &ImageData| (*runtime.with_frame(|ctx| image.to_gpu_texture(ctx)).unwrap()).clone();
     ChainTextures {
         output: texture_of(&output),
         output_pixels,

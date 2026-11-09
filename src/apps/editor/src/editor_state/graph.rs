@@ -378,7 +378,7 @@ impl EditorState {
             }
             Err(error) => return Err(error),
         };
-        let texture = runtime.as_gpu_texture(&image)?;
+        let texture = runtime.to_gpu_texture(&image)?;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         match &mut self.preview {

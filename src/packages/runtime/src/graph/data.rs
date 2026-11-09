@@ -72,6 +72,35 @@ impl Data {
         bytes as u64
     }
 
+    /// What dropping it returns to the cache store's free lists: the bytes
+    /// of the pooled textures and buffers it alone holds. A shader, a
+    /// pipeline or a sampler is no pooled allocation.
+    pub(crate) fn pooled_bytes_held_alone(&self) -> u64 {
+        match self {
+            Data::Image(image)
+            | Data::ColorAttachment(ColorAttachmentData { image, .. })
+            | Data::DepthStencilAttachment(DepthStencilAttachmentData { image, .. }) => {
+                image.pooled_bytes_held_alone()
+            }
+            Data::UniformBuffer(UniformBufferData { buffer })
+            | Data::StorageBuffer(StorageBufferData { buffer, .. })
+            | Data::VertexBuffer(VertexBufferData { buffer, .. })
+            | Data::IndexBuffer(IndexBufferData { buffer, .. }) => buffer.bytes_held_alone(),
+            Data::Value(_)
+            | Data::Bytes(_)
+            | Data::Buffer(_)
+            | Data::MultiChannelBuffer(_)
+            | Data::FontSystem(_)
+            | Data::TextLayout(_)
+            | Data::GlyphInfoMap(_)
+            | Data::Shader(_)
+            | Data::RenderPipeline(_)
+            | Data::ComputePipeline(_)
+            | Data::BindGroupLayout(_)
+            | Data::Sampler(_) => 0,
+        }
+    }
+
     /// Whether it holds an object of the GPU device, which a device loss
     /// takes with it.
     pub(crate) fn holds_gpu_objects(&self) -> bool {

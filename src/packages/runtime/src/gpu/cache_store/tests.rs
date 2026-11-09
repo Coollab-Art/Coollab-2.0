@@ -47,7 +47,7 @@ fn a_texture_released_in_an_open_frame_is_kept_from_other_threads_until_it_is_su
     let reacquired = store.acquire_texture(&gpu, &spec()).unwrap();
     assert_eq!(*reacquired, released);
     drop(reacquired);
-    frame.on_submitted();
+    frame.hand_over_releases();
     assert_eq!(std::thread::spawn(other_thread).join().unwrap(), released);
 }
 
@@ -174,4 +174,84 @@ fn trimming_drops_the_least_recently_used_and_never_what_this_pull_used() {
     assert!(store.get(recent).is_none());
     assert!(store.get(used_now).is_some());
     assert_eq!(store.bytes_in_use().vram, one_texture);
+}
+
+/// Over the GPU cap, evicting an entry helps only when it returns pooled
+/// memory: a sampler counts for none, and a texture something else also
+/// holds stays allocated.
+#[test]
+fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
+    let runtime = Runtime::new_headless().unwrap();
+    let gpu = runtime.gpu();
+    let store = CacheStore::default();
+    store.begin_pull(PullId(1));
+    let sampler = Key::of(&1u64);
+    store.publish(Arc::new(KeyedOutputs {
+        key: sampler,
+        outputs: vec![Data::Sampler(
+            gpu.device
+                .create_sampler(&wgpu::SamplerDescriptor::default()),
+        )],
+        warnings: Vec::new(),
+    }));
+    let shared = Key::of(&2u64);
+    let texture = store.acquire_texture(gpu, &spec()).unwrap();
+    store.publish(Arc::new(KeyedOutputs {
+        key: shared,
+        outputs: vec![Data::Image(ImageData::from_gpu(
+            shared,
+            texture.clone(),
+            ColorSpace::Srgb,
+        ))],
+        warnings: Vec::new(),
+    }));
+    store.begin_pull(PullId(2));
+    store.trim(MemoryBytes {
+        vram: 0,
+        ram: u64::MAX,
+    });
+    assert!(store.get(sampler).is_some());
+    assert!(store.get(shared).is_some());
+}
+
+/// An allocation made while the store is cleared belongs to the old
+/// generation: it is never counted in the new one, where its release could
+/// never subtract it.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "plays the store's own allocation"
+)]
+fn an_allocation_made_across_a_clear_is_not_counted() {
+    let runtime = Runtime::new_headless().unwrap();
+    let gpu = runtime.gpu();
+    let store = CacheStore::default();
+    let (_, generation) = store.take_free::<wgpu::Texture>(&spec());
+    store.clear();
+    let texture = store
+        .allocate_counted(
+            gpu,
+            texture_bytes(&spec()),
+            generation,
+            "create a texture",
+            || {
+                gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: None,
+                    size: wgpu::Extent3d {
+                        width: 4,
+                        height: 4,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+            },
+        )
+        .unwrap();
+    assert_eq!(store.bytes_in_use().vram, 0);
+    drop(texture);
 }

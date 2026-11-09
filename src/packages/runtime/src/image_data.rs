@@ -1,3 +1,5 @@
+use crate::gpu::cache_store::KeyAsked;
+use crate::gpu::frame_encoder::padded_bytes_per_row;
 use crate::prelude::*;
 use image::GenericImageView;
 use std::future::Future;
@@ -12,11 +14,12 @@ pub enum ColorSpace {
 }
 
 impl ColorSpace {
-    /// Returns `Rgba8Unorm` for both color spaces - we store raw bytes without hardware
-    /// encoding/decoding, because ISF shaders work in sRGB and expect to read raw sRGB
-    /// values from textures. See `59-Surface Color Space Handling.md`.
-    // TODO(Image) when we have actual linear data, we need to convert linear->sRGB before storing
-    // in Rgba8Unorm (e.g. via a GPU conversion pass), otherwise the values will look too dark.
+    /// `Rgba8Unorm` for sRGB: raw bytes without hardware encoding/decoding, because ISF
+    /// shaders work in sRGB and expect to read raw sRGB values from textures (see
+    /// `59-Surface Color Space Handling.md`). `Rgba32Float` for linear RGB, whose HDR
+    /// values 8 bits would clamp and quantize.
+    // TODO(Image) linear data is stored as is, never converted to the sRGB the shaders expect,
+    // so it looks too dark (e.g. convert it via a GPU conversion pass).
     fn default_texture_format(self) -> wgpu::TextureFormat {
         match self {
             ColorSpace::Srgb => wgpu::TextureFormat::Rgba8Unorm,
@@ -150,32 +153,49 @@ impl ImageData {
     }
 
     /// On the GPU when the image already is - made there, or its pixels
-    /// uploaded - since the GPU resizes faster, and on the CPU otherwise.
+    /// uploaded - since the GPU resizes faster, and on the CPU otherwise. The
+    /// two filter differently, so each derives a key of its own.
     pub fn resized(
         &self,
         target_size: ImageSize,
         settings: ResizeBehaviour,
-        ctx: &mut TextureContext<'_>,
+        ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
         if source_size == target_size {
             return Ok(self.clone());
         }
-        let key = Key::of(&(self.key, target_size, settings));
-        let dst_rect = settings
+        let key = |resized_on: ResizedOn| Key::of(&(self.key, target_size, settings, resized_on));
+        let destination_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
 
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
         match &self.content {
-            ImageContent::Gpu(texture) => {
-                self.resized_gpu(key, texture, target_size, dst_rect, settings.filter, ctx)
-            }
+            ImageContent::Gpu(texture) => self.resized_gpu(
+                key(ResizedOn::Gpu),
+                texture,
+                target_size,
+                destination_rect,
+                settings.filter,
+                ctx,
+            ),
             ImageContent::Cpu(cpu) => match self.existing_upload(ctx) {
-                Some(texture) => {
-                    self.resized_gpu(key, &texture, target_size, dst_rect, settings.filter, ctx)
-                }
-                None => self.resized_cpu(key, cpu, target_size, dst_rect, settings.filter),
+                Some(texture) => self.resized_gpu(
+                    key(ResizedOn::Gpu),
+                    &texture,
+                    target_size,
+                    destination_rect,
+                    settings.filter,
+                    ctx,
+                ),
+                None => self.resized_cpu(
+                    key(ResizedOn::Cpu),
+                    cpu,
+                    target_size,
+                    destination_rect,
+                    settings.filter,
+                ),
             },
         }
     }
@@ -190,7 +210,7 @@ impl ImageData {
         key: Key,
         mode: WriteMode,
         required: TextureRequirement,
-        ctx: &mut TextureContext<'_>,
+        ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         match (&self.content, mode) {
             (ImageContent::Gpu(texture), _)
@@ -213,7 +233,7 @@ impl ImageData {
                 self.uploaded_into_writable(cpu, key, required, ctx)
             }
             (ImageContent::Cpu(_), WriteMode::Update) => {
-                let upload = self.as_gpu_texture(ctx)?;
+                let upload = self.to_gpu_texture(ctx)?;
                 Ok(ImageData::from_gpu(
                     key,
                     copied(&upload, required, ctx)?,
@@ -237,17 +257,18 @@ impl ImageData {
 
     /// The image as a texture a pass binds as `required` without writing it:
     /// its own when it fits, a copy in `required.format` otherwise.
-    pub fn texture_for_use(
+    pub fn bindable_texture(
         &self,
         required: TextureRequirement,
-        ctx: &mut TextureContext<'_>,
+        ctx: &mut FrameContext<'_>,
     ) -> Result<PooledTexture> {
-        let texture = self.as_gpu_texture(ctx)?;
+        let texture = self.to_gpu_texture(ctx)?;
         if texture.spec().allows(required) {
-            Ok(texture)
-        } else {
-            copied(&texture, required, ctx)
+            return Ok(texture);
         }
+        let copy = copied(&texture, required, ctx)?;
+        ctx.generate_mipmaps(&copy)?;
+        Ok(copy)
     }
 
     /// The format of its texture: its own, or the one its pixels are
@@ -265,7 +286,7 @@ impl ImageData {
         cpu: &CpuImage,
         key: Key,
         required: TextureRequirement,
-        ctx: &mut TextureContext<'_>,
+        ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let texture = ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?;
         write_cpu_pixels(
@@ -282,7 +303,7 @@ impl ImageData {
     fn cpu_writable_spec(
         &self,
         required: TextureRequirement,
-        ctx: &TextureContext<'_>,
+        ctx: &FrameContext<'_>,
     ) -> Result<TextureSpec> {
         Ok(writable_spec(
             upload_spec(self.size()?, self.color_space.default_texture_format()),
@@ -296,9 +317,9 @@ impl ImageData {
         key: Key,
         source: &wgpu::Texture,
         target_size: ImageSize,
-        dst_rect: Rect<f32>,
+        destination_rect: Rect<f32>,
         filter: InterpolationFilter,
-        ctx: &mut TextureContext<'_>,
+        ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let destination = ctx.acquire_texture(&TextureSpec {
             size: target_size,
@@ -311,48 +332,42 @@ impl ImageData {
 
         let blitter = ctx.blitter(source.format())?;
 
-        let encoder = ctx.frame.encoder();
-
-        let dst_view = destination.create_view(&wgpu::TextureViewDescriptor {
+        let destination_view = destination.create_view(&wgpu::TextureViewDescriptor {
             base_mip_level: 0,
             mip_level_count: Some(1),
             ..Default::default()
         });
 
-        // Clear destination first; the subsequent blit writes only `dst_rect`.
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ImageData::resized_gpu()"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &dst_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.,
-                        g: 0.,
-                        b: 0.,
-                        a: 0.,
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        // Clear destination first; the subsequent blit writes only `destination_rect`.
+        ctx.frame
+            .encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ImageData::resized_gpu()"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &destination_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
 
-        blitter.blit(
-            &ctx.gpu.device,
-            encoder,
+        ctx.blit(
+            &blitter,
             &source.create_view(&Default::default()),
-            &dst_view,
+            &destination_view,
             BlitSettings {
-                dst_rect,
+                destination_rect,
                 filter: filter.to_wgpu(),
-                src_is_srgb: false,
+                source_is_srgb: false,
             },
-        );
+        )?;
         ctx.generate_mipmaps(&destination)?;
 
         Ok(ImageData::from_gpu(key, destination, self.color_space))
@@ -363,7 +378,7 @@ impl ImageData {
         key: Key,
         cpu: &CpuImage,
         target_size: ImageSize,
-        dst_rect: Rect<f32>,
+        destination_rect: Rect<f32>,
         filter: InterpolationFilter,
     ) -> Result<ImageData> {
         let filter_type = match filter {
@@ -374,23 +389,22 @@ impl ImageData {
         };
 
         // Resize source to fit the destination rect dimensions
-        let dst_w = dst_rect.w.round() as u32;
-        let dst_h = dst_rect.h.round() as u32;
-        let resized_source = cpu.0.resize_exact(dst_w.max(1), dst_h.max(1), filter_type);
-
-        // Create transparent target and paste resized source at the correct position
-        let mut target = image::DynamicImage::new_rgba8(target_size.width(), target_size.height());
-        let dst_x = dst_rect.x.round() as i64;
-        let dst_y = dst_rect.y.round() as i64;
-        image::imageops::overlay(
-            target
-                .as_mut_rgba8()
-                .internal_context("Failed to create RGBA8 target image")?,
-            &resized_source.to_rgba8(),
-            dst_x,
-            dst_y,
+        // TODO(Image) the image crate's resampling clamps float pixels to 0-1, so an HDR image
+        // resized on the CPU loses what is brighter than white, unlike on the GPU.
+        let destination_width = destination_rect.w.round() as u32;
+        let destination_height = destination_rect.h.round() as u32;
+        let resized_source = cpu.0.resize_exact(
+            destination_width.max(1),
+            destination_height.max(1),
+            filter_type,
         );
 
+        let target = pasted_on_transparent(
+            &resized_source,
+            target_size,
+            destination_rect.x.round() as i64,
+            destination_rect.y.round() as i64,
+        );
         Ok(ImageData::from_cpu(
             key,
             CpuImage(Arc::new(target)),
@@ -401,8 +415,8 @@ impl ImageData {
     // TODO(Image) should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
     /// The image as a texture: its own, or its pixels uploaded in the color
     /// space's default format - once for every image of its key, kept in the
-    /// store when its key is asked for again in a later pull.
-    pub fn as_gpu_texture(&self, ctx: &mut TextureContext<'_>) -> Result<PooledTexture> {
+    /// store when its key is asked for again in a later step.
+    pub fn to_gpu_texture(&self, ctx: &mut FrameContext<'_>) -> Result<PooledTexture> {
         let cpu = match &self.content {
             ImageContent::Gpu(texture) => return Ok(texture.clone()),
             ImageContent::Cpu(cpu) => cpu,
@@ -422,19 +436,17 @@ impl ImageData {
             ))],
             warnings: Vec::new(),
         });
-        let (_, asked_before) = ctx.store.ask_for(key);
-        if asked_before {
-            ctx.frame.publish_on_submit(upload);
-        } else {
-            ctx.frame.hold_for_the_frame(upload);
+        match ctx.store.get_and_record_ask(key).1 {
+            KeyAsked::Again => ctx.frame.publish_on_submit(upload),
+            KeyAsked::FirstTime => ctx.frame.hold_for_the_frame(upload),
         }
         Ok(texture)
     }
 
     /// The upload of its pixels, by this frame or an earlier one.
-    fn existing_upload(&self, ctx: &TextureContext<'_>) -> Option<PooledTexture> {
+    fn existing_upload(&self, ctx: &FrameContext<'_>) -> Option<PooledTexture> {
         let key = self.upload_key();
-        let upload = ctx.frame.held(key).or_else(|| ctx.store.get(key))?;
+        let upload = ctx.frame.find_held(key).or_else(|| ctx.store.get(key))?;
         match upload.outputs.first() {
             Some(Data::Image(ImageData {
                 content: ImageContent::Gpu(texture),
@@ -457,13 +469,21 @@ impl ImageData {
         }
     }
 
+    /// As `Data::pooled_bytes_held_alone`.
+    pub(crate) fn pooled_bytes_held_alone(&self) -> u64 {
+        match &self.content {
+            ImageContent::Gpu(texture) => texture.bytes_held_alone(),
+            ImageContent::Cpu(_) => 0,
+        }
+    }
+
     /// Whether it was made on the GPU, so a device loss takes it.
     pub(crate) fn is_made_on_gpu(&self) -> bool {
         matches!(self.content, ImageContent::Gpu(_))
     }
 
     /// Returns an RGBA8 image, downloading from GPU if necessary.
-    pub fn to_cpu_image_rgba8(&self, ctx: &mut TextureContext<'_>) -> Result<image::RgbaImage> {
+    pub fn to_cpu_image_rgba8(&self, ctx: &mut FrameContext<'_>) -> Result<image::RgbaImage> {
         // Fast path: if we have CPU data, convert directly without touching the GPU
         if let ImageContent::Cpu(cpu) = &self.content {
             return Ok(cpu.0.to_rgba8());
@@ -488,11 +508,49 @@ impl ImageData {
         }
     }
 
-    /// Submit GPU readback commands without blocking, enabling pipelined readback:
-    /// submit for frame N, wait for frame N-1.
-    pub fn submit_readback(&self, ctx: &mut TextureContext<'_>) -> Result<PendingReadback> {
-        let gpu_texture = self.as_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
+    /// Submits the frame recorded so far with a readback of the image,
+    /// without waiting for it, enabling pipelined readback: submit for frame
+    /// N, wait for frame N-1.
+    pub fn submit_readback(&self, ctx: &mut FrameContext<'_>) -> Result<PendingReadback> {
+        let gpu_texture = self.to_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
         submit_gpu_readback(ctx, &gpu_texture)
+    }
+}
+
+/// Which side resized an image: the GPU's blitter and the CPU's filter give
+/// different pixels, so it is part of the result's key.
+#[derive(Hash)]
+enum ResizedOn {
+    Gpu,
+    Cpu,
+}
+
+/// `source` pasted at `(x, y)` on a transparent image of `size`, as RGBA at
+/// the source's depth: an HDR image stays float. (`DynamicImage`'s own
+/// pixels are 8-bit, so pasting one `DynamicImage` on another would clamp.)
+fn pasted_on_transparent(
+    source: &image::DynamicImage,
+    size: ImageSize,
+    x: i64,
+    y: i64,
+) -> image::DynamicImage {
+    use image::{ColorType, DynamicImage, ImageBuffer, imageops::replace};
+    match source.color() {
+        ColorType::Rgb32F | ColorType::Rgba32F => {
+            let mut target = ImageBuffer::new(size.width(), size.height());
+            replace(&mut target, &source.to_rgba32f(), x, y);
+            DynamicImage::ImageRgba32F(target)
+        }
+        ColorType::L16 | ColorType::La16 | ColorType::Rgb16 | ColorType::Rgba16 => {
+            let mut target = ImageBuffer::new(size.width(), size.height());
+            replace(&mut target, &source.to_rgba16(), x, y);
+            DynamicImage::ImageRgba16(target)
+        }
+        _ => {
+            let mut target = ImageBuffer::new(size.width(), size.height());
+            replace(&mut target, &source.to_rgba8(), x, y);
+            DynamicImage::ImageRgba8(target)
+        }
     }
 }
 
@@ -500,13 +558,18 @@ impl ImageData {
 /// awaits it without holding a thread; `wait_and_read` blocks for a caller
 /// outside any lane. See `63-NDI Output.md`.
 pub struct PendingReadback {
-    buffer: wgpu::Buffer,
+    /// At least `padded_bytes_per_row` times the image's height: a pooled
+    /// buffer's size rounds up.
+    buffer: PooledBuffer,
     device: wgpu::Device,
     size: ImageSize,
     unpadded_bytes_per_row: u32,
     padded_bytes_per_row: u32,
     /// `None` until the first poll asks for the mapping.
     mapping: Option<Arc<Mutex<Mapping>>>,
+    /// A mapping was asked for and the buffer not unmapped since: it must
+    /// be, before the pool lends it again.
+    is_mapping: bool,
 }
 
 impl std::fmt::Debug for PendingReadback {
@@ -534,7 +597,7 @@ pub struct ReadbackData {
 impl ReadbackData {
     pub fn into_rgba_image(self) -> Result<image::RgbaImage> {
         image::RgbaImage::from_raw(self.size.width(), self.size.height(), self.pixels)
-            .internal_context("Failed to create RgbaImage from downloaded GPU pixels")
+            .internal_context("making an image of the pixels read back from the GPU")
     }
 }
 
@@ -542,37 +605,55 @@ impl PendingReadback {
     /// Blocks until the GPU is done and the pixels are here. Native only: a
     /// browser cannot wait on the GPU, it awaits the future instead.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn wait_and_read(self) -> Result<ReadbackData> {
-        let buffer_slice = self.buffer.slice(..);
+    pub fn wait_and_read(mut self) -> Result<ReadbackData> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
+        self.map_rows(move |result| {
             let _ = sender.send(result);
         });
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
-            .context("GPU poll failed during readback")?;
+            .context("waiting for the GPU to read the image back")?;
         receiver
             .recv()
-            .context("Failed to receive map_async result")?
-            .context("Buffer mapping failed")?;
+            .context("receiving the readback buffer's mapping")?
+            .context("mapping the readback buffer")?;
         self.read_mapped()
     }
 
+    /// Asks for the rows to be mapped; `on_mapped` runs once they are, or
+    /// once the mapping failed.
+    fn map_rows(
+        &mut self,
+        on_mapped: impl FnOnce(std::result::Result<(), wgpu::BufferAsyncError>) + Send + 'static,
+    ) {
+        self.read_rows().map_async(wgpu::MapMode::Read, on_mapped);
+        self.is_mapping = true;
+    }
+
+    /// The part of the buffer the rows were copied into.
+    fn read_rows(&self) -> wgpu::BufferSlice<'_> {
+        let len = u64::from(self.padded_bytes_per_row) * u64::from(self.size.height());
+        self.buffer.slice(..len)
+    }
+
     /// The pixels, once the buffer is mapped.
-    fn read_mapped(&self) -> Result<ReadbackData> {
+    fn read_mapped(&mut self) -> Result<ReadbackData> {
         let data = self
-            .buffer
-            .slice(..)
+            .read_rows()
             .get_mapped_range()
-            .context("Failed to map the readback buffer")?;
+            .context("reading the mapped readback buffer")?;
         // Strip row padding
         let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
-        for chunk in data.chunks(self.padded_bytes_per_row as usize) {
-            pixels.extend_from_slice(&chunk[..self.unpadded_bytes_per_row as usize]);
+        for row in data.chunks_exact(self.padded_bytes_per_row as usize) {
+            pixels.extend_from_slice(
+                row.get(..self.unpadded_bytes_per_row as usize)
+                    .internal_context("a padded row is shorter than the pixels it holds")?,
+            );
         }
         // The range must be gone before the buffer is unmapped.
         drop(data);
         self.buffer.unmap();
+        self.is_mapping = false;
         Ok(ReadbackData {
             pixels,
             size: self.size,
@@ -580,32 +661,40 @@ impl PendingReadback {
     }
 }
 
+impl Drop for PendingReadback {
+    fn drop(&mut self) {
+        // Aborts a pending mapping, releases a done one: unmapping a buffer
+        // that is neither is a GPU error.
+        if self.is_mapping {
+            self.buffer.unmap();
+        }
+    }
+}
+
 impl Future for PendingReadback {
     type Output = Result<ReadbackData>;
 
-    /// The map callback fires when some thread processes the GPU's completed
-    /// work - a `queue.submit`, or the `Runtime::poll_device` the frame loop
-    /// calls every frame since a frame may submit nothing; this poll adds a
-    /// non-blocking one so a readback already done answers at once.
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        // The map callback fires when some thread processes the GPU's
+        // completed work - a `queue.submit`, or a `Runtime::poll_device`,
+        // since a frame may submit nothing; this poll adds a non-blocking
+        // one so a readback already done answers at once.
         let mapping = match &self.mapping {
             Some(mapping) => mapping.clone(),
             None => {
                 let mapping = Arc::new(Mutex::new(Mapping::default()));
                 let shared = mapping.clone();
-                self.buffer
-                    .slice(..)
-                    .map_async(wgpu::MapMode::Read, move |result| {
-                        let waker = {
-                            let mut mapping = utils::lock(&shared);
-                            mapping.result = Some(result);
-                            mapping.waker.take()
-                        };
-                        // Outside the lock: the wake may poll this future.
-                        if let Some(waker) = waker {
-                            waker.wake();
-                        }
-                    });
+                self.map_rows(move |result| {
+                    let waker = {
+                        let mut mapping = utils::lock(&shared);
+                        mapping.result = Some(result);
+                        mapping.waker.take()
+                    };
+                    // Outside the lock: the wake may poll this future.
+                    if let Some(waker) = waker {
+                        waker.wake();
+                    }
+                });
                 self.mapping = Some(mapping.clone());
                 mapping
             }
@@ -614,7 +703,7 @@ impl Future for PendingReadback {
         // this very thread, and it takes the lock.
         if let Err(error) = self.device.poll(wgpu::PollType::Poll) {
             return Poll::Ready(Err(
-                Error::from(error).context("the GPU failed while reading an image back")
+                Error::from(error).context("reading the image back from the GPU")
             ));
         }
         let mapped = {
@@ -629,7 +718,7 @@ impl Future for PendingReadback {
         };
         Poll::Ready(
             mapped
-                .context("Buffer mapping failed")
+                .context("mapping the readback buffer")
                 .and_then(|()| self.read_mapped()),
         )
     }
@@ -638,7 +727,7 @@ impl Future for PendingReadback {
 /// Records a readback of `texture` as RGBA8 and submits the frame: the one
 /// explicit mid-pull submit, since the CPU can only map what was submitted.
 fn submit_gpu_readback(
-    ctx: &mut TextureContext<'_>,
+    ctx: &mut FrameContext<'_>,
     texture: &wgpu::Texture,
 ) -> Result<PendingReadback> {
     let width = texture.width();
@@ -653,34 +742,31 @@ fn submit_gpu_readback(
     })?;
 
     let blitter = ctx.blitter(wgpu::TextureFormat::Rgba8Unorm)?;
-    let encoder = ctx.frame.encoder();
-    blitter.blit(
-        &ctx.gpu.device,
-        encoder,
+    ctx.blit(
+        &blitter,
         &texture.create_view(&Default::default()),
         &staging_texture.create_view(&Default::default()),
         BlitSettings {
-            dst_rect: Rect::from_size(ImageSize::new_clamped(width, height)),
+            destination_rect: Rect::from_size(ImageSize::new_clamped(width, height)),
             // Same-size blit: Nearest copies texels exactly.
             filter: wgpu::FilterMode::Nearest,
-            src_is_srgb: false,
+            source_is_srgb: false,
         },
-    );
+    )?;
 
     // Copy to the buffer to get the pixels on the CPU
     let bytes_per_pixel = 4u32;
     let unpadded_bytes_per_row = width * bytes_per_pixel;
-    let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(256) * 256;
-    let buffer_size = padded_bytes_per_row as u64 * height as u64;
+    let padded_bytes_per_row = padded_bytes_per_row(unpadded_bytes_per_row);
+    let buffer = ctx.store.acquire_buffer(
+        ctx.gpu,
+        &BufferSpec {
+            size: padded_buffer_size(padded_bytes_per_row as usize * height as usize),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        },
+    )?;
 
-    let buffer = ctx.gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("readback buffer"),
-        size: buffer_size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-
-    encoder.copy_texture_to_buffer(
+    ctx.frame.encoder().copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture: &staging_texture,
             mip_level: 0,
@@ -711,6 +797,7 @@ fn submit_gpu_readback(
         unpadded_bytes_per_row,
         padded_bytes_per_row,
         mapping: None,
+        is_mapping: false,
     })
 }
 
@@ -721,7 +808,7 @@ fn submit_gpu_readback(
 fn copied(
     source: &PooledTexture,
     required: TextureRequirement,
-    ctx: &mut TextureContext<'_>,
+    ctx: &mut FrameContext<'_>,
 ) -> Result<PooledTexture> {
     let size = ImageSize::new_clamped(source.width(), source.height());
     let features = ctx.gpu.device.features();
@@ -748,9 +835,8 @@ fn copied(
         );
     } else {
         let blitter = ctx.blitter(required.format)?;
-        blitter.blit(
-            &ctx.gpu.device,
-            ctx.frame.encoder(),
+        ctx.blit(
+            &blitter,
             &source.create_view(&Default::default()),
             &destination.create_view(&wgpu::TextureViewDescriptor {
                 // Render attachment must target exactly one mip level
@@ -759,12 +845,12 @@ fn copied(
                 ..Default::default()
             }),
             BlitSettings {
-                dst_rect: Rect::from_size(size),
+                destination_rect: Rect::from_size(size),
                 // Same-size blit: Nearest copies texels exactly.
                 filter: wgpu::FilterMode::Nearest,
-                src_is_srgb: false,
+                source_is_srgb: false,
             },
-        );
+        )?;
     }
     Ok(destination)
 }
@@ -816,7 +902,10 @@ fn renders_as_float(format: wgpu::TextureFormat, features: wgpu::Features) -> bo
 /// `spec` with `RENDER_ATTACHMENT` where its format can be rendered to, and
 /// with a single mip level, which `generate_mipmaps` skips, where its mipmaps
 /// cannot be generated - by rendering `vec4f` into it.
-pub(crate) fn rendered_where_supported(spec: TextureSpec, features: wgpu::Features) -> TextureSpec {
+pub(crate) fn with_render_usage_where_supported(
+    spec: TextureSpec,
+    features: wgpu::Features,
+) -> TextureSpec {
     TextureSpec {
         usage: if is_renderable(spec.format, features) {
             spec.usage | wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -887,29 +976,29 @@ pub(crate) fn warn_if_narrowing(
 }
 
 fn convert_cpu_image_to_gpu(
-    ctx: &mut TextureContext<'_>,
-    img: &CpuImage,
+    ctx: &mut FrameContext<'_>,
+    cpu: &CpuImage,
     format: wgpu::TextureFormat,
 ) -> Result<PooledTexture> {
-    let (width, height) = img.0.dimensions();
+    let (width, height) = cpu.0.dimensions();
     let texture =
         ctx.acquire_texture(&upload_spec(ImageSize::new_clamped(width, height), format))?;
-    write_cpu_pixels(ctx, &texture, img, format)?;
+    write_cpu_pixels(ctx, &texture, cpu, format)?;
     ctx.generate_mipmaps(&texture)?;
     Ok(texture)
 }
 
-/// Uploads `img` into mip 0 of `texture`, a `format` texture of its size.
+/// Uploads `cpu` into mip 0 of `texture`, a `format` texture of its size.
 fn write_cpu_pixels(
-    ctx: &mut TextureContext<'_>,
+    ctx: &mut FrameContext<'_>,
     texture: &wgpu::Texture,
-    img: &CpuImage,
+    cpu: &CpuImage,
     format: wgpu::TextureFormat,
 ) -> Result<()> {
-    let img: &image::DynamicImage = img.0.as_ref();
-    let (width, height) = img.dimensions();
+    let image: &image::DynamicImage = cpu.0.as_ref();
+    let (width, height) = image.dimensions();
     let size = ImageSize::new_clamped(width, height);
-    let (bytes, bytes_per_pixel) = convert_image_to_format(img, format)?;
+    let (bytes, bytes_per_pixel) = convert_image_to_format(image, format)?;
     ctx.frame
         .write_texture(texture, &bytes, bytes_per_pixel * size.width(), size)
 }
@@ -930,7 +1019,7 @@ pub(crate) fn upload_spec(size: ImageSize, format: wgpu::TextureFormat) -> Textu
 
 /// A texture of `spec`'s size that `required` allows, plus the usages a copy
 /// into it, a blit and mipmap generation need where its format allows them
-/// (`rendered_where_supported`). In `spec`'s format it keeps `spec`'s usages;
+/// (`with_render_usage_where_supported`). In `spec`'s format it keeps `spec`'s usages;
 /// in another, only those every image has, since the source's may not be
 /// supported by the new format.
 fn writable_spec(
@@ -943,7 +1032,7 @@ fn writable_spec(
     } else {
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC
     };
-    rendered_where_supported(
+    with_render_usage_where_supported(
         TextureSpec {
             format: required.format,
             usage: kept_usage | required.usage | wgpu::TextureUsages::COPY_DST,
@@ -955,17 +1044,21 @@ fn writable_spec(
 
 /// Returns (raw bytes in the requested GPU format, bytes_per_pixel).
 fn convert_image_to_format(
-    img: &image::DynamicImage,
+    image: &image::DynamicImage,
     format: wgpu::TextureFormat,
 ) -> Result<(Vec<u8>, u32)> {
     match format {
         wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
-            let rgba = img.to_rgba8(); // TODO(Image) we could avoid the copy if it's already in the right format
+            let rgba = image.to_rgba8(); // TODO(Image) we could avoid the copy if it's already in the right format
             Ok((rgba.into_raw(), 4))
         }
         wgpu::TextureFormat::Rgba32Float => {
-            let rgba = img.to_rgba32f();
-            let bytes: Vec<u8> = rgba.as_raw().iter().flat_map(|f| f.to_le_bytes()).collect();
+            let rgba = image.to_rgba32f();
+            let bytes: Vec<u8> = rgba
+                .as_raw()
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect();
             Ok((bytes, 16))
         }
         _ => Err(unsupported_error!(
@@ -986,7 +1079,7 @@ mod tests {
     }
 
     /// The upload is the key's, not the image's: within a frame, and once
-    /// its key is asked for in a second pull, in later ones from the store.
+    /// its key is asked for in a second step, in later ones from the store.
     #[test]
     fn two_images_of_one_key_upload_once() {
         let runtime = Runtime::new_headless().unwrap();
@@ -994,9 +1087,91 @@ mod tests {
         let first_pull = uploads_in_pull(&runtime, &store, 1, &[red(1), red(1), red(2)]);
         assert_eq!(first_pull[0], first_pull[1]);
         assert_ne!(first_pull[0], first_pull[2]);
-        let second_pull = uploads_in_pull(&runtime, &store, 2, &[red(1)]);
+        let upload_key = red(1).upload_key();
+        assert!(store.get(upload_key).is_none());
+        uploads_in_pull(&runtime, &store, 2, &[red(1)]);
+        let published = store.get(upload_key).unwrap();
         let third_pull = uploads_in_pull(&runtime, &store, 3, &[red(1)]);
-        assert_eq!(second_pull, third_pull);
+        let Some(Data::Image(ImageData {
+            content: ImageContent::Gpu(published),
+            ..
+        })) = published.outputs.first()
+        else {
+            panic!("an upload is published as a texture");
+        };
+        assert_eq!(**published, third_pull[0]);
+    }
+
+    /// The GPU's blitter and the CPU's filter give different pixels: one key
+    /// never names both.
+    #[test]
+    fn a_resize_on_the_gpu_and_one_on_the_cpu_have_different_keys() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let behaviour = ResizeBehaviour {
+            placement: ResizePlacement::Fit,
+            filter: InterpolationFilter::Linear,
+        };
+        let half = ImageSize::new(2, 2).unwrap();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image = red(1);
+            let on_the_cpu = image.resized(half, behaviour, ctx).unwrap();
+            assert!(!on_the_cpu.is_made_on_gpu());
+            image.to_gpu_texture(ctx).unwrap();
+            let on_the_gpu = image.resized(half, behaviour, ctx).unwrap();
+            assert!(on_the_gpu.is_made_on_gpu());
+            assert_ne!(on_the_cpu.key(), on_the_gpu.key());
+        });
+    }
+
+    /// A resize on the CPU keeps a float image's precision, rather than
+    /// quantizing it to 8 bits.
+    #[test]
+    fn a_cpu_resize_keeps_float_precision() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let fine = image::Rgba32FImage::from_pixel(4, 4, image::Rgba([0.3, 0.6, 0.001, 1.]));
+        let image = ImageData::from_cpu(
+            Key::of(&1u8),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(fine))),
+            ColorSpace::LinearRgb,
+        );
+        let behaviour = ResizeBehaviour {
+            placement: ResizePlacement::Fit,
+            filter: InterpolationFilter::Nearest,
+        };
+        let resized = in_frame(&runtime, &store, 1, |ctx| {
+            image
+                .resized(ImageSize::new(2, 2).unwrap(), behaviour, ctx)
+                .unwrap()
+        });
+        let ImageContent::Cpu(cpu) = &resized.content else {
+            panic!("an image with no upload is resized on the CPU");
+        };
+        assert_eq!(cpu.0.to_rgba32f().get_pixel(0, 0).0, [0.3, 0.6, 0.001, 1.]);
+    }
+
+    /// A readback dropped before it is read leaves its buffer unmapped: the
+    /// next readback, lent the same buffer, maps it again.
+    #[test]
+    fn a_readback_dropped_unread_leaves_its_buffer_reusable() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image = storage_image(ctx);
+            let mut abandoned = image.submit_readback(ctx).unwrap();
+            let waker = std::task::Waker::noop();
+            let _ = Pin::new(&mut abandoned).poll(&mut Context::from_waker(waker));
+            let gpu = ctx.gpu.clone();
+            let pixels = gpu
+                .catch_errors("read back again", || {
+                    drop(abandoned);
+                    image.to_cpu_image_rgba8(ctx)
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        });
     }
 
     /// A CPU image made writable while its upload exists is copied from that
@@ -1010,7 +1185,7 @@ mod tests {
         in_frame(&runtime, &store, 1, |ctx| {
             let image = red(1);
             let size = image.size().unwrap();
-            let upload = image.as_gpu_texture(ctx).unwrap();
+            let upload = image.to_gpu_texture(ctx).unwrap();
             let green = [0, 255, 0, 255].repeat(size.pixels_count() as usize);
             ctx.frame
                 .write_texture(&upload, &green, 4 * size.width(), size)
@@ -1018,7 +1193,7 @@ mod tests {
             let written = image
                 .into_writable(Key::of(&2u8), WriteMode::Update, render_target(), ctx)
                 .unwrap();
-            assert_ne!(*written.as_gpu_texture(ctx).unwrap(), *upload);
+            assert_ne!(*written.to_gpu_texture(ctx).unwrap(), *upload);
             let pixels = written.to_cpu_image_rgba8(ctx).unwrap();
             assert_eq!(pixels.get_pixel(0, 0).0, [0, 255, 0, 255]);
         });
@@ -1039,7 +1214,7 @@ mod tests {
                 .into_writable(Key::of(&2u8), WriteMode::Update, render_target(), ctx)
                 .unwrap();
             let upload = later_reader.existing_upload(ctx).unwrap();
-            assert_ne!(*written.as_gpu_texture(ctx).unwrap(), *upload);
+            assert_ne!(*written.to_gpu_texture(ctx).unwrap(), *upload);
         });
         assert_eq!(store.bytes_in_use().vram, 2 * texture_bytes(&spec));
     }
@@ -1051,11 +1226,11 @@ mod tests {
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
             let image = storage_image(ctx);
-            let texture = (*image.as_gpu_texture(ctx).unwrap()).clone();
+            let texture = (*image.to_gpu_texture(ctx).unwrap()).clone();
             let written = image
                 .into_writable(Key::of(&2u8), WriteMode::Update, storage_target(), ctx)
                 .unwrap();
-            assert_eq!(*written.as_gpu_texture(ctx).unwrap(), texture);
+            assert_eq!(*written.to_gpu_texture(ctx).unwrap(), texture);
         });
     }
 
@@ -1071,8 +1246,8 @@ mod tests {
             let written = image
                 .into_writable(Key::of(&2u8), WriteMode::Update, storage_target(), ctx)
                 .unwrap();
-            let original = other_holder.as_gpu_texture(ctx).unwrap();
-            assert_ne!(*written.as_gpu_texture(ctx).unwrap(), *original);
+            let original = other_holder.to_gpu_texture(ctx).unwrap();
+            assert_ne!(*written.to_gpu_texture(ctx).unwrap(), *original);
             let pixels = written.to_cpu_image_rgba8(ctx).unwrap();
             assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
         });
@@ -1087,7 +1262,7 @@ mod tests {
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
             let image = storage_image(ctx);
-            let texture = (*image.as_gpu_texture(ctx).unwrap()).clone();
+            let texture = (*image.to_gpu_texture(ctx).unwrap()).clone();
             let target = TextureRequirement {
                 usage: wgpu::TextureUsages::STORAGE_BINDING,
                 format: wgpu::TextureFormat::Rgba16Float,
@@ -1095,7 +1270,7 @@ mod tests {
             let written = image
                 .into_writable(Key::of(&2u8), WriteMode::Update, target, ctx)
                 .unwrap();
-            let written_texture = written.as_gpu_texture(ctx).unwrap();
+            let written_texture = written.to_gpu_texture(ctx).unwrap();
             assert_ne!(*written_texture, texture);
             assert_eq!(written_texture.format(), wgpu::TextureFormat::Rgba16Float);
             let pixels = written.to_cpu_image_rgba8(ctx).unwrap();
@@ -1170,7 +1345,7 @@ mod tests {
     }
 
     /// A red image in a texture a compute pass can write, held alone.
-    fn storage_image(ctx: &mut TextureContext<'_>) -> ImageData {
+    fn storage_image(ctx: &mut FrameContext<'_>) -> ImageData {
         let red = red(1);
         let spec = TextureSpec {
             usage: upload_spec(red.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm).usage
@@ -1178,7 +1353,7 @@ mod tests {
             ..upload_spec(red.size().unwrap(), wgpu::TextureFormat::Rgba8Unorm)
         };
         let texture = ctx.acquire_texture(&spec).unwrap();
-        let upload = red.as_gpu_texture(ctx).unwrap();
+        let upload = red.to_gpu_texture(ctx).unwrap();
         ctx.frame.encoder().copy_texture_to_texture(
             upload.as_image_copy(),
             texture.as_image_copy(),
@@ -1201,18 +1376,20 @@ mod tests {
         in_frame(runtime, store, pull, |ctx| {
             images
                 .iter()
-                .map(|image| (*image.as_gpu_texture(ctx).unwrap()).clone())
+                .map(|image| (*image.to_gpu_texture(ctx).unwrap()).clone())
                 .collect()
         })
     }
 
-    /// `work` recorded in one frame of pull `pull`, then submitted.
+    /// `work` recorded in one frame of pull `pull`, a step of its own, then
+    /// submitted.
     fn in_frame<T>(
         runtime: &Runtime,
         store: &CacheStore,
         pull: u64,
-        work: impl FnOnce(&mut TextureContext<'_>) -> T,
+        work: impl FnOnce(&mut FrameContext<'_>) -> T,
     ) -> T {
+        store.begin_step();
         store.begin_pull(PullId(pull));
         let gpu = runtime.gpu();
         let mut frame = FrameEncoder::new(
@@ -1220,7 +1397,7 @@ mod tests {
             wgpu::util::StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
             store.clone(),
         );
-        let result = work(&mut TextureContext {
+        let result = work(&mut FrameContext {
             gpu,
             store,
             frame: &mut frame,

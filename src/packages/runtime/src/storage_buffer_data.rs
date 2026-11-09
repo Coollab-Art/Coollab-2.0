@@ -14,7 +14,7 @@ impl StorageBufferData {
     /// otherwise. WGSL has no write-only storage buffer, so a write always
     /// reads the content first. The op must own the buffer
     /// (`GpuContext::take`). See `225-Ownership and In-Place Writes.md`.
-    pub fn into_writable(self, ctx: &mut TextureContext<'_>) -> Result<StorageBufferData> {
+    pub fn into_writable(self, ctx: &mut FrameContext<'_>) -> Result<StorageBufferData> {
         if self.buffer.is_uniquely_held() {
             return Ok(self);
         }
