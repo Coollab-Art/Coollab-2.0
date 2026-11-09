@@ -1,9 +1,10 @@
 //! UBO and per-pass runtime-node construction for an ISF shader.
 
 use super::DtnIsfRenderSizeExpression;
+use super::buffer_reads::textures_reached;
 use super::compile::{
     CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
-    sampler_binding_name, size_field_name, texture_binding_name,
+    pass_output_format, sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::parse as isf;
 use compiler::convert_to_if_needed;
@@ -17,15 +18,11 @@ use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout}
 use glsl_utils::naga_module_to_wgsl;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use std::collections::HashMap;
-use utils::OptionExt;
-use utils::Result;
+use std::collections::{HashMap, HashSet};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 use values::prelude::*;
 
 pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
-
-/// Loud on purpose - it only ever shows when a TARGET is read out of order.
-const MAGENTA: ColorValue = ColorValue::new(1., 0., 1., 1.);
 
 /// A pass's raw `(WIDTH, HEIGHT)` expression pair - passes sharing one share a
 /// render-size expression.
@@ -75,14 +72,10 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
     }
 }
 
-/// What the three graph-building steps of expanding one ISF share: the shader's
-/// identity, its passes, the shared images every pass binds, and the graph they
-/// all append to - plus the render-size expressions, which `new` dedupes once
-/// and both later steps read. Cohesive rather than a bag of arguments: this is
-/// the state of one expansion in flight. Deliberately not three `Dtn*` nodes -
-/// see `157-Shared Compiler Helpers.md`.
+/// The state of one ISF's expansion in flight, which its graph-building steps
+/// share. Deliberately not `Dtn*` nodes - see `157-Shared Compiler Helpers.md`.
 pub(super) struct IsfExpansion<'a> {
-    file_name: &'a str,
+    id_scope: &'a str,
     passes: &'a [isf::Pass],
     shared_image_entries: &'a [SharedImageEntry],
     render_size_expressions: RenderSizeExpressions,
@@ -91,16 +84,16 @@ pub(super) struct IsfExpansion<'a> {
 
 impl<'a> IsfExpansion<'a> {
     pub(super) fn new(
-        file_name: &'a str,
+        id_scope: &'a str,
         passes: &'a [isf::Pass],
         shared_image_entries: &'a [SharedImageEntry],
         value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
         graph: &'a mut IrGraph,
     ) -> Result<Self> {
         let render_size_expressions =
-            create_render_size_expressions(file_name, passes, value_input_producers, graph)?;
+            create_render_size_expressions(id_scope, passes, value_input_producers, graph)?;
         Ok(Self {
-            file_name,
+            id_scope,
             passes,
             shared_image_entries,
             render_size_expressions,
@@ -115,7 +108,7 @@ impl<'a> IsfExpansion<'a> {
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
 /// See `100-Render Pass Output Size Pin.md`.
 fn create_render_size_expressions(
-    file_name: &str,
+    id_scope: &str,
     passes: &[isf::Pass],
     value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph: &mut IrGraph,
@@ -127,8 +120,8 @@ fn create_render_size_expressions(
             continue;
         }
         let label = match (&pass.WIDTH, &pass.HEIGHT) {
-            (Some(w), Some(h)) => format!("RENDERSIZE ({w}, {h}) ({file_name})"),
-            _ => format!("RENDERSIZE ({file_name})"),
+            (Some(width), Some(height)) => format!("RENDERSIZE ({width}, {height}) ({id_scope})"),
+            _ => format!("RENDERSIZE ({id_scope})"),
         };
         let render_size = {
             let mut render_size =
@@ -142,7 +135,13 @@ fn create_render_size_expressions(
                 .map(|pin| pin.name().to_owned())
                 .collect();
             for name in names {
-                let producer = value_input_producers.get(&name).cloned().with_context(|| format!("The WIDTH/HEIGHT expression of a pass references '${name}', but no INPUT with that name is declared - declare it in the INPUTS list"))?;
+                let producer = value_input_producers
+                    .get(&name)
+                    .cloned()
+                    .with_context(|| {
+                        format!("a pass's WIDTH/HEIGHT reads '${name}', which no INPUT declares")
+                    })
+                    .fix("declare it in INPUTS")?;
                 let producer = convert_to_if_needed(graph, producer, DataType::Float)?;
                 render_size.input_pin(&name)?.connect(producer)?;
             }
@@ -154,7 +153,7 @@ fn create_render_size_expressions(
 }
 
 impl IsfExpansion<'_> {
-    pub(super) fn shared_ubo(
+    pub(super) fn add_shared_ubo(
         &mut self,
         mut uniforms: UniformProducers,
         output_render_size_fields: &[(String, RenderSizeKey)],
@@ -162,10 +161,10 @@ impl IsfExpansion<'_> {
     ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
         // Size fields are declared `vec2` but produced as `ImageSize`; the explicit
         // `ImageSize -> Vec2` convert is inserted here (`convert_to_if_needed`).
-        let file_name = self.file_name;
+        let id_scope = self.id_scope;
         for entry in self.shared_image_entries {
             let mut image_size = DtnImageSize::new(entry.producer);
-            image_size.label = Some(format!("Size of '{}' ({file_name})", entry.name));
+            image_size.label = Some(format!("Size of '{}' ({id_scope})", entry.name));
             let producer = self.graph.add_node(image_size);
             uniforms.push((
                 size_field_name(&entry.name),
@@ -202,70 +201,27 @@ impl IsfExpansion<'_> {
         }
         let layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
         let mut ubo = DtnUniformBuffer::new(layout);
-        ubo.label = Some(format!("Shared UBO ({file_name})"));
+        ubo.label = Some(format!("Shared UBO ({id_scope})"));
         ubo.connect_uniforms(uniforms)?;
         Ok(Some(self.graph.add_node(ubo)))
     }
 
-    pub(super) fn pass_nodes(
+    /// The image of the last pass, and a warning for each pass reading a
+    /// buffer no pass wrote yet this frame.
+    pub(super) fn add_pass_nodes(
         self,
         compiled_passes: CompiledPasses,
         vertex_count: u32,
         named_buffers: &[NamedBuffer],
         shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
-    ) -> Result<OutputPin<DtyImage>> {
+    ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
         let Self {
-            file_name,
+            id_scope,
             passes,
             shared_image_entries,
             render_size_expressions,
             graph,
         } = self;
-        // Seed the named-buffer read sources. A persistent buffer reads last frame
-        // from its state (seeded here). A transient buffer is filled in as
-        // its writing pass is built (below); until then it has no source.
-        //
-        // The two have different "not written yet" fallbacks, deliberately:
-        //  - persistent, frame-0 warmup (state miss) -> transparent, the expected ISF
-        //    cleared-buffer start (an everyday correct state);
-        //  - transient, read by a pass before the pass that writes it this frame ->
-        //    magenta (below), a debug signal that a TARGET is read out of order.
-        let mut named_buffer_sources: HashMap<String, OutputPin<DtyImage>> = HashMap::new();
-        for buffer in named_buffers {
-            if let Some(state) = &buffer.persistent_state {
-                let mut read = DtnStateRead::new(state);
-                read.steps_ago
-                    .connect(graph.add_node(DtnConstant::new(IntValue(1))));
-                let source = graph.add_node(read);
-                named_buffer_sources.insert(buffer.name.clone(), source);
-            }
-        }
-        // The magenta debug fallback for transient buffers read before being
-        // written. Created lazily and reused (source nodes fold at codegen).
-        let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO(ISF) remove
-
-        // One sampler node per texture, shared by every pass.
-        let shared_image_samplers: Vec<OutputPin<DtySampler>> = shared_image_entries
-            .iter()
-            // Every shared image (INPUT, IMPORTED, audio) samples linearly; only the
-            // named buffers below vary. See the sampler TODO in
-            // `ISF Extended.md` for exposing this per input.
-            .map(|_| graph.add_node(isf_sampler(SamplerFilter::Linear)))
-            .collect();
-        let named_buffer_samplers: Vec<OutputPin<DtySampler>> = named_buffers
-            .iter()
-            .map(|buffer| {
-                // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
-                // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
-                // need linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
-                let filter = if buffer.persistent_state.is_some() && !buffer.has_custom_size {
-                    SamplerFilter::Nearest
-                } else {
-                    SamplerFilter::Linear
-                };
-                graph.add_node(isf_sampler(filter))
-            })
-            .collect();
 
         // The binding interface is pass-invariant (all passes compile from the same
         // source, only the PASSINDEX define varies), so reflect it once from pass 0.
@@ -280,30 +236,12 @@ impl IsfExpansion<'_> {
             ),
         ])?;
         let layouts =
-            BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{file_name}'"));
+            BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{id_scope}'"));
+        let shared_bindings =
+            add_shared_bindings(graph, &layouts, shared_image_entries, shared_ubo)?;
+        let mut buffers = NamedBufferReads::new(graph, named_buffers);
+        let mut warnings = Vec::new();
 
-        // Group 0's producers are all shared nodes (the single UBO +
-        // input/imported/audio images), so its bindings are resolved once and
-        // bound by every pass.
-        let shared_bindings: Vec<BindingSlot> = 'shared: {
-            if !layouts.has_group(SHARED_BIND_GROUP) {
-                break 'shared Vec::new();
-            }
-            let mut entries = Vec::new();
-            if let Some(shared_ubo) = shared_ubo {
-                entries.push((SHARED_UBO_NAME.to_owned(), shared_ubo.into_output_pin()));
-            }
-            for (entry, sampler) in shared_image_entries.iter().zip(&shared_image_samplers) {
-                entries.push((
-                    texture_binding_name(&entry.name),
-                    entry.producer.into_output_pin(),
-                ));
-                entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
-            }
-            layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries, &[])?
-        };
-
-        let is_multi_pass = passes.len() > 1;
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one constant node.
         let vertex_end = graph.add_node(DtnConstant::new(IntValue(vertex_count.into())));
@@ -314,54 +252,21 @@ impl IsfExpansion<'_> {
             .zip(compiled_passes.vertex_modules)
             .enumerate()
         {
-            let render_size_key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
-            let render_size_producer = render_size_expressions[&render_size_key];
-
             let output_format = match &pass.TARGET {
-                Some(target) => {
-                    named_buffers
-                        .iter()
-                        .find(|b| b.name == *target)
-                        .with_internal_context(|| {
-                            format!("no named buffer for the pass TARGET '{target}'")
-                        })?
-                        .format
-                }
-                None => super::compile::pass_output_format(pass),
+                Some(target) => buffers.named(target)?.format,
+                None => pass_output_format(pass),
             };
-
-            // Create the shader node
-            let label = if is_multi_pass {
-                let target_suffix = pass
-                    .TARGET
-                    .as_ref()
-                    .map(|t| format!(" ({t})"))
-                    .unwrap_or_default();
-                format!("'{file_name}' Pass {pass_index}{target_suffix}")
-            } else {
-                format!("'{file_name}'")
-            };
+            let label = pass_label(id_scope, passes, pass_index);
 
             // Group 0 is shared; group 1 (named-buffer textures) is per-pass,
             // because a buffer's producer depends on which passes ran before
-            // this one (`named_buffer_sources` is updated as passes are built).
+            // this one.
             let mut bindings = shared_bindings.clone();
             if layouts.has_group(PER_PASS_BIND_GROUP) {
-                let mut entries = Vec::new();
-                for (buffer, sampler) in named_buffers.iter().zip(&named_buffer_samplers) {
-                    let producer = match named_buffer_sources.get(&buffer.name) {
-                        Some(node) => *node,
-                        None => *magenta.get_or_insert_with(|| flat_color_image(graph, MAGENTA)),
-                    };
-                    entries.push((
-                        texture_binding_name(&buffer.name),
-                        producer.into_output_pin(),
-                    ));
-                    entries.push((
-                        sampler_binding_name(&buffer.name),
-                        sampler.into_output_pin(),
-                    ));
-                }
+                let mut reads = textures_reached(&fragment_module);
+                reads.extend(textures_reached(&vertex_module));
+                let entries =
+                    buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
                 bindings.extend(layouts.resolve_group_bindings(
                     PER_PASS_BIND_GROUP,
                     entries,
@@ -369,88 +274,276 @@ impl IsfExpansion<'_> {
                 )?);
             }
 
-            // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
-            // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
-            // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-            let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
-                naga_module_to_wgsl(&vertex_module)?,
-                ShaderStage::Vertex,
-            ));
-            let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
-                naga_module_to_wgsl(&fragment_module)?,
-                ShaderStage::Fragment,
-            ));
-            let pipeline = {
-                let mut pipeline = DtnRenderPipeline::new();
-                pipeline.label = Some(format!("{label} pipeline"));
-                pipeline.color_targets = vec![output_format.into()];
-                pipeline.vertex_shader.connect(vertex_shader);
-                pipeline.fragment_shader.connect(fragment_shader);
-                layouts.connect_to_render_pipeline(&mut pipeline);
-                graph.add_node(pipeline)
-            };
-
-            let color_attachment = {
-                let mut color_attachment = DtnInitialColorAttachment::new(output_format);
-                color_attachment.size.connect(render_size_producer);
-                color_attachment
-                    .clear_color
-                    .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
-                graph.add_node(color_attachment)?
-            };
-
-            // The pass's sole output (one color attachment, no depth).
-            let node = {
-                let mut render_pass = DtnRenderPass::new();
-                render_pass.label = Some(label);
-                render_pass.set_vertex_end(vertex_end);
-                render_pass.pipeline.connect(pipeline);
-                render_pass.add_color_attachment("color", color_attachment);
-                render_pass.add_bindings(bindings)?;
-                graph
-                    .add_node(render_pass)
-                    .output_pin_named("color")?
-                    .try_typed::<DtyImage>()?
-            };
-
-            // A persistent buffer writes this pass's output into its state,
-            // read back as last frame next frame. Only the last pass rendering
-            // into it: an earlier one feeds the later ones this frame, through
-            // `named_buffer_sources` below, and a state has one writer.
-            let is_last_into_its_target = passes[pass_index + 1..]
-                .iter()
-                .all(|later| later.TARGET != pass.TARGET);
-            if let Some(state) = pass.TARGET.as_ref().and_then(|target| {
-                named_buffers
-                    .iter()
-                    .find(|b| b.name == *target)
-                    .and_then(|b| b.persistent_state.as_ref())
-            }) && is_last_into_its_target
-            {
-                let mut write = DtnStateWrite::new(state);
-                write.next.connect(node);
-                graph.add_node(write);
-            }
-
-            // Update named buffer sources for subsequent passes.
-            // Both persistent and transient buffers point at this pass node here to
-            // create a dependency edge ensuring correct execution order.
-            // See `31-Persistent Buffer Multipass Ordering.md`
-            if let Some(target) = &pass.TARGET {
-                named_buffer_sources.insert(target.clone(), node);
-            }
-
+            let pipeline = add_pipeline(
+                graph,
+                &label,
+                output_format,
+                &vertex_module,
+                &fragment_module,
+                &layouts,
+            )?;
+            let render_size = render_size_expressions[&(pass.WIDTH.clone(), pass.HEIGHT.clone())];
+            let node = add_render_pass(
+                graph,
+                label,
+                pipeline,
+                output_format,
+                render_size,
+                vertex_end,
+                bindings,
+            )?;
+            buffers.written(graph, passes, pass_index, node)?;
             output = Some(node);
         }
 
-        let output = output.context("ISF must have at least one pass")?;
+        let output = output.internal_context("an ISF always has at least one pass")?;
 
         // An output pass with a custom WIDTH/HEIGHT renders at its own size; the runtime
         // fits the graph output to the requested render_size at the output boundary
         // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
         // no resize node is injected here.
-        Ok(output)
+        Ok((output, warnings))
     }
+}
+
+fn pass_label(id_scope: &str, passes: &[isf::Pass], pass_index: usize) -> String {
+    if passes.len() == 1 {
+        return format!("'{id_scope}'");
+    }
+    let target_suffix = passes
+        .get(pass_index)
+        .and_then(|pass| pass.TARGET.as_ref())
+        .map(|target| format!(" ({target})"))
+        .unwrap_or_default();
+    format!("'{id_scope}' Pass {pass_index}{target_suffix}")
+}
+
+/// Group 0's bindings: its producers are all shared nodes (the single UBO +
+/// input/imported/audio images), so they are resolved once and bound by every
+/// pass.
+fn add_shared_bindings(
+    graph: &mut IrGraph,
+    layouts: &BindGroupLayouts,
+    shared_image_entries: &[SharedImageEntry],
+    shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
+) -> Result<Vec<BindingSlot>> {
+    if !layouts.has_group(SHARED_BIND_GROUP) {
+        return Ok(Vec::new());
+    }
+    let mut entries = Vec::new();
+    if let Some(shared_ubo) = shared_ubo {
+        entries.push((SHARED_UBO_NAME.to_owned(), shared_ubo.into_output_pin()));
+    }
+    for entry in shared_image_entries {
+        // Every shared image (INPUT, IMPORTED, audio) samples linearly; only the
+        // named buffers vary. See the sampler TODO in `ISF Extended.md` for
+        // exposing this per input.
+        let sampler = graph.add_node(isf_sampler(SamplerFilter::Linear));
+        entries.push((
+            texture_binding_name(&entry.name),
+            entry.producer.into_output_pin(),
+        ));
+        entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
+    }
+    layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries, &[])
+}
+
+/// What each named buffer reads as, as the passes are added in order.
+struct NamedBufferReads<'b> {
+    buffers: &'b [NamedBuffer],
+    /// One per buffer, shared by every pass.
+    samplers: Vec<OutputPin<DtySampler>>,
+    /// By buffer name: the pass that last wrote it this frame, or, until one
+    /// does, a persistent buffer's last frame. Pointing at the pass node is
+    /// also what orders the passes (`31-Persistent Buffer Multipass Ordering.md`).
+    sources: HashMap<String, OutputPin<DtyImage>>,
+    /// What a transient buffer no pass wrote yet this frame reads as, made on
+    /// first need.
+    unwritten: Option<OutputPin<DtyImage>>,
+}
+
+impl<'b> NamedBufferReads<'b> {
+    fn new(graph: &mut IrGraph, buffers: &'b [NamedBuffer]) -> Self {
+        let samplers = buffers
+            .iter()
+            .map(|buffer| {
+                // Persistent buffers at render size are read pixel-for-pixel, so Nearest avoids
+                // interpolation artifacts (e.g. video_snake.fs blurriness). Buffers with a custom size
+                // need linear for proper scaling (e.g. MultiPassRendering at $WIDTH/16).
+                let filter = if buffer.persistent_state.is_some() && !buffer.has_custom_size {
+                    SamplerFilter::Nearest
+                } else {
+                    SamplerFilter::Linear
+                };
+                graph.add_node(isf_sampler(filter))
+            })
+            .collect();
+        // A persistent buffer reads last frame from its state, transparent on
+        // the first frame - the expected ISF cleared-buffer start.
+        let sources = buffers
+            .iter()
+            .filter_map(|buffer| {
+                let state = buffer.persistent_state.as_ref()?;
+                let mut read = DtnStateRead::new(state);
+                read.steps_ago
+                    .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+                Some((buffer.name.clone(), graph.add_node(read)))
+            })
+            .collect();
+        Self {
+            buffers,
+            samplers,
+            sources,
+            unwritten: None,
+        }
+    }
+
+    fn named(&self, name: &str) -> Result<&'b NamedBuffer> {
+        self.buffers
+            .iter()
+            .find(|buffer| buffer.name == name)
+            .with_internal_context(|| format!("no named buffer for the pass TARGET '{name}'"))
+    }
+
+    /// Group 1's entries for the pass `pass_index`, which reads the textures
+    /// `reads`: a transient buffer it reads before any pass wrote it this
+    /// frame reads transparent, and is warned about.
+    fn binding_entries(
+        &mut self,
+        graph: &mut IrGraph,
+        passes: &[isf::Pass],
+        pass_index: usize,
+        reads: &HashSet<String>,
+        warnings: &mut Vec<Error>,
+    ) -> Vec<(String, OutputPin<TypedAtConstruction>)> {
+        let mut entries = Vec::new();
+        for (buffer, sampler) in self.buffers.iter().zip(&self.samplers) {
+            let texture_name = texture_binding_name(&buffer.name);
+            let producer = match self.sources.get(&buffer.name) {
+                Some(source) => *source,
+                None => {
+                    if reads.contains(&texture_name) {
+                        warnings.push(read_before_written(passes, pass_index, &buffer.name));
+                    }
+                    *self
+                        .unwritten
+                        .get_or_insert_with(|| flat_color_image(graph, ColorValue::TRANSPARENT))
+                }
+            };
+            entries.push((texture_name, producer.into_output_pin()));
+            entries.push((
+                sampler_binding_name(&buffer.name),
+                sampler.into_output_pin(),
+            ));
+        }
+        entries
+    }
+
+    /// The pass `pass_index` rendered `node` into its TARGET, if it has one:
+    /// what the later passes read of it, and, from the last pass rendering
+    /// into a persistent buffer, its state for the next frame. An earlier
+    /// pass into it only feeds the later ones this frame: a state has one
+    /// writer.
+    fn written(
+        &mut self,
+        graph: &mut IrGraph,
+        passes: &[isf::Pass],
+        pass_index: usize,
+        node: OutputPin<DtyImage>,
+    ) -> Result<()> {
+        let Some(target) = passes.get(pass_index).and_then(|pass| pass.TARGET.as_ref()) else {
+            return Ok(());
+        };
+        let is_last_into_its_target = passes
+            .iter()
+            .skip(pass_index + 1)
+            .all(|later| later.TARGET.as_ref() != Some(target));
+        if let Some(state) = &self.named(target)?.persistent_state
+            && is_last_into_its_target
+        {
+            let mut write = DtnStateWrite::new(state);
+            write.next.connect(node);
+            graph.add_node(write);
+        }
+        self.sources.insert(target.clone(), node);
+        Ok(())
+    }
+}
+
+/// A pass reading `buffer`, which no pass wrote yet this frame, reads it
+/// transparent: what it tells the user.
+fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) -> Error {
+    let writer = passes
+        .iter()
+        .position(|pass| pass.TARGET.as_deref() == Some(buffer));
+    let headline = match writer {
+        Some(writer) if writer != pass_index => format!(
+            "pass {pass_index} reads the buffer '{buffer}' before pass {writer} writes it, so it reads transparent"
+        ),
+        _ => format!(
+            "pass {pass_index} reads the buffer '{buffer}' before writing it, so it reads transparent"
+        ),
+    };
+    user_error!("{headline}")
+        .fix("make the buffer PERSISTENT to read its last frame, or reorder the PASSES")
+}
+
+fn add_pipeline(
+    graph: &mut IrGraph,
+    label: &str,
+    output_format: wgpu::TextureFormat,
+    vertex_module: &naga::Module,
+    fragment_module: &naga::Module,
+    layouts: &BindGroupLayouts,
+) -> Result<OutputPin<DtyRenderPipeline>> {
+    // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
+    // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
+    // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
+    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
+        naga_module_to_wgsl(vertex_module)?,
+        ShaderStage::Vertex,
+    ));
+    let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
+        naga_module_to_wgsl(fragment_module)?,
+        ShaderStage::Fragment,
+    ));
+    let mut pipeline = DtnRenderPipeline::new();
+    pipeline.label = Some(format!("{label} pipeline"));
+    pipeline.color_targets = vec![output_format.into()];
+    pipeline.vertex_shader.connect(vertex_shader);
+    pipeline.fragment_shader.connect(fragment_shader);
+    layouts.connect_to_render_pipeline(&mut pipeline);
+    Ok(graph.add_node(pipeline))
+}
+
+/// The pass's sole output (one color attachment, no depth).
+fn add_render_pass(
+    graph: &mut IrGraph,
+    label: String,
+    pipeline: OutputPin<DtyRenderPipeline>,
+    output_format: wgpu::TextureFormat,
+    render_size: OutputPin<DtyImageSize>,
+    vertex_end: OutputPin<DtyInt>,
+    bindings: Vec<BindingSlot>,
+) -> Result<OutputPin<DtyImage>> {
+    let color_attachment = {
+        let mut color_attachment = DtnInitialColorAttachment::new(output_format);
+        color_attachment.size.connect(render_size);
+        color_attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+        graph.add_node(color_attachment)?
+    };
+    let mut render_pass = DtnRenderPass::new();
+    render_pass.label = Some(label);
+    render_pass.set_vertex_end(vertex_end);
+    render_pass.pipeline.connect(pipeline);
+    render_pass.add_color_attachment("color", color_attachment);
+    render_pass.add_bindings(bindings)?;
+    graph
+        .add_node(render_pass)
+        .output_pin_named("color")?
+        .try_typed::<DtyImage>()
 }
 
 /// A sampler filtering both ways with `filter` and never reading the mip chain -

@@ -79,8 +79,8 @@ struct Pool {
     free_buffers: FreeLists<BufferSpec, wgpu::Buffer>,
     current_pull: PullId,
     generation: Generation,
-    /// Of every allocation of this generation still alive - lent, in an
-    /// entry, or free - estimated from its spec.
+    /// The bytes of every allocation of this generation still alive - lent,
+    /// in an entry, or free - estimated from its spec.
     allocated_bytes: u64,
 }
 

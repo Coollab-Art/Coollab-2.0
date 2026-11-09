@@ -63,7 +63,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
     }
 
     /// `id_scope` labels the load: an image declares no ids.
-    fn compile(&self, id_scope: &str) -> Result<Module> {
+    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)> {
         let mut graph = DataGraph::new();
         let path = graph.add_node(DtnConstant::new(PathValue::new(self.image.path.clone())));
         let mut load = DtnLoadImage::new();
@@ -72,6 +72,6 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         load.path.connect(path);
         let image = graph.add_node(load);
         graph.set_output(image);
-        compile(Box::new(graph))
+        Ok((compile(Box::new(graph))?, Vec::new()))
     }
 }

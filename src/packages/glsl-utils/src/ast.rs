@@ -29,13 +29,13 @@ pub fn parse(code: &str) -> Result<ast::TranslationUnit> {
         .map_err(|error| {
             // A non-ASCII char in code (a common copy-paste mistake) makes glsl-lang fail
             // with a terse "invalid token"; surface a clearer message in that case.
-            check_for_non_ascii(code)
+            verify_ascii_outside_comments(code)
                 .err()
                 .unwrap_or_else(|| Error::from(error).context("the GLSL does not parse"))
         })
 }
 
-/// Output is not byte-identical to the original source -- the transpiler imposes
+/// Output is not byte-identical to the original source - the transpiler imposes
 /// its own formatting, and preprocessor directives and comments are already gone.
 pub fn emit(translation_unit: &ast::TranslationUnit) -> String {
     use glsl_lang::transpiler::glsl::{FormattingState, show_translation_unit};
@@ -48,7 +48,7 @@ pub fn emit(translation_unit: &ast::TranslationUnit) -> String {
 
 /// `Err` with a clear message if `code` has a non-ASCII character outside a comment
 /// (GLSL allows ASCII only outside comments); `Ok` otherwise.
-fn check_for_non_ascii(code: &str) -> Result<()> {
+fn verify_ascii_outside_comments(code: &str) -> Result<()> {
     let Some((character, line, column)) = first_non_ascii_outside_comments(code) else {
         return Ok(());
     };
@@ -185,30 +185,30 @@ mod tests {
     }
 
     #[test]
-    fn check_for_non_ascii_flags_non_ascii_and_names_it() {
-        let err = check_for_non_ascii("float x = \u{201c}1.0\u{201d};")
+    fn verify_ascii_outside_comments_flags_non_ascii_and_names_it() {
+        let err = verify_ascii_outside_comments("float x = \u{201c}1.0\u{201d};")
             .unwrap_err()
             .to_string();
         assert!(err.contains('\u{201c}'), "{err}");
     }
 
     #[test]
-    fn check_for_non_ascii_passes_clean_ascii() {
-        assert!(check_for_non_ascii("float x = 1.0;").is_ok());
+    fn verify_ascii_outside_comments_passes_clean_ascii() {
+        assert!(verify_ascii_outside_comments("float x = 1.0;").is_ok());
     }
 
     #[test]
-    fn check_for_non_ascii_ignores_comments() {
+    fn verify_ascii_outside_comments_ignores_comments() {
         // Non-ASCII confined to comments is legal GLSL, so it must NOT be flagged -
         // even when parsing failed for some unrelated reason.
-        assert!(check_for_non_ascii("// caf\u{00e9}\nfloat x = 1.0;").is_ok());
-        assert!(check_for_non_ascii("/* caf\u{00e9} */ float x = 1.0;").is_ok());
+        assert!(verify_ascii_outside_comments("// caf\u{00e9}\nfloat x = 1.0;").is_ok());
+        assert!(verify_ascii_outside_comments("/* caf\u{00e9} */ float x = 1.0;").is_ok());
     }
 
     #[test]
-    fn check_for_non_ascii_reports_line_and_column() {
+    fn verify_ascii_outside_comments_reports_line_and_column() {
         // The char is on line 2, after "float " (6 chars), so column 7.
-        let err = check_for_non_ascii("float x = 1.0;\nfloat \u{00f1} = 2.0;")
+        let err = verify_ascii_outside_comments("float x = 1.0;\nfloat \u{00f1} = 2.0;")
             .unwrap_err()
             .to_string();
         assert!(err.contains("line 2"), "{err}");
@@ -216,10 +216,10 @@ mod tests {
     }
 
     #[test]
-    fn check_for_non_ascii_blames_code_not_the_comment() {
+    fn verify_ascii_outside_comments_blames_code_not_the_comment() {
         // A non-ASCII comment alongside a non-ASCII char in code must report the one in
         // code (the actual problem), not the earlier one in the comment.
-        let err = check_for_non_ascii("// caf\u{00e9}\nfloat \u{00f1} = 1.0;")
+        let err = verify_ascii_outside_comments("// caf\u{00e9}\nfloat \u{00f1} = 1.0;")
             .unwrap_err()
             .to_string();
         assert!(err.contains('\u{00f1}'), "{err}");

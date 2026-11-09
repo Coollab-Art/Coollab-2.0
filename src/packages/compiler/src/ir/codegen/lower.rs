@@ -250,7 +250,7 @@ impl Lower for DtnSwitcher {
 /// Nothing to switch between, yet the consumer is owed an image: a
 /// transparent one of the render size.
 fn lower_empty_switcher(switcher: &DtnSwitcher, codegen: &mut Codegen<'_>) -> GeneratedNode {
-    let transparent = Value::Color(ColorValue::new(0., 0., 0., 0.));
+    let transparent = Value::Color(ColorValue::TRANSPARENT);
     let color = codegen.out.add_source(Source::Constant(transparent));
     let size = codegen.out.add_source(Source::RenderSize);
     codegen.add_operation(Operation::FlatColorImage(OpFlatColorImage {

@@ -28,7 +28,7 @@ pub enum Edit {
         id: SceneId,
         name: String,
     },
-    /// Of any kind, with everything in it.
+    /// A scene of any kind, with everything in it.
     RemoveScene(SceneId),
     RenameScene {
         id: SceneId,

@@ -96,6 +96,15 @@ macro_rules! define_value_types {
             }
         }
 
+        impl ValueMetadata {
+            /// The variant's name (`"Vec2"`, `"Time"`, ...), for error messages.
+            pub fn variant_name(&self) -> &'static str {
+                match self {
+                    $(ValueMetadata::$variant(..) => stringify!($variant),)*
+                }
+            }
+        }
+
         impl<'a> From<&'a Value> for ValueRef<'a> {
             fn from(value: &'a Value) -> Self {
                 match value {

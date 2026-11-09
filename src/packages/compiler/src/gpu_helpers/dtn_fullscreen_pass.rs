@@ -322,7 +322,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             attachment.size.connect(render_size);
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))));
+                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
             pass.color_attachment
                 .connect(graph.add_node(attachment).unwrap());
             pass.input_pin("t_diffuse").unwrap().connect(image).unwrap();
@@ -357,7 +357,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))));
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
         pass.color_attachment
             .connect(graph.add_node(attachment).unwrap());
         assert!(graph.add_node(pass).is_err());

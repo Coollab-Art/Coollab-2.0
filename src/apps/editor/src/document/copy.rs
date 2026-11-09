@@ -211,7 +211,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
         let folder = root.join(&id.tab).join(&id.category);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("noise.png"), image).unwrap();
-        SceneInLibrary::parse_isf(root, &id, TEXTURED).unwrap().0
+        SceneInLibrary::read_isf_beside(root, &id, TEXTURED)
+            .unwrap()
+            .0
     }
 
     /// The library's `name`, importing `noise.png` and `grain.png`, which
@@ -222,7 +224,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("noise.png"), noise).unwrap();
         std::fs::write(folder.join("grain.png"), grain).unwrap();
-        SceneInLibrary::parse_isf(root, &id, TWO_TEXTURES)
+        SceneInLibrary::read_isf_beside(root, &id, TWO_TEXTURES)
             .unwrap()
             .0
     }

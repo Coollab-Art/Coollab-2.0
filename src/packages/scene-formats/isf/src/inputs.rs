@@ -1,4 +1,4 @@
-//! Turns `isf.meta.INPUTS` and `isf.meta.IMPORTED` into IR nodes and
+//! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into IR nodes and
 //! ShaderCodeBuilder declarations.
 
 use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
@@ -9,6 +9,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
 use glsl_utils::ubo_encoding;
+use runtime::DATE_ID;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
@@ -99,7 +100,7 @@ pub(super) fn add_builtin_isf_uniforms(
 
     if contains_keyword(combined_code, "DATE") {
         let producer = graph.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
-            "/Exposed/date".to_owned(),
+            DATE_ID.to_owned(),
         )));
         add_builtin_uniform(
             code_builder,
@@ -139,32 +140,31 @@ pub(super) fn add_isf_variable_inputs(
     graph: &mut IrGraph,
 ) -> Result<HashMap<String, OutputPin<TypedAtConstruction>>> {
     let mut name_in_code_to_producer = HashMap::<String, OutputPin<TypedAtConstruction>>::new();
-    for input in isf.meta.INPUTS.iter() {
+    for input in isf.header.INPUTS.iter() {
         if !matches!(
-            input.metadata,
-            isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. }
+            input.input_type,
+            isf::InputType::Image {}
+                | isf::InputType::Audio { .. }
+                | isf::InputType::AudioFFT { .. }
         ) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
-            let name_in_code =
-                add_value_input(code_builder, input, producer.clone(), uniforms, graph)?;
-            name_in_code_to_producer.insert(name_in_code, producer);
+            add_value_input(code_builder, input, producer.clone(), uniforms, graph)?;
+            name_in_code_to_producer.insert(input.NAME.clone(), producer);
         }
     }
     Ok(name_in_code_to_producer)
 }
 
-/// Every ISF image input is one of the node's pins, whose producer every pass
-/// binds directly, in the shared group. Composition roles (Modifier's `inputImage`,
-/// Transition's `startImage`/`endImage`) are derived from the pin names by the
-/// linker.
+/// Every ISF image input is one of the scene's signature inputs, whose producer
+/// every pass binds directly, in the shared group.
 pub(super) fn add_isf_image_inputs(
     isf: &isf::ParsedIsf,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
 ) -> Result<()> {
-    for input in isf.meta.INPUTS.iter() {
-        if matches!(input.metadata, isf::Metadata::Image {}) {
+    for input in isf.header.INPUTS.iter() {
+        if matches!(input.input_type, isf::InputType::Image {}) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
@@ -176,14 +176,14 @@ pub(super) fn add_isf_image_inputs(
     Ok(())
 }
 
-/// The producer connected to the node's pin for this ISF input. The pins are
-/// built from the same INPUTS list, so a miss means an unplugged pin.
+/// The producer of the ISF input `name`. The signature is built from the same
+/// INPUTS, so a miss is our bug.
 fn producer_of_input(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     input_producers.get(name).cloned().ok_or_else(|| {
-        internal_error!("the '{name}' input pin is unplugged - connect it before expand_into")
+        internal_error!("no producer for the ISF input '{name}': the signature and INPUTS disagree")
     })
 }
 
@@ -195,10 +195,10 @@ pub(super) fn add_isf_audio_inputs(
     shared_image_entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    for input in isf.meta.INPUTS.iter() {
-        let (kind, max) = match &input.metadata {
-            isf::Metadata::Audio { MAX } => {
-                let max = MAX.map(|m| m as u32);
+    for input in isf.header.INPUTS.iter() {
+        let (kind, max) = match &input.input_type {
+            isf::InputType::Audio { MAX } => {
+                let max = MAX.map(|max| max as u32);
                 // MAX=1 means "give me the volume" - see `61-Volume Node and FloatNumber.md`
                 let kind = if max == Some(1) {
                     AudioNodeKind::Volume
@@ -207,7 +207,7 @@ pub(super) fn add_isf_audio_inputs(
                 };
                 (kind, max)
             }
-            isf::Metadata::AudioFFT { MAX } => (AudioNodeKind::Fft, MAX.map(|m| m as u32)),
+            isf::InputType::AudioFFT { MAX } => (AudioNodeKind::Fft, MAX.map(|max| max as u32)),
             _ => continue,
         };
         add_audio_node(
@@ -229,7 +229,7 @@ pub(super) fn add_imported_images(
     shared_image_entries: &mut Vec<SharedImageEntry>,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    let Some(imported) = &isf.meta.IMPORTED else {
+    let Some(imported) = &isf.header.IMPORTED else {
         return Ok(());
     };
     for (name, image) in imported {
@@ -393,24 +393,21 @@ where
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input and records
-/// the producer feeding it - the node's pin producer, bridged through an
-/// explicit `DtnConvertTo` to the authoring type its shader type is fed by
-/// (e.g. Bool -> Int, Color -> Vec4). Returns the name the shader code (and render-size
-/// expressions) reads the input as. See `133-ISF Inputs as Boundary Ports.md`.
+/// the producer feeding it, bridged through an explicit `DtnConvertTo` to the
+/// authoring type its shader type is fed by (e.g. Bool -> Int, Color -> Vec4).
+/// See `133-ISF Inputs as Boundary Ports.md`.
 fn add_value_input(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     producer: OutputPin<TypedAtConstruction>,
     uniforms: &mut UniformProducers,
     graph: &mut IrGraph,
-) -> Result<String> {
-    let metadata = value_metadata_from_isf_metadata(&input.metadata)
+) -> Result<()> {
+    let metadata = value_metadata_of_input_type(&input.input_type)
         .with_context(|| format!("input '{}'", input.NAME))?;
-    let default_value = metadata.default_value();
-    let value_ref = ValueRef::from(&default_value);
 
     // See `40-Bool Input Global Variable.md`
-    let encoding = ubo_encoding(&value_ref).with_context(|| format!("input '{}'", input.NAME))?;
+    let encoding = ubo_encoding(&metadata).with_context(|| format!("input '{}'", input.NAME))?;
     let ubo_field_name = match encoding.logical_override {
         Some((logical_glsl_type, conversion_code)) => {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
@@ -430,23 +427,22 @@ fn add_value_input(
     let field_producer =
         convert_to_if_needed(graph, producer, encoding.stored_as.authoring_data_type())?;
     uniforms.push((ubo_field_name, field_producer));
-
-    Ok(input.NAME.clone())
+    Ok(())
 }
 
-/// The pin an ISF input declares on the node: named after the input, typed by
+/// The signature input an ISF input declares: named after the input, typed by
 /// its logical data type, carrying the label + metadata (range, default,
 /// options) from the ISF JSON. Image inputs get a plain `Image` pin; audio
 /// inputs get none (they become capture nodes, not pins).
 pub(super) fn input_pin_of_isf_input(
     input: &isf::VariableBlueprint,
 ) -> Result<Option<InputPin<TypedAtConstruction>>> {
-    Ok(match &input.metadata {
-        isf::Metadata::Image {} => Some(InputPin::new_typed(input.NAME.clone(), DataType::Image)),
-        isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => None,
+    Ok(match &input.input_type {
+        isf::InputType::Image {} => Some(InputPin::new_typed(input.NAME.clone(), DataType::Image)),
+        isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => None,
         _ => {
             let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
-            let metadata = value_metadata_from_isf_metadata(&input.metadata)
+            let metadata = value_metadata_of_input_type(&input.input_type)
                 .with_context(|| format!("input '{}'", input.NAME))?;
             let data_type = DataType::of_value(&metadata.default_value());
             Some(
@@ -461,9 +457,9 @@ pub(super) fn input_pin_of_isf_input(
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).
 /// Image/audio variants are handled as texture nodes elsewhere and must not reach
 /// here (the caller filters them out).
-fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadata> {
-    Ok(match meta {
-        isf::Metadata::Float {
+fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMetadata> {
+    Ok(match input_type {
+        isf::InputType::Float {
             DEFAULT,
             IDENTITY,
             MIN,
@@ -475,12 +471,12 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
             max: *MAX,
             ..Default::default()
         }),
-        isf::Metadata::Bool { DEFAULT, IDENTITY } => ValueMetadata::Bool(BoolMetadata {
+        isf::InputType::Bool { DEFAULT, IDENTITY } => ValueMetadata::Bool(BoolMetadata {
             default: DEFAULT.unwrap_or(BoolMetadata::default().default),
             identity: *IDENTITY,
         }),
-        isf::Metadata::Event {} => ValueMetadata::Event(EventMetadata {}),
-        isf::Metadata::Long {
+        isf::InputType::Event {} => ValueMetadata::Event(EventMetadata {}),
+        isf::InputType::Long {
             DEFAULT,
             IDENTITY,
             VALUES,
@@ -518,34 +514,46 @@ fn value_metadata_from_isf_metadata(meta: &isf::Metadata) -> Result<ValueMetadat
                 options,
             })
         }
-        isf::Metadata::Color { DEFAULT, IDENTITY } => ValueMetadata::Color(ColorMetadata {
+        isf::InputType::Color { DEFAULT, IDENTITY } => ValueMetadata::Color(ColorMetadata {
             default: DEFAULT
-                .map(|arr| {
-                    ColorValue::new(arr[0] as f32, arr[1] as f32, arr[2] as f32, arr[3] as f32)
+                .map(|components| {
+                    ColorValue::new(
+                        components[0] as f32,
+                        components[1] as f32,
+                        components[2] as f32,
+                        components[3] as f32,
+                    )
                 })
                 .unwrap_or(ColorMetadata::default().default),
-            identity: IDENTITY.map(|arr| {
-                ColorValue::new(arr[0] as f32, arr[1] as f32, arr[2] as f32, arr[3] as f32)
+            identity: IDENTITY.map(|components| {
+                ColorValue::new(
+                    components[0] as f32,
+                    components[1] as f32,
+                    components[2] as f32,
+                    components[3] as f32,
+                )
             }),
         }),
-        isf::Metadata::Point2D {
+        isf::InputType::Point2D {
             DEFAULT,
             IDENTITY,
             MIN,
             MAX,
         } => ValueMetadata::Vec2(Vec2Metadata {
             default: DEFAULT
-                .map(|arr| glam::DVec2::new(arr[0], arr[1]))
+                .map(|components| glam::DVec2::new(components[0], components[1]))
                 .unwrap_or(Vec2Metadata::default().default),
-            identity: IDENTITY.map(|arr| glam::DVec2::new(arr[0], arr[1])),
-            min: MIN.map(|arr| glam::DVec2::new(arr[0], arr[1])),
-            max: MAX.map(|arr| glam::DVec2::new(arr[0], arr[1])),
+            identity: IDENTITY.map(|components| glam::DVec2::new(components[0], components[1])),
+            min: MIN.map(|components| glam::DVec2::new(components[0], components[1])),
+            max: MAX.map(|components| glam::DVec2::new(components[0], components[1])),
         }),
-        isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. } => {
+        isf::InputType::Image {}
+        | isf::InputType::Audio { .. }
+        | isf::InputType::AudioFFT { .. } => {
             // Handled as texture nodes, not value input ports - the caller filters
             // these out before calling here.
             return Err(internal_error!(
-                "value_metadata_from_isf_metadata called with an image/audio input"
+                "value_metadata_of_input_type called with an image/audio input"
             ));
         }
     })

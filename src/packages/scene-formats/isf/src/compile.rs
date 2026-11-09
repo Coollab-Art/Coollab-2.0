@@ -24,7 +24,7 @@ use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
 use tracing::instrument;
-use utils::{Result, ResultExt, contains_keyword, unsupported_error, user_error};
+use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 use values::prelude::ColorValue;
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
@@ -48,7 +48,7 @@ pub(super) fn size_field_name(image: &str) -> String {
 /// One pin per ISF input, named after it, in INPUTS order.
 pub(crate) fn signature_of(isf: &isf::ParsedIsf) -> Result<Signature> {
     let inputs = isf
-        .meta
+        .header
         .INPUTS
         .iter()
         .filter_map(|input| input_pin_of_isf_input(input).transpose())
@@ -57,12 +57,6 @@ pub(crate) fn signature_of(isf: &isf::ParsedIsf) -> Result<Signature> {
         inputs,
         output: OutputPinSpec::new("image", DataType::Image),
     })
-}
-
-/// The ISF file's name without its `.fs` extension - what its sibling files are
-/// named after.
-pub(super) fn base_name_of(file_name: &str) -> &str {
-    file_name.strip_suffix(".fs").unwrap_or(file_name)
 }
 
 /// Applies only the fixes that don't need the image names. The image-call expansion
@@ -74,7 +68,7 @@ fn parse_and_adapt_isf_glsl(
 ) -> Result<ast::TranslationUnit> {
     // PASSINDEX in a directive can't be resolved (we preprocess with it undefined),
     // so reject it early on the raw source, before parsing strips directives.
-    check_no_pass_index_in_directives(raw_code)?;
+    verify_no_pass_index_in_directives(raw_code)?;
 
     let mut translation_unit =
         ast::parse(raw_code).with_context(|| format!("In the {stage:?} shader"))?;
@@ -102,7 +96,7 @@ fn parse_and_adapt_isf_glsl(
 /// We preprocess once with `PASSINDEX` undefined, so a directive branching on it would
 /// silently resolve to the wrong pass. Must run on the raw source, before parsing strips
 /// directives. See `79-GLSL AST.md`.
-fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
+fn verify_no_pass_index_in_directives(code: &str) -> Result<()> {
     for line in code.lines() {
         let trimmed = line.trim_start();
         let is_conditional_directive = trimmed.starts_with("#if")
@@ -120,7 +114,7 @@ fn check_no_pass_index_in_directives(code: &str) -> Result<()> {
 }
 
 fn determine_passes(isf: &isf::ParsedIsf) -> Vec<isf::Pass> {
-    let mut passes = match &isf.meta.PASSES {
+    let mut passes = match &isf.header.PASSES {
         Some(passes) if !passes.is_empty() => passes.clone(),
         _ => vec![isf::Pass::default()],
     };
@@ -194,7 +188,7 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
                 StateSpec::new(
                     StateId::named(target),
                     NonZeroUsize::MIN,
-                    flat_color_initial(ColorValue::new(0., 0., 0., 0.)),
+                    flat_color_initial(ColorValue::TRANSPARENT),
                 )
             });
             named_buffers.push(NamedBuffer {
@@ -321,7 +315,7 @@ pub(super) struct CompiledPasses {
 
 fn compile_passes(
     shader_code: &BuiltShaderCode,
-    num_passes: usize,
+    pass_count: usize,
     per_pass_render_size_field: &[String],
 ) -> Result<CompiledPasses> {
     let per_pass_defines = |pass_index: usize| {
@@ -335,7 +329,7 @@ fn compile_passes(
         defines
     };
 
-    let fragment_modules = (0..num_passes)
+    let fragment_modules = (0..pass_count)
         .map(|pass_index| {
             glsl_to_naga_module(
                 &shader_code.fragment,
@@ -347,7 +341,7 @@ fn compile_passes(
 
     let vertex_modules = if shader_code.has_custom_vertex_shader {
         // Custom vertex shader: compile per-pass (may use PASSINDEX / RENDERSIZE)
-        (0..num_passes)
+        (0..pass_count)
             .map(|pass_index| {
                 glsl_to_naga_module(
                     &shader_code.vertex,
@@ -363,7 +357,7 @@ fn compile_passes(
             naga::ShaderStage::Vertex,
             naga::FastHashMap::default(),
         )?;
-        vec![module; num_passes]
+        vec![module; pass_count]
     };
 
     Ok(CompiledPasses {
@@ -416,7 +410,7 @@ impl ShaderCodeBuilder {
         let texture_name = texture_binding_name(name);
         let sampler_name = sampler_binding_name(name);
 
-        // The texture's pixel size (`{name}CoollabSize`) is not declared here: it
+        // The texture's pixel size (`size_field_name`) is not declared here: it
         // is a field of the shared UBO emitted in `build`.
         self.texture_declarations += &format!(
             r"
@@ -441,7 +435,7 @@ layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sample
         self.image_functions += &format!(
             r"
 vec4 _coollab_sample_{name}(vec2 uv) {{
-    return texture(sampler2D({name}CoollabTexture, {name}CoollabSampler), uv);
+    return texture(sampler2D({texture_name}, {sampler_name}), uv);
 }}
 "
         );
@@ -451,6 +445,7 @@ vec4 _coollab_sample_{name}(vec2 uv) {{
     /// No letterboxing - UVs map 1:1 to the texture.
     pub(super) fn add_texture_2d(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
+        let size_name = size_field_name(name);
         // Per-image functions for sampling with Y-flip. ISF coordinates
         // (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in OpenGL
         // convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
@@ -465,10 +460,10 @@ vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
     return _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y));
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return _coollab_sample_{name}(vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
+    return _coollab_sample_{name}(vec2(coord.x, {size_name}.y - coord.y) / {size_name});
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_sample_{name}(vec2(coord.x, {name}CoollabSize.y - coord.y) / {name}CoollabSize);
+    return _coollab_sample_{name}(vec2(coord.x, {size_name}.y - coord.y) / {size_name});
 }}
 "
         );
@@ -486,10 +481,11 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     )]
     pub(super) fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
+        let size_name = size_field_name(name);
         self.image_functions += &format!(
             r"
 vec2 _coollab_letterbox_uv_{name}(vec2 norm_coord) {{
-    float img_aspect = {name}CoollabSize.x / {name}CoollabSize.y;
+    float img_aspect = {size_name}.x / {size_name}.y;
     float rdr_aspect = RENDERSIZE.x / RENDERSIZE.y;
     vec2 scale;
     vec2 offset;
@@ -524,6 +520,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     /// See `56-ISF Audio.md`.
     pub(super) fn add_texture_2d_audio_waveform(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
+        let size_name = size_field_name(name);
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
@@ -534,7 +531,7 @@ vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
     return _coollab_img_norm_pixel_{name}(coord);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return _coollab_img_norm_pixel_{name}(coord / {name}CoollabSize);
+    return _coollab_img_norm_pixel_{name}(coord / {size_name});
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     return _coollab_img_pixel_{name}(coord);
@@ -548,6 +545,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     /// See `56-ISF Audio.md`.
     pub(super) fn add_texture_2d_audio_raw(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
+        let size_name = size_field_name(name);
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
@@ -558,7 +556,7 @@ vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
     return _coollab_img_norm_pixel_{name}(coord);
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return _coollab_img_norm_pixel_{name}(coord / {name}CoollabSize);
+    return _coollab_img_norm_pixel_{name}(coord / {size_name});
 }}
 vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     return _coollab_img_pixel_{name}(coord);
@@ -569,8 +567,8 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
 
     pub(super) fn build(
         mut self,
-        mut fragment_tu: ast::TranslationUnit,
-        custom_vertex_tu: Option<ast::TranslationUnit>,
+        mut fragment_unit: ast::TranslationUnit,
+        custom_vertex_unit: Option<ast::TranslationUnit>,
         output_render_size_fields: &[String],
     ) -> Result<BuiltShaderCode> {
         // Shared preamble: the single UBO, texture bindings, per-image functions.
@@ -580,7 +578,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         //
         // The UBO holds the INPUT/builtin uniforms, every texture's pixel size,
         // and every distinct output render size in one block (members are
-        // global-scope identifiers, so `{name}CoollabSize`, the output-size fields,
+        // global-scope identifiers, so the texture sizes, the output-size fields,
         // and variable reads stay unqualified). All of it is frame-constant. Each
         // pass reads its own size via a compile-time `#define RENDERSIZE <field>`.
         let shared_ubo_declaration = {
@@ -625,18 +623,18 @@ layout (set = {SHARED_BIND_GROUP}, binding = {binding}) uniform {SHARED_UBO_NAME
 
         // The image-dependent ISF passes (the generic fixes already ran in
         // `parse_and_adapt_isf_glsl`).
-        let has_custom_vertex_shader = custom_vertex_tu.is_some();
-        apply_image_passes(&mut fragment_tu, &self.image_names)?;
-        let fragment_code = ast::emit(&fragment_tu);
+        let has_custom_vertex_shader = custom_vertex_unit.is_some();
+        apply_image_passes(&mut fragment_unit, &self.image_names)?;
+        let fragment_code = ast::emit(&fragment_unit);
 
-        let (vertex_code, vertex_count) = match custom_vertex_tu {
-            Some(mut vertex_tu) => {
-                apply_image_passes(&mut vertex_tu, &self.image_names)?;
+        let (vertex_code, vertex_count) = match custom_vertex_unit {
+            Some(mut vertex_unit) => {
+                apply_image_passes(&mut vertex_unit, &self.image_names)?;
                 // gl_Position is write-only in Vulkan/WGSL, but ISF vertex shaders read
                 // it back after isf_vertShaderInit() sets it. Redirect to a readable
                 // variable, then copy to gl_Position via the wrapper main() below.
-                rename_vertex_main(&mut vertex_tu);
-                let vertex_code = ast::emit(&vertex_tu);
+                rename_vertex_main(&mut vertex_unit);
+                let vertex_code = ast::emit(&vertex_unit);
                 (
                     format!(
                         "\
@@ -676,43 +674,43 @@ out vec4 gl_FragColor;
 
 /// Appends the whole compiled ISF `source`, parsed as `isf`, into `graph`
 /// (UBOs, pipelines, one render pass per PASS), returning the final pass's
-/// image. `file_name` scopes the variable ids it declares. `input_producers` feeds
-/// each ISF input, by name: every input of its [`signature_of`] needs one.
+/// image, and what compiled degraded (a pass reading a buffer no pass wrote
+/// yet this frame). `id_scope` scopes the variable ids it declares.
+/// `input_producers` feeds each ISF input, by name: every input of its
+/// [`signature_of`] needs one.
 #[instrument(level = "debug", skip_all)]
 pub(crate) fn add_isf_nodes(
     graph: &mut IrGraph,
     isf: &isf::ParsedIsf,
     source: &IsfSource<FileOnDisk>,
-    file_name: &str,
+    id_scope: &str,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-) -> Result<OutputPin<DtyImage>> {
-    let base_name = base_name_of(file_name);
-
+) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
     // `ShaderCodeBuilder::build`, once the image names are known.
-    let fragment_tu = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
-    let custom_vertex_tu = source
+    let fragment_unit = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
+    let custom_vertex_unit = source
         .vertex
         .as_deref()
         .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
         .transpose()?;
 
     // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
-    if custom_vertex_tu.is_none() && has_varying_declarations(&fragment_tu) {
+    if custom_vertex_unit.is_none() && has_varying_declarations(&fragment_unit) {
         return Err(user_error!(
-            "this ISF shader uses varying variables, but no vertex shader '{base_name}.vs' is next to it"
+            "this ISF shader uses varying variables, but has no vertex shader"
         )
-        .fix(format!("add the vertex shader '{base_name}.vs' that writes its varyings")));
+        .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
     }
 
     // Preprocessed, comment-free source used only for keyword detection (TIME,
     // FRAMEINDEX, ...); the actual transforms run on the ASTs above.
     let combined_code = {
-        let mut code = ast::emit(&fragment_tu);
-        if let Some(vertex_tu) = &custom_vertex_tu {
+        let mut code = ast::emit(&fragment_unit);
+        if let Some(vertex_unit) = &custom_vertex_unit {
             code.push('\n');
-            code.push_str(&ast::emit(vertex_tu));
+            code.push_str(&ast::emit(vertex_unit));
         }
         code
     };
@@ -740,27 +738,22 @@ pub(crate) fn add_isf_nodes(
         &named_buffers,
         input_producers,
         graph,
-        file_name,
+        id_scope,
     )?;
 
     let shader_code = code_builder.build(
-        fragment_tu,
-        custom_vertex_tu,
+        fragment_unit,
+        custom_vertex_unit,
         &output_render_size_field_names,
     )?;
-    // TODO(ISF) print shader code only when there is a compilation error of the shader
-    // println!("{}", shader_code.fragment);
 
-    // All passes compile from the same fragment source (only the PASSINDEX and
-    // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
-    // module serves for reflecting the UBO block's layout.
     let compiled_passes = compile_passes(
         &shader_code,
         passes.len(),
         &render_size_fields.per_pass_field,
     )?;
     let mut expansion = IsfExpansion::new(
-        file_name,
+        id_scope,
         &passes,
         &shared_image_entries,
         &value_input_producers,
@@ -768,15 +761,18 @@ pub(crate) fn add_isf_nodes(
     )?;
 
     // Built after the render-size expressions: the shared UBO's size fields reuse them.
-    let shared_ubo = expansion.shared_ubo(
+    let shared_ubo = expansion.add_shared_ubo(
         uniforms,
         &render_size_fields.output_fields,
+        // All passes compile from the same fragment source (only the PASSINDEX and
+        // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
+        // module serves for reflecting the UBO block's layout.
         &compiled_passes.fragment_modules[0],
     )?;
 
     // TODO(ISF) debug option to print the graph and surface the output
 
-    expansion.pass_nodes(
+    expansion.add_pass_nodes(
         compiled_passes,
         shader_code.vertex_count,
         &named_buffers,
@@ -792,7 +788,7 @@ mod tests {
     fn passindex_in_directive_is_rejected() {
         // A directive branching on PASSINDEX would bake in the wrong pass - reject it.
         assert!(
-            check_no_pass_index_in_directives("#if PASSINDEX == 0\nvoid main() {}\n#endif")
+            verify_no_pass_index_in_directives("#if PASSINDEX == 0\nvoid main() {}\n#endif")
                 .is_err()
         );
     }
@@ -801,7 +797,7 @@ mod tests {
     fn passindex_in_runtime_if_is_allowed() {
         // The spec-compliant usage: PASSINDEX in a runtime `if`, not a directive.
         assert!(
-            check_no_pass_index_in_directives("void main() { if (PASSINDEX == 0) {} }").is_ok()
+            verify_no_pass_index_in_directives("void main() { if (PASSINDEX == 0) {} }").is_ok()
         );
     }
 

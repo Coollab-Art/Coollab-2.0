@@ -222,7 +222,7 @@ impl DtnAllInOneComputePass {
 /// non-multiple stays at least `1/workgroup_size` away from one.
 // TODO(Compiler) do this in integer arithmetic once we have integer math nodes:
 // three nodes and a float round-trip for one integer division is a wart, and
-// `DtnMathExpression` is float-only today. See [[Integer Math Nodes]].
+// `DtnMathExpression` is float-only today. See `Integer Math Nodes.md`.
 fn workgroup_count_for(
     graph: &mut IrGraph,
     invocations: OutputPin<DtyInt>,

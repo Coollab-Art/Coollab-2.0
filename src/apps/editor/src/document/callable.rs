@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use utils::{Result, internal_error};
 
-/// Of what a scene's `CallableScene` is derived from: its name, its source,
+/// A hash of what a scene's `CallableScene` is derived from: its name, its source,
 /// and of each asset it reads what the derived scene reads - where its file
 /// is, its bytes' hash and its revision, bumped by a new file or a relink.
 /// Not where the file is copied in from, nor who refreshed it: finishing a
@@ -93,9 +93,6 @@ pub(super) fn refresh_callable_scenes(
         {
             continue;
         }
-        // TODO(Editor) show the scene's warnings (`CallableScene::warnings`,
-        // an ISF of an unsupported version read as V2) on the nodes placing
-        // it, as the library shows an entry's.
         callable_scenes.insert(*id, derive_scene(&scene.name, source, assets, source_hash));
         changed.insert(*id);
     }

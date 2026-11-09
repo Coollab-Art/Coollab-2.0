@@ -178,7 +178,7 @@ impl OpSwitcher {
             // performs is already a frame behind.
             // TODO(Switcher) one frame late: the incoming scene shows one frame at
             // the outgoing scene's time. The real fix is the variables rework -
-            // see [[Variable]] and [[Graph Warm-Up]].
+            // see `Variable.md` and `Graph Warm-Up.md`.
             let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
             let scene = self.scenes.get(shown.incoming).copied();
             let state = ctx.change_switcher_state()?;

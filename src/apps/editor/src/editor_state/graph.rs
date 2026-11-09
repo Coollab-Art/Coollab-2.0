@@ -44,7 +44,7 @@ fn node_location(error: &Error, node_ids: &[NodeId]) -> Option<Location> {
 
 /// The preview's compile in flight.
 pub(super) struct Compiling {
-    handle: TaskHandle<Simulation>,
+    handle: TaskHandle<(Simulation, Vec<Error>)>,
     /// The node each `UiNodeIndex` of the graph it builds stands for: where
     /// a failure points.
     node_ids: Vec<NodeId>,
@@ -62,7 +62,8 @@ impl Compiling {
 /// (`217-Instantiation Off the UI Thread.md`). A scene compiles the first time
 /// a graph placing it is built, and is shared by every compile after while
 /// the document keeps it. One at a time: a newer edit supersedes a compile
-/// still running, since its result would be stale on arrival.
+/// still running, since its result would be stale on arrival. Its output also
+/// holds the warnings of the scenes it placed, each pointing at its node.
 struct PreviewCompile {
     ui_graph: UiGraph,
     /// A clone of the document's: each scene's compile is shared with it.
@@ -81,7 +82,7 @@ impl std::fmt::Debug for PreviewCompile {
 }
 
 impl Task for PreviewCompile {
-    type Output = Simulation;
+    type Output = (Simulation, Vec<Error>);
 
     fn name(&self) -> String {
         "Compile the preview".to_owned()
@@ -127,12 +128,12 @@ impl Task for PreviewCompile {
 
     /// Not split into slices: the whole body runs on the Cpu lane, with a
     /// checkpoint between its three stages.
-    async fn run(self, task: TaskContext) -> Result<Simulation> {
-        let graph = build_data_graph(&self.ui_graph, &self.callable_scenes)?;
+    async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>)> {
+        let (graph, warnings) = build_data_graph(&self.ui_graph, &self.callable_scenes)?;
         task.checkpoint()?;
         let module = Arc::new(compiler::compile(Box::new(graph))?);
         task.checkpoint()?;
-        self.runtime.instantiate(module)
+        Ok((self.runtime.instantiate(module)?, warnings))
     }
 }
 
@@ -146,6 +147,7 @@ impl EditorState {
             // and nothing is wrong with a graph that is not compiled.
             self.compiling = None;
             self.errors.clear_status(&StatusKey::Compile);
+            self.show_scene_warnings(Vec::new(), &[]);
             return;
         };
         let (ui_graph, node_ids) = match self.document.to_ui_graph(root) {
@@ -200,10 +202,13 @@ impl EditorState {
             return;
         };
         match end {
-            TaskEnd::Done(simulation) => match self.apply_compiled(simulation) {
-                Ok(()) => self.errors.clear_status(&StatusKey::Compile),
-                Err(error) => self.errors.set_status(StatusKey::Compile, error, None),
-            },
+            TaskEnd::Done((simulation, warnings)) => {
+                self.show_scene_warnings(warnings, &node_ids);
+                match self.apply_compiled(simulation) {
+                    Ok(()) => self.errors.clear_status(&StatusKey::Compile),
+                    Err(error) => self.errors.set_status(StatusKey::Compile, error, None),
+                }
+            }
             // Cancelled from the monitor: the preview stays as it is until
             // the next edit. A superseded compile never gets here, since its
             // handle was replaced unread.
@@ -219,6 +224,29 @@ impl EditorState {
                 self.errors.set_status(StatusKey::Compile, error, location);
             }
         }
+    }
+
+    /// Each node's scene warnings, as built by `build_data_graph`, as its
+    /// status, replacing those of the last compile.
+    fn show_scene_warnings(&mut self, warnings: Vec<Error>, node_ids: &[NodeId]) {
+        let mut by_node: BTreeMap<NodeId, Vec<Error>> = BTreeMap::new();
+        for warning in warnings {
+            let node = warning.find::<AtNode>().and_then(|at| node_ids.get(at.0.0));
+            match node {
+                Some(node) => by_node.entry(*node).or_default().push(warning),
+                None => self.errors.report(warning, None),
+            }
+        }
+        let statuses = by_node.into_iter().filter_map(|(node, warnings)| {
+            let warning = Error::merged("the node's scene loaded with warnings", warnings)?;
+            Some((
+                StatusKey::SceneWarning(node),
+                warning,
+                Some(Location::node(node)),
+            ))
+        });
+        self.errors
+            .replace_statuses(|key| matches!(key, StatusKey::SceneWarning(_)), statuses);
     }
 
     /// A simulation built for a device lost since is installed too: the

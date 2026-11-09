@@ -15,33 +15,37 @@ pub struct UboEncoding {
     pub logical_override: Option<(&'static str, &'static str)>,
 }
 
-/// Errors for a CPU-only value (a string, a path), which has no GLSL encoding
-/// at all.
-pub fn ubo_encoding(value: &ValueRef) -> Result<UboEncoding> {
+/// The encoding of a value of the type `value_type` describes. Errors for a
+/// CPU-only value (a string, a path), which has no GLSL encoding at all.
+pub fn ubo_encoding(value_type: &ValueMetadata) -> Result<UboEncoding> {
     let stored = |stored_as| UboEncoding {
         stored_as,
         logical_override: None,
     };
-    Ok(match value {
-        ValueRef::Float(_) | ValueRef::Time(_) => stored(ShaderType::Float),
-        ValueRef::Int(_) | ValueRef::Enum(_) | ValueRef::FrameIndex(_) => stored(ShaderType::Int),
-        ValueRef::Vec2(_) => stored(ShaderType::Vec2),
-        ValueRef::Vec3(_) => stored(ShaderType::Vec3),
-        ValueRef::Vec4(_) | ValueRef::Color(_) | ValueRef::Date(_) => stored(ShaderType::Vec4),
-        ValueRef::ImageSize(_) | ValueRef::IVec2(_) => stored(ShaderType::IVec2),
-        ValueRef::IVec3(_) => stored(ShaderType::IVec3),
-        ValueRef::IVec4(_) => stored(ShaderType::IVec4),
-        ValueRef::Mat3(_) => stored(ShaderType::Mat3),
-        ValueRef::Mat4(_) => stored(ShaderType::Mat4),
+    Ok(match value_type {
+        ValueMetadata::Float(_) | ValueMetadata::Time(_) => stored(ShaderType::Float),
+        ValueMetadata::Int(_) | ValueMetadata::Enum(_) | ValueMetadata::FrameIndex(_) => {
+            stored(ShaderType::Int)
+        }
+        ValueMetadata::Vec2(_) => stored(ShaderType::Vec2),
+        ValueMetadata::Vec3(_) => stored(ShaderType::Vec3),
+        ValueMetadata::Vec4(_) | ValueMetadata::Color(_) | ValueMetadata::Date(_) => {
+            stored(ShaderType::Vec4)
+        }
+        ValueMetadata::ImageSize(_) | ValueMetadata::IVec2(_) => stored(ShaderType::IVec2),
+        ValueMetadata::IVec3(_) => stored(ShaderType::IVec3),
+        ValueMetadata::IVec4(_) => stored(ShaderType::IVec4),
+        ValueMetadata::Mat3(_) => stored(ShaderType::Mat3),
+        ValueMetadata::Mat4(_) => stored(ShaderType::Mat4),
         // GLSL forbids `bool` in a uniform block, so store a uint and rebuild.
-        ValueRef::Bool(_) | ValueRef::Event(_) => UboEncoding {
+        ValueMetadata::Bool(_) | ValueMetadata::Event(_) => UboEncoding {
             stored_as: ShaderType::Uint,
             logical_override: Some(("bool", "({name} != 0u)")),
         },
-        ValueRef::String(_) | ValueRef::RichText(_) | ValueRef::Path(_) => {
+        ValueMetadata::String(_) | ValueMetadata::RichText(_) | ValueMetadata::Path(_) => {
             return Err(internal_error!(
                 "a {} value is CPU-only and cannot be a uniform buffer field",
-                value.variant_name()
+                value_type.variant_name()
             ));
         }
     })

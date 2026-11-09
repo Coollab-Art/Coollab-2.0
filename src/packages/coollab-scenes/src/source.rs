@@ -7,10 +7,11 @@ use compiler::Signature;
 use image_file::ImageSource;
 use isf::IsfSource;
 use runtime::operations::Module;
-use scene_format::{FileOnDisk, SceneFormat, stable_source_hash};
+use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::path::Path;
+use strum::{EnumIter, IntoEnumIterator};
 use utils::{Error, Result, user_error};
 
 /// A scene's source, by format: the closed set of formats Coollab reads files
@@ -45,26 +46,38 @@ impl<Location> FileSource<Location> {
 }
 
 impl FileSource<FileOnDisk> {
-    /// Of what it holds and the bytes of the files it reads, not of where they
-    /// are: what tells a version from another. Stable across runs.
+    /// What tells a version from another: a change to what it holds or to the
+    /// bytes of a file it reads changes it, moving the files does not. Stored
+    /// in projects: a change to how a source serializes changes every stored
+    /// hash, and offers each library copy as an update, which is accepted
+    /// (`224-Scenes as Called Functions.md`).
     #[expect(
         clippy::unwrap_used,
         reason = "a source of strings and optional integers, whose maps are keyed by strings, always serializes"
     )]
     pub fn version_hash(&self) -> u64 {
         let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
-        stable_source_hash(&hashes).unwrap()
+        utils::stable_hash(&serde_json::to_string(&hashes).unwrap())
     }
 }
 
 /// The formats, each reading its own files: what `FileSource::read`
 /// dispatches on, listed once.
+#[derive(Clone, Copy, EnumIter)]
 enum Format {
     Isf,
     Image,
 }
 
 impl Format {
+    /// What a file of it is, to the user.
+    fn description(self) -> &'static str {
+        match self {
+            Format::Isf => "an ISF (`.fs`)",
+            Format::Image => "an image",
+        }
+    }
+
     fn of(path: &Path) -> Option<Self> {
         if IsfSource::<FileOnDisk>::recognizes(path) {
             Some(Format::Isf)
@@ -85,8 +98,9 @@ impl SceneFormat for FileSource<FileOnDisk> {
 
     fn read(path: &Path) -> Result<Self> {
         let format = Format::of(path).ok_or_else(|| {
+            let formats: Vec<&str> = Format::iter().map(Format::description).collect();
             user_error!("'{}' is not a file of a format we read", path.display())
-                .fix("import an ISF (`.fs`) or an image")
+                .fix(format!("import {}", formats.join(" or ")))
         })?;
         Ok(match format {
             Format::Isf => FileSource::Isf(IsfSource::read(path)?),
@@ -101,7 +115,7 @@ impl SceneFormat for FileSource<FileOnDisk> {
         }
     }
 
-    fn compile(&self, id_scope: &str) -> Result<Module> {
+    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)> {
         match self {
             FileSource::Isf(isf) => isf.compile(id_scope),
             FileSource::Image(image) => image.compile(id_scope),

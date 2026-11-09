@@ -169,7 +169,7 @@ impl PortableScene {
 }
 
 impl Origin {
-    /// Of what the scene held when it came in.
+    /// The `FileSource::version_hash` of what the scene held when it came in.
     pub fn version_hash(&self) -> u64 {
         match self {
             Origin::Library { version_hash, .. } | Origin::File { version_hash, .. } => {

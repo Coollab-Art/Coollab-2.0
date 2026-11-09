@@ -50,7 +50,7 @@ impl TypedDataNode for DtnLoadImage {
                     graph.add_node(decode)
                 },
             )),
-            Box::new(flat_color_initial(ColorValue::new(0., 0., 0., 0.))),
+            Box::new(flat_color_initial(ColorValue::TRANSPARENT)),
         );
         image.label = self.label;
         image.none_warning = Some(NoneWarning {

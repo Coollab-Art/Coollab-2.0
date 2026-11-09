@@ -19,8 +19,10 @@ pub struct OpLoadFile {
     // a variable) gets a version for its key: a table the app's watcher
     // feeds, since stat-ing it in the key pass is I/O on the UI thread.
     pub is_hot_reloaded: bool,
-    /// Of the file's bytes, when the compiler knows them: what keys the op,
-    /// with its path, instead of its instance and the files root.
+    /// The hash of the file's bytes, when the compiler knows them: what keys
+    /// the op, with its path, instead of its instance and the files root.
+    /// Stable across runs and machines (`utils::StableHasher`): two files with
+    /// the same bytes share it, whatever their path.
     pub content_hash: Option<u64>,
 }
 

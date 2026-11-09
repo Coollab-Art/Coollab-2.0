@@ -65,7 +65,7 @@ impl TypedDataNode for DtnRenderText {
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))));
+                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
 

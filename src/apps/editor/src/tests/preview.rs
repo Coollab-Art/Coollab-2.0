@@ -1,9 +1,10 @@
 use super::library_copies::render;
-use super::place;
 use super::project::folder;
+use super::{place, reload_node_file};
 use crate::command::commands;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
+use crate::errors::StatusKey;
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -17,6 +18,25 @@ fn a_shader_that_does_not_compile_is_the_users_error() {
 
     let error = editor.take_error().expect("the preview shows the error");
     assert_ne!(error.kind(), utils::ErrorKind::Internal);
+}
+
+/// A scene that compiles degraded still renders, and its node says why.
+#[test]
+fn a_scene_s_compile_warning_is_reported_on_its_node() {
+    const READS_EARLY: &str = r#"/*{ "PASSES": [{ "TARGET": "late" }, {}] }*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(late); }"#;
+    let mut editor = TestEditor::new();
+    reload_node_file(&mut editor, "reads_early.fs", READS_EARLY);
+    let node = place(&mut editor, "reads_early.fs", Pos2::ZERO);
+    editor.settle();
+    assert!(
+        editor
+            .errors
+            .status(&StatusKey::SceneWarning(node))
+            .is_some()
+    );
+    assert!(editor.errors.status(&StatusKey::Compile).is_none());
+    assert!(editor.take_error().is_some(), "the status was surfaced");
 }
 
 /// The PNGs come back from tasks that read the pixels back and encode them

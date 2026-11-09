@@ -62,7 +62,7 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment)
     };
     let albedo_color_attachment = make_transparent_color_attachment(graph);
@@ -118,7 +118,7 @@ fn lighting_pass(
     attachment.size.connect(render_size);
     attachment
         .clear_color
-        .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 0.0))));
+        .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
     pass.color_attachment.connect(graph.add_node(attachment));
     pass.input_pin("t_albedo")?
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;

@@ -14,7 +14,7 @@ use runtime::operations::AuthoredId;
 use runtime::operations::prelude::DtyImage;
 use scene_format::{CallableScenes, SceneId};
 use std::collections::HashMap;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 use values::prelude::ColorValue;
 
 /// Addresses a node within one [`UiGraph`].
@@ -26,7 +26,7 @@ pub struct UiNodeIndex(pub usize);
 pub struct UiNode {
     /// Distinguishes two placements of the same scene. It becomes the
     /// variable-ID scope of the pins left unwired, so two nodes sharing one
-    /// produce colliding variable IDs - see [[Node Identity]].
+    /// produce colliding variable IDs - see `Node Identity.md`.
     pub instance_label: String,
     /// Which node it is, across every edit: what its scene's state is kept
     /// under.
@@ -62,45 +62,54 @@ pub struct UiGraph {
 /// it - so this is slow, never for the UI thread - and once for every build
 /// against the same `scenes`. Input pins the user left unwired are filled in
 /// here: image pins with black, value pins with a blackboard variable the
-/// user can then drive.
-pub fn build_data_graph(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<DataGraph> {
+/// user can then drive. Also what each node's scene loaded or compiled
+/// differently from what it asked for, each warning pointing at its node.
+pub fn build_data_graph(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+) -> Result<(DataGraph, Vec<Error>)> {
     let mut graph = DataGraph::new();
     let mut producers: HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>> = HashMap::new();
+    let mut warnings = Vec::new();
 
     // Dependency-first, so a node's producers already have an address by the
     // time it is added: a `DataGraph` child may only reference earlier children.
     for index in upstream_of_root(ui_graph)? {
-        add_node(ui_graph, scenes, &mut graph, &mut producers, index).map_err(|error| {
+        let at_node = |error: Error| {
             let label = node_at(ui_graph, index).map_or("?", |node| node.instance_label.as_str());
             error
-                .context(format!("building the node '{label}'"))
+                .context(format!("the node '{label}'"))
                 .attach(AtNode(index))
-        })?;
+        };
+        let node_warnings = add_node(ui_graph, scenes, &mut graph, &mut producers, index)
+            .map_err(|error| at_node(error.context("building it")))?;
+        warnings.extend(node_warnings.into_iter().map(at_node));
     }
 
     let root = producers
         .get(&ui_graph.root)
         .internal_context("the graph has no output node")?;
     graph.set_output(root.clone());
-    Ok(graph)
+    Ok((graph, warnings))
 }
 
-/// Attached to an error raised while building one node - its scene's compile
-/// error included - so a UI can point at it. Found with
+/// Attached to an error or a warning raised while building one node - its
+/// scene's compile error included - so a UI can point at it. Found with
 /// `error.find::<AtNode>()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtNode(pub UiNodeIndex);
 
-/// One node into the graph, its inputs wired or filled in.
+/// One node into the graph, its inputs wired or filled in, and its scene's
+/// warnings.
 fn add_node(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     graph: &mut DataGraph,
     producers: &mut HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>>,
     index: UiNodeIndex,
-) -> Result<()> {
+) -> Result<Vec<Error>> {
     let ui_node = node_at(ui_graph, index)?;
-    let mut node = scenes.get(ui_node.scene)?.place(&ui_node.instance_label)?;
+    let (mut node, warnings) = scenes.get(ui_node.scene)?.place(&ui_node.instance_label)?;
     node.placed_by = Some(ui_node.authored_id);
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
@@ -122,7 +131,7 @@ fn add_node(
     plug_unwired_value_inputs_with_variables(graph, &mut node)?;
     // `DtnCall` has exactly one output, so it is this node's producer.
     producers.insert(index, graph.add_node(node));
-    Ok(())
+    Ok(warnings)
 }
 
 /// What an image pin the user left alone is fed.
@@ -248,11 +257,31 @@ void main() {
 void main() { gl_FragColor = not_declared_anywhere; }
 "#;
 
+    /// Its first pass reads the buffer the second writes: it compiles, with
+    /// a warning.
+    const READS_EARLY: &str = r#"/*
+{
+  "DESCRIPTION": "reads early",
+  "CATEGORIES": [],
+  "INPUTS": [],
+  "PASSES": [{ "TARGET": "first" }, { "TARGET": "second" }, {}]
+}
+*/
+void main() {
+    if (PASSINDEX == 0) {
+        gl_FragColor = IMG_THIS_PIXEL(second);
+    } else {
+        gl_FragColor = vec4(1.);
+    }
+}
+"#;
+
     const GENERATOR_ID: SceneId = SceneId::from_raw(1);
     const POST_ID: SceneId = SceneId::from_raw(2);
     const MISSING_ID: SceneId = SceneId::from_raw(3);
     const TRAIL_ID: SceneId = SceneId::from_raw(4);
     const BROKEN_ID: SceneId = SceneId::from_raw(5);
+    const READS_EARLY_ID: SceneId = SceneId::from_raw(6);
 
     /// What a project derives its scenes to, here ISFs.
     fn scenes() -> CallableScenes {
@@ -262,6 +291,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
             (POST_ID, "post.fs", POST_PROCESS),
             (TRAIL_ID, "trail.fs", TRAIL),
             (BROKEN_ID, "broken.fs", BROKEN),
+            (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
         ] {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
             scenes.insert(id, CallableScene::from_source(name, 0, isf));
@@ -286,7 +316,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
     }
 
     fn compile_against(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Module> {
-        let graph = build_data_graph(ui_graph, scenes)?;
+        let (graph, _) = build_data_graph(ui_graph, scenes)?;
         compiler::compile(Box::new(graph))
     }
 
@@ -303,7 +333,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
     /// Two placements of one ISF share the variable-ID scope of their unwired
     /// pins unless their labels differ, and codegen rejects the collision. The
     /// editor gives each placed node its own label precisely to avoid this -
-    /// see [[Node Identity]].
+    /// see `Node Identity.md`.
     #[test]
     fn two_placements_of_the_same_scene_compile() {
         let ui_graph = UiGraph {
@@ -463,6 +493,21 @@ void main() { gl_FragColor = not_declared_anywhere; }
         };
         let error = build_data_graph(&ui_graph, &scenes()).unwrap_err();
         assert_eq!(error.find::<AtNode>(), Some(&AtNode(UiNodeIndex(1))));
+    }
+
+    /// A scene that compiles degraded warns on the node placing it.
+    #[test]
+    fn a_scene_s_warning_points_at_its_node() {
+        let ui_graph = UiGraph {
+            nodes: vec![ui_node(READS_EARLY_ID, "reads early")],
+            connections: vec![],
+            root: UiNodeIndex(0),
+        };
+        let (_, warnings) = build_data_graph(&ui_graph, &scenes()).unwrap();
+        let [warning] = warnings.as_slice() else {
+            panic!("expected one warning, got {warnings:?}");
+        };
+        assert_eq!(warning.find::<AtNode>(), Some(&AtNode(UiNodeIndex(0))));
     }
 
     #[test]

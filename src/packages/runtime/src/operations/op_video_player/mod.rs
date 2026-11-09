@@ -3,7 +3,7 @@
 // Behind the `video` feature, and native only: FFmpeg doesn't build for a
 // browser. Elsewhere loading the op fails instead (`video_player_unsupported`).
 // TODO(Video) a browser backend (`HTMLVideoElement` or WebCodecs) once the
-// decoder has had its dedicated pass - see [[Video Playback]].
+// decoder has had its dedicated pass - see `Video Playback.md`.
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 mod ffmpeg;
 

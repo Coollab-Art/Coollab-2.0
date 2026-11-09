@@ -24,7 +24,7 @@ pub struct Session {
     presence: Presence,
     /// `None` until the session started, and once it ended.
     heartbeats: Option<TaskHandle<()>>,
-    /// Of the others' files; `None` until built, off the UI thread.
+    /// Watches the others' files; `None` until built, off the UI thread.
     watcher: Option<Arc<foldwatch::Watcher>>,
     /// What each other session last said, by session: its newest heartbeat.
     heard_from: BTreeMap<String, Heartbeat>,

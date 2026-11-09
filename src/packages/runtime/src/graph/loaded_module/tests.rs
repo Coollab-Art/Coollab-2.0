@@ -184,7 +184,7 @@ fn load_image(
             ..Function::default()
         })
         .unwrap();
-    let transparent = Value::Color(ColorValue::new(0., 0., 0., 0.));
+    let transparent = Value::Color(ColorValue::TRANSPARENT);
     let nothing = functions.add(color_at_render_size(transparent)).unwrap();
     [
         Operation::LoadFile(OpLoadFile {

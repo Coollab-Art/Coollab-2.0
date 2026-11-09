@@ -17,7 +17,8 @@ pub struct Asset {
     /// project it was pasted from. `None` once moved in, or for a link. What
     /// the scene came from - and updates from - is its scene's origin.
     pub copy_from: Option<PathBuf>,
-    /// Of the bytes a stored file holds: what tells an asset it can share, and
+    /// The hash of the bytes a stored file holds, stable across runs and
+    /// machines (`utils::StableHasher`): what tells an asset it can share, and
     /// a file that is not the one the project expects. `None` for a link,
     /// which changes under the project.
     #[serde(with = "utils::optional_hash_as_string")]

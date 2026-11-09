@@ -61,6 +61,9 @@ pub enum StatusKey {
     NodeFolder,
     /// A value set on one of the node's pins no longer fits it.
     PinValue(NodeId),
+    /// The node's scene loaded or compiled degraded: an ISF of an unsupported
+    /// version read as V2, a pass reading a buffer no pass wrote yet.
+    SceneWarning(NodeId),
     /// A file of the project is nowhere: one status per file, on every node
     /// using it.
     MissingFile(AssetId),

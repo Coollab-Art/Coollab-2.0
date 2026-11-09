@@ -84,7 +84,7 @@ fn redo(editor: &mut TestEditor) {
 
 /// `content` loaded as the node file `name`, as the watcher hands an edit on.
 fn reload_node_file(editor: &mut TestEditor, name: &str, content: &str) {
-    let (entry, warnings) = coollab_scenes::SceneInLibrary::parse_isf(
+    let (entry, warnings) = coollab_scenes::SceneInLibrary::read_isf_beside(
         std::path::Path::new("nodes"),
         &def_id(name),
         content,
@@ -109,7 +109,7 @@ fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
         .collect()
 }
 
-/// Of every scene.
+/// The wires of every scene.
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     editor
         .document()

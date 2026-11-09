@@ -18,7 +18,7 @@ use runtime::operations::Module;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result};
 
 /// Implemented by a format's source type: a value holding one scene of the
 /// format, its files located on disk - what a library reads and what
@@ -46,14 +46,17 @@ pub trait SceneFormat:
     ///
     /// `id_scope` scopes the ids of the variables the scene's function
     /// declares (an ISF's `TIME`): two scenes compiled with the same one
-    /// share them. Not its states' (a `PERSISTENT` buffer), which only have
-    /// to be unique within the function, each call keeping its own.
+    /// share them. The ids of its states (a `PERSISTENT` buffer) are not
+    /// scoped: each only has to be unique within the function, each call
+    /// keeping its own.
     fn signature(&self, id_scope: &str) -> Result<(Signature, Vec<Error>)>;
 
     /// `self` compiled to a module of its own whose entry takes and returns
     /// what [`Self::signature`] says, the ids it declares scoped by
-    /// `id_scope`: slow, never on the UI thread.
-    fn compile(&self, id_scope: &str) -> Result<Module>;
+    /// `id_scope`: slow, never on the UI thread. Also what compiled
+    /// degraded (an ISF pass reading a buffer no pass wrote yet), for the
+    /// app to show.
+    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)>;
 }
 
 /// A file a scene reads, where its holder found it: where it is, and what it
@@ -69,9 +72,10 @@ pub trait SceneFormat:
 pub struct FileOnDisk {
     /// Relative to where the runtime reads files from, or absolute.
     pub path: PathBuf,
-    /// Of its bytes. Always known for a file a library read; `None` for a file
-    /// that can change under its holder, a linked asset: read again by every
-    /// new instance of the graph instead.
+    /// Stable across runs and machines (`utils::StableHasher`): two files with
+    /// the same bytes share it, whatever their path. Always known for a file a
+    /// library read; `None` for a file that can change under its holder, a
+    /// linked asset: read again by every new instance of the graph instead.
     #[serde(with = "utils::optional_hash_as_string")]
     #[schemars(with = "Option<String>")]
     pub content_hash: Option<u64>,
@@ -87,16 +91,4 @@ impl FileOnDisk {
             content_hash: Some(content_hash),
         })
     }
-}
-
-/// Of a scene's source, its files located by their hashes rather than by
-/// where they are - so a change to the source or to the bytes of a file it
-/// reads is a change to the scene, and moving the files is not: what tells a
-/// version from another. Stable across runs and machines.
-pub fn stable_source_hash(source_with_file_hashes: &impl Serialize) -> Result<u64> {
-    // A serialization is deterministic for a given type, which is all a hash
-    // compared within one version of Coollab needs.
-    let serialized = serde_json::to_string(source_with_file_hashes)
-        .internal_context("could not serialize a scene's source to hash it")?;
-    Ok(utils::stable_hash(&serialized))
 }

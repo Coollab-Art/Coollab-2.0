@@ -334,7 +334,7 @@ void main() { gl_FragColor = vec4(1.0); }
                     root: UiNodeIndex(0),
                 };
                 build_data_graph(&ui_graph, document.callable_scenes())
-                    .and_then(|graph| compiler::compile(Box::new(graph)))
+                    .and_then(|(graph, _)| compiler::compile(Box::new(graph)))
                     .err()
                     .map(|error| format!("{}: {error}", entry.name))
             })

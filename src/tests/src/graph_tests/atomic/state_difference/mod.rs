@@ -37,7 +37,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let state = StateSpec::<DtyImage>::new(
         StateId(0),
         NonZeroUsize::MIN,
-        flat_color_initial(ColorValue::new(0., 0., 0., 0.)),
+        flat_color_initial(ColorValue::TRANSPARENT),
     );
     {
         let mut write = DtnStateWrite::new(&state);
@@ -77,7 +77,7 @@ void main() {
                 files: BTreeMap::new(),
             },
         );
-        let mut difference = scene.place("difference")?;
+        let (mut difference, _) = scene.place("difference")?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference)

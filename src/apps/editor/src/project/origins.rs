@@ -105,7 +105,8 @@ impl Origins {
 pub struct FoundFile {
     pub asset: AssetId,
     pub path: PathBuf,
-    /// Of its bytes.
+    /// Stable across runs and machines (`utils::StableHasher`): two files with
+    /// the same bytes share it, whatever their path.
     #[serde(with = "utils::hash_as_string")]
     #[schemars(with = "String")]
     pub content_hash: u64,

@@ -105,6 +105,8 @@ void main() {{
                 ))
             })
             .collect::<Result<HashMap<_, _>>>()?;
-        add_isf_nodes(graph, &isf, &source, "side_by_side.fs", &input_producers)
+        // Single pass: nothing compiles degraded.
+        let (image, _) = add_isf_nodes(graph, &isf, &source, "side_by_side", &input_producers)?;
+        Ok(image)
     }
 }

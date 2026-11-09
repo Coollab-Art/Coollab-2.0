@@ -19,7 +19,7 @@ use scene_format::{FileOnDisk, SceneFormat};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use utils::{OptionExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Hierarchical catalog of the entries discovered on disk (Tab -> Category ->
 /// Entry), in the libraries' folders: the ones we ship, and the user's.
@@ -72,25 +72,20 @@ pub struct SceneInLibrary {
 }
 
 impl SceneInLibrary {
-    /// The entry at `id`, read from the file at its place in the library whose
-    /// folder is `root`, with the files beside it it reads - the slow half of
-    /// a hot-reload, which needs no library and so runs off the thread that
-    /// owns it. A file that no longer parses is rejected here rather than
-    /// reaching the editor half-built. Also what loaded differently from what
-    /// the file asked for, for the app to show.
-    pub fn read(root: &Path, id: &SceneInLibraryId) -> utils::Result<(Self, Vec<utils::Error>)> {
+    /// The entry at `id`, read with the files beside it it reads; an error if
+    /// its signature does not load. Also what loaded differently than the file
+    /// asked for.
+    pub fn read(root: &Path, id: &SceneInLibraryId) -> Result<(Self, Vec<Error>)> {
         let path = root.join(&id.tab).join(&id.category).join(&id.name);
         Self::from_source(id, FileSource::read(&path)?)
     }
 
-    /// The ISF entry at `id` holding `fragment`, in the library whose folder is
-    /// `root`, with the files beside its place it reads: [`Self::read`] for a
-    /// caller holding the text - a test, mostly.
-    pub fn parse_isf(
+    /// [`Self::read`] for a caller holding the fragment's text.
+    pub fn read_isf_beside(
         root: &Path,
         id: &SceneInLibraryId,
         fragment: &str,
-    ) -> utils::Result<(Self, Vec<utils::Error>)> {
+    ) -> Result<(Self, Vec<Error>)> {
         let folder = root.join(&id.tab).join(&id.category);
         let source = IsfSource::read_beside(&folder, &id.name, fragment)?;
         Self::from_source(id, FileSource::Isf(source))
@@ -101,7 +96,7 @@ impl SceneInLibrary {
     pub fn from_source(
         id: &SceneInLibraryId,
         source: FileSource<FileOnDisk>,
-    ) -> utils::Result<(Self, Vec<utils::Error>)> {
+    ) -> Result<(Self, Vec<Error>)> {
         let (signature, warnings) = source.signature(&id.name)?;
         let entry = Self {
             id: id.clone(),
@@ -173,22 +168,26 @@ impl SceneInLibraryId {
     }
 
     /// Expects the layout `<root>/<tab>/<category>/<name>`.
-    pub fn from_path(
-        path: &std::path::Path,
-        library: Library,
-        root: &std::path::Path,
-    ) -> utils::Result<Self> {
+    pub fn from_path(path: &Path, library: Library, root: &Path) -> Result<Self> {
         let relative = path.strip_prefix(root).map_err(|_| {
             internal_error!(
-                "Node path '{}' is not inside the library folder '{}'",
+                "the scene file '{}' is not inside the library folder '{}'",
                 path.display(),
                 root.display()
             )
         })?;
-        let components: Vec<&str> = relative
+        let components = relative
             .components()
-            .map(|c| c.as_os_str().to_str().unwrap_or(""))
-            .collect();
+            .map(|component| {
+                component
+                    .as_os_str()
+                    .to_str()
+                    .with_context(|| {
+                        format!("the library path '{}' is not valid UTF-8", path.display())
+                    })
+                    .fix("rename it with plain characters")
+            })
+            .collect::<Result<Vec<&str>>>()?;
         if components.len() != 3 {
             return Err(user_error!(
                 "the library file '{}' is not in a '<tab>/<category>/' folder of the library folder",
@@ -236,18 +235,18 @@ impl SceneLibrary {
     }
 
     /// Parses `fragment` as an ISF and inserts or updates the entry at `id`:
-    /// what [`SceneInLibrary::parse_isf`] then [`Self::add_or_replace_entry`] do,
+    /// what [`SceneInLibrary::read_isf_beside`] then [`Self::add_or_replace_entry`] do,
     /// for a caller with nothing to keep off the thread that owns the library.
     /// Returns what loaded differently than the file asked for.
     pub fn add_or_replace_isf(
         &mut self,
         id: &SceneInLibraryId,
         fragment: String,
-    ) -> utils::Result<Vec<utils::Error>> {
+    ) -> Result<Vec<Error>> {
         let root = self
             .root(id.library)
             .with_internal_context(|| format!("no folder for the {:?} library", id.library))?;
-        let (entry, warnings) = SceneInLibrary::parse_isf(root, id, &fragment)?;
+        let (entry, warnings) = SceneInLibrary::read_isf_beside(root, id, &fragment)?;
         self.add_or_replace_entry(entry);
         Ok(warnings)
     }
@@ -292,16 +291,18 @@ impl SceneLibrary {
             .add_or_replace_entry(entry);
     }
 
-    /// A shipped entry the removed one hid shows again.
+    /// A shipped entry the removed one hid shows again. Removing an entry the
+    /// library lacks changes nothing, not even the revision.
     pub fn remove_entry(&mut self, id: &SceneInLibraryId) {
-        self.revision += 1;
         if let Some(position) = self.shadowed.iter().position(|shadowed| shadowed.id == *id) {
             self.shadowed.remove(position);
+            self.revision += 1;
             return;
         }
         if self.take_shown(id).is_none() {
             return;
         }
+        self.revision += 1;
         if let Some(position) = self
             .shadowed
             .iter()
@@ -328,26 +329,34 @@ impl SceneLibrary {
             .find(|entry| entry.id.name == id.name)
     }
 
+    /// The shown entry, if it is exactly `id` (library included). A category,
+    /// then a tab, it leaves empty goes, as a fresh load would never make it.
     fn take_shown(&mut self, id: &SceneInLibraryId) -> Option<SceneInLibrary> {
-        let category = self
-            .tabs
-            .iter_mut()
-            .find(|tab| tab.name == id.tab)?
+        let tab_position = self.tabs.iter().position(|tab| tab.name == id.tab)?;
+        let tab = self.tabs.get_mut(tab_position)?;
+        let category_position = tab
             .categories
-            .iter_mut()
-            .find(|category| category.name == id.category)?;
+            .iter()
+            .position(|category| category.name == id.category)?;
+        let category = tab.categories.get_mut(category_position)?;
         let position = category.entries.iter().position(|entry| entry.id == *id)?;
-        Some(category.entries.remove(position))
+        let taken = category.entries.remove(position);
+        if category.entries.is_empty() {
+            tab.categories.remove(category_position);
+            if tab.categories.is_empty() {
+                self.tabs.remove(tab_position);
+            }
+        }
+        Some(taken)
     }
 
-    /// Changes whenever a node is added, replaced or removed.
+    /// Changes whenever an entry is added, replaced or removed.
     pub fn revision(&self) -> u64 {
         self.revision
     }
 
-    /// Resolve a `SceneInLibraryId` to its entry, shown or shadowed.
-    /// Returns `None` if no node matches (e.g. the library was hot-reloaded and
-    /// the node was removed/renamed).
+    /// Shown or shadowed; `None` when no entry has that id (e.g. removed or
+    /// renamed by a hot-reload).
     pub fn find(&self, id: &SceneInLibraryId) -> Option<&SceneInLibrary> {
         self.shown_at(id)
             .filter(|shown| shown.id == *id)
@@ -364,8 +373,7 @@ impl SceneLibrary {
     }
 }
 
-/// Inserted in name order, so the caller gets the tab back by *searching* for
-/// it: sorting moves it, and the one just pushed is not the last one after.
+/// Kept in name order: inserted at its position.
 // TODO(Compiler) add a "priority" to tabs and sort according to that
 fn get_or_create_tab_mut<'a>(tabs: &'a mut Vec<Tab>, tab_name: &str) -> &'a mut Tab {
     let position = match tabs.binary_search_by(|tab| tab.name.as_str().cmp(tab_name)) {
@@ -386,8 +394,7 @@ impl Tab {
         }
     }
 
-    /// Inserted in name order, and found again by searching - see
-    /// `get_or_create_tab_mut`.
+    /// Kept in name order: inserted at its position.
     // TODO(Compiler) add a "priority" to categories and sort according to that
     fn get_or_create_category_mut(&mut self, category_name: &str) -> &mut Category {
         let position = match self
@@ -413,7 +420,7 @@ impl Category {
         }
     }
 
-    // TODO(Compiler) add a "priority" to nodes and sort according to that?
+    // TODO(Compiler) add a "priority" to entries and sort according to that?
     fn add_or_replace_entry(&mut self, entry: SceneInLibrary) {
         match self
             .entries
@@ -522,10 +529,10 @@ void main() { gl_FragColor = vec4(0.0); }
         );
     }
 
-    /// A shader saved mid-edit must be rejected rather than listed as a node
-    /// with no pins, which the editor would draw and the user would wire up.
+    /// A shader saved mid-edit must be rejected rather than listed as an
+    /// entry with no pins, which the editor would draw and the user would wire up.
     #[test]
-    fn a_node_that_does_not_parse_is_rejected() {
+    fn an_entry_that_does_not_parse_is_rejected() {
         let mut lib = library();
         let id = entry_id("2D", "Test", "broken");
         assert!(lib.add_or_replace_isf(&id, "not an ISF".into()).is_err());
@@ -542,15 +549,21 @@ void main() { gl_FragColor = vec4(0.0); }
         lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
         let revision = lib.revision();
 
-        let (same, _) =
-            SceneInLibrary::parse_isf(lib.root(Library::Shipped).unwrap(), &id, GENERATOR_ISF)
-                .unwrap();
+        let (same, _) = SceneInLibrary::read_isf_beside(
+            lib.root(Library::Shipped).unwrap(),
+            &id,
+            GENERATOR_ISF,
+        )
+        .unwrap();
         lib.add_or_replace_entry(same);
         assert_eq!(lib.revision(), revision);
 
-        let (changed, _) =
-            SceneInLibrary::parse_isf(lib.root(Library::Shipped).unwrap(), &id, POST_PROCESS_ISF)
-                .unwrap();
+        let (changed, _) = SceneInLibrary::read_isf_beside(
+            lib.root(Library::Shipped).unwrap(),
+            &id,
+            POST_PROCESS_ISF,
+        )
+        .unwrap();
         lib.add_or_replace_entry(changed);
         assert_ne!(lib.revision(), revision);
         assert_eq!(input_pins(&lib, &id).len(), 1);
@@ -566,12 +579,43 @@ void main() { gl_FragColor = vec4(0.0); }
     }
 
     #[test]
+    fn removing_an_unknown_entry_keeps_the_revision() {
+        let mut lib = library();
+        lib.add_or_replace_isf(&entry_id("2D", "Test", "node"), GENERATOR_ISF.into())
+            .unwrap();
+        let revision = lib.revision();
+        lib.remove_entry(&entry_id("2D", "Test", "missing"));
+        assert_eq!(lib.revision(), revision);
+    }
+
+    /// A fresh load makes a category only from its entries.
+    #[test]
+    fn removing_the_last_entry_of_a_category_removes_the_category() {
+        let mut lib = library();
+        let kept = entry_id("2D", "Kept", "node");
+        let removed = entry_id("2D", "Emptied", "node");
+        lib.add_or_replace_isf(&kept, GENERATOR_ISF.into()).unwrap();
+        lib.add_or_replace_isf(&removed, GENERATOR_ISF.into())
+            .unwrap();
+        lib.remove_entry(&removed);
+        let categories: Vec<&str> = lib.tabs()[0]
+            .categories
+            .iter()
+            .map(|category| category.name.as_str())
+            .collect();
+        assert_eq!(categories, vec!["Kept"]);
+
+        lib.remove_entry(&kept);
+        assert!(lib.tabs().is_empty());
+    }
+
+    #[test]
     fn find_returns_none_for_unknown_id() {
         assert!(library().find(&entry_id("2D", "Test", "missing")).is_none());
     }
 
     #[test]
-    fn add_two_nodes_in_same_category_keeps_them_sorted() {
+    fn add_two_entries_in_same_category_keeps_them_sorted() {
         let mut lib = library();
         lib.add_or_replace_isf(&entry_id("2D", "Test", "zebra"), GENERATOR_ISF.into())
             .unwrap();
@@ -644,7 +688,7 @@ void main() { gl_FragColor = vec4(0.0); }
         assert!(SceneInLibraryId::from_path(&path, Library::Shipped, &root).is_err());
     }
 
-    /// An edited vertex shader is a new version of its node, so a project's
+    /// An edited vertex shader is a new version of its scene, so a project's
     /// copy of it offers the update.
     #[test]
     fn the_version_hash_covers_the_vertex_shader() {
@@ -653,7 +697,8 @@ void main() { gl_FragColor = vec4(0.0); }
         std::fs::create_dir_all(&folder).unwrap();
         let id = entry_id("2D", "Test", "a.fs");
         let hash = || {
-            let (entry, _) = SceneInLibrary::parse_isf(root.path(), &id, GENERATOR_ISF).unwrap();
+            let (entry, _) =
+                SceneInLibrary::read_isf_beside(root.path(), &id, GENERATOR_ISF).unwrap();
             entry.source().version_hash()
         };
         let without = hash();

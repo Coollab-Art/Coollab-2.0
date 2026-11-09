@@ -1,11 +1,12 @@
-//! Shadertoy shaders as a scene format. Entry point: [`DtnShadertoy`], the
-//! composite node built from a shader's `mainImage` source.
+//! A Shadertoy shader (`mainImage`) as a composite node, [`DtnShadertoy`];
+//! not yet a `SceneFormat`.
 
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::{
     DtnConstant, DtnConvertTimeToFloat, DtnRenderSize, DtnVariable, IrGraph, UniformProducers,
 };
 use compiler::pin::{IntoOutputPin, OutputPin, OutputPinSpec};
+use runtime::DATE_ID;
 use runtime::operations::{
     prelude::{
         DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, ShaderType, TimeComponent, TimeUnit,
@@ -32,11 +33,7 @@ use glsl_utils::{
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const TRANSPARENT: ColorValue = ColorValue::new(0.0, 0.0, 0.0, 0.0);
 
-// TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
-// GLSL) once our naga fork is bumped to match wgpu's naga version, so we
-// don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
 /// uniforms become blackboard variables); one image output.
@@ -80,38 +77,17 @@ fn parse_and_adapt_shadertoy_glsl(
     Ok(translation_unit)
 }
 
-struct ShaderCodeBuildOutput {
-    code_builder: ShaderCodeBuilder,
-    uniforms: UniformProducers,
-}
-
-fn build_shader_code(
-    combined_code: &str,
-    graph: &mut IrGraph,
-    name: &str,
-) -> Result<ShaderCodeBuildOutput> {
-    let mut code_builder = ShaderCodeBuilder::default();
-    let mut uniforms = UniformProducers::new();
-
-    add_builtin_shadertoy_uniforms(combined_code, name, &mut code_builder, &mut uniforms, graph)?;
-
-    Ok(ShaderCodeBuildOutput {
-        code_builder,
-        uniforms,
-    })
-}
-
 pub(crate) fn add_builtin_shadertoy_uniforms(
     shader_code: &str,
-    name: &str,
+    id_scope: &str,
     code_builder: &mut ShaderCodeBuilder,
     uniforms: &mut UniformProducers,
     graph: &mut IrGraph,
 ) -> Result<()> {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
-    // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
+    // TODO(Shadertoy) by-name match, not scope-aware: a user variable named iTime/iFrame/iDate
     // would spuriously emit the builtin uniform. Fixing needs AST scope analysis (a naive
-    // AST identifier scan has the same false positive); doesn't occur in real ISF shaders.
+    // AST identifier scan has the same false positive); doesn't occur in real Shadertoy shaders.
     // See `79-GLSL AST.md`.
 
     // TODO(Shadertoy) support all these inputs:
@@ -125,7 +101,7 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
     let uses_timedelta = contains_keyword(shader_code, "iTimeDelta");
     let uses_framerate = contains_keyword(shader_code, "iFrameRate");
     if uses_time || uses_timedelta || uses_framerate {
-        let time_variable_id = VariableId::stable("Time", name, "TIME");
+        let time_variable_id = VariableId::stable("Time", id_scope, "TIME");
         let time = graph.add_node(DtnVariable::<DtyTime>::new(
             time_variable_id,
             NamedVariable {
@@ -179,7 +155,7 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
     }
 
     if contains_keyword(shader_code, "iFrame") {
-        let frame_index_variable_id = VariableId::stable("FrameIndex", name, "FRAMEINDEX");
+        let frame_index_variable_id = VariableId::stable("FrameIndex", id_scope, "FRAMEINDEX");
         let producer = graph.add_node(DtnVariable::<DtyFrameIndex>::new(
             frame_index_variable_id,
             NamedVariable {
@@ -202,7 +178,7 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
 
     if contains_keyword(shader_code, "iDate") {
         let producer = graph.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
-            "/Exposed/date".to_owned(),
+            DATE_ID.to_owned(),
         )));
         add_builtin_uniform(
             code_builder,
@@ -264,9 +240,6 @@ fn add_builtin_uniform(
 // TODO(Shadertoy) this struct is currently duplicated with ISF
 pub(crate) struct ShaderCodeBuilder {
     ubo_fields: String,
-    /// Declarations for types whose GLSL type differs from UBO representation
-    /// (e.g. bool stored as uint). See `40-Bool Input Global Variable.md`.
-    pub(crate) ubo_type_conversions: String,
 }
 
 impl ShaderCodeBuilder {
@@ -287,20 +260,13 @@ layout (set = {BIND_GROUP_INDEX}, binding = 0) uniform {UBO_NAME} {{
 }};"
             )
         };
-        let ubo_type_conversions = &self.ubo_type_conversions;
-        let shared_preamble = format!(
-            r"
-{ubo_declaration}
-{ubo_type_conversions}
-"
-        );
 
-        // HACK(Shadertoy) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that ISF shaders expect
+        // HACK(Shadertoy) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that Shadertoy shaders expect
         let fragment = format!(
             "\
 out vec4 _coollab_OutColor;
 #define gl_FragCoord vec4(gl_FragCoord.x, iResolution.y - gl_FragCoord.y, gl_FragCoord.zw) // TODO(Shadertoy) TODO(ISF) Do we really need this hack ? Can't we just flip the image afterwards or something?
-{shared_preamble}
+{ubo_declaration}
 {fragment_code}
 void main()
 {{
@@ -318,23 +284,22 @@ impl TypedDataNode for DtnShadertoy {
     type Outputs = Result<OutputPin<DtyImage>>;
     /// Compiles the Shadertoy GLSL and appends the fullscreen pass rendering it.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
-        // image-dependent passes (image-call expansion, sampler aliasing) run later in
-        // `ShaderCodeBuilder::build`, once the image names are known.
-        let fragment_tu =
+        // Parse once and apply the foreign-GLSL fixes.
+        let fragment_unit =
             parse_and_adapt_shadertoy_glsl(&self.shader_code, naga::ShaderStage::Fragment)?;
 
-        let name = "some_shadertoy"; // TODO(Shadertoy)
+        let id_scope = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy shares this scope, so their iTime/iFrame variables collide; give DtnShadertoy a real one
 
-        let fragment_code = ast::emit(&fragment_tu);
+        let fragment_code = ast::emit(&fragment_unit);
 
-        let ShaderCodeBuildOutput {
-            code_builder,
-            uniforms,
-        } = build_shader_code(
+        let mut code_builder = ShaderCodeBuilder::default();
+        let mut uniforms = UniformProducers::new();
+        add_builtin_shadertoy_uniforms(
             &fragment_code, // TODO(Shadertoy) can receive the ast, don't re-convert to glsl code
+            id_scope,
+            &mut code_builder,
+            &mut uniforms,
             graph,
-            name,
         )?;
 
         let shader_code = code_builder.build(&fragment_code)?;
@@ -344,20 +309,23 @@ impl TypedDataNode for DtnShadertoy {
             naga::ShaderStage::Fragment,
             Default::default(),
         )?;
-        // TODO(ISF) debug option to print the graph and surface the output
+        // TODO(Shadertoy) debug option to print the graph and surface the output
 
         // The composite reflects the same UBO block out of the fragment WGSL and
         // builds it, so each `uniforms` producer connects to its field by name.
+        // TODO(Shadertoy) switch the shader code from WGSL to ShaderSource::Naga (or keep
+        // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
+        // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
         let mut pass =
             DtnFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
-        pass.label = Some(format!("'{name}'"));
+        pass.label = Some(format!("'{id_scope}'"));
         let render_size = graph.add_node(DtnRenderSize);
         let color_attachment = {
             let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
-                .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
+                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
             graph.add_node(attachment)?
         };
         pass.color_attachment.connect(color_attachment);

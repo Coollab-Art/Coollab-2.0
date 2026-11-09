@@ -197,7 +197,7 @@ fn an_imported_image_is_copied_into_the_project() {
     let library = tempfile::tempdir().unwrap();
     let id = def_id("textured.fs");
     red_image(library.path(), "noise.png");
-    let (entry, warnings) = SceneInLibrary::parse_isf(library.path(), &id, TEXTURED).unwrap();
+    let (entry, warnings) = SceneInLibrary::read_isf_beside(library.path(), &id, TEXTURED).unwrap();
     editor.apply_node_file_changes(vec![NodeFileChange::Upsert { entry, warnings }], None);
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);

@@ -55,7 +55,7 @@ pub fn show_preview(
 
     // TODO(Editor) a corner of the preview is where it fits today, not where it
     // belongs - it measures the whole app, not the render. It moves to a status
-    // bar once there is one; see [[Editor]].
+    // bar once there is one; see `Editor.md`.
     ui.painter().text(
         ui.max_rect().right_top() + egui::vec2(-6.0, 6.0),
         egui::Align2::RIGHT_TOP,

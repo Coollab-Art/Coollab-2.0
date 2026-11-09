@@ -15,6 +15,8 @@ utils = {path = "../utils"}
 # External
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+strum = {workspace = true, features = ["derive"]}
 
 [dev-dependencies]
 # External

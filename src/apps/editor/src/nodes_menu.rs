@@ -118,7 +118,7 @@ fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,
     // not a heading in one long scroll - the menu is meant to be the UI view of
     // the nodes library, and is currently discarding the structure the library
-    // hands it. See [[Nodes Menu, Categories]].
+    // hands it. See `Nodes Menu, Categories.md`.
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_scroll")
         .show(ui, |ui| {

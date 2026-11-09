@@ -2,7 +2,7 @@
 //! an import hold, how it is read beside its file, and how it compiles to a
 //! module of its own (`208-Project Assets.md`).
 
-use crate::compile::{add_isf_nodes, base_name_of, signature_of};
+use crate::compile::{add_isf_nodes, signature_of};
 use crate::parse_isf;
 use compiler::Signature;
 use compiler::ir::{DtnGraphInputDyn, IrGraph, codegen};
@@ -11,7 +11,7 @@ use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt};
 
 /// An ISF's code - its fragment shader, and the vertex shader found beside
 /// it - and the images it IMPORTS, by the `PATH` it writes, each located as
@@ -51,10 +51,10 @@ impl<Location> IsfSource<Location> {
 }
 
 impl IsfSource<FileOnDisk> {
-    /// The ISF `fragment`, named `file_name`, with the files it reads found
-    /// beside it in `folder` and hashed: the `<base name>.vs`, and its
-    /// IMPORTED images, which must exist there. What reading a file does, for
-    /// a caller holding the text.
+    /// The ISF `fragment`, named `file_name` (an `.fs` file), with the files
+    /// it reads found beside it in `folder` and hashed: the `.vs` of the same
+    /// stem, and its IMPORTED images, which must exist there. What reading a
+    /// file does, for a caller holding the text.
     // TODO(Web) a browser build gets an ISF's sibling files from wherever it
     // gets the library from, not from disk.
     #[cfg_attr(
@@ -66,7 +66,12 @@ impl IsfSource<FileOnDisk> {
     )]
     pub fn read_beside(folder: &Path, file_name: &str, fragment: &str) -> Result<Self> {
         let isf = parse_isf(fragment)?;
-        let vertex_path = folder.join(format!("{}.vs", base_name_of(file_name)));
+        let mut vertex_name = Path::new(file_name)
+            .file_stem()
+            .with_internal_context(|| format!("the ISF file name '{file_name}' has no stem"))?
+            .to_owned();
+        vertex_name.push(".vs");
+        let vertex_path = folder.join(vertex_name);
         let vertex = match std::fs::read_to_string(&vertex_path) {
             Ok(vertex) => Some(vertex),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -78,17 +83,17 @@ impl IsfSource<FileOnDisk> {
             }
         };
         let mut files = BTreeMap::new();
-        for (name, image) in isf.meta.IMPORTED.iter().flatten() {
-            let path = folder.join(&image.PATH);
-            if !path.is_file() {
-                return Err(user_error!(
-                    "IMPORTED image '{name}': file '{}' not found next to the shader, in '{}'",
-                    image.PATH,
-                    folder.display()
-                )
-                .fix("put the image there, or fix its PATH"));
-            }
-            files.insert(image.PATH.clone(), FileOnDisk::hashed(path)?);
+        for (name, image) in isf.header.IMPORTED.iter().flatten() {
+            let file = FileOnDisk::hashed(folder.join(&image.PATH))
+                .with_context(|| {
+                    format!(
+                        "IMPORTED image '{name}' (its PATH is '{}', looked for in '{}')",
+                        image.PATH,
+                        folder.display()
+                    )
+                })
+                .fix("put the image there, or fix its PATH")?;
+            files.insert(image.PATH.clone(), file);
         }
         Ok(Self {
             fragment: fragment.to_owned(),
@@ -130,11 +135,10 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Ok((signature_of(&isf)?, isf.warnings))
     }
 
-    /// `id_scope` is the file's name: its builtins' variables are named after
-    /// it, so scenes of one name share their variables across a module. Its
-    /// `PERSISTENT` buffers' states are named after their TARGET alone, each
-    /// call keeping its own.
-    fn compile(&self, id_scope: &str) -> Result<Module> {
+    /// `id_scope` scopes its builtins' variables (`TIME`, `FRAMEINDEX`):
+    /// scenes compiled with one share them. Its `PERSISTENT` buffers' states
+    /// are named after their TARGET alone.
+    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
         let signature = signature_of(&isf)?;
         let mut graph = IrGraph::new();
@@ -149,9 +153,9 @@ impl SceneFormat for IsfSource<FileOnDisk> {
                 (pin.name.clone(), producer)
             })
             .collect();
-        let image = add_isf_nodes(&mut graph, &isf, self, id_scope, &input_producers)?;
+        let (image, warnings) = add_isf_nodes(&mut graph, &isf, self, id_scope, &input_producers)?;
         graph.set_output(image);
-        codegen(&graph)
+        Ok((codegen(&graph)?, warnings))
     }
 }
 
@@ -177,6 +181,15 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(noise); }"#;
         assert!(noise.content_hash.is_some());
     }
 
+    /// `recognizes` takes `.FS` as an ISF: its vertex shader is found all the same.
+    #[test]
+    fn the_vertex_shader_of_an_upper_case_fs_is_found() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("a.vs"), "vertex").unwrap();
+        let isf = IsfSource::read_beside(folder.path(), "a.FS", "/*{}*/ void main() {}").unwrap();
+        assert_eq!(isf.vertex.as_deref(), Some("vertex"));
+    }
+
     /// Two passes rendering into one persistent buffer: the first feeds the
     /// second this frame, and only the second writes the buffer's state.
     #[test]
@@ -190,6 +203,35 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(trail) + vec4(0.1); }"#;
         let folder = tempfile::tempdir().unwrap();
         let isf = IsfSource::read_beside(folder.path(), "a.fs", TWO_PASSES).unwrap();
         isf.compile("a.fs").unwrap();
+    }
+
+    fn compile_warnings(fragment: &str) -> Vec<Error> {
+        let folder = tempfile::tempdir().unwrap();
+        let isf = IsfSource::read_beside(folder.path(), "a.fs", fragment).unwrap();
+        isf.compile("a.fs").unwrap().1
+    }
+
+    #[test]
+    fn a_pass_reading_a_buffer_before_it_is_written_warns() {
+        const READS_EARLY: &str = r#"/*{ "PASSES": [{ "TARGET": "late" }, {}] }*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(late); }"#;
+        assert!(!compile_warnings(READS_EARLY).is_empty());
+    }
+
+    /// Each pass binds every buffer, but only reads those of its own branch.
+    #[test]
+    fn passes_reading_buffers_written_before_them_do_not_warn() {
+        const CHAIN: &str = r#"/*{ "PASSES": [{ "TARGET": "first" }, { "TARGET": "second" }, {}] }*/
+void main() {
+    if (PASSINDEX == 0) {
+        gl_FragColor = vec4(1.);
+    } else if (PASSINDEX == 1) {
+        gl_FragColor = IMG_THIS_PIXEL(first);
+    } else {
+        gl_FragColor = IMG_THIS_PIXEL(second);
+    }
+}"#;
+        assert!(compile_warnings(CHAIN).is_empty());
     }
 
     #[test]

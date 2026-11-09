@@ -58,7 +58,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
     let scene = CallableScene::from_source(&file_name, 0, isf);
     // Labelled after the file, which names the variables of its unwired pins.
-    let mut node = scene.place(isf_stem).context("Compilation failed")?;
+    let (mut node, _) = scene.place(isf_stem).context("Compilation failed")?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
         let mut load = DtnLoadImage::new();

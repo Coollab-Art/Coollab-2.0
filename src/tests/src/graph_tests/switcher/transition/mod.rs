@@ -118,7 +118,7 @@ fn crossfade() -> Result<DataGraph> {
         attachment.size.connect(render_size);
         attachment
             .clear_color
-            .connect(transition.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 0.))));
+            .connect(transition.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
         transition.add_node(attachment)
     };
 

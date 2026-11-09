@@ -501,7 +501,7 @@ fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> 
 /// A generator unit (no parameters, one Image out) - what an image
 /// state's initial value needs.
 fn transparent_generator() -> DataGraph {
-    flat_color_initial(ColorValue::new(0., 0., 0., 0.))
+    flat_color_initial(ColorValue::TRANSPARENT)
 }
 
 /// An image state, 2 steps deep, transparent until written.

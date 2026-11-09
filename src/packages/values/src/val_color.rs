@@ -20,6 +20,8 @@ pub struct ColorValue {
 }
 
 impl ColorValue {
+    pub const TRANSPARENT: Self = Self::new(0., 0., 0., 0.);
+
     pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
         Self { r, g, b, a }
     }

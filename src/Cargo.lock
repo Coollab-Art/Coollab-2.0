@@ -1277,6 +1277,8 @@ dependencies = [
  "scene-format",
  "schemars",
  "serde",
+ "serde_json",
+ "strum",
  "tempfile",
  "utils",
 ]
@@ -6267,7 +6269,6 @@ dependencies = [
  "runtime",
  "schemars",
  "serde",
- "serde_json",
  "utils",
 ]
 

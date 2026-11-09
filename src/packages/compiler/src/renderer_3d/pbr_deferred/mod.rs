@@ -36,8 +36,6 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// rendered with.
 const MODEL_TEXTURE_ANISOTROPY: u16 = 16;
 
-const TRANSPARENT: ColorValue = ColorValue::new(0.0, 0.0, 0.0, 0.0);
-
 #[derive(Clone)]
 struct IblResources {
     irradiance_image: OutputPin<DtyImage>,
@@ -265,7 +263,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
-                                .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
+                                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
                             graph.add_node(attachment)?
                         };
                         pass.add_color_target(target, format.into(), attachment)?;
@@ -716,7 +714,7 @@ fn skybox_pass(
         initial.size.connect(render_size);
         initial
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(initial)?
     };
     pass.color_attachment.connect(composite);
@@ -739,7 +737,7 @@ fn tonemapping_pass(
         initial.size.connect(render_size);
         initial
             .clear_color
-            .connect(graph.add_node(DtnConstant::new(TRANSPARENT)));
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(initial)?
     };
     pass.color_attachment.connect(composite);

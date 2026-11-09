@@ -26,7 +26,8 @@ struct Listed {
     imported: Vec<(SceneId, String)>,
     /// The assets of the unused imports: removed only with them.
     of_imported: BTreeSet<AssetId>,
-    /// Of the files nothing names, and those of the unused library copies.
+    /// The size of the files nothing names, and of those of the unused
+    /// library copies.
     rest_size: u64,
 }
 

@@ -264,7 +264,7 @@ impl Document {
         scenes.into_iter()
     }
 
-    /// Of any kind.
+    /// A scene of any kind.
     pub fn scene(&self, id: SceneId) -> Option<&SceneInProject> {
         self.scenes.get(&id)
     }

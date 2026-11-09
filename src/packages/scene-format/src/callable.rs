@@ -20,10 +20,19 @@ pub struct CallableScene {
     name: String,
     /// An error when the scene does not load: shown on the nodes placing it.
     signature: Result<Arc<Signature>>,
-    warnings: Vec<Error>,
+    /// What its signature loaded differently from what its source asked for
+    /// (an ISF of an unsupported version read as V2).
+    signature_warnings: Vec<Error>,
     source_hash: u64,
-    compile: Arc<dyn Fn() -> Result<Module> + Send + Sync>,
-    module: Arc<OnceLock<Result<Arc<Module>>>>,
+    compile: Arc<dyn Fn() -> Result<(Module, Vec<Error>)> + Send + Sync>,
+    compiled: Arc<OnceLock<Result<Compiled>>>,
+}
+
+#[derive(Clone)]
+struct Compiled {
+    module: Arc<Module>,
+    /// What compiled degraded (an ISF pass reading a buffer no pass wrote yet).
+    warnings: Vec<Error>,
 }
 
 impl CallableScene {
@@ -36,7 +45,7 @@ impl CallableScene {
         source: S,
     ) -> Self {
         let name = name.into();
-        let (signature, warnings) = match source.signature(&name) {
+        let (signature, signature_warnings) = match source.signature(&name) {
             Ok((signature, warnings)) => (Ok(Arc::new(signature)), warnings),
             Err(error) => (Err(error), Vec::new()),
         };
@@ -44,10 +53,10 @@ impl CallableScene {
         Self {
             name,
             signature,
-            warnings,
+            signature_warnings,
             source_hash,
             compile: Arc::new(move || source.compile(&id_scope)),
-            module: Arc::new(OnceLock::new()),
+            compiled: Arc::new(OnceLock::new()),
         }
     }
 
@@ -58,10 +67,10 @@ impl CallableScene {
         Self {
             name: name.into(),
             signature: Err(error),
-            warnings: Vec::new(),
+            signature_warnings: Vec::new(),
             source_hash,
             compile: Arc::new(move || Err(compile_error.clone())),
-            module: Arc::new(OnceLock::new()),
+            compiled: Arc::new(OnceLock::new()),
         }
     }
 
@@ -70,8 +79,8 @@ impl CallableScene {
         &self.name
     }
 
-    /// Of what it was derived from, as its holder hashes it: the holder makes
-    /// it again when that moves. Compared within a session only.
+    /// A hash of what it was derived from, as its holder hashes it: the
+    /// holder makes it again when that moves. Compared within a session only.
     pub fn source_hash(&self) -> u64 {
         self.source_hash
     }
@@ -81,28 +90,40 @@ impl CallableScene {
         self.signature.as_ref().map_err(Error::clone)
     }
 
-    /// What loaded differently from what its source asked for (an ISF of an
-    /// unsupported version read as V2), for the app to show.
-    pub fn warnings(&self) -> &[Error] {
-        &self.warnings
-    }
-
     /// Its module, compiled by the first call. Codegen checks a call of it
     /// against its signature.
     pub fn module(&self) -> Result<Arc<Module>> {
-        self.module
-            .get_or_init(|| {
-                let module = (self.compile)().map_err(|error| {
-                    error.context(format!("the scene '{}' does not compile", self.name))
-                })?;
-                Ok(Arc::new(module))
-            })
-            .clone()
+        Ok(self.compiled()?.module.clone())
     }
 
     /// A node placing it, labelled `label`: compiles it, the first time.
-    pub fn place(&self, label: impl Into<String>) -> Result<DtnCall> {
-        Ok(DtnCall::new(label, self.signature()?, self.module()?))
+    /// Also what loaded or compiled differently from what its source asked
+    /// for, for the app to show on the node.
+    pub fn place(&self, label: impl Into<String>) -> Result<(DtnCall, Vec<Error>)> {
+        let compiled = self.compiled()?;
+        let call = DtnCall::new(label, self.signature()?, compiled.module.clone());
+        let warnings = self
+            .signature_warnings
+            .iter()
+            .chain(&compiled.warnings)
+            .cloned()
+            .collect();
+        Ok((call, warnings))
+    }
+
+    fn compiled(&self) -> Result<&Compiled> {
+        self.compiled
+            .get_or_init(|| {
+                let (module, warnings) = (self.compile)().map_err(|error| {
+                    error.context(format!("the scene '{}' does not compile", self.name))
+                })?;
+                Ok(Compiled {
+                    module: Arc::new(module),
+                    warnings,
+                })
+            })
+            .as_ref()
+            .map_err(Error::clone)
     }
 }
 
@@ -112,9 +133,9 @@ impl std::fmt::Debug for CallableScene {
             .debug_struct("CallableScene")
             .field("name", &self.name)
             .field("signature", &self.signature)
-            .field("warnings", &self.warnings)
+            .field("signature_warnings", &self.signature_warnings)
             .field("source_hash", &self.source_hash)
-            .field("compiled", &self.module.get().is_some())
+            .field("compiled", &self.compiled.get().is_some())
             .finish()
     }
 }

@@ -25,7 +25,7 @@ pub fn glsl_to_naga_module(
         let handle = std::thread::Builder::new()
             .stack_size(STACK_SIZE)
             .spawn(move || parse_and_validate(&glsl_code, shader_stage, defines))
-            .context("Failed to spawn GLSL compilation thread")?;
+            .context("failed to spawn the GLSL compilation thread")?;
 
         handle
             .join()
@@ -50,18 +50,18 @@ fn parse_and_validate(
             },
             glsl_code,
         )
-        .map_err(|e| {
+        .map_err(|error| {
             user_error!(
                 "{error:#}\n\n{glsl_code:#}",
-                error = e.emit_to_string(glsl_code)
+                error = error.emit_to_string(glsl_code)
             )
         })?;
 
     let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all()); // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
-    validator.validate(&module).map_err(|e| {
+    validator.validate(&module).map_err(|error| {
         user_error!(
             "{error:#}\n\n{glsl_code:#}",
-            error = e.emit_to_string(glsl_code)
+            error = error.emit_to_string(glsl_code)
         )
     })?;
 

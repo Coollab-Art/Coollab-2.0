@@ -1,5 +1,5 @@
 //! ISF source parsing: split the embedded JSON metadata from the GLSL body and
-//! deserialize the metadata into [`Meta`], tolerating real-world quirks the spec
+//! deserialize the metadata into [`Header`], tolerating real-world quirks the spec
 //! doesn't document.
 
 use serde::de::Error as _;
@@ -17,7 +17,7 @@ pub enum IsfVersion {
 #[derive(Debug)]
 pub struct ParsedIsf<'a> {
     pub version: IsfVersion,
-    pub meta: Meta,
+    pub header: Header,
     pub code: &'a str,
     /// What loaded, but may not work as the file meant: a version we don't
     /// support, read as ISF 2.0; an image found by an absolute path.
@@ -29,16 +29,16 @@ pub struct ParsedIsf<'a> {
 /// as numbers/strings, the v1 `PERSISTENT_BUFFERS` layout.
 pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
     let isf_strings = split_isf(isf_text)?;
-    let mut meta = parse_meta(isf_strings.meta)?;
-    let (version, version_warning) = parse_isf_version(&meta.ISFVSN);
-    resolve_persistent_buffers(&mut meta)?;
+    let mut header = parse_header(isf_strings.meta)?;
+    let (version, version_warning) = parse_isf_version(&header.ISFVSN);
+    resolve_persistent_buffers(&mut header)?;
     let warnings = version_warning
         .into_iter()
-        .chain(absolute_import_warnings(&meta))
+        .chain(absolute_import_warnings(&header))
         .collect();
     Ok(ParsedIsf {
         version,
-        meta,
+        header,
         code: isf_strings.code,
         warnings,
     })
@@ -47,13 +47,13 @@ pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
 /// An IMPORTED image found by an absolute path loads on the machine it was
 /// written on, and nowhere else. Either platform's spelling: the file may
 /// come from another one.
-fn absolute_import_warnings(meta: &Meta) -> Vec<Error> {
+fn absolute_import_warnings(header: &Header) -> Vec<Error> {
     let is_absolute = |path: &str| {
         let bytes = path.as_bytes();
         path.starts_with(['/', '\\'])
             || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
     };
-    meta.IMPORTED
+    header.IMPORTED
         .iter()
         .flatten()
         .filter(|(_, image)| is_absolute(&image.PATH))
@@ -83,13 +83,13 @@ fn parse_isf_version(isfvsn: &Option<String>) -> (IsfVersion, Option<Error>) {
 
 /// If the v1 `PERSISTENT_BUFFERS` field is present, move its info into the `PASSES` vec
 /// so that the rest of the code always sees v2-style per-pass properties.
-fn resolve_persistent_buffers(meta: &mut Meta) -> Result<()> {
-    let persistent_buffers = std::mem::take(&mut meta.PERSISTENT_BUFFERS);
+fn resolve_persistent_buffers(header: &mut Header) -> Result<()> {
+    let persistent_buffers = std::mem::take(&mut header.PERSISTENT_BUFFERS);
     if persistent_buffers.is_empty() {
         return Ok(());
     }
 
-    let passes = meta.PASSES.get_or_insert_with(Vec::new);
+    let passes = header.PASSES.get_or_insert_with(Vec::new);
     for (name, props) in persistent_buffers {
         if let Some(pass) = passes
             .iter_mut()
@@ -144,7 +144,7 @@ pub struct ImportedImage {
     non_snake_case,
     reason = "field names must match the ISF spec's JSON keys"
 )]
-pub struct Meta {
+pub struct Header {
     #[serde(default, deserialize_with = "deserialize_version_number")]
     pub ISFVSN: Option<String>,
     #[serde(default, deserialize_with = "deserialize_version_number")]
@@ -204,7 +204,7 @@ pub struct VariableBlueprint {
     pub NAME: String, // TODO(ISF) in the spec the name shouldn't contain any whitespace, but I think we want to allow this in Coollab (EDIT: there is the LABEL for that, so it's fine having no whitespace here)
     pub LABEL: Option<String>,
     #[serde(flatten)]
-    pub metadata: Metadata,
+    pub input_type: InputType,
 }
 
 #[derive(Deserialize, PartialEq, Debug, Clone)]
@@ -213,7 +213,7 @@ pub struct VariableBlueprint {
     reason = "field names must match the ISF spec's JSON keys"
 )]
 #[serde(tag = "TYPE")]
-pub enum Metadata {
+pub enum InputType {
     #[serde(rename = "bool")]
     Bool {
         #[serde(default, deserialize_with = "deserialize_bool")]
@@ -385,11 +385,11 @@ fn deserialize_option_f64_array_2<'de, D: serde::Deserializer<'de>>(
     Ok(Some([values[0], values[1]]))
 }
 
-fn parse_meta(json: &str) -> Result<Meta> {
+fn parse_header(json: &str) -> Result<Header> {
     let sanitized = sanitize_json_control_characters(json);
     let value: serde_json::Value = serde_json::from_str(&sanitized)?;
     let normalized = uppercase_json_keys(value);
-    let meta: Meta = serde_json::from_value(normalized)?;
+    let meta: Header = serde_json::from_value(normalized)?;
     Ok(meta)
 }
 
@@ -598,7 +598,7 @@ void main()
     #[test]
     fn test_parsing_meta_with_lowercase_keys() {
         assert_eq!(
-            parse_meta(
+            parse_header(
                 r#"
 {
   "description": "Test",
@@ -616,13 +616,13 @@ void main()
     "#
             )
             .unwrap(),
-            Meta {
+            Header {
                 DESCRIPTION: Some("Test".to_owned()),
                 CATEGORIES: vec![],
                 INPUTS: vec![VariableBlueprint {
                     NAME: "speed".to_owned(),
                     LABEL: None,
-                    metadata: Metadata::Float {
+                    input_type: InputType::Float {
                         DEFAULT: Some(1.0),
                         IDENTITY: None,
                         MIN: Some(0.0),
@@ -637,7 +637,7 @@ void main()
     #[test]
     fn test_parsing_meta_with_mixed_case_keys() {
         assert_eq!(
-            parse_meta(
+            parse_header(
                 r#"
 {
   "Description": "Test",
@@ -655,13 +655,13 @@ void main()
     "#
             )
             .unwrap(),
-            Meta {
+            Header {
                 DESCRIPTION: Some("Test".to_owned()),
                 CATEGORIES: vec![],
                 INPUTS: vec![VariableBlueprint {
                     NAME: "speed".to_owned(),
                     LABEL: None,
-                    metadata: Metadata::Float {
+                    input_type: InputType::Float {
                         DEFAULT: Some(1.0),
                         IDENTITY: None,
                         MIN: Some(0.0),
@@ -697,7 +697,7 @@ void main() {{}}"#
 
     #[test]
     fn test_imported_image_names_are_preserved() {
-        let meta = parse_meta(
+        let meta = parse_header(
             r#"
 {
   "imported": {
@@ -718,7 +718,7 @@ void main() {{}}"#
     fn test_parsing_meta() {
         // Simple
         assert_eq!(
-            parse_meta(
+            parse_header(
                 r#"
 {
   "DESCRIPTION": "Test",
@@ -728,7 +728,7 @@ void main() {{}}"#
     "#
             )
             .unwrap(),
-            Meta {
+            Header {
                 DESCRIPTION: Some("Test".to_owned()),
                 CATEGORIES: vec![],
                 INPUTS: vec![],
@@ -737,7 +737,7 @@ void main() {{}}"#
         );
         // INPUTS
         assert_eq!(
-            parse_meta(
+            parse_header(
                 r#"
 {
   "CATEGORIES": [],
@@ -752,12 +752,12 @@ void main() {{}}"#
     "#
             )
             .unwrap(),
-            Meta {
+            Header {
                 CATEGORIES: vec![],
                 INPUTS: vec![VariableBlueprint {
                     NAME: "flashToggle".to_owned(),
                     LABEL: None,
-                    metadata: Metadata::Bool {
+                    input_type: InputType::Bool {
                         DEFAULT: Some(true),
                         IDENTITY: None,
                     },
@@ -807,9 +807,9 @@ void main() {{}}"#
     }
 
     #[test]
-    fn test_parse_meta_with_literal_newlines_in_string() {
+    fn test_parse_header_with_literal_newlines_in_string() {
         // Some ISF shaders have literal newlines in DESCRIPTION - invalid JSON but common in the wild
-        parse_meta(
+        parse_header(
             "{ \"DESCRIPTION\": \"line1\nline2\nline3\", \"CATEGORIES\": [], \"INPUTS\": [] }",
         )
         .unwrap();
@@ -817,7 +817,7 @@ void main() {{}}"#
 
     #[test]
     fn test_bool_input_default_from_number() {
-        let meta = parse_meta(
+        let meta = parse_header(
             r#"
 {
   "CATEGORIES": [],
@@ -833,8 +833,8 @@ void main() {{}}"#
         )
         .unwrap();
         assert_eq!(
-            meta.INPUTS[0].metadata,
-            Metadata::Bool {
+            meta.INPUTS[0].input_type,
+            InputType::Bool {
                 DEFAULT: Some(true),
                 IDENTITY: None,
             }
@@ -854,7 +854,7 @@ void main() {{}}"#
 
     #[test]
     fn test_bool_input_default_from_string() {
-        let meta = parse_meta(
+        let meta = parse_header(
             r#"
 {
   "CATEGORIES": [],
@@ -870,8 +870,8 @@ void main() {{}}"#
         )
         .unwrap();
         assert_eq!(
-            meta.INPUTS[0].metadata,
-            Metadata::Bool {
+            meta.INPUTS[0].input_type,
+            InputType::Bool {
                 DEFAULT: Some(false),
                 IDENTITY: None,
             }
@@ -920,19 +920,19 @@ void main() {{}}"#
     #[test]
     fn test_parsing_version_from_number_instead_of_string() {
         assert_eq!(
-            parse_isf_version(&parse_meta(r#"{"ISFVSN": 1.0}"#).unwrap().ISFVSN).0,
+            parse_isf_version(&parse_header(r#"{"ISFVSN": 1.0}"#).unwrap().ISFVSN).0,
             IsfVersion::V1
         );
         assert_eq!(
-            parse_isf_version(&parse_meta(r#"{"ISFVSN": 1}"#).unwrap().ISFVSN).0,
+            parse_isf_version(&parse_header(r#"{"ISFVSN": 1}"#).unwrap().ISFVSN).0,
             IsfVersion::V1
         );
         assert_eq!(
-            parse_isf_version(&parse_meta(r#"{"ISFVSN": 2.0}"#).unwrap().ISFVSN).0,
+            parse_isf_version(&parse_header(r#"{"ISFVSN": 2.0}"#).unwrap().ISFVSN).0,
             IsfVersion::V2
         );
         assert_eq!(
-            parse_isf_version(&parse_meta(r#"{"ISFVSN": 2}"#).unwrap().ISFVSN).0,
+            parse_isf_version(&parse_header(r#"{"ISFVSN": 2}"#).unwrap().ISFVSN).0,
             IsfVersion::V2
         );
     }
@@ -951,7 +951,7 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(isf.version, IsfVersion::V1);
-        let passes = isf.meta.PASSES.unwrap();
+        let passes = isf.header.PASSES.unwrap();
         assert_eq!(passes[0].PERSISTENT, Some(true));
         assert_eq!(passes[1].PERSISTENT, None);
     }
@@ -970,7 +970,7 @@ void main() {}"#,
 void main() {}"#,
         )
         .unwrap();
-        let passes = isf.meta.PASSES.unwrap();
+        let passes = isf.header.PASSES.unwrap();
         assert_eq!(passes[0].PERSISTENT, Some(true));
         assert_eq!(passes[0].FLOAT, Some(true));
         assert_eq!(passes[0].WIDTH.as_deref(), Some("$WIDTH/2"));
@@ -986,7 +986,7 @@ void main() {}"#,
 void main() {}"#,
         )
         .unwrap();
-        let passes = isf.meta.PASSES.unwrap();
+        let passes = isf.header.PASSES.unwrap();
         assert_eq!(passes.len(), 1);
         assert_eq!(passes[0].TARGET.as_deref(), Some("myBuffer"));
         assert_eq!(passes[0].PERSISTENT, Some(true));
@@ -1001,7 +1001,7 @@ void main() {}"#,
 void main() {}"#,
         )
         .unwrap();
-        assert!(isf.meta.PERSISTENT_BUFFERS.is_empty());
+        assert!(isf.header.PERSISTENT_BUFFERS.is_empty());
     }
 
     #[test]
@@ -1018,7 +1018,7 @@ void main() {}"#,
 void main() {}"#,
         )
         .unwrap();
-        let passes = isf.meta.PASSES.unwrap();
+        let passes = isf.header.PASSES.unwrap();
         assert_eq!(passes[0].PERSISTENT, Some(true));
         assert_eq!(passes[0].FLOAT, Some(true));
     }
@@ -1062,8 +1062,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Float {
+            isf.header.INPUTS[0].input_type,
+            InputType::Float {
                 DEFAULT: Some(0.7),
                 IDENTITY: None,
                 MIN: None,
@@ -1080,8 +1080,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Float {
+            isf.header.INPUTS[0].input_type,
+            InputType::Float {
                 DEFAULT: None,
                 IDENTITY: None,
                 MIN: Some(0.0),
@@ -1098,8 +1098,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Long {
+            isf.header.INPUTS[0].input_type,
+            InputType::Long {
                 DEFAULT: Some(2),
                 IDENTITY: None,
                 VALUES: vec![0, 1, 2],
@@ -1116,8 +1116,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Long {
+            isf.header.INPUTS[0].input_type,
+            InputType::Long {
                 DEFAULT: None,
                 IDENTITY: None,
                 VALUES: vec![0, 1, 2],
@@ -1134,8 +1134,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Long {
+            isf.header.INPUTS[0].input_type,
+            InputType::Long {
                 DEFAULT: None,
                 IDENTITY: None,
                 VALUES: vec![0, 1, 2],
@@ -1152,8 +1152,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Point2D {
+            isf.header.INPUTS[0].input_type,
+            InputType::Point2D {
                 DEFAULT: Some([0.5, 0.5]),
                 IDENTITY: None,
                 MIN: None,
@@ -1170,8 +1170,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Color {
+            isf.header.INPUTS[0].input_type,
+            InputType::Color {
                 DEFAULT: Some([1.0, 0.0, 0.0, 1.0]),
                 IDENTITY: None,
             }
@@ -1186,8 +1186,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Color {
+            isf.header.INPUTS[0].input_type,
+            InputType::Color {
                 DEFAULT: Some([1.0, 0.0, 0.0, 1.0]),
                 IDENTITY: None,
             }
@@ -1202,8 +1202,8 @@ void main() {}"#,
         )
         .unwrap();
         assert_eq!(
-            isf.meta.INPUTS[0].metadata,
-            Metadata::Color {
+            isf.header.INPUTS[0].input_type,
+            InputType::Color {
                 DEFAULT: Some([1.0, 0.0, 0.0, 1.0]),
                 IDENTITY: None,
             }
