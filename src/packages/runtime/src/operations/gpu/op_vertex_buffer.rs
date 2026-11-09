@@ -15,9 +15,14 @@ pub struct OpVertexBuffer {
 /// By hand because `f32` has no `Hash`: the vertices go in by their bytes.
 impl std::hash::Hash for OpVertexBuffer {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        self.label.hash(hasher);
-        hasher.write(bytemuck::cast_slice::<f32, u8>(&self.data));
-        self.element_count.hash(hasher);
+        let OpVertexBuffer {
+            label,
+            data,
+            element_count,
+        } = self;
+        label.hash(hasher);
+        hasher.write(bytemuck::cast_slice::<f32, u8>(data));
+        element_count.hash(hasher);
     }
 }
 

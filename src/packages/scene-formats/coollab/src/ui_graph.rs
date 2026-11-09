@@ -30,7 +30,7 @@ pub struct UiNode {
     pub instance_label: String,
     /// Which node it is, across every edit: what its scene's state is kept
     /// under.
-    pub site: AuthoredId,
+    pub authored_id: AuthoredId,
     /// The scene it places.
     pub scene: SceneId,
 }
@@ -100,9 +100,8 @@ fn add_node(
     index: UiNodeIndex,
 ) -> Result<()> {
     let ui_node = node_at(ui_graph, index)?;
-    let mut node = scenes
-        .get(ui_node.scene)?
-        .place(&ui_node.instance_label, Some(ui_node.site))?;
+    let mut node = scenes.get(ui_node.scene)?.place(&ui_node.instance_label)?;
+    node.placed_by = Some(ui_node.authored_id);
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         // No node name in these errors: `build_data_graph` adds it.
@@ -273,7 +272,7 @@ void main() { gl_FragColor = not_declared_anywhere; }
     fn ui_node(scene: SceneId, instance_label: &str) -> UiNode {
         UiNode {
             instance_label: instance_label.into(),
-            site: AuthoredId(utils::stable_hash(instance_label)),
+            authored_id: AuthoredId(utils::stable_hash(instance_label)),
             scene,
         }
     }

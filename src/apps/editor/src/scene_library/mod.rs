@@ -327,7 +327,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 let ui_graph = UiGraph {
                     nodes: vec![UiNode {
                         instance_label: entry.name.clone(),
-                        site: AuthoredId(0),
+                        authored_id: AuthoredId(0),
                         scene: *scene,
                     }],
                     connections: vec![],

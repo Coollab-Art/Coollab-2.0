@@ -18,7 +18,12 @@ pub struct InputPin<T> {
 /// configuration; what the pin is plugged into enters a cache key through
 /// the producer's own key (`graph/key.rs`).
 impl<T> std::hash::Hash for InputPin<T> {
-    fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {}
+    fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {
+        let InputPin {
+            from: _,
+            data_type: _,
+        } = self;
+    }
 }
 
 impl<T> InputPin<T> {
@@ -41,5 +46,7 @@ pub struct UntypedInputPin {
 
 /// Hashes nothing, like [`InputPin`].
 impl std::hash::Hash for UntypedInputPin {
-    fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {}
+    fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {
+        let UntypedInputPin { from: _ } = self;
+    }
 }

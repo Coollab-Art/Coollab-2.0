@@ -1,7 +1,7 @@
 use crate::random::random_u64;
 use runtime::operations::AuthoredId;
 pub use scene_format::SceneId;
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result, ResultExt, StableHasher};
 
 /// Identifies a node for as long as the document exists, across saves and
 /// across peers: `site` is drawn at random once per session, `counter` counts
@@ -31,7 +31,7 @@ impl NodeId {
     /// The node as the runtime knows it: what its scene's state is kept
     /// under, across every edit.
     pub fn authored_id(self) -> AuthoredId {
-        let mut hasher = utils::StableHasher::new();
+        let mut hasher = StableHasher::new();
         hasher.write(&self.site.to_le_bytes());
         hasher.write(&self.counter.to_le_bytes());
         AuthoredId(hasher.finish())

@@ -77,7 +77,7 @@ void main() {
                 files: BTreeMap::new(),
             },
         );
-        let mut difference = scene.place("difference", None)?;
+        let mut difference = scene.place("difference")?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference)

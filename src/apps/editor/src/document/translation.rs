@@ -72,7 +72,7 @@ impl Document {
             .nodes()
             .map(|(id, node)| UiNode {
                 instance_label: node.payload.instance_label().to_owned(),
-                site: id.authored_id(),
+                authored_id: id.authored_id(),
                 scene: node.payload.scene(),
             })
             .collect();

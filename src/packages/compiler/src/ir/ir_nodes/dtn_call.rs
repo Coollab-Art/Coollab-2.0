@@ -2,8 +2,8 @@ use crate::Signature;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::{AuthoredId, Module};
 use runtime::operations::prelude::DataType;
+use runtime::operations::{AuthoredId, Module};
 use std::sync::Arc;
 
 /// A call of a module compiled on its own - a scene placed in a graph - with
@@ -15,9 +15,9 @@ use std::sync::Arc;
 #[data_node(no_default)]
 pub struct DtnCall {
     pub label: String,
-    /// The node placing it, if one did: what its callee's state is kept
-    /// under, across a recompile (`OpCall::site`).
-    pub site: Option<AuthoredId>,
+    /// The node that placed it, if one did: what its callee's state is kept
+    /// under, across a recompile.
+    pub placed_by: Option<AuthoredId>,
     module: Arc<Module>,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     output: OutputPinSpec,
@@ -25,16 +25,11 @@ pub struct DtnCall {
 
 impl DtnCall {
     /// A call of `module`, whose entry function takes and returns what
-    /// `signature` says, placed by the node `site`.
-    pub fn new(
-        label: impl Into<String>,
-        site: Option<AuthoredId>,
-        signature: &Signature,
-        module: Arc<Module>,
-    ) -> Self {
+    /// `signature` says.
+    pub fn new(label: impl Into<String>, signature: &Signature, module: Arc<Module>) -> Self {
         Self {
             label: label.into(),
-            site,
+            placed_by: None,
             module,
             arguments: signature.inputs.clone(),
             output: signature.output.clone(),
@@ -61,7 +56,7 @@ impl std::fmt::Debug for DtnCall {
         formatter
             .debug_struct("DtnCall")
             .field("label", &self.label)
-            .field("site", &self.site)
+            .field("placed_by", &self.placed_by)
             .field("entry", &self.module.entry())
             .field("arguments", &self.arguments)
             .field("output", &self.output)

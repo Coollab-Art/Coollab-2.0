@@ -32,7 +32,7 @@ use variables::prelude::*;
 // debug_assert. Needs a real per-node identity, as a call's state has
 // (`AuthoredId`).
 /// The scope a node with no label of its own gets. Every such node shares it,
-/// which is the collision the TODO below is about.
+/// which is the collision the TODO above is about.
 const UNNAMED_SCOPE: &str = "<unnamed>";
 
 /// The variable `plug_unwired_value_inputs_with_variables` gives a pin, from

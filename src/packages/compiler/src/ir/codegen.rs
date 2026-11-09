@@ -14,6 +14,7 @@ use crate::compile::{compile_unit, verify_signature};
 use crate::ir;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
+use runtime::operations::AuthoredId;
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use runtime::operations::wgpu;
 use std::collections::btree_map::Entry;
@@ -38,6 +39,7 @@ pub(crate) fn codegen_function(root: &IrGraph, builder: &mut ModuleBuilder) -> R
         out: Function::default(),
         builder,
         written_states: HashSet::new(),
+        placed_calls: HashSet::new(),
     };
     let outputs = codegen.flatten_graph(root, &[])?;
     codegen.out.output = outputs.first().copied();
@@ -45,16 +47,15 @@ pub(crate) fn codegen_function(root: &IrGraph, builder: &mut ModuleBuilder) -> R
     Ok(codegen.out)
 }
 
-/// Two nodes of one state id reach one state of their function.
-const SAME_ID_FIX: &str =
-    "give each state its own id: two nodes of one id within a function reach one state";
-
 struct Codegen<'a> {
     out: Function,
     /// Where the functions this unit calls go.
     builder: &'a mut ModuleBuilder,
     /// The states a `StateWrite` of the unit writes: each has one writer.
     written_states: HashSet<StateId>,
+    /// The nodes that placed the unit's calls: each places one, which its
+    /// callee's state is kept under.
+    placed_calls: HashSet<AuthoredId>,
 }
 
 /// Immutable view of the node list currently being flattened.
@@ -105,16 +106,17 @@ impl Codegen<'_> {
         let agrees = declared.data_type == state.data_type
             && declared.history_depth == state.history_depth
             && compile_unit(state.initial.clone_box(), self.builder)? == declared.initial;
+        // A format names its states uniquely within a function (an ISF
+        // declares one per TARGET), and a scene is a function of its own.
         if !agrees {
-            return Err(user_error!(
+            return Err(internal_error!(
                 "two nodes declare the state {:?} differently: one holds {:?}, {} steps deep, the other {:?}, {} steps deep, or another initial value",
                 state.id,
                 declared.data_type,
                 declared.history_depth,
                 state.data_type,
                 state.history_depth,
-            )
-            .fix(SAME_ID_FIX));
+            ));
         }
         Ok(())
     }
@@ -276,11 +278,10 @@ impl Codegen<'_> {
             IrNode::StateWrite(node) => {
                 self.declare_state(&node.state)?;
                 if !self.written_states.insert(node.state.id) {
-                    return Err(user_error!(
+                    return Err(internal_error!(
                         "the state {:?} is written twice in one graph: a state has one writer",
                         node.state.id
-                    )
-                    .fix(SAME_ID_FIX));
+                    ));
                 }
                 let next = self.resolve_pin(view, memo, &node.next)?;
                 op_ref(self.out.add_operation(Operation::StateWrite(OpStateWrite {
@@ -909,12 +910,19 @@ impl Codegen<'_> {
                         from: self.resolve_pin(view, memo, pin)?,
                     });
                 }
+                if let Some(node) = call.placed_by
+                    && !self.placed_calls.insert(node)
+                {
+                    return Err(internal_error!(
+                        "the node {node:?} placed two calls in one function: their states would be one"
+                    ));
+                }
                 let function = self.builder.link(call.module());
                 op_ref(self.out.add_operation(Operation::Call(OpCall {
                     label: Some(call.label.clone()),
                     function,
                     arguments,
-                    site: call.site,
+                    placed_by: call.placed_by,
                 })))
             }
             IrNode::VideoPlayer(op) => {
@@ -2698,35 +2706,55 @@ mod tests {
         assert!(matches!(convert.rounding, RoundingMode::Round));
     }
 
-    /// A scene called from two places is one function of the module, linked
-    /// once: the module holds the entry and the scene.
-    #[test]
-    fn two_calls_of_one_module_link_it_once() {
-        let scene = {
-            let mut graph = DataGraph::new();
-            let color = graph.add_node(DtnConstant::new(ColorValue {
-                r: 1.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            }));
-            let size = graph.add_node(DtnRenderSize);
-            let mut flat = DtnFlatColorImage::new();
-            flat.color.connect(color);
-            flat.size.connect(size);
-            let image = graph.add_node(flat);
-            graph.set_output(image);
-            Arc::new(compile(Box::new(graph)).expect("the scene compiles"))
-        };
+    /// A scene of a red image, compiled on its own, and its signature.
+    fn red_scene() -> (Arc<Module>, Signature) {
+        let mut graph = DataGraph::new();
+        let color = graph.add_node(DtnConstant::new(ColorValue {
+            r: 1.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        }));
+        let size = graph.add_node(DtnRenderSize);
+        let mut flat = DtnFlatColorImage::new();
+        flat.color.connect(color);
+        flat.size.connect(size);
+        let image = graph.add_node(flat);
+        graph.set_output(image);
+        let scene = Arc::new(compile(Box::new(graph)).expect("the scene compiles"));
         let signature = Signature {
             inputs: vec![],
             output: OutputPinSpec::new("image", DataType::Image),
         };
+        (scene, signature)
+    }
+
+    /// A scene called from two places is one function of the module, linked
+    /// once: the module holds the entry and the scene.
+    #[test]
+    fn two_calls_of_one_module_link_it_once() {
+        let (scene, signature) = red_scene();
         let mut graph = DataGraph::new();
-        let first = graph.add_node(DtnCall::new("first", None, &signature, scene.clone()));
-        graph.add_node(DtnCall::new("second", None, &signature, scene));
+        let first = graph.add_node(DtnCall::new("first", &signature, scene.clone()));
+        graph.add_node(DtnCall::new("second", &signature, scene));
         graph.set_output(first);
         let module = compile(Box::new(graph)).expect("the calls compile");
         assert_eq!(module.functions().count(), 2);
+    }
+
+    /// Two calls placed by one node would keep one state between them.
+    #[test]
+    fn two_calls_placed_by_one_node_are_refused() {
+        let (scene, signature) = red_scene();
+        let placed_by_one_node = |label: &str, scene: Arc<Module>| {
+            let mut call = DtnCall::new(label, &signature, scene);
+            call.placed_by = Some(AuthoredId(1));
+            call
+        };
+        let mut graph = DataGraph::new();
+        let first = graph.add_node(placed_by_one_node("first", scene.clone()));
+        graph.add_node(placed_by_one_node("second", scene));
+        graph.set_output(first);
+        assert!(compile(Box::new(graph)).is_err());
     }
 }
