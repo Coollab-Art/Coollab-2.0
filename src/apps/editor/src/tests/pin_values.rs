@@ -1,7 +1,7 @@
 //! Values set on a node's pins: they live in the document, undo like any
 //! edit, and reach the graph through the blackboard.
 
-use super::{place, redo, reload_node_file, undo};
+use super::{place, redo, reload_library_file, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph;
 use crate::document::NodeId;
@@ -101,7 +101,7 @@ fn a_value_that_no_longer_fits_its_pin_is_reported_on_the_node() {
     set_amount(&mut editor, node, Some(Value::Float(FloatValue(0.5))));
 
     let as_bool = POST_PROCESS_WITH_FLOAT.replace(r#""TYPE": "float""#, r#""TYPE": "bool""#);
-    reload_node_file(&mut editor, "float_then_image.fs", &as_bool);
+    reload_library_file(&mut editor, "float_then_image.fs", &as_bool);
     editor
         .run_command(crate::command::commands::scene::UpdateAllFromOrigin)
         .unwrap();

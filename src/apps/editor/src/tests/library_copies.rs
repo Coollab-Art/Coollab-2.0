@@ -2,12 +2,12 @@
 //! whatever happens to the library, and takes a newer version only when the
 //! user accepts it.
 
-use super::{place, reload_node_file, undo};
+use super::{place, reload_library_file, undo};
 use crate::command::commands::{canvas, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::document::test_support::{POST_PROCESS_REORDERED, def_id};
-use crate::scene_library::NodeFileChange;
+use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use coollab_scenes::SceneInLibrary;
 use egui::Pos2;
@@ -71,7 +71,7 @@ fn a_library_change_applies_only_once_accepted() {
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let before = input_names(&editor, node);
 
-    reload_node_file(&mut editor, "float_then_image.fs", POST_PROCESS_REORDERED);
+    reload_library_file(&mut editor, "float_then_image.fs", POST_PROCESS_REORDERED);
     assert_eq!(input_names(&editor, node), before);
 
     editor.run_command(scene::UpdateAllFromOrigin).unwrap();
@@ -122,8 +122,8 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     let entry = SceneInLibrary::read(library.path(), &def_id("logo.png"))
         .unwrap()
         .0;
-    editor.apply_node_file_changes(
-        vec![NodeFileChange::Upsert {
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
             entry,
             warnings: Vec::new(),
         }],
@@ -151,8 +151,8 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
         let entry = SceneInLibrary::read(library.path(), &def_id("logo.png"))
             .unwrap()
             .0;
-        editor.apply_node_file_changes(
-            vec![NodeFileChange::Upsert {
+        editor.apply_library_reload(
+            vec![LibraryFileChange::Upsert {
                 entry,
                 warnings: Vec::new(),
             }],
@@ -198,7 +198,7 @@ fn an_imported_image_is_copied_into_the_project() {
     let id = def_id("textured.fs");
     red_image(library.path(), "noise.png");
     let (entry, warnings) = SceneInLibrary::read_isf_beside(library.path(), &id, TEXTURED).unwrap();
-    editor.apply_node_file_changes(vec![NodeFileChange::Upsert { entry, warnings }], None);
+    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
 
     let node = place(&mut editor, "textured.fs", Pos2::ZERO);
     editor.settle();

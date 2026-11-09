@@ -1,6 +1,6 @@
 //! What lands in the undo history, and what one undo takes back.
 
-use super::{connect, node_pos, nodes, place, redo, reload_node_file, undo, wires};
+use super::{connect, node_pos, nodes, place, redo, reload_library_file, undo, wires};
 use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::{POST_PROCESS_WITH_AUDIO, def_id, image_output, input, wire};
@@ -283,7 +283,7 @@ fn an_update_that_loses_an_input_hides_its_wire_and_undo_brings_it_back() {
     );
     let wired = wires(&editor);
     // `amount` is gone from the shader.
-    reload_node_file(&mut editor, "float_then_image.fs", POST_PROCESS_WITH_AUDIO);
+    reload_library_file(&mut editor, "float_then_image.fs", POST_PROCESS_WITH_AUDIO);
     editor
         .run_command(commands::scene::UpdateAllFromOrigin)
         .unwrap();

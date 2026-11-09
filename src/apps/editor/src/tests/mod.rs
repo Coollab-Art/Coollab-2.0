@@ -82,16 +82,16 @@ fn redo(editor: &mut TestEditor) {
         .unwrap();
 }
 
-/// `content` loaded as the node file `name`, as the watcher hands an edit on.
-fn reload_node_file(editor: &mut TestEditor, name: &str, content: &str) {
+/// `content` loaded as the library file `name`, as the watcher hands an edit on.
+fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
     let (entry, warnings) = coollab_scenes::SceneInLibrary::read_isf_beside(
         std::path::Path::new("nodes"),
         &def_id(name),
         content,
     )
     .unwrap();
-    editor.apply_node_file_changes(
-        vec![crate::scene_library::NodeFileChange::Upsert { entry, warnings }],
+    editor.apply_library_reload(
+        vec![crate::scene_library::LibraryFileChange::Upsert { entry, warnings }],
         None,
     );
 }

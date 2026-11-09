@@ -206,7 +206,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                     .map(|logging| logging.library_events.clone())
                     .unwrap_or_default(),
                 scene_library,
-                load_node_files: true,
+                load_library_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
                 dialog_parent: Some(window.clone()),
                 clock: None,

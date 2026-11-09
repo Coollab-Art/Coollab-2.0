@@ -1,11 +1,11 @@
 //! Capturing what the log writes, for the tests that check it.
 
-use utils::lock;
 use super::line_format::LineFormat;
 use std::sync::{Arc, Mutex};
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::SubscriberExt;
+use utils::lock;
 
 /// Collects what a layer writes.
 #[derive(Clone, Default)]

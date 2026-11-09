@@ -7,7 +7,6 @@
 //! editor surfaced that it did not take with `take_error`. Why it is shaped
 //! this way: `194-Editor UI Tests.md`.
 
-use utils::lock;
 use crate::command::registry::{self, CommandCall};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::NodeId;
@@ -23,6 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tasks::{Family, TaskEnd};
 use tempfile::TempDir;
+use utils::lock;
 use utils::{Error, Result, user_error};
 
 /// Debug options are process-wide (`185-Debug Options.md`), so two editors
@@ -91,14 +91,12 @@ impl TestEditor {
             feedback_endpoint: None,
             library_events: LibraryEvents::default(),
             scene_library: library(),
-            load_node_files: false,
+            load_library_files: false,
             server_port: None,
             dialog_parent: None,
             clock: Some({
                 let clock_offset = clock_offset.clone();
-                Arc::new(move || {
-                    Instant::now() + *lock(&clock_offset)
-                })
+                Arc::new(move || Instant::now() + *lock(&clock_offset))
             }),
         };
         let (adapter, device, queue) = GPU
@@ -147,8 +145,7 @@ impl TestEditor {
     /// passed: what wakes a task sleeping that long. Wall-clock times written
     /// in files - heartbeats - do not move.
     pub fn advance(&mut self, by: Duration) {
-        *lock(&self
-            .clock_offset) += by;
+        *lock(&self.clock_offset) += by;
         self.tasks().clock_moved();
     }
 
@@ -179,10 +176,7 @@ impl TestEditor {
     /// Paints the frame as a host does, without a surface: what answers a
     /// `window.screenshot`.
     fn paint(&mut self) {
-        let textures_delta = std::mem::take(
-            &mut *lock(&self
-                .textures_delta),
-        );
+        let textures_delta = std::mem::take(&mut *lock(&self.textures_delta));
         let output = self.harness.output();
         let shapes = output.shapes.clone();
         let pixels_per_point = output.pixels_per_point;
@@ -367,7 +361,6 @@ struct DeltaCollector(Arc<Mutex<egui::TexturesDelta>>);
 
 impl egui_kittest::TestRenderer for DeltaCollector {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
-        lock(&self.0)
-            .append(std::mem::take(delta));
+        lock(&self.0).append(std::mem::take(delta));
     }
 }

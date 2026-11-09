@@ -1,6 +1,6 @@
 use super::library_copies::render;
 use super::project::folder;
-use super::{place, reload_node_file};
+use super::{place, reload_library_file};
 use crate::command::commands;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
@@ -26,7 +26,7 @@ fn a_scene_s_compile_warning_is_reported_on_its_node() {
     const READS_EARLY: &str = r#"/*{ "PASSES": [{ "TARGET": "late" }, {}] }*/
 void main() { gl_FragColor = IMG_THIS_PIXEL(late); }"#;
     let mut editor = TestEditor::new();
-    reload_node_file(&mut editor, "reads_early.fs", READS_EARLY);
+    reload_library_file(&mut editor, "reads_early.fs", READS_EARLY);
     let node = place(&mut editor, "reads_early.fs", Pos2::ZERO);
     editor.settle();
     assert!(

@@ -3,7 +3,7 @@
 
 mod watch;
 
-pub use watch::{StartWatchingNodeFiles, watch_node_files};
+pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
 use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
 use isf::IsfSource;
@@ -59,7 +59,7 @@ fn packaged_resources_folder() -> Result<PathBuf> {
 /// first: the user's is created empty, so they can find where to put theirs.
 /// Its first batch of events is every file there, so taking it loads the
 /// whole library. Walks every folder: off the UI thread.
-pub fn watch_node_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
+pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatch::Watcher> {
     for root in roots.values() {
         std::fs::create_dir_all(root)
             .with_context(|| format!("could not create the library folder {}", root.display()))
@@ -76,19 +76,19 @@ pub fn watch_node_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldwatc
 /// The shipped library, loaded at once: what the editor loads in a task.
 #[cfg(test)]
 fn load_scene_library() -> SceneLibrary {
-    let nodes_root = shipped_library_folder().unwrap();
-    let roots = BTreeMap::from([(Library::Shipped, nodes_root.clone())]);
-    let watcher = watch_node_folders(&roots).unwrap();
-    let mut scene_library = SceneLibrary::new(&nodes_root);
-    let (changes, watch_failure) = read_node_file_changes(&watcher, &roots);
+    let library_root = shipped_library_folder().unwrap();
+    let roots = BTreeMap::from([(Library::Shipped, library_root.clone())]);
+    let watcher = watch_library_folders(&roots).unwrap();
+    let mut scene_library = SceneLibrary::new(&library_root);
+    let (changes, watch_failure) = read_library_file_changes(&watcher, &roots);
     assert!(watch_failure.is_none(), "{watch_failure:?}");
-    apply_node_file_changes(&mut scene_library, changes);
+    apply_library_file_changes(&mut scene_library, changes);
     scene_library
 }
 
 /// A library file that changed on disk, read and parsed: what the library takes
-/// in [`apply_node_file_changes`].
-pub enum NodeFileChange {
+/// in [`apply_library_file_changes`].
+pub enum LibraryFileChange {
     /// With what loaded differently from what the file asked for.
     Upsert {
         entry: SceneInLibrary,
@@ -108,17 +108,19 @@ pub enum NodeFileChange {
 /// thread. A file that does not parse is an `Invalid` change: the library
 /// keeps its last good version, and the editor reports it. Also what kept
 /// the folder from being watched since the last drain, if anything did.
-pub fn read_node_file_changes(
+pub fn read_library_file_changes(
     watcher: &foldwatch::Watcher,
     roots: &BTreeMap<Library, PathBuf>,
-) -> (Vec<NodeFileChange>, Option<Error>) {
+) -> (Vec<LibraryFileChange>, Option<Error>) {
     let (events, watch_errors) = watcher.take_events();
     let watch_failure =
         Error::merged("some library files could not be watched", watch_errors).map(|error| {
-            error.fix("check the node folder is readable: changes to those files are not picked up")
+            error.fix(
+                "check the library folder is readable: changes to those files are not picked up",
+            )
         });
     let mut changes = Vec::new();
-    for (path, event) in node_file_events(events, roots) {
+    for (path, event) in library_file_events(events, roots) {
         // In whichever folder holds it: the user's may sit inside ours.
         let Some((id, root)) = roots
             .iter()
@@ -137,9 +139,9 @@ pub fn read_node_file_changes(
             foldwatch::Event::Added | foldwatch::Event::Changed => {
                 match SceneInLibrary::read(root, &id) {
                     Ok((entry, warnings)) => {
-                        changes.push(NodeFileChange::Upsert { entry, warnings });
+                        changes.push(LibraryFileChange::Upsert { entry, warnings });
                     }
-                    Err(error) => changes.push(NodeFileChange::Invalid {
+                    Err(error) => changes.push(LibraryFileChange::Invalid {
                         id: id.clone(),
                         error: error
                             .context(format!("the library file '{}' is invalid", path.display()))
@@ -147,7 +149,7 @@ pub fn read_node_file_changes(
                     }),
                 }
             }
-            foldwatch::Event::Removed => changes.push(NodeFileChange::Remove(id)),
+            foldwatch::Event::Removed => changes.push(LibraryFileChange::Remove(id)),
         }
     }
     (changes, watch_failure)
@@ -157,7 +159,7 @@ pub fn read_node_file_changes(
 /// and the scene files reading a file that changed: the `.fs` beside a `.vs`,
 /// and for an image every scene file of its library, since an IMPORTED path
 /// may climb out of the node's folder.
-fn node_file_events(
+fn library_file_events(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Library, PathBuf>,
 ) -> BTreeMap<PathBuf, foldwatch::Event> {
@@ -171,10 +173,10 @@ fn node_file_events(
                 node_events.insert(path, event);
             }
             Some("vs") => {
-                let node_file = path.with_extension("fs");
-                if node_file.is_file() {
+                let library_file = path.with_extension("fs");
+                if library_file.is_file() {
                     node_events
-                        .entry(node_file)
+                        .entry(library_file)
                         .or_insert(foldwatch::Event::Changed);
                 }
             }
@@ -185,9 +187,9 @@ fn node_file_events(
         }
     }
     for root in images_changed_in {
-        for node_file in node_files_in(root) {
+        for library_file in library_files_in(root) {
             node_events
-                .entry(node_file)
+                .entry(library_file)
                 .or_insert(foldwatch::Event::Changed);
         }
     }
@@ -199,7 +201,7 @@ fn node_file_events(
 /// the watcher reports what kept it from being watched.
 // TODO(Scene) the formats should say which files they read and watch, so
 // this stops knowing that ISFs IMPORT images and nothing else does.
-fn node_files_in(root: &Path) -> Vec<PathBuf> {
+fn library_files_in(root: &Path) -> Vec<PathBuf> {
     let children = |folder: &Path| utils::dir_entries(folder).unwrap_or_default();
     children(root)
         .iter()
@@ -213,18 +215,18 @@ fn node_files_in(root: &Path) -> Vec<PathBuf> {
 
 /// `true` if the library changed: a file whose content it already has (a
 /// save that changed nothing) changes nothing.
-pub fn apply_node_file_changes(
+pub fn apply_library_file_changes(
     scene_library: &mut SceneLibrary,
-    changes: Vec<NodeFileChange>,
+    changes: Vec<LibraryFileChange>,
 ) -> bool {
     let revision_before = scene_library.revision();
     for change in changes {
         match change {
-            NodeFileChange::Upsert { entry, .. } => {
+            LibraryFileChange::Upsert { entry, .. } => {
                 scene_library.add_or_replace_entry(entry);
             }
-            NodeFileChange::Remove(id) => scene_library.remove_entry(&id),
-            NodeFileChange::Invalid { .. } => {}
+            LibraryFileChange::Remove(id) => scene_library.remove_entry(&id),
+            LibraryFileChange::Invalid { .. } => {}
         }
     }
     scene_library.revision() != revision_before
@@ -264,11 +266,11 @@ void main() { gl_FragColor = vec4(1.0); }
             (Library::Shipped, shipped.path().to_owned()),
             (Library::User, user_root.clone()),
         ]);
-        let watcher = watch_node_folders(&roots).unwrap();
+        let watcher = watch_library_folders(&roots).unwrap();
         let mut scene_library = SceneLibrary::new(shipped.path()).with_user_root(&user_root);
-        let (changes, failure) = read_node_file_changes(&watcher, &roots);
+        let (changes, failure) = read_library_file_changes(&watcher, &roots);
         assert!(failure.is_none(), "{failure:?}");
-        apply_node_file_changes(&mut scene_library, changes);
+        apply_library_file_changes(&mut scene_library, changes);
 
         let listed: Vec<(Library, String)> = scene_library
             .entries()
@@ -362,7 +364,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let roots = BTreeMap::from([(Library::Shipped, root.path().to_owned())]);
         let reloaded = |changed: &str| -> Vec<PathBuf> {
             let events = vec![(folder.join(changed), foldwatch::Event::Changed)];
-            node_file_events(events, &roots).into_keys().collect()
+            library_file_events(events, &roots).into_keys().collect()
         };
         assert_eq!(reloaded("a.vs"), [folder.join("a.fs")]);
         assert_eq!(

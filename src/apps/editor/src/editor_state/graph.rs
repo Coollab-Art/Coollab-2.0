@@ -14,7 +14,7 @@ use crate::document::{NodeId, input_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::Preview;
 use crate::preview_png::GraphPng;
-use crate::scene_library::{NodeFileChange, apply_node_file_changes};
+use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
@@ -434,15 +434,15 @@ impl EditorState {
 
     /// Applies the library files read and parsed since the last time, added,
     /// changed or removed on disk, and records whether the folder could be
-    /// watched as the `NodeFolder` status. What `ReloadNodeFiles` does on the
+    /// watched as the `LibraryFolder` status. What `ReloadLibraryFiles` does on the
     /// Main lane, once the slow part is done.
-    pub fn apply_node_file_changes(
+    pub fn apply_library_reload(
         &mut self,
-        changes: Vec<NodeFileChange>,
+        changes: Vec<LibraryFileChange>,
         watch_failure: Option<Error>,
     ) {
         self.errors
-            .set_status_from(StatusKey::NodeFolder, watch_failure.map_or(Ok(()), Err));
+            .set_status_from(StatusKey::LibraryFolder, watch_failure.map_or(Ok(()), Err));
         if changes.is_empty() {
             return;
         }
@@ -450,17 +450,17 @@ impl EditorState {
         // that does not load keeps its error.
         for change in &changes {
             let (id, problem) = match change {
-                NodeFileChange::Upsert { entry, warnings } => (
+                LibraryFileChange::Upsert { entry, warnings } => (
                     &entry.id,
                     Error::merged(
-                        format!("the node '{}' loaded with warnings", entry.id.name),
+                        format!("the library file '{}' loaded with warnings", entry.id.name),
                         warnings.clone(),
                     ),
                 ),
-                NodeFileChange::Remove(id) => (id, None),
-                NodeFileChange::Invalid { id, error } => (id, Some(error.clone())),
+                LibraryFileChange::Remove(id) => (id, None),
+                LibraryFileChange::Invalid { id, error } => (id, Some(error.clone())),
             };
-            let key = StatusKey::NodeFile(id.clone());
+            let key = StatusKey::LibraryFile(id.clone());
             match problem {
                 Some(problem) => self.errors.set_status(key, problem, None),
                 None => self.errors.clear_status(&key),
@@ -468,7 +468,7 @@ impl EditorState {
         }
         // The project runs its own copies: a library file it copied shows an
         // update on the nodes using it, which the user accepts or not.
-        apply_node_file_changes(&mut self.scene_library, changes);
+        apply_library_file_changes(&mut self.scene_library, changes);
     }
 
     /// Everything the compiled module depends on. Moving a node is not in

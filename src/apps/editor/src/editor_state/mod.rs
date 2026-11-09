@@ -65,7 +65,7 @@ use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::runtime_jobs::TaskSpawn;
-use crate::scene_library::{StartWatchingNodeFiles, watch_node_files};
+use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
 use crate::settings::{SaveSettingsFile, Settings};
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
@@ -100,7 +100,7 @@ pub struct EditorEnvironment {
     /// Whether the library files under `scene_library`'s folders are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with
     /// them. `false` for a library that never changes.
-    pub load_node_files: bool,
+    pub load_library_files: bool,
     /// The first port the HTTP server tries. `None` serves nothing, and
     /// writes no session file.
     pub server_port: Option<u16>,
@@ -117,7 +117,7 @@ pub struct EditorState {
     /// Only held, so the watcher lives as long as the editor: the task that
     /// polls it shares it, and its callback holds the trigger that reloads
     /// what changed.
-    node_watcher: Option<Arc<foldwatch::Watcher>>,
+    library_watcher: Option<Arc<foldwatch::Watcher>>,
     document: Document,
     history: History,
     /// The project the document is saved in.
@@ -252,7 +252,7 @@ impl EditorState {
             #[cfg(not(target_arch = "wasm32"))]
             library_events,
             scene_library,
-            load_node_files,
+            load_library_files,
             server_port,
             dialog_parent,
             clock,
@@ -334,9 +334,9 @@ impl EditorState {
             }
         });
 
-        if load_node_files {
+        if load_library_files {
             // `WhenUnwanted::Continue`: dropping the handle leaves it running.
-            tasks.spawn(StartWatchingNodeFiles {
+            tasks.spawn(StartWatchingLibraryFiles {
                 roots: scene_library.roots().clone(),
             })?;
         }
@@ -366,7 +366,7 @@ impl EditorState {
         })?;
         Ok(Self {
             scene_library,
-            node_watcher: None,
+            library_watcher: None,
             document,
             history,
             projects,
@@ -459,11 +459,11 @@ impl EditorState {
 
     /// Starts keeping the library in step with the files `watcher` watches,
     /// whose first batch - every file there - it then loads. What
-    /// `StartWatchingNodeFiles` ends with.
-    pub fn watch_node_files(&mut self, watcher: foldwatch::Watcher) -> Result<()> {
+    /// `StartWatchingLibraryFiles` ends with.
+    pub fn watch_library_files(&mut self, watcher: foldwatch::Watcher) -> Result<()> {
         let watcher = Arc::new(watcher);
-        watch_node_files(&self.tasks, &watcher, self.scene_library.roots().clone())?;
-        self.node_watcher = Some(watcher);
+        keep_watching_library_files(&self.tasks, &watcher, self.scene_library.roots().clone())?;
+        self.library_watcher = Some(watcher);
         Ok(())
     }
 

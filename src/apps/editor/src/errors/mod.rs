@@ -56,9 +56,9 @@ pub enum StatusKey {
     /// The audio input the graph needs could not be opened, or stopped.
     AudioDevice,
     /// A library file on disk does not parse, or loaded with warnings.
-    NodeFile(SceneInLibraryId),
-    /// Some of the node folder cannot be watched.
-    NodeFolder,
+    LibraryFile(SceneInLibraryId),
+    /// Some of the library folders cannot be watched.
+    LibraryFolder,
     /// A value set on one of the node's pins no longer fits it.
     PinValue(NodeId),
     /// The node's scene loaded or compiled degraded: an ISF of an unsupported

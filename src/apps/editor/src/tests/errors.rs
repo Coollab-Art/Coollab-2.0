@@ -1,7 +1,7 @@
 //! The error sink as the user meets it: toasts, the preview's status, the
 //! node a compile error points at, and the view that goes there.
 
-use super::{connect, place, reload_node_file};
+use super::{connect, place, reload_library_file};
 use crate::command::commands;
 use crate::document::test_support::def_id;
 use crate::errors::StatusKey;
@@ -240,17 +240,17 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
     assert!(center.x > 4900.0 && center.y > 4900.0, "view at {center:?}");
 }
 
-/// A node file that loads, but differently from what it asked for, says so
+/// A library file that loads, but differently from what it asked for, says so
 /// as its status - a feature we lack, so the user can ask for it - and the
 /// status goes once the file loads cleanly.
 #[test]
-fn a_node_file_that_loads_with_a_warning_keeps_it_as_its_status() {
+fn a_library_file_that_loads_with_a_warning_keeps_it_as_its_status() {
     let mut editor = TestEditor::new();
     let id = def_id("future.fs");
     let future = r#"/*{ "ISFVSN": "3", "INPUTS": [] }*/
 void main() { gl_FragColor = vec4(1.0); }"#;
-    reload_node_file(&mut editor, "future.fs", future);
-    let status = editor.errors.status(&StatusKey::NodeFile(id.clone()));
+    reload_library_file(&mut editor, "future.fs", future);
+    let status = editor.errors.status(&StatusKey::LibraryFile(id.clone()));
     assert_eq!(
         status.map(|report| report.error.kind()),
         Some(ErrorKind::Unsupported)
@@ -258,6 +258,6 @@ void main() { gl_FragColor = vec4(1.0); }"#;
     editor.settle();
     assert!(editor.take_error().is_some());
 
-    reload_node_file(&mut editor, "future.fs", &future.replace("\"3\"", "\"2\""));
-    assert!(editor.errors.status(&StatusKey::NodeFile(id)).is_none());
+    reload_library_file(&mut editor, "future.fs", &future.replace("\"3\"", "\"2\""));
+    assert!(editor.errors.status(&StatusKey::LibraryFile(id)).is_none());
 }
