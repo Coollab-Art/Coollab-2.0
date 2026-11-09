@@ -99,10 +99,8 @@ fn parse_and_adapt_isf_glsl(
 fn verify_no_pass_index_in_directives(code: &str) -> Result<()> {
     for line in code.lines() {
         let trimmed = line.trim_start();
-        let is_conditional_directive = trimmed.starts_with("#if")
-            || trimmed.starts_with("#elif")
-            || trimmed.starts_with("#ifdef")
-            || trimmed.starts_with("#ifndef");
+        // `#if` also covers `#ifdef` and `#ifndef`.
+        let is_conditional_directive = trimmed.starts_with("#if") || trimmed.starts_with("#elif");
         if is_conditional_directive && contains_keyword(trimmed, "PASSINDEX") {
             return Err(unsupported_error!(
                 "this ISF shader branches on PASSINDEX inside a preprocessor directive"
@@ -329,27 +327,17 @@ fn compile_passes(
         defines
     };
 
-    let fragment_modules = (0..pass_count)
-        .map(|pass_index| {
-            glsl_to_naga_module(
-                &shader_code.fragment,
-                naga::ShaderStage::Fragment,
-                per_pass_defines(pass_index),
-            )
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let compile_per_pass = |code: &str, stage: naga::ShaderStage| {
+        (0..pass_count)
+            .map(|pass_index| glsl_to_naga_module(code, stage, per_pass_defines(pass_index)))
+            .collect::<Result<Vec<_>>>()
+    };
+
+    let fragment_modules = compile_per_pass(&shader_code.fragment, naga::ShaderStage::Fragment)?;
 
     let vertex_modules = if shader_code.has_custom_vertex_shader {
         // Custom vertex shader: compile per-pass (may use PASSINDEX / RENDERSIZE)
-        (0..pass_count)
-            .map(|pass_index| {
-                glsl_to_naga_module(
-                    &shader_code.vertex,
-                    naga::ShaderStage::Vertex,
-                    per_pass_defines(pass_index),
-                )
-            })
-            .collect::<Result<Vec<_>>>()?
+        compile_per_pass(&shader_code.vertex, naga::ShaderStage::Vertex)?
     } else {
         // Default vertex shader: compile once, clone for each pass
         let module = glsl_to_naga_module(
@@ -364,6 +352,15 @@ fn compile_passes(
         fragment_modules,
         vertex_modules,
     })
+}
+
+/// The range an audio texture's samples come in.
+#[derive(Clone, Copy)]
+pub(super) enum AudioRange {
+    /// A raw waveform, centered around 0.5 when read.
+    MinusOneToOne,
+    /// FFT magnitudes, RMS volume: read as they are.
+    ZeroToOne,
 }
 
 // =====================================================================
@@ -516,40 +513,19 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         );
     }
 
-    /// Audio waveform: reads R channel, centers around 0.5, replicates to RGBA.
-    /// See `56-ISF Audio.md`.
-    pub(super) fn add_texture_2d_audio_waveform(&mut self, name: &str, group_index: u32) {
+    /// Audio: reads the R channel, brought into 0..1 as `range` says, replicated
+    /// to RGB. See `56-ISF Audio.md`.
+    pub(super) fn add_texture_2d_audio(&mut self, name: &str, group_index: u32, range: AudioRange) {
         self.add_texture_2d_declarations(name, group_index);
         let size_name = size_field_name(name);
+        let to_unit_range = match range {
+            AudioRange::MinusOneToOne => " * 0.5 + 0.5",
+            AudioRange::ZeroToOne => "",
+        };
         self.image_functions += &format!(
             r"
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
-    float v = _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y)).r * 0.5 + 0.5;
-    return vec4(v, v, v, 1.0);
-}}
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_img_norm_pixel_{name}(coord);
-}}
-vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return _coollab_img_norm_pixel_{name}(coord / {size_name});
-}}
-vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_img_pixel_{name}(coord);
-}}
-"
-        );
-    }
-
-    /// Audio data that is already in 0..1 range (FFT magnitudes, RMS volume):
-    /// reads R channel, replicates to RGBA, no centering.
-    /// See `56-ISF Audio.md`.
-    pub(super) fn add_texture_2d_audio_raw(&mut self, name: &str, group_index: u32) {
-        self.add_texture_2d_declarations(name, group_index);
-        let size_name = size_field_name(name);
-        self.image_functions += &format!(
-            r"
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
-    float v = _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y)).r;
+    float v = _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y)).r{to_unit_range};
     return vec4(v, v, v, 1.0);
 }}
 vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{

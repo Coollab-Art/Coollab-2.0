@@ -1,7 +1,7 @@
 //! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into IR nodes and
 //! ShaderCodeBuilder declarations.
 
-use super::compile::{SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
+use super::compile::{AudioRange, SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
 use compiler::convert_to_if_needed;
 use compiler::data_graph::*;
@@ -339,16 +339,11 @@ fn add_audio_node(
         name: name.to_owned(),
         producer: graph.add_node(to_image),
     });
-    match kind {
-        AudioNodeKind::Fft | AudioNodeKind::Volume => {
-            // FFT and volume values are already in 0..1 range, no centering needed.
-            code_builder.add_texture_2d_audio_raw(name, SHARED_BIND_GROUP);
-        }
-        AudioNodeKind::Waveform => {
-            // Raw waveform oscillates between -1 and 1, center around 0.5.
-            code_builder.add_texture_2d_audio_waveform(name, SHARED_BIND_GROUP);
-        }
-    }
+    let range = match kind {
+        AudioNodeKind::Fft | AudioNodeKind::Volume => AudioRange::ZeroToOne,
+        AudioNodeKind::Waveform => AudioRange::MinusOneToOne,
+    };
+    code_builder.add_texture_2d_audio(name, SHARED_BIND_GROUP, range);
     Ok(())
 }
 
@@ -458,6 +453,7 @@ pub(super) fn input_pin_of_isf_input(
 /// Image/audio variants are handled as texture nodes elsewhere and must not reach
 /// here (the caller filters them out).
 fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMetadata> {
+    let color = |[r, g, b, a]: [f64; 4]| ColorValue::new(r as f32, g as f32, b as f32, a as f32);
     Ok(match input_type {
         isf::InputType::Float {
             DEFAULT,
@@ -516,23 +512,9 @@ fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMeta
         }
         isf::InputType::Color { DEFAULT, IDENTITY } => ValueMetadata::Color(ColorMetadata {
             default: DEFAULT
-                .map(|components| {
-                    ColorValue::new(
-                        components[0] as f32,
-                        components[1] as f32,
-                        components[2] as f32,
-                        components[3] as f32,
-                    )
-                })
+                .map(color)
                 .unwrap_or(ColorMetadata::default().default),
-            identity: IDENTITY.map(|components| {
-                ColorValue::new(
-                    components[0] as f32,
-                    components[1] as f32,
-                    components[2] as f32,
-                    components[3] as f32,
-                )
-            }),
+            identity: IDENTITY.map(color),
         }),
         isf::InputType::Point2D {
             DEFAULT,
@@ -541,11 +523,11 @@ fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMeta
             MAX,
         } => ValueMetadata::Vec2(Vec2Metadata {
             default: DEFAULT
-                .map(|components| glam::DVec2::new(components[0], components[1]))
+                .map(glam::DVec2::from)
                 .unwrap_or(Vec2Metadata::default().default),
-            identity: IDENTITY.map(|components| glam::DVec2::new(components[0], components[1])),
-            min: MIN.map(|components| glam::DVec2::new(components[0], components[1])),
-            max: MAX.map(|components| glam::DVec2::new(components[0], components[1])),
+            identity: IDENTITY.map(glam::DVec2::from),
+            min: MIN.map(glam::DVec2::from),
+            max: MAX.map(glam::DVec2::from),
         }),
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }

@@ -30,7 +30,7 @@ pub fn has_varying_declarations(translation_unit: &ast::TranslationUnit) -> bool
     detect.found
 }
 
-pub fn is_varying_storage(spec: &glsl_ast::TypeQualifierSpecData) -> bool {
+pub(crate) fn is_varying_storage(spec: &glsl_ast::TypeQualifierSpecData) -> bool {
     use glsl_ast::{StorageQualifierData as Storage, TypeQualifierSpecData as Spec};
     matches!(
         spec,

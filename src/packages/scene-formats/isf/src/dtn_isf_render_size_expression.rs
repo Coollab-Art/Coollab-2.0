@@ -42,9 +42,9 @@ impl DimensionExpression {
 
 impl DtnIsfRenderSizeExpression {
     /// `None` for a dimension means "use the render size's own".
-    pub fn new(width: Option<String>, height: Option<String>) -> Self {
-        let width = width.as_deref().map(DimensionExpression::new);
-        let height = height.as_deref().map(DimensionExpression::new);
+    pub fn new(width: Option<&str>, height: Option<&str>) -> Self {
+        let width = width.map(DimensionExpression::new);
+        let height = height.map(DimensionExpression::new);
 
         let mut names: Vec<String> = Vec::new();
         for expression in [&width, &height].into_iter().flatten() {
@@ -221,11 +221,12 @@ fn isf_expression_as_template(expression: &str) -> String {
                         break;
                     }
                 }
-                match name.is_empty() {
+                if name.is_empty() {
                     // A lone `$` references nothing; leave it in place for the
                     // expression parser to reject with the author's own text.
-                    true => template.push('$'),
-                    false => template.push_str(&format!("{{{name}}}")),
+                    template.push('$');
+                } else {
+                    template.push_str(&format!("{{{name}}}"));
                 }
             }
             _ => template.push(character),
@@ -250,8 +251,8 @@ mod tests {
     #[test]
     fn a_pin_is_declared_per_referenced_input() {
         let node = DtnIsfRenderSizeExpression::new(
-            Some("$WIDTH * $scale".to_owned()),
-            Some("$HEIGHT / $scale + $offset".to_owned()),
+            Some("$WIDTH * $scale"),
+            Some("$HEIGHT / $scale + $offset"),
         );
         assert_eq!(pin_names(&node), vec!["scale", "offset"]);
     }
@@ -260,7 +261,7 @@ mod tests {
     /// gets no pin and nothing can feed it.
     #[test]
     fn an_input_named_width_does_not_shadow_the_render_size() {
-        let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH/2".to_owned()), None);
+        let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH/2"), None);
         assert!(pin_names(&node).is_empty());
         assert!(IrGraph::new().add_node(node).is_ok());
     }
@@ -279,7 +280,7 @@ mod tests {
 
     #[test]
     fn an_unwired_named_input_is_an_error() {
-        let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH * $scale".to_owned()), None);
+        let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH * $scale"), None);
         assert_eq!(pin_names(&node), vec!["scale"]);
         assert!(IrGraph::new().add_node(node).is_err());
     }

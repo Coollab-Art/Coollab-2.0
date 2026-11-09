@@ -9,13 +9,13 @@ use utils::{Result, ResultExt as _, internal_error};
 /// Which foreign-GLSL fixes to apply, passed to [`apply_foreign_glsl_fixes`]. No
 /// `Default` is deliberate: each field is an explicit choice (see `79-GLSL AST.md`).
 pub struct ForeignGlslFixes {
-    /// See [`opengl_to_vulkan`].
+    /// See `opengl_to_vulkan`.
     pub opengl_to_vulkan: bool,
-    /// See [`rewrite_varyings`].
+    /// See `rewrite_varyings`.
     pub rewrite_varyings: VaryingRewrite,
-    /// See [`strip_unknown_uniforms`].
+    /// See `strip_unknown_uniforms`.
     pub strip_unknown_uniforms: bool,
-    /// See [`flip_y`].
+    /// See `flip_y`.
     pub flip_y: bool,
 }
 
@@ -47,7 +47,7 @@ pub fn apply_foreign_glsl_fixes(
 /// Does NOT translate `texture2DRect`: rectangle textures (pixel-coordinate sampling) have
 /// no Vulkan equivalent, so there's no spelling to rename them to - a caller that supports
 /// them (e.g. ISF) must handle them itself.
-pub fn opengl_to_vulkan(translation_unit: &mut ast::TranslationUnit, stage: naga::ShaderStage) {
+fn opengl_to_vulkan(translation_unit: &mut ast::TranslationUnit, stage: naga::ShaderStage) {
     // texture2DRect intentionally not renamed (see doc).
     let mut renames = vec![("texture2D", "texture")];
     if stage == naga::ShaderStage::Vertex {
@@ -74,7 +74,7 @@ pub enum VaryingRewrite {
 ///
 /// Errors for any non-vertex/fragment `stage` (compute, mesh, ray-tracing, ...): those
 /// have no in/out varyings, so the direction is undefined.
-pub fn rewrite_varyings(
+fn rewrite_varyings(
     translation_unit: &mut ast::TranslationUnit,
     stage: naga::ShaderStage,
     start_location: u32,
@@ -207,7 +207,7 @@ pub fn rewrite_varyings(
 /// host never feeds - by turning them into zero-initialized globals. Only correct when the
 /// host ignores such uniforms (ISF, Shadertoy); a source that feeds its own uniforms must
 /// NOT run this. See `39-Bare Uniform Stripping.md`, `79-GLSL AST.md`.
-pub fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
+fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
     struct StripUniform;
     impl VisitorMut for StripUniform {
         fn visit_declaration(&mut self, declaration: &mut glsl_ast::Declaration) -> Visit {
@@ -248,7 +248,7 @@ pub fn strip_unknown_uniforms(translation_unit: &mut ast::TranslationUnit) {
 /// sampling must be Y-flipped by the caller (in ISF, by the per-image pixel helper).
 ///
 /// See `41-Sampler Alias and Inline Y-Flip.md` and `18-ISF Y-Flip Fix for Ping-Pong Textures.md`.
-pub fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
+fn flip_y(translation_unit: &mut ast::TranslationUnit) -> Result<()> {
     struct FlipY {
         wrapped_any: bool,
     }

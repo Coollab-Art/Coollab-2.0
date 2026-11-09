@@ -15,7 +15,6 @@ mod parse;
 mod pass_nodes;
 mod source;
 
-pub use dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
 pub use dtn_side_by_side::DtnSideBySide;
 pub use parse::{
     Header, ImportedImage, InputType, IsfVersion, ParsedIsf, Pass, PersistentBufferProps,

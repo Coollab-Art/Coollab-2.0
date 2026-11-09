@@ -1,6 +1,6 @@
 //! UBO and per-pass runtime-node construction for an ISF shader.
 
-use super::DtnIsfRenderSizeExpression;
+use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
 use super::buffer_reads::textures_reached;
 use super::compile::{
     CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
@@ -30,6 +30,10 @@ type RenderSizeKey = (Option<String>, Option<String>);
 /// The deduplicated `DtnIsfRenderSizeExpression` producer per distinct size.
 type RenderSizeExpressions = HashMap<RenderSizeKey, OutputPin<DtyImageSize>>;
 
+fn render_size_key(pass: &isf::Pass) -> RenderSizeKey {
+    (pass.WIDTH.clone(), pass.HEIGHT.clone())
+}
+
 /// The per-pass RENDERSIZE-to-shared-UBO-field mapping, derivable from `passes`
 /// alone (which pass renders to what is a compile-time-fixed fact). See
 /// `113-RENDERSIZE via Shared UBO and Per-Pass Define.md`.
@@ -53,7 +57,7 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
         match &pass.TARGET {
             Some(target) => per_pass_field.push(size_field_name(target)),
             None => {
-                let key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
+                let key = render_size_key(pass);
                 let field = match output_fields.iter().find(|(_, existing)| *existing == key) {
                     Some((field, _)) => field.clone(),
                     None => {
@@ -115,7 +119,7 @@ fn create_render_size_expressions(
 ) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
     for pass in passes {
-        let key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
+        let key = render_size_key(pass);
         if expressions.contains_key(&key) {
             continue;
         }
@@ -125,7 +129,7 @@ fn create_render_size_expressions(
         };
         let render_size = {
             let mut render_size =
-                DtnIsfRenderSizeExpression::new(pass.WIDTH.clone(), pass.HEIGHT.clone());
+                DtnIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
             render_size.label = Some(label);
             // The node declared one pin per `$name`; feed each from the INPUT of
             // that name, converting to the float the expression does maths on.
@@ -173,12 +177,11 @@ impl IsfExpansion<'_> {
         }
         for pass in self.passes {
             let Some(target) = &pass.TARGET else { continue };
-            let key = (pass.WIDTH.clone(), pass.HEIGHT.clone());
             uniforms.push((
                 size_field_name(target),
                 convert_to_if_needed(
                     self.graph,
-                    self.render_size_expressions[&key],
+                    self.render_size_expressions[&render_size_key(pass)],
                     DataType::Vec2,
                 )?,
             ));
@@ -282,7 +285,7 @@ impl IsfExpansion<'_> {
                 &fragment_module,
                 &layouts,
             )?;
-            let render_size = render_size_expressions[&(pass.WIDTH.clone(), pass.HEIGHT.clone())];
+            let render_size = render_size_expressions[&render_size_key(pass)];
             let node = add_render_pass(
                 graph,
                 label,
@@ -334,11 +337,13 @@ fn add_shared_bindings(
     if let Some(shared_ubo) = shared_ubo {
         entries.push((SHARED_UBO_NAME.to_owned(), shared_ubo.into_output_pin()));
     }
+    // Every shared image (INPUT, IMPORTED, audio) samples linearly, through one
+    // sampler; only the named buffers vary. See the sampler TODO in
+    // `ISF Extended.md` for exposing this per input.
+    let mut linear_sampler = None;
     for entry in shared_image_entries {
-        // Every shared image (INPUT, IMPORTED, audio) samples linearly; only the
-        // named buffers vary. See the sampler TODO in `ISF Extended.md` for
-        // exposing this per input.
-        let sampler = graph.add_node(isf_sampler(SamplerFilter::Linear));
+        let sampler = *linear_sampler
+            .get_or_insert_with(|| graph.add_node(isf_sampler(SamplerFilter::Linear)));
         entries.push((
             texture_binding_name(&entry.name),
             entry.producer.into_output_pin(),

@@ -28,10 +28,10 @@ pub struct ParsedIsf<'a> {
 /// numbers as JSON numbers, literal newlines inside DESCRIPTION strings, booleans
 /// as numbers/strings, the v1 `PERSISTENT_BUFFERS` layout.
 pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
-    let isf_strings = split_isf(isf_text)?;
-    let mut header = parse_header(isf_strings.meta)?;
+    let (meta, code) = split_isf(isf_text)?;
+    let mut header = parse_header(meta)?;
     let (version, version_warning) = parse_isf_version(&header.ISFVSN);
-    resolve_persistent_buffers(&mut header)?;
+    resolve_persistent_buffers(&mut header);
     let warnings = version_warning
         .into_iter()
         .chain(absolute_import_warnings(&header))
@@ -39,7 +39,7 @@ pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
     Ok(ParsedIsf {
         version,
         header,
-        code: isf_strings.code,
+        code,
         warnings,
     })
 }
@@ -83,10 +83,10 @@ fn parse_isf_version(isfvsn: &Option<String>) -> (IsfVersion, Option<Error>) {
 
 /// If the v1 `PERSISTENT_BUFFERS` field is present, move its info into the `PASSES` vec
 /// so that the rest of the code always sees v2-style per-pass properties.
-fn resolve_persistent_buffers(header: &mut Header) -> Result<()> {
+fn resolve_persistent_buffers(header: &mut Header) {
     let persistent_buffers = std::mem::take(&mut header.PERSISTENT_BUFFERS);
     if persistent_buffers.is_empty() {
-        return Ok(());
+        return;
     }
 
     let passes = header.PASSES.get_or_insert_with(Vec::new);
@@ -112,22 +112,13 @@ fn resolve_persistent_buffers(header: &mut Header) -> Result<()> {
             });
         }
     }
-
-    Ok(())
 }
 
-struct IsfStrings<'a> {
-    meta: &'a str,
-    code: &'a str,
-}
-
-fn split_isf(s: &str) -> Result<IsfStrings<'_>> {
+/// The JSON metadata of the leading comment, and the GLSL after it.
+fn split_isf(s: &str) -> Result<(&str, &str)> {
     let start = s.find("/*").context("ISF comment not found")?;
     let end = s.find("*/").context("ISF comment is not terminated")?;
-    Ok(IsfStrings {
-        meta: &s[start + 2..end],
-        code: &s[end + 2..s.len()],
-    })
+    Ok((&s[start + 2..end], &s[end + 2..]))
 }
 
 #[derive(Deserialize, PartialEq, Debug, Clone)]
@@ -145,9 +136,9 @@ pub struct ImportedImage {
     reason = "field names must match the ISF spec's JSON keys"
 )]
 pub struct Header {
-    #[serde(default, deserialize_with = "deserialize_version_number")]
+    #[serde(default, deserialize_with = "deserialize_string_or_number")]
     pub ISFVSN: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_version_number")]
+    #[serde(default, deserialize_with = "deserialize_string_or_number")]
     pub VSN: Option<String>,
     pub DESCRIPTION: Option<String>,
     #[serde(default)]
@@ -497,14 +488,7 @@ fn deserialize_persistent_buffers<'de, D: serde::Deserializer<'de>>(
             let mut map = HashMap::new();
             for item in arr {
                 if let serde_json::Value::String(name) = item {
-                    map.insert(
-                        name,
-                        PersistentBufferProps {
-                            FLOAT: None,
-                            WIDTH: None,
-                            HEIGHT: None,
-                        },
-                    );
+                    map.insert(name, PersistentBufferProps::default());
                 } else {
                     return Err(serde::de::Error::custom(
                         "PERSISTENT_BUFFERS array must only contain strings",
@@ -533,22 +517,9 @@ fn deserialize_imported<'de, D: serde::Deserializer<'de>>(
 
 /// ISF allows WIDTH/HEIGHT to be specified as strings (e.g. "$WIDTH/2") or as
 /// numbers (e.g. 1, 2.5). Convert numbers to strings so the expression evaluator
-/// can handle them uniformly.
+/// can handle them uniformly. Some ISF shaders also write their version numbers
+/// as numbers, which the official implementation accepts.
 fn deserialize_string_or_number<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<Option<String>, D::Error> {
-    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
-    match value {
-        Some(serde_json::Value::Number(number)) => Ok(Some(format!("{number}"))),
-        other => {
-            serde_json::from_value(serde_json::Value::from(other)).map_err(serde::de::Error::custom)
-        }
-    }
-}
-
-/// Some ISF shaders incorrectly use a Number instead of a String for version numbers
-/// and since the official implementation supports it, we should too
-fn deserialize_version_number<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<String>, D::Error> {
     let value = Option::<serde_json::Value>::deserialize(deserializer)?;
@@ -580,13 +551,13 @@ void main()
 }
 "#;
 
-        let isf_split = split_isf(isf_text).unwrap();
+        let (meta, code) = split_isf(isf_text).unwrap();
         assert_eq!(
-            without_whitespace(isf_split.meta),
+            without_whitespace(meta),
             r#"{"DESCRIPTION":"Test","CATEGORIES":[],"INPUTS":[]}"#
         );
         assert_eq!(
-            without_whitespace(isf_split.code),
+            without_whitespace(code),
             r#"intbob;voidmain(){returnstuff;}"#
         );
     }
