@@ -146,7 +146,10 @@ impl LoadedModule {
 
     /// Runs, in one frame, every function's ops of constant inputs
     /// (`is_warmable`) whose output is kept, published or a root, and not
-    /// already in the store, with the operands they need. The first render
+    /// already in the store, with the operands they need, and the entry's
+    /// calls of constant arguments to functions that read nothing a frame
+    /// provides: their memory is the simulation's, under the path a frame
+    /// calls them at. The first render
     /// finds them done, and the slow ones (a shader compile, 100 ms+ for a
     /// big graph and seconds through DX12's compiler, a file read, an image
     /// decode) happen where the module is loaded. What another simulation
@@ -185,8 +188,12 @@ impl LoadedModule {
             for (&id, function) in &self.functions {
                 let executed = {
                     let memory = CallMemory::new(function.function.operations.len());
+                    // Warmed at the entry's path: only the entry's calls are
+                    // made where a frame makes them.
+                    let makes_calls = id == self.module.entry();
                     CallPull::new(function, CallPath::entry(), &[], &[], memory).warm_up(
                         self,
+                        makes_calls,
                         state,
                         &mut shared,
                     )?;
@@ -197,7 +204,13 @@ impl LoadedModule {
                             .unwrap_or_else(PoisonError::into_inner),
                     )
                 };
-                warmed.extend(executed.into_iter().map(|(_, op)| (id, op)));
+                // The function's own: what its calls ran is under their paths.
+                warmed.extend(
+                    executed
+                        .into_iter()
+                        .filter(|(path, _)| *path == CallPath::entry())
+                        .map(|(_, op)| (id, op)),
+                );
             }
             Ok(())
         })();

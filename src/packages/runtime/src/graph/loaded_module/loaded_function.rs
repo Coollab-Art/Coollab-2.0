@@ -25,6 +25,17 @@ pub(super) struct LoadedFunction {
     /// An op of the function, or of a function it calls, is a job: its
     /// output may be loading.
     pub(super) may_run_jobs: bool,
+    /// A call of it can run in a module's warm-up: every op a step of it
+    /// may run is warmable, and it reads nothing a frame provides.
+    pub(super) runs_at_load: bool,
+}
+
+/// Whether the functions an op calls can run in a module's warm-up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallsAtLoad {
+    NoCall,
+    CanRun,
+    NeedAFrame,
 }
 
 /// An op reading an output, by the output: its op and its index.
@@ -69,6 +80,7 @@ pub(super) struct ExecutionPlan {
     pub(super) callee_leaves: Vec<Vec<ExternalLeaf>>,
     /// A function the op calls runs jobs.
     pub(super) calls_job_functions: Vec<bool>,
+    pub(super) calls_at_load: Vec<CallsAtLoad>,
 }
 
 impl LoadedFunction {
@@ -116,12 +128,45 @@ impl LoadedFunction {
             .collect::<Result<Vec<bool>>>()?;
         let may_run_jobs = calls_job_functions.contains(&true)
             || function.operations.iter().any(Operation::is_job);
-        let plan = ExecutionPlan::new(&function, &op_leaves, callee_leaves, calls_job_functions);
+        let calls_at_load = function
+            .operations
+            .iter()
+            .map(|operation| {
+                let callees = operation.call_slots(&function)?.functions();
+                if callees.is_empty() {
+                    return Ok(CallsAtLoad::NoCall);
+                }
+                for id in callees {
+                    if !callee(id)?.runs_at_load {
+                        return Ok(CallsAtLoad::NeedAFrame);
+                    }
+                }
+                Ok(CallsAtLoad::CanRun)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let plan = ExecutionPlan::new(
+            &function,
+            &op_leaves,
+            callee_leaves,
+            calls_job_functions,
+            calls_at_load,
+        );
         let leaves = external_leaves(&function, &plan.reachable_in_step, &op_leaves);
+        // What its callees read is in its leaves already.
+        let runs_at_load = !leaves.iter().any(ExternalLeaf::is_provided_by_a_frame)
+            && function
+                .operations
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| plan.reachable_in_step[*index])
+                .all(|(index, operation)| {
+                    operation.is_warmable() && plan.calls_at_load[index] != CallsAtLoad::NeedAFrame
+                });
         Ok(Self {
             plan,
             leaves,
             may_run_jobs,
+            runs_at_load,
             function,
             config_keys,
             constant_keys,
@@ -225,6 +270,7 @@ impl ExecutionPlan {
         op_leaves: &[HashSet<Leaf>],
         callee_leaves: Vec<Vec<ExternalLeaf>>,
         calls_job_functions: Vec<bool>,
+        calls_at_load: Vec<CallsAtLoad>,
     ) -> Self {
         let count = function.operations.len();
         let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
@@ -258,6 +304,7 @@ impl ExecutionPlan {
             handed_over,
             callee_leaves,
             calls_job_functions,
+            calls_at_load,
         }
     }
 }

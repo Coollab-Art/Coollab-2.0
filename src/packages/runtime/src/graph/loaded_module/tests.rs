@@ -108,6 +108,51 @@ fn a_constant_shader_module_is_warmed_at_load() {
     assert_eq!(loaded.warmed_ops(), [OpIndex(0)]);
 }
 
+/// A call of a scene reading nothing a frame provides is warmed, one of a
+/// scene reading the render size is left for the first frame.
+#[test]
+fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
+    let runtime = Runtime::new_headless().unwrap();
+    let warmed_calling = |scene: Function| {
+        let mut functions = ModuleBuilder::new();
+        let scene = functions.add(scene).unwrap();
+        let entry = Function {
+            operations: vec![Operation::Call(OpCall {
+                label: None,
+                function: scene,
+                arguments: Vec::new(),
+                placed_by: None,
+            })],
+            output: Some(FunctionOutput::untyped(output_of(0))),
+            ..Function::default()
+        };
+        LoadedModule::load(
+            &InstantiationContext {
+                gpu: runtime.gpu(),
+                store: &CacheStore::default(),
+                files_root: None,
+            },
+            Arc::new(functions.finish(entry).unwrap()),
+            &mut SimulationState::new(),
+        )
+        .unwrap()
+        .warmed_ops()
+    };
+    let constant_scene = {
+        let mut sources = Vec::new();
+        let color = constant(&mut sources, red());
+        let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+        Function {
+            operations: vec![flat_color(color, size)],
+            sources,
+            output: Some(FunctionOutput::untyped(output_of(0))),
+            ..Function::default()
+        }
+    };
+    assert_eq!(warmed_calling(constant_scene), [OpIndex(0)]);
+    assert!(warmed_calling(color_at_render_size(red())).is_empty());
+}
+
 #[test]
 fn a_shader_the_gpu_rejects_fails_instantiate_on_a_worker_thread() {
     let runtime = Runtime::new_headless().unwrap();
@@ -163,8 +208,7 @@ fn flat_color(color: OutputPinRef, size: OutputPinRef) -> Operation {
 
 /// The image at `path`, as the compiler loads one, as a function's first
 /// two ops: a file read, then a match decoding what it read, or with no file
-/// picked giving a transparent image at the render size - the image is op
-/// 1's output. The cases' functions are added to `functions`.
+/// picked giving one transparent pixel - the image is op 1's output. The cases' functions are added to `functions`.
 fn load_image(
     functions: &mut ModuleBuilder,
     path: OutputPinRef,
@@ -184,8 +228,19 @@ fn load_image(
             ..Function::default()
         })
         .unwrap();
-    let transparent = Value::Color(ColorValue::TRANSPARENT);
-    let nothing = functions.add(color_at_render_size(transparent)).unwrap();
+    let nothing = {
+        let mut sources = Vec::new();
+        let color = constant(&mut sources, Value::Color(ColorValue::TRANSPARENT));
+        let pixel = constant(&mut sources, Value::ImageSize(ImageSizeValue(ImageSize::ONE_PIXEL)));
+        functions
+            .add(Function {
+                operations: vec![flat_color(color, pixel)],
+                sources,
+                output: Some(FunctionOutput::untyped(output_of(0))),
+                ..Function::default()
+            })
+            .unwrap()
+    };
     [
         Operation::LoadFile(OpLoadFile {
             label: None,

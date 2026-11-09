@@ -6,7 +6,7 @@
     reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
 )]
 
-use super::loaded_function::LoadedFunction;
+use super::loaded_function::{CallsAtLoad, LoadedFunction};
 use super::state::{CallMemory, CallPath, PullKind, SimulationState, StateAccess};
 use super::{CallScope, LoadedModule, PredictedOutput, Pulled, PulledOutput};
 use crate::gpu::cache_store::KeyAsked;
@@ -119,16 +119,17 @@ impl<'a> CallPull<'a> {
     }
 
     /// Runs the function's ops of constant inputs, into the module's warm-up
-    /// frame (`LoadedModule::warm_up`).
+    /// frame (`LoadedModule::warm_up`), and its calls when it `makes_calls`.
     pub(super) fn warm_up(
         mut self,
         module: &LoadedModule,
+        makes_calls: bool,
         state: &mut SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let function = self.function;
         let plan = &function.plan;
-        let warmable = warmable_ops(&function.function);
+        let warmable = warmable_ops(&function.function, &plan.calls_at_load, makes_calls);
         if !warmable.iter().any(|&warmable| warmable) {
             return Ok(());
         }
@@ -156,8 +157,11 @@ impl<'a> CallPull<'a> {
             match self.execute_op(module, state, OpIndex(index), key, shared) {
                 // Without asking whether its key was asked for before: a
                 // warmed op's inputs are constants, so its key cannot move.
-                Ok(Some(outputs)) => shared.frame.publish_on_submit(outputs),
-                Ok(None) => {}
+                // A call's output is its callee's, which the callee kept.
+                Ok(Some(outputs)) if plan.publishes[index] => {
+                    shared.frame.publish_on_submit(outputs);
+                }
+                Ok(_) => {}
                 // Left cold: the frame that needs it runs it, and reports it.
                 Err(_) if plan.reads_files[index] => self.keys[index] = None,
                 Err(error) => return Err(error),
@@ -961,12 +965,19 @@ fn volatile_key(key: Key) -> Key {
 }
 
 /// The ops instantiation may run: warmable kinds whose inputs are all
-/// constants or other such ops. In index order, so an op's inputs are
-/// classified before it.
-fn warmable_ops(function: &Function) -> Vec<bool> {
+/// constants or other such ops, and which call nothing, or functions that can
+/// run at load when the warm-up `makes_calls`. In index order, so an op's
+/// inputs are classified before it.
+fn warmable_ops(function: &Function, calls_at_load: &[CallsAtLoad], makes_calls: bool) -> Vec<bool> {
     let mut warmable = vec![false; function.operations.len()];
     for (index, operation) in function.operations.iter().enumerate() {
+        let calls_run = match calls_at_load[index] {
+            CallsAtLoad::NoCall => true,
+            CallsAtLoad::CanRun => makes_calls,
+            CallsAtLoad::NeedAFrame => false,
+        };
         warmable[index] = operation.is_warmable()
+            && calls_run
             && operation.inputs().iter().all(|from| match from {
                 OutputPinRef::Operation { op, .. } => warmable[op.0],
                 OutputPinRef::Source(source) => {

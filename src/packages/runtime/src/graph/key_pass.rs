@@ -97,6 +97,18 @@ pub(crate) enum ExternalLeaf {
 }
 
 impl ExternalLeaf {
+    /// Whether only a frame provides it: a module's warm-up, which has no
+    /// variables, render size, state or audio, cannot.
+    pub(crate) fn is_provided_by_a_frame(&self) -> bool {
+        match self {
+            ExternalLeaf::Variable(_)
+            | ExternalLeaf::RenderSize
+            | ExternalLeaf::State
+            | ExternalLeaf::AudioCapture => true,
+            ExternalLeaf::UnhashedFiles => false,
+        }
+    }
+
     /// The key of what this leaf reads, this pull, for `op`.
     fn current_key(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
         Ok(match self {

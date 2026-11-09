@@ -57,7 +57,7 @@ impl OpTraits for OpMatchOption {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: true,
-        warmable: false,
+        warmable: true,
         reads_files: false,
         placeholder_while_pending: |op| op.placeholder_while_pending,
         key_kind: |_| KeyKind::Pure,

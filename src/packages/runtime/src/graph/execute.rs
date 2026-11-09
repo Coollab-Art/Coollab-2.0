@@ -51,8 +51,9 @@ pub(crate) struct Traits<Op> {
     /// too would keep one output twice.
     pub callee_output: bool,
     /// Instantiation may run it early, when all its inputs are constants
-    /// (`LoadedModule::load`'s warm-up, on the instantiating thread): it
-    /// reads nothing a frame provides and has no effect beyond its outputs.
+    /// and every function it calls can run then too (`LoadedModule::load`'s
+    /// warm-up, on the instantiating thread): it reads nothing a frame
+    /// provides and has no effect beyond its outputs.
     pub warmable: bool,
     /// It reads a file, which may be missing or unreadable when the module
     /// loads: a warm-up failing on it leaves it cold, for the frame that

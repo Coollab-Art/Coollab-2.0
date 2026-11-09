@@ -338,10 +338,9 @@ fn two_simulations_asking_for_one_file_share_one_job() {
     assert_eq!(spawner.spawned(), 2);
 }
 
-// TODO(Runtime) Warm a match whose option is warmed and whose cases read
-// nothing a frame provides, so a constant file is decoded at load again.
+/// The decode is in a case of the match, a call, which the warm-up makes:
+/// its option is warmed and its cases read nothing a frame provides.
 #[test]
-#[ignore = "the decode is in a case of the match, a call, which the warm-up does not make"]
 fn the_warm_up_runs_its_jobs_at_once() {
     let folder = tempfile::tempdir().unwrap();
     let red = image_file(folder.path(), "red.png", RED, 4);

@@ -70,7 +70,7 @@ impl OpTraits for OpCall {
     const TRAITS: Traits<Self> = Traits {
         sink: false,
         callee_output: true,
-        warmable: false,
+        warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Pure,

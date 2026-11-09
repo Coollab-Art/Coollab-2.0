@@ -1,10 +1,11 @@
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
-use crate::image::flat_color_initial;
-use crate::ir::{DtnDecodeImage, DtnLoadFile, DtnMatchOption, IrGraph};
+use crate::ir::{
+    DtnConstant, DtnDecodeImage, DtnFlatColorImage, DtnLoadFile, DtnMatchOption, IrGraph,
+};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyBytes, DtyImage, DtyPath};
-use utils::Result;
-use values::prelude::ColorValue;
+use utils::{ImageSize, Result};
+use values::prelude::{ColorValue, ImageSizeValue};
 
 /// Loads an image from disk: reads the file, then decodes it. With no file
 /// picked yet, a transparent image: an empty value, not a degraded one.
@@ -49,10 +50,28 @@ impl TypedDataNode for DtnLoadImage {
                     graph.add_node(decode)
                 },
             )),
-            Box::new(flat_color_initial(ColorValue::TRANSPARENT)),
+            Box::new(transparent_pixel()),
         );
         image.label = self.label;
         image.option.connect(file)?;
         graph.add_node(image).try_typed()
     }
+}
+
+/// One transparent pixel, transparent wherever it is sampled or fitted. Not
+/// of the render size: the match folds what its cases read into its key, so
+/// the image and everything reading it would be keyed anew on every resize,
+/// and could not be warmed at load.
+fn transparent_pixel() -> DataGraph {
+    let mut graph = DataGraph::new();
+    let mut pixel = DtnFlatColorImage::new();
+    pixel
+        .color
+        .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+    pixel
+        .size
+        .connect(graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::ONE_PIXEL))));
+    let pixel = graph.add_node(pixel);
+    graph.set_output(pixel);
+    graph
 }
