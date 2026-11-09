@@ -78,6 +78,8 @@ impl EditorState {
         self.document = document;
         // What it showed was the other project's.
         self.node_graph = NodeGraphState::new();
+        // Its first compile takes no state from the other project's.
+        self.gpu_lane.preview = None;
         self.copied_assets.clear();
         self.copies_looked_for_at = None;
         self.project_watch = None;

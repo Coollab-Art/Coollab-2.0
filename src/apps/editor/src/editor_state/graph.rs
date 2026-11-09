@@ -18,6 +18,7 @@ use crate::scene_library::{NodeFileChange, apply_node_file_changes};
 use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
+use runtime::operations::Module;
 use runtime::operations::prelude::DataType;
 use runtime::{
     Evaluation, EvaluationMode, Runtime, RuntimeHandle, Simulation, register_system_variables,
@@ -30,7 +31,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, Result, ResultExt, user_error};
+use utils::{Error, Result, user_error};
 use variables::prelude::{Blackboard, VariableStore};
 use web_time::Instant;
 
@@ -224,27 +225,50 @@ impl EditorState {
     /// next render refuses it, and the graph compiles again. Nothing is
     /// installed when its variables cannot be read. It takes the state of
     /// the simulation it replaces - a feedback trail goes on across an edit -
-    /// unless the user asked to restart; its variables start over either
-    /// way.
+    /// or, when that fails, which is reported, starts over.
     fn apply_compiled(&mut self, mut simulation: Simulation) -> Result<()> {
-        // Seed the blackboard from the freshly declared variables: from here
-        // the blackboard owns them, and the document provides their values.
-        let mut blackboard = Blackboard::default();
-        register_system_variables(&mut blackboard);
-        for (id, variable) in simulation.module().all_variables()? {
-            blackboard.register(id.clone(), variable.clone());
+        let blackboard = seeded_blackboard(simulation.module())?;
+        if let Some(previous) = self.gpu_lane.preview.take()
+            && let Err(error) = simulation.take_state_from(previous)
+        {
+            self.errors.report(
+                error.context("keeping the preview's state across the recompile"),
+                None,
+            );
         }
-        let restart = std::mem::take(&mut self.restart_on_next_compile);
-        let carried = match self.gpu_lane.preview.take() {
-            Some(previous) if !restart => simulation.take_state_from(previous),
-            _ => Ok(()),
-        };
         self.gpu_lane.preview = Some(simulation);
         self.gpu_lane.blackboard = blackboard;
         self.project_authored_values();
-        carried.context("keeping the preview's state across the recompile")
+        Ok(())
     }
+}
 
+impl GpuLane {
+    /// Starts the preview over on the module it runs, its variables seeded
+    /// afresh: the next frame projects the document's values onto them.
+    pub(super) fn restart_preview(&mut self) -> Result<()> {
+        let Some(simulation) = &mut self.preview else {
+            return Ok(()); // Nothing compiled yet.
+        };
+        self.blackboard = seeded_blackboard(simulation.module())?;
+        simulation.restart();
+        Ok(())
+    }
+}
+
+/// The variables `module` declares, as it declares them, and the system's:
+/// from here the blackboard owns them, and the document provides their
+/// values.
+fn seeded_blackboard(module: &Module) -> Result<Blackboard> {
+    let mut blackboard = Blackboard::default();
+    register_system_variables(&mut blackboard);
+    for (id, variable) in module.all_variables()? {
+        blackboard.register(id.clone(), variable.clone());
+    }
+    Ok(blackboard)
+}
+
+impl EditorState {
     /// Fills the variables the graph reads its unwired value pins through
     /// from the document: the value the user set on the pin, or its default.
     /// The document is the only source, so an undo, a redo and a card click

@@ -104,12 +104,12 @@ impl Simulation {
         Ok(())
     }
 
-    /// Takes what of `previous` - the simulation this one replaces, its graph
-    /// edited and compiled again - still has a place in this one, not
-    /// stepped yet: its states, its step count, its jobs in flight
-    /// (`SimulationState::carry_over`). Nothing from a simulation built for
-    /// another device, whose allocations are gone. Its variables are the
-    /// caller's, which this leaves be.
+    /// Takes nothing from a simulation of another device, whose allocations
+    /// are gone. Otherwise takes what of `previous` - the simulation this
+    /// one replaces, its graph edited and compiled again - still has a place
+    /// in this one, not stepped yet: the states of the calls it still makes,
+    /// its jobs in flight, and its step count, which keeps counting while
+    /// FrameIndex restarts with the variables, which are the caller's.
     pub fn take_state_from(&mut self, previous: Simulation) -> Result<()> {
         let Simulation {
             loaded,
@@ -122,6 +122,18 @@ impl Simulation {
         }
         self.state
             .carry_over(state, loaded.module(), self.loaded.module())
+    }
+
+    /// Starts over on the same module: its states, its step count and its
+    /// clock as at instantiation. The jobs it holds go on, for a step still
+    /// wanting them. Its variables are the caller's to restart.
+    pub fn restart(&mut self) {
+        let jobs = std::mem::take(&mut self.state.jobs);
+        self.state = SimulationState::new();
+        self.state.jobs = jobs;
+        self.warnings.clear();
+        self.last_step = None;
+        self.unfinished_step = false;
     }
 
     /// What the simulation was instantiated from: what to instantiate again

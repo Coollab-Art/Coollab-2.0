@@ -1,8 +1,10 @@
 use super::library_copies::render;
 use super::place;
+use super::project::folder;
 use crate::command::commands;
-use crate::document::NodeId;
 use crate::command::{CommandCompletion, CommandOutput};
+use crate::document::NodeId;
+use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use image::GenericImageView;
@@ -73,7 +75,32 @@ fn an_edit_keeps_the_previews_state_and_a_restart_empties_it() {
     assert!(trail_red(&mut editor, trail) < drawn);
 }
 
-/// How many steps the trail kept, in 64ths of its red.
+/// Opening a project starts its preview over, even when it is the one
+/// open before: its nodes are the same, but nothing of the preview it
+/// replaces is carried into it.
+#[test]
+fn reopening_a_project_starts_its_preview_over() {
+    let mut editor = TestEditor::new();
+    let trail = place(&mut editor, "trail.fs", Pos2::ZERO);
+    for _ in 0..32 {
+        editor.step();
+    }
+    let drawn = trail_red(&mut editor, trail);
+    editor.settle();
+    let first = folder(&editor);
+
+    editor.run_command(commands::project::New).unwrap();
+    editor
+        .run_command(commands::project::Open {
+            path: first.join(MANIFEST),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(trail_red(&mut editor, trail) < drawn);
+}
+
+/// How far the trail got: the red of its buffer, which rises by about 4
+/// each step it kept.
 fn trail_red(editor: &mut TestEditor, trail: NodeId) -> u8 {
     render(editor, trail).get_pixel(0, 0).0[0]
 }

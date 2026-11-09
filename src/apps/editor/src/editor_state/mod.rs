@@ -151,9 +151,6 @@ pub struct EditorState {
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
-    /// The next compile to land starts the preview over, rather than take
-    /// the state of the simulation it replaces.
-    restart_on_next_compile: bool,
     /// The revision each stored asset's file was last brought in at
     /// (`project::files_to_copy`).
     copied_assets: BTreeMap<AssetId, u64>,
@@ -395,7 +392,6 @@ impl EditorState {
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
-            restart_on_next_compile: false,
             copied_assets: BTreeMap::new(),
             copies_looked_for_at: None,
             copying_assets: Vec::new(),
