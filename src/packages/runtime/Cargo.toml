@@ -31,7 +31,8 @@ strum = {workspace = true, features = ["derive"]}
 sys-locale = {workspace = true}
 tracing = {workspace = true}
 web-time = {workspace = true}# `std::time::Instant` panics in a browser
-wgpu = {workspace = true, features = ["naga-ir"]}# TODO do we still need naga-ir feature?
+# TODO(Runtime) Nothing passes a `ShaderSource::Naga` yet: drop `naga-ir`, or keep it for the ISF and Shadertoy TODOs that would?
+wgpu = {workspace = true, features = ["naga-ir"]}
 wmidi = {workspace = true}
 # nokhwa = {workspace = true, features = ["input-native"]}
 
