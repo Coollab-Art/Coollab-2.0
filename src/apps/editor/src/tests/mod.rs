@@ -25,7 +25,7 @@ mod settings;
 mod sync;
 
 use crate::command::commands::graph::{AddNode, Connect};
-use crate::document::test_support::{def_id, image_output, input};
+use crate::document::test_support::{entry_id, image_output, input};
 use crate::document::{NodeId, SceneId};
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2};
@@ -38,7 +38,7 @@ use std::collections::BTreeSet;
 fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
     let scene = shown_scene(editor);
     editor.node(AddNode {
-        placing: def_id(name).into(),
+        placing: entry_id(name).into(),
         scene,
         pos,
     })
@@ -86,7 +86,7 @@ fn redo(editor: &mut TestEditor) {
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
     let (entry, warnings) = coollab_scenes::SceneInLibrary::read_isf_beside(
         std::path::Path::new("nodes"),
-        &def_id(name),
+        &entry_id(name),
         content,
     )
     .unwrap();

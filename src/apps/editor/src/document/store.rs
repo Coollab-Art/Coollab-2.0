@@ -449,7 +449,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
             SourceFields::File { source } => StoredSource::File(source),
             SourceFields::Unread => {
                 return Err(user_error!(
-                    "the scene '{}' was saved by an older version of Coollab, and this one cannot read it",
+                    "the scene '{}' was saved by another version of Coollab, and this one cannot read it",
                     fields.name
                 )
                 .fix("open the project with the version of Coollab that saved it, remove the scene there, and add it again here"));
@@ -497,7 +497,7 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
         .internal_context("could not read the document as it was before the undo")?;
     let me = doc.peer_id();
     // A scene or a node the undo deleted loses a teammate's changes to it with
-    // it: accepted, see 209.
+    // it: accepted, see `209-Undo Scope and Drag Preview.md`.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
         for field in [NAME, ORDER, SOURCE, ORIGIN, FOLLOWS_ORIGIN] {
             keep_other_change(&old_scene, &scene, field, me)?;

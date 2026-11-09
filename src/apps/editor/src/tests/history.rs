@@ -3,7 +3,7 @@
 use super::{connect, node_pos, nodes, place, redo, reload_library_file, undo, wires};
 use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
-use crate::document::test_support::{POST_PROCESS_WITH_AUDIO, def_id, image_output, input, wire};
+use crate::document::test_support::{POST_PROCESS_WITH_AUDIO, entry_id, image_output, input, wire};
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, Pos2};
 
@@ -13,7 +13,7 @@ fn add(editor: &mut TestEditor, name: &str) -> crate::document::NodeId {
 
 fn add_command(editor: &TestEditor, name: &str) -> Box<dyn Command> {
     Box::new(commands::graph::AddNode {
-        placing: def_id(name).into(),
+        placing: entry_id(name).into(),
         scene: super::shown_scene(editor),
         pos: Pos2::ZERO,
     })
@@ -123,7 +123,7 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
     let before = (nodes(&editor), wires(&editor));
 
     let b = editor.node(commands::graph::InsertNodeIntoWire {
-        placing: def_id("float_then_image.fs").into(),
+        placing: entry_id("float_then_image.fs").into(),
         wire: wire(a, c, "inputImage"),
         center: Pos2::new(100.0, 0.0),
     });

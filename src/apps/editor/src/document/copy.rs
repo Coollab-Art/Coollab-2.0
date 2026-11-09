@@ -2,7 +2,7 @@
 //! file of the user's imported, either's newer version. The project holds its
 //! own copy, so it keeps working whatever happens to where it came from, and
 //! only changes when the user accepts a newer version - or follows it. The
-//! files a scene reads become assets, held by one rule ([`Document::asset_for`]),
+//! files a scene reads become assets, held by one rule ([`AssetPlan::asset_for`]),
 //! copied in afterwards (`project::CopyAssetFiles`): edits never touch files.
 //! See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
@@ -14,125 +14,140 @@ use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result};
 
-/// What the [`Document::asset_for`] calls of one update decided so far,
-/// which its edits will do but the document does not hold yet: consulted
-/// first, so two files of one scene never overwrite one asset twice, and two
-/// of the same bytes share one.
+/// The assets one update holds its files in, and the edits that brings,
+/// which the document does not hold yet: consulted first, so two files of
+/// one scene never overwrite one asset twice, and two of the same bytes
+/// share one.
 #[derive(Default)]
-pub struct PendingAssets {
+pub struct AssetPlan {
     /// The asset each hash of bytes will be held by.
     by_content_hash: BTreeMap<u64, AssetId>,
     /// The assets an edit overwrites already.
     overwritten: BTreeSet<AssetId>,
+    edits: Vec<Edit>,
 }
 
-impl PendingAssets {
+impl AssetPlan {
     pub fn new() -> Self {
         Self::default()
     }
 
-    fn record(&mut self, file: &FileOnDisk, id: AssetId) -> AssetId {
+    pub fn into_edits(self) -> Vec<Edit> {
+        self.edits
+    }
+
+    /// The asset that holds `file`'s bytes for `scene`: reused, overwritten
+    /// or new, so one plan never overwrites an asset twice; records the edits
+    /// it needs. A file whose bytes are not known is never the same as
+    /// another.
+    pub fn asset_for(
+        &mut self,
+        document: &Document,
+        file: &FileOnDisk,
+        previous_asset: Option<AssetId>,
+        scene: Option<SceneId>,
+    ) -> Result<AssetId> {
+        if let Some(id) = file
+            .content_hash
+            .and_then(|content_hash| self.by_content_hash.get(&content_hash))
+        {
+            return Ok(*id);
+        }
+        let id = match self.reuse_previous(document, file, previous_asset, scene) {
+            Some(id) => id,
+            None => match file
+                .content_hash
+                .and_then(|content_hash| document.asset_holding(content_hash))
+                .filter(|id| !self.overwritten.contains(id))
+            {
+                Some(shared) => shared,
+                None => {
+                    let id = AssetId::new()?;
+                    self.edits.push(Edit::AddAsset {
+                        id,
+                        asset: stored_asset(document, file, 0),
+                    });
+                    id
+                }
+            },
+        };
         if let Some(content_hash) = file.content_hash {
             self.by_content_hash.entry(content_hash).or_insert(id);
         }
-        id
+        Ok(id)
+    }
+
+    /// The asset the scene held this file in, kept when it holds the same
+    /// bytes, or overwritten when no other scene uses it; `None` when
+    /// neither fits.
+    fn reuse_previous(
+        &mut self,
+        document: &Document,
+        file: &FileOnDisk,
+        previous_asset: Option<AssetId>,
+        scene: Option<SceneId>,
+    ) -> Option<AssetId> {
+        let id = previous_asset?;
+        let asset = document.assets.get(&id)?;
+        if self.overwritten.contains(&id) {
+            return None;
+        }
+        if file.content_hash.is_some() && asset.content_hash == file.content_hash {
+            return Some(id);
+        }
+        if document.asset_used_elsewhere(id, scene) {
+            return None;
+        }
+        self.edits.push(Edit::UpdateAsset {
+            id,
+            asset: stored_asset(document, file, asset.revision + 1),
+        });
+        self.overwritten.insert(id);
+        Some(id)
+    }
+}
+
+/// An asset stored in the project, copied in from `file`.
+fn stored_asset(document: &Document, file: &FileOnDisk, revision: u64) -> Asset {
+    Asset {
+        file: AssetFile::stored_like(&file.path),
+        copy_from: Some(file.path.clone()),
+        content_hash: file.content_hash,
+        revision,
+        refreshed_by: document.own_name(),
     }
 }
 
 impl Document {
     /// The scene of `version`, named `name`, and the edits its files need
-    /// before it is added - each held as [`Self::asset_for`] says, replacing
-    /// the one the scene at `previous` held under the same name.
+    /// before it is added - each held as [`AssetPlan::asset_for`] says,
+    /// replacing the one the scene at `previous_scene` held under the same
+    /// name.
     pub fn scene_from(
         &self,
         name: &str,
         version: NewVersion,
-        previous: Option<SceneId>,
+        previous_scene: Option<SceneId>,
     ) -> Result<(PortableScene, Vec<Edit>)> {
-        let previous_files = previous
+        let previous_files = previous_scene
             .and_then(|scene| self.scenes.get(&scene))
             .and_then(|scene| scene.file_source())
             .map(|source| source.files_by_name().collect::<Vec<_>>())
             .unwrap_or_default();
-        let mut edits = Vec::new();
-        let mut pending = PendingAssets::new();
+        let mut plan = AssetPlan::new();
         let source = version.source.try_map_files(|file_name, file| {
             let previous_asset = previous_files
                 .iter()
                 .find(|(name, _)| *name == file_name)
                 .map(|(_, asset)| **asset);
-            self.asset_for(file, previous_asset, previous, &mut pending, &mut edits)
+            plan.asset_for(self, file, previous_asset, previous_scene)
         })?;
         let scene = PortableScene {
             name: name.to_owned(),
             origin: Some(version.origin),
             source,
         };
-        Ok((scene, edits))
-    }
-
-    /// The asset that holds `file` for the scene at `scene`, where it held
-    /// `previous`: an asset `pending` already holds the same bytes in, kept
-    /// when it holds the same bytes, overwritten when no other scene uses it
-    /// and nothing `pending` overwrote it already, otherwise the project's
-    /// asset of the same bytes, or a new one copied from `file`. A file whose
-    /// bytes are not known is never the same as another. Pushes the edits that
-    /// needs, and records them in `pending`.
-    pub fn asset_for(
-        &self,
-        file: &FileOnDisk,
-        previous: Option<AssetId>,
-        scene: Option<SceneId>,
-        pending: &mut PendingAssets,
-        edits: &mut Vec<Edit>,
-    ) -> Result<AssetId> {
-        if let Some(id) = file
-            .content_hash
-            .and_then(|content_hash| pending.by_content_hash.get(&content_hash))
-        {
-            return Ok(*id);
-        }
-        let stored = |revision| Asset {
-            file: AssetFile::stored_like(&file.path),
-            copy_from: Some(file.path.clone()),
-            content_hash: file.content_hash,
-            revision,
-            refreshed_by: self.own_name(),
-        };
-        let previous = previous.and_then(|id| Some((id, self.assets.get(&id)?)));
-        match previous {
-            Some((id, asset))
-                if file.content_hash.is_some()
-                    && asset.content_hash == file.content_hash
-                    && !pending.overwritten.contains(&id) =>
-            {
-                return Ok(pending.record(file, id));
-            }
-            Some((id, asset))
-                if !self.asset_used_elsewhere(id, scene) && !pending.overwritten.contains(&id) =>
-            {
-                edits.push(Edit::UpdateAsset {
-                    id,
-                    asset: stored(asset.revision + 1),
-                });
-                pending.overwritten.insert(id);
-                return Ok(pending.record(file, id));
-            }
-            _ => {}
-        }
-        if let Some(id) = file
-            .content_hash
-            .and_then(|content_hash| self.asset_holding(content_hash))
-            .filter(|id| !pending.overwritten.contains(id))
-        {
-            return Ok(pending.record(file, id));
-        }
-        let id = AssetId::new()?;
-        edits.push(Edit::AddAsset {
-            id,
-            asset: stored(0),
-        });
-        Ok(pending.record(file, id))
+        Ok((scene, plan.into_edits()))
     }
 
     /// The scene of this origin the project already holds, to share it rather
@@ -154,7 +169,7 @@ impl Document {
 
     /// The edits that bring the scene at `scene` to `version`, the newer
     /// version of what it came from. Its files are held as
-    /// [`Self::asset_for`] says.
+    /// [`AssetPlan::asset_for`] says.
     pub fn update_edits(&self, scene: SceneId, version: NewVersion) -> Result<Vec<Edit>> {
         let name = self
             .scenes
@@ -194,7 +209,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::document::new_scene_id;
-    use crate::document::test_support::def_id;
+    use crate::document::test_support::entry_id;
     use coollab_scenes::{FileSource, SceneInLibrary};
     use std::path::Path;
 
@@ -207,7 +222,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
 
     /// The library's `name`, importing `noise.png`, which holds `image`.
     fn entry(root: &Path, name: &str, image: &str) -> SceneInLibrary {
-        let id = def_id(name);
+        let id = entry_id(name);
         let folder = root.join(&id.tab).join(&id.category);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("noise.png"), image).unwrap();
@@ -219,7 +234,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     /// The library's `name`, importing `noise.png` and `grain.png`, which
     /// hold `noise` and `grain`.
     fn two_image_entry(root: &Path, name: &str, noise: &str, grain: &str) -> SceneInLibrary {
-        let id = def_id(name);
+        let id = entry_id(name);
         let folder = root.join(&id.tab).join(&id.category);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("noise.png"), noise).unwrap();

@@ -6,7 +6,7 @@ use super::{place, reload_library_file, undo};
 use crate::command::commands::{canvas, render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
-use crate::document::test_support::{POST_PROCESS_REORDERED, def_id};
+use crate::document::test_support::{POST_PROCESS_REORDERED, entry_id};
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use coollab_scenes::SceneInLibrary;
@@ -50,14 +50,14 @@ fn a_node_outlives_its_library_file() {
     editor.settle();
     editor
         .scene_library_mut()
-        .remove_entry(&def_id("float_then_image.fs"));
+        .remove_entry(&entry_id("float_then_image.fs"));
     preview(&mut editor, node);
     assert!(editor.take_error().is_none());
 
     let mut editor = editor.restart();
     editor
         .scene_library_mut()
-        .remove_entry(&def_id("float_then_image.fs"));
+        .remove_entry(&entry_id("float_then_image.fs"));
     assert!(input_names(&editor, node).contains(&"amount".to_owned()));
     preview(&mut editor, node);
     assert!(editor.take_error().is_none());
@@ -104,7 +104,7 @@ pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage 
 
 /// Writes a red image at `name` in a library at `root`.
 fn red_image(root: &std::path::Path, name: &str) {
-    let id = def_id(name);
+    let id = entry_id(name);
     let folder = root.join(&id.tab).join(&id.category);
     std::fs::create_dir_all(&folder).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
@@ -119,7 +119,7 @@ fn an_image_of_the_library_is_placed_as_a_node() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     red_image(library.path(), "logo.png");
-    let entry = SceneInLibrary::read(library.path(), &def_id("logo.png"))
+    let entry = SceneInLibrary::read(library.path(), &entry_id("logo.png"))
         .unwrap()
         .0;
     editor.apply_library_reload(
@@ -148,7 +148,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
     let load = |editor: &mut TestEditor| {
-        let entry = SceneInLibrary::read(library.path(), &def_id("logo.png"))
+        let entry = SceneInLibrary::read(library.path(), &entry_id("logo.png"))
             .unwrap()
             .0;
         editor.apply_library_reload(
@@ -195,7 +195,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
 fn an_imported_image_is_copied_into_the_project() {
     let mut editor = TestEditor::new();
     let library = tempfile::tempdir().unwrap();
-    let id = def_id("textured.fs");
+    let id = entry_id("textured.fs");
     red_image(library.path(), "noise.png");
     let (entry, warnings) = SceneInLibrary::read_isf_beside(library.path(), &id, TEXTURED).unwrap();
     editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);

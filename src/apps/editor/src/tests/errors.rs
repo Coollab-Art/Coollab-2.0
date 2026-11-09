@@ -3,7 +3,7 @@
 
 use super::{connect, place, reload_library_file};
 use crate::command::commands;
-use crate::document::test_support::def_id;
+use crate::document::test_support::entry_id;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -246,7 +246,7 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
 #[test]
 fn a_library_file_that_loads_with_a_warning_keeps_it_as_its_status() {
     let mut editor = TestEditor::new();
-    let id = def_id("future.fs");
+    let id = entry_id("future.fs");
     let future = r#"/*{ "ISFVSN": "3", "INPUTS": [] }*/
 void main() { gl_FragColor = vec4(1.0); }"#;
     reload_library_file(&mut editor, "future.fs", future);

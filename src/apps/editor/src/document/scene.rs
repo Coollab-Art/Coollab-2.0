@@ -67,7 +67,7 @@ pub enum Origin {
     Library {
         entry: SceneInLibraryId,
         /// `FileSource::version_hash`.
-        #[serde(rename = "content_hash", with = "utils::hash_as_string")]
+        #[serde(with = "utils::hash_as_string")]
         #[schemars(with = "String")]
         version_hash: u64,
     },
@@ -75,7 +75,7 @@ pub enum Origin {
     File {
         path: PathBuf,
         /// `FileSource::version_hash`.
-        #[serde(rename = "content_hash", with = "utils::hash_as_string")]
+        #[serde(with = "utils::hash_as_string")]
         #[schemars(with = "String")]
         version_hash: u64,
     },
@@ -127,20 +127,11 @@ impl SceneInProject {
     /// Whether the user brought it in, rather than authored it here or placed
     /// it from a library: what the Project lists.
     pub fn is_imported(&self) -> bool {
-        !self.source.has_editor() && !matches!(self.origin, Some(Origin::Library { .. }))
+        self.file_source().is_some() && !matches!(self.origin, Some(Origin::Library { .. }))
     }
 }
 
 impl SceneSource {
-    /// Whether Coollab edits scenes of this format, as against reading them
-    /// from a file.
-    pub fn has_editor(&self) -> bool {
-        match self {
-            SceneSource::Graph(_) => true,
-            SceneSource::File(_) => false,
-        }
-    }
-
     /// Its source, for a scene read from a file.
     pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
         match self {

@@ -102,7 +102,7 @@ pub(super) fn answer_server_requests(
     }
 }
 
-/// `graph.add_node {"definition": ...}`, the arguments cut short: a batch
+/// `graph.add_node {"placing": ...}`, the arguments cut short: a batch
 /// can carry a whole document.
 fn describe_call(call: &registry::CommandCall) -> String {
     const ARGUMENTS_SHOWN: usize = 500;

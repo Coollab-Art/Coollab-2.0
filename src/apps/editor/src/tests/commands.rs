@@ -4,7 +4,7 @@
 use super::{generator_into_post, node_pos, nodes, place, preview_root, undo, wires};
 use crate::command::commands::{canvas, graph, tasks};
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::test_support::{def_id, image_output, wire};
+use crate::document::test_support::{entry_id, image_output, wire};
 use crate::document::{input_id, output_id};
 use crate::node_graph::DanglingWire;
 use crate::test_harness::TestEditor;
@@ -44,7 +44,7 @@ fn a_node_added_on_a_dangling_wire_is_wired_to_it() {
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
 
     let added = editor.node(graph::AddNodeCompletingWire {
-        placing: def_id("post.fs").into(),
+        placing: entry_id("post.fs").into(),
         pos: Pos2::new(300.0, 0.0),
         dangling: DanglingWire::FromOutputs(vec![image_output(generator)]),
     });

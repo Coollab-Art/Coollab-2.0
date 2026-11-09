@@ -41,7 +41,8 @@ pub struct GraphNode {
 
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum AuthoredNode {
-    /// Runs a scene of the project: a copy of a library entry, for now.
+    /// Runs a scene of the project: a copy of a library entry, or a scene the
+    /// user imported.
     Scene(SceneNode),
     // Future: Gradient, ImagePreview, ScriptBlock, ...
 }

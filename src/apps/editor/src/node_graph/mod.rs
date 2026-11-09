@@ -4,8 +4,7 @@
 //!
 //! The canvas is an `egui_noodle::Canvas`; it reports what the user did as
 //! events, and this module turns each into a command - it never touches the
-//! document itself. The drawing is split off: `style` builds the
-//! `CanvasStyle`, and `content` says how each node looks (pins, title).
+//! document itself.
 //!
 //! Why the canvas is `egui-noodle` and not `egui-snarl`: `175-Node Graph Canvas.md`.
 

@@ -96,7 +96,7 @@ pub const BROKEN: &str = r#"/*
 void main() { gl_FragColor = not_declared_anywhere; }
 "#;
 
-pub fn def_id(name: &str) -> SceneInLibraryId {
+pub fn entry_id(name: &str) -> SceneInLibraryId {
     SceneInLibraryId {
         library: Library::Shipped,
         tab: "2D".into(),
@@ -108,22 +108,22 @@ pub fn def_id(name: &str) -> SceneInLibraryId {
 pub fn library() -> SceneLibrary {
     let mut library = SceneLibrary::new("nodes");
     library
-        .add_or_replace_isf(&def_id("generator.fs"), GENERATOR.into())
+        .add_or_replace_isf(&entry_id("generator.fs"), GENERATOR.into())
         .unwrap();
     library
-        .add_or_replace_isf(&def_id("post.fs"), POST_PROCESS_WITH_AUDIO.into())
+        .add_or_replace_isf(&entry_id("post.fs"), POST_PROCESS_WITH_AUDIO.into())
         .unwrap();
     library
         .add_or_replace_isf(
-            &def_id("float_then_image.fs"),
+            &entry_id("float_then_image.fs"),
             POST_PROCESS_WITH_FLOAT.into(),
         )
         .unwrap();
     library
-        .add_or_replace_isf(&def_id("broken.fs"), BROKEN.into())
+        .add_or_replace_isf(&entry_id("broken.fs"), BROKEN.into())
         .unwrap();
     library
-        .add_or_replace_isf(&def_id("trail.fs"), TRAIL.into())
+        .add_or_replace_isf(&entry_id("trail.fs"), TRAIL.into())
         .unwrap();
     library
 }
@@ -131,7 +131,7 @@ pub fn library() -> SceneLibrary {
 /// The document's copy of the test library's `name`, made if it has none.
 pub fn copy(document: &mut Document, name: &str) -> SceneId {
     let library = library();
-    let entry = library.find(&def_id(name)).unwrap();
+    let entry = library.find(&entry_id(name)).unwrap();
     let version = NewVersion::of_entry(entry);
     if let Some(id) = document.existing_copy(&version.origin) {
         return id;
@@ -150,11 +150,11 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
 pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     let scene = document
         .file_scenes()
-        .find(|(_, scene)| scene.origin().and_then(Origin::entry) == Some(&def_id(name)))
+        .find(|(_, scene)| scene.origin().and_then(Origin::entry) == Some(&entry_id(name)))
         .map(|(id, _)| id)
         .unwrap();
     let (entry, _) =
-        SceneInLibrary::read_isf_beside(std::path::Path::new("nodes"), &def_id(name), source)
+        SceneInLibrary::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source)
             .unwrap();
     let version = NewVersion::of_entry(&entry);
     for edit in document.update_edits(scene, version).unwrap() {

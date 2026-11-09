@@ -177,7 +177,7 @@ impl Edit {
                 )?;
             }
             Edit::UpdateFileScene { id, origin, source } => {
-                if verify_scene(id, "updating")?.source.has_editor() {
+                if verify_scene(id, "updating")?.graph_source().is_some() {
                     return Err(internal_error!(
                         "updating scene {id}, which was not read from a file"
                     ));

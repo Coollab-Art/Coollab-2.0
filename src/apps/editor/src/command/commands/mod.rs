@@ -31,7 +31,7 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AuthoredNode, Edit, NewVersion, NodeId, PendingAssets, PortableAsset,
+    AssetFile, AssetId, AssetPlan, AuthoredNode, Edit, NewVersion, NodeId, PortableAsset,
     PortableNodes, PortableScene, SceneId, SceneNode, new_scene_id,
 };
 use compiler::Signature;
@@ -331,15 +331,13 @@ fn add_portable_asset(
     let PortableAsset { mut asset, file } = portable;
     match (&mut asset.file, file, asset.content_hash) {
         (AssetFile::Stored { .. }, Some(path), Some(content_hash)) => {
-            let mut edits = Vec::new();
             let file = FileOnDisk {
                 path,
                 content_hash: Some(content_hash),
             };
-            let kept =
-                ctx.document
-                    .asset_for(&file, None, None, &mut PendingAssets::new(), &mut edits)?;
-            for edit in edits {
+            let mut plan = AssetPlan::new();
+            let kept = plan.asset_for(ctx.document, &file, None, None)?;
+            for edit in plan.into_edits() {
                 ctx.apply(edit)?;
             }
             return Ok(kept);

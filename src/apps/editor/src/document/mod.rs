@@ -7,14 +7,6 @@
 //! by a command. That is what makes undo, scripting and remote control
 //! complete - nothing can slip past them. See the golden rule in
 //! `guidelines/editor.md`.
-//!
-//! Here, `Document`; a scene of any kind in `scene`; how they are projected
-//! from the Loro document in `projection`, the layout of that document in
-//! `store`, the edits in `edit`, what compilation reads in `translation`, a
-//! node in `node`, its id in `node_id`, the `CallableScene` of each scene
-//! read from a file, which the nodes placing it call, in `callable`, scenes
-//! brought in from elsewhere in `copy`, the files the project uses in
-//! `asset`, a scene on its own in `scene_file`.
 
 mod asset;
 mod callable;
@@ -35,7 +27,7 @@ mod translation;
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 pub use callable::derive_callable_scenes;
 pub use conflicts::{Conflict, Field};
-pub use copy::PendingAssets;
+pub use copy::AssetPlan;
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
@@ -234,7 +226,7 @@ impl Document {
     pub fn file_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.scenes
             .iter()
-            .filter(|(_, scene)| !scene.source.has_editor())
+            .filter(|(_, scene)| scene.file_source().is_some())
             .map(|(id, scene)| (*id, scene))
     }
 
