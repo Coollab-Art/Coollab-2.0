@@ -303,7 +303,7 @@ impl<'a> CallPull<'a> {
         &mut self,
         module: &LoadedModule,
         op: OpIndex,
-        operation: &Operation,
+        operation: &'a Operation,
         state: &SimulationState,
         pull: PullKind,
         shared: &SharedContext<'_>,
@@ -340,8 +340,7 @@ impl<'a> CallPull<'a> {
             self.volatile[op.0] = true;
             key = volatile_key(key);
         }
-        let function = self.function;
-        let (status, key) = match (function.function.operations[op.0].runs_as(), volatile) {
+        let (status, key) = match (operation.runs_as(), volatile) {
             (RunsAs::Job(job_op), false) => self.job_status(op, job_op, key, state, shared),
             // Keyed anew every pull, its job would never be found done.
             (RunsAs::Job(_), true) => {
@@ -531,23 +530,30 @@ impl<'a> CallPull<'a> {
             .function
             .output_pin()
             .internal_context("a called function has no output")?;
-        Ok(match output {
-            OutputPinRef::Operation { op, output } => PredictedOutput {
-                key: self.keys[op.0].map(|key| key.of_output(output)),
-                loading: self.loading,
-                volatile: self.volatile[op.0],
-                starts_jobs: starts_jobs(&self.jobs_to_start, &self.calls_start_jobs),
-            },
-            OutputPinRef::Source(_) => PredictedOutput {
-                key: Some(self.inputs(shared.store).input_key(
+        // An op of the call, or a function one calls, starts a job.
+        let starts_jobs = self.jobs_to_start.iter().any(Option::is_some)
+            || self.calls_start_jobs.contains(&true);
+        let (key, loading, volatile) = match output {
+            OutputPinRef::Operation { op, output } => (
+                self.keys[op.0].map(|key| key.of_output(output)),
+                self.loading,
+                self.volatile[op.0],
+            ),
+            OutputPinRef::Source(_) => (
+                Some(self.inputs(shared.store).input_key(
                     output,
                     shared.variables,
                     shared.render_size,
                 )?),
-                loading: false,
-                volatile: false,
-                starts_jobs: starts_jobs(&self.jobs_to_start, &self.calls_start_jobs),
-            },
+                false,
+                false,
+            ),
+        };
+        Ok(PredictedOutput {
+            key,
+            loading,
+            volatile,
+            starts_jobs,
         })
     }
 
@@ -950,11 +956,6 @@ impl<'a> CallPull<'a> {
 /// What an error of `operation` says it was doing.
 fn failure_context(operation: &Operation) -> String {
     format!("Operation \"{}\" failed", operation.display_label())
-}
-
-/// Whether an op of the call, or a function one calls, starts a job.
-fn starts_jobs(jobs_to_start: &[Option<JobToStart<'_>>], calls_start_jobs: &[bool]) -> bool {
-    jobs_to_start.iter().any(Option::is_some) || calls_start_jobs.contains(&true)
 }
 
 /// `key`, made unique: what a volatile op is keyed by, so that nothing it

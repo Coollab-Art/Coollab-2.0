@@ -404,8 +404,7 @@ impl JobTable {
     }
 
     fn record_failure(&self, key: Key, error: Error) {
-        let mut jobs = lock(&self.0);
-        jobs.record_failure(key, error, Instant::now());
+        lock(&self.0).record_failure(key, error, Instant::now());
     }
 }
 

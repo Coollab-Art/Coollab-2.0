@@ -5,9 +5,8 @@ use crate::jobs::JobHandle;
 use crate::prelude::*;
 use crate::system_variables::GLOBAL_TIME_SPEED_ID;
 use chrono::{Datelike, Timelike};
-use std::sync::PoisonError;
 use std::time::Duration;
-use utils::lock;
+use utils::{ignore_poison, lock};
 use values::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
@@ -62,11 +61,7 @@ impl Simulation {
 
     /// Holds only the jobs `held`, which a step asked for, dropping the rest.
     pub(crate) fn replace_held_jobs(&mut self, held: HashMap<Key, JobHandle>) {
-        *self
-            .state
-            .jobs
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner) = held;
+        *ignore_poison(self.state.jobs.get_mut()) = held;
     }
 
     /// Holds the jobs a render asked for too, until the next step: an export

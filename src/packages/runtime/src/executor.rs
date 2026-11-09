@@ -4,7 +4,7 @@ use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
-use crate::image_data::ImageData;
+use crate::image_data::{ImageData, PendingReadback};
 use crate::jobs::{
     Evaluation, EvaluationMode, InlineSpawn, JobHandle, JobTable, PendingJobs, PullJobs, Spawn,
 };
@@ -14,6 +14,7 @@ use crate::runtime_handle::RuntimeHandle;
 use crate::simulation::{DeviceLost, Simulation};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
@@ -263,7 +264,7 @@ impl Runtime {
     pub fn submit_image_readback(
         &mut self,
         image_data: &ImageData,
-    ) -> Result<crate::image_data::PendingReadback> {
+    ) -> Result<PendingReadback> {
         self.with_frame(|ctx| image_data.submit_readback(ctx))
     }
 
@@ -303,7 +304,7 @@ impl Runtime {
         &mut self,
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
-        real_delta: std::time::Duration,
+        real_delta: Duration,
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
     ) -> Result<Evaluation<()>> {
@@ -320,7 +321,7 @@ impl Runtime {
         let generation = simulation.generation;
         let (evaluation, held) = {
             let Simulation { loaded, state, .. } = &mut *simulation;
-            self.execute(
+            self.checked_pull(
                 generation,
                 &*variables,
                 render_size,
@@ -365,12 +366,11 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        let (evaluation, held) = self.execute(
-            simulation.generation,
+        self.render_entry(
+            simulation,
             variables,
             Some(render_size),
             mode,
-            |shared| simulation.loaded.render_entry(&simulation.state, shared),
             |output, ctx| match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
                     render_size,
@@ -380,11 +380,7 @@ impl Runtime {
                 Some(_) => Err(internal_error!("Output node should produce an Image")),
                 None => Ok(None),
             },
-        );
-        if let Some(held) = held {
-            simulation.extend_held_jobs(held);
-        }
-        evaluation
+        )
     }
 
     /// Runs a graph whose output is a CPU value rather than an image, and so has
@@ -396,17 +392,37 @@ impl Runtime {
         variables: &dyn VariableStore,
         mode: EvaluationMode,
     ) -> Result<Evaluation<Option<Value>>> {
-        let (evaluation, held) = self.execute(
-            simulation.generation,
+        self.render_entry(
+            simulation,
             variables,
             None,
             mode,
-            |shared| simulation.loaded.render_entry(&simulation.state, shared),
             |output, _| match output.map(|output| output.data.data) {
                 Some(Data::Value(value)) => Ok(Some(value)),
                 Some(_) => Err(internal_error!("Output node should produce a Value")),
                 None => Ok(None),
             },
+        )
+    }
+
+    /// A render of `simulation`'s entry, its output through `finish_output`
+    /// (see [`Self::checked_pull`]); the jobs it asks for, held by the
+    /// simulation until its next step.
+    fn render_entry<T>(
+        &mut self,
+        simulation: &Simulation,
+        variables: &dyn VariableStore,
+        render_size: Option<ImageSize>,
+        mode: EvaluationMode,
+        finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
+    ) -> Result<Evaluation<T>> {
+        let (evaluation, held) = self.checked_pull(
+            simulation.generation,
+            variables,
+            render_size,
+            mode,
+            |shared| simulation.loaded.render_entry(&simulation.state, shared),
+            finish_output,
         );
         if let Some(held) = held {
             simulation.extend_held_jobs(held);
@@ -428,7 +444,7 @@ impl Runtime {
     /// render size - is GPU work of the frame too. Returns the jobs the pull
     /// holds, for the simulation to hold: `None` when no pull ran, which
     /// leaves what the simulation holds as it is.
-    fn execute<T>(
+    fn checked_pull<T>(
         &mut self,
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
@@ -458,7 +474,7 @@ impl Runtime {
             return (Err(error), None);
         }
 
-        let (result, held) = self.execute_graph(variables, render_size, mode, pull, finish_output);
+        let (result, held) = self.pull_in_frame(variables, render_size, mode, pull, finish_output);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return (Err(error), Some(held));
@@ -466,7 +482,8 @@ impl Runtime {
         (result, Some(held))
     }
 
-    fn execute_graph<T>(
+    /// Runs `pull` in a frame of its own, then trims the store to its caps.
+    fn pull_in_frame<T>(
         &mut self,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,

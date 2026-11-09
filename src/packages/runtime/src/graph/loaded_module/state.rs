@@ -3,8 +3,8 @@ use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState};
 use crate::prelude::*;
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
-use utils::lock;
+use std::sync::Mutex;
+use utils::{ignore_poison, lock};
 
 /// Where a call is: the route of calls from the entry function that led to
 /// it. What a call's state is kept under, so the same function called from
@@ -208,14 +208,8 @@ impl SimulationState {
         self.calls
             .retain(|_, memory| memory.pulled_in_step == last_step);
         self.step_count += 1;
-        self.executed
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        self.working_set
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+        ignore_poison(self.executed.get_mut()).clear();
+        ignore_poison(self.working_set.get_mut()).clear();
     }
 
     pub(super) fn keep_in_working_set(&self, entry: Arc<KeyedOutputs>) {

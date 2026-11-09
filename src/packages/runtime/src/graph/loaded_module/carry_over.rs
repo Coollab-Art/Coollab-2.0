@@ -6,7 +6,7 @@ use crate::graph::StateStore;
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use std::mem::discriminant;
-use std::sync::PoisonError;
+use utils::ignore_poison;
 
 impl SimulationState {
     /// Takes from `previous`, the state of a simulation of `previous_module`,
@@ -56,15 +56,7 @@ impl SimulationState {
         // A load in flight goes on. The calls' memories (the code changed),
         // the ops' own states (a video decoder reopens) and the working set
         // are left behind, and `instance` stays this one's.
-        self.jobs
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(
-                previous
-                    .jobs
-                    .into_inner()
-                    .unwrap_or_else(PoisonError::into_inner),
-            );
+        ignore_poison(self.jobs.get_mut()).extend(ignore_poison(previous.jobs.into_inner()));
         self.step_count = previous.step_count;
         Ok(())
     }

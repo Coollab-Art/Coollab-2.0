@@ -112,38 +112,34 @@ impl LoadedFunction {
                 | Source::GraphInput { .. } => None,
             })
             .collect();
-        let (op_leaves, callee_leaves) =
-            op_leaves(&function, |id| Ok(callee(id)?.leaves.as_slice()))?;
-        let calls_job_functions = function
+        // The functions each op calls.
+        let callees = function
             .operations
             .iter()
             .map(|operation| {
-                let callees = operation.call_slots(&function)?.functions();
-                callees
-                    .into_iter()
-                    .map(|id| Ok(callee(id)?.may_run_jobs))
-                    .collect::<Result<Vec<bool>>>()
-                    .map(|runs| runs.contains(&true))
-            })
-            .collect::<Result<Vec<bool>>>()?;
-        let may_run_jobs = calls_job_functions.contains(&true)
-            || function.operations.iter().any(Operation::is_job);
-        let calls_at_load = function
-            .operations
-            .iter()
-            .map(|operation| {
-                let callees = operation.call_slots(&function)?.functions();
-                if callees.is_empty() {
-                    return Ok(CallsAtLoad::NoCall);
-                }
-                for id in callees {
-                    if !callee(id)?.runs_at_load {
-                        return Ok(CallsAtLoad::NeedAFrame);
-                    }
-                }
-                Ok(CallsAtLoad::CanRun)
+                let ids = operation.call_slots(&function)?.functions();
+                ids.into_iter().map(&callee).collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
+        let (op_leaves, callee_leaves) = op_leaves(&function, &callees);
+        let calls_job_functions: Vec<bool> = callees
+            .iter()
+            .map(|callees| callees.iter().any(|callee| callee.may_run_jobs))
+            .collect();
+        let may_run_jobs = calls_job_functions.contains(&true)
+            || function.operations.iter().any(Operation::is_job);
+        let calls_at_load = callees
+            .iter()
+            .map(|callees| {
+                if callees.is_empty() {
+                    CallsAtLoad::NoCall
+                } else if callees.iter().all(|callee| callee.runs_at_load) {
+                    CallsAtLoad::CanRun
+                } else {
+                    CallsAtLoad::NeedAFrame
+                }
+            })
+            .collect();
         let plan = ExecutionPlan::new(
             &function,
             &op_leaves,
@@ -190,15 +186,15 @@ fn config_key(function: &Function, operation: &Operation) -> Result<Key> {
     clippy::type_complexity,
     reason = "two per-op lists returned together, read once by the caller"
 )]
-fn op_leaves<'a>(
+fn op_leaves(
     function: &Function,
-    leaves_of_callee: impl Fn(FunctionId) -> Result<&'a [ExternalLeaf]>,
-) -> Result<(Vec<HashSet<Leaf>>, Vec<Vec<ExternalLeaf>>)> {
+    callees: &[Vec<&LoadedFunction>],
+) -> (Vec<HashSet<Leaf>>, Vec<Vec<ExternalLeaf>>) {
     let count = function.operations.len();
     let mut callee_leaves: Vec<Vec<ExternalLeaf>> = Vec::with_capacity(count);
     // In index order, so an op's operands are done before it.
     let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(count);
-    for operation in &function.operations {
+    for (operation, callees) in function.operations.iter().zip(callees) {
         let mut own: HashSet<Leaf> = operation
             .key_kind()
             .external_leaf()
@@ -214,8 +210,8 @@ fn op_leaves<'a>(
             }
         }
         let mut from_callees = Vec::new();
-        for callee in operation.call_slots(function)?.functions() {
-            for leaf in leaves_of_callee(callee)? {
+        for callee in callees {
+            for leaf in &callee.leaves {
                 if !from_callees.contains(leaf) {
                     from_callees.push(leaf.clone());
                 }
@@ -225,7 +221,7 @@ fn op_leaves<'a>(
         callee_leaves.push(from_callees);
         leaves.push(own);
     }
-    Ok((leaves, callee_leaves))
+    (leaves, callee_leaves)
 }
 
 /// What the function reads from outside: every reachable op's, and a source

@@ -16,7 +16,7 @@ use call_pull::CallPull;
 use loaded_function::LoadedFunction;
 use state::CallMemory;
 use std::path::Path;
-use std::sync::PoisonError;
+use utils::ignore_poison;
 use variables::prelude::Blackboard;
 use wgpu::util::StagingBelt;
 
@@ -197,12 +197,7 @@ impl LoadedModule {
                         state,
                         &mut shared,
                     )?;
-                    std::mem::take(
-                        state
-                            .executed
-                            .get_mut()
-                            .unwrap_or_else(PoisonError::into_inner),
-                    )
+                    std::mem::take(ignore_poison(state.executed.get_mut()))
                 };
                 // The function's own: what its calls ran is under their paths.
                 warmed.extend(
