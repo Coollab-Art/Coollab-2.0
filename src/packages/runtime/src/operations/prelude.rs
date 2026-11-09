@@ -8,7 +8,7 @@ pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
 pub use crate::operations::function::Function;
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
-    BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingLocation, BindingResourceDesc,
+    BindGroupLayoutDesc, BindingAccess, Binding, BindingLocation, BindingResource,
     DtyMipmapMode, DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode,
     OpBindGroupLayout, OpComputePipeline, OpRenderPipeline, OpSampler, OpShaderModule,
     OpUniformBuffer, OpUninitializedDepth, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
@@ -28,11 +28,11 @@ pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,
     OpAnimateTextScale, OpFloatToText, OpGenerateGlyphAtlas, OpMarkdownToRichText, OpParseFont,
     OpParseString, OpPlainTextToRichText, OpShapeText, OpTextMesher, OpTextTemplate, RichTextStyle,
-    TemplateSegment, TextAlign, TextTemplateInput, names_used_in_template, parse_template,
+    Segment, TemplateSegment, TextAlign, bake_template, names_used_in_template, parse_template,
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    ImageSizeComponent, MathExpressionInput, OpConvert, OpConvertFloatToInt, OpConvertTimeToFloat,
+    ImageSizeComponent, OpConvert, OpConvertFloatToInt, OpConvertTimeToFloat,
     OpImageSizeComponent, OpImageSizeFromComponents, OpMathExpression, OpOrbitCamera, RoundingMode,
     TimeComponent, TimeUnit, convert_value, is_convertible,
 };

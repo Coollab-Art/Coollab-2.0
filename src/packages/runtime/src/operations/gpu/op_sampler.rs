@@ -167,11 +167,9 @@ impl Execute for OpSampler {
             .fix("set all three filters to linear, or set anisotropy to 1 (off)"));
         }
 
-        let sampler = ctx
-            .shared
-            .gpu
-            .device
-            .create_sampler(&wgpu::SamplerDescriptor {
+        let gpu = ctx.shared.gpu;
+        let sampler = gpu.catch_errors("create a sampler", || {
+            gpu.device.create_sampler(&wgpu::SamplerDescriptor {
                 label: self.label.as_deref(),
                 address_mode_u,
                 address_mode_v,
@@ -182,7 +180,8 @@ impl Execute for OpSampler {
                 lod_max_clamp,
                 anisotropy_clamp: self.anisotropy,
                 ..Default::default()
-            });
+            })
+        })?;
         Ok(OpOutput::Ready(vec![Data::Sampler(sampler)]))
     }
 }

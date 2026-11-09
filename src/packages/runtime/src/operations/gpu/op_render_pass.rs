@@ -13,7 +13,7 @@ pub struct OpRenderPass {
     /// Order-independent. The pass builds its bind groups from them when it
     /// runs, on the pipeline's layouts; codegen verified they cover each
     /// layout exactly. See `121-Render Pass Bind Group Indices.md`.
-    pub bindings: Vec<BindingDesc>,
+    pub bindings: Vec<Binding>,
     pub depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
@@ -32,7 +32,7 @@ impl OpRenderPass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = Vec::new();
         inputs.push(self.pipeline.from);
-        inputs.extend(self.bindings.iter().map(BindingDesc::source));
+        inputs.extend(self.bindings.iter().map(Binding::source));
         if let Some(dt) = &self.depth_stencil_attachment {
             inputs.push(dt.from);
         }

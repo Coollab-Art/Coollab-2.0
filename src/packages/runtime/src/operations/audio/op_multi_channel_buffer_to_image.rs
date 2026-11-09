@@ -31,7 +31,8 @@ impl Execute for OpMultiChannelBufferToImage {
         // wants a different layout (one row, interleaved, transposed, ...).
         let (width, height) = (buffer.num_samples(), buffer.num_channels());
         let size = ImageSize::new(width, height)
-            .context("the multi-channel audio buffer has no data to make an image of")?;
+            .context("the multi-channel audio buffer has no data to make an image of")
+            .fix("give the audio nodes a sample count above 0")?;
 
         let texture = ctx.acquire_texture(&TextureSpec {
             size,
@@ -41,15 +42,12 @@ impl Execute for OpMultiChannelBufferToImage {
         })?;
 
         let bytes_per_row = width as usize * 4; // 1 channel (R) * 4 bytes (f32)
-        let mut pixel_data = vec![0u8; bytes_per_row * height as usize];
-        for (channel_index, channel) in buffer.into_channels().iter().enumerate() {
-            let row_offset = channel_index * bytes_per_row;
-            for (sample_index, &value) in channel.iter().enumerate() {
-                let pixel_offset = row_offset + sample_index * 4;
-                pixel_data[pixel_offset..pixel_offset + 4]
-                    .copy_from_slice(bytemuck::bytes_of(&value));
-            }
-        }
+        // One row per channel, all of one length (`MultiChannelBufferData::new`).
+        let pixel_data: Vec<u8> = buffer
+            .into_channels()
+            .iter()
+            .flat_map(|channel| bytemuck::cast_slice::<f32, u8>(channel).iter().copied())
+            .collect();
 
         ctx.shared
             .frame

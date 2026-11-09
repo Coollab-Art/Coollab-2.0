@@ -15,9 +15,9 @@ pub struct OpStateWrite {
 
 impl OpStateWrite {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        // The step is read from the simulation (not a version-contributing
-        // input), so only the value counts: an unchanged value means an
-        // unchanged write, so the op cache-skips and leaves no redundant entry.
+        // The step is read from the simulation, not an input: only `next` keys
+        // the op, so an unchanged value is a cache hit and writes no redundant
+        // entry.
         vec![self.next.from]
     }
 }

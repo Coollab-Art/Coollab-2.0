@@ -236,7 +236,7 @@ fn a_switchers_selection_survives_an_unrelated_edit() {
             .state
             .switchers
             .get(&(CallPath::entry(), OpIndex(0)))
-            .map(|state| state.version())
+            .map(|state| state.version)
     };
     let before = selected(&previous);
     assert!(before.is_some());

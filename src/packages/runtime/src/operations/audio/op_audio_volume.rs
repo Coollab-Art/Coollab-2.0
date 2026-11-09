@@ -26,7 +26,7 @@ impl Execute for OpAudioVolume {
         let rms = if samples.is_empty() {
             0.0
         } else {
-            let sum_of_squares: f32 = samples.iter().map(|&s| s * s).sum();
+            let sum_of_squares: f32 = samples.iter().map(|&sample| sample * sample).sum();
             (sum_of_squares / samples.len() as f32).sqrt()
         };
 

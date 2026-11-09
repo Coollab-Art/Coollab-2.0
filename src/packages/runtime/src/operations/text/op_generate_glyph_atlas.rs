@@ -1,10 +1,8 @@
 use crate::image_data::{ColorSpace, CpuImage, ImageData};
 use crate::prelude::*;
 
-/// Packs the glyphs of a layout into one image, in the order the layout
-/// meets them: its output is a function of its inputs, so it is cached by
-/// its key like any op, and two simulations showing the same text share it.
-/// A changed text packs anew.
+/// Packs the glyphs of `layout` into one image, in the order the layout meets
+/// them.
 #[derive(Debug, Clone, Hash)]
 pub struct OpGenerateGlyphAtlas {
     pub label: Option<String>,
@@ -57,40 +55,38 @@ impl Execute for OpGenerateGlyphAtlas {
                 .context("the glyph atlas is full")
                 .fix("use fewer distinct glyph sizes and styles, or a smaller font size")?;
             // The actual glyph pixels start 1px inside the allocation.
-            let ox = allocation.rectangle.min.x + 1;
-            let oy = allocation.rectangle.min.y + 1;
+            let origin_x = allocation.rectangle.min.x + 1;
+            let origin_y = allocation.rectangle.min.y + 1;
 
             let bytes_per_pixel: usize = match image.content {
                 cosmic_text::SwashContent::Color => 4,
                 cosmic_text::SwashContent::SubpixelMask => 3,
                 cosmic_text::SwashContent::Mask => 1,
             };
-            for y in 0..height {
-                for x in 0..width {
-                    let i = (y as usize * width as usize + x as usize) * bytes_per_pixel;
-                    let color = match image.content {
-                        // RGBA, 4 bytes per pixel.
-                        cosmic_text::SwashContent::Color => image::Rgba([
-                            image.data[i],
-                            image.data[i + 1],
-                            image.data[i + 2],
-                            image.data[i + 3],
-                        ]),
-                        // RGB subpixel, averaged to a single alpha.
-                        cosmic_text::SwashContent::SubpixelMask => {
-                            let r = image.data[i];
-                            let g = image.data[i + 1];
-                            let b = image.data[i + 2];
-                            let avg = ((r as u16 + g as u16 + b as u16) / 3) as u8;
-                            image::Rgba([255, 255, 255, avg])
-                        }
-                        // A single alpha byte.
-                        cosmic_text::SwashContent::Mask => {
-                            image::Rgba([255, 255, 255, image.data[i]])
-                        }
-                    };
-                    atlas.put_pixel((ox + x) as u32, (oy + y) as u32, color);
-                }
+            let pixel_count = width as usize * height as usize;
+            if image.data.len() < pixel_count * bytes_per_pixel {
+                return Err(internal_error!(
+                    "a {width}x{height} glyph image holds {} bytes, fewer than its pixels",
+                    image.data.len()
+                ));
+            }
+            let pixels = image.data.chunks_exact(bytes_per_pixel).take(pixel_count);
+            for (pixel_index, pixel) in pixels.enumerate() {
+                let color = match *pixel {
+                    // RGBA.
+                    [red, green, blue, alpha] => image::Rgba([red, green, blue, alpha]),
+                    // RGB subpixel, averaged to a single alpha.
+                    [red, green, blue] => {
+                        let average = ((red as u16 + green as u16 + blue as u16) / 3) as u8;
+                        image::Rgba([255, 255, 255, average])
+                    }
+                    // A single alpha byte.
+                    [alpha] => image::Rgba([255, 255, 255, alpha]),
+                    _ => return Err(internal_error!("a glyph pixel of {} bytes", pixel.len())),
+                };
+                let x = (pixel_index % width as usize) as i32;
+                let y = (pixel_index / width as usize) as i32;
+                atlas.put_pixel((origin_x + x) as u32, (origin_y + y) as u32, color);
             }
 
             // UVs of the actual glyph area (inside the padding).
@@ -98,10 +94,10 @@ impl Execute for OpGenerateGlyphAtlas {
                 glyph.cache_key,
                 GlyphInfo {
                     uv: [
-                        ox as f32 / ATLAS_SIZE as f32,
-                        oy as f32 / ATLAS_SIZE as f32,
-                        (ox + width) as f32 / ATLAS_SIZE as f32,
-                        (oy + height) as f32 / ATLAS_SIZE as f32,
+                        origin_x as f32 / ATLAS_SIZE as f32,
+                        origin_y as f32 / ATLAS_SIZE as f32,
+                        (origin_x + width) as f32 / ATLAS_SIZE as f32,
+                        (origin_y + height) as f32 / ATLAS_SIZE as f32,
                     ],
                     left: image.placement.left,
                     top: image.placement.top,

@@ -4,17 +4,16 @@ use crate::prelude::*;
 use std::path::Path;
 use std::sync::Mutex;
 
-/// Decodes the video at `path` and outputs the frame at the time pin. The
-/// decoder and its cursor are the simulation's (`Playback`), kept per call:
-/// the op itself is plain data. CPU-only - the render loop must call
-/// `to_gpu_texture()` before blitting (see the "CPU-only nodes" gotcha).
+/// Decodes the video at `path` and outputs the frame at `time_in_seconds`.
+/// The decoder and its cursor are the simulation's (`Playback`), kept per
+/// call: the op itself is plain data.
 impl Execute for OpVideoPlayer {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("VideoPlayer")
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        ctx.with_op_state(|playback: &mut Playback, ctx| self.play(playback, ctx))
+        ctx.with_op_state(|playback: &mut Playback, ctx| self.frame_at_time(playback, ctx))
             .map(OpOutput::Ready)
     }
 }
@@ -33,15 +32,15 @@ struct CachedFrame {
 }
 
 impl OpVideoPlayer {
-    fn play(&self, playback: &mut Playback, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        // Playback time (seconds) flows in through the time pin.
-        let time_seconds = ctx.resolve(&self.time)?.0;
+    // TODO(Video) decoding runs inside execute, on the UI thread: it belongs on
+    // the video stream's own thread (`guidelines/tasks.md`), when the decoder
+    // gets its dedicated pass.
+    fn frame_at_time(&self, playback: &mut Playback, ctx: &mut GpuContext) -> Result<Vec<Data>> {
+        let time_in_seconds = ctx.resolve(&self.time_in_seconds)?.0;
 
-        // Lazy-init decoder on first execute
         if playback.decoder.is_none() {
-            tracing::info!("Video player: opening '{}'", self.path.display());
+            tracing::debug!("Video player: opening '{}'", self.path.display());
             playback.decoder = Some(VideoDecoder::open(&self.path)?);
-            tracing::info!("Video player: opened successfully");
         }
         let decoder = playback
             .decoder
@@ -51,15 +50,13 @@ impl OpVideoPlayer {
             ctx.warn(warning);
         }
 
-        // Compute target frame from time
         let video_time = if decoder.duration_seconds > 0.0 {
-            time_seconds.rem_euclid(decoder.duration_seconds)
+            time_in_seconds.rem_euclid(decoder.duration_seconds)
         } else {
-            time_seconds
+            time_in_seconds
         };
         let target_frame = (video_time * decoder.frame_rate).floor() as u64;
 
-        // Check cache
         if let Some(cached) = &playback.cached_frame
             && cached.frame_index == target_frame
         {
@@ -107,7 +104,6 @@ impl OpVideoPlayer {
             ColorSpace::Srgb,
         );
 
-        // Update cache
         playback.cached_frame = Some(CachedFrame {
             frame_index: target_frame,
             image_data: image_data.clone(),
@@ -139,10 +135,10 @@ struct VideoDecoder {
 
 // FFmpeg types wrap raw C pointers (*mut AVFormatContext, *mut SwsContext, etc.) and
 // are not auto-Send. ffmpeg's C API permits moving them across threads as long as no
-// two threads use the same instance concurrently, which holding it in its
-// simulation's state guarantees: a simulation runs on one thread at a time, through
-// `&mut`. See `70-Video Decoder unsafe Send impl.md`.
-// SAFETY: VideoDecoder is only ever accessed through the `&mut` of its simulation.
+// two threads use the same instance concurrently. See `70-Video Decoder unsafe
+// Send impl.md`.
+// SAFETY: exclusive because `with_op_memory` takes the state out of the
+// simulation's locked map for the duration of the call.
 unsafe impl Send for VideoDecoder {}
 
 static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();

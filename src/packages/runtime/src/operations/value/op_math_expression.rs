@@ -1,66 +1,40 @@
-use crate::operations::text::{TemplateSegment, parse_template};
+use crate::operations::text::Segment;
 use crate::prelude::*;
 use values::prelude::*;
 
 /// Evaluates a math expression to a single float. The expression references its
-/// inputs by `{name}` placeholder (`floor({width}/2.0)`).
+/// inputs by `{name}` placeholder (`floor({width}/2.0)`), baked into `segments`
+/// by codegen; its label is the expression as the author wrote it.
 /// See `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct OpMathExpression {
     pub label: Option<String>,
-    /// Raw expression, placeholders included (e.g. `"floor({width}/2.0)"`).
-    pub expression: String,
-    /// One entry per distinct `{name}` the expression references.
-    pub named_inputs: Vec<MathExpressionInput>,
-}
-
-/// A `{name}` referenced in an expression, fed by a pin.
-#[derive(Debug, Clone, Hash)]
-pub struct MathExpressionInput {
-    /// Name used in the expression (e.g. "blurAmount" from `{blurAmount}`).
-    pub name_in_expression: String,
-    pub pin: InputPin<DtyFloat>,
+    pub segments: Vec<Segment>,
+    /// One per distinct `{name}` the expression references.
+    pub inputs: Vec<InputPin<DtyFloat>>,
 }
 
 impl OpMathExpression {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        self.named_inputs
-            .iter()
-            .map(|input| input.pin.from)
-            .collect()
+        self.inputs.iter().map(|input| input.from).collect()
     }
 }
 
 impl OpMathExpression {
-    /// The expression with every `{name}` rewritten to `meval_variable` of
-    /// the input feeding it: what meval reads.
-    fn meval_expression(&self) -> Result<String> {
-        parse_template(&self.expression)?
-            .into_iter()
-            .map(|segment| match segment {
-                TemplateSegment::Literal(literal) => Ok(literal),
-                TemplateSegment::Placeholder(name) => self
-                    .named_inputs
-                    .iter()
-                    .position(|input| input.name_in_expression == name)
-                    .map(meval_variable)
-                    .with_internal_context(|| {
-                        format!(
-                            "expression references \"{{{name}}}\" but has no such input (compiler bug: the pins are derived from the expression)"
-                        )
-                    }),
-            })
-            .collect()
-    }
-
     /// The expression parsed, once per run - which is when an input
     /// changed, a few microseconds next to what the result feeds.
     fn parsed(&self) -> Result<meval::Expr> {
-        // Reported against what the author wrote: the rewritten expression
-        // names its inputs by index, which would mean nothing to them.
-        self.meval_expression()?
+        let expression: String = self
+            .segments
+            .iter()
+            .map(|segment| match segment {
+                Segment::Literal(literal) => literal.clone(),
+                Segment::Input(index) => meval_variable(*index),
+            })
+            .collect();
+        expression
             .parse::<meval::Expr>()
-            .with_context(|| format!("Failed to parse math expression \"{}\"", self.expression))
+            .context("the math expression does not parse")
     }
 }
 
@@ -75,34 +49,21 @@ impl Execute for OpMathExpression {
         context.func("floor", f64::floor);
         context.func("ceil", f64::ceil);
         context.func("round", f64::round);
-        for (index, input) in self.named_inputs.iter().enumerate() {
-            context.var(meval_variable(index), ctx.resolve(&input.pin)?.0);
+        for (index, input) in self.inputs.iter().enumerate() {
+            context.var(meval_variable(index), ctx.resolve(input)?.0);
         }
 
-        let result = expression.eval_with_context(&context).with_context(|| {
-            format!("Failed to evaluate math expression \"{}\"", self.expression)
-        })?;
-        // Precision loss only happens here, at the f32 boundary.
+        let result = expression
+            .eval_with_context(&context)
+            .context("the math expression does not evaluate")?;
         Ok(OpOutput::Ready(vec![Data::Value(Value::Float(
             FloatValue(result),
         ))]))
     }
 }
 
-/// What the input at `index` is called inside the meval expression.
-///
-/// A placeholder's name is free-form - `{blur amount}` is a perfectly good pin
-/// label - so it is *not* what meval sees: it would have to be a legal
-/// identifier, and sanitizing one into shape would let `{blur amount}` and
-/// `{blur_amount}` collide onto a single variable, silently feeding one pin's
-/// value to both. The position can't collide with anything.
-///
-/// The leading `_` is only there to make it an identifier - a bare `0` would
-/// parse as a number. Nothing an author writes reaches meval, so a `{max}` cannot
-/// shadow the `max` function and new built-ins can be registered without changing
-/// what an existing expression means (the property
-/// `140-Render Size Expression as Generic Nodes.md` set out to get from a
-/// namespace prefix, which indexing now gives outright).
+/// By position, not by name: a free-form placeholder name could collide once
+/// sanitized, or shadow a built-in.
 fn meval_variable(index: usize) -> String {
     format!("_{index}")
 }
@@ -111,44 +72,13 @@ fn meval_variable(index: usize) -> String {
 mod tests {
     use super::*;
 
-    fn math_expression(expression: &str, names: &[&str]) -> OpMathExpression {
-        OpMathExpression {
-            label: None,
-            expression: expression.to_owned(),
-            named_inputs: names
-                .iter()
-                .map(|name| MathExpressionInput {
-                    name_in_expression: (*name).to_owned(),
-                    pin: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
-                })
-                .collect(),
-        }
-    }
-
-    /// A name only has to be a legal *pin label*; meval never sees it. Names that
-    /// would collide once sanitized into identifiers must stay distinct.
-    #[test]
-    fn a_name_meval_could_not_take_is_still_a_usable_input() {
-        let expression = math_expression(
-            "{blur amount} + {blur_amount} + {2fast}",
-            &["blur amount", "blur_amount", "2fast"],
-        )
-        .meval_expression()
-        .unwrap();
-        assert_eq!(expression, "_0 + _1 + _2");
-    }
-
-    /// A name matching a meval built-in must not shadow it.
-    #[test]
-    fn a_name_cannot_capture_a_builtin() {
-        let expression = math_expression("max({max}, 1)", &["max"])
-            .meval_expression()
-            .unwrap();
-        assert_eq!(expression, "max(_0, 1)");
-    }
-
     #[test]
     fn a_malformed_expression_is_rejected() {
-        assert!(math_expression("{a} +* 2", &["a"]).parsed().is_err());
+        let expression = OpMathExpression {
+            label: None,
+            segments: vec![Segment::Input(0), Segment::Literal(" +* 2".to_owned())],
+            inputs: vec![InputPin::new(OutputPinRef::Source(SourceIndex(0)))],
+        };
+        assert!(expression.parsed().is_err());
     }
 }

@@ -1,5 +1,6 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
+use crate::graph::PullKind;
 use crate::prelude::*;
 use values::prelude::*;
 
@@ -11,6 +12,7 @@ pub struct OpSwitcher {
     pub active_scene: InputPin<DtyInt>,
     /// Whether Time/FrameIndex reset on scene change.
     pub reset_time_on_scene_change: InputPin<DtyBool>,
+    /// Never empty: codegen makes a switcher with no scene a flat color.
     pub scenes: Vec<FunctionId>,
     /// `None` cuts.
     pub transition: Option<Transition>,
@@ -38,20 +40,26 @@ impl OpSwitcher {
     }
 }
 
-impl Transition {
-    /// The clock reading progress is measured against.
-    fn now_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
-        Ok(ctx.resolve(&self.time)?.time_in_seconds_f64())
-    }
+/// The transition's clock reading and duration, which only a switcher with a
+/// transition reads.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TransitionTiming {
+    pub now_in_seconds: f64,
+    pub duration_in_seconds: f64,
+}
 
-    fn duration_in_seconds(&self, ctx: &GpuContext) -> Result<f64> {
-        Ok(ctx.resolve(&self.duration)?.0)
+impl Transition {
+    fn timing(&self, ctx: &GpuContext) -> Result<TransitionTiming> {
+        Ok(TransitionTiming {
+            now_in_seconds: ctx.resolve(&self.time)?.time_in_seconds_f64(),
+            duration_in_seconds: ctx.resolve(&self.duration)?.0,
+        })
     }
 }
 
 /// A switch in progress: which scene is fading out, and since when.
 #[derive(Debug, Clone, Copy)]
-struct Crossfade {
+pub(crate) struct Crossfade {
     from_scene: usize,
     started_at_in_seconds: f64,
 }
@@ -70,76 +78,23 @@ pub(crate) struct SwitcherState {
     crossfade: Option<Crossfade>,
     /// Moves at each change: what the switcher's key reads instead of the
     /// state itself.
-    version: u64,
+    pub(crate) version: u64,
 }
 
-impl SwitcherState {
-    pub(crate) fn version(&self) -> u64 {
-        self.version
-    }
-
-    /// The state, to change: its version moves.
-    pub(crate) fn bump_version(&mut self) -> &mut Self {
-        self.version += 1;
-        self
-    }
+/// What a switcher shows in a run: the scene selected, and while a
+/// crossfade is under way, the scene fading out and how far along it is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ScenesShown {
+    pub incoming: usize,
+    pub outgoing: Option<(usize, f64)>,
+    /// The crossfade under way, started by this run if it switches.
+    crossfade: Option<Crossfade>,
 }
 
 impl OpSwitcher {
-    /// Wraps an out-of-range index rather than erroring: the selector is a live
-    /// control (a MIDI pad, an OSC message), and a button with nothing mapped
-    /// to it must not black the output out. See `54-Switcher Node.md`.
-    fn wrap(&self, index: i64) -> usize {
-        index.rem_euclid(self.scenes.len().max(1) as i64) as usize
-    }
-
-    /// Begin showing `index`, crossfading from whatever is on screen.
-    fn start_switch_to(&self, index: usize, ctx: &mut GpuContext) -> Result<()> {
-        // Without a transition there is nothing to time, and no clock pin to
-        // read either.
-        let started_at_in_seconds = match &self.transition {
-            Some(transition) => Some(transition.now_in_seconds(ctx)?),
-            None => None,
-        };
-        // Read here rather than where a step advances the clocks, before its
-        // pull, which cannot see a pin - and needn't, since the reset it
-        // performs is already a frame behind.
-        // TODO(Switcher) one frame late: the incoming scene shows one frame at
-        // the outgoing scene's time. The real fix is the variables rework -
-        // see [[Variable]] and [[Graph Warm-Up]].
-        let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
-        let scene = self.scenes.get(index).copied();
-        let state = ctx.change_switcher_state()?;
-        if let Some(crossfade) = crossfade_on_switch(state.active_index, started_at_in_seconds) {
-            state.crossfade = Some(crossfade);
-        }
-        state.reset_pending = if reset_time { scene } else { None };
-        state.active_index = Some(index);
-        Ok(())
-    }
-
-    /// How far along a running crossfade is, and `None` once there is nothing
-    /// left to blend. Answered before the outgoing scene renders, so a finished
-    /// crossfade costs nothing.
-    fn crossfade_progress(&self, ctx: &mut GpuContext) -> Result<Option<(Crossfade, f64)>> {
-        // No transition to run, or no switch under way: the change was a cut.
-        let (Some(transition), Some(crossfade)) = (
-            &self.transition,
-            ctx.switcher_state().and_then(|state| state.crossfade),
-        ) else {
-            return Ok(None);
-        };
-        let duration_in_seconds = transition.duration_in_seconds(ctx)?;
-        let now_in_seconds = transition.now_in_seconds(ctx)?;
-        Ok(progress(crossfade, now_in_seconds, duration_in_seconds)
-            .map(|progress| (crossfade, progress)))
-    }
-
-    /// The image one scene produces this frame: its call is its index, so
-    /// each scene keeps its own state.
-    fn render_scene(&self, index: usize, ctx: &mut GpuContext) -> Result<CallOutcome> {
-        // Scenes are generators (no parent inputs).
-        ctx.call(index, &[])
+    /// The call slot of the scene at `index`: each scene keeps its own state.
+    pub(crate) fn scene_slot(index: usize) -> usize {
+        index
     }
 
     /// The transition's call slot, after the scenes'.
@@ -147,35 +102,77 @@ impl OpSwitcher {
         self.scenes.len()
     }
 
-    /// The scenes a run of the switcher shows, from `state`, in a step or
-    /// not: what the key pass plans its calls by before it runs. `selected`
-    /// is the selector's value; `timing`, the clock's and the duration's,
-    /// in seconds, which only a switcher with a transition reads.
+    /// The function each call slot runs, indexed by `scene_slot` and
+    /// `transition_slot`.
+    pub(crate) fn slot_functions(&self) -> Vec<FunctionId> {
+        let transition = self.transition.as_ref().map(|transition| transition.function);
+        self.scenes.iter().copied().chain(transition).collect()
+    }
+
+    /// Wraps an out-of-range index rather than erroring: the selector is a live
+    /// control (a MIDI pad, an OSC message), and a button with nothing mapped
+    /// to it must not black the output out. See `54-Switcher Node.md`.
+    fn wrap(&self, index: i64) -> usize {
+        index.rem_euclid(self.scenes.len().max(1) as i64) as usize
+    }
+
+    /// The scenes a run of the switcher shows, from `state` and the
+    /// selector's value: what `execute` calls, and what the key pass plans
+    /// its calls by before it runs. Only a step starts a crossfade: a render
+    /// between two steps shows the one the step left.
     pub(crate) fn scenes_shown(
         &self,
         state: Option<&SwitcherState>,
-        is_step: bool,
+        pull: PullKind,
         selected: i64,
-        timing: Option<(f64, f64)>,
+        timing: Option<TransitionTiming>,
     ) -> ScenesShown {
         let incoming = self.wrap(selected);
         let shown = state.and_then(|state| state.active_index);
         let mut crossfade = state.and_then(|state| state.crossfade);
-        let now_in_seconds = timing.map(|(now, _)| now);
-        if is_step
+        if pull == PullKind::Step
             && shown != Some(incoming)
-            && let Some(started) = crossfade_on_switch(shown, now_in_seconds)
+            && let Some(started) = crossfade_on_switch(shown, timing)
         {
             crossfade = Some(started);
         }
         let outgoing = match (crossfade, timing) {
-            (Some(crossfade), Some((now_in_seconds, duration_in_seconds))) => {
-                progress(crossfade, now_in_seconds, duration_in_seconds)
-                    .map(|progress| (crossfade.from_scene, progress))
+            (Some(crossfade), Some(timing)) => {
+                progress(crossfade, timing).map(|progress| (crossfade.from_scene, progress))
             }
             (Some(_), None) | (None, _) => None,
         };
-        ScenesShown { incoming, outgoing }
+        ScenesShown {
+            incoming,
+            outgoing,
+            crossfade: outgoing.and(crossfade),
+        }
+    }
+
+    /// What a step keeps of `shown` for the next run: the scene it selected,
+    /// the crossfade under way, the reset it asks for.
+    fn remember_shown(&self, shown: ScenesShown, ctx: &mut GpuContext) -> Result<()> {
+        let state = ctx.switcher_state();
+        let switches = state.and_then(|state| state.active_index) != Some(shown.incoming);
+        let crossfade_ended =
+            shown.crossfade.is_none() && state.is_some_and(|state| state.crossfade.is_some());
+        if switches {
+            // Read here rather than where a step advances the clocks, before its
+            // pull, which cannot see a pin - and needn't, since the reset it
+            // performs is already a frame behind.
+            // TODO(Switcher) one frame late: the incoming scene shows one frame at
+            // the outgoing scene's time. The real fix is the variables rework -
+            // see [[Variable]] and [[Graph Warm-Up]].
+            let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
+            let scene = self.scenes.get(shown.incoming).copied();
+            let state = ctx.change_switcher_state()?;
+            state.active_index = Some(shown.incoming);
+            state.crossfade = shown.crossfade;
+            state.reset_pending = if reset_time { scene } else { None };
+        } else if crossfade_ended {
+            ctx.change_switcher_state()?.crossfade = None;
+        }
+        Ok(())
     }
 
     /// The transition's progress, as the value it is called with.
@@ -195,35 +192,25 @@ impl OpSwitcher {
     }
 }
 
-/// What a switcher shows in a run: the scene selected, and while a
-/// crossfade is under way, the scene fading out and how far along it is.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct ScenesShown {
-    pub incoming: usize,
-    pub outgoing: Option<(usize, f64)>,
-}
-
-/// The crossfade a switch starts, from the scene `shown` until then, at
-/// `now_in_seconds` on the transition's clock: none without a transition
-/// to time, nor from nothing. Switching away from a scene that was itself
-/// still fading in keeps the one actually on screen as the outgoing image,
-/// rather than one the user never saw settle.
-fn crossfade_on_switch(shown: Option<usize>, now_in_seconds: Option<f64>) -> Option<Crossfade> {
-    let (Some(from_scene), Some(started_at_in_seconds)) = (shown, now_in_seconds) else {
-        return None;
-    };
+/// The crossfade a switch starts, from the scene `shown` until then: none
+/// without a transition to time, nor from nothing. The outgoing scene is the
+/// last one selected, even if it was still fading in.
+fn crossfade_on_switch(
+    shown: Option<usize>,
+    timing: Option<TransitionTiming>,
+) -> Option<Crossfade> {
     Some(Crossfade {
-        from_scene,
-        started_at_in_seconds,
+        from_scene: shown?,
+        started_at_in_seconds: timing?.now_in_seconds,
     })
 }
 
 /// How far along `crossfade` is, `None` once it is over.
-fn progress(crossfade: Crossfade, now_in_seconds: f64, duration_in_seconds: f64) -> Option<f64> {
+fn progress(crossfade: Crossfade, timing: TransitionTiming) -> Option<f64> {
     // A zero duration is a cut the user asked for, not an error: it lands
     // past the end of the range checked below.
-    let progress = if duration_in_seconds > 0.0 {
-        (now_in_seconds - crossfade.started_at_in_seconds) / duration_in_seconds
+    let progress = if timing.duration_in_seconds > 0.0 {
+        (timing.now_in_seconds - crossfade.started_at_in_seconds) / timing.duration_in_seconds
     } else {
         1.0
     };
@@ -237,48 +224,28 @@ impl Execute for OpSwitcher {
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         if self.scenes.is_empty() {
-            // A switcher with nothing to switch between still owes its consumer an
-            // image, so it makes a transparent one - which needs a size, and a
-            // graph producing a value has none.
-            let render_size = ctx
-                .shared
-                .render_size
-                .context("an empty switcher has no scene to take a size from, and this graph produces a value rather than an image, so it has no render size either")
-                .fix("give the switcher a scene")?;
-            return Ok(OpOutput::Ready(vec![Data::Image(ImageData::flat_color(
-                ctx.output_key(0),
-                0.,
-                0.,
-                0.,
-                0.,
-                render_size,
-            ))]));
+            return Err(internal_error!(
+                "a switcher with no scene reached the runtime, which codegen makes a flat color"
+            ));
         }
         let IntValue(selected) = ctx.resolve(&self.active_scene)?;
-        let index = self.wrap(selected);
-
-        // Only a step moves the selection: a render between two steps shows
-        // what the step selected.
-        let shown = ctx.switcher_state().and_then(|state| state.active_index);
-        if ctx.is_step() && shown != Some(index) {
-            self.start_switch_to(index, ctx)?;
+        let timing = match &self.transition {
+            Some(transition) => Some(transition.timing(ctx)?),
+            None => None,
+        };
+        let shown = self.scenes_shown(ctx.switcher_state(), ctx.pull_kind(), selected, timing);
+        if ctx.is_step() {
+            self.remember_shown(shown, ctx)?;
         }
 
-        let CallOutcome::Output(incoming) = self.render_scene(index, ctx)? else {
+        // Scenes are generators (no parent inputs).
+        let CallOutcome::Output(incoming) = ctx.call(Self::scene_slot(shown.incoming), &[])? else {
             return Ok(OpOutput::Pending);
         };
-
-        let Some((crossfade, progress)) = self.crossfade_progress(ctx)? else {
-            let is_fading = ctx
-                .switcher_state()
-                .is_some_and(|state| state.crossfade.is_some());
-            if ctx.is_step() && is_fading {
-                ctx.change_switcher_state()?.crossfade = None;
-            }
+        let Some((outgoing, progress)) = shown.outgoing else {
             return Ok(OpOutput::Ready(vec![incoming.data]));
         };
-
-        let CallOutcome::Output(outgoing) = self.render_scene(crossfade.from_scene, ctx)? else {
+        let CallOutcome::Output(outgoing) = ctx.call(Self::scene_slot(outgoing), &[])? else {
             return Ok(OpOutput::Pending);
         };
         let arguments = [outgoing, incoming, Self::progress_argument(progress)];
@@ -286,5 +253,78 @@ impl Execute for OpSwitcher {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![blended.data]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pin<T>() -> InputPin<T> {
+        InputPin::new(OutputPinRef::Source(SourceIndex(0)))
+    }
+
+    /// Two scenes and a transition: which functions they are does not matter.
+    fn switcher() -> OpSwitcher {
+        let function = ModuleBuilder::new().add(Function::default()).unwrap();
+        OpSwitcher {
+            label: None,
+            active_scene: pin(),
+            reset_time_on_scene_change: pin(),
+            scenes: vec![function, function],
+            transition: Some(Transition {
+                function,
+                time: pin(),
+                duration: pin(),
+            }),
+        }
+    }
+
+    fn showing_scene_0() -> SwitcherState {
+        SwitcherState {
+            active_index: Some(0),
+            ..SwitcherState::default()
+        }
+    }
+
+    const AT_TEN_SECONDS: TransitionTiming = TransitionTiming {
+        now_in_seconds: 10.0,
+        duration_in_seconds: 2.0,
+    };
+
+    #[test]
+    fn a_step_selecting_another_scene_starts_a_crossfade_from_the_shown_one() {
+        let shown = switcher().scenes_shown(
+            Some(&showing_scene_0()),
+            PullKind::Step,
+            1,
+            Some(AT_TEN_SECONDS),
+        );
+        assert_eq!(shown.incoming, 1);
+        assert_eq!(shown.outgoing, Some((0, 0.0)));
+    }
+
+    /// A render between two steps shows what the step left: it starts no
+    /// crossfade of its own.
+    #[test]
+    fn a_render_selecting_another_scene_starts_no_crossfade() {
+        let shown = switcher().scenes_shown(
+            Some(&showing_scene_0()),
+            PullKind::Render,
+            1,
+            Some(AT_TEN_SECONDS),
+        );
+        assert_eq!(shown.outgoing, None);
+    }
+
+    #[test]
+    fn a_crossfade_ends_once_its_duration_has_passed() {
+        let mut state = showing_scene_0();
+        state.crossfade = Some(Crossfade {
+            from_scene: 1,
+            started_at_in_seconds: 7.0,
+        });
+        let shown = switcher().scenes_shown(Some(&state), PullKind::Step, 0, Some(AT_TEN_SECONDS));
+        assert_eq!(shown.outgoing, None);
     }
 }

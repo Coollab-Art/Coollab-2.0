@@ -13,13 +13,12 @@ use crate::prelude::*;
 pub struct OpVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
-    /// Playback time in seconds (fed by a `Time` source).
-    pub time: InputPin<DtyFloat>,
+    pub time_in_seconds: InputPin<DtyFloat>,
 }
 
 impl OpVideoPlayer {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
-        vec![self.time.from]
+        vec![self.time_in_seconds.from]
     }
 }
 

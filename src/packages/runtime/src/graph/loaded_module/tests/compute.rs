@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::operations::{
-    BindGroupLayoutDesc, BindingAccess, BindingDesc, BindingLocation, BindingResourceDesc,
+    BindGroupLayoutDesc, BindingAccess, Binding, BindingLocation, BindingResource,
     OpBindGroupLayout, OpComputePass, OpComputePipeline, OpUninitializedImage, OpZeroedBuffer,
     uninitialized_image_spec,
 };
@@ -108,16 +108,16 @@ fn draw(
             label: None,
             pipeline: InputPin::new(output_of(first + 2)),
             bindings: vec![
-                BindingDesc {
+                Binding {
                     location: location(0),
-                    resource: BindingResourceDesc::StorageBuffer {
+                    resource: BindingResource::StorageBuffer {
                         buffer: InputPin::new(values),
                         access: BindingAccess::Read,
                     },
                 },
-                BindingDesc {
+                Binding {
                     location: location(1),
-                    resource: BindingResourceDesc::StorageTexture {
+                    resource: BindingResource::StorageTexture {
                         image: InputPin::new(output_of(first + 3)),
                         format: wgpu::TextureFormat::Rgba8Unorm,
                         access: BindingAccess::Write(WriteMode::Update),
@@ -298,9 +298,9 @@ fn add_one(values: OutputPinRef, count: OutputPinRef) -> Operation {
     Operation::ComputePass(Box::new(OpComputePass {
         label: None,
         pipeline: InputPin::new(output_of(2)),
-        bindings: vec![BindingDesc {
+        bindings: vec![Binding {
             location: location(0),
-            resource: BindingResourceDesc::StorageBuffer {
+            resource: BindingResource::StorageBuffer {
                 buffer: InputPin::new(values),
                 access: BindingAccess::Write(WriteMode::Update),
             },
@@ -404,9 +404,9 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         Operation::ComputePass(Box::new(OpComputePass {
             label: None,
             pipeline: InputPin::new(output_of(2)),
-            bindings: vec![BindingDesc {
+            bindings: vec![Binding {
                 location: location(0),
-                resource: BindingResourceDesc::StorageTexture {
+                resource: BindingResource::StorageTexture {
                     image: InputPin::new(output_of(3)),
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     access: BindingAccess::Write(mode),

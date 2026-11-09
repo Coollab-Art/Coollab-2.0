@@ -40,7 +40,7 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   own or wants a non-default value;
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
-///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_sample_count })`;
+///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_bin_count })`;
 /// - a `set_<field>` per `Option<InputPin<T>>` field, which is the only way such a
 ///   pin comes into being - so those names are field identifiers too. Opt out
 ///   with `#[data_node(no_setter)]` on the field, for a pin the node creates

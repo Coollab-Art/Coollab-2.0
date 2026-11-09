@@ -226,15 +226,11 @@ impl Operation {
     /// (`229-State Across Recompiles.md`).
     pub fn call_slots(&self, function: &Function) -> Result<CallSlots> {
         Ok(match self {
-            Operation::Switcher(op) => CallSlots::Fixed(
-                op.scenes
-                    .iter()
-                    .copied()
-                    .chain(op.transition.as_ref().map(|transition| transition.function))
-                    .collect(),
-            ),
+            Operation::Switcher(op) => CallSlots::Fixed(op.slot_functions()),
             Operation::PerChannel(op) => CallSlots::Repeated(op.body),
+            // The one slot, `OpCall::FUNCTION_SLOT`.
             Operation::Call(op) => CallSlots::Fixed(vec![op.function]),
+            // The one slot, `OpStateRead::INITIAL_SLOT`.
             Operation::StateRead(op) => CallSlots::Fixed(vec![function.state(op.id)?.initial]),
             Operation::RenderPass(_)
             | Operation::ComputePass(_)

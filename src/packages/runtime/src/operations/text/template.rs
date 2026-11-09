@@ -66,12 +66,38 @@ fn push_literal(literal: &mut String, segments: &mut Vec<TemplateSegment>) {
     }
 }
 
+/// A template baked against the inputs its node declares: what an op assembles
+/// when it runs.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Segment {
+    Literal(String),
+    /// Index into the op's inputs.
+    Input(usize),
+}
+
+/// `template` parsed, each placeholder matched to its position in `input_names`.
+pub fn bake_template(template: &str, input_names: &[impl AsRef<str>]) -> Result<Vec<Segment>> {
+    parse_template(template)?
+        .into_iter()
+        .map(|segment| match segment {
+            TemplateSegment::Literal(literal) => Ok(Segment::Literal(literal)),
+            TemplateSegment::Placeholder(name) => input_names
+                .iter()
+                .position(|input_name| input_name.as_ref() == name)
+                .map(Segment::Input)
+                .with_internal_context(|| {
+                    format!("\"{template}\" references \"{{{name}}}\", which no input is named")
+                }),
+        })
+        .collect()
+}
+
 /// Every `{name}` a template references, deduplicated, in order of appearance -
 /// which is exactly the input pins the node declares.
 ///
 /// Empty for a malformed template: no sensible pins can be derived from one, and
-/// the syntax error is reported when the operation is built, which is where a
-/// template's other syntax errors surface too.
+/// the syntax error is reported when the template is baked into its op, which is
+/// where a template's other syntax errors surface too.
 pub fn names_used_in_template(template: &str) -> Vec<String> {
     let mut names = Vec::new();
     for segment in parse_template(template).unwrap_or_default() {
@@ -84,18 +110,18 @@ pub fn names_used_in_template(template: &str) -> Vec<String> {
     names
 }
 
+/// What to do with a placeholder that has no name of its own.
+const NAME_IT: &str = "name it - '{width}' - so it becomes an input pin that keeps its connection when you edit the rest of the template";
+
 /// A placeholder's name is free-form - spaces and punctuation included - because
 /// it becomes an input pin's label, and a pin reads better as `{blur amount}`
 /// than `{blur_amount}`. A consumer with stricter needs of its own translates
-/// rather than restricts (`OpMathExpression::meval_variable`).
+/// rather than restricts (`OpMathExpression`'s `meval_variable`).
 ///
 /// Three spellings are refused: one that names nothing, one that is nothing but
 /// digits (reserved, in case positional placeholders ever arrive), and one
 /// holding a `{`, which is an unclosed placeholder far more often than a name.
 /// See `160-Placeholder Syntax.md`.
-/// What to do with a placeholder that has no name of its own.
-const NAME_IT: &str = "name it - '{width}' - so it becomes an input pin that keeps its connection when you edit the rest of the template";
-
 fn verify_placeholder_name(name: &str) -> Result<()> {
     if name.is_empty() {
         return Err(unsupported_error!("'{{}}' is a positional placeholder").fix(NAME_IT));
@@ -210,5 +236,28 @@ mod tests {
             names_used_in_template("{3d model} and {2fast}"),
             vec!["3d model".to_owned(), "2fast".to_owned()]
         );
+    }
+
+    /// Names that would collide once sanitized into identifiers stay distinct
+    /// inputs, and a name used twice reads one input.
+    #[test]
+    fn a_placeholder_bakes_to_the_position_of_its_name() {
+        let template = "{blur amount}+{blur_amount}*{blur amount}";
+        let names = names_used_in_template(template);
+        assert_eq!(
+            bake_template(template, &names).unwrap(),
+            vec![
+                Segment::Input(0),
+                Segment::Literal("+".to_owned()),
+                Segment::Input(1),
+                Segment::Literal("*".to_owned()),
+                Segment::Input(0),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_placeholder_no_input_is_named_after_is_rejected() {
+        assert!(bake_template("{a} + {b}", &["a"]).is_err());
     }
 }

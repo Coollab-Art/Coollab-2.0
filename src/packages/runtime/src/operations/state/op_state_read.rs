@@ -1,8 +1,7 @@
 use crate::prelude::*;
 
 /// Outputs the value the state `id` had `steps_ago` steps back, or on a miss
-/// its initial value (`StateDeclaration::initial`), called like a `Switcher`
-/// scene.
+/// its initial value (the `initial` function, called with no argument).
 ///
 /// The state lives in the simulation, under the call the op runs in, reached
 /// through the context; the function declares it (`Function::states`).
@@ -13,6 +12,9 @@ pub struct OpStateRead {
 }
 
 impl OpStateRead {
+    /// The call slot of the state's initial-value function, its only one.
+    pub(crate) const INITIAL_SLOT: usize = 0;
+
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         vec![self.steps_ago.from]
     }
@@ -51,7 +53,7 @@ impl Execute for OpStateRead {
             return Ok(OpOutput::Ready(vec![entry.value.data.clone()]));
         }
 
-        let CallOutcome::Output(initial) = ctx.call(0, &[])? else {
+        let CallOutcome::Output(initial) = ctx.call(Self::INITIAL_SLOT, &[])? else {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![initial.data]))

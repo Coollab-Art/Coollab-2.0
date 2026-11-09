@@ -105,7 +105,7 @@ impl EnumValue {
         match &self.as_string {
             Some(label) => {
                 hasher.write_u8(1);
-                hasher.write(label.as_bytes());
+                crate::value::hash_text(label, hasher);
             }
             None => hasher.write_u8(0),
         }

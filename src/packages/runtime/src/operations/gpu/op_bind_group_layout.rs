@@ -10,11 +10,7 @@ pub struct BindGroupLayoutDesc {
     pub entries: Vec<wgpu::BindGroupLayoutEntry>,
 }
 
-/// Builds one `wgpu::BindGroupLayout` from its baked descriptor. All fields are
-/// build-time config, so the layout is created once, at instantiation; it flows
-/// out as `Data::BindGroupLayout` into the pipeline that links against it
-/// (`OpRenderPipeline`, `OpComputePipeline`), which carries it on to the passes
-/// building their bind groups on it.
+/// A `wgpu::BindGroupLayout` built from its baked descriptor, at instantiation.
 #[derive(Debug, Clone, Hash)]
 pub struct OpBindGroupLayout {
     pub label: Option<String>,
@@ -33,14 +29,14 @@ impl Execute for OpBindGroupLayout {
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        let layout =
-            ctx.shared
-                .gpu
-                .device
+        let gpu = ctx.shared.gpu;
+        let layout = gpu.catch_errors("create a bind group layout", || {
+            gpu.device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                     entries: &self.layout.entries,
-                    label: None,
-                });
+                    label: self.label.as_deref(),
+                })
+        })?;
         Ok(OpOutput::Ready(vec![Data::BindGroupLayout(
             BindGroupLayoutData { layout },
         )]))

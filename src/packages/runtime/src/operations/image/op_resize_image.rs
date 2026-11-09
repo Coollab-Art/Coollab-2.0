@@ -37,9 +37,6 @@ impl Execute for OpResizeImage {
             filter: ctx.resolve_enum(&self.behaviour.filter)?,
         };
         let target_size = ctx.resolve(&self.target_size)?.0;
-
-        // resolve_image gives us the GPU texture; pull the source ImageData so
-        // `resized()` can take the fast GPU blit path.
         let input_image = ctx.resolve(&self.image)?;
 
         // TODO(GPU) benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize.

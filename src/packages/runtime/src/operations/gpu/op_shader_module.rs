@@ -2,10 +2,9 @@ use crate::operations::gpu::shader::{ShaderLanguage, ShaderStage};
 use crate::prelude::*;
 use std::borrow::Cow;
 
-/// Compiles one shader stage into a `wgpu::ShaderModule`. All fields are
-/// build-time config, so the module compiles exactly once per sequence; the
-/// module flows out as `Data::Shader` for `OpRenderPipeline` to link. See
-/// `109-Baked Shader Source.md` and `101-MakeShader and MakeRenderPipeline Nodes.md`.
+/// Compiles one shader stage into a `wgpu::ShaderModule`, at instantiation (its
+/// config is all baked). See `109-Baked Shader Source.md` and
+/// `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct OpShaderModule {
     pub label: Option<String>,
@@ -39,7 +38,7 @@ impl Execute for OpShaderModule {
             }
         };
 
-        let module = make_shader_module(ctx.shared.gpu, source)?;
+        let module = make_shader_module(ctx.shared.gpu, self.label.as_deref(), source)?;
         Ok(OpOutput::Ready(vec![Data::Shader(Arc::new(
             CompiledShader {
                 module,
@@ -51,12 +50,13 @@ impl Execute for OpShaderModule {
 
 /// Captures wgpu's async errors, which `create_shader_module` alone
 /// would not surface (see `27-Wgpu Error Handling.md`).
-fn make_shader_module(ctx: &GpuDevice, source: wgpu::ShaderSource) -> Result<wgpu::ShaderModule> {
-    ctx.catch_errors("compile shader", || {
-        ctx.device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: None,
-                source,
-            })
+fn make_shader_module(
+    gpu: &GpuDevice,
+    label: Option<&str>,
+    source: wgpu::ShaderSource,
+) -> Result<wgpu::ShaderModule> {
+    gpu.catch_errors("compile shader", || {
+        gpu.device
+            .create_shader_module(wgpu::ShaderModuleDescriptor { label, source })
     })
 }

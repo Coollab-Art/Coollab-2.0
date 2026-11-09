@@ -1,5 +1,5 @@
 use super::loaded_function::LoadedFunction;
-use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
+use super::state::{CallMemory, CallPath, PullKind, SimulationState, StateAccess};
 use super::{CallOutput, CallScope, LoadedModule, PlannedOutput, Pulled};
 use crate::gpu::cache_store::KeyAsked;
 use crate::graph::key_pass::{
@@ -122,7 +122,7 @@ impl<'a> CallPull<'a> {
             module,
             |op| warmable[op.0] && plan.reachable_in_step[op.0],
             state,
-            true,
+            PullKind::Step,
             shared,
         )?;
         let runs = self.ops_to_run(|op| plan.publishes[op.0] || plan.is_root[op.0], shared);
@@ -163,15 +163,13 @@ impl<'a> CallPull<'a> {
         let function = self.function;
         let plan = &function.plan;
         let operations = &function.function.operations;
-        let in_step = state.is_step();
-        let reachable = if in_step {
-            &plan.reachable_in_step
-        } else {
-            &plan.reachable_in_render
+        let pull = state.pull_kind();
+        let reachable = plan.reachable(pull);
+        self.compute_keys(module, |op| reachable[op.0], state.read(), pull, shared)?;
+        self.ask_the_store(pull, state.read(), shared);
+        let wanted = |op: OpIndex| {
+            plan.is_root[op.0] && (pull == PullKind::Step || !operations[op.0].is_sink())
         };
-        self.compute_keys(module, |op| reachable[op.0], state.read(), in_step, shared)?;
-        self.ask_the_store(in_step, state.read(), shared);
-        let wanted = |op: OpIndex| plan.is_root[op.0] && (in_step || !operations[op.0].is_sink());
         let runs = self.ops_to_run(wanted, shared);
         let result = (|| {
             for (index, &runs) in runs.iter().enumerate() {
@@ -258,14 +256,14 @@ impl<'a> CallPull<'a> {
         module: &LoadedModule,
         include: impl Fn(OpIndex) -> bool,
         state: &SimulationState,
-        is_step: bool,
+        pull: PullKind,
         shared: &SharedContext<'_>,
     ) -> Result<()> {
         let function = self.function;
         for (index, operation) in function.function.operations.iter().enumerate() {
             let op = OpIndex(index);
             if include(op) {
-                self.key_op(module, op, operation, state, is_step, shared)
+                self.key_op(module, op, operation, state, pull, shared)
                     .with_context(|| {
                         format!("Keying operation \"{}\"", operation.display_label())
                     })?;
@@ -283,7 +281,7 @@ impl<'a> CallPull<'a> {
         op: OpIndex,
         operation: &Operation,
         state: &SimulationState,
-        is_step: bool,
+        pull: PullKind,
         shared: &SharedContext<'_>,
     ) -> Result<()> {
         let operands = operation.input_operations();
@@ -312,7 +310,7 @@ impl<'a> CallPull<'a> {
         }
         let mut volatile = operands.iter().any(|operand| self.volatile[operand.0]);
         let (mut key, calls) = {
-            let ctx = self.key_context(state, is_step, shared);
+            let ctx = self.key_context(state, pull, shared);
             let key = op_key(op, operation, &ctx)?;
             let key = with_callee_leaves(op, key, &self.function.plan.callee_leaves[op.0], &ctx)?;
             let calls = match shared.jobs.mode {
@@ -325,7 +323,7 @@ impl<'a> CallPull<'a> {
         };
         match calls {
             PlannedCalls::Known(calls) if !calls.is_empty() => {
-                let planned = self.plan_calls(module, op, &calls, state, is_step, shared)?;
+                let planned = self.plan_calls(module, op, &calls, state, pull, shared)?;
                 self.calls_start_jobs[op.0] = planned.iter().any(|output| output.starts_jobs);
                 if planned.iter().any(|output| output.volatile) {
                     volatile = true;
@@ -430,7 +428,7 @@ impl<'a> CallPull<'a> {
         op: OpIndex,
         calls: &[PlannedCall],
         state: &SimulationState,
-        is_step: bool,
+        pull: PullKind,
         shared: &SharedContext<'_>,
     ) -> Result<Vec<PlannedOutput>> {
         let mut planned: Vec<PlannedOutput> = Vec::with_capacity(calls.len());
@@ -459,7 +457,7 @@ impl<'a> CallPull<'a> {
                 function,
                 path,
                 &argument_keys,
-                is_step,
+                pull,
                 shared,
             )?);
         }
@@ -472,16 +470,11 @@ impl<'a> CallPull<'a> {
         mut self,
         module: &LoadedModule,
         state: &SimulationState,
-        is_step: bool,
+        pull: PullKind,
         shared: &SharedContext<'_>,
     ) -> Result<PlannedOutput> {
-        let plan = &self.function.plan;
-        let reachable = if is_step {
-            &plan.reachable_in_step
-        } else {
-            &plan.reachable_in_render
-        };
-        self.compute_keys(module, |op| reachable[op.0], state, is_step, shared)?;
+        let reachable = self.function.plan.reachable(pull);
+        self.compute_keys(module, |op| reachable[op.0], state, pull, shared)?;
         let Some(output) = self.function.function.output else {
             return Ok(PlannedOutput::PENDING);
         };
@@ -512,7 +505,7 @@ impl<'a> CallPull<'a> {
     /// nobody asks for again.
     fn ask_the_store(
         &mut self,
-        in_step: bool,
+        pull: PullKind,
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
     ) {
@@ -522,11 +515,12 @@ impl<'a> CallPull<'a> {
             let (Some(key), true) = (self.keys[index], self.publishes(op)) else {
                 continue;
             };
-            let (published, asked_before) = if in_step {
-                let (published, asked) = shared.store.get_and_record_ask(key);
-                (published, asked == KeyAsked::Again)
-            } else {
-                (shared.store.get(key), false)
+            let (published, asked_before) = match pull {
+                PullKind::Step => {
+                    let (published, asked) = shared.store.get_and_record_ask(key);
+                    (published, asked == KeyAsked::Again)
+                }
+                PullKind::Render => (shared.store.get(key), false),
             };
             self.asked_before[index] = asked_before;
             // What this simulation uses stays in the store, read this pull
@@ -678,7 +672,7 @@ impl<'a> CallPull<'a> {
     fn key_context<'b>(
         &'b self,
         state: &'b SimulationState,
-        is_step: bool,
+        pull: PullKind,
         shared: &'b SharedContext<'_>,
     ) -> KeyContext<'b> {
         KeyContext {
@@ -686,7 +680,7 @@ impl<'a> CallPull<'a> {
             function: &self.function.function,
             config_keys: &self.function.config_keys,
             state,
-            is_step,
+            pull,
             path: self.path.clone(),
             variables: shared.variables,
             render_size: shared.render_size,

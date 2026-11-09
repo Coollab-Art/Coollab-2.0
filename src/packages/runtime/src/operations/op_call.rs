@@ -42,6 +42,9 @@ impl std::hash::Hash for OpCall {
 }
 
 impl OpCall {
+    /// The call slot of the function it runs, its only one.
+    pub(crate) const FUNCTION_SLOT: usize = 0;
+
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         self.arguments
             .iter()
@@ -67,7 +70,7 @@ impl Execute for OpCall {
             })
             .collect::<Result<Vec<_>>>()?;
         // One callee per op: its call is slot 0.
-        let CallOutcome::Output(output) = ctx.call(0, &arguments)? else {
+        let CallOutcome::Output(output) = ctx.call(Self::FUNCTION_SLOT, &arguments)? else {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![output.data]))

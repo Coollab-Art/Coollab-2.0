@@ -19,6 +19,9 @@ impl OpAudioInput {
     }
 }
 
+/// How long the silence is, with no audio device and no sample count asked.
+const SILENT_SAMPLE_COUNT: u32 = 256;
+
 impl Execute for OpAudioInput {
     fn label(&self) -> &str {
         self.label.as_deref().unwrap_or("AudioInput")
@@ -34,7 +37,7 @@ impl Execute for OpAudioInput {
                 }
             }
             None => {
-                let count = self.output_sample_count.unwrap_or(256);
+                let count = self.output_sample_count.unwrap_or(SILENT_SAMPLE_COUNT);
                 // No audio device: produce silence
                 vec![vec![0.0; count as usize]]
             }
@@ -42,7 +45,7 @@ impl Execute for OpAudioInput {
 
         let channels: Vec<Arc<Vec<f32>>> = channels.into_iter().map(Arc::new).collect();
         Ok(OpOutput::Ready(vec![Data::MultiChannelBuffer(
-            MultiChannelBufferData::new(channels),
+            MultiChannelBufferData::new(channels)?,
         )]))
     }
 }
@@ -70,12 +73,12 @@ fn downsample(samples: &[f32], target_count: usize) -> Vec<f32> {
         return result;
     }
     let source_count = samples.len();
-    let mut result = Vec::with_capacity(target_count);
-    for i in 0..target_count {
-        let start = i * source_count / target_count;
-        let end = (i + 1) * source_count / target_count;
-        let sum: f32 = samples[start..end].iter().sum();
-        result.push(sum / (end - start) as f32);
-    }
-    result
+    (0..target_count)
+        .map(|target_index| {
+            let start = target_index * source_count / target_count;
+            let end = (target_index + 1) * source_count / target_count;
+            let sum: f32 = samples.iter().take(end).skip(start).sum();
+            sum / (end - start) as f32
+        })
+        .collect()
 }

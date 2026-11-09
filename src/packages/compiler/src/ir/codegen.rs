@@ -21,6 +21,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{HashMap, HashSet};
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error, user_error};
+use values::prelude::{ColorValue, Value};
 
 /// Lower a self-contained root node (typically a `Graph`, but any node works: a
 /// Switcher scene or a state's initial value is generated the same way)
@@ -492,7 +493,7 @@ impl Codegen<'_> {
                         })?;
                     let from = self.resolve_pin(view, memo, pin)?;
                     uniforms.push(Uniform {
-                        offset: field.offset,
+                        offset_in_bytes: field.offset,
                         value: UntypedInputPin { from },
                         shader_type: field.shader_type,
                     });
@@ -501,28 +502,20 @@ impl Codegen<'_> {
                     self.out
                         .add_operation(Operation::UniformBuffer(OpUniformBuffer {
                             label: op.label.clone(),
-                            size: op.layout.size,
+                            size_in_bytes: op.layout.size,
                             uniforms,
                         })),
                 )
             }
             IrNode::MathExpression(op) => {
-                let named_inputs = op
-                    .named_inputs
-                    .iter()
-                    .map(|pin| {
-                        Ok(MathExpressionInput {
-                            name_in_expression: pin.name.clone(),
-                            pin: InputPin::new(self.resolve_pin(view, memo, pin)?),
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let (segments, inputs) =
+                    self.bake_template(view, memo, &op.expression, &op.named_inputs)?;
                 op_ref(
                     self.out
                         .add_operation(Operation::MathExpression(OpMathExpression {
-                            label: op.label.clone(),
-                            expression: op.expression.clone(),
-                            named_inputs,
+                            label: Some(op.label.clone().unwrap_or_else(|| op.expression.clone())),
+                            segments,
+                            inputs,
                         })),
                 )
             }
@@ -538,22 +531,14 @@ impl Codegen<'_> {
                 )
             }
             IrNode::TextTemplate(op) => {
-                let named_inputs = op
-                    .named_inputs
-                    .iter()
-                    .map(|pin| {
-                        Ok(TextTemplateInput {
-                            name_in_template: pin.name.clone(),
-                            pin: InputPin::new(self.resolve_pin(view, memo, pin)?),
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
+                let (segments, inputs) =
+                    self.bake_template(view, memo, &op.template, &op.named_inputs)?;
                 op_ref(
                     self.out
                         .add_operation(Operation::TextTemplate(OpTextTemplate {
-                            label: op.label.clone(),
-                            template: op.template.clone(),
-                            named_inputs,
+                            label: Some(op.label.clone().unwrap_or_else(|| op.template.clone())),
+                            segments,
+                            inputs,
                         })),
                 )
             }
@@ -786,6 +771,21 @@ impl Codegen<'_> {
                     to: op.to,
                 })))
             }
+            IrNode::Switcher(switcher) if switcher.subgraphs.is_empty() => {
+                // Nothing to switch between, yet the consumer is owed an
+                // image: a transparent one of the render size.
+                let transparent = Value::Color(ColorValue::new(0., 0., 0., 0.));
+                let color = self.out.add_source(Source::Constant(transparent));
+                let size = self.out.add_source(Source::RenderSize);
+                op_ref(
+                    self.out
+                        .add_operation(Operation::FlatColorImage(OpFlatColorImage {
+                            label: switcher.label.clone(),
+                            color: InputPin::new(OutputPinRef::Source(color)),
+                            size: InputPin::new(OutputPinRef::Source(size)),
+                        })),
+                )
+            }
             IrNode::Switcher(switcher) => {
                 // Scenes are generators (no parent inputs); each is its own sequence.
                 let scenes = switcher
@@ -873,7 +873,7 @@ impl Codegen<'_> {
                 op_ref(self.out.add_operation(Operation::Fft(OpFft {
                     label: op.label.clone(),
                     audio: InputPin::new(audio),
-                    output_sample_count: op.output_sample_count,
+                    output_bin_count: op.output_bin_count,
                 })))
             }
             IrNode::AudioVolume(op) => {
@@ -932,7 +932,7 @@ impl Codegen<'_> {
                         .add_operation(Operation::VideoPlayer(OpVideoPlayer {
                             label: op.label.clone(),
                             path: op.path.clone(),
-                            time: InputPin::new(time),
+                            time_in_seconds: InputPin::new(time),
                         })),
                 )
             }
@@ -1000,6 +1000,24 @@ impl Codegen<'_> {
         self.resolve_pin_ref(view, memo, from)
     }
 
+    /// `template`'s placeholders matched to `pins`, named after them, and the
+    /// pins resolved. A malformed template is reported here, against its node.
+    fn bake_template<K: PinKind>(
+        &mut self,
+        view: &GraphView,
+        memo: &mut Memo,
+        template: &str,
+        pins: &[crate::pin::InputPin<K>],
+    ) -> Result<(Vec<Segment>, Vec<InputPin<K>>)> {
+        let names: Vec<&str> = pins.iter().map(|pin| pin.name.as_str()).collect();
+        let segments = bake_template(template, &names)?;
+        let inputs = pins
+            .iter()
+            .map(|pin| Ok(InputPin::new(self.resolve_pin(view, memo, pin)?)))
+            .collect::<Result<_>>()?;
+        Ok((segments, inputs))
+    }
+
     /// Resolve the styling pins shared by the text-to-rich-text conversion nodes
     /// into the runtime's `RichTextStyle`.
     fn resolve_rich_text_style(
@@ -1046,7 +1064,7 @@ impl Codegen<'_> {
         memo: &mut Memo,
         pipeline: OutputPinRef,
         slots: &[BindingSlot],
-    ) -> Result<Vec<BindingDesc>> {
+    ) -> Result<Vec<Binding>> {
         // Resolve every pin up front: the layout lookups below borrow
         // `self.out`, which `resolve_pin` mutates.
         let mut resolved = Vec::with_capacity(slots.len());
@@ -1060,7 +1078,7 @@ impl Codegen<'_> {
             .zip(resolved)
             .zip(types)
             .map(|((slot, from), ty)| {
-                Ok(BindingDesc {
+                Ok(Binding {
                     location: slot.location,
                     resource: binding_resource(ty, slot.access, slot.resource.data_type(), from)
                         .with_context(|| format!("binding '{}'", slot.name))?,
@@ -1197,14 +1215,14 @@ fn verify_bindings_cover<'a>(
     Ok(types)
 }
 
-/// The `BindingResourceDesc` for a producer of `data_type` bound at a layout
+/// The `BindingResource` for a producer of `data_type` bound at a layout
 /// entry of type `ty`. Errs when the kinds or the access disagree.
 fn binding_resource(
     ty: &wgpu::BindingType,
     access: BindingAccess,
     data_type: DataType,
     from: OutputPinRef,
-) -> Result<BindingResourceDesc> {
+) -> Result<BindingResource> {
     let declared_access = BindingAccess::of(ty);
     if access.is_write() != declared_access.is_write() {
         return Err(internal_error!(
@@ -1218,7 +1236,7 @@ fn binding_resource(
                 ..
             },
             DataType::UniformBuffer,
-        ) => BindingResourceDesc::UniformBuffer(InputPin::new(from)),
+        ) => BindingResource::UniformBuffer(InputPin::new(from)),
         (
             wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Storage { .. },
@@ -1231,7 +1249,7 @@ fn binding_resource(
                     "a storage buffer cannot be overwritten: WGSL has no write-only storage buffer, so its content may be read"
                 ));
             }
-            BindingResourceDesc::StorageBuffer {
+            BindingResource::StorageBuffer {
                 buffer: InputPin::new(from),
                 access,
             }
@@ -1242,24 +1260,24 @@ fn binding_resource(
                 ..
             },
             DataType::Depth,
-        ) => BindingResourceDesc::DepthTexture(InputPin::new(from)),
+        ) => BindingResource::DepthTexture(InputPin::new(from)),
         // Any non-depth texture binding takes a color `Image` producer; the
         // guard keeps a color image out of a depth binding (and the arm above
         // keeps depth out of a color binding). See `127-Depth Texture Type.md`.
         (wgpu::BindingType::Texture { sample_type, .. }, DataType::Image)
             if *sample_type != wgpu::TextureSampleType::Depth =>
         {
-            BindingResourceDesc::Texture(InputPin::new(from))
+            BindingResource::Texture(InputPin::new(from))
         }
         (wgpu::BindingType::StorageTexture { format, .. }, DataType::Image) => {
-            BindingResourceDesc::StorageTexture {
+            BindingResource::StorageTexture {
                 image: InputPin::new(from),
                 format: *format,
                 access,
             }
         }
         (wgpu::BindingType::Sampler(_), DataType::Sampler) => {
-            BindingResourceDesc::Sampler(InputPin::new(from))
+            BindingResource::Sampler(InputPin::new(from))
         }
         (ty, data_type) => {
             return Err(internal_error!(
@@ -1669,6 +1687,33 @@ mod tests {
             .input_pin("transition_duration")?
             .connect(duration)?;
         Ok(())
+    }
+
+    /// An empty switcher's transparent image is keyed by the render size, as
+    /// every op reading it: read ambiently, a resize kept serving the old size.
+    #[test]
+    fn an_empty_switcher_reads_the_render_size_through_a_pin() {
+        let mut graph = DataGraph::new();
+        let switcher = switcher_in(&mut graph);
+        let switcher = graph.add_node(switcher);
+        graph.set_output(switcher);
+
+        let module = compile(Box::new(graph)).unwrap();
+        let function = module.entry_function();
+        let output = function.output.unwrap();
+        let OutputPinRef::Operation { op, .. } = output else {
+            panic!("the output is an op's");
+        };
+        let reads_render_size = function.operations[op.0]
+            .inputs()
+            .iter()
+            .any(|input| match input {
+                OutputPinRef::Source(source) => {
+                    matches!(function.sources[source.0], Source::RenderSize)
+                }
+                OutputPinRef::Operation { .. } => false,
+            });
+        assert!(reads_render_size);
     }
 
     /// The regression the declaration-on-the-node design exists to prevent: a
@@ -2267,19 +2312,19 @@ mod tests {
         assert!(matches!(
             &render_pass_op(&module).bindings[..],
             [
-                BindingDesc {
+                Binding {
                     location: BindingLocation {
                         group_index: 0,
                         binding_index: 1,
                     },
-                    resource: BindingResourceDesc::Texture(_),
+                    resource: BindingResource::Texture(_),
                 },
-                BindingDesc {
+                Binding {
                     location: BindingLocation {
                         group_index: 0,
                         binding_index: 0,
                     },
-                    resource: BindingResourceDesc::UniformBuffer(_),
+                    resource: BindingResource::UniformBuffer(_),
                 },
             ]
         ));
@@ -2468,7 +2513,7 @@ mod tests {
         let module = build(depth, Producer::Depth).unwrap();
         assert!(matches!(
             render_pass_op(&module).bindings[0].resource,
-            BindingResourceDesc::DepthTexture(_)
+            BindingResource::DepthTexture(_)
         ));
     }
 
@@ -2526,11 +2571,11 @@ mod tests {
             uniform_buffer
                 .uniforms
                 .iter()
-                .map(|u| u.offset)
+                .map(|uniform| uniform.offset_in_bytes)
                 .collect::<Vec<_>>(),
             vec![16, 0]
         );
-        assert_eq!(uniform_buffer.size, 32);
+        assert_eq!(uniform_buffer.size_in_bytes, 32);
     }
 
     /// A pin whose name matches no layout field is a compiler bug, caught at codegen.
@@ -2602,21 +2647,35 @@ mod tests {
             })
             .expect("expected a MathExpression operation");
 
-        assert_eq!(math_expression.expression, "{WIDTH} * {scale}");
-        assert_eq!(math_expression.named_inputs.len(), 2);
-        assert_eq!(math_expression.named_inputs[0].name_in_expression, "WIDTH");
+        assert_eq!(
+            math_expression.segments,
+            vec![
+                Segment::Input(0),
+                Segment::Literal(" * ".to_owned()),
+                Segment::Input(1),
+            ]
+        );
         assert!(
             matches!(
-                math_expression.named_inputs[0].pin.from,
+                math_expression.inputs[0].from,
                 OutputPinRef::Operation { .. }
             ),
             "{{WIDTH}} is fed by the component extractor, not read ambiently"
         );
-        assert_eq!(math_expression.named_inputs[1].name_in_expression, "scale");
         assert!(matches!(
-            math_expression.named_inputs[1].pin.from,
+            math_expression.inputs[1].from,
             OutputPinRef::Source(_)
         ));
+    }
+
+    /// A malformed template derives no pins, so nothing complains before
+    /// codegen bakes it.
+    #[test]
+    fn a_malformed_template_fails_codegen() {
+        let mut graph = IrGraph::new();
+        let template = graph.add_node(DtnTextTemplate::new("{width"));
+        graph.set_output(template);
+        assert!(codegen(&graph).is_err());
     }
 
     /// The render size reaches an expression as two numbers and comes back as an

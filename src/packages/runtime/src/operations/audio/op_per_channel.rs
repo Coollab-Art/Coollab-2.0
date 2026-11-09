@@ -52,7 +52,7 @@ impl Execute for OpPerChannel {
         }
 
         Ok(OpOutput::Ready(vec![Data::MultiChannelBuffer(
-            MultiChannelBufferData::new(result_channels),
+            MultiChannelBufferData::new(result_channels)?,
         )]))
     }
 }

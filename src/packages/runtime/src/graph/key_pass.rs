@@ -8,9 +8,9 @@
 //! Ops as Jobs.md`.
 
 use crate::audio::AudioCapture;
-use crate::graph::loaded_module::SimulationState;
+use crate::graph::loaded_module::{PullKind, SimulationState};
 use crate::graph::op_inputs::{render_size_key, variable_key};
-use crate::operations::{OpSwitcher, SwitcherState};
+use crate::operations::{OpCall, OpStateRead, OpSwitcher, TransitionTiming};
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
@@ -25,9 +25,9 @@ pub(crate) struct KeyContext<'a> {
     pub function: &'a Function,
     pub config_keys: &'a [Key],
     pub state: &'a SimulationState,
-    /// Whether the pull is a step, which may change what an op calls (a
-    /// switcher starting a crossfade).
-    pub is_step: bool,
+    /// A step may change what an op calls (a switcher starting a
+    /// crossfade).
+    pub pull: PullKind,
     pub path: CallPath,
     pub variables: &'a dyn VariableStore,
     pub render_size: Option<ImageSize>,
@@ -179,7 +179,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
                 .state
                 .switchers
                 .get(&(ctx.path.clone(), op))
-                .map(SwitcherState::version);
+                .map(|state| state.version);
             Ok(Key::of(&(
                 pure_key(config, operation, ctx)?,
                 state_owner(op, ctx),
@@ -280,7 +280,7 @@ pub(crate) fn planned_calls(
 ) -> Result<PlannedCalls> {
     Ok(match operation {
         Operation::Call(call) => PlannedCalls::Known(vec![PlannedCall {
-            slot: 0,
+            slot: OpCall::FUNCTION_SLOT,
             arguments: call
                 .arguments
                 .iter()
@@ -305,7 +305,7 @@ pub(crate) fn planned_calls(
                 Vec::new()
             } else {
                 vec![PlannedCall {
-                    slot: 0,
+                    slot: OpStateRead::INITIAL_SLOT,
                     arguments: Vec::new(),
                 }]
             })
@@ -363,17 +363,14 @@ pub(crate) fn planned_calls(
 
 /// The scenes a switcher shows this pull, and its transition while one
 /// runs, when its selector and its clock are known before it runs.
-// HACK(Switcher) What `OpSwitcher::execute` decides, decided again from its
-// state, until its PinSemantic redesign makes the selection and the
-// crossfade arguments of its calls.
+// HACK(Switcher) Planned from its state through `OpSwitcher::scenes_shown`,
+// which its run calls too, until its PinSemantic redesign makes the
+// selection and the crossfade arguments of its calls.
 fn switcher_calls(
     op: OpIndex,
     switcher: &OpSwitcher,
     ctx: &KeyContext<'_>,
 ) -> Result<PlannedCalls> {
-    if switcher.scenes.is_empty() {
-        return Ok(PlannedCalls::Known(Vec::new()));
-    }
     let Some(selected) = ctx.resolve_before_running(&switcher.active_scene) else {
         return Ok(PlannedCalls::Unknown);
     };
@@ -385,14 +382,17 @@ fn switcher_calls(
             ) else {
                 return Ok(PlannedCalls::Unknown);
             };
-            Some((now?.time_in_seconds_f64(), duration?.0))
+            Some(TransitionTiming {
+                now_in_seconds: now?.time_in_seconds_f64(),
+                duration_in_seconds: duration?.0,
+            })
         }
         None => None,
     };
     let state = ctx.state.switchers.get(&(ctx.path.clone(), op));
-    let shown = switcher.scenes_shown(state, ctx.is_step, selected?.0, timing);
+    let shown = switcher.scenes_shown(state, ctx.pull, selected?.0, timing);
     let scene = |index: usize| PlannedCall {
-        slot: index,
+        slot: OpSwitcher::scene_slot(index),
         arguments: Vec::new(),
     };
     let mut calls = vec![scene(shown.incoming)];

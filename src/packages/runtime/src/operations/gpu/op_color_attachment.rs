@@ -23,10 +23,7 @@ impl Execute for OpColorAttachment {
     }
 
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        // Resolve image
         let image = ctx.resolve(&self.image)?;
-
-        // Resolve optional clear color
         let load = match &self.clear_color {
             Some(clear_color) => {
                 let color = ctx.resolve(clear_color)?;
@@ -37,7 +34,7 @@ impl Execute for OpColorAttachment {
                     a: color.a as f64,
                 })
             }
-            // Pin is disconnected, default to Load
+            // No clear-color pin: load what is there.
             None => wgpu::LoadOp::Load,
         };
         let ops = wgpu::Operations {

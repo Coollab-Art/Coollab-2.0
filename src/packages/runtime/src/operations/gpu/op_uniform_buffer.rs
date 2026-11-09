@@ -6,8 +6,7 @@ use values::prelude::*;
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct Uniform {
-    /// Byte offset inside the buffer.
-    pub offset: u32,
+    pub offset_in_bytes: u32,
     pub value: UntypedInputPin,
     /// What the shader declared this field as - the encoding the resolved value
     /// is narrowed into. Reflected off the shader, not inferred from the value.
@@ -22,7 +21,7 @@ pub struct Uniform {
 #[derive(Debug, Clone, Hash)]
 pub struct OpUniformBuffer {
     pub label: Option<String>,
-    pub size: u32,
+    pub size_in_bytes: u32,
     pub uniforms: Vec<Uniform>,
 }
 
@@ -42,11 +41,20 @@ impl Execute for OpUniformBuffer {
 
     #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        let mut buffer_data = vec![0u8; self.size as usize];
+        let mut buffer_data = vec![0u8; self.size_in_bytes as usize];
         let mut scratch = Vec::<u8>::new();
         for uniform in &self.uniforms {
             uniform.write_bytes(ctx, &mut scratch)?;
-            buffer_data[uniform.offset as usize..uniform.offset as usize + scratch.len()]
+            let start = uniform.offset_in_bytes as usize;
+            let end = start + scratch.len();
+            buffer_data
+                .get_mut(start..end)
+                .with_internal_context(|| {
+                    format!(
+                        "a uniform at bytes {start}..{end} overruns its {}-byte buffer",
+                        self.size_in_bytes
+                    )
+                })?
                 .copy_from_slice(&scratch);
         }
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
@@ -65,15 +73,9 @@ impl Uniform {
     }
 }
 
-/// Serializes a value into the std140 bytes of a field declared `shader_type`.
-///
-/// **The one place the 64-bit authoring types narrow to their 32-bit shader
-/// encodings.** A value out of the target's range is a user error and returns
-/// `Err` rather than truncating. A value of the wrong *kind* is a compiler bug -
-/// `connect_uniforms` rejects a producer whose data type isn't the field's
-/// `authoring_data_type`, and logical values (`Bool`, `Color`, `Time`, ...) are
-/// bridged by a `Convert` node during graph build. See
-/// `162-Value Widths and Shader Types.md` and `118-UBO Field Type Checking.md`.
+/// The one place a 64-bit value narrows to its 32-bit shader encoding: out of
+/// range is a user error, a wrong kind is our bug. See `162-Value Widths and
+/// Shader Types.md` and `118-UBO Field Type Checking.md`.
 fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8>) -> Result<()> {
     let mismatch = || -> Error {
         internal_error!(
@@ -239,8 +241,7 @@ mod tests {
         Ok(buffer)
     }
 
-    /// The whole point of a signed 64-bit `Int`: it covers `u32` exactly, so
-    /// collapsing the old `Uint` value into it lost no range.
+    /// A 64-bit `Int` covers `u32` exactly.
     #[test]
     fn the_full_uint_range_reaches_an_unsigned_field() {
         let widest = Value::Int(IntValue(u32::MAX.into()));

@@ -16,7 +16,7 @@ pub struct OpComputePass {
     /// The written ones, in this order, are the pass's outputs - the order
     /// `output_pin_specs` uses on the compiler side, which cannot see this
     /// file.
-    pub bindings: Vec<BindingDesc>,
+    pub bindings: Vec<Binding>,
     pub workgroup_count_x: InputPin<DtyInt>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
     pub workgroup_count_y: Option<InputPin<DtyInt>>,
@@ -26,7 +26,7 @@ pub struct OpComputePass {
 impl OpComputePass {
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         let mut inputs = vec![self.pipeline.from];
-        inputs.extend(self.bindings.iter().map(BindingDesc::source));
+        inputs.extend(self.bindings.iter().map(Binding::source));
         inputs.push(self.workgroup_count_x.from);
         if let Some(pin) = &self.workgroup_count_y {
             inputs.push(pin.from);
@@ -100,7 +100,7 @@ impl OpComputePass {
 
     /// The written bindings, each taken and made writable: the pass's outputs
     /// in binding order, and what each binds.
-    #[allow(
+    #[expect(
         clippy::type_complexity,
         reason = "the outputs and the bound resources, returned together and read once"
     )]
@@ -115,7 +115,7 @@ impl OpComputePass {
                 continue;
             };
             let bound = match &binding.resource {
-                BindingResourceDesc::StorageTexture { image, format, .. } => {
+                BindingResource::StorageTexture { image, format, .. } => {
                     let key = ctx.output_key(outputs.len());
                     let image = ctx.take(image)?;
                     if mode == WriteMode::Update {
@@ -139,15 +139,15 @@ impl OpComputePass {
                     outputs.push(Data::Image(image));
                     BoundResource::storage(texture)
                 }
-                BindingResourceDesc::StorageBuffer { buffer, .. } => {
+                BindingResource::StorageBuffer { buffer, .. } => {
                     let buffer = ctx.take(buffer)?.into_writable(&mut ctx.frame_context())?;
                     outputs.push(Data::StorageBuffer(buffer.clone()));
                     BoundResource::StorageBuffer(buffer)
                 }
-                BindingResourceDesc::UniformBuffer(_)
-                | BindingResourceDesc::Texture(_)
-                | BindingResourceDesc::DepthTexture(_)
-                | BindingResourceDesc::Sampler(_) => {
+                BindingResource::UniformBuffer(_)
+                | BindingResource::Texture(_)
+                | BindingResource::DepthTexture(_)
+                | BindingResource::Sampler(_) => {
                     return Err(internal_error!(
                         "only a storage binding can be written, not {:?}",
                         binding.resource

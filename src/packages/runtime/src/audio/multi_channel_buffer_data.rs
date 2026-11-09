@@ -11,13 +11,15 @@ pub struct MultiChannelBufferData {
 }
 
 impl MultiChannelBufferData {
-    /// All channels must have the same length.
-    pub fn new(channels: Vec<Arc<Vec<f32>>>) -> Self {
-        debug_assert!(
-            channels.windows(2).all(|w| w[0].len() == w[1].len()),
-            "All channels must have the same length"
-        );
-        Self { channels }
+    /// Channels of unequal lengths are our bug.
+    pub fn new(channels: Vec<Arc<Vec<f32>>>) -> Result<Self> {
+        let lengths: Vec<usize> = channels.iter().map(|channel| channel.len()).collect();
+        if lengths.iter().any(|&length| Some(&length) != lengths.first()) {
+            return Err(internal_error!(
+                "a multi-channel buffer's channels are of unequal lengths: {lengths:?}"
+            ));
+        }
+        Ok(Self { channels })
     }
 
     pub fn num_samples(&self) -> u32 {
@@ -30,5 +32,16 @@ impl MultiChannelBufferData {
 
     pub fn into_channels(self) -> Vec<Arc<Vec<f32>>> {
         self.channels
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn channels_of_unequal_lengths_are_refused() {
+        let channels = vec![Arc::new(vec![0.0; 4]), Arc::new(vec![0.0; 5])];
+        assert!(MultiChannelBufferData::new(channels).is_err());
     }
 }

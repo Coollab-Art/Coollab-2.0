@@ -201,6 +201,14 @@ impl SimulationState {
     }
 }
 
+/// Whether a pull is a step, which may change the simulation's state, or a
+/// render, which only reads it (`223-Step and Render.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PullKind {
+    Step,
+    Render,
+}
+
 /// The simulation's state as a pull reaches it: a step changes it, a render
 /// only reads it - which is what makes a render pure, and an export between
 /// two frames leave the next one as it would have been.
@@ -227,8 +235,11 @@ impl StateAccess<'_> {
         }
     }
 
-    pub fn is_step(&self) -> bool {
-        matches!(self, StateAccess::Step(_))
+    pub fn pull_kind(&self) -> PullKind {
+        match self {
+            StateAccess::Step(_) => PullKind::Step,
+            StateAccess::Render(_) => PullKind::Render,
+        }
     }
 
     pub fn reborrow(&mut self) -> StateAccess<'_> {

@@ -6,6 +6,7 @@ mod resolve;
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::jobs::PullJobs;
+use crate::graph::PullKind;
 use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
@@ -233,13 +234,14 @@ impl<'a> GpuContext<'a> {
         Ok(())
     }
 
-    /// Whether the pull is a step, which may change the simulation's state,
-    /// rather than a render, which only reads it (`223-Step and
-    /// Render.md`).
     // HACK(Switcher) Its one reader, which decides what to change itself
     // until its PinSemantic redesign.
+    pub(crate) fn pull_kind(&self) -> PullKind {
+        self.scope.state.pull_kind()
+    }
+
     pub(crate) fn is_step(&self) -> bool {
-        self.scope.state.is_step()
+        self.pull_kind() == PullKind::Step
     }
 
     /// Runs `work` with what the running op keeps between frames, under its
@@ -278,14 +280,15 @@ impl<'a> GpuContext<'a> {
     /// its key: a step's work, an error in a render.
     pub(crate) fn change_switcher_state(&mut self) -> Result<&mut SwitcherState> {
         let key = (self.scope.path.clone(), self.scope.op);
-        Ok(self
+        let state = self
             .scope
             .state
             .changeable()?
             .switchers
             .entry(key)
-            .or_default()
-            .bump_version())
+            .or_default();
+        state.version += 1;
+        Ok(state)
     }
 
     /// The key of the running op's output at `index`: what an image the op

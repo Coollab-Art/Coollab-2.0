@@ -6,8 +6,7 @@ use realfft::{RealFftPlanner, RealToComplex};
 pub struct OpFft {
     pub label: Option<String>,
     pub audio: InputPin<DtyBuffer>,
-    /// How many frequency bins to output.
-    pub output_sample_count: u32,
+    pub output_bin_count: u32,
 }
 
 impl OpFft {
@@ -31,7 +30,7 @@ impl Execute for OpFft {
         if samples.is_empty() {
             return Ok(OpOutput::Ready(vec![Data::Buffer(Arc::new(vec![
                 0.0;
-                self.output_sample_count
+                self.output_bin_count
                     as usize
             ]))]));
         }
@@ -41,7 +40,7 @@ impl Execute for OpFft {
             Ok(FftPlan(RealFftPlanner::new().plan_fft_forward(length)))
         })?;
         let magnitudes = compute_fft_magnitude(samples.as_slice(), &plan.0)?;
-        let result = max_downsample(&magnitudes, self.output_sample_count as usize);
+        let result = max_downsample(&magnitudes, self.output_bin_count as usize);
 
         Ok(OpOutput::Ready(vec![Data::Buffer(Arc::new(result))]))
     }
@@ -49,20 +48,12 @@ impl Execute for OpFft {
 
 /// Applies a Hann window before the FFT to reduce spectral leakage.
 fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> Result<Vec<f32>> {
-    let n = samples.len();
-
-    // Apply Hann window
     let mut windowed: Vec<f32> = samples
         .iter()
-        .enumerate()
-        .map(|(i, &s)| {
-            let window =
-                0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / (n - 1) as f32).cos());
-            s * window
-        })
+        .zip(hann_window(samples.len()))
+        .map(|(sample, window)| sample * window)
         .collect();
 
-    // Compute forward FFT
     let mut spectrum = fft.make_output_vec();
     // Fails only on buffers of the wrong length: ours to size.
     fft.process(&mut windowed, &mut spectrum)
@@ -71,26 +62,54 @@ fn compute_fft_magnitude(samples: &[f32], fft: &Arc<dyn RealToComplex<f32>>) -> 
     // A real FFT of N samples produces N/2+1 frequency bins (DC to Nyquist).
     // No 1/N normalization: ISF hosts pass raw magnitudes and let the shader's gain control
     // handle scaling.
-    Ok(spectrum.iter().map(|c| c.norm()).collect())
+    Ok(spectrum.iter().map(|bin| bin.norm()).collect())
+}
+
+/// The Hann window's weights over `sample_count` samples. One sample has
+/// nothing to taper: its weight is 1, where the formula would divide 0 by 0.
+fn hann_window(sample_count: usize) -> impl Iterator<Item = f32> {
+    (0..sample_count).map(move |index| {
+        if sample_count == 1 {
+            return 1.0;
+        }
+        let phase = 2.0 * std::f32::consts::PI * index as f32 / (sample_count - 1) as f32;
+        0.5 * (1.0 - phase.cos())
+    })
 }
 
 /// Taking the max of each group preserves frequency peaks, matching the VVISFKit reference implementation for audioFFT.
-fn max_downsample(samples: &[f32], output_sample_count: usize) -> Vec<f32> {
-    if samples.is_empty() || output_sample_count == 0 {
-        return vec![0.0; output_sample_count];
+fn max_downsample(magnitudes: &[f32], output_bin_count: usize) -> Vec<f32> {
+    if magnitudes.is_empty() || output_bin_count == 0 {
+        return vec![0.0; output_bin_count];
     }
-    if samples.len() <= output_sample_count {
-        let mut result = samples.to_vec();
-        result.resize(output_sample_count, 0.0);
+    if magnitudes.len() <= output_bin_count {
+        let mut result = magnitudes.to_vec();
+        result.resize(output_bin_count, 0.0);
         return result;
     }
-    let source_count = samples.len();
-    let mut result = Vec::with_capacity(output_sample_count);
-    for i in 0..output_sample_count {
-        let start = i * source_count / output_sample_count;
-        let end = (i + 1) * source_count / output_sample_count;
-        let max_val = samples[start..end].iter().cloned().fold(0.0f32, f32::max);
-        result.push(max_val);
+    let source_count = magnitudes.len();
+    (0..output_bin_count)
+        .map(|bin| {
+            let start = bin * source_count / output_bin_count;
+            let end = (bin + 1) * source_count / output_bin_count;
+            magnitudes
+                .iter()
+                .take(end)
+                .skip(start)
+                .copied()
+                .fold(0.0f32, f32::max)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_sample_gives_a_finite_spectrum() {
+        let fft = RealFftPlanner::new().plan_fft_forward(1);
+        let magnitudes = compute_fft_magnitude(&[0.5], &fft).unwrap();
+        assert!(magnitudes.iter().all(|magnitude| magnitude.is_finite()));
     }
-    result
 }

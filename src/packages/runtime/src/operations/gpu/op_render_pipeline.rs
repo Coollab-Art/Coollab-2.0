@@ -112,32 +112,36 @@ impl OpRenderPipeline {
     /// `121-Render Pass Bind Group Indices.md` for the `None`-hole model.
     fn link(
         &self,
-        ctx: &GpuDevice,
+        gpu: &GpuDevice,
         vertex: &CompiledShader,
         fragment: &CompiledShader,
         bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
         vertex_buffer_layouts: &[Option<wgpu::VertexBufferLayout>],
     ) -> Result<wgpu::RenderPipeline> {
-        ctx.catch_errors("link render pipeline", || {
+        gpu.catch_errors("link render pipeline", || {
             let bind_group_layouts_refs = bind_group_layouts
                 .iter()
                 .map(|layout| layout.as_ref())
                 .collect::<Vec<Option<&wgpu::BindGroupLayout>>>();
 
             let pipeline_layout =
-                ctx.device
+                gpu.device
                     .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: None,
+                        label: self.label.as_deref(),
                         bind_group_layouts: &bind_group_layouts_refs,
                         immediate_size: 0,
                     });
 
-            let targets: Vec<Option<wgpu::ColorTargetState>> =
-                self.color_targets.iter().map(|t| Some(t.clone())).collect();
+            let targets: Vec<Option<wgpu::ColorTargetState>> = self
+                .color_targets
+                .iter()
+                .map(|target| Some(target.clone()))
+                .collect();
 
-            ctx.device
+            gpu.device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: None, // TODO(GPU) add Label param, and reuse it as the frag and vert label (with suffix)
+                    // TODO(GPU) reuse the label for the shader stages, with a per-stage suffix
+                    label: self.label.as_deref(),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &vertex.module,

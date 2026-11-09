@@ -179,7 +179,7 @@ macro_rules! define_value_types {
 for_each_value_variant!(define_value_types);
 
 /// By content: a float by its bytes, so `-0.0` and `0.0` differ and a `NaN`
-/// equals itself. What a runtime cache key is built from.
+/// equals itself.
 impl Hash for Value {
     fn hash<H: Hasher>(&self, hasher: &mut H) {
         hash_value(self, hasher);
@@ -187,7 +187,9 @@ impl Hash for Value {
 }
 
 /// The variant first, by name rather than by position (a key outlives a
-/// reordering of the variants), so `Int(0)` and `Float(0.0)` differ.
+/// reordering of the variants), so `Int(0)` and `Float(0.0)` differ. Text is
+/// prefixed by its length, so two values hashed in sequence differ wherever
+/// the split between them falls.
 pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
     let value = value.into();
     hasher.write(value.variant_name().as_bytes());
@@ -209,8 +211,9 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Date(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Time(value) => hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64())),
         ValueRef::FrameIndex(value) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
-        ValueRef::String(value) => hasher.write(value.0.as_bytes()),
+        ValueRef::String(value) => hash_text(&value.0, hasher),
         ValueRef::RichText(value) => {
+            hasher.write_usize(value.0.len());
             for char_data in &value.0 {
                 hasher.write_u32(char_data.character as u32);
                 hasher.write_u8(char_data.bold as u8);
@@ -223,9 +226,14 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
                 hasher.write(bytemuck::bytes_of(&char_data.rotation));
             }
         }
-        ValueRef::Path(value) => hasher.write(value.raw().to_string_lossy().as_bytes()),
+        ValueRef::Path(value) => hash_text(&value.raw().to_string_lossy(), hasher),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
     }
+}
+
+pub(crate) fn hash_text(text: &str, hasher: &mut dyn Hasher) {
+    hasher.write_usize(text.len());
+    hasher.write(text.as_bytes());
 }
 
 /// Coerces a value to a scalar. The `Err` explains why the value isn't one
@@ -334,11 +342,29 @@ mod tests {
             Value::Float(FloatValue(0.0)),
             Value::Bool(BoolValue(false)),
         ];
-        for (i, a) in zeros.iter().enumerate() {
-            for b in &zeros[i + 1..] {
-                assert_ne!(hash_of(a), hash_of(b), "{a:?} and {b:?}");
+        for (index, first) in zeros.iter().enumerate() {
+            for second in zeros.iter().skip(index + 1) {
+                assert_ne!(hash_of(first), hash_of(second), "{first:?} and {second:?}");
             }
         }
+    }
+
+    /// Values are hashed in sequence inside a derived hash: where the text
+    /// splits between two of them must change the hash.
+    #[test]
+    fn two_texts_in_sequence_hash_by_where_they_split() {
+        fn hash_of(values: &[Value]) -> u64 {
+            let mut hasher = DefaultHasher::new();
+            for value in values {
+                hash_value(value, &mut hasher);
+            }
+            hasher.finish()
+        }
+        let text = |text: &str| Value::String(StringValue(text.to_owned()));
+        assert_ne!(
+            hash_of(&[text("a"), text("bc")]),
+            hash_of(&[text("ab"), text("c")])
+        );
     }
 
     #[test]
@@ -349,15 +375,15 @@ mod tests {
             hasher.finish()
         }
         // Same label, different underlying int: the hash must distinguish them.
-        let a = Value::Enum(EnumValue::from_option(&EnumOption {
+        let ten = Value::Enum(EnumValue::from_option(&EnumOption {
             as_int: 10,
             as_string: "ten".to_owned(),
         }));
-        let b = Value::Enum(EnumValue::from_option(&EnumOption {
+        let not_ten = Value::Enum(EnumValue::from_option(&EnumOption {
             as_int: 999,
             as_string: "ten".to_owned(),
         }));
-        assert_ne!(hash_of(&a), hash_of(&b));
+        assert_ne!(hash_of(&ten), hash_of(&not_ten));
     }
 
     /// String values must participate in cache invalidation: a different
@@ -370,11 +396,11 @@ mod tests {
             hash_value(value.value(), &mut hasher);
             hasher.finish()
         }
-        let a =
+        let first =
             ValueWithMetadata::String(StringValue("a/b.png".to_owned()), StringMetadata::default());
-        let b =
+        let second =
             ValueWithMetadata::String(StringValue("a/c.png".to_owned()), StringMetadata::default());
-        assert_ne!(hash_of(&a), hash_of(&b));
+        assert_ne!(hash_of(&first), hash_of(&second));
     }
 
     /// A mismatched write is a bug in the caller, and must not be dropped

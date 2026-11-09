@@ -1,4 +1,5 @@
 use crate::graph::key_pass::{ExternalLeaf, Leaf, key_kind};
+use crate::graph::PullKind;
 use crate::operations::FunctionId;
 use crate::prelude::*;
 use std::collections::{BTreeSet, HashSet};
@@ -130,7 +131,7 @@ fn config_key(function: &Function, operation: &Operation) -> Result<Key> {
 
 /// What each op's key depends on from outside it, its operands' included,
 /// and what of it comes from the functions the op calls.
-#[allow(
+#[expect(
     clippy::type_complexity,
     reason = "two per-op lists returned together, read once by the caller"
 )]
@@ -198,6 +199,14 @@ fn external_leaves(
 }
 
 impl ExecutionPlan {
+    /// What a pull of `kind` may run.
+    pub(super) fn reachable(&self, kind: PullKind) -> &[bool] {
+        match kind {
+            PullKind::Step => &self.reachable_in_step,
+            PullKind::Render => &self.reachable_in_render,
+        }
+    }
+
     /// The plan of `function`, whose ops depend on `op_leaves` from outside
     /// them, `callee_leaves` of it through the functions they call.
     fn new(

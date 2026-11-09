@@ -649,7 +649,8 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         key: Key::of(&1u64),
         data: Data::MultiChannelBuffer(crate::audio::MultiChannelBufferData::new(vec![Arc::new(
             vec![0.0; 4],
-        )])),
+        )])
+        .unwrap()),
     };
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);

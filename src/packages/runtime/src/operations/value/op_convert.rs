@@ -3,10 +3,8 @@ use crate::prelude::*;
 use values::prelude::*;
 
 /// Converts a value pin from one data type to another (e.g. `ImageSize` -> `Vec2`
-/// so a float uniform can read an integer size). The target type is fixed config;
-/// `convert_value` is the single source of truth for which conversions exist.
-/// A cached operation despite being cheap - see why in `97-ImageSize Value and
-/// Conversions.md` and `98-Pure Operations and Derived Versioning.md`.
+/// so a float uniform can read an integer size). The target type is fixed config.
+/// See `97-ImageSize Value and Conversions.md`.
 #[derive(Debug, Clone, Hash)]
 pub struct OpConvert {
     pub label: Option<String>,
@@ -34,83 +32,117 @@ impl Execute for OpConvert {
 }
 
 /// Converts a CPU value to another data type, erroring on an unsupported pair.
-/// The single source of truth for value conversions; keep `is_convertible` in sync.
 pub fn convert_value(value: &Value, to: DataType) -> Result<Value> {
-    match (value, to) {
-        (Value::ImageSize(size), DataType::Vec2) => Ok(Value::Vec2(Vec2Value(glam::DVec2::new(
-            size.0.width() as f64,
-            size.0.height() as f64,
-        )))),
-        (Value::ImageSize(size), DataType::IVec2) => Ok(Value::IVec2(IVec2Value(
-            glam::I64Vec2::new(size.0.width().into(), size.0.height().into()),
-        ))),
-        (Value::Int(value), DataType::Float) => Ok(Value::Float(FloatValue(value.0 as f64))),
-        (Value::Bool(value), DataType::Float) => {
-            Ok(Value::Float(FloatValue(if value.0 { 1. } else { 0. })))
-        }
-        (Value::Bool(value), DataType::Int) => {
-            Ok(Value::Int(IntValue(if value.0 { 1 } else { 0 })))
-        }
-        (Value::Event(value), DataType::Int) => {
-            Ok(Value::Int(IntValue(if value.triggered() { 1 } else { 0 })))
-        }
-        (Value::Enum(value), DataType::Int) => Ok(Value::Int(IntValue(enum_as_int(value)))),
-        (Value::Enum(value), DataType::Float) => {
-            Ok(Value::Float(FloatValue(enum_as_int(value) as f64)))
-        }
-        (Value::FrameIndex(value), DataType::Int) => Ok(Value::Int(IntValue(value.frame_index()))),
-        (Value::IVec2(value), DataType::Vec2) => Ok(Value::Vec2(Vec2Value(value.0.as_dvec2()))),
-        (Value::IVec3(value), DataType::Vec3) => Ok(Value::Vec3(Vec3Value(value.0.as_dvec3()))),
-        (Value::IVec4(value), DataType::Vec4) => Ok(Value::Vec4(Vec4Value(value.0.as_dvec4()))),
-        // TODO(Convert) graduates to a dedicated node carrying a colorspace
-        // config when one is needed. See `120-Convert Redesign.md`.
-        (Value::Color(value), DataType::Vec4) => Ok(Value::Vec4(Vec4Value(glam::DVec4::new(
-            value.r as f64,
-            value.g as f64,
-            value.b as f64,
-            value.a as f64,
-        )))),
-        // TODO(Convert) graduates to a dedicated node carrying a component
-        // config when one is needed. See `120-Convert Redesign.md`.
-        (Value::Date(value), DataType::Vec4) => Ok(Value::Vec4(Vec4Value(value.0))),
-        (value, to) => Err(internal_error!(
-            "no conversion from a {:?} value to {to:?}",
-            DataType::of_value(value)
-        )),
-    }
-}
-
-/// The fallback sentinel is chosen to miss common valid enum ints (0, -1).
-/// TODO(Convert) the guessed sentinel wants a representation rethink (an explicit
-/// off-list signal, not a magic int) - likely a dedicated `DtnConvert*` node when
-/// that lands. See `120-Convert Redesign.md`. Also in the case of ISF we want a
-/// fallback int to match the spec, but probably in other cases this should just
-/// be an Error
-fn enum_as_int(value: &EnumValue) -> i64 {
-    value.as_int().unwrap_or(87435468)
+    let from = DataType::of_value(value);
+    conversion(from, to)
+        .and_then(|convert| convert(value))
+        .with_internal_context(|| format!("no conversion from a {from:?} value to {to:?}"))
 }
 
 /// Whether `convert_value` supports `from -> to`. Lets the compiler reject an
-/// impossible conversion at codegen time rather than at frame time. Keep in sync
-/// with `convert_value`.
+/// impossible conversion at codegen time rather than at frame time.
 pub fn is_convertible(from: DataType, to: DataType) -> bool {
-    matches!(
-        (from, to),
-        (DataType::ImageSize, DataType::Vec2)
-            | (DataType::ImageSize, DataType::IVec2)
-            | (DataType::Int, DataType::Float)
-            | (DataType::Bool, DataType::Float)
-            | (DataType::Bool, DataType::Int)
-            | (DataType::Event, DataType::Int)
-            | (DataType::Enum, DataType::Int)
-            | (DataType::Enum, DataType::Float)
-            | (DataType::FrameIndex, DataType::Int)
-            | (DataType::IVec2, DataType::Vec2)
-            | (DataType::IVec3, DataType::Vec3)
-            | (DataType::IVec4, DataType::Vec4)
-            | (DataType::Color, DataType::Vec4)
-            | (DataType::Date, DataType::Vec4)
-    )
+    conversion(from, to).is_some()
+}
+
+/// `None` only for a value not of the type the conversion was looked up for.
+type Conversion = fn(&Value) -> Option<Value>;
+
+/// Every conversion there is: the one table `convert_value` and
+/// `is_convertible` both read.
+fn conversion(from: DataType, to: DataType) -> Option<Conversion> {
+    let conversion: Conversion = match (from, to) {
+        (DataType::ImageSize, DataType::Vec2) => |value| match value {
+            Value::ImageSize(size) => Some(Value::Vec2(Vec2Value(glam::DVec2::new(
+                size.0.width() as f64,
+                size.0.height() as f64,
+            )))),
+            _ => None,
+        },
+        (DataType::ImageSize, DataType::IVec2) => |value| match value {
+            Value::ImageSize(size) => Some(Value::IVec2(IVec2Value(glam::I64Vec2::new(
+                size.0.width().into(),
+                size.0.height().into(),
+            )))),
+            _ => None,
+        },
+        (DataType::Int, DataType::Float) => |value| match value {
+            Value::Int(value) => Some(Value::Float(FloatValue(value.0 as f64))),
+            _ => None,
+        },
+        (DataType::Bool, DataType::Float) => |value| match value {
+            Value::Bool(value) => Some(Value::Float(FloatValue(if value.0 { 1. } else { 0. }))),
+            _ => None,
+        },
+        (DataType::Bool, DataType::Int) => |value| match value {
+            Value::Bool(value) => Some(Value::Int(IntValue(if value.0 { 1 } else { 0 }))),
+            _ => None,
+        },
+        (DataType::Event, DataType::Int) => |value| match value {
+            Value::Event(value) => Some(Value::Int(IntValue(if value.triggered() {
+                1
+            } else {
+                0
+            }))),
+            _ => None,
+        },
+        (DataType::Enum, DataType::Int) => |value| match value {
+            Value::Enum(value) => Some(Value::Int(IntValue(enum_as_int(value)))),
+            _ => None,
+        },
+        (DataType::Enum, DataType::Float) => |value| match value {
+            Value::Enum(value) => Some(Value::Float(FloatValue(enum_as_int(value) as f64))),
+            _ => None,
+        },
+        (DataType::FrameIndex, DataType::Int) => |value| match value {
+            Value::FrameIndex(value) => Some(Value::Int(IntValue(value.frame_index()))),
+            _ => None,
+        },
+        (DataType::IVec2, DataType::Vec2) => |value| match value {
+            Value::IVec2(value) => Some(Value::Vec2(Vec2Value(value.0.as_dvec2()))),
+            _ => None,
+        },
+        (DataType::IVec3, DataType::Vec3) => |value| match value {
+            Value::IVec3(value) => Some(Value::Vec3(Vec3Value(value.0.as_dvec3()))),
+            _ => None,
+        },
+        (DataType::IVec4, DataType::Vec4) => |value| match value {
+            Value::IVec4(value) => Some(Value::Vec4(Vec4Value(value.0.as_dvec4()))),
+            _ => None,
+        },
+        // TODO(Convert) graduates to a dedicated node carrying a colorspace
+        // config when one is needed. See `120-Convert Redesign.md`.
+        (DataType::Color, DataType::Vec4) => |value| match value {
+            Value::Color(value) => Some(Value::Vec4(Vec4Value(glam::DVec4::new(
+                value.r as f64,
+                value.g as f64,
+                value.b as f64,
+                value.a as f64,
+            )))),
+            _ => None,
+        },
+        // TODO(Convert) graduates to a dedicated node carrying a component
+        // config when one is needed. See `120-Convert Redesign.md`.
+        (DataType::Date, DataType::Vec4) => |value| match value {
+            Value::Date(value) => Some(Value::Vec4(Vec4Value(value.0))),
+            _ => None,
+        },
+        _ => return None,
+    };
+    Some(conversion)
+}
+
+/// What an enum off its list converts to, chosen to miss common valid enum
+/// ints (0, -1).
+// TODO(Convert) the guessed sentinel wants a representation rethink (an explicit
+// off-list signal, not a magic int) - likely a dedicated `DtnConvert*` node when
+// that lands. See `120-Convert Redesign.md`. Also in the case of ISF we want a
+// fallback int to match the spec, but probably in other cases this should just
+// be an Error
+const OFF_LIST_ENUM_INT: i64 = 87435468;
+
+fn enum_as_int(value: &EnumValue) -> i64 {
+    value.as_int().unwrap_or(OFF_LIST_ENUM_INT)
 }
 
 #[cfg(test)]
@@ -159,6 +191,6 @@ mod tests {
         else {
             panic!("expected an Int");
         };
-        assert_eq!(as_int, 87435468);
+        assert_eq!(as_int, OFF_LIST_ENUM_INT);
     }
 }

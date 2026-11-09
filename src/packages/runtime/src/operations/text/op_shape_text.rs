@@ -175,16 +175,18 @@ impl Execute for OpShapeText {
                 let physical = glyph.physical((0., 0.), 1.0);
 
                 // Map back to the source RichChar for the animation properties.
-                let char_index = byte_to_char_index.get(glyph.start).copied().unwrap_or(0);
-                let (translation, scale, rotation, color) = match rich_text.get(char_index) {
-                    Some(rich_char) => (
-                        rich_char.translation,
-                        rich_char.scale,
-                        rich_char.rotation,
-                        rich_char.color,
-                    ),
-                    None => ([0.0, 0.0], [1.0, 1.0], 0.0, [1.0, 1.0, 1.0, 1.0]),
-                };
+                let rich_char = byte_to_char_index
+                    .get(glyph.start)
+                    .and_then(|&char_index| rich_text.get(char_index))
+                    .with_internal_context(|| {
+                        format!("glyph at byte {} maps to no character", glyph.start)
+                    })?;
+                let (translation, scale, rotation, color) = (
+                    rich_char.translation,
+                    rich_char.scale,
+                    rich_char.rotation,
+                    rich_char.color,
+                );
 
                 // Fold the span color cosmic-text resolved into the RichChar's
                 // own (which the animate nodes multiply into), so the glyph

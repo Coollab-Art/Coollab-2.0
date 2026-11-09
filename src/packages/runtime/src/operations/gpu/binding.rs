@@ -13,13 +13,13 @@ pub struct BindingLocation {
 /// binds positionally, no name matching. See
 /// `114-Positional Runtime Bind Groups.md`.
 #[derive(Debug, Clone, Hash)]
-pub struct BindingDesc {
+pub struct Binding {
     pub location: BindingLocation,
-    pub resource: BindingResourceDesc,
+    pub resource: BindingResource,
 }
 
 #[derive(Debug, Clone, Hash)]
-pub enum BindingResourceDesc {
+pub enum BindingResource {
     UniformBuffer(InputPin<DtyUniformBuffer>),
     Texture(InputPin<DtyImage>),
     DepthTexture(InputPin<DtyDepth>),
@@ -75,26 +75,26 @@ impl BindingAccess {
     }
 }
 
-impl BindingDesc {
+impl Binding {
     pub(crate) fn source(&self) -> OutputPinRef {
         match &self.resource {
-            BindingResourceDesc::UniformBuffer(pin) => pin.from,
-            BindingResourceDesc::Texture(pin) => pin.from,
-            BindingResourceDesc::DepthTexture(pin) => pin.from,
-            BindingResourceDesc::Sampler(pin) => pin.from,
-            BindingResourceDesc::StorageTexture { image, .. } => image.from,
-            BindingResourceDesc::StorageBuffer { buffer, .. } => buffer.from,
+            BindingResource::UniformBuffer(pin) => pin.from,
+            BindingResource::Texture(pin) => pin.from,
+            BindingResource::DepthTexture(pin) => pin.from,
+            BindingResource::Sampler(pin) => pin.from,
+            BindingResource::StorageTexture { image, .. } => image.from,
+            BindingResource::StorageBuffer { buffer, .. } => buffer.from,
         }
     }
 
     pub fn access(&self) -> BindingAccess {
         match &self.resource {
-            BindingResourceDesc::UniformBuffer(_)
-            | BindingResourceDesc::Texture(_)
-            | BindingResourceDesc::DepthTexture(_)
-            | BindingResourceDesc::Sampler(_) => BindingAccess::Read,
-            BindingResourceDesc::StorageTexture { access, .. }
-            | BindingResourceDesc::StorageBuffer { access, .. } => *access,
+            BindingResource::UniformBuffer(_)
+            | BindingResource::Texture(_)
+            | BindingResource::DepthTexture(_)
+            | BindingResource::Sampler(_) => BindingAccess::Read,
+            BindingResource::StorageTexture { access, .. }
+            | BindingResource::StorageBuffer { access, .. } => *access,
         }
     }
 
@@ -103,17 +103,17 @@ impl BindingDesc {
     /// pass holds it until it has recorded its commands.
     pub(crate) fn resolve_read(&self, ctx: &mut GpuContext) -> Result<BoundResource> {
         Ok(match &self.resource {
-            BindingResourceDesc::UniformBuffer(pin) => {
+            BindingResource::UniformBuffer(pin) => {
                 BoundResource::UniformBuffer(ctx.resolve(pin)?.buffer)
             }
-            BindingResourceDesc::Texture(pin) => BoundResource::sampled(ctx.resolve_image(pin)?),
+            BindingResource::Texture(pin) => BoundResource::sampled(ctx.resolve_image(pin)?),
             // Identical to `Texture` on purpose: the split exists for
             // graph-build validation, not for execution.
-            BindingResourceDesc::DepthTexture(pin) => {
+            BindingResource::DepthTexture(pin) => {
                 BoundResource::sampled(ctx.resolve_image(pin)?)
             }
-            BindingResourceDesc::Sampler(pin) => BoundResource::Sampler(ctx.resolve(pin)?),
-            BindingResourceDesc::StorageTexture {
+            BindingResource::Sampler(pin) => BoundResource::Sampler(ctx.resolve(pin)?),
+            BindingResource::StorageTexture {
                 image,
                 format,
                 access: BindingAccess::Read,
@@ -131,15 +131,15 @@ impl BindingDesc {
                 });
                 BoundResource::storage(image.bindable_texture(required, &mut ctx.frame_context())?)
             }
-            BindingResourceDesc::StorageBuffer {
+            BindingResource::StorageBuffer {
                 buffer,
                 access: BindingAccess::Read,
             } => BoundResource::StorageBuffer(ctx.resolve(buffer)?),
-            BindingResourceDesc::StorageTexture {
+            BindingResource::StorageTexture {
                 access: BindingAccess::Write(_),
                 ..
             }
-            | BindingResourceDesc::StorageBuffer {
+            | BindingResource::StorageBuffer {
                 access: BindingAccess::Write(_),
                 ..
             } => {

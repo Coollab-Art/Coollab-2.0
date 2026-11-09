@@ -7,15 +7,14 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnFft {
     pub label: Option<String>,
-    /// How many frequency bins to output.
-    pub output_sample_count: u32,
+    pub output_bin_count: u32,
     pub audio: InputPin<DtyBuffer>,
 }
 
 impl DtnFft {
-    pub fn new(output_sample_count: u32) -> Self {
+    pub fn new(output_bin_count: u32) -> Self {
         Self {
-            output_sample_count,
+            output_bin_count,
             ..Default::default()
         }
     }

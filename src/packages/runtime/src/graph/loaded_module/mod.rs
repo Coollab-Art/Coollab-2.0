@@ -6,7 +6,7 @@ mod state;
 mod tests;
 
 pub use state::CallPath;
-pub(crate) use state::{SimulationState, StateAccess};
+pub(crate) use state::{PullKind, SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
@@ -289,7 +289,7 @@ impl LoadedModule {
         function: FunctionId,
         path: CallPath,
         argument_keys: &[Key],
-        is_step: bool,
+        pull: PullKind,
         shared: &SharedContext<'_>,
     ) -> Result<PlannedOutput> {
         let function = self.function(function)?;
@@ -298,7 +298,7 @@ impl LoadedModule {
             .get(&path)
             .cloned()
             .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
-        CallPull::new(function, path, argument_keys, &[], memory).plan(self, state, is_step, shared)
+        CallPull::new(function, path, argument_keys, &[], memory).plan(self, state, pull, shared)
     }
 }
 

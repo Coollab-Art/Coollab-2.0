@@ -58,27 +58,27 @@ impl OpComputePipeline {
     /// Captures wgpu's async errors (see `27-Wgpu Error Handling.md`).
     fn link(
         &self,
-        ctx: &GpuDevice,
+        gpu: &GpuDevice,
         compute: &CompiledShader,
         bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
     ) -> Result<wgpu::ComputePipeline> {
-        ctx.catch_errors("link compute pipeline", || {
+        gpu.catch_errors("link compute pipeline", || {
             let bind_group_layouts_refs = bind_group_layouts
                 .iter()
                 .map(|layout| layout.as_ref())
                 .collect::<Vec<Option<&wgpu::BindGroupLayout>>>();
 
             let pipeline_layout =
-                ctx.device
+                gpu.device
                     .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                        label: None,
+                        label: self.label.as_deref(),
                         bind_group_layouts: &bind_group_layouts_refs,
                         immediate_size: 0,
                     });
 
-            ctx.device
+            gpu.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: None,
+                    label: self.label.as_deref(),
                     layout: Some(&pipeline_layout),
                     module: &compute.module,
                     entry_point: Some(&compute.entry_point),
