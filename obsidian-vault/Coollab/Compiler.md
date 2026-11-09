@@ -79,3 +79,4 @@ RenderPass already declares all its deps in `nodes_we_depend_on()` so this is fe
 - No API erases a typed `InputPin<T>` into an `InputPin<TypedAtConstruction>`: `DtnStateWrite<T>`'s conversion rebuilds its `next` pin and drops its label, description and metadata (`227-State Node.md`).
 - `derivative` needs `bound = ""` and an explicit `Debug` bound on a node generic over its data type, since `InputPin<T>: Debug` requires `T: Debug`.
 - `ErasedDataNode` has no structural identity, so telling two state declarations' initials apart means compiling the second one to compare function ids: `declare_state` compiles an initial once per disagreeing-looking node, not once per state (`227-State Node.md`).
+- `DataNode` had to become `Sync` only so a state's initial value could be shared through an `Arc` (nodes built from one spec compile it once): a bound every node now carries for one use.
