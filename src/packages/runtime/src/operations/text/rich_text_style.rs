@@ -1,6 +1,6 @@
 use crate::operations::text::font_unit_pin::DtyFontUnit;
 use crate::prelude::*;
-use values::prelude::FontUnit;
+use values::prelude::{FontUnit, RichChar};
 
 /// The uniform style every `RichChar` a text-to-rich-text conversion op
 /// (`OpPlainTextToRichText`, `OpMarkdownToRichText`) produces starts with,
@@ -25,5 +25,20 @@ impl RichTextStyle {
             font_unit: ctx.resolve_enum(font_unit)?,
             color: [color.r, color.g, color.b, color.a],
         })
+    }
+
+    /// `character` in this style, not yet animated.
+    pub fn rich_char(&self, character: char, bold: bool, italic: bool) -> RichChar {
+        RichChar {
+            character,
+            bold,
+            italic,
+            font_size: self.font_size,
+            font_unit: self.font_unit,
+            color: self.color,
+            translation: [0.0, 0.0],
+            scale: [1.0, 1.0],
+            rotation: 0.0,
+        }
     }
 }

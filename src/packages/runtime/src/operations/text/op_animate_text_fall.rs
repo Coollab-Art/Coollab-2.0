@@ -1,4 +1,4 @@
-use crate::operations::text::easing::staggered_ease_out_cubic;
+use crate::operations::text::easing::animate_staggered;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
@@ -24,23 +24,19 @@ impl Execute for OpAnimateTextFall {
         let fall_distance = ctx.resolve(&self.fall_distance)?.0 as f32;
 
         let mut rich_text = rich_text.0;
-        // Whitespace is skipped for index counting so the stagger stays
-        // visually consistent across spaces.
-        let mut char_index = 0;
-        for rich_char in rich_text.iter_mut() {
-            if rich_char.character.is_whitespace() {
-                continue;
-            }
-            let ease = staggered_ease_out_cubic(time, duration, delay_per_char, char_index);
-
-            // Y offset: starts at -fall_distance (above the final position,
-            // Y-down), eases to 0.
-            rich_char.translation[1] += -fall_distance * (1.0 - ease);
-            // Fade-in tied to the same progress.
-            rich_char.color[3] *= ease;
-
-            char_index += 1;
-        }
+        animate_staggered(
+            &mut rich_text,
+            time,
+            duration,
+            delay_per_char,
+            |rich_char, ease| {
+                // Y offset: starts at -fall_distance (above the final position,
+                // Y-down), eases to 0.
+                rich_char.translation[1] += -fall_distance * (1.0 - ease);
+                // Fade-in tied to the same progress.
+                rich_char.color[3] *= ease;
+            },
+        );
 
         Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
             RichTextValue(rich_text),

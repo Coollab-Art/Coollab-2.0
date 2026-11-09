@@ -1,4 +1,4 @@
-use crate::operations::text::easing::staggered_ease_out_cubic;
+use crate::operations::text::easing::animate_staggered;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
@@ -26,18 +26,16 @@ impl Execute for OpAnimateTextRotate {
         let rotation_distance = ctx.resolve(&self.rotation_distance)?.0 as f32;
 
         let mut rich_text = rich_text.0;
-        let mut char_index = 0;
-        for rich_char in rich_text.iter_mut() {
-            if rich_char.character.is_whitespace() {
-                continue;
-            }
-            let ease = staggered_ease_out_cubic(time, duration, delay_per_char, char_index);
-
-            let rotation_in_degrees = rotation_distance * (1.0 - ease);
-            rich_char.rotation += rotation_in_degrees.to_radians();
-
-            char_index += 1;
-        }
+        animate_staggered(
+            &mut rich_text,
+            time,
+            duration,
+            delay_per_char,
+            |rich_char, ease| {
+                let rotation_in_degrees = rotation_distance * (1.0 - ease);
+                rich_char.rotation += rotation_in_degrees.to_radians();
+            },
+        );
 
         Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
             RichTextValue(rich_text),

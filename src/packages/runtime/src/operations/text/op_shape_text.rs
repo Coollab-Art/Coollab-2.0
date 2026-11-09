@@ -70,12 +70,12 @@ impl Execute for OpShapeText {
         // animation properties.
         let mut full_text = String::with_capacity(rich_text.len() * 4);
         let mut byte_to_char_index = Vec::new();
-        for (i, rich_char) in rich_text.iter().enumerate() {
-            let start_len = full_text.len();
+        for (char_index, rich_char) in rich_text.iter().enumerate() {
             full_text.push(rich_char.character);
-            for _ in 0..(full_text.len() - start_len) {
-                byte_to_char_index.push(i);
-            }
+            byte_to_char_index.extend(std::iter::repeat_n(
+                char_index,
+                rich_char.character.len_utf8(),
+            ));
         }
 
         let mut font_system = lock(&font_system);
@@ -160,12 +160,6 @@ impl Execute for OpShapeText {
                     .with_internal_context(|| {
                         format!("glyph at byte {} maps to no character", glyph.start)
                     })?;
-                let (translation, scale, rotation, color) = (
-                    rich_char.translation,
-                    rich_char.scale,
-                    rich_char.rotation,
-                    rich_char.color,
-                );
 
                 // Fold the span color cosmic-text resolved into the RichChar's
                 // own (which the animate nodes multiply into), so the glyph
@@ -185,12 +179,12 @@ impl Execute for OpShapeText {
                     physical_y: physical.y as f32,
                     line_y: run.line_y,
                     cache_key: physical.cache_key,
-                    translation,
-                    scale,
-                    rotation,
+                    translation: rich_char.translation,
+                    scale: rich_char.scale,
+                    rotation: rich_char.rotation,
                     color: {
                         let mut final_color = span_color;
-                        for (component, own) in final_color.iter_mut().zip(color) {
+                        for (component, own) in final_color.iter_mut().zip(rich_char.color) {
                             *component *= own;
                         }
                         final_color

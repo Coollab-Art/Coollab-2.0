@@ -1,4 +1,4 @@
-use crate::operations::text::easing::staggered_ease_out_cubic;
+use crate::operations::text::easing::animate_staggered;
 use crate::prelude::*;
 use values::prelude::{RichTextValue, Value};
 
@@ -25,21 +25,19 @@ impl Execute for OpAnimateTextScale {
         let end_scale = ctx.resolve(&self.end_scale)?.0 as f32;
 
         let mut rich_text = rich_text.0;
-        let mut char_index = 0;
-        for rich_char in rich_text.iter_mut() {
-            if rich_char.character.is_whitespace() {
-                continue;
-            }
-            let ease = staggered_ease_out_cubic(time, duration, delay_per_char, char_index);
-
-            // Multiplicative (uniform, about the glyph center at draw time), so
-            // chained scale animations compose.
-            let current_scale = start_scale + (end_scale - start_scale) * ease;
-            rich_char.scale[0] *= current_scale;
-            rich_char.scale[1] *= current_scale;
-
-            char_index += 1;
-        }
+        animate_staggered(
+            &mut rich_text,
+            time,
+            duration,
+            delay_per_char,
+            |rich_char, ease| {
+                // Multiplicative (uniform, about the glyph center at draw
+                // time), so chained scale animations compose.
+                let current_scale = start_scale + (end_scale - start_scale) * ease;
+                rich_char.scale[0] *= current_scale;
+                rich_char.scale[1] *= current_scale;
+            },
+        );
 
         Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
             RichTextValue(rich_text),

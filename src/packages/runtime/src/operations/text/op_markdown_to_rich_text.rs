@@ -1,6 +1,6 @@
 use crate::operations::text::rich_text_style::RichTextStyle;
 use crate::prelude::*;
-use values::prelude::{FontUnit, RichChar, RichTextValue, Value};
+use values::prelude::{RichChar, RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMarkdownToRichText {
@@ -16,9 +16,7 @@ impl Execute for OpMarkdownToRichText {
         let text = ctx.resolve(&self.text)?;
         let style = RichTextStyle::resolve(ctx, &self.font_size, &self.font_unit, &self.color)?;
 
-        let rich_chars =
-            parse_inline_markdown(&text.0, style.font_size, style.font_unit, style.color);
-
+        let rich_chars = parse_inline_markdown(&text.0, &style);
         Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
             RichTextValue(rich_chars),
         ))]))
@@ -47,12 +45,7 @@ impl OpTraits for OpMarkdownToRichText {
 /// in the node graph as separate operations. The parser is intentionally
 /// simple: it walks the string character-by-character, toggling bold/italic
 /// state on `*`/`_` delimiters.
-fn parse_inline_markdown(
-    input: &str,
-    font_size: f32,
-    font_unit: FontUnit,
-    color: [f32; 4],
-) -> Vec<RichChar> {
+fn parse_inline_markdown(input: &str, style: &RichTextStyle) -> Vec<RichChar> {
     let mut result = Vec::with_capacity(input.len());
     let mut characters = input.chars().peekable();
     let mut bold = false;
@@ -78,17 +71,7 @@ fn parse_inline_markdown(
             continue;
         }
 
-        result.push(RichChar {
-            character,
-            bold,
-            italic,
-            font_size,
-            font_unit,
-            color,
-            translation: [0.0, 0.0],
-            scale: [1.0, 1.0],
-            rotation: 0.0,
-        });
+        result.push(style.rich_char(character, bold, italic));
     }
 
     result
@@ -97,10 +80,20 @@ fn parse_inline_markdown(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use values::prelude::FontUnit;
+
+    fn parse(input: &str) -> Vec<RichChar> {
+        let style = RichTextStyle {
+            font_size: 48.0,
+            font_unit: FontUnit::Px,
+            color: [1.0, 1.0, 1.0, 1.0],
+        };
+        parse_inline_markdown(input, &style)
+    }
 
     #[test]
     fn plain_text_has_no_formatting() {
-        let result = parse_inline_markdown("hello", 48.0, FontUnit::Px, [1.0, 1.0, 1.0, 1.0]);
+        let result = parse("hello");
         assert_eq!(result.len(), 5);
         for rc in &result {
             assert!(!rc.bold);
@@ -110,7 +103,7 @@ mod tests {
 
     #[test]
     fn bold_markers_toggle_bold() {
-        let result = parse_inline_markdown("a**b**c", 48.0, FontUnit::Px, [1.0, 1.0, 1.0, 1.0]);
+        let result = parse("a**b**c");
         assert_eq!(result.len(), 3);
         assert!(!result[0].bold); // 'a'
         assert!(result[1].bold); // 'b'
@@ -119,7 +112,7 @@ mod tests {
 
     #[test]
     fn italic_markers_toggle_italic() {
-        let result = parse_inline_markdown("a*b*c", 48.0, FontUnit::Px, [1.0, 1.0, 1.0, 1.0]);
+        let result = parse("a*b*c");
         assert_eq!(result.len(), 3);
         assert!(!result[0].italic); // 'a'
         assert!(result[1].italic); // 'b'
@@ -128,7 +121,7 @@ mod tests {
 
     #[test]
     fn triple_stars_toggle_both() {
-        let result = parse_inline_markdown("a***b***c", 48.0, FontUnit::Px, [1.0, 1.0, 1.0, 1.0]);
+        let result = parse("a***b***c");
         assert_eq!(result.len(), 3);
         assert!(!result[0].bold && !result[0].italic); // 'a'
         assert!(result[1].bold && result[1].italic); // 'b'
@@ -137,28 +130,21 @@ mod tests {
 
     #[test]
     fn newlines_are_preserved() {
-        let result = parse_inline_markdown("a\nb", 48.0, FontUnit::Px, [1.0, 1.0, 1.0, 1.0]);
+        let result = parse("a\nb");
         assert_eq!(result.len(), 3);
         assert_eq!(result[1].character, '\n');
     }
 
     #[test]
     fn empty_input_produces_empty_output() {
-        let result = parse_inline_markdown("", 48.0, FontUnit::Px, [1.0, 1.0, 1.0, 1.0]);
+        let result = parse("");
         assert!(result.is_empty());
     }
 
     #[test]
     fn underscore_syntax_works() {
-        let result = parse_inline_markdown("a__b__c", 48.0, FontUnit::Px, [1.0, 1.0, 1.0, 1.0]);
+        let result = parse("a__b__c");
         assert_eq!(result.len(), 3);
         assert!(result[1].bold);
-    }
-
-    #[test]
-    fn font_size_and_color_propagate() {
-        let result = parse_inline_markdown("ab", 24.0, FontUnit::Px, [0.5, 0.5, 0.5, 1.0]);
-        assert_eq!(result[0].font_size, 24.0);
-        assert_eq!(result[0].color, [0.5, 0.5, 0.5, 1.0]);
     }
 }

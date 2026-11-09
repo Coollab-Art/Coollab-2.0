@@ -1,6 +1,6 @@
 use crate::operations::text::rich_text_style::RichTextStyle;
 use crate::prelude::*;
-use values::prelude::{RichChar, RichTextValue, Value};
+use values::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPlainTextToRichText {
@@ -16,20 +16,10 @@ impl Execute for OpPlainTextToRichText {
         let text = ctx.resolve(&self.text)?;
         let style = RichTextStyle::resolve(ctx, &self.font_size, &self.font_unit, &self.color)?;
 
-        let rich_chars: Vec<RichChar> = text
+        let rich_chars = text
             .0
             .chars()
-            .map(|character| RichChar {
-                character,
-                bold: false,
-                italic: false,
-                font_size: style.font_size,
-                font_unit: style.font_unit,
-                color: style.color,
-                translation: [0.0, 0.0],
-                scale: [1.0, 1.0],
-                rotation: 0.0,
-            })
+            .map(|character| style.rich_char(character, false, false))
             .collect();
 
         Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
