@@ -26,14 +26,14 @@ pub enum TimeUnit {
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertTimeToFloat {
     pub label: Option<String>,
-    pub input: InputPin<DtyTime>,
+    pub time: InputPin<DtyTime>,
     pub component: TimeComponent,
     pub unit: TimeUnit,
 }
 
 impl Execute for OpConvertTimeToFloat {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        let time = ctx.resolve(&self.input)?;
+        let time = ctx.resolve(&self.time)?;
         Ok(OpOutput::Ready(vec![Data::Value(Value::Float(
             FloatValue(time_component_as_f64(&time, self.component, self.unit)),
         ))]))

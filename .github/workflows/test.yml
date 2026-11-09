@@ -163,6 +163,10 @@ jobs:
       - name: Post-mortem citations resolve
         run: python scripts/check_post_mortem_citations.py
 
+      # A span emptied by an edit still renders, as a sentence with a hole.
+      - name: No empty code span in a comment
+        run: python scripts/check_empty_code_spans.py
+
       # A command file without a registry entry compiles and is unreachable
       # from the palette, commands.list, POST /command and MCP alike.
       - name: Every command is registered

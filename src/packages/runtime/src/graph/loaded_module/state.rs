@@ -162,8 +162,8 @@ pub(crate) struct SimulationState {
     /// decoder's cursor - per call and op.
     pub op_memory: Mutex<HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>>,
     /// The store entries read or published since the last step began,
-    /// renders included: held, so a trim leaves them be (`223-Step and
-    /// Render.md`).
+    /// renders included: held, so a trim leaves them be
+    /// (`223-Step and Render.md`).
     pub(super) working_set: Mutex<HashMap<Key, Arc<KeyedOutputs>>>,
     /// The jobs the last step asked for, and every render since: held, so a
     /// job runs on while the simulation waits on it, and its result stays

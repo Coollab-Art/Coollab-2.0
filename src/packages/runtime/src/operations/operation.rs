@@ -72,7 +72,7 @@ pub enum Operation {
     TextMesher(OpTextMesher),
     ResizeImage(OpResizeImage),
     ImageSize(OpImageSize),
-    ImageSizeComponent(OpImageSizeComponent),
+    SplitImageSize(OpSplitImageSize),
     ImageSizeFromComponents(OpImageSizeFromComponents),
     MultiChannelBufferToImage(OpMultiChannelBufferToImage),
     Convert(OpConvert),
@@ -133,7 +133,7 @@ macro_rules! for_each_operation {
             Operation::TextMesher($op) => $body,
             Operation::ResizeImage($op) => $body,
             Operation::ImageSize($op) => $body,
-            Operation::ImageSizeComponent($op) => $body,
+            Operation::SplitImageSize($op) => $body,
             Operation::ImageSizeFromComponents($op) => $body,
             Operation::MultiChannelBufferToImage($op) => $body,
             Operation::Convert($op) => $body,
@@ -193,7 +193,7 @@ impl Operation {
             Operation::TextMesher(op) => RunsAs::Inline(op),
             Operation::ResizeImage(op) => RunsAs::Inline(op),
             Operation::ImageSize(op) => RunsAs::Inline(op),
-            Operation::ImageSizeComponent(op) => RunsAs::Inline(op),
+            Operation::SplitImageSize(op) => RunsAs::Inline(op),
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
             Operation::MultiChannelBufferToImage(op) => RunsAs::Inline(op),
             Operation::Convert(op) => RunsAs::Inline(op),
@@ -288,7 +288,7 @@ impl Operation {
             | Operation::TextMesher(_)
             | Operation::ResizeImage(_)
             | Operation::ImageSize(_)
-            | Operation::ImageSizeComponent(_)
+            | Operation::SplitImageSize(_)
             | Operation::ImageSizeFromComponents(_)
             | Operation::MultiChannelBufferToImage(_)
             | Operation::Convert(_)
@@ -306,8 +306,8 @@ impl Operation {
     /// single source of truth for an op's inputs - drives both the key pass
     /// (`graph/key_pass.rs`) and the executor's reachability (via
     /// `input_operations`). `Source` references included; the op resolves
-    /// each by `OutputPinRef`. See `98-Pure Operations and Derived
-    /// Versioning.md`.
+    /// each by `OutputPinRef`. See
+    /// `98-Pure Operations and Derived Versioning.md`.
     pub fn inputs(&self) -> Vec<OutputPinRef> {
         for_each_operation!(self, op => op.inputs())
     }

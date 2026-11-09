@@ -60,8 +60,8 @@ impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateRead<T> {
     }
 }
 
-/// The erased `StateRead` payload stored in the graph, the state's data type
-/// a value. Built via the typed `DtnStateRead<T>`.
+/// The erased `StateRead` payload stored in the graph, with `T` erased to a
+/// runtime `DataType`. Built via the typed `DtnStateRead<T>`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnStateReadDyn {

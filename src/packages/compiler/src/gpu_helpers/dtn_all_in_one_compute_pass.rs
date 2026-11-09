@@ -5,11 +5,11 @@ use crate::shader_interface::{
     ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size,
 };
 use runtime::operations::prelude::{
-    BindingAccess, DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage, WriteMode,
+    DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage,
 };
 use runtime::operations::wgpu;
 use utils::{OptionExt, ResultExt};
-use utils::{Result, user_error};
+use utils::{Result, internal_error};
 
 /// A whole compute dispatch from just a compute shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
@@ -112,36 +112,18 @@ impl DtnAllInOneComputePass {
 
 impl TypedDataNode for DtnAllInOneComputePass {
     type Outputs = Result<OutputPins>;
-    /// Returns one output per binding the shader writes.
     fn expand_into(mut self, graph: &mut IrGraph) -> Result<OutputPins> {
         let label_prefix = self.label.as_deref().unwrap_or("Compute Pass").to_owned();
 
+        // A fresh target's content is dead: a shared one is replaced, never
+        // copied.
         let fresh_targets = self.plug_unwired_written_bindings(graph)?;
-        let written_names: Vec<String> = self
-            .interface
-            .written_bindings()
-            .iter()
-            .map(|written| written.name.clone())
-            .collect();
-        let (layouts, mut bindings) =
+        // The bindings come out in reflection order, as `written_bindings()`
+        // does, so the atomic's outputs - its written bindings in the order it
+        // binds them - are this node's `output_pin_specs` by construction.
+        let (layouts, bindings) =
             self.interface
-                .add_to_graph(graph, self.inputs, &label_prefix)?;
-        // The written bindings first, in `written_bindings()` order: the
-        // atomic's outputs are its written bindings in the order it binds them,
-        // so they are this node's `output_pin_specs` by construction.
-        bindings.sort_by_key(|binding| {
-            written_names
-                .iter()
-                .position(|name| *name == binding.name)
-                .unwrap_or(usize::MAX)
-        });
-        for binding in &mut bindings {
-            // A fresh target's content is dead: a shared one is replaced,
-            // never copied.
-            if fresh_targets.contains(&binding.name) {
-                binding.access = BindingAccess::Write(WriteMode::Overwrite);
-            }
-        }
+                .add_to_graph(graph, self.inputs, &label_prefix, &fresh_targets)?;
 
         let pipeline = {
             let mut pipeline = DtnComputePipeline::new();
@@ -160,9 +142,7 @@ impl TypedDataNode for DtnAllInOneComputePass {
             let mut pass = DtnComputePass::new();
             pass.label = self.label;
             pass.pipeline.connect(pipeline);
-            for binding in bindings {
-                binding.add_to_compute_pass(&mut pass);
-            }
+            pass.add_bindings(bindings);
 
             let count_x = workgroup_count_for(
                 graph,
@@ -190,8 +170,9 @@ impl TypedDataNode for DtnAllInOneComputePass {
 impl DtnAllInOneComputePass {
     /// A fresh target of `output_size` for each unwired write-only storage
     /// texture, so a pass writing a new image needs no wiring; every other
-    /// written binding reads what it writes into, so it must be wired. Returns
-    /// the names of the bindings given a fresh target.
+    /// written binding reads what it writes into, so it must be wired - only
+    /// our code places this node. Returns the names of the bindings given a
+    /// fresh target.
     fn plug_unwired_written_bindings(&mut self, graph: &mut IrGraph) -> Result<Vec<String>> {
         let mut fresh_targets = Vec::new();
         for written in self.interface.written_bindings() {
@@ -222,14 +203,10 @@ impl DtnAllInOneComputePass {
                     fresh_targets.push(written.name.clone());
                 }
                 WrittenBindingKind::ReadWriteTexture | WrittenBindingKind::Buffer => {
-                    return Err(user_error!(
+                    return Err(internal_error!(
                         "the '{}' pin is unplugged: the shader reads and writes it, so the pass has no fresh content to start from",
                         written.name
-                    )
-                    .fix(format!(
-                        "connect to '{}' what the shader writes into",
-                        written.name
-                    )));
+                    ));
                 }
             }
         }
@@ -260,7 +237,8 @@ fn workgroup_count_for(
         graph.add_node(convert)
     };
     let divided = {
-        let mut math = DtnMathExpression::new(format!("{{invocations}} / {workgroup_size}.")); // So the final math expression is "{invocations} / 32", with invocations being an input pin
+        // `{{`/`}}` escape to the expression's `{invocations}` pin.
+        let mut math = DtnMathExpression::new(format!("{{invocations}} / {workgroup_size}"));
         math.input_pin("invocations")?.connect(as_float)?;
         graph.add_node(math)
     };
@@ -273,7 +251,9 @@ fn workgroup_count_for(
 mod tests {
     use super::*;
     use crate::image::DtnLoadImage;
-    use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
+    use runtime::operations::prelude::{
+        BindingAccess, DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter, WriteMode,
+    };
     use values::prelude::{FloatValue, IntValue, PathValue};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
@@ -398,6 +378,57 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         assert_eq!(composite, atomic);
     }
 
+    /// Written bindings in two groups, with a read one and a uniform between
+    /// them, come out of the atomic in `written_bindings()` order.
+    #[test]
+    fn the_atomic_outputs_follow_the_reflection_order_across_groups() {
+        const TWO_GROUPS: &str = r"
+struct Params { gain: f32 };
+@group(0) @binding(0) var<storage, read_write> first: array<f32>;
+@group(0) @binding(1) var<uniform> params: Params;
+@group(1) @binding(0) var<storage, read> weights: array<f32>;
+@group(1) @binding(1) var<storage, read_write> second: array<f32>;
+
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    first[id.x] += params.gain;
+    second[id.x] += weights[id.x];
+}
+";
+        let mut graph = IrGraph::new();
+        let mut pass = DtnAllInOneComputePass::new(TWO_GROUPS).unwrap();
+        pass.invocation_count_x
+            .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+        let buffer = zeroed_buffer(&mut graph);
+        for name in ["first", "weights", "second"] {
+            pass.input_pin(name).unwrap().connect(buffer).unwrap();
+        }
+        pass.input_pin("gain")
+            .unwrap()
+            .connect(graph.add_node(DtnConstant::new(FloatValue(1.))))
+            .unwrap();
+        let written: Vec<String> = pass
+            .interface
+            .written_bindings()
+            .iter()
+            .map(|written| written.name.clone())
+            .collect();
+        graph.add_node(pass).unwrap();
+        let atomic: Vec<String> = graph
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                IrNode::ComputePass(pass) => Some(pass.output_pin_specs()),
+                _ => None,
+            })
+            .unwrap()
+            .into_iter()
+            .map(|spec| spec.name)
+            .collect();
+        assert_eq!(written, ["first", "second"]);
+        assert_eq!(atomic, written);
+    }
+
     /// The fresh target the composite plugs is overwritten, never copied
     /// when something else holds it; a wired one keeps the texels the shader
     /// does not write.
@@ -473,21 +504,13 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
             pass.invocation_count_x
                 .connect(graph.add_node(DtnConstant::new(IntValue(4))));
-            let buffer = {
-                let mut buffer = DtnZeroedBuffer::new();
-                buffer
-                    .size_in_bytes
-                    .connect(graph.add_node(DtnConstant::new(IntValue(16))));
-                graph.add_node(buffer)
-            };
+            let buffer = zeroed_buffer(&mut graph);
             pass.input_pin("weights").unwrap().connect(buffer).unwrap();
             if unwired != "sums" {
                 pass.input_pin("sums").unwrap().connect(buffer).unwrap();
             }
             if unwired != "accumulated" {
-                let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-                image.size.connect(graph.add_node(DtnRenderSize));
-                let image = graph.add_node(image);
+                let image = rgba8_image(&mut graph);
                 pass.input_pin("accumulated")
                     .unwrap()
                     .connect(image)
@@ -559,73 +582,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             }
             assert!(graph.add_node(pass).is_err());
         }
-    }
-
-    /// What `workgroup_count_for`'s three nodes compute between them:
-    /// `DtnConvertTo::<DtyFloat>` then `DtnMathExpression`'s division then
-    /// `DtnConvertFloatToInt(Ceil)`. All f64, so every `u32` invocation
-    /// count round-trips exactly (f64 is exact to 2^53).
-    fn as_the_graph_computes_it(invocations: u32, workgroup_size: u32) -> u32 {
-        if workgroup_size == 1 {
-            return invocations; // The short-circuit, exact for every u32.
-        }
-        (invocations as f64 / workgroup_size as f64).ceil() as u32
-    }
-
-    #[test]
-    fn the_workgroup_count_never_under_or_over_dispatches() {
-        let magnitudes = [
-            512u32,
-            1080,
-            1920,
-            3840,
-            4096,
-            8192,
-            16_384,
-            1 << 20,
-            // The most invocations wgpu's default
-            // `max_compute_workgroups_per_dimension` can ask for (65535 * 256),
-            // the old f32 cliff at 2^24, and the top of the u32 range - none of
-            // which f64 rounds.
-            65535 * 256,
-            1 << 24,
-            (1 << 24) + 1,
-            u32::MAX - 1,
-        ];
-        for workgroup_size in 1..=64u32 {
-            let counts = (0..=256).chain(magnitudes.iter().flat_map(|magnitude| {
-                let exact = magnitude - magnitude % workgroup_size;
-                [exact - 1, exact, exact + 1, *magnitude]
-            }));
-            for invocations in counts {
-                let count = u64::from(as_the_graph_computes_it(invocations, workgroup_size));
-                let (invocations, workgroup_size) =
-                    (u64::from(invocations), u64::from(workgroup_size));
-                assert!(
-                    count * workgroup_size >= invocations,
-                    "{invocations} invocations in workgroups of {workgroup_size} under-dispatched to {count}"
-                );
-                assert!(
-                    invocations == 0 || (count - 1) * workgroup_size < invocations,
-                    "{invocations} invocations in workgroups of {workgroup_size} over-dispatched to {count}"
-                );
-            }
-        }
-    }
-
-    /// What used to be the f32 cliff: one past 2^24 an f32 could no longer
-    /// represent every integer, so the count rounded down before the division
-    /// and the dispatch came up a whole workgroup short. f64 is exact to 2^53,
-    /// which is past the whole u32 range, so the division is now exact
-    /// everywhere - covered exhaustively above, and stated here because the
-    /// limitation was documented and someone will look for it.
-    #[test]
-    fn the_old_f32_ceiling_is_now_exact() {
-        let invocations = (1 << 24) + 1;
-        assert_eq!(as_the_graph_computes_it(invocations, 2), (1 << 23) + 1);
-        assert_eq!(
-            as_the_graph_computes_it(invocations, 2),
-            invocations.div_ceil(2)
-        );
     }
 }

@@ -74,8 +74,8 @@ impl Uniform {
 }
 
 /// The one place a 64-bit value narrows to its 32-bit shader encoding: out of
-/// range is a user error, a wrong kind is our bug. See `162-Value Widths and
-/// Shader Types.md` and `118-UBO Field Type Checking.md`.
+/// range is a user error, a wrong kind is our bug. See
+/// `162-Value Widths and Shader Types.md` and `118-UBO Field Type Checking.md`.
 fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8>) -> Result<()> {
     let mismatch = || -> Error {
         internal_error!(

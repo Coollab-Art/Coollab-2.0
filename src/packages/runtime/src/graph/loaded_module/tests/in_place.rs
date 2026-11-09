@@ -1,6 +1,6 @@
 //! Who a render pass writes into: the attachment's own texture when nothing
-//! else holds it, another one otherwise (`225-Ownership and In-Place
-//! Writes.md`). The images a chain starts from get textures seeded into the
+//! else holds it, another one otherwise
+//! (`225-Ownership and In-Place Writes.md`). The images a chain starts from get textures seeded into the
 //! store's free list, so a test can tell them apart without holding them.
 
 use super::*;
@@ -249,7 +249,7 @@ fn function_of(operations: Vec<Operation>, sources: Vec<Source>, output_op: usiz
     Function {
         operations,
         sources,
-        output: Some(output_of(output_op)),
+        output: Some(FunctionOutput::untyped(output_of(output_op))),
         variables: vec![],
         states: BTreeMap::new(),
     }

@@ -10,9 +10,9 @@
 //! the assets - the files they use - keyed by id, one of the sessions that
 //! wrote to the document - who each is - keyed by session, one of who misses
 //! which linked file, keyed by `<asset>/<machine>` so each machine writes
-//! keys of its own. See `207-Project Document
-//! and Sync.md`, `208-Project Assets.md` and `211-Scenes and Library
-//! Copies.md`.
+//! keys of its own. See
+//! `207-Project Document and Sync.md`, `208-Project Assets.md` and
+//! `211-Scenes and Library Copies.md`.
 
 use super::{Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, SceneId};
 use coollab_scenes::FileSource;

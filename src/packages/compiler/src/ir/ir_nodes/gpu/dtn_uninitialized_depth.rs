@@ -7,6 +7,7 @@ use runtime::operations::wgpu;
 /// Produces a depth texture initialized to a specific size.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
+#[data_node(op = OpUninitializedDepth)]
 pub struct DtnUninitializedDepth {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,

@@ -2,10 +2,9 @@ use crate::{SceneFormat, SceneId};
 use compiler::Signature;
 use compiler::ir::DtnCall;
 use runtime::operations::Module;
-use runtime::operations::prelude::Source;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
-use utils::{Error, OptionExt, Result, internal_error};
+use utils::{Error, OptionExt, Result};
 
 /// A scene ready to be placed in a graph: its pins, and its module, compiled
 /// on first use and shared by every placement and every build of a graph
@@ -88,17 +87,14 @@ impl CallableScene {
         &self.warnings
     }
 
-    /// Its module, compiled by the first call, and checked against its
-    /// signature then.
+    /// Its module, compiled by the first call. Codegen checks a call of it
+    /// against its signature.
     pub fn module(&self) -> Result<Arc<Module>> {
         self.module
             .get_or_init(|| {
                 let module = (self.compile)().map_err(|error| {
                     error.context(format!("the scene '{}' does not compile", self.name))
                 })?;
-                if let Ok(signature) = &self.signature {
-                    self.verify_module_matches(signature, &module)?;
-                }
                 Ok(Arc::new(module))
             })
             .clone()
@@ -107,24 +103,6 @@ impl CallableScene {
     /// A node placing it, labelled `label`: compiles it, the first time.
     pub fn place(&self, label: impl Into<String>) -> Result<DtnCall> {
         Ok(DtnCall::new(label, self.signature()?, self.module()?))
-    }
-
-    /// Every parameter the module's entry reads is an input of `signature`,
-    /// of the same data type: a call passes its arguments by the signature.
-    fn verify_module_matches(&self, signature: &Signature, module: &Module) -> Result<()> {
-        for source in &module.entry_function().sources {
-            let Source::GraphInput { slot, data_type } = source else {
-                continue;
-            };
-            let declared = signature.inputs.get(*slot).map(|pin| pin.data_type());
-            if declared.as_ref() != Some(data_type) {
-                return Err(internal_error!(
-                    "the scene '{}' compiled to a function reading its parameter {slot} as {data_type:?}, but its signature declares {declared:?} there",
-                    self.name
-                ));
-            }
-        }
-        Ok(())
     }
 }
 
@@ -144,8 +122,8 @@ impl std::fmt::Debug for CallableScene {
 /// The scenes a project's graphs are built against, by the ids they name
 /// them by: what a holder derives from its scenes and their files, and hands
 /// to whatever builds a graph. A graph names only the scenes of its own
-/// project - placing a library scene copies it (`211-Scenes and Library
-/// Copies.md`) - so there is one holder, and no lookup to abstract over.
+/// project - placing a library scene copies it
+/// (`211-Scenes and Library Copies.md`) - so there is one holder, and no lookup to abstract over.
 /// Cheap to clone, and a clone shares each scene's compiled module: what a
 /// compile worker is handed. See `214-Scene Formats.md`.
 #[derive(Debug, Clone, Default)]

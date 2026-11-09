@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// Turns a plain string into a `RichText` (one `RichChar` per character), all
 /// characters sharing the given style.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpPlainTextToRichText)]
 pub struct DtnPlainTextToRichText {
     pub label: Option<String>,
     pub text: InputPin<DtyString>,

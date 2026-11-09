@@ -150,9 +150,9 @@ impl LoadedModule {
     /// finds them done, and the slow ones (a shader compile, 100 ms+ for a
     /// big graph and seconds through DX12's compiler, a file read, an image
     /// decode) happen where the module is loaded. What another simulation
-    /// already published is not run again. See the vault's `Graph
-    /// Warm-Up.md`, `217-Instantiation Off the UI Thread.md` and `219-Cache
-    /// Store.md`.
+    /// already published is not run again. See the vault's
+    /// `Graph Warm-Up.md`, `217-Instantiation Off the UI Thread.md` and
+    /// `219-Cache Store.md`.
     fn warm_up(
         &self,
         context: &InstantiationContext,

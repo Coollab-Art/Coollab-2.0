@@ -5,7 +5,7 @@ pub use crate::operations::audio::{
     OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage,
 };
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
-pub use crate::operations::function::Function;
+pub use crate::operations::function::{Function, FunctionOutput};
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, DtyMipmapMode,
@@ -34,9 +34,9 @@ pub use crate::operations::text::{
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    ImageSizeComponent, OpConvert, OpConvertFloatToInt, OpConvertTimeToFloat, OpImageSizeComponent,
-    OpImageSizeFromComponents, OpMathExpression, OpOrbitCamera, RoundingMode, TimeComponent,
-    TimeUnit, convert_value, is_convertible,
+    OpConvert, OpConvertFloatToInt, OpConvertTimeToFloat, OpImageSizeFromComponents,
+    OpMathExpression, OpOrbitCamera, OpSplitImageSize, RoundingMode, TimeComponent, TimeUnit,
+    convert_value, is_convertible,
 };
 pub use runtime_derive::{EnumDataType, InputPins};
 pub use std::path::PathBuf;

@@ -6,13 +6,14 @@ use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
 /// Plays back a video file, decoding frames sequentially with looping. The
-/// playback time (seconds) flows in through the `time` pin - wire a `Time`
+/// playback time (seconds) flows in through the `time_in_seconds` pin - wire a `Time`
 /// variable through an `DtnConvertTimeToFloat`. See `66-Video Playback Node.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpVideoPlayer)]
 pub struct DtnVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
-    pub time: InputPin<DtyFloat>,
+    pub time_in_seconds: InputPin<DtyFloat>,
 }
 
 impl DtnVideoPlayer {

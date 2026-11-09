@@ -5,11 +5,10 @@
 //! the nestable, editable form is `data_graph::DataGraph`.
 //!
 //! An `IrNode` is one of the `ir_nodes` atomics, erased into this enum; nothing
-//! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`, `isf`,
-//! `shadertoy`) live outside this module. An `IrGraph`'s input pins are its
-//! `Function`'s **parameters**, resolved at codegen: the producer a parent
-//! wired when the graph is spliced in, or a `Source::GraphInput` the container
-//! supplies per call at the top of its own unit.
+//! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`,
+//! `image`, `renderer_3d` and `text`) live outside this module. An `IrGraph`'s
+//! graph inputs are its `Function`'s **parameters**: a `Source::GraphInput`
+//! the container supplies per call.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
 //! `105-Graph as Node and Ir Wrapper.md` (the graph-as-node model; its `Ir`
@@ -21,7 +20,7 @@ mod codegen;
 mod ir_nodes;
 mod ubo_layout;
 pub use codegen::codegen;
-pub(crate) use codegen::codegen_function;
+pub(crate) use codegen::{Codegen, GeneratedNode, Lower, codegen_function};
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
 // on both sides needs a different name on each.
@@ -30,15 +29,13 @@ pub use ubo_layout::*;
 
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::pin::{
-    InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec,
-    OutputPins, StaticPinKind, TypedAtConstruction,
+    InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
 };
 use runtime::operations::prelude::*;
 
 /// Every node in the editable IR - operations and sources alike, with no
 /// distinction between them (that is `codegen`'s job: operations become ordered
-/// `Operation`s, sources become the resolved-on-reference pool, a nested
-/// `Graph` is inlined away).
+/// `Operation`s, sources become the resolved-on-reference pool).
 #[derive(Debug, Clone)]
 pub enum IrNode {
     // Operations.
@@ -85,7 +82,7 @@ pub enum IrNode {
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     ResizeImage(Box<DtnResizeImage>),
     ImageSize(DtnImageSize),
-    ImageSizeComponent(DtnImageSizeComponent),
+    SplitImageSize(DtnSplitImageSize),
     ImageSizeFromComponents(DtnImageSizeFromComponents),
     MultiChannelBufferToImage(DtnMultiChannelBufferToImage),
     Convert(ConvertNode),
@@ -157,7 +154,7 @@ macro_rules! with_node {
             IrNode::TextMesher($node) => $body,
             IrNode::ResizeImage($node) => $body,
             IrNode::ImageSize($node) => $body,
-            IrNode::ImageSizeComponent($node) => $body,
+            IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
             IrNode::MultiChannelBufferToImage($node) => $body,
             IrNode::Convert($node) => $body,
@@ -179,6 +176,17 @@ macro_rules! with_node {
             IrNode::GraphInput($node) => $body,
         }
     };
+}
+
+impl IrNode {
+    /// Whether the node lowers to an operation (`Lower::IS_OPERATION`).
+    pub(crate) fn is_operation(&self) -> bool {
+        with_node!(self, node => node.is_operation())
+    }
+
+    pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> utils::Result<GeneratedNode> {
+        with_node!(self, node => node.lower(codegen))
+    }
 }
 
 impl DataNode for IrNode {
@@ -221,7 +229,7 @@ pub trait IntoIrNode {
 ///   `impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
 ///
 /// A node whose output *set* varies with its config (`DtnRenderPass`) or whose
-/// output type is only known at runtime (`DtnConvertTo`, `IrGraph`) hand-writes
+/// output type is only known at runtime (`DtnConvertTo`) hand-writes
 /// these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
     ($ty:ident => outputs $outputs:ty, $variant:ident) => {
@@ -316,47 +324,12 @@ pub struct IrGraph {
     /// Every node - operations and sources alike, undistinguished (that is
     /// `codegen`'s job). Addressed by `NodeIndex` / `OutputPinAddress`.
     pub nodes: Vec<IrNode>,
-    /// Named outputs. When this graph is used as a node (`IrNode::Graph`), these
-    /// are its output pins; the top-level graph presents them as the program
-    /// outputs (the runtime uses the first as primary).
+    /// Named outputs; the first is the unit's primary output.
     pub outputs: Vec<GraphOutput>,
-    /// Named, dynamically-typed input pins the parent feeds when this graph is
-    /// used as a node. `DtnGraphInput` nodes inside the body read them by index;
-    /// each pin's `from` (set by the parent) is the external producer. This is
-    /// the Input/Output unification: the pin is an input from outside and (via
-    /// `DtnGraphInput`) a producer from inside.
-    pub inputs: Vec<InputPin<TypedAtConstruction>>,
-    /// Shown as the node's label when this graph is used as a node.
-    pub label: Option<String>,
-
     /// Optional hook to track composite node expansion boundaries (used by `tests`
     /// for graph visualization). `Arc<Mutex>` rather than `Rc<RefCell>` only so
     /// the graph stays `Send`, which handing it to a compile task needs.
     pub debugger: Option<std::sync::Arc<std::sync::Mutex<dyn IrGraphDebugger>>>,
-}
-
-impl DataNode for IrGraph {
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-    fn set_label(&mut self, label: String) {
-        self.label = Some(label);
-    }
-    fn input_pins(&self) -> Vec<&dyn InputPinView> {
-        self.inputs.iter().map(|p| p as &dyn InputPinView).collect()
-    }
-    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView> {
-        self.inputs
-            .iter_mut()
-            .map(|p| p as &mut dyn InputPinView)
-            .collect()
-    }
-    fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
-        self.outputs
-            .iter()
-            .map(|output| OutputPinSpec::new(output.name.clone(), output.data_type.clone()))
-            .collect()
-    }
 }
 
 /// A pre-erased node nests via `add_node` like any other; its output set is not
@@ -370,8 +343,9 @@ impl IntoIrNode for IrNode {
 impl TypedDataNode for IrNode {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.add_erased_node(self.clone());
-        OutputPins::of_node(index, &self)
+        let outputs = OutputPins::at_node(NodeIndex(graph.nodes.len()), &self.output_pin_specs());
+        graph.add_erased_node(self);
+        outputs
     }
 }
 
@@ -417,18 +391,6 @@ impl IrGraph {
         let index = NodeIndex(self.nodes.len());
         self.nodes.push(node);
         index
-    }
-
-    /// Add a named, typed input pin, plus the `DtnGraphInput` source node that
-    /// reads it from inside the body - returning that source's producer. From
-    /// outside, the parent connects the pin by name like any other node's.
-    pub fn add_input<T: WithDataType + StaticPinKind>(
-        &mut self,
-        name: impl Into<String>,
-    ) -> OutputPin<T> {
-        let slot = self.inputs.len();
-        self.inputs.push(InputPin::new_typed(name, T::data_type()));
-        self.add_node(DtnGraphInput::<T>::new(slot))
     }
 
     /// The graph's primary output producer address (first named output), if any.

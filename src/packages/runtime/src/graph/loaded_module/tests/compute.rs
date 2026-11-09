@@ -64,7 +64,7 @@ fn accumulating_module() -> Arc<Module> {
     module_of(Function {
         operations,
         sources,
-        output: Some(output_of(10)),
+        output: Some(FunctionOutput::untyped(output_of(10))),
         variables: vec![],
         states: BTreeMap::new(),
     })
@@ -188,7 +188,7 @@ fn buffer_state_module() -> Arc<Module> {
                     size_in_bytes: InputPin::new(size_in_bytes),
                 })],
                 sources,
-                output: Some(output_of(0)),
+                output: Some(FunctionOutput::untyped(output_of(0))),
                 ..Function::default()
             })
             .unwrap()
@@ -217,7 +217,7 @@ fn buffer_state_module() -> Arc<Module> {
     let entry = Function {
         operations,
         sources,
-        output: Some(output_of(10)),
+        output: Some(FunctionOutput::untyped(output_of(10))),
         variables: vec![],
         states: BTreeMap::from([(
             STATE,
@@ -426,7 +426,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             Function {
                 operations,
                 sources,
-                output: Some(output_of(5)),
+                output: Some(FunctionOutput::untyped(output_of(5))),
                 variables: vec![],
                 states: BTreeMap::new(),
             },

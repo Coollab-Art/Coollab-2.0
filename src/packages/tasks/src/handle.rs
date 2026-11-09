@@ -108,8 +108,8 @@ fn taken_error() -> Error {
 }
 
 /// How a task ended, as [`TaskHandle::try_end`] reports it. Why a task whose
-/// awaited child was cancelled is `Failed`, not `Cancelled`: `204-Error
-/// Reporting.md`.
+/// awaited child was cancelled is `Failed`, not `Cancelled`:
+/// `204-Error Reporting.md`.
 #[derive(Debug)]
 pub enum TaskEnd<T> {
     Done(T),

@@ -7,6 +7,7 @@ use runtime::operations::prelude::*;
 /// degrees (about its own center) and eases to upright, staggered by
 /// `delay_per_char` seconds.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpAnimateTextRotate)]
 pub struct DtnAnimateTextRotate {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,

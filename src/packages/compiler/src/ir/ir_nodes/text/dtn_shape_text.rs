@@ -7,6 +7,7 @@ use runtime::operations::prelude::*;
 /// `RichChar`. The per-character `translation`/`scale`/`rotation` are ignored
 /// here and carried through to be applied at draw time.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpShapeText)]
 pub struct DtnShapeText {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,

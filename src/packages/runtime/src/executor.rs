@@ -21,8 +21,8 @@ use wgpu::util::StagingBelt;
 
 /// What every simulation shares: the GPU device and the caches on it, the
 /// audio input. Holds no function of its own - each caller owns its
-/// [`Simulation`]s and runs them through here (`216-Shared Runtime and
-/// Simulation.md`). See the vault's `Runtime.md`.
+/// [`Simulation`]s and runs them through here
+/// (`216-Shared Runtime and Simulation.md`). See the vault's `Runtime.md`.
 #[derive(Debug)]
 pub struct Runtime {
     wgpu: WgpuContext,
@@ -297,8 +297,8 @@ impl Runtime {
     /// The one call that changes a simulation: once per frame, before
     /// rendering it. `render_size` is `None` for a graph whose output is a
     /// value. A step after one that was `Pending` finishes it instead: it
-    /// advances no clock, and `real_delta` is ignored. See `223-Step and
-    /// Render.md`.
+    /// advances no clock, and `real_delta` is ignored. See
+    /// `223-Step and Render.md`.
     pub fn step_by(
         &mut self,
         simulation: &mut Simulation,

@@ -5,8 +5,8 @@
 //! the document they hold - what lets a consolidation delete the files a
 //! snapshot covers (`folder`). A heartbeat is a new file every
 //! [`HEARTBEAT_EVERY`], never one file rewritten: a sync client holds back a
-//! file that keeps changing (measured on Google Drive, `207-Project Document and
-//! Sync.md`). A snapshot another session wrote is merged in when it arrives.
+//! file that keeps changing (measured on Google Drive,
+//! `207-Project Document and Sync.md`). A snapshot another session wrote is merged in when it arrives.
 
 use super::folder::{self, ProjectFile};
 use crate::editor_state::EditorState;

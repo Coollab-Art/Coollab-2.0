@@ -131,8 +131,8 @@ struct VideoDecoder {
 
 // FFmpeg types wrap raw C pointers (*mut AVFormatContext, *mut SwsContext, etc.) and
 // are not auto-Send. ffmpeg's C API permits moving them across threads as long as no
-// two threads use the same instance concurrently. See `70-Video Decoder unsafe
-// Send impl.md`.
+// two threads use the same instance concurrently. See
+// `70-Video Decoder unsafe Send impl.md`.
 // SAFETY: exclusive because `with_op_memory` takes the state out of the
 // simulation's locked map for the duration of the call.
 unsafe impl Send for VideoDecoder {}

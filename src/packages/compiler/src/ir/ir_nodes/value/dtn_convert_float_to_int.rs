@@ -5,6 +5,7 @@ use runtime::operations::prelude::*;
 
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
+#[data_node(op = OpConvertFloatToInt)]
 pub struct DtnConvertFloatToInt {
     pub label: Option<String>,
     pub rounding: RoundingMode,

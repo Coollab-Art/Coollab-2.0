@@ -11,16 +11,16 @@ pub struct OpResizeImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
     pub target_size: InputPin<DtyImageSize>,
-    #[input_pins]
-    pub behaviour: ResizeBehaviourPins,
+    pub placement: InputPin<DtyResizePlacement>,
+    pub filter: InputPin<DtyInterpolationFilter>,
 }
 
 impl Execute for OpResizeImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
-            placement: ctx.resolve_enum(&self.behaviour.placement)?,
-            filter: ctx.resolve_enum(&self.behaviour.filter)?,
+            placement: ctx.resolve_enum(&self.placement)?,
+            filter: ctx.resolve_enum(&self.filter)?,
         };
         let target_size = ctx.resolve(&self.target_size)?.0;
         let input_image = ctx.resolve(&self.image)?;

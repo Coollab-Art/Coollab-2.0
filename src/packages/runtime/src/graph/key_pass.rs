@@ -29,8 +29,8 @@ pub(crate) struct KeyContext<'a> {
 }
 
 /// How an op's key is made. Every op but a handful is `Pure`; the others
-/// read something the key pass has to fold in itself. See `218-Keys and
-/// Pull Execution.md`.
+/// read something the key pass has to fold in itself. See
+/// `218-Keys and Pull Execution.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyKind {
     /// Its configuration chained with its inputs' keys.
@@ -42,8 +42,8 @@ pub(crate) enum KeyKind {
     Switcher,
     /// The state's entry it samples, when the key pass can tell which: when
     /// `steps_ago` comes from a source. Otherwise the step it reads in,
-    /// which a render between two steps still finds (`223-Step and
-    /// Render.md`).
+    /// which a render between two steps still finds
+    /// (`223-Step and Render.md`).
     StateRead,
     /// The audio capture's version: whether new samples arrived.
     // TODO(Audio) Audio becomes a value a step advances, read by a render.
@@ -298,7 +298,7 @@ pub(crate) fn predicted_calls(
         | Operation::TextMesher(_)
         | Operation::ResizeImage(_)
         | Operation::ImageSize(_)
-        | Operation::ImageSizeComponent(_)
+        | Operation::SplitImageSize(_)
         | Operation::ImageSizeFromComponents(_)
         | Operation::MultiChannelBufferToImage(_)
         | Operation::Convert(_)

@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// Rasterizes the glyphs of a shaped text into a packed atlas bitmap. The atlas
 /// accumulates across frames: a glyph is rasterized once and reused.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpGenerateGlyphAtlas)]
 pub struct DtnGenerateGlyphAtlas {
     pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,

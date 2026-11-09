@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// See `134-Sampler as IR Node.md`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
+#[data_node(op = OpSampler)]
 pub struct DtnSampler {
     pub label: Option<String>,
     /// Filtering when a fragment covers less than one texel.

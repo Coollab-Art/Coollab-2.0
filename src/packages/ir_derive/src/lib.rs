@@ -49,6 +49,13 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   whose remaining pins are built from data and must not collide with them
 ///   (`DtnFullscreenPass` and `DtnMeshPass`, reflecting a shader's interface).
 ///
+/// With `#[data_node(op = OpX)]` on an atomic whose fields map one for one onto
+/// `OpX`'s - same names, a pin onto the generated pin of the same data type,
+/// any other field onto a field of its own type - it also derives the node's
+/// `Lower`, so codegen needs nothing written for it, and a field added to one
+/// side only fails to compile. A node whose lowering has logic implements
+/// `Lower` by hand, in `codegen/lower.rs`.
+///
 /// See `136-DataNode Derive.md`, `135-Dtn Nodes and Compiler Phases.md` and
 /// `108-Pin-Model Overhaul.md`.
 #[proc_macro_derive(DataNode, attributes(data_node))]
@@ -104,6 +111,11 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
     } else {
         with_pins_macro(name, &injected_pins)
     };
+    let lowering = match op_path(&input.attrs) {
+        Ok(Some(op)) => lowering_impl(name, &input.generics, fields, &op),
+        Ok(None) => quote! {},
+        Err(error) => error.to_compile_error(),
+    };
 
     quote! {
         impl #impl_generics #name #ty_generics #where_clause {
@@ -130,6 +142,7 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         }
         #generated_default
         #with_pins_macro
+        #lowering
         impl #impl_generics ::compiler::data_graph::DataNode for #name #ty_generics #where_clause {
             fn label(&self) -> ::core::option::Option<&str> {
                 #label
@@ -303,6 +316,78 @@ fn with_pins_macro(
                     $($given)*
                 }
             };
+        }
+    }
+}
+
+/// The `OpX` of a `#[data_node(op = OpX)]` attribute, if present.
+fn op_path(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Path>> {
+    let mut found = None;
+    for attr in attrs {
+        if !attr.path().is_ident("data_node") {
+            continue;
+        }
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("op") {
+                found = Some(meta.value()?.parse()?);
+            } else if meta.input.peek(syn::Token![=]) {
+                // Another flag's value (`pin_in = ".."`): skip it.
+                let _: syn::Lit = meta.value()?.parse()?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(found)
+}
+
+/// `Lower` for a node mapping field for field onto `op`: each pin lowered to
+/// the op's pin of the same name, every other field cloned into it. A field
+/// the two do not share, or share with different types, is a compile error.
+/// The `Operation` variant is the op's name without its `Op` prefix.
+fn lowering_impl(
+    name: &syn::Ident,
+    generics: &syn::Generics,
+    fields: &Punctuated<syn::Field, syn::token::Comma>,
+    op: &syn::Path,
+) -> proc_macro2::TokenStream {
+    let Some(variant) = op.segments.last().and_then(|segment| {
+        let variant = segment.ident.to_string().strip_prefix("Op")?.to_owned();
+        Some(format_ident!("{}", variant))
+    }) else {
+        return syn::Error::new_spanned(op, "the op's name must start with `Op`")
+            .to_compile_error();
+    };
+    let mut initializers = Vec::new();
+    for field in fields {
+        let Some(ident) = &field.ident else { continue };
+        let value = match field_pin_shape(field) {
+            Some(PinShape::One) => quote! { codegen.lower_pin(&self.#ident)? },
+            Some(PinShape::Optional) => quote! { codegen.lower_optional_pin(&self.#ident)? },
+            Some(PinShape::Many) => quote! { codegen.lower_pins(&self.#ident)? },
+            Some(PinShape::ManyNested { .. }) => {
+                return syn::Error::new_spanned(
+                    field,
+                    "a node with `pin_in` pins has logic of its own: implement `Lower` by hand",
+                )
+                .to_compile_error();
+            }
+            None => quote! { ::core::clone::Clone::clone(&self.#ident) },
+        };
+        initializers.push(quote! { #ident: #value });
+    }
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    quote! {
+        impl #impl_generics ::compiler::ir::Lower for #name #ty_generics #where_clause {
+            const IS_OPERATION: bool = true;
+            fn lower(
+                &self,
+                codegen: &mut ::compiler::ir::Codegen<'_>,
+            ) -> ::utils::Result<::compiler::ir::GeneratedNode> {
+                let operation = #op { #( #initializers, )* };
+                ::core::result::Result::Ok(
+                    codegen.add_operation(::runtime::operations::prelude::Operation::#variant(operation)),
+                )
+            }
         }
     }
 }

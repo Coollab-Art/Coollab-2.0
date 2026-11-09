@@ -7,6 +7,7 @@ use runtime::operations::prelude::*;
 /// `end_scale` (about its own center, multiplicative so chained scale
 /// animations compose), staggered by `delay_per_char` seconds.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpAnimateTextScale)]
 pub struct DtnAnimateTextScale {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,

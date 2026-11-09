@@ -8,6 +8,7 @@ use std::sync::Arc;
 /// swapping them restructures the graph. Same shape as `DtnShaderModule`'s
 /// inline source.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpEmbeddedFile)]
 pub struct DtnEmbeddedFile {
     pub label: Option<String>,
     pub data: Arc<Vec<u8>>,

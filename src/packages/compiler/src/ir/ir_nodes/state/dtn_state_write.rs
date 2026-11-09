@@ -5,9 +5,9 @@ use crate::pin::{InputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 
-/// An output-less sink: writes `next` as `state`'s value in this step, run
-/// by force-resolution regardless of references, and in a step only. A
-/// function writes a state once at most, in the function its reads are in;
+/// An output-less sink: writes `next` as `state`'s value in this step. Runs
+/// even though nothing reads its output, and only when the simulation steps,
+/// never when it renders. A function writes a state once at most, in the function its reads are in;
 /// consumers wanting this step's value read its producer directly. See
 /// `227-State Node.md` and `104-Zero-Output IrNodes.md`.
 #[derive(Derivative, DataNode)]
@@ -33,16 +33,13 @@ impl<T: WithDataType + StaticPinKind> DtnStateWrite<T> {
 
 impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateWrite<T> {
     fn into_node(self) -> IrNode {
-        let mut next = InputPin::new_typed(self.next.name, T::data_type());
-        next.from = self.next.from;
         IrNode::StateWrite(DtnStateWriteDyn {
             state: self.state.erase(),
-            next,
+            next: self.next.erase(),
         })
     }
 }
 
-/// A sink: it writes the state and produces nothing.
 impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateWrite<T> {
     type Outputs = ();
     fn expand_into(self, graph: &mut IrGraph) {
@@ -50,8 +47,8 @@ impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateWrite<T> {
     }
 }
 
-/// The erased `StateWrite` payload stored in the graph, the state's data
-/// type a value. Built via the typed `DtnStateWrite<T>`.
+/// The erased `StateWrite` payload stored in the graph, with `T` erased to a
+/// runtime `DataType`. Built via the typed `DtnStateWrite<T>`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnStateWriteDyn {

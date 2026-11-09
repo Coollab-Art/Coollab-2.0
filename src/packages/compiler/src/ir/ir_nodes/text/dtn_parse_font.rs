@@ -5,6 +5,7 @@ use runtime::operations::prelude::*;
 
 /// Parses a font file into a shared font system.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpParseFont)]
 pub struct DtnParseFont {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,

@@ -9,6 +9,7 @@ use runtime::operations::prelude::*;
 /// to link. See `109-Baked Shader Source.md` and
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpShaderModule)]
 pub struct DtnShaderModule {
     pub label: Option<String>,
     pub code: String,

@@ -3,6 +3,7 @@ use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 /// A state holding a `T`, as the nodes reaching it declare it: what codegen
 /// collects into the function's `StateDeclaration`. Build one and hand it to
@@ -17,9 +18,10 @@ pub struct StateSpec<T: WithDataType> {
     pub history_depth: NonZeroUsize,
     /// The generator giving the state's value before anything was written -
     /// a separate compilation unit, held **unexpanded** so `codegen` puts it
-    /// through the whole chain (see `compile`). Signature: no parameters, one
-    /// `T` out.
-    pub initial: Box<dyn ErasedDataNode>,
+    /// through the whole chain (see `compile_unit`). Signature: no parameters,
+    /// one `T` out. Shared by every node built from this spec, so codegen
+    /// compiles it once.
+    pub initial: Arc<dyn ErasedDataNode>,
     data_type: PhantomData<T>,
 }
 
@@ -32,12 +34,13 @@ impl<T: WithDataType> StateSpec<T> {
         Self {
             id,
             history_depth,
-            initial: Box::new(initial),
+            initial: Arc::new(initial),
             data_type: PhantomData,
         }
     }
 
-    /// The spec with its data type a value, as the erased nodes hold it.
+    /// The spec with `T` erased to a runtime `DataType`, as the erased nodes
+    /// hold it.
     pub fn erase(self) -> StateSpecDyn {
         StateSpecDyn {
             id: self.id,
@@ -48,12 +51,12 @@ impl<T: WithDataType> StateSpec<T> {
     }
 }
 
-/// A `StateSpec` with its data type a value: what the erased
+/// A `StateSpec` with `T` erased to a runtime `DataType`: what the erased
 /// `DtnStateReadDyn` / `DtnStateWriteDyn` hold.
 #[derive(Debug, Clone)]
 pub struct StateSpecDyn {
     pub id: StateId,
     pub data_type: DataType,
     pub history_depth: NonZeroUsize,
-    pub initial: Box<dyn ErasedDataNode>,
+    pub initial: Arc<dyn ErasedDataNode>,
 }

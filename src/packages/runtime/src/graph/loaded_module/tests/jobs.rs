@@ -87,7 +87,7 @@ fn decoded_file(content_hash: Option<u64>) -> Arc<Module> {
     let entry = Function {
         operations: load_image(&mut functions, path, content_hash).into(),
         sources,
-        output: Some(output_of(1)),
+        output: Some(FunctionOutput::untyped(output_of(1))),
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -220,7 +220,7 @@ fn tinted_at_the_size_of_a_file() -> Arc<Module> {
             flat_color(tint, output_of(2)),
         ],
         sources,
-        output: Some(output_of(3)),
+        output: Some(FunctionOutput::untyped(output_of(3))),
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -351,7 +351,7 @@ fn the_warm_up_runs_its_jobs_at_once() {
     let entry = Function {
         operations: load_image(&mut functions, path, Some(1)).into(),
         sources,
-        output: Some(output_of(1)),
+        output: Some(FunctionOutput::untyped(output_of(1))),
         ..Function::default()
     };
     let module = Arc::new(functions.finish(entry).unwrap());
@@ -379,7 +379,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
             .add(Function {
                 operations,
                 sources,
-                output: Some(output_of(1)),
+                output: Some(FunctionOutput::untyped(output_of(1))),
                 ..Function::default()
             })
             .unwrap()
@@ -391,7 +391,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
             arguments: vec![],
             placed_by: None,
         })],
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     };
     let (mut runtime, spawner) = runtime_holding_jobs();
@@ -483,7 +483,7 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
             .add(Function {
                 operations,
                 sources,
-                output: Some(output_of(1)),
+                output: Some(FunctionOutput::untyped(output_of(1))),
                 ..Function::default()
             })
             .unwrap()
@@ -505,7 +505,7 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
             flat_color(color, output_of(1)),
         ],
         sources,
-        output: Some(output_of(2)),
+        output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -571,7 +571,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
             flat_color(tint, output_of(3)),
         ],
         sources,
-        output: Some(output_of(4)),
+        output: Some(FunctionOutput::untyped(output_of(4))),
         ..Function::default()
     };
     declare_image_state(&mut functions, &mut entry, STATE, red());

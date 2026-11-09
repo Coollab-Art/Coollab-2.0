@@ -1,10 +1,6 @@
-//! Reflects a shader module's declared interface - the shader is the source of
-//! truth for it. Three outputs: the bind-group layouts
-//! (`reflect_bind_group_layouts`), a uniform block's std140 field/offset layout
-//! (`reflect_ubo_layout`), a vertex stage's `@location` inputs
-//! (`reflect_vertex_attributes`), and a compute stage's `@workgroup_size`
-//! (`reflect_compute_workgroup_size`). See `110-Bind Groups from Shader Reflection.md`
-//! and `95-Uniform Buffer Pins and Backend Layout.md`.
+//! Reflects a shader module's declared interface; the shader is the source of
+//! truth. See `110-Bind Groups from Shader Reflection.md` and
+//! `95-Uniform Buffer Pins and Backend Layout.md`.
 
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
 use crate::ir::{UboField, UboLayout};

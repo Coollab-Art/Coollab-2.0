@@ -2,30 +2,27 @@ use crate::operations::text::font_unit_pin::DtyFontUnit;
 use crate::prelude::*;
 use values::prelude::FontUnit;
 
-/// The styling pins shared by the text-to-rich-text conversion ops
-/// (`OpPlainTextToRichText`, `OpMarkdownToRichText`): the uniform style every
-/// produced `RichChar` starts with.
-#[derive(Debug, Clone, Hash, InputPins)]
+/// The uniform style every `RichChar` a text-to-rich-text conversion op
+/// (`OpPlainTextToRichText`, `OpMarkdownToRichText`) produces starts with,
+/// its pins resolved for this frame.
 pub struct RichTextStyle {
-    pub font_size: InputPin<DtyFloat>,
-    pub font_unit: InputPin<DtyFontUnit>,
-    pub color: InputPin<DtyColor>,
-}
-
-/// The style with its pins resolved for this frame.
-pub struct ResolvedRichTextStyle {
     pub font_size: f32,
     pub font_unit: FontUnit,
     pub color: [f32; 4],
 }
 
 impl RichTextStyle {
-    pub fn resolve(&self, ctx: &GpuContext) -> Result<ResolvedRichTextStyle> {
-        let font_size = ctx.resolve(&self.font_size)?;
-        let color = ctx.resolve(&self.color)?;
-        Ok(ResolvedRichTextStyle {
+    pub fn resolve(
+        ctx: &GpuContext,
+        font_size: &InputPin<DtyFloat>,
+        font_unit: &InputPin<DtyFontUnit>,
+        color: &InputPin<DtyColor>,
+    ) -> Result<Self> {
+        let font_size = ctx.resolve(font_size)?;
+        let color = ctx.resolve(color)?;
+        Ok(Self {
             font_size: font_size.0 as f32,
-            font_unit: ctx.resolve_enum(&self.font_unit)?,
+            font_unit: ctx.resolve_enum(font_unit)?,
             color: [color.r, color.g, color.b, color.a],
         })
     }

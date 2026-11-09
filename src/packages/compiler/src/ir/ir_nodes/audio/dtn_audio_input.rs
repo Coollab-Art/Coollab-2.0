@@ -6,6 +6,7 @@ use std::time::Duration;
 /// Currently reads from the system audio input device. Outputs
 /// `Data::MultiChannelBuffer`. A source operation (no inputs). See `56-ISF Audio.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpAudioInput)]
 pub struct DtnAudioInput {
     pub label: Option<String>,
     /// Length of the audio analysis window.

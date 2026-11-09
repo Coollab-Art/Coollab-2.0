@@ -10,6 +10,7 @@ use runtime::operations::prelude::*;
 // as they are needed. Each is its own node rather than one generic one, because
 // the options differ per type (a vector wants a separator, a time wants a unit).
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpFloatToText)]
 pub struct DtnFloatToText {
     pub label: Option<String>,
     pub format: FloatTextFormat,

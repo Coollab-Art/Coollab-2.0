@@ -9,6 +9,7 @@ use runtime::operations::prelude::*;
 /// wrong geometry silently.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
+#[data_node(op = OpVertexBuffer)]
 pub struct DtnVertexBuffer {
     pub label: Option<String>,
     pub data: Vec<f32>,

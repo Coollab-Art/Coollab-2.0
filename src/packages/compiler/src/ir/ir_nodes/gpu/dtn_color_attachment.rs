@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// A color attachment that binds an image and an optional clear color (no clear
 /// color -> the pass loads/preserves the incoming image).
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpColorAttachment)]
 pub struct DtnColorAttachment {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,

@@ -22,7 +22,9 @@ fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
                     data_type: DataType::Image,
                 })
                 .collect(),
-            output: Some(OutputPinRef::Source(SourceIndex(0))),
+            output: Some(FunctionOutput::untyped(OutputPinRef::Source(SourceIndex(
+                0,
+            )))),
             ..Function::default()
         })
         .unwrap();
@@ -40,7 +42,7 @@ fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
         .collect();
     operations.push(call(first_of_all, placements, None));
     let entry = Function {
-        output: Some(output_of(operations.len() - 1)),
+        output: Some(FunctionOutput::untyped(output_of(operations.len() - 1))),
         operations,
         sources,
         ..Function::default()
@@ -162,7 +164,7 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
             .finish(Function {
                 operations: vec![caller],
                 sources,
-                output: Some(output_of(0)),
+                output: Some(FunctionOutput::untyped(output_of(0))),
                 ..Function::default()
             })
             .unwrap(),
@@ -211,7 +213,7 @@ fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
             .finish(Function {
                 operations,
                 sources,
-                output: Some(output_of(0)),
+                output: Some(FunctionOutput::untyped(output_of(0))),
                 ..Function::default()
             })
             .unwrap(),

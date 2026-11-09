@@ -3,8 +3,8 @@
 //! run off the pull - instead of its outputs, and the runtime runs it
 //! through the [`Spawn`] its app gave it: the editor's runs it as a task, the
 //! [`InlineSpawn`] at once. Until a job is done, its op is pending: what a
-//! pull does then is its [`EvaluationMode`]'s. See `228-Async Ops as
-//! Jobs.md`.
+//! pull does then is its [`EvaluationMode`]'s. See
+//! `228-Async Ops as Jobs.md`.
 
 use crate::graph::{Data, Key};
 use crate::image_data::ImageData;

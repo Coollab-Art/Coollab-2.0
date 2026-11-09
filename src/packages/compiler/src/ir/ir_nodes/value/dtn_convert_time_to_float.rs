@@ -7,6 +7,7 @@ use runtime::operations::prelude::*;
 /// `Time` input in a `unit`. See `120-Convert Redesign.md`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
+#[data_node(op = OpConvertTimeToFloat)]
 pub struct DtnConvertTimeToFloat {
     pub label: Option<String>,
     pub component: TimeComponent,

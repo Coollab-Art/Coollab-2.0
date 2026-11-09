@@ -144,8 +144,8 @@ pub enum Library {
 
 /// Names an entry of a library: which library, and where in it. Stable for as
 /// long as the file is not moved; a project's copy of the entry keeps working
-/// when it is, only losing the link to it (`211-Scenes and Library
-/// Copies.md`).
+/// when it is, only losing the link to it
+/// (`211-Scenes and Library Copies.md`).
 #[derive(
     Debug,
     Clone,

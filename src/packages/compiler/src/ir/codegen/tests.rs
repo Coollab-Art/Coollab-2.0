@@ -1,0 +1,1530 @@
+use super::*;
+use crate::Signature;
+use crate::compile::compile;
+use crate::data_graph::DataGraph;
+use crate::data_graph::ErasedDataNode;
+use crate::image::flat_color_initial;
+use crate::pin::{OutputPin, TypedAtConstruction};
+use runtime::operations::wgpu;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use values::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
+use variables::prelude::VariableId;
+
+/// A minimal render pass writing into `attachment_images` (one color
+/// attachment per producer, in order), returning its `OutputPins`. Shader
+/// source is never compiled by `codegen`, so a placeholder suffices.
+fn add_render_pass(
+    graph: &mut IrGraph,
+    attachment_images: Vec<OutputPin<TypedAtConstruction>>,
+) -> OutputPins {
+    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
+        pipeline.color_targets = attachment_images
+            .iter()
+            .map(|_| wgpu::TextureFormat::Rgba8Unorm.into())
+            .collect();
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        graph.add_node(pipeline)
+    };
+
+    let mut render_pass = DtnRenderPass::new();
+    render_pass.pipeline.connect(pipeline);
+    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+    for (index, image) in attachment_images.into_iter().enumerate() {
+        let mut color_attachment = DtnColorAttachment::new();
+        color_attachment.image.connect(image).unwrap();
+        render_pass.add_color_attachment(
+            format!("attachment_{index}"),
+            graph.add_node(color_attachment),
+        );
+    }
+    graph.add_node(render_pass)
+}
+
+fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
+    let mut uninit = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+    uninit.size.connect(graph.add_node(DtnRenderSize));
+    graph.add_node(uninit).into_output_pin()
+}
+
+/// Give a hand-built test pass one color attachment (a scratch image) so it
+/// has an output to expose.
+fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut DtnRenderPass) {
+    let image = add_uninitialized_image(graph);
+    let mut color_attachment = DtnColorAttachment::new();
+    color_attachment.image.connect(image).unwrap();
+    render_pass.add_color_attachment("color", graph.add_node(color_attachment));
+}
+
+/// An *absent* `vertex_end` is legal - the pass counts its buffers at
+/// execute - but a pin that was added and left unplugged is a forgotten
+/// connection, which is always a codegen error.
+#[test]
+fn render_pass_with_unplugged_vertex_end_errors() {
+    let mut graph = IrGraph::new();
+    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        graph.add_node(pipeline)
+    };
+    let mut render_pass = DtnRenderPass::new();
+    render_pass.pipeline.connect(pipeline);
+    attach_color_attachment(&mut graph, &mut render_pass);
+    render_pass.vertex_end = Some(crate::pin::InputPin::new("vertex_end"));
+    let pass = graph.add_node(render_pass);
+    graph.set_output(pass.output_pin().unwrap());
+    assert!(codegen(&graph).is_err());
+}
+
+/// Index of the single operation matching `matches`; panics on 0 or 2+.
+fn op_index_where(function: &Function, matches: impl Fn(&Operation) -> bool) -> usize {
+    let indices: Vec<usize> = function
+        .operations
+        .iter()
+        .enumerate()
+        .filter_map(|(index, op)| matches(op).then_some(index))
+        .collect();
+    assert_eq!(indices.len(), 1, "expected exactly one matching operation");
+    indices[0]
+}
+
+/// Consuming a multi-output node's second output resolves to the generated
+/// op's output index 1 (guards `OutputPins::producer` + `resolve_pin_ref`).
+#[test]
+fn consuming_a_second_output_addresses_output_index_1() {
+    let mut graph = IrGraph::new();
+    let image_a = add_uninitialized_image(&mut graph);
+    let image_b = add_uninitialized_image(&mut graph);
+    let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
+    graph.set_output(pass.output_pin_named("attachment_1").unwrap());
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+
+    let pass_op = op_index_where(function, |op| matches!(op, Operation::RenderPass(_)));
+    assert_eq!(
+        function.output_pin(),
+        Some(OutputPinRef::Operation {
+            op: OpIndex(pass_op),
+            output: 1
+        })
+    );
+}
+
+/// Codegen never rewrites the wiring for in-place mutation: a producer
+/// shared between a render pass's attachment and another reader codegens with
+/// both consumers referencing it directly. Correctness is the runtime's job:
+/// the pass renders into an attachment in place only when it holds it alone,
+/// into a copy otherwise (see `225-Ownership and In-Place Writes.md`).
+#[test]
+fn shared_producer_feeds_all_consumers_directly() {
+    let mut graph = IrGraph::new();
+    let image = add_uninitialized_image(&mut graph);
+    let pass = add_render_pass(&mut graph, vec![image.clone()]);
+    // Another reader of the same image.
+    graph.add_node(DtnImageSize::new(image));
+    graph.set_output(pass.output_pin_named("attachment_0").unwrap());
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+
+    let uninit = op_index_where(function, |op| {
+        matches!(op, Operation::UninitializedImage(_))
+    });
+    let uninit_ref = OutputPinRef::Operation {
+        op: OpIndex(uninit),
+        output: 0,
+    };
+    let attachment = op_index_where(function, |op| matches!(op, Operation::ColorAttachment(_)));
+    let Operation::ColorAttachment(color_attachment) = &function.operations[attachment] else {
+        unreachable!()
+    };
+    assert_eq!(color_attachment.image.from, uninit_ref);
+    let image_size = op_index_where(function, |op| matches!(op, Operation::ImageSize(_)));
+    let Operation::ImageSize(image_size_op) = &function.operations[image_size] else {
+        unreachable!()
+    };
+    assert_eq!(image_size_op.image.from, uninit_ref);
+}
+
+/// The typed convert builder returns a statically-typed handle and codegens
+/// to an `OpConvert` targeting its `To`, fed by the resolved producer.
+#[test]
+fn convert_node_codegens_with_its_target_type() {
+    let mut graph = IrGraph::new();
+    let producer = graph.add_node(test_variable("s", DataType::ImageSize));
+    let mut convert = DtnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
+    convert.input.connect(producer).unwrap();
+    let converted: OutputPin<DtyVec2> = graph.add_node(convert);
+    graph.set_output(converted);
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+    let convert = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::Convert(convert) => Some(convert),
+            _ => None,
+        })
+        .expect("expected a Convert operation");
+    assert_eq!(convert.to, DataType::Vec2);
+}
+
+/// The dedicated Time -> Float node carries its component/unit config into
+/// its generated op.
+#[test]
+fn convert_time_to_float_codegens_with_its_config() {
+    let mut graph = IrGraph::new();
+    let time = graph.add_node(test_variable("t", DataType::Time));
+    let time_to_float = {
+        let mut time_to_float =
+            DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
+        time_to_float.time.connect(time).unwrap();
+        graph.add_node(time_to_float)
+    };
+    graph.set_output(time_to_float);
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+    let convert = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::ConvertTimeToFloat(convert_time_to_float) => Some(convert_time_to_float),
+            _ => None,
+        })
+        .expect("expected a ConvertTimeToFloat operation");
+    assert!(matches!(convert.component, TimeComponent::DeltaTime));
+    assert!(matches!(convert.unit, TimeUnit::Milliseconds));
+}
+
+/// An unsupported `from -> to` pair is rejected at codegen time.
+#[test]
+fn unsupported_conversion_fails_to_codegen() {
+    let mut graph = IrGraph::new();
+    let producer = graph.add_node(test_variable("x", DataType::Float));
+    let mut convert = DtnConvertTo::<DtyMat4>::new_from(DataType::Float);
+    convert.input.connect(producer).unwrap();
+    let converted = graph.add_node(convert);
+    graph.set_output(converted);
+    assert!(codegen(&graph).is_err());
+}
+
+/// A declared variable of `data_type`, at its type's default value - for
+/// tests that just need a value producer. Returns the node rather than
+/// inserting it, so either graph type can take it.
+fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
+    let value = data_type
+        .default_metadata()
+        .expect("a value data type")
+        .with_default_value();
+    DtnVariableDyn::declared(
+        VariableId(id.to_owned()),
+        data_type,
+        variables::prelude::NamedVariable {
+            name: id.to_owned(),
+            value,
+        },
+    )
+}
+
+/// The point of `AddressedOutputs` taking the node: a dynamically-typed
+/// source hands back the *same* single typed producer whichever graph it
+/// goes into - the `DataGraph` rebuilds it from the node, since the address
+/// alone can't say what type it is.
+#[test]
+fn a_dyn_source_gets_the_same_handle_from_either_graph() {
+    let node = test_variable("v", DataType::Color);
+
+    let mut ir_graph = IrGraph::new();
+    let from_ir_graph = ir_graph.add_node(node.clone());
+
+    let mut data_graph = DataGraph::new();
+    let from_data_graph = data_graph.add_node(node);
+
+    assert_eq!(from_ir_graph.data_type(), DataType::Color);
+    assert_eq!(from_data_graph.data_type(), DataType::Color);
+    assert_eq!(from_ir_graph.address, from_data_graph.address);
+}
+
+/// A constant is the odd one out of the three dynamic sources: it stores no
+/// `data_type`, deriving it from the `Value` instead - so it is the case
+/// where `DynOutputNode` earns its keep, and it still codegens to the same
+/// `Source::Constant` the typed `DtnConstant<V>` produces.
+#[test]
+fn a_dyn_constant_matches_its_typed_form() {
+    let value = ColorValue::new(1., 0., 1., 1.);
+
+    let typed = {
+        let mut graph = IrGraph::new();
+        let constant = graph.add_node(DtnConstant::new(value));
+        graph.set_output(constant);
+        graph
+    };
+    let dynamic = {
+        let mut graph = IrGraph::new();
+        let constant = graph.add_node(DtnConstantDyn::new(value.into_value()));
+        assert_eq!(constant.data_type(), DataType::Color);
+        graph.set_output(constant);
+        graph
+    };
+
+    assert_eq!(
+        format!("{:?}", codegen(&typed).unwrap().entry_function().sources),
+        format!("{:?}", codegen(&dynamic).unwrap().entry_function().sources),
+    );
+}
+
+/// A scene: a flat colour of the named variable, filling the render size.
+fn scene_declaring(variable: &str) -> DataGraph {
+    let mut scene = DataGraph::new();
+    let mut flat_color = DtnFlatColorImage::new();
+    flat_color.size.connect(scene.add_node(DtnRenderSize));
+    flat_color.color.connect(
+        scene
+            .add_node(test_variable(variable, DataType::Color))
+            .try_typed::<DtyColor>()
+            .unwrap(),
+    );
+    let image = scene.add_node(flat_color);
+    scene.set_output(image);
+    scene
+}
+
+/// A switcher with its control pins plugged, ready for a caller to add
+/// scenes and a transition. The pins are constants rather than variables:
+/// what a graph wires into them is the frontend's business, and a test of
+/// codegen should not depend on that policy.
+fn switcher_in(graph: &mut DataGraph) -> DtnSwitcher {
+    let mut switcher = DtnSwitcher::new();
+    switcher
+        .active_scene
+        .connect(graph.add_node(DtnConstant::new(IntValue(0))));
+    switcher
+        .reset_time_on_scene_change
+        .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
+    switcher
+}
+
+/// A switcher with a transition, and the two pins that came with it wired.
+/// They are reached by name because the node builds them rather than
+/// declaring them as fields - see `DtnSwitcher::set_transition`.
+fn with_transition(
+    switcher: &mut DtnSwitcher,
+    graph: &mut DataGraph,
+    transition: Box<dyn ErasedDataNode>,
+) -> Result<()> {
+    switcher.set_transition(Some(transition));
+    let time = graph.add_node(DtnConstant::new(TimeValue::ZERO));
+    let duration = graph.add_node(DtnConstant::new(FloatValue(1.0)));
+    switcher.input_pin("time")?.connect(time)?;
+    switcher
+        .input_pin("transition_duration")?
+        .connect(duration)?;
+    Ok(())
+}
+
+/// An empty switcher's transparent image is keyed by the render size, as
+/// every op reading it: read ambiently, a resize kept serving the old size.
+#[test]
+fn an_empty_switcher_reads_the_render_size_through_a_pin() {
+    let mut graph = DataGraph::new();
+    let switcher = switcher_in(&mut graph);
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    let module = compile(Box::new(graph)).unwrap();
+    let function = module.entry_function();
+    let output = function.output_pin().unwrap();
+    let OutputPinRef::Operation { op, .. } = output else {
+        panic!("the output is an op's");
+    };
+    let reads_render_size = function.operations[op.0]
+        .inputs()
+        .iter()
+        .any(|input| match input {
+            OutputPinRef::Source(source) => {
+                matches!(function.sources[source.0], Source::RenderSize)
+            }
+            OutputPinRef::Operation { .. } => false,
+        });
+    assert!(reads_render_size);
+}
+
+/// The regression the declaration-on-the-node design exists to prevent: a
+/// *gated* unit's body may declare variables, and they land on that unit's
+/// own function - reachable from the root, but not hoisted into it.
+#[test]
+fn a_gated_units_variables_land_on_its_own_function() {
+    let mut graph = DataGraph::new();
+    let mut switcher = switcher_in(&mut graph);
+    switcher.subgraphs = vec![Box::new(scene_declaring("scene color"))];
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    let module = compile(Box::new(graph)).unwrap();
+    let function = module.entry_function();
+
+    assert!(
+        !function
+            .variables
+            .iter()
+            .any(|(id, _)| id.as_str() == "scene color"),
+        "the scene's variable belongs to the scene's unit, not the parent's"
+    );
+    assert!(
+        module
+            .all_variables()
+            .unwrap()
+            .iter()
+            .any(|(id, _)| id.as_str() == "scene color"),
+        "and it is reachable from the root, for seeding the blackboard"
+    );
+}
+
+/// A transition is a gated unit like a scene: compiled separately, and its
+/// variables stay on its own function rather than being hoisted into the
+/// parent's. What it is *handed* - two images and a progress - is enforced
+/// by `verify_signature`, which the next test covers.
+#[test]
+fn a_transition_compiles_to_its_own_unit() {
+    let mut graph = DataGraph::new();
+    let mut switcher = switcher_in(&mut graph);
+    switcher.subgraphs = vec![
+        Box::new(scene_declaring("first")),
+        Box::new(scene_declaring("second")),
+    ];
+    with_transition(&mut switcher, &mut graph, Box::new(transition_body())).unwrap();
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    let module = compile(Box::new(graph)).unwrap();
+    let function = module.entry_function();
+
+    let switcher_op = function
+        .operations
+        .iter()
+        .find_map(|operation| match operation {
+            Operation::Switcher(switcher) => Some(switcher),
+            _ => None,
+        })
+        .expect("the switcher is an operation of the root unit");
+    assert!(
+        switcher_op.transition.is_some(),
+        "the transition compiled into a unit of its own"
+    );
+    assert!(
+        function.variables.is_empty(),
+        "neither the scenes' nor the transition's variables reach the parent"
+    );
+}
+
+/// A transition that does not take (image, image, float) would be handed
+/// arguments it cannot read, so it is refused at compile time rather than
+/// failing per-frame.
+#[test]
+fn a_transition_with_the_wrong_signature_is_rejected() {
+    let mut graph = DataGraph::new();
+    let mut switcher = switcher_in(&mut graph);
+    switcher.subgraphs = vec![Box::new(scene_declaring("only scene"))];
+    // A scene, not a transition: it takes no parameters at all.
+    with_transition(
+        &mut switcher,
+        &mut graph,
+        Box::new(scene_declaring("wrong shape")),
+    )
+    .unwrap();
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    assert!(compile(Box::new(graph)).is_err());
+}
+
+/// `(startImage, endImage, progress) -> image`, a placeholder pass drawing
+/// over `startImage` - enough to exercise the unit boundary, where the
+/// picture is the snapshot suite's business.
+fn transition_body() -> DataGraph {
+    let mut transition = DataGraph::new();
+    let start = transition.add_input::<DtyImage>("startImage");
+    transition.add_input::<DtyImage>("endImage");
+    transition.add_input::<DtyFloat>("progress");
+    let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        transition.add_node(pipeline)
+    };
+    let mut color_attachment = DtnColorAttachment::new();
+    color_attachment.image.connect(start);
+    let color_attachment = transition.add_node(color_attachment);
+    let mut render_pass = DtnRenderPass::new();
+    render_pass.pipeline.connect(pipeline);
+    render_pass.set_vertex_end(transition.add_node(DtnConstant::new(IntValue(3))));
+    render_pass.add_color_attachment("attachment_0", color_attachment);
+    let drawn = transition.add_node(render_pass);
+    transition.set_output(drawn.output_pin().unwrap());
+    transition
+}
+
+/// Two nodes declaring one variable in the same unit is a compiler bug - one
+/// producer fans out to both consumers instead.
+#[test]
+fn declaring_one_variable_twice_in_a_unit_errors() {
+    let mut graph = IrGraph::new();
+    let first = flat_color_of_variable(&mut graph, "dup");
+    flat_color_of_variable(&mut graph, "dup");
+    graph.set_output(first);
+    assert!(codegen(&graph).is_err());
+}
+
+/// A flat-color image driven by a colour variable named `id` - an operation
+/// (so codegen always visits it) that reads exactly one variable.
+fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
+    let color = graph.add_node(test_variable(id, DataType::Color));
+    let size = graph.add_node(DtnRenderSize);
+    let mut flat = DtnFlatColorImage::new();
+    flat.color.connect(color).unwrap();
+    flat.size.connect(size);
+    graph.add_node(flat)
+}
+
+/// A generator unit (no parameters, one Image out) - what an image
+/// state's initial value needs.
+fn transparent_generator() -> DataGraph {
+    flat_color_initial(ColorValue::new(0., 0., 0., 0.))
+}
+
+/// An image state, 2 steps deep, transparent until written.
+fn image_state(id: StateId) -> StateSpec<DtyImage> {
+    StateSpec::new(id, NonZeroUsize::new(2).unwrap(), transparent_generator())
+}
+
+/// A `StateWrite` of a produced image and a `StateRead` serving it back
+/// both codegen to operations naming one state, which the function
+/// declares once; its initial generator is a function of its own.
+#[test]
+fn codegens_a_state_read_and_write() {
+    let mut graph = IrGraph::new();
+    let state = image_state(StateId(0));
+
+    let read = {
+        let mut read = DtnStateRead::new(&state);
+        read.steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+        graph.add_node(read)
+    };
+
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
+    let produced = {
+        let mut produced = DtnFlatColorImage::new();
+        produced.color.connect(color);
+        produced.size.connect(graph.add_node(DtnRenderSize));
+        graph.add_node(produced)
+    };
+
+    let mut write = DtnStateWrite::new(&state);
+    write.next.connect(produced);
+    graph.add_node(write); // a sink; force-resolved as an operation
+
+    graph.set_output(read);
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+
+    let state_write = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::StateWrite(state_write) => Some(state_write),
+            _ => None,
+        })
+        .expect("expected a StateWrite operation");
+    let state_read = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::StateRead(state_read) => Some(state_read),
+            _ => None,
+        })
+        .expect("expected a StateRead operation");
+    assert_eq!(state_write.id, state_read.id);
+    let declaration = function.state(state_read.id).unwrap();
+    assert_eq!(declaration.data_type, DataType::Image);
+    assert_eq!(declaration.history_depth.get(), 2);
+    let initial = module.function(declaration.initial).unwrap();
+    assert!(
+        initial
+            .operations
+            .iter()
+            .any(|op| matches!(op, Operation::FlatColorImage(_)))
+    );
+}
+
+/// State ids are unique per function: two states named distinctly stay
+/// distinct when a `DataGraph` is expanded into its parent.
+#[test]
+fn state_ids_stay_distinct_across_a_nested_data_graph() {
+    // Inner generator: owns a state and writes to it.
+    let inner_state = image_state(StateId::named("inner"));
+    let mut inner = DataGraph::new();
+    let inner_read = {
+        let mut inner_read = DtnStateRead::new(&inner_state);
+        inner_read
+            .steps_ago
+            .connect(inner.add_node(DtnConstant::new(IntValue(1))));
+        inner.add_node(inner_read)
+    };
+    let mut inner_write = DtnStateWrite::new(&inner_state);
+    inner_write.next.connect(inner_read);
+    inner.add_node(inner_write);
+    inner.set_output(inner_read);
+
+    // Parent: its own state, and it inlines `inner`.
+    let parent_state = image_state(StateId::named("parent"));
+    assert_ne!(inner_state.id, parent_state.id);
+    let mut parent = IrGraph::new();
+    let parent_read = {
+        let mut parent_read = DtnStateRead::new(&parent_state);
+        parent_read
+            .steps_ago
+            .connect(parent.add_node(DtnConstant::new(IntValue(1))));
+        parent.add_node(parent_read)
+    };
+    let mut parent_write = DtnStateWrite::new(&parent_state);
+    parent_write.next.connect(parent_read);
+    parent.add_node(parent_write);
+    let subgraph = parent.add_node(inner).unwrap();
+    parent.set_output(subgraph.output_pin().unwrap());
+
+    let module = codegen(&parent).unwrap();
+    assert_eq!(module.entry_function().states.len(), 2);
+}
+
+/// So a composite holding a state can be placed once per function: placed
+/// twice, its state is written twice.
+#[test]
+fn a_stateful_graph_placed_twice_in_one_function_is_refused() {
+    let state = image_state(StateId::named("inner"));
+    let mut inner = DataGraph::new();
+    let read = {
+        let mut read = DtnStateRead::new(&state);
+        read.steps_ago
+            .connect(inner.add_node(DtnConstant::new(IntValue(1))));
+        inner.add_node(read)
+    };
+    let mut write = DtnStateWrite::new(&state);
+    write.next.connect(read);
+    inner.add_node(write);
+    inner.set_output(read);
+
+    let mut parent = IrGraph::new();
+    let first = parent.add_node(inner.clone()).unwrap();
+    parent.add_node(inner).unwrap();
+    parent.set_output(first.output_pin().unwrap());
+    assert!(codegen(&parent).is_err());
+}
+
+/// Each node reaching a state declares it; two disagreeing - here on its
+/// depth - would leave the depth to whichever codegen met first.
+#[test]
+fn two_nodes_declaring_one_state_differently_are_refused() {
+    let mut graph = IrGraph::new();
+    let read = {
+        let mut read = DtnStateRead::new(&StateSpec::<DtyImage>::new(
+            StateId(0),
+            NonZeroUsize::MIN,
+            transparent_generator(),
+        ));
+        read.steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+        graph.add_node(read)
+    };
+    let mut write = DtnStateWrite::new(&image_state(StateId(0)));
+    write.next.connect(read);
+    graph.add_node(write);
+    graph.set_output(read);
+    assert!(codegen(&graph).is_err());
+}
+
+/// Two writers of one state in one step would each overwrite the other.
+#[test]
+fn a_state_written_twice_is_refused() {
+    let mut graph = IrGraph::new();
+    let state = image_state(StateId(0));
+    let read = {
+        let mut read = DtnStateRead::new(&state);
+        read.steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+        graph.add_node(read)
+    };
+    for _ in 0..2 {
+        let mut write = DtnStateWrite::new(&state);
+        write.next.connect(read);
+        graph.add_node(write);
+    }
+    graph.set_output(read);
+    assert!(codegen(&graph).is_err());
+}
+
+/// Two nodes of one state agreeing on everything but their initial
+/// values are refused too.
+#[test]
+fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
+    let mut graph = IrGraph::new();
+    let read = {
+        let mut read = DtnStateRead::new(&StateSpec::<DtyImage>::new(
+            StateId(0),
+            NonZeroUsize::new(2).unwrap(),
+            flat_color_initial(ColorValue::new(1., 0., 0., 1.)),
+        ));
+        read.steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+        graph.add_node(read)
+    };
+    let mut write = DtnStateWrite::new(&image_state(StateId(0)));
+    write.next.connect(read);
+    graph.add_node(write);
+    graph.set_output(read);
+    assert!(codegen(&graph).is_err());
+}
+
+/// A state read with no write in its graph - as when the write is in the
+/// graph around the body reading it - would show its initial value
+/// forever.
+#[test]
+fn a_state_read_but_not_written_in_its_graph_is_refused() {
+    let mut graph = IrGraph::new();
+    let state = image_state(StateId(0));
+    let read = {
+        let mut read = DtnStateRead::new(&state);
+        read.steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+        graph.add_node(read)
+    };
+    graph.set_output(read);
+    assert!(codegen(&graph).is_err());
+}
+
+/// Constant sources fold into the pool, and the operation references them.
+#[test]
+fn codegens_a_constant_fed_load_file() {
+    let mut graph = IrGraph::new();
+    let path = graph.add_node(DtnConstant::new(PathValue::new("a.png")));
+    let file = {
+        let mut load_file = DtnLoadFile::new();
+        load_file.label = Some("load".to_owned());
+        load_file.path.connect(path);
+        graph.add_node(load_file)
+    };
+    graph.set_output(file);
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+
+    let load_op = op_index_where(function, |op| matches!(op, Operation::LoadFile(_)));
+    assert_eq!(
+        function.sources.len(),
+        1,
+        "the path constant folded into the pool"
+    );
+    let Operation::LoadFile(load) = &function.operations[load_op] else {
+        unreachable!()
+    };
+    assert_eq!(load.path.from, OutputPinRef::Source(SourceIndex(0)));
+}
+
+/// Each case of a match is checked against what it is called with: the
+/// read bytes for the decode, nothing for the image standing in, which
+/// says no file is picked.
+#[test]
+fn a_load_image_codegens_both_its_cases_and_warns_with_no_file() {
+    let mut graph = DataGraph::new();
+    let image = {
+        let mut image = crate::image::DtnLoadImage::new();
+        image
+            .path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+        graph.add_node(image)
+    };
+    graph.set_output(image);
+    let module = compile(Box::new(graph)).unwrap();
+    assert!(module.entry_function().operations.iter().any(|op| matches!(
+        op,
+        Operation::MatchOption(match_option) if match_option.none_warning.is_some()
+    )));
+}
+
+/// A case returning another type than the match is refused at codegen,
+/// not when the case runs.
+#[test]
+fn a_match_whose_case_returns_another_type_is_an_error() {
+    let mut graph = IrGraph::new();
+    let file = {
+        let mut file = DtnLoadFile::new();
+        file.path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+        graph.add_node(file)
+    };
+    let decoded = DataGraph::of_one_input::<DtyBytes, _>("bytes", |graph, bytes| {
+        let mut decode = DtnDecodeImage::new();
+        decode.data.connect(bytes);
+        graph.add_node(decode)
+    });
+    let mut match_option = DtnMatchOption::new::<DtyBytes, DtyImage>(
+        Box::new(decoded),
+        Box::new(DtnDefaultFont::new()),
+    );
+    match_option.option.connect(file).unwrap();
+    let image = graph.add_node(match_option);
+    graph.set_output(image);
+    assert!(codegen(&graph).is_err());
+}
+
+#[test]
+fn unplugged_pin_is_an_error() {
+    let mut graph = IrGraph::new();
+    let load = graph.add_node(DtnLoadFile::new());
+    graph.set_output(load);
+    assert!(codegen(&graph).is_err());
+}
+
+/// The shader -> pipeline -> render-pass chain codegens so the render pass's
+/// `pipeline` pin references a `RenderPipeline` op, whose two shader pins
+/// reference `ShaderModule` ops.
+#[test]
+fn codegens_shader_pipeline_render_pass_chain() {
+    use runtime::operations::prelude::ShaderStage;
+    use runtime::operations::wgpu;
+
+    let mut graph = IrGraph::new();
+    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        graph.add_node(pipeline)
+    };
+
+    let mut render_pass = DtnRenderPass::new();
+    render_pass.pipeline.connect(pipeline);
+    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+    attach_color_attachment(&mut graph, &mut render_pass);
+    let pass = graph.add_node(render_pass);
+    graph.set_output(pass.output_pin().unwrap());
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+
+    // The render pass's pipeline pin -> a RenderPipeline op.
+    let render_pass_op = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::RenderPass(render_pass) => Some(render_pass),
+            _ => None,
+        })
+        .expect("expected a RenderPass operation");
+    let OutputPinRef::Operation {
+        op: pipeline_op, ..
+    } = render_pass_op.pipeline.from
+    else {
+        panic!("pipeline pin should be fed by an operation");
+    };
+    let Operation::RenderPipeline(render_pipeline) = &function.operations[pipeline_op.0] else {
+        panic!("pipeline pin should reference a RenderPipeline op");
+    };
+
+    // The pipeline's two shader pins -> ShaderModule ops.
+    for shader_pin in [
+        render_pipeline.vertex_shader.from,
+        render_pipeline.fragment_shader.from,
+    ] {
+        let OutputPinRef::Operation { op, .. } = shader_pin else {
+            panic!("shader pin should be fed by an operation");
+        };
+        assert!(matches!(
+            function.operations[op.0],
+            Operation::ShaderModule(_)
+        ));
+    }
+}
+
+fn ubo_layout_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn texture_layout_entry(
+    binding: u32,
+    sample_type: wgpu::TextureSampleType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            multisampled: false,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            sample_type,
+        },
+        count: None,
+    }
+}
+
+/// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
+/// bind at a UBO binding.
+fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
+    graph.add_node(DtnUniformBuffer::new(UboLayout {
+        size: 16,
+        fields: vec![],
+    }))
+}
+
+/// A `FlatColorImage` producer to bind at a texture binding.
+fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
+    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
+    let mut flat = DtnFlatColorImage::new();
+    flat.color.connect(color);
+    flat.size.connect(graph.add_node(DtnRenderSize));
+    graph.add_node(flat)
+}
+
+/// A render pass whose pipeline links one layout per `(group, entries)`
+/// pair, with `bind` adding its bindings - the pass's codegen result.
+fn codegen_pass_over_layouts(
+    layouts: &[(u32, Vec<wgpu::BindGroupLayoutEntry>)],
+    bind: impl FnOnce(&mut IrGraph, &mut DtnRenderPass),
+) -> Result<Module> {
+    use runtime::operations::prelude::ShaderStage;
+
+    let mut graph = IrGraph::new();
+    let vertex = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
+    let fragment = graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
+    let pipeline = {
+        let mut pipeline = DtnRenderPipeline::new();
+        pipeline.color_targets = vec![wgpu::TextureFormat::Rgba8Unorm.into()];
+        for (group_index, entries) in layouts {
+            let layout = graph.add_node(DtnBindGroupLayout {
+                label: None,
+                layout: BindGroupLayoutDesc {
+                    entries: entries.clone(),
+                },
+            });
+            pipeline.add_bind_group_layout(*group_index, layout);
+        }
+        pipeline.vertex_shader.connect(vertex);
+        pipeline.fragment_shader.connect(fragment);
+        graph.add_node(pipeline)
+    };
+    let mut render_pass = DtnRenderPass::new();
+    bind(&mut graph, &mut render_pass);
+    render_pass.pipeline.connect(pipeline);
+    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+    attach_color_attachment(&mut graph, &mut render_pass);
+    let pass = graph.add_node(render_pass);
+    graph.set_output(pass.output_pin().unwrap());
+    codegen(&graph)
+}
+
+fn location(group_index: u32, binding_index: u32) -> BindingLocation {
+    BindingLocation {
+        group_index,
+        binding_index,
+    }
+}
+
+fn render_pass_op(module: &Module) -> &OpRenderPass {
+    module
+        .entry_function()
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::RenderPass(render_pass) => Some(&**render_pass),
+            _ => None,
+        })
+        .expect("expected a RenderPass operation")
+}
+
+/// The pass's bindings come out in the order it lists them - the order of
+/// a compute pass's outputs - with their binding numbers, each resolved to
+/// the right resource kind.
+#[test]
+fn codegens_bindings_in_the_pass_order() {
+    let module = codegen_pass_over_layouts(
+        &[(
+            0,
+            vec![
+                ubo_layout_entry(0),
+                texture_layout_entry(1, wgpu::TextureSampleType::Float { filterable: true }),
+            ],
+        )],
+        |graph, render_pass| {
+            let texture = flat_color(graph);
+            let ubo = empty_ubo(graph);
+            render_pass.add_read_binding("tex", location(0, 1), texture);
+            render_pass.add_read_binding("ubo", location(0, 0), ubo);
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        &render_pass_op(&module).bindings[..],
+        [
+            Binding {
+                location: BindingLocation {
+                    group_index: 0,
+                    binding_index: 1,
+                },
+                resource: BindingResource::Texture(_),
+            },
+            Binding {
+                location: BindingLocation {
+                    group_index: 0,
+                    binding_index: 0,
+                },
+                resource: BindingResource::UniformBuffer(_),
+            },
+        ]
+    ));
+}
+
+fn storage_texture_layout_entry(access: wgpu::StorageTextureAccess) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: 0,
+        visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::StorageTexture {
+            access,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            view_dimension: wgpu::TextureViewDimension::D2,
+        },
+        count: None,
+    }
+}
+
+/// Whether a binding is written is the shader's to say: a pass reading a
+/// storage texture the shader writes fails at codegen, and so does a pass
+/// writing one the shader only reads.
+#[test]
+fn a_binding_whose_access_mismatches_its_layout_errors() {
+    let read = |access| {
+        codegen_pass_over_layouts(
+            &[(0, vec![storage_texture_layout_entry(access)])],
+            |graph, render_pass| {
+                let image = flat_color(graph);
+                render_pass.add_read_binding("image", location(0, 0), image);
+            },
+        )
+    };
+    assert!(read(wgpu::StorageTextureAccess::ReadOnly).is_ok());
+    assert!(read(wgpu::StorageTextureAccess::WriteOnly).is_err());
+    assert!(read(wgpu::StorageTextureAccess::ReadWrite).is_err());
+
+    let written =
+        |access| codegen_compute_pass_writing(access, wgpu::TextureUsages::STORAGE_BINDING);
+    assert!(written(wgpu::StorageTextureAccess::WriteOnly).is_ok());
+    assert!(written(wgpu::StorageTextureAccess::ReadOnly).is_err());
+}
+
+/// A compute pass writing, at group 0 binding 0 of a layout declaring it with
+/// `access`, a fresh image with `usage`.
+fn codegen_compute_pass_writing(
+    access: wgpu::StorageTextureAccess,
+    usage: wgpu::TextureUsages,
+) -> Result<Module> {
+    let mut graph = IrGraph::new();
+    let layout = graph.add_node(DtnBindGroupLayout {
+        label: None,
+        layout: BindGroupLayoutDesc {
+            entries: vec![storage_texture_layout_entry(access)],
+        },
+    });
+    let pipeline = {
+        let mut pipeline = DtnComputePipeline::new();
+        pipeline
+            .compute_shader
+            .connect(graph.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Compute)));
+        pipeline.add_bind_group_layout(0, layout);
+        graph.add_node(pipeline)
+    };
+    let image = {
+        let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        image.extra_usage = usage;
+        image.size.connect(graph.add_node(DtnRenderSize));
+        graph.add_node(image)
+    };
+    let compute_pass = {
+        let mut pass = DtnComputePass::new();
+        pass.pipeline.connect(pipeline);
+        pass.workgroup_count_x
+            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+        pass.add_written_storage_texture("image", location(0, 0), WriteMode::Update, image);
+        graph.add_node(pass)
+    };
+    graph.set_output(compute_pass.output_pin().unwrap());
+    codegen(&graph)
+}
+
+/// An uninitialized image a storage binding writes needs the usage for it,
+/// or the runtime would silently copy it into one that has it.
+#[test]
+fn a_storage_texture_fed_an_image_without_storage_usage_errors() {
+    let written =
+        |usage| codegen_compute_pass_writing(wgpu::StorageTextureAccess::WriteOnly, usage);
+    assert!(written(wgpu::TextureUsages::empty()).is_err());
+    assert!(written(wgpu::TextureUsages::STORAGE_BINDING).is_ok());
+}
+
+/// Codegen asserts the bindings cover the layouts the pipeline links
+/// exactly - every declared binding once, nothing where no layout declares
+/// one - so a wrong location fails at codegen instead of as a wgpu
+/// validation error when the pass runs. The order bindings are added in is
+/// irrelevant.
+#[test]
+fn bindings_mismatching_the_pipeline_layouts_error() {
+    let build = |locations: &[BindingLocation]| {
+        codegen_pass_over_layouts(
+            &[
+                (0, vec![ubo_layout_entry(0)]),
+                (1, vec![ubo_layout_entry(0)]),
+            ],
+            |graph, render_pass| {
+                let ubo = empty_ubo(graph);
+                for (index, location) in locations.iter().enumerate() {
+                    render_pass.add_read_binding(format!("ubo{index}"), *location, ubo);
+                }
+            },
+        )
+    };
+    assert!(build(&[location(0, 0), location(1, 0)]).is_ok());
+    assert!(build(&[location(1, 0), location(0, 0)]).is_ok()); // order is irrelevant
+    assert!(build(&[location(0, 0)]).is_err()); // group 1 left unbound
+    assert!(build(&[location(0, 0), location(1, 0), location(1, 0)]).is_err()); // bound twice
+    assert!(build(&[location(0, 0), location(1, 0), location(0, 1)]).is_err()); // undeclared binding
+    assert!(build(&[location(0, 0), location(1, 0), location(2, 0)]).is_err()); // out of range
+}
+
+/// An empty group is a `None` hole in the pipeline's layout slots: the
+/// pass binds nothing there (and may not), and the groups past the hole
+/// keep their indices.
+#[test]
+fn bindings_skip_an_empty_group_hole() {
+    let build = |bind_at_hole: bool| {
+        codegen_pass_over_layouts(
+            &[
+                (0, vec![ubo_layout_entry(0)]),
+                (2, vec![ubo_layout_entry(0)]),
+            ],
+            |graph, render_pass| {
+                let ubo = empty_ubo(graph);
+                render_pass.add_read_binding("ubo0", location(0, 0), ubo);
+                render_pass.add_read_binding("ubo2", location(2, 0), ubo);
+                if bind_at_hole {
+                    render_pass.add_read_binding("ubo1", location(1, 0), ubo);
+                }
+            },
+        )
+    };
+    let module = build(false).unwrap();
+    let group_indices: Vec<u32> = render_pass_op(&module)
+        .bindings
+        .iter()
+        .map(|binding| binding.location.group_index)
+        .collect();
+    assert_eq!(group_indices, vec![0, 2]);
+
+    assert!(build(true).is_err());
+}
+
+#[test]
+fn binding_kind_mismatch_errors() {
+    let result = codegen_pass_over_layouts(
+        &[(
+            0,
+            vec![texture_layout_entry(
+                0,
+                wgpu::TextureSampleType::Float { filterable: true },
+            )],
+        )],
+        |graph, render_pass| {
+            let ubo = empty_ubo(graph);
+            render_pass.add_read_binding("tex", location(0, 0), ubo);
+        },
+    );
+    assert!(result.is_err());
+}
+
+/// The depth/color texture split survives to the op: a color image in a
+/// `texture_depth_2d` binding (and depth in a filterable-float one) errors,
+/// and a matched pair codegens to the matching resource variants.
+/// See `127-Depth Texture Type.md`.
+#[test]
+fn binding_depth_vs_color_texture_kind_is_checked() {
+    enum Producer {
+        Color,
+        Depth,
+    }
+    let build = |sample_type: wgpu::TextureSampleType, producer: Producer| {
+        codegen_pass_over_layouts(
+            &[(0, vec![texture_layout_entry(0, sample_type)])],
+            |graph, render_pass| match producer {
+                Producer::Color => {
+                    let image = flat_color(graph);
+                    render_pass.add_read_binding("tex", location(0, 0), image);
+                }
+                Producer::Depth => {
+                    let mut depth = DtnUninitializedDepth::new(wgpu::TextureFormat::Depth32Float);
+                    depth.size.connect(graph.add_node(DtnRenderSize));
+                    let depth = graph.add_node(depth);
+                    render_pass.add_read_binding("tex", location(0, 0), depth);
+                }
+            },
+        )
+    };
+    let float = wgpu::TextureSampleType::Float { filterable: true };
+    let depth = wgpu::TextureSampleType::Depth;
+    assert!(build(float, Producer::Color).is_ok());
+    assert!(build(depth, Producer::Depth).is_ok());
+    assert!(build(depth, Producer::Color).is_err());
+    assert!(build(float, Producer::Depth).is_err());
+
+    // The matched pairs land on distinct resource variants.
+    let module = build(depth, Producer::Depth).unwrap();
+    assert!(matches!(
+        render_pass_op(&module).bindings[0].resource,
+        BindingResource::DepthTexture(_)
+    ));
+}
+
+/// Each value pin fills the layout field of the same name - pin order
+/// doesn't matter (here the pins are wired in the reverse of the fields).
+#[test]
+fn codegens_uniform_buffer_matching_fields_by_name() {
+    let mut graph = IrGraph::new();
+    let float_var = graph.add_node(test_variable("a", DataType::Float));
+    let vec4_var = graph.add_node(test_variable("b", DataType::Vec4));
+
+    let mut float_pin = crate::pin::InputPin::new_typed("a", DataType::Float);
+    float_pin.connect(float_var).unwrap();
+    let mut vec4_pin = crate::pin::InputPin::new_typed("b", DataType::Vec4);
+    vec4_pin.connect(vec4_var).unwrap();
+
+    let layout = UboLayout {
+        size: 32,
+        fields: vec![
+            UboField {
+                name: "a".to_owned(),
+                offset: 0,
+                shader_type: ShaderType::Float,
+            },
+            UboField {
+                name: "b".to_owned(),
+                offset: 16,
+                shader_type: ShaderType::Vec4,
+            },
+        ],
+    };
+    let ubo = {
+        let mut ubo = DtnUniformBuffer::new(layout);
+        ubo.label = Some("ubo".to_owned());
+        ubo.uniforms = vec![vec4_pin, float_pin]; // reverse of the field order
+        graph.add_node(ubo)
+    };
+    graph.set_output(ubo);
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+    let uniform_buffer = function
+        .operations
+        .iter()
+        .find_map(|op| {
+            if let Operation::UniformBuffer(uniform_buffer) = op {
+                Some(uniform_buffer)
+            } else {
+                None
+            }
+        })
+        .expect("expected a UniformBuffer operation");
+
+    assert_eq!(
+        uniform_buffer
+            .uniforms
+            .iter()
+            .map(|uniform| uniform.offset_in_bytes)
+            .collect::<Vec<_>>(),
+        vec![16, 0]
+    );
+    assert_eq!(uniform_buffer.size_in_bytes, 32);
+}
+
+/// A pin whose name matches no layout field is a compiler bug, caught at codegen.
+#[test]
+fn uniform_buffer_pin_with_no_matching_field_errors() {
+    let mut graph = IrGraph::new();
+    let float_var = graph.add_node(test_variable("a", DataType::Float));
+    let mut pin = crate::pin::InputPin::new_typed("typo", DataType::Float);
+    pin.connect(float_var).unwrap();
+
+    let ubo = {
+        let mut ubo = DtnUniformBuffer::new(UboLayout {
+            size: 4,
+            fields: vec![UboField {
+                name: "a".to_owned(),
+                offset: 0,
+                shader_type: ShaderType::Float,
+            }],
+        });
+        ubo.uniforms = vec![pin];
+        graph.add_node(ubo)
+    };
+    graph.set_output(ubo);
+
+    assert!(codegen(&graph).is_err());
+}
+
+/// A math expression reads no ambient state: each `{name}` resolves to a
+/// source-fed pin (resolved on reference), named after the pin feeding it.
+#[test]
+fn codegens_math_expression_to_source_fed_pins() {
+    let mut graph = IrGraph::new();
+
+    let width = {
+        let mut size = DtnSplitImageSize::new();
+        size.size.connect(graph.add_node(DtnRenderSize));
+        let pixels = graph.add_node(size).width;
+        let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
+        as_float.input.connect(pixels).unwrap();
+        graph.add_node(as_float)
+    };
+    let scale = graph.add_node(test_variable("scale", DataType::Float));
+
+    let expression = {
+        let mut expression = DtnMathExpression::new("{WIDTH} * {scale}");
+        expression.label = Some("size".to_owned());
+        expression
+            .input_pin("WIDTH")
+            .unwrap()
+            .connect(width)
+            .unwrap();
+        expression
+            .input_pin("scale")
+            .unwrap()
+            .connect(scale)
+            .unwrap();
+        graph.add_node(expression)
+    };
+    graph.set_output(expression);
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+    let math_expression = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::MathExpression(math_expression) => Some(math_expression),
+            _ => None,
+        })
+        .expect("expected a MathExpression operation");
+
+    assert_eq!(
+        math_expression.segments,
+        vec![
+            Segment::Input(0),
+            Segment::Literal(" * ".to_owned()),
+            Segment::Input(1),
+        ]
+    );
+    assert!(
+        matches!(
+            math_expression.inputs[0].from,
+            OutputPinRef::Operation { .. }
+        ),
+        "{{WIDTH}} is fed by the split size, not read ambiently"
+    );
+    assert!(matches!(
+        math_expression.inputs[1].from,
+        OutputPinRef::Source(_)
+    ));
+}
+
+/// A malformed template derives no pins, so nothing complains before
+/// codegen bakes it.
+#[test]
+fn a_malformed_template_fails_codegen() {
+    let mut graph = IrGraph::new();
+    let template = graph.add_node(DtnTextTemplate::new("{width"));
+    graph.set_output(template);
+    assert!(codegen(&graph).is_err());
+}
+
+/// The render size reaches an expression as two numbers and comes back as an
+/// `ImageSize` - the chain an ISF pass size expands into.
+#[test]
+fn codegens_an_image_size_split_and_rebuilt() {
+    let mut graph = IrGraph::new();
+
+    let render_size = graph.add_node(DtnRenderSize);
+    let split = {
+        let mut split = DtnSplitImageSize::new();
+        split.size.connect(render_size);
+        graph.add_node(split)
+    };
+
+    let size = {
+        let mut size = DtnImageSizeFromComponents::new();
+        size.width.connect(split.width);
+        size.height.connect(split.height);
+        graph.add_node(size)
+    };
+    graph.set_output(size);
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+
+    let from_components = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::ImageSizeFromComponents(image_size_from_components) => {
+                Some(image_size_from_components)
+            }
+            _ => None,
+        })
+        .expect("expected an ImageSizeFromComponents operation");
+    // Both outputs of the one split, in its order.
+    assert!(matches!(
+        from_components.width.from,
+        OutputPinRef::Operation { output: 0, .. }
+    ));
+    assert!(matches!(
+        from_components.height.from,
+        OutputPinRef::Operation { output: 1, .. }
+    ));
+}
+
+/// A `Float -> Int` conversion carries its rounding policy into the op,
+/// rather than going through the generic parameterless convert.
+#[test]
+fn codegens_float_to_uint_with_its_rounding() {
+    let mut graph = IrGraph::new();
+
+    let float = graph.add_node(test_variable("scale", DataType::Float));
+    let rounded = {
+        let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Round);
+        rounded.float.connect(float).unwrap();
+        graph.add_node(rounded)
+    };
+    graph.set_output(rounded);
+
+    let module = codegen(&graph).unwrap();
+    let function = module.entry_function();
+    let convert = function
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::ConvertFloatToInt(convert_float_to_int) => Some(convert_float_to_int),
+            _ => None,
+        })
+        .expect("expected a ConvertFloatToInt operation");
+    assert!(matches!(convert.rounding, RoundingMode::Round));
+}
+
+/// A scene of a red image, compiled on its own, and its signature.
+fn red_scene() -> (Arc<Module>, Signature) {
+    let graph = flat_color_initial(ColorValue::new(1., 0., 0., 1.));
+    let scene = Arc::new(compile(Box::new(graph)).expect("the scene compiles"));
+    let signature = Signature {
+        inputs: vec![],
+        output: OutputPinSpec::new("image", DataType::Image),
+    };
+    (scene, signature)
+}
+
+/// A call whose argument or output types disagree with its module's entry
+/// fails to codegen: the signature and the module come apart.
+#[test]
+fn a_call_disagreeing_with_its_module_is_refused() {
+    let (scene, signature) = red_scene();
+    let codegen_call = |signature: &Signature| {
+        let mut graph = IrGraph::new();
+        let call = graph.add_node(DtnCall::new("red", signature, Arc::clone(&scene)));
+        graph.set_output(call);
+        codegen(&graph)
+    };
+    assert!(codegen_call(&signature).is_ok());
+    let wrong_output = Signature {
+        inputs: vec![],
+        output: OutputPinSpec::new("image", DataType::Float),
+    };
+    assert!(codegen_call(&wrong_output).is_err());
+
+    let reads_a_float = {
+        let mut graph = DataGraph::new();
+        let progress = graph.add_input::<DtyFloat>("progress");
+        graph.set_output(progress);
+        Arc::new(compile(Box::new(graph)).expect("the scene compiles"))
+    };
+    let mut graph = IrGraph::new();
+    let mut call = DtnCall::new(
+        "reads a float",
+        &Signature {
+            inputs: vec![crate::pin::InputPin::new_typed("progress", DataType::Int)],
+            output: OutputPinSpec::new("output", DataType::Float),
+        },
+        reads_a_float,
+    );
+    call.input_pin("progress")
+        .unwrap()
+        .connect(graph.add_node(DtnConstant::new(IntValue(1))))
+        .unwrap();
+    let call = graph.add_node(call);
+    graph.set_output(call);
+    assert!(codegen(&graph).is_err());
+}
+
+/// A scene called from two places is one function of the module, linked
+/// once: the module holds the entry and the scene.
+#[test]
+fn two_calls_of_one_module_link_it_once() {
+    let (scene, signature) = red_scene();
+    let mut graph = DataGraph::new();
+    let first = graph.add_node(DtnCall::new("first", &signature, scene.clone()));
+    graph.add_node(DtnCall::new("second", &signature, scene));
+    graph.set_output(first);
+    let module = compile(Box::new(graph)).expect("the calls compile");
+    assert_eq!(module.functions().count(), 2);
+}
+
+/// Two calls placed by one node would keep one state between them.
+#[test]
+fn two_calls_placed_by_one_node_are_refused() {
+    let (scene, signature) = red_scene();
+    let placed_by_one_node = |label: &str, scene: Arc<Module>| {
+        let mut call = DtnCall::new(label, &signature, scene);
+        call.placed_by = Some(AuthoredId(1));
+        call
+    };
+    let mut graph = DataGraph::new();
+    let first = graph.add_node(placed_by_one_node("first", scene.clone()));
+    graph.add_node(placed_by_one_node("second", scene));
+    graph.set_output(first);
+    assert!(compile(Box::new(graph)).is_err());
+}

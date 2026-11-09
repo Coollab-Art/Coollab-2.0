@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// Computes the RMS volume of its audio buffer input.
 /// See `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpAudioVolume)]
 pub struct DtnAudioVolume {
     pub label: Option<String>,
     pub audio: InputPin<DtyBuffer>,

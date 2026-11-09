@@ -7,20 +7,21 @@
 use super::bind_group_layout::BindGroupLayout;
 use crate::data_graph::GraphBuilder;
 use crate::ir::{
-    DtnBindGroupLayout, DtnComputePass, DtnComputePipeline, DtnRenderPass, DtnRenderPipeline,
+    BindingSlot, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline, binding_slot,
 };
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{
-    BindGroupLayoutDesc, BindingAccess, BindingLocation, DtyBindGroupLayout,
+    BindGroupLayoutDesc, BindingAccess, BindingLocation, DtyBindGroupLayout, WriteMode,
 };
-use utils::{Result, internal_error, list_by_similarity, unsupported_error};
+use utils::{Result, internal_error, list_by_similarity};
 
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout node, no binding, and
 /// no pipeline link). The pipeline links them (`connect_to_render_pipeline` /
 /// `connect_to_compute_pipeline`) and carries them to the pass, which builds
 /// its bind groups on them from the resources `resolve_group_bindings` resolved.
-/// See `115-Bind Groups and Layouts as IR Nodes.md`.
+/// See `226-Compute Pins and Pass-Built Bind Groups.md`, and
+/// `149-Bind Group Slots on Pins.md` for why names resolve here.
 pub struct BindGroupLayouts {
     /// One slot per `@group(N)`; `None` for an empty group.
     layout_nodes: Vec<Option<GroupLayout>>,
@@ -29,45 +30,6 @@ pub struct BindGroupLayouts {
 struct GroupLayout {
     layout: BindGroupLayout,
     node: OutputPin<DtyBindGroupLayout>,
-}
-
-/// A resource a pass binds, its shader-side name resolved to its location.
-#[derive(Debug, Clone)]
-pub struct PassBinding {
-    pub name: String,
-    pub location: BindingLocation,
-    /// How the shader accesses it; a composite that knows a written
-    /// texture's content is dead makes it `Write(Overwrite)`.
-    pub access: BindingAccess,
-    pub producer: OutputPin<TypedAtConstruction>,
-}
-
-impl PassBinding {
-    /// Errs on a binding the shader writes, which a render pass cannot: the
-    /// one place that refusal is made.
-    pub fn add_to_render_pass(self, pass: &mut DtnRenderPass) -> Result<()> {
-        match self.access {
-            BindingAccess::Read => {
-                pass.add_binding(self.name, self.location, self.producer);
-                Ok(())
-            }
-            BindingAccess::Write(_) => Err(unsupported_error!(
-                "the shader writes the storage binding '{}', but a render pass cannot write a storage binding yet",
-                self.name
-            )),
-        }
-    }
-
-    pub fn add_to_compute_pass(self, pass: &mut DtnComputePass) {
-        match self.access {
-            BindingAccess::Read => {
-                pass.add_read_binding(self.name, self.location, self.producer);
-            }
-            BindingAccess::Write(mode) => {
-                pass.add_written_binding(self.name, self.location, mode, self.producer);
-            }
-        }
-    }
 }
 
 impl BindGroupLayouts {
@@ -135,12 +97,14 @@ impl BindGroupLayouts {
     /// order is irrelevant. Errs if the shader declares no binding in
     /// `group_index`, no binding with an entry's name, or a binding no entry
     /// fills - the name-based twin of codegen's check, which can only say
-    /// numbers.
+    /// numbers. A binding the shader writes is an update, except those named
+    /// in `overwritten`, whose content the caller knows is dead.
     pub fn resolve_group_bindings(
         &self,
         group_index: u32,
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
-    ) -> Result<Vec<PassBinding>> {
+        overwritten: &[String],
+    ) -> Result<Vec<BindingSlot>> {
         let Some(Some(group_layout)) = self.layout_nodes.get(group_index as usize) else {
             return Err(internal_error!(
                 "cannot bind resources in group {group_index}: the shader declares no binding there"
@@ -159,15 +123,17 @@ impl BindGroupLayouts {
                     )
                 ));
             };
-            bindings.push(PassBinding {
-                name: binding_name,
-                location: BindingLocation {
-                    group_index,
-                    binding_index: layout_entry.entry.binding,
-                },
-                access: BindingAccess::of(&layout_entry.entry.ty),
-                producer,
-            });
+            let access = match BindingAccess::of(&layout_entry.entry.ty) {
+                BindingAccess::Write(_) if overwritten.contains(&binding_name) => {
+                    BindingAccess::Write(WriteMode::Overwrite)
+                }
+                access => access,
+            };
+            let location = BindingLocation {
+                group_index,
+                binding_index: layout_entry.entry.binding,
+            };
+            bindings.push(binding_slot(binding_name, location, access, producer));
         }
         for layout_entry in declared {
             if !bindings
@@ -239,7 +205,7 @@ mod tests {
     fn bindings_of_an_undeclared_group_error() {
         let mut graph = DataGraph::new();
         let layouts = two_groups(&mut graph);
-        assert!(layouts.resolve_group_bindings(2, vec![]).is_err());
+        assert!(layouts.resolve_group_bindings(2, vec![], &[]).is_err());
     }
 
     /// Name resolution lives here: an entry name the group doesn't declare
@@ -252,13 +218,13 @@ mod tests {
         let (_, producer) = entry_x(&mut graph);
         assert!(
             layouts
-                .resolve_group_bindings(0, vec![("typo".to_owned(), producer)])
+                .resolve_group_bindings(0, vec![("typo".to_owned(), producer)], &[])
                 .is_err()
         );
         // The shader declares "x" but no entry fills it.
-        assert!(layouts.resolve_group_bindings(0, vec![]).is_err());
+        assert!(layouts.resolve_group_bindings(0, vec![], &[]).is_err());
         let entry = entry_x(&mut graph);
-        assert!(layouts.resolve_group_bindings(1, vec![entry]).is_ok());
+        assert!(layouts.resolve_group_bindings(1, vec![entry], &[]).is_ok());
     }
 
     /// An empty group is a `None` hole: no layout node, `has_group` is false,
@@ -290,6 +256,6 @@ mod tests {
             assert!(!pin_names.contains(&"bind_group_layout_1"));
             assert!(pin_names.contains(&"bind_group_layout_2"));
         }
-        assert!(layouts.resolve_group_bindings(1, vec![]).is_err());
+        assert!(layouts.resolve_group_bindings(1, vec![], &[]).is_err());
     }
 }

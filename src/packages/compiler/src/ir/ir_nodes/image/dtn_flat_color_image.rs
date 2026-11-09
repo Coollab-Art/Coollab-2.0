@@ -9,6 +9,7 @@ use runtime::operations::prelude::*;
 /// `DtnRenderSize`) sizes the image so it fills its target rather than being
 /// letterboxed at the output boundary; see `103-FlatColor Output Size Pin.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpFlatColorImage)]
 pub struct DtnFlatColorImage {
     pub label: Option<String>,
     pub color: InputPin<DtyColor>,

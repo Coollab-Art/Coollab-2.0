@@ -7,6 +7,7 @@ use runtime::operations::prelude::*;
 /// output is fit to the requested render size - the runtime does that at the
 /// output boundary. See `81-Render Size at the Output Boundary.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpResizeImage)]
 pub struct DtnResizeImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,

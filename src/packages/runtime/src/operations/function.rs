@@ -18,12 +18,32 @@ pub struct Function {
     /// Unordered pool; resolved on reference, never executed. Indexed by `SourceIndex`.
     pub sources: Vec<Source>,
     /// The pin whose value is this function's result.
-    pub output: Option<OutputPinRef>,
+    pub output: Option<FunctionOutput>,
     /// The blackboard variables **this function** declares
     pub variables: Vec<(VariableId, NamedVariable)>,
     /// The states its `StateRead`s and `StateWrite`s reach, each declared
     /// once (`227-State Node.md`).
     pub states: BTreeMap<StateId, StateDeclaration>,
+}
+
+/// What a function returns: the pin holding it, and its data type, which a
+/// call checks its argument types and its own against.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FunctionOutput {
+    pub from: OutputPinRef,
+    pub data_type: DataType,
+}
+
+#[cfg(test)]
+impl FunctionOutput {
+    /// For a function a test builds by hand: only codegen reads an output's
+    /// data type, never the runtime, so any one serves.
+    pub(crate) fn untyped(from: OutputPinRef) -> Self {
+        Self {
+            from,
+            data_type: DataType::Image,
+        }
+    }
 }
 
 /// The code: operations, sources, output and states, how each op's pins
@@ -65,9 +85,14 @@ impl Function {
         index
     }
 
+    /// The pin holding the function's result.
+    pub fn output_pin(&self) -> Option<OutputPinRef> {
+        self.output.as_ref().map(|output| output.from)
+    }
+
     /// Label of the operation producing this function's output, if any.
     pub fn output_label(&self) -> Option<&str> {
-        match self.output? {
+        match self.output_pin()? {
             OutputPinRef::Operation { op, .. } => self.operations.get(op.0)?.user_label(),
             OutputPinRef::Source(_) => None,
         }

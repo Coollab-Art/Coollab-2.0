@@ -123,8 +123,8 @@ impl SharedContext<'_> {
 /// Context passed to each operation's `execute`: the pull's shared context,
 /// the call it runs in (to call other functions, and reach the state kept
 /// under the call's path), and this operation's inputs (`OpInputs`), which
-/// it resolves through the `resolve_*` methods. See `85-IrGraph and
-/// OpList.md` and `222-Flat Module.md`.
+/// it resolves through the `resolve_*` methods. See
+/// `85-IrGraph and OpList.md` and `222-Flat Module.md`.
 pub struct GpuContext<'a> {
     pub shared: SharedContext<'a>,
     pub(crate) scope: CallScope<'a>,

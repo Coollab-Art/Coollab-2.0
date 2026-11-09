@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// Turns an inline-Markdown string (`**bold**`, `*italic*`, ...) into a
 /// `RichText`, all characters sharing the given base style.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpMarkdownToRichText)]
 pub struct DtnMarkdownToRichText {
     pub label: Option<String>,
     pub text: InputPin<DtyString>,

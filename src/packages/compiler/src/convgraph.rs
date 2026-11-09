@@ -6,6 +6,7 @@ use petgraph::algo::astar;
 use petgraph::dot::{Config, Dot};
 use petgraph::prelude::*;
 use std::collections::HashMap;
+use utils::{OptionExt, Result};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColorSpace {
@@ -31,29 +32,41 @@ where
         self.node_indices.get(&name).copied()
     }
 
-    pub fn find_conversion(&self, from: String, to: String) -> Option<Vec<Conversion>> {
-        let from_idx = self.find_node_idx(from)?;
-        let to_idx = self.find_node_idx(to)?;
+    /// The conversions from `from` to `to`, `None` when no path exists.
+    pub fn find_conversion(&self, from: String, to: String) -> Result<Option<Vec<Conversion>>> {
+        let (Some(from_idx), Some(to_idx)) = (self.find_node_idx(from), self.find_node_idx(to))
+        else {
+            return Ok(None);
+        };
 
-        let node_indices = astar(
+        let Some((_, node_indices)) = astar(
             &self.graph,
             from_idx,
             |idx| idx == to_idx,
             |_| 1,
             |_| 0, // (0 = Dijkstra)
-        )?
-        .1;
+        ) else {
+            return Ok(None);
+        };
 
         let mut edges = vec![];
 
         for step in node_indices.windows(2) {
-            // Never `None`: the path was found along these edges. A `None` here would be
-            // our bug, not a missing conversion.
-            let edge = self.graph.find_edge(step[0], step[1])?;
-            edges.push(self.graph.edge_weight(edge)?.clone());
+            // The path was found along these edges: a missing one is our bug,
+            // not a missing conversion.
+            let edge = self
+                .graph
+                .find_edge(step[0], step[1])
+                .internal_context("the path's edge is missing")?;
+            edges.push(
+                self.graph
+                    .edge_weight(edge)
+                    .internal_context("the path's edge is missing")?
+                    .clone(),
+            );
         }
 
-        Some(edges)
+        Ok(Some(edges))
     }
 
     pub fn add_conversion(&mut self, from: String, to: String, conversion: Conversion) {
@@ -126,14 +139,18 @@ mod tests {
             "hsv_to_linear".to_owned(),
         );
         assert_eq!(
-            manager.find_conversion("HSV".to_owned(), "sRGB".to_owned()),
+            manager
+                .find_conversion("HSV".to_owned(), "sRGB".to_owned())
+                .unwrap(),
             Some(vec![
                 "hsv_to_linear".to_owned(),
                 "linear_to_srgb".to_owned()
             ])
         );
         assert_eq!(
-            manager.find_conversion("HSL".to_owned(), "sRGB".to_owned()),
+            manager
+                .find_conversion("HSL".to_owned(), "sRGB".to_owned())
+                .unwrap(),
             Some(vec![
                 "hsl_to_xyz".to_owned(),
                 "xyz_to_linear".to_owned(),
@@ -141,7 +158,9 @@ mod tests {
             ])
         );
         assert_eq!(
-            manager.find_conversion("XYZ".to_owned(), "sRGB".to_owned()),
+            manager
+                .find_conversion("XYZ".to_owned(), "sRGB".to_owned())
+                .unwrap(),
             Some(vec![
                 "xyz_to_linear".to_owned(),
                 "linear_to_srgb".to_owned()

@@ -1,7 +1,7 @@
 use crate::data_graph::*;
 use crate::ir::*;
 use crate::pin::*;
-use runtime::operations::prelude::{DataType, DtyImageSize, ImageSizeComponent};
+use runtime::operations::prelude::{DataType, DtyImageSize};
 
 /// A render size of height x height
 #[derive(Debug, Clone, Default, DataNode)]
@@ -25,9 +25,9 @@ impl TypedDataNode for DtnSquareRenderSize {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let render_size = graph.add_node(DtnRenderSize);
         let height = {
-            let mut height = DtnImageSizeComponent::new(ImageSizeComponent::Height);
+            let mut height = DtnSplitImageSize::new();
             height.size.connect(render_size);
-            graph.add_node(height)
+            graph.add_node(height).height
         };
         let mut size = DtnImageSizeFromComponents::new();
         size.label = Some(

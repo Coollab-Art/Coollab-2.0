@@ -6,14 +6,15 @@ use values::prelude::{FontUnit, RichChar, RichTextValue, Value};
 pub struct OpMarkdownToRichText {
     pub label: Option<String>,
     pub text: InputPin<DtyString>,
-    #[input_pins]
-    pub style: RichTextStyle,
+    pub font_size: InputPin<DtyFloat>,
+    pub font_unit: InputPin<DtyFontUnit>,
+    pub color: InputPin<DtyColor>,
 }
 
 impl Execute for OpMarkdownToRichText {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let text = ctx.resolve(&self.text)?;
-        let style = self.style.resolve(ctx)?;
+        let style = RichTextStyle::resolve(ctx, &self.font_size, &self.font_unit, &self.color)?;
 
         let rich_chars =
             parse_inline_markdown(&text.0, style.font_size, style.font_unit, style.color);

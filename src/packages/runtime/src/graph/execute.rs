@@ -11,8 +11,8 @@ use std::time::Duration;
 /// the exceptions. An op keeps nothing between executes: what lasts is state
 /// of the simulation, reached through the context. GPU work is recorded into
 /// the pull's one encoder (`ctx.shared.frame`). New op kinds need a
-/// corresponding variant in `crate::operations::Operation`. See `85-IrGraph
-/// and OpList.md`, `98-Pure Operations and Derived Versioning.md` and
+/// corresponding variant in `crate::operations::Operation`. See
+/// `85-IrGraph and OpList.md`, `98-Pure Operations and Derived Versioning.md` and
 /// `222-Flat Module.md`.
 pub trait Execute {
     /// Run this op, resolving its input pins via `ctx`: its outputs, one
@@ -61,8 +61,8 @@ pub(crate) struct Traits<Op> {
     /// What a `Live` pull shows for its outputs while they are pending and
     /// it has no previous one: the pull stops a pending input there rather
     /// than passing it on to its readers. `None` passes it on, up to the
-    /// call's output, which then shows its previous one (`228-Async Ops as
-    /// Jobs.md`).
+    /// call's output, which then shows its previous one
+    /// (`228-Async Ops as Jobs.md`).
     pub placeholder_while_pending: fn(&Op) -> Option<Placeholder>,
     /// How its key is made.
     pub key_kind: fn(&Op) -> KeyKind,

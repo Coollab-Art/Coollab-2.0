@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// A view-projection matrix and world-space eye position, from spherical orbit
 /// parameters (distance, azimuth, elevation) around a look-at target.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpOrbitCamera)]
 pub struct DtnOrbitCamera {
     pub label: Option<String>,
     pub orbit: InputPin<DtyVec3>,

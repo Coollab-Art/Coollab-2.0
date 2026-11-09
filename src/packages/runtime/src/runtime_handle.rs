@@ -8,8 +8,8 @@ use std::path::PathBuf;
 /// What instantiating a simulation needs, clonable to any thread: the
 /// `Runtime` stays on the thread that renders, and hands this to the task
 /// that compiles. Instantiating on a worker is what keeps the
-/// shader compiles off the UI thread (`217-Instantiation Off the UI
-/// Thread.md`).
+/// shader compiles off the UI thread
+/// (`217-Instantiation Off the UI Thread.md`).
 ///
 /// Stamped with the device generation it was taken under: a simulation
 /// built through it after a device loss is refused at render. Carries the

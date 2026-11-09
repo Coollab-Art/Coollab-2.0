@@ -260,11 +260,10 @@ impl<K: PinKind> InputPin<K> {
     /// happens: `()` for a statically-typed producer into a pin of the same
     /// static kind (a mismatch is a compile error), `Result<()>` when a
     /// runtime-typed end forces a connect-time `DataType` check. Accepts an
-    /// `OutputPin<K>` or a single-output `OutputPin<K>`, so
-    /// `pin.connect(graph.add_node(node))` needs no ``. A
-    /// multi-output-capable `OutputPins` (nested graph / erased node) does not
-    /// coerce - select its output with ``/`.get()`
-    /// first. See `ConnectInto` and `119-Unified Pin Connect.md`.
+    /// `OutputPin<K>`, so `pin.connect(graph.add_node(node))` needs no
+    /// conversion. A multi-output `OutputPins` does not coerce: select its
+    /// output with `output_pin()` / `output_pin_named(name)` first. See
+    /// `ConnectInto` and `119-Unified Pin Connect.md`.
     pub fn connect<P: ConnectInto<K>>(&mut self, producer: P) -> P::Output {
         producer.connect_into(self)
     }
@@ -282,6 +281,18 @@ impl<K: PinKind> InputPin<K> {
     pub fn with_metadata(mut self, metadata: ValueMetadata) -> Self {
         self.metadata = Some(metadata);
         self
+    }
+
+    /// The same pin with its data type a value, every other field kept.
+    pub fn erase(self) -> InputPin<TypedAtConstruction> {
+        InputPin {
+            stored: K::data_type_of(&self.stored),
+            from: self.from,
+            name: self.name,
+            label: self.label,
+            description: self.description,
+            metadata: self.metadata,
+        }
     }
 }
 

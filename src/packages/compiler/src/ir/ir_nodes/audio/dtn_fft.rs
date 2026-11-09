@@ -5,6 +5,7 @@ use runtime::operations::prelude::*;
 
 /// Computes FFT on each channel of its audio buffer input. See `56-ISF Audio.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpFft)]
 pub struct DtnFft {
     pub label: Option<String>,
     pub output_bin_count: u32,

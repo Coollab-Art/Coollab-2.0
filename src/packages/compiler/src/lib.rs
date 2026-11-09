@@ -65,7 +65,7 @@ pub mod renderer_3d;
 pub mod shader_interface;
 pub mod text;
 
-pub use compile::{compile, expand, verify_signature};
+pub use compile::{compile, expand};
 pub use convert::convert_to_if_needed;
 pub use plug_inputs::*;
 pub use signature::Signature;

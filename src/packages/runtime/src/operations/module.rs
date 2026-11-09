@@ -274,10 +274,10 @@ mod tests {
                 },
                 Source::RenderSize,
             ],
-            output: Some(OutputPinRef::Operation {
+            output: Some(FunctionOutput::untyped(OutputPinRef::Operation {
                 op: OpIndex(0),
                 output: 0,
-            }),
+            })),
             ..Function::default()
         };
         let mut module = ModuleBuilder::new();

@@ -51,7 +51,7 @@ impl DtnIsfRenderSizeExpression {
             for name in &expression.names {
                 // `$WIDTH`/`$HEIGHT` get no pin: they are the ambient render
                 // size, so no INPUT can supply them.
-                if render_size_component(name).is_none() && !names.contains(name) {
+                if render_size_dimension(name).is_none() && !names.contains(name) {
                     names.push(name.clone());
                 }
             }
@@ -77,16 +77,16 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
         let mut render_size = RenderSizeComponents::new();
         let mut dimension = |graph: &mut IrGraph,
                              expression: &Option<DimensionExpression>,
-                             component: ImageSizeComponent|
+                             dimension: Dimension|
          -> Result<OutputPin<DtyInt>> {
             let Some(expression) = expression else {
-                return Ok(render_size.pixels(graph, component));
+                return Ok(render_size.pixels(graph, dimension));
             };
             let evaluated = {
                 let mut math = DtnMathExpression::new(&expression.template);
                 for name in &expression.names {
-                    let producer = match render_size_component(name) {
-                        Some(component) => render_size.as_float(graph, component)?,
+                    let producer = match render_size_dimension(name) {
+                        Some(dimension) => render_size.as_float(graph, dimension)?,
                         None => {
                             let pin = self
                                 .named_inputs
@@ -105,8 +105,8 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
             Ok(graph.add_node(rounded))
         };
 
-        let width = dimension(graph, &self.width, ImageSizeComponent::Width)?;
-        let height = dimension(graph, &self.height, ImageSizeComponent::Height)?;
+        let width = dimension(graph, &self.width, Dimension::Width)?;
+        let height = dimension(graph, &self.height, Dimension::Height)?;
 
         let mut size = DtnImageSizeFromComponents::new();
         size.label = self.label;
@@ -116,12 +116,18 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
     }
 }
 
+/// Which dimension of the render size an expression or a pass size reads.
+#[derive(Debug, Clone, Copy)]
+enum Dimension {
+    Width,
+    Height,
+}
+
 /// The ambient render size split into numbers, each node added on first use so a
-/// pass that reads only one dimension doesn't carry the other, and a dimension
-/// used by both a `$WIDTH` and the composer doesn't get two extractors.
+/// pass that reads neither dimension doesn't carry them, and a dimension used by
+/// both a `$WIDTH` and the composer doesn't get two converts.
 #[derive(Default)]
 struct RenderSizeComponents {
-    size: Option<OutputPin<DtyImageSize>>,
     width: ComponentNodes,
     height: ComponentNodes,
 }
@@ -138,16 +144,21 @@ impl RenderSizeComponents {
     }
 
     /// The dimension as a pixel count, which is what an `ImageSize` is made of.
-    fn pixels(&mut self, graph: &mut IrGraph, component: ImageSizeComponent) -> OutputPin<DtyInt> {
-        let size = *self
-            .size
-            .get_or_insert_with(|| graph.add_node(DtnRenderSize));
-        let cached = self.nodes(component);
-        *cached.pixels.get_or_insert_with(|| {
-            let mut extract = DtnImageSizeComponent::new(component);
-            extract.size.connect(size);
-            graph.add_node(extract)
-        })
+    fn pixels(&mut self, graph: &mut IrGraph, dimension: Dimension) -> OutputPin<DtyInt> {
+        if let Some(pixels) = self.nodes(dimension).pixels {
+            return pixels;
+        }
+        let split = {
+            let mut split = DtnSplitImageSize::new();
+            split.size.connect(graph.add_node(DtnRenderSize));
+            graph.add_node(split)
+        };
+        self.width.pixels = Some(split.width);
+        self.height.pixels = Some(split.height);
+        match dimension {
+            Dimension::Width => split.width,
+            Dimension::Height => split.height,
+        }
     }
 
     /// The same dimension for an expression to do arithmetic on, through the
@@ -155,33 +166,33 @@ impl RenderSizeComponents {
     fn as_float(
         &mut self,
         graph: &mut IrGraph,
-        component: ImageSizeComponent,
+        dimension: Dimension,
     ) -> Result<OutputPin<DtyFloat>> {
-        if let Some(cached) = self.nodes(component).as_float {
+        if let Some(cached) = self.nodes(dimension).as_float {
             return Ok(cached);
         }
-        let pixels = self.pixels(graph, component);
+        let pixels = self.pixels(graph, dimension);
         let as_float = {
             let mut convert = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
             convert.input.connect(pixels)?;
             graph.add_node(convert)
         };
-        self.nodes(component).as_float = Some(as_float);
+        self.nodes(dimension).as_float = Some(as_float);
         Ok(as_float)
     }
 
-    fn nodes(&mut self, component: ImageSizeComponent) -> &mut ComponentNodes {
-        match component {
-            ImageSizeComponent::Width => &mut self.width,
-            ImageSizeComponent::Height => &mut self.height,
+    fn nodes(&mut self, dimension: Dimension) -> &mut ComponentNodes {
+        match dimension {
+            Dimension::Width => &mut self.width,
+            Dimension::Height => &mut self.height,
         }
     }
 }
 
-fn render_size_component(name: &str) -> Option<ImageSizeComponent> {
+fn render_size_dimension(name: &str) -> Option<Dimension> {
     match name {
-        "WIDTH" => Some(ImageSizeComponent::Width),
-        "HEIGHT" => Some(ImageSizeComponent::Height),
+        "WIDTH" => Some(Dimension::Width),
+        "HEIGHT" => Some(Dimension::Height),
         _ => None,
     }
 }

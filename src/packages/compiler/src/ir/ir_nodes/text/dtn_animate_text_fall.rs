@@ -6,6 +6,7 @@ use runtime::operations::prelude::*;
 /// Per-character fall-in: each character starts `fall_distance` pixels above its
 /// final position and fades in, staggered by `delay_per_char` seconds.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpAnimateTextFall)]
 pub struct DtnAnimateTextFall {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,

@@ -23,8 +23,9 @@ pub use ir_derive::DataNode;
 /// concrete type. Named for the data-flow node family - the planned v1-style
 /// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
 /// and will not implement it.
-/// `Send`: a graph is handed to a compile task on another thread.
-pub trait DataNode: std::fmt::Debug + Send {
+/// `Send`: a graph is handed to a compile task on another thread. `Sync`: a
+/// shared node (a state's initial value, held in an `Arc`) is sent with it.
+pub trait DataNode: std::fmt::Debug + Send + Sync {
     fn label(&self) -> Option<&str>;
     /// Names this particular instance. A node placed twice needs two labels:
     /// the label is the variable-ID scope the pluggers derive, so two nodes
@@ -227,8 +228,8 @@ impl GraphBuilder for DataGraph {
 /// A node with exactly one output whose data type is a runtime value rather
 /// than a `Dty*` marker, so its producer is `TypedAtConstruction` and the *node*
 /// is the only thing that knows the type: the `Dtn*Dyn` sources, a call
-/// (`DtnCall`, whose type is its callee's). See `139-Dynamically-Typed Source
-/// Nodes.md`.
+/// (`DtnCall`, whose type is its callee's). See
+/// `139-Dynamically-Typed Source Nodes.md`.
 pub trait DynOutputNode {
     fn data_type(&self) -> DataType;
 }

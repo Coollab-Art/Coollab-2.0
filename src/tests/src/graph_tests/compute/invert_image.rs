@@ -9,9 +9,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
-use runtime::operations::prelude::{
-    ImageSizeComponent, MipmapMode, SamplerAddressModes, SamplerFilter,
-};
+use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -33,19 +31,17 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         SamplerAddressModes::default(),
     ));
 
-    let dimension = |graph: &mut DataGraph, component| {
-        let mut extract = DtnImageSizeComponent::new(component);
-        extract.size.connect(render_size);
-        graph.add_node(extract)
+    let size = {
+        let mut size = DtnSplitImageSize::new();
+        size.size.connect(render_size);
+        graph.add_node(size)
     };
-    let width = dimension(&mut graph, ImageSizeComponent::Width);
-    let height = dimension(&mut graph, ImageSizeComponent::Height);
 
     let compute_pass = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
         pass.output_size()?.connect(render_size);
-        pass.invocation_count_x.connect(width);
-        pass.set_invocation_count_y(height);
+        pass.invocation_count_x.connect(size.width);
+        pass.set_invocation_count_y(size.height);
         pass.input_pin("t_source")?.connect(image)?;
         pass.input_pin("s_source")?.connect(sampler)?;
         // Fully inverted, so the reference can't be mistaken for the source.

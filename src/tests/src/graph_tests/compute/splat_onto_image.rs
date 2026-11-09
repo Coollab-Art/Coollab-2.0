@@ -9,7 +9,6 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
-use runtime::operations::prelude::ImageSizeComponent;
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -24,18 +23,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
     let image_size = graph.add_node(DtnImageSize::new(image));
 
-    let dimension = |graph: &mut DataGraph, component| {
-        let mut extract = DtnImageSizeComponent::new(component);
-        extract.size.connect(image_size);
-        graph.add_node(extract)
+    let size = {
+        let mut size = DtnSplitImageSize::new();
+        size.size.connect(image_size);
+        graph.add_node(size)
     };
-    let width = dimension(&mut graph, ImageSizeComponent::Width);
-    let height = dimension(&mut graph, ImageSizeComponent::Height);
 
     let splatted = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
-        pass.invocation_count_x.connect(width);
-        pass.set_invocation_count_y(height);
+        pass.invocation_count_x.connect(size.width);
+        pass.set_invocation_count_y(size.height);
         pass.input_pin("canvas")?.connect(image)?;
         graph.add_node(pass)
     };

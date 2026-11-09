@@ -1,7 +1,7 @@
 //! The project the editor has open: the folder its document is saved in,
 //! change by change, and switching to another one - new, opened, or this one
-//! saved elsewhere. What the folder holds: `folder`. Why: `207-Project
-//! Document and Sync.md`.
+//! saved elsewhere. What the folder holds: `folder`. Why:
+//! `207-Project Document and Sync.md`.
 
 mod asset_files;
 mod folder;

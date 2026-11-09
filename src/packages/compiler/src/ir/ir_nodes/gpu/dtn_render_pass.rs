@@ -1,8 +1,11 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::ir_nodes::gpu::{BindingSlot, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin};
+use crate::pin::{
+    ConnectInto, InputPin, IntoOutputPin, NodeIndex, OutputPinSpec, OutputPins, connected_pin,
+};
 use runtime::operations::prelude::*;
+use utils::{Result, unsupported_error};
 
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnRenderPass {
@@ -49,7 +52,7 @@ impl DtnRenderPass {
     /// declares there (checked at codegen). Codegen errors on a location the
     /// pipeline's layout doesn't declare, or bound twice. A render pass writes
     /// no binding.
-    pub fn add_binding(
+    pub fn add_read_binding(
         &mut self,
         name: impl Into<String>,
         location: BindingLocation,
@@ -57,6 +60,21 @@ impl DtnRenderPass {
     ) {
         self.bindings
             .push(binding_slot(name, location, BindingAccess::Read, producer));
+    }
+
+    /// Bind resolved `slots` (`BindGroupLayouts::resolve_group_bindings`).
+    /// Errs on a binding the shader writes, which a render pass cannot.
+    pub fn add_bindings(&mut self, slots: Vec<BindingSlot>) -> Result<()> {
+        for slot in slots {
+            if slot.access.is_write() {
+                return Err(unsupported_error!(
+                    "the shader writes the storage binding '{}', but a render pass cannot write a storage binding yet",
+                    slot.name
+                ));
+            }
+            self.bindings.push(slot);
+        }
+        Ok(())
     }
 
     /// Add a color attachment the pass renders into. `name` also names the
@@ -111,8 +129,8 @@ impl IntoIrNode for DtnRenderPass {
 impl TypedDataNode for DtnRenderPass {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let node = self.into_node();
-        let index = graph.add_erased_node(node.clone());
-        OutputPins::of_node(index, &node)
+        let outputs = OutputPins::at_node(NodeIndex(graph.nodes.len()), &self.output_pin_specs());
+        graph.add_erased_node(self.into_node());
+        outputs
     }
 }

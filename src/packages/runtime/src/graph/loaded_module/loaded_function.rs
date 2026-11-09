@@ -190,7 +190,7 @@ fn external_leaves(
     reachable: &[bool],
     op_leaves: &[HashSet<Leaf>],
 ) -> Vec<ExternalLeaf> {
-    let output_leaf = match function.output {
+    let output_leaf = match function.output_pin() {
         Some(OutputPinRef::Source(source)) => source_leaf(&function.sources[source.0]),
         Some(OutputPinRef::Operation { .. }) | None => None,
     };
@@ -228,13 +228,13 @@ impl ExecutionPlan {
     ) -> Self {
         let count = function.operations.len();
         let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
-        if let Some(OutputPinRef::Operation { op, .. }) = function.output {
+        if let Some(OutputPinRef::Operation { op, .. }) = function.output_pin() {
             is_root[op.0] = true;
         }
         let reachable = reachable_ops(function, &is_root);
         let reachable_in_render = {
             let mut is_output = vec![false; count];
-            if let Some(OutputPinRef::Operation { op, .. }) = function.output {
+            if let Some(OutputPinRef::Operation { op, .. }) = function.output_pin() {
                 is_output[op.0] = true;
             }
             reachable_ops(function, &is_output)
@@ -386,7 +386,7 @@ fn verify_operand_order(function: &Function) -> Result<()> {
             verify(from, consumer)?;
         }
     }
-    if let Some(output) = function.output {
+    if let Some(output) = function.output_pin() {
         verify(output, function.operations.len())?;
     }
     Ok(())

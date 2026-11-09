@@ -10,7 +10,6 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
 use compiler::pin::IntoOutputPin;
-use runtime::operations::prelude::ImageSizeComponent;
 use values::prelude::*;
 
 const VALUE_COUNT: i64 = 64;
@@ -29,18 +28,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let ramp = add_to(&mut graph, ADD_RAMP_WGSL, values)?;
     let striped_ramp = add_to(&mut graph, ADD_STRIPES_WGSL, ramp)?;
 
-    let dimension = |graph: &mut DataGraph, component| {
-        let mut extract = DtnImageSizeComponent::new(component);
-        extract.size.connect(render_size);
-        graph.add_node(extract)
+    let size = {
+        let mut size = DtnSplitImageSize::new();
+        size.size.connect(render_size);
+        graph.add_node(size)
     };
-    let width = dimension(&mut graph, ImageSizeComponent::Width);
-    let height = dimension(&mut graph, ImageSizeComponent::Height);
     let drawn = {
         let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
         pass.output_size()?.connect(render_size);
-        pass.invocation_count_x.connect(width);
-        pass.set_invocation_count_y(height);
+        pass.invocation_count_x.connect(size.width);
+        pass.set_invocation_count_y(size.height);
         pass.input_pin("values")?.connect(striped_ramp)?;
         graph.add_node(pass)
     };

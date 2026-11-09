@@ -29,7 +29,7 @@ fn shader_module_function(code: &str) -> Function {
             entry_point: "main".to_owned(),
         })],
         sources: vec![],
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     }
@@ -73,7 +73,7 @@ fn color_at_render_size(color: Value) -> Function {
     Function {
         operations: vec![flat_color(color, OutputPinRef::Source(SourceIndex(0)))],
         sources,
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
 }
@@ -180,7 +180,7 @@ fn load_image(
                 slot: 0,
                 data_type: DataType::Bytes,
             }],
-            output: Some(output_of(0)),
+            output: Some(FunctionOutput::untyped(output_of(0))),
             ..Function::default()
         })
         .unwrap();
@@ -280,7 +280,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let function = Function {
         operations: vec![flat_color(color, size)],
         sources,
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -312,7 +312,7 @@ fn constant_size_variable_color() -> Function {
             flat_color(tint, output_of(1)),
         ],
         sources,
-        output: Some(output_of(2)),
+        output: Some(FunctionOutput::untyped(output_of(2))),
         variables: vec![],
         states: BTreeMap::new(),
     }
@@ -342,7 +342,7 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
             flat_color(color, output_of(1)),
         ],
         sources,
-        output: Some(output_of(2)),
+        output: Some(FunctionOutput::untyped(output_of(2))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -460,7 +460,7 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
             transition: None,
         })],
         sources,
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -535,7 +535,7 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
             }),
         ],
         sources,
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -554,7 +554,7 @@ fn an_unselected_switcher_scene_never_executes() {
         Function {
             operations: vec![flat_color(color, size)],
             sources,
-            output: Some(output_of(0)),
+            output: Some(FunctionOutput::untyped(output_of(0))),
             variables: vec![],
             states: BTreeMap::new(),
         }
@@ -569,7 +569,7 @@ fn an_unselected_switcher_scene_never_executes() {
         Function {
             operations: load_image(&mut scenes, path, None).into(),
             sources,
-            output: Some(output_of(1)),
+            output: Some(FunctionOutput::untyped(output_of(1))),
             variables: vec![],
             states: BTreeMap::new(),
         }
@@ -587,7 +587,7 @@ fn an_unselected_switcher_scene_never_executes() {
             transition: None,
         })],
         sources,
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -617,7 +617,7 @@ fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
             content_hash,
         })],
         sources,
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     })
@@ -659,7 +659,7 @@ fn a_forward_operand_reference_is_refused() {
             flat_color(color, size),
         ],
         sources,
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -683,7 +683,9 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
                 },
                 Source::Variable(VariableId("gain".to_owned())),
             ],
-            output: Some(OutputPinRef::Source(SourceIndex(1))),
+            output: Some(FunctionOutput::untyped(OutputPinRef::Source(SourceIndex(
+                1,
+            )))),
             variables: vec![],
             states: BTreeMap::new(),
         })
@@ -698,7 +700,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             slot: 0,
             data_type: DataType::MultiChannelBuffer,
         }],
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -784,7 +786,7 @@ fn a_call_with_another_argument_recomputes() {
             slot: 0,
             data_type: DataType::MultiChannelBuffer,
         }],
-        output: Some(output_of(0)),
+        output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -858,7 +860,7 @@ fn render_size_feedback() -> Arc<Module> {
             }),
         ],
         sources,
-        output: Some(output_of(2)),
+        output: Some(FunctionOutput::untyped(output_of(2))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -961,7 +963,7 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         steps_ago: InputPin::new(steps_ago),
     }));
     let mut entry = Function {
-        output: Some(output_of(operations.len() - 1)),
+        output: Some(FunctionOutput::untyped(output_of(operations.len() - 1))),
         operations,
         sources,
         ..Function::default()
@@ -1043,7 +1045,9 @@ fn two_calls_of_one_scene() -> Arc<Module> {
                     data_type: DataType::Image,
                 },
             ],
-            output: Some(OutputPinRef::Source(SourceIndex(0))),
+            output: Some(FunctionOutput::untyped(OutputPinRef::Source(SourceIndex(
+                0,
+            )))),
             variables: vec![],
             states: BTreeMap::new(),
         })
@@ -1066,7 +1070,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
             call(first_of_two, vec![output_of(0), output_of(1)]),
         ],
         sources: vec![],
-        output: Some(output_of(2)),
+        output: Some(FunctionOutput::untyped(output_of(2))),
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -1099,4 +1103,91 @@ fn a_call_is_never_published() {
     .unwrap();
     let publishes = &loaded.entry_plan().publishes;
     assert!(!publishes[0] && !publishes[1] && !publishes[2]);
+}
+
+/// The chain the compiler's `workgroup_count_for` divides a compute pass's
+/// invocations with, run: `Int -> Float`, `{invocations} / N`, then a ceil.
+/// Exact at the edges an `f32` would round: one past 2^24, and the top of
+/// the `u32` range.
+#[test]
+fn the_workgroup_count_chain_divides_exactly() {
+    let workgroup_count = |invocations: u32, workgroup_size: u32| {
+        let mut sources = Vec::new();
+        let invocations = constant(&mut sources, Value::Int(IntValue(invocations.into())));
+        let function = Function {
+            operations: vec![
+                Operation::Convert(OpConvert {
+                    label: None,
+                    input: UntypedInputPin { from: invocations },
+                    to: DataType::Float,
+                }),
+                Operation::MathExpression(OpMathExpression {
+                    label: None,
+                    segments: bake_template(
+                        &format!("{{invocations}} / {workgroup_size}"),
+                        &["invocations"],
+                    )
+                    .unwrap(),
+                    inputs: vec![InputPin::new(output_of(0))],
+                }),
+                Operation::ConvertFloatToInt(OpConvertFloatToInt {
+                    label: None,
+                    rounding: RoundingMode::Ceil,
+                    float: InputPin::new(output_of(1)),
+                }),
+            ],
+            sources,
+            output: Some(FunctionOutput::untyped(output_of(2))),
+            variables: vec![],
+            states: BTreeMap::new(),
+        };
+        let Data::Value(Value::Int(IntValue(count))) = pull_entry(function).data.data else {
+            panic!("a workgroup count is an int");
+        };
+        count
+    };
+    let invocations = (1 << 24) + 1;
+    assert_eq!(
+        workgroup_count(invocations, 2),
+        i64::from(invocations.div_ceil(2))
+    );
+    let invocations = u32::MAX - 1;
+    assert_eq!(
+        workgroup_count(invocations, 64),
+        i64::from(invocations.div_ceil(64))
+    );
+}
+
+/// The entry function's output, pulled once.
+fn pull_entry(function: Function) -> PulledOutput {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    let module = loaded_module_of(&runtime, function).unwrap();
+    let mut state = SimulationState::new();
+    let no_variables = Blackboard::default();
+    let table = JobTable::default();
+    let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
+    let mut frame = FrameEncoder::new(
+        runtime.gpu().clone(),
+        StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
+        store.clone(),
+    );
+    let mut shared = SharedContext {
+        gpu: runtime.gpu(),
+        variables: &no_variables,
+        render_size: None,
+        frame: &mut frame,
+        store: &store,
+        audio_capture: None,
+        files_root: None,
+        jobs: &jobs,
+    };
+    state.begin_step();
+    output_of_pull(module.pull(
+        StateAccess::Step(&mut state),
+        module.module().entry(),
+        CallPath::entry(),
+        &[],
+        &mut shared,
+    ))
 }

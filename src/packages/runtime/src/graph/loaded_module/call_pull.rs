@@ -525,7 +525,7 @@ impl<'a> CallPull<'a> {
         let output = self
             .function
             .function
-            .output
+            .output_pin()
             .internal_context("a called function has no output")?;
         Ok(match output {
             OutputPinRef::Operation { op, output } => PredictedOutput {
@@ -902,7 +902,7 @@ impl<'a> CallPull<'a> {
     /// source's - an argument passed through, a constant. An output op that
     /// is pending shows, in `Live`, its previous output when it has one.
     pub(super) fn output(&self, shared: &SharedContext<'_>) -> Result<Pulled> {
-        let Some(output) = self.function.function.output else {
+        let Some(output) = self.function.function.output_pin() else {
             return Ok(Pulled::Ready(None));
         };
         Ok(match output {

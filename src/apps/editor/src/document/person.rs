@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 /// Who a session of the project is, as collaborators see them: recorded in
 /// the document when the session starts, so everyone can tell whose changes,
-/// whose session, whatever its random id (`207-Project Document and
-/// Sync.md`).
+/// whose session, whatever its random id
+/// (`207-Project Document and Sync.md`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Person {
     /// "Jules (laptop)".

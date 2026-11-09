@@ -341,9 +341,9 @@ impl TypedDataNode for DtnMeshPass {
 
         verify_vertex_buffers(&self.vertex_attributes, &self.vertex_buffers)?;
 
-        let (layouts, bindings) = self
-            .interface
-            .add_to_graph(graph, self.inputs, &label_prefix)?;
+        let (layouts, bindings) =
+            self.interface
+                .add_to_graph(graph, self.inputs, &label_prefix, &[])?;
 
         // TODO(Compiler) a renderer chaining one pass per mesh gets one copy of
         // these per mesh - identical shader modules, layouts and pipeline, since
@@ -391,9 +391,7 @@ impl TypedDataNode for DtnMeshPass {
             if let Some(pin) = self.depth_stencil_attachment {
                 render_pass.set_depth_stencil_attachment(pin.require_producer()?);
             }
-            for binding in bindings {
-                binding.add_to_render_pass(&mut render_pass)?;
-            }
+            render_pass.add_bindings(bindings)?;
             // Same list the layouts came from, so the Nth buffer binds the slot
             // the Nth layout describes.
             for slot in self.vertex_buffers {

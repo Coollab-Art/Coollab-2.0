@@ -7,6 +7,7 @@ use runtime::operations::prelude::*;
 /// per glyph, centered in `render_size`, with each glyph's translation, scale and
 /// rotation baked into the vertex positions.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpTextMesher)]
 pub struct DtnTextMesher {
     pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,

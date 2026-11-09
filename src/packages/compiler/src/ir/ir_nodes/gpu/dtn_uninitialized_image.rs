@@ -6,6 +6,7 @@ use runtime::operations::wgpu;
 
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
+#[data_node(op = OpUninitializedImage)]
 pub struct DtnUninitializedImage {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,

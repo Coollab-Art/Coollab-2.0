@@ -5,6 +5,7 @@ use runtime::operations::prelude::*;
 
 /// Parses raw bytes into a UTF-8 string.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpParseString)]
 pub struct DtnParseString {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,

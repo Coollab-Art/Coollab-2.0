@@ -1,6 +1,5 @@
-use crate::operations::input_pin::InputPin;
-use crate::operations::interpolation_filter::{DtyInterpolationFilter, InterpolationFilter};
-use runtime_derive::{EnumDataType, InputPins};
+use crate::operations::interpolation_filter::InterpolationFilter;
+use runtime_derive::EnumDataType;
 use utils::Rect;
 use values::EnumValueBridge;
 
@@ -8,12 +7,6 @@ use values::EnumValueBridge;
 pub struct ResizeBehaviour {
     pub placement: ResizePlacement,
     pub filter: InterpolationFilter,
-}
-
-#[derive(Clone, Debug, Hash, InputPins)]
-pub struct ResizeBehaviourPins {
-    pub placement: InputPin<DtyResizePlacement>,
-    pub filter: InputPin<DtyInterpolationFilter>,
 }
 
 /// How the source image is placed within the target area.

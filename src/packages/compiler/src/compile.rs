@@ -7,33 +7,29 @@ use runtime::operations::prelude::{DataType, FunctionId, Module, ModuleBuilder};
 use utils::Result;
 use utils::internal_error;
 
-/// **The whole compiler**: expand `node` into a fresh `IrGraph`, then codegen
-/// that into the module the runtime runs, `node` its entry function. Each
-/// *gated* container body (a switcher scene, a state's initial value, a
-/// `PerChannel` body) is a compilation unit of its own (`compile_unit`), a
-/// function of the module its container calls. A unit's own blackboard
-/// variables travel on its function (each `DtnVariable` carries its
-/// declaration), so a gated unit declares variables like any other.
-/// See `135-Dtn Nodes and Compiler Phases.md`, `85-IrGraph and OpList.md` and
-/// `222-Flat Module.md`.
+/// **The whole compiler**: expand `node`, then codegen it into the module the
+/// runtime runs, `node` its entry function. Each gated container's body is a
+/// function of that module of its own (`compile_unit`). See `222-Flat Module.md`.
 pub fn compile(node: Box<dyn ErasedDataNode>) -> Result<Module> {
     codegen(&expand(node)?)
 }
 
-/// One gated body: compiled into a function added to `builder`, with the
-/// functions it calls in turn.
+/// One gated body, verified to take `parameters` and return `outputs`, then
+/// compiled into a function added to `builder`, with the functions it calls
+/// in turn.
 pub(crate) fn compile_unit(
-    node: Box<dyn ErasedDataNode>,
+    node: &dyn ErasedDataNode,
+    parameters: &[DataType],
+    outputs: &[DataType],
     builder: &mut ModuleBuilder,
 ) -> Result<FunctionId> {
-    let function = codegen_function(&expand(node)?, builder)?;
+    verify_signature(node, parameters, outputs)?;
+    let function = codegen_function(&expand(node.clone_box())?, builder)?;
     builder.add(function)
 }
 
-/// The **expand** phase on its own: `node` into a fresh `IrGraph`, its output
-/// wired to the graph's. Callers that only want `compile` should use it instead;
-/// this exists for tooling that inspects the graph between the phases (the test
-/// runner's `--graph` dump).
+/// The expand phase alone: `node` into a fresh `IrGraph`, its output wired to
+/// the graph's, for inspecting the graph before codegen.
 pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
@@ -45,7 +41,7 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
 /// its declared input pins are the unit's *parameters* (the container feeds one
 /// per call, so they are legitimately unconnected - anything else unconnected is
 /// a codegen error), and its outputs are what the container reads back.
-pub fn verify_signature(
+fn verify_signature(
     node: &dyn DataNode,
     parameters: &[DataType],
     outputs: &[DataType],

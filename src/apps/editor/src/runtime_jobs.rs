@@ -1,6 +1,6 @@
 //! The jobs the runtime's ops hand off - a file read, a decode - run as
-//! tasks: one per job, on the lane its kind waits on (`228-Async Ops as
-//! Jobs.md`, `guidelines/tasks.md`).
+//! tasks: one per job, on the lane its kind waits on
+//! (`228-Async Ops as Jobs.md`, `guidelines/tasks.md`).
 
 use runtime::{Job, JobCompleter, JobHandle, JobLane, Spawn};
 use std::sync::Arc;

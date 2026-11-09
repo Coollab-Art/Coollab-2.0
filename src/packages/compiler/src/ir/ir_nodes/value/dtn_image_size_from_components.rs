@@ -8,6 +8,7 @@ use values::prelude::{IntMetadata, ValueMetadata};
 /// A dimension outside `ImageSize`'s range is a user error at execute; the pins'
 /// `min` keeps the editor from offering one in the first place.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpImageSizeFromComponents)]
 pub struct DtnImageSizeFromComponents {
     pub label: Option<String>,
     pub width: InputPin<DtyInt>,

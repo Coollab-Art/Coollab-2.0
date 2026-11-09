@@ -134,9 +134,9 @@ impl TypedDataNode for DtnFullscreenPass {
             .unwrap_or("Fullscreen Pass")
             .to_owned();
 
-        let (layouts, bindings) = self
-            .interface
-            .add_to_graph(graph, self.inputs, &label_prefix)?;
+        let (layouts, bindings) =
+            self.interface
+                .add_to_graph(graph, self.inputs, &label_prefix, &[])?;
 
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
@@ -169,9 +169,7 @@ impl TypedDataNode for DtnFullscreenPass {
             render_pass.add_color_attachment("color", color_attachment);
             // Bufferless: three vertices, no vertex or index buffer.
             render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
-            for binding in bindings {
-                binding.add_to_render_pass(&mut render_pass)?;
-            }
+            render_pass.add_bindings(bindings)?;
             graph.add_node(render_pass)
         };
         render_pass

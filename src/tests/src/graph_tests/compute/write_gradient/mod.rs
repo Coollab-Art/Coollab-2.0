@@ -8,25 +8,22 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
-use runtime::operations::prelude::ImageSizeComponent;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let render_size = graph.add_node(DtnRenderSize);
 
-    let dimension = |graph: &mut DataGraph, component| {
-        let mut extract = DtnImageSizeComponent::new(component);
-        extract.size.connect(render_size);
-        graph.add_node(extract)
+    let size = {
+        let mut size = DtnSplitImageSize::new();
+        size.size.connect(render_size);
+        graph.add_node(size)
     };
-    let width = dimension(&mut graph, ImageSizeComponent::Width);
-    let height = dimension(&mut graph, ImageSizeComponent::Height);
 
     let compute_pass = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
         pass.output_size()?.connect(render_size);
-        pass.invocation_count_x.connect(width);
-        pass.set_invocation_count_y(height);
+        pass.invocation_count_x.connect(size.width);
+        pass.set_invocation_count_y(size.height);
         graph.add_node(pass)
     };
 

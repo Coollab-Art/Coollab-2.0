@@ -7,6 +7,7 @@ use runtime::operations::prelude::*;
 /// clear value the pass clears the depth at its start; without one it loads
 /// (preserves) the incoming depth. See `128-Depth-Stencil Attachment.md`.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(op = OpDepthStencilAttachment)]
 pub struct DtnDepthStencilAttachment {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
