@@ -46,6 +46,34 @@ impl CallSite {
             _ => Self::Op(op),
         }
     }
+
+    /// The op of `function` at this site, if it still has one.
+    pub(crate) fn op_in(self, function: &Function) -> Option<OpIndex> {
+        match self {
+            CallSite::Authored(site) => function
+                .operations
+                .iter()
+                .position(|operation| {
+                    matches!(operation, Operation::Call(OpCall { site: Some(placed), .. }) if *placed == site)
+                })
+                .map(OpIndex),
+            // An op a node placed is found by its node: at its index, the
+            // site of the call is the node's, not this one.
+            CallSite::Op(op) => (op.0 < function.operations.len()
+                && Self::of(function, op) == self)
+                .then_some(op),
+        }
+    }
+}
+
+/// How a call was made: what a recompile finds its path again by
+/// (`SimulationState::carry_over`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CallOrigin {
+    /// The path of the call the op making it runs in.
+    pub parent: CallPath,
+    pub site: CallSite,
+    pub slot: usize,
 }
 
 /// What a simulation keeps between pulls. A step changes it - each call's
@@ -63,6 +91,9 @@ pub(crate) struct SimulationState {
     /// past is counted in.
     pub step_count: u64,
     pub(super) calls: HashMap<CallPath, CallMemory>,
+    /// How each call a step made was made: what a recompile finds a state's
+    /// call again by (`carry_over`).
+    pub(super) call_origins: HashMap<CallPath, CallOrigin>,
     pub states: StateStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
@@ -91,6 +122,7 @@ impl SimulationState {
             instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
             step_count: 0,
             calls: HashMap::new(),
+            call_origins: HashMap::new(),
             states: StateStore::default(),
             switchers: HashMap::new(),
             op_states: Mutex::default(),
@@ -156,6 +188,14 @@ impl StateAccess<'_> {
 
     pub fn is_step(&self) -> bool {
         matches!(self, StateAccess::Step(_))
+    }
+
+    /// Records how the call at `path` was made, in a step: only a step
+    /// writes the states a recompile carries over.
+    pub fn record_call(&mut self, path: CallPath, origin: CallOrigin) {
+        if let StateAccess::Step(state) = self {
+            state.call_origins.entry(path).or_insert(origin);
+        }
     }
 
     pub fn reborrow(&mut self) -> StateAccess<'_> {

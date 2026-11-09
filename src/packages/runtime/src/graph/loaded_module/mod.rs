@@ -1,11 +1,12 @@
 mod call_pull;
+mod carry_over;
 mod loaded_function;
 mod state;
 #[cfg(test)]
 mod tests;
 
 pub use state::CallPath;
-pub(crate) use state::{CallSite, SimulationState, StateAccess};
+pub(crate) use state::{CallOrigin, CallSite, SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};

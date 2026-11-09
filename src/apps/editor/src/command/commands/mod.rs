@@ -65,6 +65,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(project::OpenDialog),
         Box::new(project::SaveAsDialog),
         Box::new(preview::Recompile),
+        Box::new(preview::Restart),
         Box::new(image_export_dialog::Open),
         Box::new(image_export_dialog::Export),
         Box::new(image_export_dialog::ExportAndOverwrite),

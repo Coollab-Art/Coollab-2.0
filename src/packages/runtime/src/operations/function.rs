@@ -76,6 +76,31 @@ impl Function {
         Ok(called)
     }
 
+    /// The function the `slot`-th call of `op` calls (`GpuContext::call`):
+    /// a switcher's scene, then its transition; a per-channel body, whatever
+    /// the channel; a call's or a state read's one callee. `None` for a slot
+    /// the op never calls.
+    pub fn callee_at(&self, op: OpIndex, slot: usize) -> Option<FunctionId> {
+        match self.operations.get(op.0)? {
+            Operation::Switcher(switcher) => match switcher.scenes.get(slot) {
+                Some(scene) => Some(*scene),
+                None => switcher
+                    .transition
+                    .as_ref()
+                    .filter(|_| slot == switcher.scenes.len())
+                    .map(|transition| transition.function),
+            },
+            Operation::PerChannel(per_channel) => Some(per_channel.body),
+            Operation::Call(call) => (slot == 0).then_some(call.function),
+            Operation::StateRead(read) => self
+                .states
+                .get(&read.id)
+                .filter(|_| slot == 0)
+                .map(|state| state.initial),
+            _ => None,
+        }
+    }
+
     /// Every function this one calls: its ops' and each state's initial.
     pub fn callees(&self) -> Vec<FunctionId> {
         self.operations

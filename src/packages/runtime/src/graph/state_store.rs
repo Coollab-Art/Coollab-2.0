@@ -31,8 +31,13 @@ impl StateHistory {
     /// Append this step's value, then evict entries too old to ever answer a
     /// `steps_ago <= history_depth` lookup.
     fn write(&mut self, history_depth: NonZeroUsize, step: u64, value: KeyedData) {
-        self.history_depth = history_depth;
         self.entries.push(StateEntry { step, value });
+        self.keep_depth(history_depth, step);
+    }
+
+    /// Keeps `history_depth` steps of the past, as seen from step `step`.
+    fn keep_depth(&mut self, history_depth: NonZeroUsize, step: u64) {
+        self.history_depth = history_depth;
         // Future lookups query `target` in `[step - history_depth, step - 1]`
         // and resolve to the largest entry `<= target`. So we may drop
         // everything strictly older than the largest entry `<= step -
@@ -103,6 +108,24 @@ impl StateStore {
 
     pub fn history(&self, path: CallPath, id: StateId) -> Option<&StateHistory> {
         self.histories.get(&(path, id))
+    }
+
+    /// The histories of `previous` that `depth_kept` gives a depth, each
+    /// trimmed to it as seen from step `step`; the others dropped.
+    pub(crate) fn carried_over(
+        previous: StateStore,
+        step: u64,
+        mut depth_kept: impl FnMut(CallPath, StateId) -> Result<Option<NonZeroUsize>>,
+    ) -> Result<StateStore> {
+        let mut histories = HashMap::new();
+        for ((path, id), mut history) in previous.histories {
+            let Some(history_depth) = depth_kept(path, id)? else {
+                continue;
+            };
+            history.keep_depth(history_depth, step);
+            histories.insert((path, id), history);
+        }
+        Ok(StateStore { histories })
     }
 
     #[cfg(test)]
@@ -199,6 +222,27 @@ mod tests {
         assert!(history.sample(6).is_none()); // just below the boundary -> evicted
         assert_eq!(history.sample(7).unwrap().step, 7);
         assert_eq!(history.sample(8).unwrap().step, 8);
+    }
+
+    /// A history carried over to a shallower declaration keeps no more than
+    /// the new depth needs; one carried to no depth at all is dropped.
+    #[test]
+    fn a_history_carried_over_is_trimmed_to_its_new_depth() {
+        let mut store = StateStore::default();
+        let (kept, dropped) = (StateId(0), StateId(1));
+        for step in 1..=5 {
+            store.write(CallPath::entry(), kept, depth(4), step, dummy_value());
+            store.write(CallPath::entry(), dropped, depth(4), step, dummy_value());
+        }
+        let store = StateStore::carried_over(store, 5, |_, id| {
+            Ok((id == kept).then_some(depth(1)))
+        })
+        .unwrap();
+        assert!(store.history(CallPath::entry(), dropped).is_none());
+        let history = store.history(CallPath::entry(), kept).unwrap();
+        assert!(history.sample(3).is_none());
+        assert_eq!(history.sample(4).unwrap().step, 4);
+        assert!(history.sample_steps_ago(5, 2).is_none());
     }
 
     /// A read further back than the depth misses even when the entry it

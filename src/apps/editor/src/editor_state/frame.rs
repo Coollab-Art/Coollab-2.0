@@ -7,7 +7,8 @@ use super::graph::{Compiling, RuntimePreview};
 use crate::cleanup_prompt::show_cleanup_prompt;
 use crate::command::server::Server;
 use crate::command::{
-    CommandCompletion, CommandContext, CommandQueue, PaletteRow, commands, keymap,
+    CommandCompletion, CommandContext, CommandQueue, PaletteRow, RecompileRequest, commands,
+    keymap,
 };
 use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
@@ -146,6 +147,7 @@ impl EditorState {
         let dialog_parent = self.dialog_parent.as_deref();
         let debug_menu = &mut self.debug_menu;
         let last_compiled = &mut self.last_compiled;
+        let restart_on_next_compile = &mut self.restart_on_next_compile;
         let server = self.server.as_ref();
         let requests = &mut self.requests;
         let nodes_menu_request = &mut self.nodes_menu_request;
@@ -367,8 +369,11 @@ impl EditorState {
         }
         window_captures.append(&mut ctx.window_captures);
         ui_automation.asked(std::mem::take(&mut ctx.ui_tree_requests));
-        if ctx.recompile_requested {
+        if let Some(recompile) = ctx.recompile_requested {
             *last_compiled = None;
+            if recompile == RecompileRequest::Restarting {
+                *restart_on_next_compile = true;
+            }
         }
     }
 

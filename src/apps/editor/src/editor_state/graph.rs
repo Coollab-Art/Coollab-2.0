@@ -30,7 +30,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, Result, user_error};
+use utils::{Error, Result, ResultExt, user_error};
 use variables::prelude::{Blackboard, VariableStore};
 use web_time::Instant;
 
@@ -222,8 +222,11 @@ impl EditorState {
 
     /// A simulation built for a device lost since is installed too: the
     /// next render refuses it, and the graph compiles again. Nothing is
-    /// installed when its variables cannot be read.
-    fn apply_compiled(&mut self, simulation: Simulation) -> Result<()> {
+    /// installed when its variables cannot be read. It takes the state of
+    /// the simulation it replaces - a feedback trail goes on across an edit -
+    /// unless the user asked to restart; its variables start over either
+    /// way.
+    fn apply_compiled(&mut self, mut simulation: Simulation) -> Result<()> {
         // Seed the blackboard from the freshly declared variables: from here
         // the blackboard owns them, and the document provides their values.
         let mut blackboard = Blackboard::default();
@@ -231,10 +234,15 @@ impl EditorState {
         for (id, variable) in simulation.module().all_variables()? {
             blackboard.register(id.clone(), variable.clone());
         }
+        let restart = std::mem::take(&mut self.restart_on_next_compile);
+        let carried = match self.gpu_lane.preview.take() {
+            Some(previous) if !restart => simulation.take_state_from(previous),
+            _ => Ok(()),
+        };
         self.gpu_lane.preview = Some(simulation);
         self.gpu_lane.blackboard = blackboard;
         self.project_authored_values();
-        Ok(())
+        carried.context("keeping the preview's state across the recompile")
     }
 
     /// Fills the variables the graph reads its unwired value pins through

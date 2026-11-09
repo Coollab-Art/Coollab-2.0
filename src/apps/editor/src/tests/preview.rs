@@ -1,5 +1,7 @@
+use super::library_copies::render;
 use super::place;
 use crate::command::commands;
+use crate::document::NodeId;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -42,6 +44,38 @@ fn screenshots_answer_a_png_of_the_expected_size() {
             (720.0 * pixels_per_point) as u32
         )
     );
+}
+
+/// An edit of the graph keeps the trail the preview drew; a restart starts
+/// it over.
+#[test]
+fn an_edit_keeps_the_previews_state_and_a_restart_empties_it() {
+    let mut editor = TestEditor::new();
+    let unrelated = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
+    let trail = place(&mut editor, "trail.fs", Pos2::ZERO);
+    for _ in 0..32 {
+        editor.step();
+    }
+    let drawn = trail_red(&mut editor, trail);
+
+    editor
+        .run_command(commands::graph::Delete {
+            nodes: vec![unrelated],
+            wires: vec![],
+            bridges: vec![],
+        })
+        .unwrap();
+    editor.settle();
+    assert!(trail_red(&mut editor, trail) >= drawn);
+
+    editor.run_command(commands::preview::Restart).unwrap();
+    editor.settle();
+    assert!(trail_red(&mut editor, trail) < drawn);
+}
+
+/// How many steps the trail kept, in 64ths of its red.
+fn trail_red(editor: &mut TestEditor, trail: NodeId) -> u8 {
+    render(editor, trail).get_pixel(0, 0).0[0]
 }
 
 fn png_dimensions(completion: utils::Result<CommandCompletion>) -> (u32, u32) {

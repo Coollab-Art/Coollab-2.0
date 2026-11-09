@@ -139,6 +139,12 @@ impl<'a> GpuContext<'a> {
     ) -> Result<CallOutcome> {
         let site = CallSite::of(self.scope.function, self.scope.op);
         let path = self.scope.path.child(site, slot);
+        let origin = CallOrigin {
+            parent: self.scope.path,
+            site,
+            slot,
+        };
+        self.scope.state.record_call(path, origin);
         let pulled = self.scope.module.pull(
             self.scope.state.reborrow(),
             function,

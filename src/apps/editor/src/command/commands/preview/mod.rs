@@ -2,9 +2,11 @@
 //! output at a size, into a file or not, is `render.*`.
 
 pub(in crate::command) mod recompile;
+pub(in crate::command) mod restart;
 pub(in crate::command) mod screenshot;
 
 pub use recompile::Recompile;
+pub use restart::Restart;
 pub use screenshot::Screenshot;
 
 use crate::command::{Availability, CommandContext};

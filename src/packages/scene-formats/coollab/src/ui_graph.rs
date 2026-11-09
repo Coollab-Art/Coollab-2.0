@@ -191,6 +191,7 @@ mod tests {
     use isf::IsfSource;
     use runtime::operations::Module;
     use scene_format::CallableScene;
+    use std::collections::BTreeSet;
     use std::path::Path;
     use std::sync::Arc;
 
@@ -407,6 +408,30 @@ void main() { gl_FragColor = not_declared_anywhere; }
         // The graph's own, and the ISF's, the same whether it is placed once
         // or twice.
         assert_eq!(function_count(&twice), function_count(&alone));
+    }
+
+    /// A scene's states are named after what they are, not after the scene:
+    /// renamed, it declares the same ones, and a recompile keeps them.
+    #[test]
+    fn renaming_a_scene_keeps_its_state_ids() {
+        let state_ids = |name: &str| {
+            let isf = IsfSource::read_beside(Path::new("nowhere"), name, TRAIL).unwrap();
+            let mut scenes = CallableScenes::new();
+            scenes.insert(TRAIL_ID, CallableScene::from_source(name, 0, isf));
+            let ui_graph = UiGraph {
+                nodes: vec![ui_node(TRAIL_ID, "trail")],
+                connections: vec![],
+                root: UiNodeIndex(0),
+            };
+            let module = compile_against(&ui_graph, &scenes).unwrap();
+            module
+                .functions()
+                .flat_map(|(_, function)| function.states.keys().copied().collect::<Vec<_>>())
+                .collect::<BTreeSet<_>>()
+        };
+        let before = state_ids("trail.fs");
+        assert!(!before.is_empty());
+        assert_eq!(state_ids("renamed.fs"), before);
     }
 
     /// The `CallableScenes` a project hands every build share each scene's

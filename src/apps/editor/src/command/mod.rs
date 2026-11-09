@@ -364,6 +364,16 @@ pub enum CoalesceKey {
     },
 }
 
+/// What a command asks of the preview's next compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecompileRequest {
+    /// The simulation it compiles takes the state of the one it replaces.
+    KeepingState,
+    /// The simulation starts over: its states, its step count and its
+    /// variables fresh.
+    Restarting,
+}
+
 /// Everything a command may touch. Built once per command by the app; the
 /// history is reachable only through the methods below, so a command cannot
 /// bypass the entry being recorded for it.
@@ -396,7 +406,7 @@ pub struct CommandContext<'a> {
     /// only logs to the console.
     pub log: Option<&'a LogSession>,
     /// Recompile the preview once this frame's commands have run.
-    pub recompile_requested: bool,
+    pub recompile_requested: Option<RecompileRequest>,
     /// `window.screenshot`s waiting for this frame to be painted.
     pub window_captures: Vec<WindowCaptureSender>,
     /// `window.ui_tree`s and `window.click`s waiting for the next frame's
@@ -460,7 +470,7 @@ impl<'a> CommandContext<'a> {
             tasks,
             errors,
             log,
-            recompile_requested: false,
+            recompile_requested: None,
             window_captures: Vec::new(),
             ui_tree_requests: Vec::new(),
             ui,

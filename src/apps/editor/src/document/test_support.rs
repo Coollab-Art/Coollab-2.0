@@ -63,6 +63,27 @@ pub const GENERATOR: &str = r#"/*
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
+/// Feeds itself back: each step adds 1/64 to the red of its `PERSISTENT`
+/// buffer, so its red counts the steps it kept.
+pub const TRAIL: &str = r#"/*
+{
+  "DESCRIPTION": "trail",
+  "CATEGORIES": [],
+  "INPUTS": [],
+  "PASSES": [
+    { "TARGET": "trail", "PERSISTENT": true },
+    {}
+  ]
+}
+*/
+void main() {
+    vec4 previous = IMG_THIS_PIXEL(trail);
+    gl_FragColor = PASSINDEX == 0
+        ? previous + vec4(1.0 / 64.0, 0.0, 0.0, 0.0)
+        : vec4(previous.r, 0.0, 0.0, 1.0);
+}
+"#;
+
 /// Valid ISF metadata around GLSL that does not compile: the user's
 /// mistake, not a bug of ours.
 pub const BROKEN: &str = r#"/*
@@ -100,6 +121,9 @@ pub fn library() -> SceneLibrary {
         .unwrap();
     library
         .add_or_replace_isf(&def_id("broken.fs"), BROKEN.into())
+        .unwrap();
+    library
+        .add_or_replace_isf(&def_id("trail.fs"), TRAIL.into())
         .unwrap();
     library
 }

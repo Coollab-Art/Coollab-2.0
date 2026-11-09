@@ -104,6 +104,26 @@ impl Simulation {
         Ok(())
     }
 
+    /// Takes what of `previous` - the simulation this one replaces, its graph
+    /// edited and compiled again - still has a place in this one, not
+    /// stepped yet: its states, its step count, its jobs in flight
+    /// (`SimulationState::carry_over`). Nothing from a simulation built for
+    /// another device, whose allocations are gone. Its variables are the
+    /// caller's, which this leaves be.
+    pub fn take_state_from(&mut self, previous: Simulation) -> Result<()> {
+        let Simulation {
+            loaded,
+            state,
+            generation,
+            ..
+        } = previous;
+        if generation != self.generation {
+            return Ok(());
+        }
+        self.state
+            .carry_over(state, loaded.module(), self.loaded.module())
+    }
+
     /// What the simulation was instantiated from: what to instantiate again
     /// after a device loss.
     pub fn module(&self) -> &Arc<Module> {

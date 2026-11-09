@@ -124,6 +124,7 @@ registry! {
     entry!(palette::close::Close),
     entry!(preview::screenshot::Screenshot),
     debug_entry!(preview::recompile::Recompile),
+    entry!(preview::restart::Restart),
     entry!(render::image::Image),
     entry!(render::export_image::ExportImage),
     entry!(render::export_image_and_overwrite::ExportImageAndOverwrite),
