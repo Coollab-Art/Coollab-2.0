@@ -15,7 +15,7 @@ use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Module;
-use runtime::{Runtime, register_system_variables};
+use runtime::{Runtime, seeded_blackboard};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
@@ -73,7 +73,7 @@ pub(super) fn run_single_variant(
         },
     };
 
-    // Each variant simulates the function afresh, so no state - a feedback
+    // Each variant instantiates its own simulation, so no state - a feedback
     // ring, a switcher's scene - carries over from the variant before. In
     // benchmark mode the caches go too, so each test starts fair.
     if config.benchmark {
@@ -83,19 +83,19 @@ pub(super) fn run_single_variant(
     let instantiate_start = config.benchmark.then(Instant::now);
 
     let mut blackboard = match build_test_blackboard(module, variant) {
-        Ok(b) => b,
-        Err(e) => {
-            results.push(failed(None, describe_error(&e)));
+        Ok(blackboard) => blackboard,
+        Err(error) => {
+            results.push(failed(None, describe_error(&error)));
             return (results, timing);
         }
     };
 
     let mut simulation = match runtime.instantiate(module.clone()) {
         Ok(simulation) => simulation,
-        Err(e) => {
+        Err(error) => {
             results.push(failed(
                 None,
-                format!("Failed to instantiate: {}", describe_error(&e)),
+                format!("Failed to instantiate: {}", describe_error(&error)),
             ));
             return (results, timing);
         }
@@ -253,13 +253,7 @@ fn render_size(
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
 /// the variant's variable overrides.
 fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboard> {
-    let mut blackboard = Blackboard::default();
-
-    register_system_variables(&mut blackboard);
-    // Every unit's declarations, the root's and each gated body's.
-    for (id, variable) in module.all_variables()? {
-        blackboard.register(id.clone(), variable.clone());
-    }
+    let mut blackboard = seeded_blackboard(module)?;
     blackboard.for_each_mut(&mut |_, named_variable| {
         match &mut named_variable.value {
             ValueWithMetadata::Date(value, metadata) => {

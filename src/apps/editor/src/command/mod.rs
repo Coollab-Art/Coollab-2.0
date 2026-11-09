@@ -178,10 +178,13 @@ impl Serialize for CommandOutput {
     }
 }
 
-/// Where `preview.screenshot` gets its pixels. A trait so the command
-/// layer depends on "a preview can be read back", not on the runtime.
+/// Where `preview.screenshot` gets its pixels, and what the `preview.*`
+/// commands ask of the preview. A trait so the command layer depends on "a
+/// preview can be read back", not on the runtime.
 pub trait PreviewSource {
     fn has_preview(&self) -> bool;
+    /// Whether a compile has landed: what restarting the preview needs.
+    fn has_simulation(&self) -> bool;
     /// The task that hands back a PNG of the last rendered frame, whose
     /// readback is submitted now.
     fn last_frame(&mut self) -> Result<GraphPng>;
@@ -375,7 +378,7 @@ pub struct CommandContext<'a> {
     pub palette: &'a mut Palette,
     pub image_export_dialog: &'a mut ImageExportDialog,
     pub node_ids: &'a mut NodeIdMinter,
-    /// What `preview.screenshot` reads.
+    /// What the `preview.*` commands read.
     pub preview: &'a mut dyn PreviewSource,
     /// Where closing the editor stands, which `process.quit` moves on.
     pub quit: &'a mut Quit,

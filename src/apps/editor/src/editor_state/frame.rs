@@ -88,7 +88,7 @@ impl EditorState {
         let warning = Error::merged(
             "the preview renders with warnings",
             self.gpu_lane
-                .preview
+                .simulation
                 .as_ref()
                 .map(Simulation::warnings)
                 .unwrap_or_default(),
@@ -149,10 +149,11 @@ impl EditorState {
         let server = self.server.as_ref();
         let requests = &mut self.requests;
         let nodes_menu_request = &mut self.nodes_menu_request;
-        let preview = self.preview.as_ref();
+        let preview_texture = self.preview_texture.as_ref();
         let mut preview_source = RuntimePreview {
             runtime: &mut self.gpu_lane.runtime,
-            preview,
+            preview_texture,
+            has_simulation: self.gpu_lane.simulation.is_some(),
         };
         let preview_size = &mut self.preview_size;
         let errors = &mut self.errors;
@@ -222,7 +223,7 @@ impl EditorState {
             node_graph,
             document,
             commands,
-            preview,
+            preview_texture,
             preview_size,
             errors,
             origins,

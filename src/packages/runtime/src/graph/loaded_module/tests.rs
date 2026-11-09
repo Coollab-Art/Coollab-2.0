@@ -7,7 +7,7 @@ use crate::operations::{
     OpMatchOption, OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
-use crate::{Runtime, Simulation, register_system_variables};
+use crate::{Runtime, Simulation, system_blackboard};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::time::Duration;
@@ -266,12 +266,6 @@ fn output_of_pull(pulled: Result<Pulled>) -> PulledOutput {
     output
 }
 
-fn blackboard() -> Blackboard {
-    let mut blackboard = Blackboard::default();
-    register_system_variables(&mut blackboard);
-    blackboard
-}
-
 #[test]
 fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let mut sources = Vec::new();
@@ -287,7 +281,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(function)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
     assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
 }
@@ -371,7 +365,7 @@ fn a_second_simulation_of_a_module_warms_nothing() {
 #[test]
 fn a_recompiled_function_runs_nothing_once_its_key_is_asked_for_again() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     blackboard.register(
         VariableId("tint".to_owned()),
         NamedVariable {
@@ -407,7 +401,7 @@ fn a_variable_change_reruns_only_its_consumers() {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     blackboard.register(
         VariableId("tint".to_owned()),
         NamedVariable {
@@ -468,7 +462,7 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
     let simulation = runtime
         .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     blackboard.register(
         VariableId("scene".to_owned()),
         NamedVariable {
@@ -595,7 +589,7 @@ fn an_unselected_switcher_scene_never_executes() {
     let mut simulation = runtime
         .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     frame(&mut runtime, &mut simulation, &mut blackboard);
     frame(&mut runtime, &mut simulation, &mut blackboard);
 }
@@ -641,7 +635,7 @@ fn a_file_with_no_content_hash_warmed_at_instantiation_is_not_read_again_by_the_
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(load_manifest(None)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
-    step(&mut runtime, &mut simulation, &mut blackboard());
+    step(&mut runtime, &mut simulation, &mut system_blackboard());
     assert_eq!(simulation.state.executed_ops(), []);
 }
 
@@ -872,7 +866,7 @@ fn render_size_feedback() -> Arc<Module> {
 /// frames, with an export at `export_size` rendered after each step.
 fn shown_keys(runtime: &mut Runtime, export_size: Option<ImageSize>) -> Vec<Key> {
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     (0..3)
         .map(|_| {
             step(runtime, &mut simulation, &mut blackboard);
@@ -896,7 +890,7 @@ fn an_export_between_two_frames_leaves_the_next_one_as_it_would_have_been() {
 fn a_render_at_the_size_of_the_step_runs_nothing() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     step(&mut runtime, &mut simulation, &mut blackboard);
     let stepped = simulation.state.executed_ops();
     render_at(&mut runtime, &simulation, &blackboard, size());
@@ -914,7 +908,7 @@ fn two_functions_reading_one_state_with_two_initials_show_two_values() {
     let mut green = runtime
         .instantiate(reading_a_state(green(), None, 1))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     // Twice: a key asked for in a second step is published.
     pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
     let red_shown = pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
@@ -931,7 +925,7 @@ fn a_read_past_the_depth_shows_the_initial_and_warns() {
     let mut simulation = runtime
         .instantiate(reading_a_state(red(), Some(green()), 2))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     for _ in 0..3 {
         let shown = pixel_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
         assert_eq!(shown, [255, 0, 0, 255]);
@@ -994,7 +988,7 @@ fn an_animated_output_leaves_nothing_in_the_store() {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = blackboard();
+    let mut blackboard = system_blackboard();
     blackboard.register(
         VariableId("tint".to_owned()),
         NamedVariable {
@@ -1081,7 +1075,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
 fn two_calls_of_one_function_keep_two_states() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(two_calls_of_one_scene()).unwrap();
-    frame(&mut runtime, &mut simulation, &mut blackboard());
+    frame(&mut runtime, &mut simulation, &mut system_blackboard());
     assert_eq!(simulation.state.states.history_count(), 2);
 }
 

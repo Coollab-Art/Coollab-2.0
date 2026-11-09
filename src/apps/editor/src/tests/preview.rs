@@ -119,8 +119,43 @@ fn reopening_a_project_starts_its_preview_over() {
     assert!(trail_red(&mut editor, trail) < drawn);
 }
 
+/// Opening the project already open shows nothing of the preview it
+/// replaces, and compiles again once a node is previewed.
+#[test]
+fn reopening_the_open_project_compiles_its_preview_again() {
+    let mut editor = TestEditor::new();
+    let trail = place(&mut editor, "trail.fs", Pos2::ZERO);
+    editor.settle();
+
+    editor
+        .run_command(commands::project::Open {
+            path: folder(&editor).join(MANIFEST),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(matches!(
+        editor.run_command(commands::preview::Screenshot),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
+    trail_red(&mut editor, trail);
+}
+
+/// A restart with nothing compiled would do nothing, so it says why instead.
+#[test]
+fn restarting_before_anything_compiled_is_unavailable() {
+    let mut editor = TestEditor::new();
+    assert!(matches!(
+        editor.run_command(commands::preview::Restart),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
+}
+
 /// How far the trail got: the red of its buffer, which rises by about 4
-/// each step it kept.
+/// each step it kept. A pixel, against `guidelines/editor.md`'s "assert
+/// logical facts", on purpose: the state kept or emptied lives in a GPU
+/// buffer, only observable in what it renders, and Time and FrameIndex
+/// restart either way. The tests compare it with itself, so a restyle of the
+/// trail keeps them meaningful.
 fn trail_red(editor: &mut TestEditor, trail: NodeId) -> u8 {
     render(editor, trail).get_pixel(0, 0).0[0]
 }

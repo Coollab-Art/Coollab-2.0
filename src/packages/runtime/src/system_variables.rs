@@ -5,6 +5,8 @@
 //! their consumption, and the ID strings are shared via the consts below rather
 //! than restated at each use site.
 
+use crate::operations::Module;
+use utils::Result;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -17,10 +19,25 @@ pub const GLOBAL_TIME_SPEED_ID: &str = "/Exposed/global_time_speed";
 /// `obsidian-vault/Coollab/Frame Index.md`.
 pub const FRAME_INDEX_ID: &str = "/Exposed/frame_index";
 
-/// Register the system variables on a blackboard. The blackboard owner calls
-/// this before seeding the graph's own declared variables; a step errors if
-/// they are missing.
-pub fn register_system_variables(store: &mut dyn VariableStore) {
+/// The blackboard a simulation of `module` steps with: the system variables,
+/// and every variable `module` declares, as it declares them.
+pub fn seeded_blackboard(module: &Module) -> Result<Blackboard> {
+    let mut blackboard = system_blackboard();
+    for (id, variable) in module.all_variables()? {
+        blackboard.register(id.clone(), variable.clone());
+    }
+    Ok(blackboard)
+}
+
+/// A blackboard holding only the system variables, which a step errors
+/// without.
+pub fn system_blackboard() -> Blackboard {
+    let mut blackboard = Blackboard::default();
+    register_system_variables(&mut blackboard);
+    blackboard
+}
+
+fn register_system_variables(store: &mut dyn VariableStore) {
     store.register(
         VariableId(DATE_ID.to_owned()),
         NamedVariable {

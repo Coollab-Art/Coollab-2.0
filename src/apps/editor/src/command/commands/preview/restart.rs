@@ -7,8 +7,8 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Start the preview over, as it was compiled: its feedback trails and its
-/// other states emptied, its Time and FrameIndex back to 0. An edit of the
-/// graph keeps its states, and restarts Time and FrameIndex too.
+/// other states emptied, its Time and FrameIndex back to 0. Unlike a
+/// recompile, which keeps the states and only resets Time and FrameIndex.
 #[derive(Deserialize, JsonSchema)]
 pub struct Restart;
 
@@ -18,8 +18,15 @@ impl Command for Restart {
         Ok(CommandOutput::Nothing.into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
-        Availability::Available
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        if ctx.preview.has_simulation() {
+            Availability::Available
+        } else {
+            Availability::Unavailable {
+                reason: "nothing is compiled yet: the preview restarts once its graph compiles"
+                    .to_owned(),
+            }
+        }
     }
 
     fn display_name(&self) -> String {

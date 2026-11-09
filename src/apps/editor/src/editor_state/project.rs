@@ -23,7 +23,7 @@ impl EditorState {
         folder: PathBuf,
         is_untitled: bool,
         opened: Opened,
-        scenes: CallableScenes,
+        callable_scenes: CallableScenes,
     ) -> Result<()> {
         let Opened {
             id,
@@ -33,7 +33,7 @@ impl EditorState {
             heartbeats,
             consolidation,
         } = opened;
-        let mut document = Document::from_loro(loro, scenes)?;
+        let mut document = Document::from_loro(loro, callable_scenes)?;
         let written = document.own_change_count();
         // Who this session is, for the others; and a scene to place nodes
         // in, which a project always has. Made after `written`, so they are
@@ -78,15 +78,16 @@ impl EditorState {
         self.document = document;
         // What it showed was the other project's.
         self.node_graph = NodeGraphState::new();
-        // Its first compile takes no state from the other project's.
-        self.gpu_lane.preview = None;
+        // Its first compile takes no state from the other project's, and
+        // happens even when the same project is opened again.
+        self.drop_simulation();
         self.copied_assets.clear();
         self.copies_looked_for_at = None;
         self.project_watch = None;
         self.watch_looked_for_at = None;
         self.origins = Origins::default();
         self.failed_copies_in.clear();
-        self.projects.current = Some(project);
+        self.make_current(project);
         self.update_session();
         self.share_missing_files();
         for warning in warnings {
@@ -170,7 +171,7 @@ impl EditorState {
         if let Some(previous) = &mut self.projects.current {
             session.carry_conflicts(previous.session_mut());
         }
-        self.projects.current = Some(Project::new(
+        self.make_current(Project::new(
             folder,
             FolderState::Created,
             false,
@@ -180,5 +181,12 @@ impl EditorState {
             self.tasks.now(),
         ));
         Ok(())
+    }
+
+    /// The files the preview reads by a relative path are relative to the
+    /// open project's folder.
+    fn make_current(&mut self, project: Project) {
+        self.gpu_lane.runtime.set_files_root(project.folder());
+        self.projects.current = Some(project);
     }
 }

@@ -33,7 +33,7 @@ pub struct Preview {
 )]
 pub fn show_preview(
     ui: &mut egui::Ui,
-    preview: Option<&Preview>,
+    preview_texture: Option<&Preview>,
     preview_size: &mut Option<ImageSize>,
     errors: &Errors,
     commands: &mut CommandQueue,
@@ -47,8 +47,8 @@ pub fn show_preview(
         (available.y * ui.ctx().pixels_per_point()) as u32,
     ));
 
-    if let Some(preview) = preview {
-        egui::Image::from_texture((preview.texture_id, available))
+    if let Some(preview_texture) = preview_texture {
+        egui::Image::from_texture((preview_texture.texture_id, available))
             .fit_to_exact_size(available)
             .paint_at(ui, ui.max_rect());
     }

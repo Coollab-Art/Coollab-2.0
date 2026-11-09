@@ -53,4 +53,4 @@ pub use jobs::{
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};
-pub use system_variables::{DATE_ID, register_system_variables};
+pub use system_variables::{DATE_ID, seeded_blackboard, system_blackboard};

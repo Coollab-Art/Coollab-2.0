@@ -9,23 +9,15 @@
 //!
 //! The `Runtime` shares the wgpu device egui draws with and holds what every
 //! simulation shares; the editor owns the preview's `Simulation`, stepped
-//! and rendered synchronously on the UI thread, right before egui; compiling
-//! runs as a task on the Cpu lane (see `graph`). That is the simplest shape,
-//! deliberately, not the settled one - the runtime redesign's later steps
-//! split step from render (see `obsidian-vault/Coollab/Runtime.md`).
+//! and rendered on the UI thread at the display's cadence, right before egui;
+//! compiling runs as a task on the Cpu lane (see `graph`). An export renders
+//! this same simulation rather than stepping its own (`228-Async Ops as Jobs.md`).
 //!
 //! The UI thread owns the task system's Main and Gpu lanes, and polls them
 //! every frame: Main before the UI, handing its slices the `EditorState`
 //! itself (a task applies its result by issuing a command, or by reaching
 //! what no command can); Gpu right after the live render, handing its slices
 //! the [`GpuLane`]: the `Runtime`, the preview's simulation and its variables.
-//!
-//! What the editor owns lives here; the frame's steps in `frame`; keeping the
-//! preview compiled and rendered in `graph`; drawing the UI into a texture in
-//! `painting`; switching and saving the project in `project`, the files it
-//! uses in `project_files`, its other sessions in `sessions`, the linked
-//! files they miss in `shared_files`; answering `window.ui_tree` / `window.click` in
-//! `ui_automation`; what tests read in `test_access`.
 
 mod dispatch;
 mod frame;
@@ -47,7 +39,7 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use coollab_scenes::SceneLibrary;
-use runtime::{Runtime, Simulation, register_system_variables};
+use runtime::{Runtime, Simulation, system_blackboard};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 use web_time::Instant;
@@ -147,7 +139,7 @@ pub struct EditorState {
     /// says so once in the log.
     server: Option<Server>,
     node_graph: NodeGraphState,
-    /// What the runtime's function was last compiled from. Recompiling when
+    /// What the preview's module was last compiled from. Recompiling when
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
@@ -189,7 +181,7 @@ pub struct EditorState {
     /// The runtime, the preview's simulation and its variables: what the
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
-    preview: Option<Preview>,
+    preview_texture: Option<Preview>,
     /// Since when the preview shows, in part, what stands in for a file
     /// still loading - a previous image, a placeholder - while one is.
     preview_loading_since: Option<Instant>,
@@ -348,8 +340,6 @@ impl EditorState {
                 roots: scene_library.roots().clone(),
             })?;
         }
-        let mut blackboard = Blackboard::default();
-        register_system_variables(&mut blackboard);
         load_debug_options(&directories.user, &mut errors, &mut toasts);
         let mut problems = Vec::new();
         let settings = Settings::load(&directories, &tasks, &mut problems)?;
@@ -406,10 +396,10 @@ impl EditorState {
             compiling: None,
             gpu_lane: GpuLane {
                 runtime,
-                preview: None,
-                blackboard,
+                simulation: None,
+                blackboard: system_blackboard(),
             },
-            preview: None,
+            preview_texture: None,
             preview_loading_since: None,
             preview_size: None,
             errors,
@@ -511,12 +501,12 @@ fn load_debug_options(user_directory: &Path, errors: &mut Errors, toasts: &mut T
 
 /// What a Gpu-lane slice is handed: the shared `Runtime`, and the preview's
 /// simulation with the variables it renders with, for a job that renders the
-/// preview itself (an export). `preview` is `None` until a compile landed.
+/// preview itself (an export). `simulation` is `None` until a compile landed.
 /// One owned struct because the lane's resource must be `'static`
 /// (`216-Shared Runtime and Simulation.md`).
 pub struct GpuLane {
     pub runtime: Runtime,
-    pub preview: Option<Simulation>,
+    pub simulation: Option<Simulation>,
     pub blackboard: Blackboard,
 }
 

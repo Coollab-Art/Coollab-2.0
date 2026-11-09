@@ -181,7 +181,7 @@ fn update_time(
         // time, so a missing one is that app's bug, not the user's.
         _ => {
             return Err(internal_error!(
-                "the global_time_speed system variable is missing or not a Float - register it via register_system_variables before updating variables"
+                "the global_time_speed system variable is missing or not a Float - seed the blackboard with `system_blackboard` or `seeded_blackboard`"
             ));
         }
     };
@@ -189,7 +189,7 @@ fn update_time(
     variables.for_each_mut(&mut |_, named_variable| {
         if let ValueWithMetadata::Time(value, metadata) = &mut named_variable.value {
             // Skip the first increment so the first frame sees time=0 (ISF spec).
-            // Also reset by Switcher on scene change.
+            // Also reset by `reset_clocks`.
             if !value.has_been_updated {
                 value.has_been_updated = true;
                 return;

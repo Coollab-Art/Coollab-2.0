@@ -24,7 +24,7 @@ pub struct TabViewerImpl<'a> {
     /// Where every tab puts what the user asked for. Read-only document,
     /// write-only commands: no tab changes anything directly.
     pub commands: &'a mut CommandQueue,
-    pub preview: Option<&'a Preview>,
+    pub preview_texture: Option<&'a Preview>,
     pub preview_size: &'a mut Option<ImageSize>,
     pub errors: &'a Errors,
     /// What the files the project's scenes came from hold now.
@@ -54,7 +54,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::Preview => {
                 show_preview(
                     ui,
-                    self.preview,
+                    self.preview_texture,
                     self.preview_size,
                     self.errors,
                     self.commands,

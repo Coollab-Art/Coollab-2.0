@@ -2,12 +2,12 @@
 //! Whether egui builds that tree is the host's call (`wants_accesskit`): it
 //! also knows whether a screen reader is reading it.
 
-use utils::lock;
 use super::EditorState;
 use crate::command::{CommandOutput, FrameAnswerSender};
 use crate::ui_tree::{UiTree, UiTreeRequest};
 use egui::accesskit::{ActionRequest, TreeUpdate};
 use std::sync::{Arc, Mutex};
+use utils::lock;
 
 /// The commands waiting on a frame. Each is answered from a frame drawn
 /// entirely after it was asked, so it sees what every earlier command did

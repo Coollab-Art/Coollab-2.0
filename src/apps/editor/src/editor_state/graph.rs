@@ -1,9 +1,9 @@
 //! Keeping the preview in step with the document: recompiling when what the
-//! compiled function depends on changes, and rendering one frame of it.
+//! compiled module depends on changes, and rendering one frame of it.
 //!
 //! The compile runs as a task on the Cpu lane, so an edit never stalls the UI
 //! thread: the frame that sees the change starts it, and the frame that sees
-//! it done swaps the function in. In between the last good frame stays up,
+//! it done installs the simulation. In between the last good frame stays up,
 //! with a spinner once the wait is long enough to notice.
 
 use super::EditorState;
@@ -18,11 +18,8 @@ use crate::scene_library::{NodeFileChange, apply_node_file_changes};
 use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
-use runtime::operations::Module;
 use runtime::operations::prelude::DataType;
-use runtime::{
-    Evaluation, EvaluationMode, Runtime, RuntimeHandle, Simulation, register_system_variables,
-};
+use runtime::{Evaluation, EvaluationMode, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -31,8 +28,8 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, Result, user_error};
-use variables::prelude::{Blackboard, VariableStore};
+use utils::{Error, Result, internal_error, user_error};
+use variables::prelude::VariableStore;
 use web_time::Instant;
 
 /// The node a build error points at, if it points at one: `AtNode` is only
@@ -159,9 +156,6 @@ impl EditorState {
                 .fix("turn off Fault: Compile error in the Debug menu");
             return self.fail_to_start_compile(error, Some(Location::node(root)));
         }
-        if let Some(project) = &self.projects.current {
-            self.gpu_lane.runtime.set_files_root(project.folder());
-        }
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
             callable_scenes: self.document.callable_scenes().clone(),
@@ -204,7 +198,7 @@ impl EditorState {
         match end {
             TaskEnd::Done((simulation, warnings)) => {
                 self.show_scene_warnings(warnings, &node_ids);
-                match self.apply_compiled(simulation) {
+                match self.install_simulation(simulation) {
                     Ok(()) => self.errors.clear_status(&StatusKey::Compile),
                     Err(error) => self.errors.set_status(StatusKey::Compile, error, None),
                 }
@@ -254,9 +248,9 @@ impl EditorState {
     /// installed when its variables cannot be read. It takes the state of
     /// the simulation it replaces - a feedback trail goes on across an edit -
     /// or, when that fails, which is reported, starts over.
-    fn apply_compiled(&mut self, mut simulation: Simulation) -> Result<()> {
+    fn install_simulation(&mut self, mut simulation: Simulation) -> Result<()> {
         let blackboard = seeded_blackboard(simulation.module())?;
-        if let Some(previous) = self.gpu_lane.preview.take()
+        if let Some(previous) = self.gpu_lane.simulation.take()
             && let Err(error) = simulation.take_state_from(previous)
         {
             self.errors.report(
@@ -264,10 +258,27 @@ impl EditorState {
                 None,
             );
         }
-        self.gpu_lane.preview = Some(simulation);
+        self.gpu_lane.simulation = Some(simulation);
         self.gpu_lane.blackboard = blackboard;
-        self.project_authored_values();
         Ok(())
+    }
+
+    /// Forgets the preview's simulation, the key it was compiled from and a
+    /// compile still in flight, so the next frame compiles afresh and nothing
+    /// of the old one lands.
+    pub(super) fn drop_simulation(&mut self) {
+        self.gpu_lane.simulation = None;
+        self.last_compiled = None;
+        self.compiling = None;
+        self.drop_preview_texture();
+    }
+
+    /// Frees the texture the preview handed egui, which egui never frees on
+    /// its own.
+    fn drop_preview_texture(&mut self) {
+        if let Some(preview_texture) = self.preview_texture.take() {
+            self.egui_renderer.free_texture(&preview_texture.texture_id);
+        }
     }
 }
 
@@ -275,7 +286,7 @@ impl GpuLane {
     /// Starts the preview over on the module it runs, its variables seeded
     /// afresh: the next frame projects the document's values onto them.
     pub(super) fn restart_preview(&mut self) -> Result<()> {
-        let Some(simulation) = &mut self.preview else {
+        let Some(simulation) = &mut self.simulation else {
             return Ok(()); // Nothing compiled yet.
         };
         self.blackboard = seeded_blackboard(simulation.module())?;
@@ -284,23 +295,11 @@ impl GpuLane {
     }
 }
 
-/// The variables `module` declares, as it declares them, and the system's:
-/// from here the blackboard owns them, and the document provides their
-/// values.
-fn seeded_blackboard(module: &Module) -> Result<Blackboard> {
-    let mut blackboard = Blackboard::default();
-    register_system_variables(&mut blackboard);
-    for (id, variable) in module.all_variables()? {
-        blackboard.register(id.clone(), variable.clone());
-    }
-    Ok(blackboard)
-}
-
 impl EditorState {
     /// Fills the variables the graph reads its unwired value pins through
     /// from the document: the value the user set on the pin, or its default.
-    /// The document is the only source, so an undo, a redo and a card click
-    /// all reach the preview the same way. Run every frame - cheap at our
+    /// The document is the only source, so an undo and a redo reach the
+    /// preview the same way as an edit. Run every frame - cheap at our
     /// graph sizes - until the document's change events can drive it
     /// (`210-Authored and Live Values.md`).
     ///
@@ -353,15 +352,14 @@ impl EditorState {
         );
     }
 
-    /// Render one frame of the graph and bind it into egui.
+    /// Render one frame of the graph and bind it into egui. The document's
+    /// values reach the blackboard first, even with no frame to render, so
+    /// a Gpu-lane export renders them too.
     pub(super) fn render_preview(&mut self) -> Result<()> {
+        self.project_authored_values();
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };
-        self.project_authored_values();
-        if let Some(project) = &self.projects.current {
-            self.gpu_lane.runtime.set_files_root(project.folder());
-        }
         // A few textures' worth.
         const TINY_BUDGET_IN_BYTES: u64 = 16 << 20;
         self.gpu_lane
@@ -369,10 +367,10 @@ impl EditorState {
             .set_memory_budget_override(CACHE_TINY_BUDGET.is_on().then_some(TINY_BUDGET_IN_BYTES));
         let GpuLane {
             runtime,
-            preview,
+            simulation,
             blackboard,
         } = &mut self.gpu_lane;
-        let Some(simulation) = preview else {
+        let Some(simulation) = simulation else {
             return Ok(()); // Nothing compiled yet.
         };
         // A frame every frame: what is loading shows what stands in for it.
@@ -391,17 +389,18 @@ impl EditorState {
             // Nothing to show yet while its first files load: the last image
             // stays.
             Ok(Evaluation::Loading(None)) => return Ok(()),
-            // A graph with no output node shows nothing; `Live` is never
-            // pending.
-            Ok(Evaluation::Done(None) | Evaluation::Pending(_)) => {
-                self.preview = None;
+            // A graph with no output node shows nothing.
+            Ok(Evaluation::Done(None)) => {
+                self.drop_preview_texture();
                 return Ok(());
+            }
+            Ok(Evaluation::Pending(_)) => {
+                return Err(internal_error!("a Live render came back pending"));
             }
             // The device was recreated: the graph compiles again, for the new
             // one, in the background - and a failure is the compile's error.
             Err(error) if error.find::<DeviceLost>().is_some() => {
-                *preview = None;
-                self.last_compiled = None;
+                self.drop_simulation();
                 return Err(error);
             }
             Err(error) => return Err(error),
@@ -409,17 +408,17 @@ impl EditorState {
         let texture = runtime.to_gpu_texture(&image)?;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-        match &mut self.preview {
+        match &mut self.preview_texture {
             // Re-point the id we already handed egui, so ids don't pile up one
             // per frame.
-            Some(preview) => {
+            Some(preview_texture) => {
                 self.egui_renderer.update_egui_texture_from_wgpu_texture(
                     &self.device,
                     &view,
                     wgpu::FilterMode::Linear,
-                    preview.texture_id,
+                    preview_texture.texture_id,
                 );
-                preview.image = image;
+                preview_texture.image = image;
             }
             None => {
                 let texture_id = self.egui_renderer.register_native_texture(
@@ -427,7 +426,7 @@ impl EditorState {
                     &view,
                     wgpu::FilterMode::Linear,
                 );
-                self.preview = Some(Preview { image, texture_id });
+                self.preview_texture = Some(Preview { image, texture_id });
             }
         }
         Ok(())
@@ -472,7 +471,7 @@ impl EditorState {
         apply_node_file_changes(&mut self.scene_library, changes);
     }
 
-    /// Everything the compiled function depends on. Moving a node is not in
+    /// Everything the compiled module depends on. Moving a node is not in
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
         CompileKey {
@@ -488,25 +487,30 @@ impl EditorState {
 /// the GPU and PNG-encoded by a task.
 pub(super) struct RuntimePreview<'a> {
     pub runtime: &'a mut Runtime,
-    pub preview: Option<&'a Preview>,
+    pub preview_texture: Option<&'a Preview>,
+    pub has_simulation: bool,
 }
 
 impl PreviewSource for RuntimePreview<'_> {
     fn has_preview(&self) -> bool {
-        self.preview.is_some()
+        self.preview_texture.is_some()
+    }
+
+    fn has_simulation(&self) -> bool {
+        self.has_simulation
     }
 
     fn last_frame(&mut self) -> Result<GraphPng> {
-        let Some(preview) = self.preview else {
+        let Some(preview_texture) = self.preview_texture else {
             return Err(user_error!("nothing has been rendered yet"));
         };
         Ok(GraphPng::LastFrame(
-            self.runtime.submit_image_readback(&preview.image)?,
+            self.runtime.submit_image_readback(&preview_texture.image)?,
         ))
     }
 }
 
-/// What the runtime's function was compiled from - see `EditorState::compile_key`.
+/// What the preview's module was compiled from - see `EditorState::compile_key`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
     topology_revision: u64,

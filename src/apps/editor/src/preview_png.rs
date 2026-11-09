@@ -35,34 +35,34 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                 move |lane: &mut GpuLane| -> Result<Evaluation<PendingReadback>> {
                     let GpuLane {
                         runtime,
-                        preview,
+                        simulation,
                         blackboard,
                     } = lane;
-                    let simulation = preview.as_ref().ok_or_else(|| {
+                    let simulation = simulation.as_ref().ok_or_else(|| {
                         user_error!("nothing is compiled yet")
                             .fix("wait for the preview to compile")
                     })?;
-                    let rendered =
-                        runtime.render(simulation, blackboard, size, EvaluationMode::Await)?;
-                    if let Evaluation::Loading(_) = rendered {
-                        return Err(internal_error!(
-                            "a render awaiting its files showed what stands in for one"
-                        ));
-                    }
-                    rendered.try_map(|image| {
-                        let image = image.ok_or_else(|| {
-                            user_error!(
-                                "the graph has no output node, so there is no image to export"
-                            )
-                            .fix("connect a node to the output")
-                        })?;
-                        runtime.submit_image_readback(&image)
-                    })
+                    runtime
+                        .render(simulation, blackboard, size, EvaluationMode::Await)?
+                        .try_map(|image| {
+                            let image = image.ok_or_else(|| {
+                                user_error!(
+                                    "the graph has no output node, so there is no image to export"
+                                )
+                                .fix("connect a node to the output")
+                            })?;
+                            runtime.submit_image_readback(&image)
+                        })
                 },
             )
             .await??;
         match rendered {
-            Evaluation::Done(readback) | Evaluation::Loading(readback) => break readback,
+            Evaluation::Done(readback) => break readback,
+            Evaluation::Loading(_) => {
+                return Err(internal_error!(
+                    "a render awaiting its files showed what stands in for one"
+                ));
+            }
             Evaluation::Pending(mut jobs) => {
                 task.progress().set_status("loading files");
                 (&mut jobs).await;
