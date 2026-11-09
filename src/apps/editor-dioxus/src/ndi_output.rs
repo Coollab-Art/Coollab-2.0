@@ -204,7 +204,7 @@ fn run_ndi_thread(
             }
         };
 
-        // TODO this should already be at the right resolution when we call runtime.render(resolution)
+        // TODO(NDI) this should already be at the right resolution when we call runtime.render(resolution)
         // Resize to the target NDI resolution if the rendered image differs
         // (e.g. CPU nodes like VideoPlayer produce at their native resolution).
         // Upload to GPU first so resized() takes the fast GPU blit path

@@ -8,7 +8,7 @@ pub struct LearnTarget {
     pub variable_id: VariableId,
     /// If Some: create SetValue action (for buttons AND knobs that should set a fixed value).
     /// If None: create MapContinuous action (knobs/faders/pitch bend map to variable range).
-    /// TODO: future UI to pick value when it's None and a button event is received.
+    /// TODO(MIDI) future UI to pick value when it's None and a button event is received.
     pub value_to_set: Option<Value>,
 }
 

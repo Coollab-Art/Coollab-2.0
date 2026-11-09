@@ -59,7 +59,7 @@ impl OutputWindow {
                 .with_max_inner_size(no_size_cap)
                 .with_fullscreen(fullscreen.clone())
                 .build(event_loop_target)
-                // TODO: return Result instead of panicking
+                // TODO(Error) return Result instead of panicking
                 .expect("Failed to create output window"),
         );
 
@@ -67,7 +67,7 @@ impl OutputWindow {
             let rt = runtime.lock().unwrap_or_else(|e| e.into_inner());
             let wgpu = rt.wgpu();
 
-            // TODO: return Result instead of panicking
+            // TODO(Error) return Result instead of panicking
             let surface = instance
                 .create_surface(window.clone())
                 .expect("Failed to create wgpu surface for output window");
@@ -132,7 +132,7 @@ impl OutputWindow {
 
     pub fn set_time_driver(&mut self, value: bool) {
         self.is_time_driver = value;
-        // TODO: communicate this to the render thread if needed at runtime
+        // TODO(Output) communicate this to the render thread if needed at runtime
     }
 
     pub fn close(&self) {

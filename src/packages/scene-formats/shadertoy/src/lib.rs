@@ -233,7 +233,7 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
         add_builtin_uniform(
             code_builder,
             uniforms,
-            ShaderType::Vec2, // TODO should be a vec3, with z as the pixel aspect ratio (usually 1)
+            ShaderType::Vec2, // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             render_size,
             graph,
@@ -261,7 +261,7 @@ fn add_builtin_uniform(
 }
 
 #[derive(Default)]
-// TODO this struct is currently duplicated with ISF
+// TODO(Shadertoy) this struct is currently duplicated with ISF
 pub(crate) struct ShaderCodeBuilder {
     ubo_fields: String,
     /// Declarations for types whose GLSL type differs from UBO representation
@@ -324,7 +324,7 @@ impl TypedDataNode for DtnShadertoy {
         let fragment_tu =
             parse_and_adapt_shadertoy_glsl(&self.shader_code, naga::ShaderStage::Fragment)?;
 
-        let name = "some_shadertoy"; // TODO
+        let name = "some_shadertoy"; // TODO(Shadertoy)
 
         let fragment_code = ast::emit(&fragment_tu);
 
@@ -332,7 +332,7 @@ impl TypedDataNode for DtnShadertoy {
             code_builder,
             uniforms,
         } = build_shader_code(
-            &fragment_code, // TODO can receive the ast, don't re-convert to glsl code
+            &fragment_code, // TODO(Shadertoy) can receive the ast, don't re-convert to glsl code
             graph,
             name,
         )?;

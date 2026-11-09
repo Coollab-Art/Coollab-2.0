@@ -168,6 +168,10 @@ jobs:
       - name: Every command is registered
         run: python scripts/check_command_registry.py
 
+      # The topic tag is what a grep for a topic's TODOs finds.
+      - name: Every TODO and HACK is tagged
+        run: python scripts/check_todo_tags.py
+
       # ALSA for cpal. FFmpeg (libav*-dev) for the `video` clippy step, and
       # libblas3, which Ubuntu's libavfilter dlopens.
       - name: Install system libraries

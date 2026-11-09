@@ -8,12 +8,12 @@ use utils::foldwatch;
 pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
     use_coroutine(move |_: UnboundedReceiver<()>| async move {
         let nodes_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("res/Nodes");
-        // TODO: proper path in release:
+        // TODO(HotReload) proper path in release:
         //             let nodes_path = if cfg!(debug_assertions) {
         //     Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("res/Nodes")
         // } else {
         //     app.path().resolve("res/Nodes", BaseDirectory::Resource)?
-        // }; // TODO retry if we fail to start watching
+        // }; // TODO(HotReload) retry if we fail to start watching
 
         let mut watcher = match foldwatch::Watcher::new([nodes_path.clone()], ["fs"]) {
             Ok(watcher) => watcher,
@@ -21,10 +21,10 @@ pub fn use_hot_reload_nodes(mut nodes_library: Signal<NodesLibrary>) {
                 tracing::error!("Failed to start node watcher: {error}");
                 return;
             }
-        }; // TODO retry if we fail to start watching
-        // TODO should also watch for the .vs files, but not add them to list of nodes since they always already accompany a .fs
-        // TODO recompile when the image used by an ISF import changes
-        // TODO in release no need to constantly watch the nodes in Resource folder as it won't change, just watch the one in user data
+        }; // TODO(HotReload) retry if we fail to start watching
+        // TODO(HotReload) should also watch for the .vs files, but not add them to list of nodes since they always already accompany a .fs
+        // TODO(HotReload) recompile when the image used by an ISF import changes
+        // TODO(HotReload) in release no need to constantly watch the nodes in Resource folder as it won't change, just watch the one in user data
 
         loop {
             if let Err(error) = watcher.poll() {
@@ -79,12 +79,12 @@ fn get_node_definition_id(path: &Path, nodes_root_path: &Path) -> utils::Result<
         .collect();
 
     if components.len() != 3 {
-        return Err("Wrong nb folders".into()); // TODO nicer error
+        return Err("Wrong nb folders".into()); // TODO(Error) nicer error
     }
 
     Ok(LibraryEntryId {
         tab: components[0].into(),
         category: components[1].into(),
-        name: components[2].into(), // TODO do we need to remove the extension?
+        name: components[2].into(), // TODO(HotReload) do we need to remove the extension?
     })
 }

@@ -87,7 +87,7 @@ The "how to write code in this codebase correctly" rules: code-quality philosoph
 
 - Don't delete existing TODO comments when refactoring, nor all the other comments. It's VERY IMPORTANT to preserve them as much as possible. Only remove TODO comments when we are done implementing them.
 - TODOs/HACKs tied to a specific line or block of code go as `// TODO` or `// HACK` comments inline; larger ideas, future work, or open questions not tied to one spot go in `obsidian-vault/Coollab/` via `/obsidian-note`
-- Tag TODO/HACK comments with their topic: `// TODO(Audio)`, `// HACK(Compiler)`. Lets you grep all TODOs for a topic when working on it
+- Tag TODO/HACK comments with their topic: `// TODO(Audio)`, `// HACK(Compiler)`. Lets you grep all TODOs for a topic when working on it (`scripts/check_todo_tags.py`, run in CI)
 - Don't add obvious/redundant comments - trust the code to be readable. Doc comments (`///`) **STRONGLY LEAN TOWARDS BREVITY**: a sentence or two telling a caller something the name + types don't already say, or nothing at all.
 - The detailed comment-quality rules live in `guidelines/comments.md` - applied strictly by `/code-review` and `/dev-doc`; no need to re-read it while writing code.
 

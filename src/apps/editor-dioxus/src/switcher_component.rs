@@ -323,7 +323,7 @@ fn apply(switcher_state: Signal<SwitcherState>) {
     let runtime = crate::RUNTIME.get().unwrap().clone();
     let blackboard = crate::BLACKBOARD.get().unwrap().clone();
     if let Err(error) = state.apply_to_runtime(&runtime, &blackboard) {
-        // TODO report error to messages
+        // TODO(Error) report error to messages
         tracing::error!("Failed to apply switcher state: {error}");
     }
 }

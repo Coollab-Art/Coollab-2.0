@@ -242,7 +242,7 @@ impl IsfExpansion<'_> {
         }
         // The magenta debug fallback for transient buffers read before being
         // written. Created lazily and reused (source nodes fold at codegen).
-        let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO remove
+        let mut magenta: Option<OutputPin<DtyImage>> = None; // TODO(ISF) remove
 
         // One sampler node per texture, shared by every pass.
         let shared_image_samplers: Vec<OutputPin<DtySampler>> = shared_image_entries

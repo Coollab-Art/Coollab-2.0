@@ -1,5 +1,5 @@
 // See `50-Blackboard UI.md`
-// TODO: the whole variable system needs rethinking - the Runtime should be agnostic
+// TODO(Variables) the whole variable system needs rethinking - the Runtime should be agnostic
 // of variable storage so it can be reused in MapGyver/Chataigne
 use dioxus::prelude::*;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use variables::prelude::*;
 /// Displays and lets users edit the variables exposed by the current ISF shader.
 #[component]
 pub fn Blackboard() -> Element {
-    // HACK: force re-render every frame so we always read fresh data from the runtime.
+    // HACK(UI) force re-render every frame so we always read fresh data from the runtime.
     // This is a temporary workaround until the variable system is redesigned.
     let mut frame = use_signal(|| 0u64);
     use_future(move || async move {
