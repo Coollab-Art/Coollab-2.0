@@ -183,9 +183,9 @@ fn a_first_load_serves_the_image_placeholder_until_both_jobs_are_done() {
 }
 
 /// An empty path is no file picked: nothing is read, and the match takes
-/// its case for none, a transparent image, saying why.
+/// its case for none, a transparent image: an empty value, so no warning.
 #[test]
-fn no_file_picked_shows_a_transparent_image_and_warns() {
+fn no_file_picked_shows_a_transparent_image() {
     let (mut runtime, spawner) = runtime_holding_jobs();
     let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
     let mut blackboard = system_blackboard();
@@ -197,7 +197,7 @@ fn no_file_picked_shows_a_transparent_image_and_warns() {
         (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
     }
     assert_eq!(pixel, TRANSPARENT);
-    assert_eq!(simulation.warnings().len(), 1);
+    assert!(simulation.warnings().is_empty());
     // The read, and nothing to decode.
     assert_eq!(spawner.spawned(), 1);
 }

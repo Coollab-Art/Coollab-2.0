@@ -13,18 +13,9 @@ pub struct OpMatchOption {
     pub option: UntypedInputPin,
     pub some: FunctionId,
     pub none: FunctionId,
-    /// What taking `none` degrades, said as a warning.
-    pub none_warning: Option<NoneWarning>,
     /// What a `Live` pull shows while the option is pending, before either
     /// case runs: the one of its output's type (`Placeholder::of_data_type`).
     pub placeholder_while_pending: Option<Placeholder>,
-}
-
-/// A user warning: what is missing, and what to do about it.
-#[derive(Debug, Clone, Hash)]
-pub struct NoneWarning {
-    pub headline: String,
-    pub fix: String,
 }
 
 impl OpMatchOption {
@@ -48,12 +39,7 @@ impl Execute for OpMatchOption {
                 };
                 ctx.call(Self::SOME_SLOT, &[argument])?
             }
-            Data::Option(None) => {
-                if let Some(warning) = &self.none_warning {
-                    ctx.warn(user_error!("{}", warning.headline).fix(warning.fix.clone()));
-                }
-                ctx.call(Self::NONE_SLOT, &[])?
-            }
+            Data::Option(None) => ctx.call(Self::NONE_SLOT, &[])?,
             other => {
                 return Err(internal_error!(
                     "a match on an option was fed {other:?} (compiler bug)"

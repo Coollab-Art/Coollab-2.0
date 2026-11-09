@@ -744,10 +744,9 @@ fn codegens_a_constant_fed_load_file() {
 }
 
 /// Each case of a match is checked against what it is called with: the
-/// read bytes for the decode, nothing for the image standing in, which
-/// says no file is picked.
+/// read bytes for the decode, nothing for the image standing in.
 #[test]
-fn a_load_image_codegens_both_its_cases_and_warns_with_no_file() {
+fn a_load_image_codegens_both_its_cases() {
     let mut graph = DataGraph::new();
     let image = {
         let mut image = crate::image::DtnLoadImage::new();
@@ -758,10 +757,13 @@ fn a_load_image_codegens_both_its_cases_and_warns_with_no_file() {
     };
     graph.set_output(image);
     let module = compile(Box::new(graph)).unwrap();
-    assert!(module.entry_function().operations.iter().any(|op| matches!(
-        op,
-        Operation::MatchOption(match_option) if match_option.none_warning.is_some()
-    )));
+    assert!(
+        module
+            .entry_function()
+            .operations
+            .iter()
+            .any(|op| matches!(op, Operation::MatchOption(_)))
+    );
 }
 
 /// A case returning another type than the match is refused at codegen,

@@ -1,7 +1,6 @@
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinAddress, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::NoneWarning;
 use runtime::operations::prelude::*;
 use utils::{Result, internal_error};
 
@@ -16,8 +15,6 @@ pub struct DtnMatchOption {
     some: Box<dyn ErasedDataNode>,
     none: Box<dyn ErasedDataNode>,
     output: DataType,
-    /// What taking `none` degrades, said as a warning.
-    pub none_warning: Option<NoneWarning>,
 }
 
 impl DtnMatchOption {
@@ -33,7 +30,6 @@ impl DtnMatchOption {
             some,
             none,
             output: Output::data_type(),
-            none_warning: None,
         }
     }
 

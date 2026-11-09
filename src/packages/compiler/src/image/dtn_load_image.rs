@@ -2,13 +2,12 @@ use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
 use crate::image::flat_color_initial;
 use crate::ir::{DtnDecodeImage, DtnLoadFile, DtnMatchOption, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
-use runtime::operations::NoneWarning;
 use runtime::operations::prelude::{DataType, DtyBytes, DtyImage, DtyPath};
 use utils::Result;
 use values::prelude::ColorValue;
 
 /// Loads an image from disk: reads the file, then decodes it. With no file
-/// picked yet, a transparent image, and a warning saying so.
+/// picked yet, a transparent image: an empty value, not a degraded one.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnLoadImage {
     pub label: Option<String>,
@@ -53,10 +52,6 @@ impl TypedDataNode for DtnLoadImage {
             Box::new(flat_color_initial(ColorValue::TRANSPARENT)),
         );
         image.label = self.label;
-        image.none_warning = Some(NoneWarning {
-            headline: "No image file is picked".to_owned(),
-            fix: "pick an image file".to_owned(),
-        });
         image.option.connect(file)?;
         graph.add_node(image).try_typed()
     }

@@ -3,7 +3,7 @@ use super::*;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    NoneWarning, OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile,
+    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile,
     OpMatchOption, OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
@@ -198,10 +198,6 @@ fn load_image(
             option: UntypedInputPin { from: output_of(0) },
             some: decode,
             none: nothing,
-            none_warning: Some(NoneWarning {
-                headline: "No image file is picked".to_owned(),
-                fix: "pick an image file".to_owned(),
-            }),
             placeholder_while_pending: Some(Placeholder::TransparentImage),
         }),
     ]

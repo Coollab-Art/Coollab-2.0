@@ -18,7 +18,7 @@ pub use super::gpu::{
 };
 pub use super::image::OpResizeImage;
 pub use super::op_call::OpCall;
-pub use super::op_match_option::{NoneWarning, OpMatchOption};
+pub use super::op_match_option::OpMatchOption;
 pub use super::op_switcher::{OpSwitcher, Transition};
 pub use super::text::{
     OpAnimateTextFall, OpAnimateTextRotate, OpAnimateTextScale, OpDefaultFont, OpFloatToText,

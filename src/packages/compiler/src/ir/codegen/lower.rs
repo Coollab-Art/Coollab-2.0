@@ -353,7 +353,6 @@ impl Lower for DtnMatchOption {
             option: lower_untyped_pin(codegen, &self.option)?,
             some,
             none,
-            none_warning: self.none_warning.clone(),
             placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
         };
         Ok(codegen.add_operation(Operation::MatchOption(operation)))
