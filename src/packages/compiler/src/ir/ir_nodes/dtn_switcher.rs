@@ -96,7 +96,7 @@ impl DtnSwitcher {
 
 // Boxed: the pins plus the held scenes and transition make it the largest
 // variant by far.
-impl_ir_node!(boxed DtnSwitcher => Image, Switcher);
+impl_ir_node!(boxed DtnSwitcher => DtyImage, Switcher);
 
 #[cfg(test)]
 mod tests {

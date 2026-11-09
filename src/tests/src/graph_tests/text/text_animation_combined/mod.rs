@@ -6,7 +6,7 @@ use crate::Result;
 
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::text::DtnRenderText;
+use compiler::text::{DtnLoadFont, DtnRenderText};
 use runtime::operations::prelude::{DtyTime, TextAlign, TimeComponent, TimeUnit};
 use values::prelude::*;
 use variables::prelude::*;
@@ -14,14 +14,11 @@ use variables::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
+    // No font file picked: the default font.
     let font_system = {
-        let mut file = DtnLoadFile::new();
-        file.path
+        let mut font = DtnLoadFont::new();
+        font.path
             .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
-        file.is_hot_reloaded = false;
-        let file_node = graph.add_node(file);
-        let mut font = DtnParseFont::new();
-        font.data.connect(file_node);
         graph.add_node(font)
     };
 

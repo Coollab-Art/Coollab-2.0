@@ -66,4 +66,4 @@ pub fn default_depth_stencil_state(format: wgpu::TextureFormat) -> wgpu::DepthSt
     }
 }
 
-impl_ir_node!(boxed DtnRenderPipeline => RenderPipeline, RenderPipeline);
+impl_ir_node!(boxed DtnRenderPipeline => DtyRenderPipeline, RenderPipeline);

@@ -19,4 +19,4 @@ impl DtnColorAttachment {
     }
 }
 
-impl_ir_node!(DtnColorAttachment => ColorAttachment, ColorAttachment);
+impl_ir_node!(DtnColorAttachment => DtyColorAttachment, ColorAttachment);

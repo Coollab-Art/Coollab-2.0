@@ -21,4 +21,4 @@ impl DtnFlatColorImage {
     }
 }
 
-impl_ir_node!(DtnFlatColorImage => Image, FlatColorImage);
+impl_ir_node!(DtnFlatColorImage => DtyImage, FlatColorImage);

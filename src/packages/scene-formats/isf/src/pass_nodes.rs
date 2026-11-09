@@ -142,7 +142,7 @@ fn create_render_size_expressions(
                 .map(|pin| pin.name().to_owned())
                 .collect();
             for name in names {
-                let producer = value_input_producers.get(&name).copied().with_context(|| format!("The WIDTH/HEIGHT expression of a pass references '${name}', but no INPUT with that name is declared - declare it in the INPUTS list"))?;
+                let producer = value_input_producers.get(&name).cloned().with_context(|| format!("The WIDTH/HEIGHT expression of a pass references '${name}', but no INPUT with that name is declared - declare it in the INPUTS list"))?;
                 let producer = convert_to_if_needed(graph, producer, DataType::Float)?;
                 render_size.input_pin(&name)?.connect(producer)?;
             }

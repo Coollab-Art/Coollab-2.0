@@ -6,4 +6,4 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnCurrentDate;
 
-impl_ir_node!(DtnCurrentDate => Date, CurrentDate);
+impl_ir_node!(DtnCurrentDate => DtyDate, CurrentDate);

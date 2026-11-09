@@ -71,6 +71,7 @@ pub enum IrNode {
     FloatToText(DtnFloatToText),
     TextTemplate(DtnTextTemplate),
     ParseFont(DtnParseFont),
+    DefaultFont(DtnDefaultFont),
     ParseString(DtnParseString),
     // Boxed: 5+ fat IR pins make them much larger than the other variants.
     PlainTextToRichText(Box<DtnPlainTextToRichText>),
@@ -101,6 +102,8 @@ pub enum IrNode {
     PerChannel(DtnPerChannel),
     // Boxed: a call's pins are a scene's, any number of them.
     Call(Box<DtnCall>),
+    // Boxed: it holds its two bodies.
+    MatchOption(Box<DtnMatchOption>),
     VideoPlayer(DtnVideoPlayer),
     // Sources. The varying-data-type ones pair a typed `Dtn*<T>` builder with a
     // `Dtn*Dyn` form that is both the erased payload stored here *and* a node
@@ -142,6 +145,7 @@ macro_rules! with_node {
             IrNode::FloatToText($node) => $body,
             IrNode::TextTemplate($node) => $body,
             IrNode::ParseFont($node) => $body,
+            IrNode::DefaultFont($node) => $body,
             IrNode::ParseString($node) => $body,
             IrNode::PlainTextToRichText($node) => $body,
             IrNode::MarkdownToRichText($node) => $body,
@@ -166,6 +170,7 @@ macro_rules! with_node {
             IrNode::AudioVolume($node) => $body,
             IrNode::PerChannel($node) => $body,
             IrNode::Call($node) => $body,
+            IrNode::MatchOption($node) => $body,
             IrNode::VideoPlayer($node) => $body,
             IrNode::Constant($node) => $body,
             IrNode::Variable($node) => $body,
@@ -209,8 +214,8 @@ pub trait IntoIrNode {
 /// node: that invocation *is* the atomic/composite distinction.
 ///
 /// Two forms, by output shape:
-/// - single output, from one data-type token:
-///   `impl_ir_node!(DtnImageSize => ImageSize, ImageSize);`
+/// - single output, from its pin type:
+///   `impl_ir_node!(DtnImageSize => DtyImageSize, ImageSize);`
 /// - several outputs, all statically typed and always present, from a
 ///   `#[derive(StaticOutputs)]` struct:
 ///   `impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
@@ -247,31 +252,32 @@ macro_rules! impl_ir_node {
             }
         }
     };
-    ($ty:ident => $data_type:ident, $variant:ident) => {
-        impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(self));
+    ($ty:ident => $pin:ty, $variant:ident) => {
+        impl_ir_node!(@single $ty => $pin, $variant, self => $crate::ir::IrNode::$variant(self));
     };
-    (boxed $ty:ident => $data_type:ident, $variant:ident) => {
-        impl_ir_node!(@impl $ty => $data_type, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
+    (boxed $ty:ident => $pin:ty, $variant:ident) => {
+        impl_ir_node!(@single $ty => $pin, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
     };
-    (@impl $ty:ident => $data_type:ident, $variant:ident, $self:ident => $into:expr) => {
-        pastey::paste! {
-            impl $crate::ir::IntoIrNode for $ty {
-                fn into_node($self) -> $crate::ir::IrNode {
-                    $into
-                }
+    (@single $ty:ident => $pin:ty, $variant:ident, $self:ident => $into:expr) => {
+        impl $crate::ir::IntoIrNode for $ty {
+            fn into_node($self) -> $crate::ir::IrNode {
+                $into
             }
-            impl $crate::data_graph::TypedDataNode for $ty {
-                type Outputs = $crate::pin::OutputPin<[<Dty $data_type>]>;
-                fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
-                    let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
-                    $crate::pin::OutputPin::new($crate::pin::OutputPinAddress::new(index))
-                }
+        }
+        impl $crate::data_graph::TypedDataNode for $ty {
+            type Outputs = $crate::pin::OutputPin<$pin>;
+            fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
+                let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
+                $crate::pin::OutputPin::new($crate::pin::OutputPinAddress::new(index))
             }
-            impl $ty {
-                /// The node's single output pin descriptor (feeds `DataNode::output_pin_specs`).
-                pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
-                    vec![$crate::pin::OutputPinSpec::new("output", DataType::$data_type)]
-                }
+        }
+        impl $ty {
+            /// The node's single output pin descriptor (feeds `DataNode::output_pin_specs`).
+            pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
+                vec![$crate::pin::OutputPinSpec::new(
+                    "output",
+                    <$pin as ::runtime::operations::prelude::WithDataType>::data_type(),
+                )]
             }
         }
     };
@@ -348,7 +354,7 @@ impl DataNode for IrGraph {
     fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
         self.outputs
             .iter()
-            .map(|output| OutputPinSpec::new(output.name.clone(), output.data_type))
+            .map(|output| OutputPinSpec::new(output.name.clone(), output.data_type.clone()))
             .collect()
     }
 }
@@ -421,7 +427,7 @@ impl IrGraph {
         name: impl Into<String>,
     ) -> OutputPin<T> {
         let slot = self.inputs.len();
-        self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
+        self.inputs.push(InputPin::new_typed(name, T::data_type()));
         self.add_node(DtnGraphInput::<T>::new(slot))
     }
 

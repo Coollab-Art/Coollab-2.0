@@ -117,7 +117,7 @@ impl CallableScene {
                 continue;
             };
             let declared = signature.inputs.get(*slot).map(|pin| pin.data_type());
-            if declared != Some(*data_type) {
+            if declared.as_ref() != Some(data_type) {
                 return Err(internal_error!(
                     "the scene '{}' compiled to a function reading its parameter {slot} as {data_type:?}, but its signature declares {declared:?} there",
                     self.name

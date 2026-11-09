@@ -87,8 +87,21 @@ impl DataGraph {
         name: impl Into<String>,
     ) -> OutputPin<T> {
         let slot = self.inputs.len();
-        self.inputs.push(InputPin::new_typed(name, T::DATA_TYPE));
+        self.inputs.push(InputPin::new_typed(name, T::data_type()));
         self.add_node(DtnGraphInput::<T>::new(slot))
+    }
+
+    /// A body of one input named `name`, whose output is what `body` makes
+    /// of it: a `DtnMatchOption`'s case for a value.
+    pub fn of_one_input<T: WithDataType + StaticPinKind + 'static, P: IntoOutputPin>(
+        name: impl Into<String>,
+        body: impl FnOnce(&mut DataGraph, OutputPin<T>) -> P,
+    ) -> Self {
+        let mut graph = DataGraph::new();
+        let input = graph.add_input::<T>(name);
+        let output = body(&mut graph, input);
+        graph.set_output(output);
+        graph
     }
 
     /// Set the single (primary) output, named `"output"`.

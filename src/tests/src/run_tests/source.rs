@@ -224,7 +224,7 @@ fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
     let data_types: Vec<DataType> = node
         .output_pin_specs()
         .iter()
-        .map(|spec| spec.data_type)
+        .map(|spec| spec.data_type.clone())
         .collect();
     match data_types.as_slice() {
         [DataType::Image] => Ok(TestOutput::Image),

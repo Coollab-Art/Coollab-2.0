@@ -10,6 +10,7 @@
 
 mod audio;
 mod dtn_call;
+mod dtn_match_option;
 mod dtn_switcher;
 mod dtn_video_player;
 mod file;
@@ -21,6 +22,7 @@ mod value;
 
 pub use audio::*;
 pub use dtn_call::*;
+pub use dtn_match_option::*;
 pub use dtn_switcher::*;
 pub use dtn_video_player::*;
 pub use file::*;

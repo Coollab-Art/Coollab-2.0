@@ -19,4 +19,4 @@ impl DtnEmbeddedFile {
     }
 }
 
-impl_ir_node!(DtnEmbeddedFile => Bytes, EmbeddedFile);
+impl_ir_node!(DtnEmbeddedFile => DtyBytes, EmbeddedFile);

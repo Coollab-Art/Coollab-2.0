@@ -65,7 +65,7 @@ impl DtnUniformBuffer {
     }
 }
 
-impl_ir_node!(DtnUniformBuffer => UniformBuffer, UniformBuffer);
+impl_ir_node!(DtnUniformBuffer => DtyUniformBuffer, UniformBuffer);
 
 #[cfg(test)]
 mod tests {

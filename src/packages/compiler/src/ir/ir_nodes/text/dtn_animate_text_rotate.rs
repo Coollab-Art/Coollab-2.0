@@ -25,4 +25,4 @@ impl DtnAnimateTextRotate {
     }
 }
 
-impl_ir_node!(boxed DtnAnimateTextRotate => RichText, AnimateTextRotate);
+impl_ir_node!(boxed DtnAnimateTextRotate => DtyRichText, AnimateTextRotate);

@@ -53,4 +53,4 @@ impl DtnSampler {
     }
 }
 
-impl_ir_node!(boxed DtnSampler => Sampler, Sampler);
+impl_ir_node!(boxed DtnSampler => DtySampler, Sampler);

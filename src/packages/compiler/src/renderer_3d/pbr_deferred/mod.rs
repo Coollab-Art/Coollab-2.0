@@ -7,7 +7,7 @@ use crate::gpu_helpers::{
 use crate::image::DtnLoadImage;
 use crate::ir::{
     DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
-    DtnFlatColorImage, DtnLoadFile, IrGraph, default_depth_stencil_state,
+    DtnFlatColorImage, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
@@ -498,7 +498,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 // Blend on top of the current composite image
                 let attachment = {
                     let mut color = DtnColorAttachment::new();
-                    color.image.connect(current_image)?;
+                    color.image.connect(current_image.clone())?;
                     graph.add_node(color)
                 };
 
@@ -518,7 +518,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
                 let depth_attachment = {
                     let mut d = DtnDepthStencilAttachment::new();
-                    d.depth.connect(depth_buffer)?;
+                    d.depth.connect(depth_buffer.clone())?;
                     graph.add_node(d)
                 };
                 pass.set_depth_stencil_attachment(depth_attachment);
@@ -956,7 +956,7 @@ fn connect_material(
     ] {
         let (image, sampler) = match texture {
             Some(texture) => (
-                texture_image(graph, texture),
+                texture_image(graph, texture)?,
                 // A model texture is minified across a whole mesh, so it wants
                 // the mip chain and anisotropy at grazing angles.
                 graph.add_node(DtnConstantSampler::new(
@@ -990,19 +990,23 @@ fn connect_material(
 
 /// Only the *bytes* differ between an external and an embedded texture; both go
 /// through the same decode.
-fn texture_image(graph: &mut IrGraph, texture: &TextureInfo) -> OutputPin<DtyImage> {
-    let bytes = match &texture.source {
+fn texture_image(graph: &mut IrGraph, texture: &TextureInfo) -> Result<OutputPin<DtyImage>> {
+    match &texture.source {
         TextureSource::File(path) => {
-            let mut file = DtnLoadFile::new();
-            file.path
+            let mut image = DtnLoadImage::new();
+            image
+                .path
                 .connect(graph.add_node(DtnConstant::new(PathValue::new(path))));
-            graph.add_node(file)
+            graph.add_node(image)
         }
-        TextureSource::InMemory(bytes) => graph.add_node(DtnEmbeddedFile::new(bytes.clone())),
-    };
-    let mut decode = DtnDecodeImage::new();
-    decode.data.connect(bytes);
-    graph.add_node(decode)
+        TextureSource::InMemory(bytes) => {
+            let mut decode = DtnDecodeImage::new();
+            decode
+                .data
+                .connect(graph.add_node(DtnEmbeddedFile::new(bytes.clone())));
+            Ok(graph.add_node(decode))
+        }
+    }
 }
 
 fn flat_fallback_image(

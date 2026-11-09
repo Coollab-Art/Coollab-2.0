@@ -8,4 +8,4 @@ pub struct DtnBindGroupLayout {
     pub layout: BindGroupLayoutDesc,
 }
 
-impl_ir_node!(DtnBindGroupLayout => BindGroupLayout, BindGroupLayout);
+impl_ir_node!(DtnBindGroupLayout => DtyBindGroupLayout, BindGroupLayout);

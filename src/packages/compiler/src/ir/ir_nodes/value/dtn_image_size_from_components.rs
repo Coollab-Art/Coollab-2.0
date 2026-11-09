@@ -38,4 +38,4 @@ pub(crate) fn dimension_metadata(default: i64) -> ValueMetadata {
     })
 }
 
-impl_ir_node!(DtnImageSizeFromComponents => ImageSize, ImageSizeFromComponents);
+impl_ir_node!(DtnImageSizeFromComponents => DtyImageSize, ImageSizeFromComponents);

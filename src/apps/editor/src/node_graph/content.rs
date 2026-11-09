@@ -58,7 +58,7 @@ impl NodeContent for GraphContent<'_> {
             .map(|pin| InputSpec {
                 id: input_id(pin.name()),
                 label: pin.label().to_owned(),
-                color: pin_color_for(pin.data_type()),
+                color: pin_color_for(&pin.data_type()),
                 policy: ConnectionPolicy::Single,
             })
             .collect()
@@ -70,7 +70,7 @@ impl NodeContent for GraphContent<'_> {
             .map(|spec| OutputSpec {
                 id: output_id(&spec.name),
                 label: spec.name.clone(),
-                color: pin_color_for(spec.data_type),
+                color: pin_color_for(&spec.data_type),
             })
             .collect()
     }
@@ -165,7 +165,7 @@ const OTHER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
 /// A bound catch-all rather than an exhaustive list: `DataType` has a long tail
 /// of types no pin the user can see carries yet, and every one of them would
 /// land on the same arm.
-fn pin_color_for(data_type: DataType) -> Color32 {
+fn pin_color_for(data_type: &DataType) -> Color32 {
     match data_type {
         DataType::Image => IMAGE_PIN_COLOR,
         DataType::Float => FLOAT_PIN_COLOR,

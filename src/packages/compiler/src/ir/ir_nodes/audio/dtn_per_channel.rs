@@ -24,4 +24,4 @@ impl DtnPerChannel {
     }
 }
 
-impl_ir_node!(DtnPerChannel => MultiChannelBuffer, PerChannel);
+impl_ir_node!(DtnPerChannel => DtyMultiChannelBuffer, PerChannel);

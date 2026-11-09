@@ -6,4 +6,4 @@ use runtime::operations::prelude::*;
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnRenderSize;
 
-impl_ir_node!(DtnRenderSize => ImageSize, RenderSize);
+impl_ir_node!(DtnRenderSize => DtyImageSize, RenderSize);

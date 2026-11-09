@@ -29,4 +29,4 @@ impl DtnShapeText {
     }
 }
 
-impl_ir_node!(boxed DtnShapeText => TextLayout, ShapeText);
+impl_ir_node!(boxed DtnShapeText => DtyTextLayout, ShapeText);

@@ -41,4 +41,4 @@ impl DtnComputePipeline {
     }
 }
 
-impl_ir_node!(boxed DtnComputePipeline => ComputePipeline, ComputePipeline);
+impl_ir_node!(boxed DtnComputePipeline => DtyComputePipeline, ComputePipeline);

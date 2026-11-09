@@ -56,7 +56,7 @@ pub struct TypedAtConstruction;
 impl PinKind for TypedAtConstruction {
     type Stored = DataType;
     fn data_type_of(stored: &DataType) -> DataType {
-        *stored
+        stored.clone()
     }
     fn default_metadata(stored: &DataType) -> Option<ValueMetadata> {
         stored.default_metadata()
@@ -107,12 +107,12 @@ impl OutputPin<TypedAtConstruction> {
 
     /// Recover a statically-typed producer from an erased one.
     /// Errs if the data type isn't `T`.
-    pub fn try_typed<T: StaticPinKind + WithDataType>(self) -> Result<OutputPin<T>> {
-        if self.data_type() != T::DATA_TYPE {
+    pub fn try_typed<T: StaticPinKind + WithDataType>(&self) -> Result<OutputPin<T>> {
+        if self.data_type() != T::data_type() {
             return Err(internal_error!(
                 "cannot view a {:?} producer as {:?}",
                 self.data_type(),
-                T::DATA_TYPE
+                T::data_type()
             ));
         }
         Ok(OutputPin::new(self.address))
@@ -124,14 +124,16 @@ impl OutputPin<TypedAtConstruction> {
 /// a whole field *type*, so it never parses inside the generics nor maps a
 /// data-type identifier by string.
 pub trait StaticOutputPin: Sized {
-    const DATA_TYPE: DataType;
+    fn data_type() -> DataType;
     fn at(address: OutputPinAddress) -> Self;
 }
 
 /// Every `Dty*` marker qualifies (each implements `WithDataType`);
 /// `TypedAtConstruction` deliberately does not - it has no static data type.
 impl<K: StaticPinKind + WithDataType> StaticOutputPin for OutputPin<K> {
-    const DATA_TYPE: DataType = K::DATA_TYPE;
+    fn data_type() -> DataType {
+        K::data_type()
+    }
     fn at(address: OutputPinAddress) -> Self {
         OutputPin::new(address)
     }
@@ -442,7 +444,7 @@ mod tests {
         let producer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::Float);
 
         let mut matching = InputPin::new_typed("a", DataType::Float);
-        assert!(matching.connect(producer).is_ok());
+        assert!(matching.connect(producer.clone()).is_ok());
         assert_eq!(matching.from, Some(OutputPinAddress::new(NodeIndex(0))));
 
         let mut mismatching = InputPin::new_typed("b", DataType::Image);
@@ -560,7 +562,10 @@ impl OutputPins {
                 .map(|(output, spec)| {
                     (
                         spec.name.clone(),
-                        OutputPin::new_typed(OutputPinAddress { node, output }, spec.data_type),
+                        OutputPin::new_typed(
+                            OutputPinAddress { node, output },
+                            spec.data_type.clone(),
+                        ),
                     )
                 })
                 .collect(),
@@ -575,7 +580,7 @@ impl OutputPins {
     /// name (`output_pin_named`); this errs unless there is exactly one.
     pub fn output_pin(&self) -> Result<OutputPin<TypedAtConstruction>> {
         match self.0.as_slice() {
-            [(_, producer)] => Ok(*producer),
+            [(_, producer)] => Ok(producer.clone()),
             outputs => Err(internal_error!(
                 "output_pin() needs exactly one output but the node has {}; select one with output_pin_named(name)",
                 outputs.len()
@@ -588,7 +593,7 @@ impl OutputPins {
         self.0
             .iter()
             .find(|(output_name, _)| output_name == name)
-            .map(|(_, producer)| *producer)
+            .map(|(_, producer)| producer.clone())
             .ok_or_else(|| {
                 internal_error!(
                     "no output named '{name}'. This node has: {}",
@@ -604,7 +609,7 @@ impl OutputPins {
     pub fn at(&self, index: usize) -> Result<OutputPin<TypedAtConstruction>> {
         self.0
             .get(index)
-            .map(|(_, producer)| *producer)
+            .map(|(_, producer)| producer.clone())
             .ok_or_else(|| {
                 internal_error!(
                     "output slot {index} is out of range ({} outputs)",

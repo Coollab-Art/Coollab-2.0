@@ -33,7 +33,7 @@ impl DtnTextTemplate {
     }
 }
 
-impl_ir_node!(DtnTextTemplate => String, TextTemplate);
+impl_ir_node!(DtnTextTemplate => DtyString, TextTemplate);
 
 #[cfg(test)]
 mod tests {

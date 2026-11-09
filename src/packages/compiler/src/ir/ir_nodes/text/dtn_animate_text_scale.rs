@@ -25,4 +25,4 @@ impl DtnAnimateTextScale {
     }
 }
 
-impl_ir_node!(boxed DtnAnimateTextScale => RichText, AnimateTextScale);
+impl_ir_node!(boxed DtnAnimateTextScale => DtyRichText, AnimateTextScale);

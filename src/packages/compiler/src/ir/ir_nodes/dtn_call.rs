@@ -66,14 +66,14 @@ impl std::fmt::Debug for DtnCall {
 
 impl DynOutputNode for DtnCall {
     fn data_type(&self) -> DataType {
-        self.output.data_type
+        self.output.data_type.clone()
     }
 }
 
 impl TypedDataNode for DtnCall {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let data_type = self.output.data_type;
+        let data_type = self.output.data_type.clone();
         let index = graph.add_erased_node(IrNode::Call(Box::new(self)));
         OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }

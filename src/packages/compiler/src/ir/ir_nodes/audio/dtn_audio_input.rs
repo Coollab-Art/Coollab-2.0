@@ -14,4 +14,4 @@ pub struct DtnAudioInput {
     pub output_sample_count: Option<u32>,
 }
 
-impl_ir_node!(DtnAudioInput => MultiChannelBuffer, AudioInput);
+impl_ir_node!(DtnAudioInput => DtyMultiChannelBuffer, AudioInput);

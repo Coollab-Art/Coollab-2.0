@@ -21,4 +21,4 @@ impl DtnResizeImage {
     }
 }
 
-impl_ir_node!(boxed DtnResizeImage => Image, ResizeImage);
+impl_ir_node!(boxed DtnResizeImage => DtyImage, ResizeImage);

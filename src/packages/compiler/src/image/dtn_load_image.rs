@@ -1,10 +1,14 @@
-use crate::data_graph::{DataNode, TypedDataNode};
-use crate::ir::{DtnDecodeImage, DtnLoadFile, IrGraph};
+use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
+use crate::image::flat_color_initial;
+use crate::ir::{DtnDecodeImage, DtnLoadFile, DtnMatchOption, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
-use runtime::operations::prelude::{DataType, DtyImage, DtyPath};
+use runtime::operations::NoneWarning;
+use runtime::operations::prelude::{DataType, DtyBytes, DtyImage, DtyPath};
 use utils::Result;
+use values::prelude::ColorValue;
 
-/// Loads an image from disk: reads the file, then decodes it.
+/// Loads an image from disk: reads the file, then decodes it. With no file
+/// picked yet, a transparent image, and a warning saying so.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnLoadImage {
     pub label: Option<String>,
@@ -36,9 +40,24 @@ impl TypedDataNode for DtnLoadImage {
             file.path.connect(path);
             graph.add_node(file)
         };
-        let mut decode = DtnDecodeImage::new();
-        decode.label = self.label;
-        decode.data.connect(file);
-        Ok(graph.add_node(decode))
+        let mut image = DtnMatchOption::new::<DtyBytes, DtyImage>(
+            Box::new(DataGraph::of_one_input::<DtyBytes, _>(
+                "bytes",
+                |graph, bytes| {
+                    let mut decode = DtnDecodeImage::new();
+                    decode.label = self.label.clone();
+                    decode.data.connect(bytes);
+                    graph.add_node(decode)
+                },
+            )),
+            Box::new(flat_color_initial(ColorValue::new(0., 0., 0., 0.))),
+        );
+        image.label = self.label;
+        image.none_warning = Some(NoneWarning {
+            headline: "No image file is picked".to_owned(),
+            fix: "pick an image file".to_owned(),
+        });
+        image.option.connect(file)?;
+        graph.add_node(image).try_typed()
     }
 }

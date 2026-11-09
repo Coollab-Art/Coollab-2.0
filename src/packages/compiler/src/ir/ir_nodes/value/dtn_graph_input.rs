@@ -21,7 +21,7 @@ impl DtnGraphInputDyn {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type)]
+        vec![OutputPinSpec::new("output", self.data_type.clone())]
     }
 }
 
@@ -30,7 +30,7 @@ impl DtnGraphInputDyn {
 impl TypedDataNode for DtnGraphInputDyn {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let data_type = self.data_type;
+        let data_type = self.data_type.clone();
         let index = graph.add_erased_node(IrNode::GraphInput(self));
         OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }
@@ -38,7 +38,7 @@ impl TypedDataNode for DtnGraphInputDyn {
 
 impl DynOutputNode for DtnGraphInputDyn {
     fn data_type(&self) -> DataType {
-        self.data_type
+        self.data_type.clone()
     }
 }
 
@@ -60,12 +60,12 @@ impl<T: WithDataType> DtnGraphInput<T> {
     }
 }
 
-/// A source: no inputs, one output typed by `T` - the same `T::DATA_TYPE`
+/// A source: no inputs, one output typed by `T` - the same `T::data_type()`
 /// `into_node` bakes into the erased payload.
 impl<T: WithDataType> DtnGraphInput<T> {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", T::DATA_TYPE)]
+        vec![OutputPinSpec::new("output", T::data_type())]
     }
 }
 
@@ -73,7 +73,7 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnGraphInput<T> {
     fn into_node(self) -> IrNode {
         IrNode::GraphInput(DtnGraphInputDyn {
             slot: self.slot,
-            data_type: T::DATA_TYPE,
+            data_type: T::data_type(),
         })
     }
 }

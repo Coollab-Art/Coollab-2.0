@@ -18,4 +18,4 @@ impl DtnDecodeImage {
     }
 }
 
-impl_ir_node!(DtnDecodeImage => Image, DecodeImage);
+impl_ir_node!(DtnDecodeImage => DtyImage, DecodeImage);

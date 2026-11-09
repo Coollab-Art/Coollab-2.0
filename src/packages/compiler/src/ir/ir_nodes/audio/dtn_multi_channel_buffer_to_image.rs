@@ -12,4 +12,4 @@ pub struct DtnMultiChannelBufferToImage {
     pub buffer: InputPin<DtyMultiChannelBuffer>,
 }
 
-impl_ir_node!(DtnMultiChannelBufferToImage => Image, MultiChannelBufferToImage);
+impl_ir_node!(DtnMultiChannelBufferToImage => DtyImage, MultiChannelBufferToImage);

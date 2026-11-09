@@ -81,7 +81,7 @@ pub fn build_data_graph(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<D
     let root = producers
         .get(&ui_graph.root)
         .internal_context("the graph has no output node")?;
-    graph.set_output(*root);
+    graph.set_output(root.clone());
     Ok(graph)
 }
 
@@ -111,7 +111,7 @@ fn add_node(
         node.input_pin(&connection.to_input)
             .with_context(|| format!("it has no input named '{}'", connection.to_input))
             .fix("its file no longer declares that input: move the wire to another input, or remove it")?
-            .connect(*producer)
+            .connect(producer.clone())
             .fix(format!(
                 "remove the wire into '{}', or plug in an output of the type it expects",
                 connection.to_input

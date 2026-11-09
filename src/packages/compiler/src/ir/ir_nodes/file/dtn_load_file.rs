@@ -3,8 +3,9 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// Reads a file from disk as raw bytes. Whoever consumes them decides what they
-/// mean - `DtnDecodeImage` turns them into an image.
+/// Reads a file from disk as raw bytes, `None` while no file is picked (an
+/// empty path). Whoever reads it decides what they mean and what `None` does,
+/// with a `DtnMatchOption`: `DtnLoadImage` and `DtnLoadFont` do both.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnLoadFile {
     pub label: Option<String>,
@@ -24,4 +25,4 @@ impl DtnLoadFile {
     }
 }
 
-impl_ir_node!(DtnLoadFile => Bytes, LoadFile);
+impl_ir_node!(DtnLoadFile => DtyOption<DtyBytes>, LoadFile);

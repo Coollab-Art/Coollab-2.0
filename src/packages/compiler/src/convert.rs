@@ -65,7 +65,8 @@ macro_rules! define_convert_to {
                 | DataType::DepthStencilAttachment
                 | DataType::FontSystem
                 | DataType::TextLayout
-                | DataType::GlyphInfoMap => {
+                | DataType::GlyphInfoMap
+                | DataType::Option(_) => {
                     return Err(internal_error!("cannot convert a value to {to:?}"));
                 }
             })
@@ -91,14 +92,14 @@ mod tests {
                 ImageSize::new(1, 1).unwrap(),
             )))
             .into_output_pin();
-        let converted = convert_to_if_needed(&mut graph, size, DataType::Vec2).unwrap();
+        let converted = convert_to_if_needed(&mut graph, size.clone(), DataType::Vec2).unwrap();
         assert_eq!(converted.data_type(), DataType::Vec2);
         assert_ne!(converted.address, size.address);
 
         let float = graph
             .add_node(DtnConstant::new(FloatValue(0.0)))
             .into_output_pin();
-        let untouched = convert_to_if_needed(&mut graph, float, DataType::Float).unwrap();
+        let untouched = convert_to_if_needed(&mut graph, float.clone(), DataType::Float).unwrap();
         assert_eq!(untouched.address, float.address);
     }
 
@@ -113,7 +114,7 @@ mod tests {
                 ImageSize::new(1, 1).unwrap(),
             )))
             .into_output_pin();
-        let converted = convert_to(&mut graph, producer, DataType::Vec2).unwrap();
+        let converted = convert_to(&mut graph, producer.clone(), DataType::Vec2).unwrap();
         assert_eq!(converted.data_type(), DataType::Vec2);
         assert_ne!(converted.address, producer.address);
     }

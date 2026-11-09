@@ -20,4 +20,4 @@ impl DtnDepthStencilAttachment {
     }
 }
 
-impl_ir_node!(DtnDepthStencilAttachment => DepthStencilAttachment, DepthStencilAttachment);
+impl_ir_node!(DtnDepthStencilAttachment => DtyDepthStencilAttachment, DepthStencilAttachment);

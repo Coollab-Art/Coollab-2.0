@@ -20,4 +20,4 @@ impl DtnPlainTextToRichText {
     }
 }
 
-impl_ir_node!(boxed DtnPlainTextToRichText => RichText, PlainTextToRichText);
+impl_ir_node!(boxed DtnPlainTextToRichText => DtyRichText, PlainTextToRichText);

@@ -25,4 +25,4 @@ impl DtnFft {
     }
 }
 
-impl_ir_node!(DtnFft => Buffer, Fft);
+impl_ir_node!(DtnFft => DtyBuffer, Fft);

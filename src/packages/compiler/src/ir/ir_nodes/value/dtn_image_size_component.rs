@@ -20,4 +20,4 @@ impl DtnImageSizeComponent {
     }
 }
 
-impl_ir_node!(DtnImageSizeComponent => Int, ImageSizeComponent);
+impl_ir_node!(DtnImageSizeComponent => DtyInt, ImageSizeComponent);

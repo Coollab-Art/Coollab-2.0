@@ -22,4 +22,4 @@ impl DtnAudioVolume {
     }
 }
 
-impl_ir_node!(DtnAudioVolume => Buffer, AudioVolume);
+impl_ir_node!(DtnAudioVolume => DtyBuffer, AudioVolume);

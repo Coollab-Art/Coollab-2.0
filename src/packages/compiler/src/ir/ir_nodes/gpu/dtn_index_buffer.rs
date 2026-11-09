@@ -17,4 +17,4 @@ impl DtnIndexBuffer {
     }
 }
 
-impl_ir_node!(DtnIndexBuffer => IndexBuffer, IndexBuffer);
+impl_ir_node!(DtnIndexBuffer => DtyIndexBuffer, IndexBuffer);

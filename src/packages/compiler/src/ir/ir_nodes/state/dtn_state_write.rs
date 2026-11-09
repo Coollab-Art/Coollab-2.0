@@ -33,7 +33,7 @@ impl<T: WithDataType + StaticPinKind> DtnStateWrite<T> {
 
 impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateWrite<T> {
     fn into_node(self) -> IrNode {
-        let mut next = InputPin::new_typed(self.next.name, T::DATA_TYPE);
+        let mut next = InputPin::new_typed(self.next.name, T::data_type());
         next.from = self.next.from;
         IrNode::StateWrite(DtnStateWriteDyn {
             state: self.state.erase(),

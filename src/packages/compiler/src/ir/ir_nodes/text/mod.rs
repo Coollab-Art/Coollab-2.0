@@ -5,13 +5,14 @@
 //! lives on the conversion node rather than in the template's placeholders.
 //!
 //! The text *rendering* pipeline also lives here:
-//! `DtnLoadFile -> DtnParseFont -> (DtnPlainTextToRichText | DtnMarkdownToRichText) ->
+//! `DtnLoadFile -> DtnMatchOption(DtnParseFont | DtnDefaultFont) -> (DtnPlainTextToRichText | DtnMarkdownToRichText) ->
 //! [DtnAnimateText*] -> DtnShapeText -> DtnGenerateGlyphAtlas -> DtnTextMesher`,
 //! whose geometry the `DtnRenderText` composite (in `compiler::text`) draws.
 
 mod dtn_animate_text_fall;
 mod dtn_animate_text_rotate;
 mod dtn_animate_text_scale;
+mod dtn_default_font;
 mod dtn_float_to_text;
 mod dtn_generate_glyph_atlas;
 mod dtn_markdown_to_rich_text;
@@ -25,6 +26,7 @@ mod dtn_text_template;
 pub use dtn_animate_text_fall::*;
 pub use dtn_animate_text_rotate::*;
 pub use dtn_animate_text_scale::*;
+pub use dtn_default_font::*;
 pub use dtn_float_to_text::*;
 pub use dtn_generate_glyph_atlas::*;
 pub use dtn_markdown_to_rich_text::*;

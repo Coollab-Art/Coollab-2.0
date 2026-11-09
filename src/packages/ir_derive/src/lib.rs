@@ -379,7 +379,7 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
         descriptors.push(quote! {
             ::compiler::pin::OutputPinSpec::new(
                 stringify!(#ident),
-                <#ty as ::compiler::pin::StaticOutputPin>::DATA_TYPE,
+                <#ty as ::compiler::pin::StaticOutputPin>::data_type(),
             )
         });
         addressed_fields.push(quote! {

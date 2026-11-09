@@ -20,4 +20,4 @@ impl DtnConvertFloatToInt {
     }
 }
 
-impl_ir_node!(DtnConvertFloatToInt => Int, ConvertFloatToInt);
+impl_ir_node!(DtnConvertFloatToInt => DtyInt, ConvertFloatToInt);

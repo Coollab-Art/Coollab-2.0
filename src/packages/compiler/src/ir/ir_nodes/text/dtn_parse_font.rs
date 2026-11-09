@@ -3,8 +3,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// Parses a font file into a shared font system. Empty bytes means "use the
-/// system fonts".
+/// Parses a font file into a shared font system.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnParseFont {
     pub label: Option<String>,
@@ -17,4 +16,4 @@ impl DtnParseFont {
     }
 }
 
-impl_ir_node!(DtnParseFont => FontSystem, ParseFont);
+impl_ir_node!(DtnParseFont => DtyFontSystem, ParseFont);

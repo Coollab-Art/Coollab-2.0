@@ -20,4 +20,4 @@ impl DtnMarkdownToRichText {
     }
 }
 
-impl_ir_node!(boxed DtnMarkdownToRichText => RichText, MarkdownToRichText);
+impl_ir_node!(boxed DtnMarkdownToRichText => DtyRichText, MarkdownToRichText);

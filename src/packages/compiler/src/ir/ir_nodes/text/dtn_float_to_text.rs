@@ -26,4 +26,4 @@ impl DtnFloatToText {
     }
 }
 
-impl_ir_node!(DtnFloatToText => String, FloatToText);
+impl_ir_node!(DtnFloatToText => DtyString, FloatToText);

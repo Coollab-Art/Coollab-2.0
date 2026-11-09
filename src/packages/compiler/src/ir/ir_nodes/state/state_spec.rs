@@ -41,7 +41,7 @@ impl<T: WithDataType> StateSpec<T> {
     pub fn erase(self) -> StateSpecDyn {
         StateSpecDyn {
             id: self.id,
-            data_type: T::DATA_TYPE,
+            data_type: T::data_type(),
             history_depth: self.history_depth,
             initial: self.initial,
         }

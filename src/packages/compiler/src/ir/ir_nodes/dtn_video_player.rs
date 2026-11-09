@@ -24,4 +24,4 @@ impl DtnVideoPlayer {
     }
 }
 
-impl_ir_node!(DtnVideoPlayer => Image, VideoPlayer);
+impl_ir_node!(DtnVideoPlayer => DtyImage, VideoPlayer);

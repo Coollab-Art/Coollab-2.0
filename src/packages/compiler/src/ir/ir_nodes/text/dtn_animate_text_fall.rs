@@ -23,4 +23,4 @@ impl DtnAnimateTextFall {
     }
 }
 
-impl_ir_node!(boxed DtnAnimateTextFall => RichText, AnimateTextFall);
+impl_ir_node!(boxed DtnAnimateTextFall => DtyRichText, AnimateTextFall);

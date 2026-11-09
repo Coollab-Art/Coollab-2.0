@@ -145,7 +145,8 @@ pub(super) fn add_isf_variable_inputs(
             isf::Metadata::Image {} | isf::Metadata::Audio { .. } | isf::Metadata::AudioFFT { .. }
         ) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
-            let name_in_code = add_value_input(code_builder, input, producer, uniforms, graph)?;
+            let name_in_code =
+                add_value_input(code_builder, input, producer.clone(), uniforms, graph)?;
             name_in_code_to_producer.insert(name_in_code, producer);
         }
     }
@@ -181,7 +182,7 @@ fn producer_of_input(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    input_producers.get(name).copied().ok_or_else(|| {
+    input_producers.get(name).cloned().ok_or_else(|| {
         internal_error!("the '{name}' input pin is unplugged - connect it before expand_into")
     })
 }

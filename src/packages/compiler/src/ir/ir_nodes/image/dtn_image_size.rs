@@ -23,4 +23,4 @@ impl DtnImageSize {
     }
 }
 
-impl_ir_node!(DtnImageSize => ImageSize, ImageSize);
+impl_ir_node!(DtnImageSize => DtyImageSize, ImageSize);

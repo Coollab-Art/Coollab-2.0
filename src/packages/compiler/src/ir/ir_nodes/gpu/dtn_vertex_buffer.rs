@@ -25,4 +25,4 @@ impl DtnVertexBuffer {
     }
 }
 
-impl_ir_node!(DtnVertexBuffer => VertexBuffer, VertexBuffer);
+impl_ir_node!(DtnVertexBuffer => DtyVertexBuffer, VertexBuffer);

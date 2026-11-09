@@ -35,7 +35,7 @@ impl DtnMathExpression {
     }
 }
 
-impl_ir_node!(DtnMathExpression => Float, MathExpression);
+impl_ir_node!(DtnMathExpression => DtyFloat, MathExpression);
 
 #[cfg(test)]
 mod tests {

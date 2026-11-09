@@ -18,4 +18,4 @@ impl DtnZeroedBuffer {
     }
 }
 
-impl_ir_node!(DtnZeroedBuffer => StorageBuffer, ZeroedBuffer);
+impl_ir_node!(DtnZeroedBuffer => DtyStorageBuffer, ZeroedBuffer);

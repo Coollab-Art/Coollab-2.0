@@ -10,8 +10,10 @@
 
 use super::*;
 use crate::compile::{compile_unit, verify_signature};
+use crate::data_graph::DynOutputNode;
 #[cfg(test)]
 use crate::ir;
+use runtime::Placeholder;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::AuthoredId;
@@ -92,15 +94,19 @@ impl Codegen<'_> {
     fn declare_state(&mut self, state: &StateSpecDyn) -> Result<()> {
         let declared = match self.out.states.entry(state.id) {
             Entry::Vacant(entry) => {
-                verify_signature(state.initial.as_ref(), &[], &[state.data_type])?;
+                verify_signature(
+                    state.initial.as_ref(),
+                    &[],
+                    std::slice::from_ref(&state.data_type),
+                )?;
                 entry.insert(StateDeclaration {
-                    data_type: state.data_type,
+                    data_type: state.data_type.clone(),
                     history_depth: state.history_depth,
                     initial: compile_unit(state.initial.clone_box(), self.builder)?,
                 });
                 return Ok(());
             }
-            Entry::Occupied(entry) => *entry.get(),
+            Entry::Occupied(entry) => entry.get().clone(),
         };
         // The initial is compiled only when the cheap facts agree: its
         // function's id is what tells two initials apart.
@@ -551,6 +557,11 @@ impl Codegen<'_> {
                     data: InputPin::new(data),
                 })))
             }
+            IrNode::DefaultFont(op) => op_ref(self.out.add_operation(Operation::DefaultFont(
+                OpDefaultFont {
+                    label: op.label.clone(),
+                },
+            ))),
             IrNode::ParseString(op) => {
                 let data = self.resolve_pin(view, memo, &op.data)?;
                 op_ref(
@@ -760,7 +771,7 @@ impl Codegen<'_> {
             }
             IrNode::Convert(op) => {
                 let from = op.input.data_type();
-                if !is_convertible(from, op.to) {
+                if !is_convertible(&from, &op.to) {
                     return Err(internal_error!(
                         "no conversion from {from:?} to {:?}",
                         op.to
@@ -770,7 +781,7 @@ impl Codegen<'_> {
                 op_ref(self.out.add_operation(Operation::Convert(OpConvert {
                     label: None,
                     input: UntypedInputPin { from: input },
-                    to: op.to,
+                    to: op.to.clone(),
                 })))
             }
             IrNode::Switcher(switcher) if switcher.subgraphs.is_empty() => {
@@ -927,6 +938,25 @@ impl Codegen<'_> {
                     placed_by: call.placed_by,
                 })))
             }
+            IrNode::MatchOption(node) => {
+                let output = [node.data_type()];
+                verify_signature(node.some(), &[node.inner()?], &output)?;
+                verify_signature(node.none(), &[], &output)?;
+                let some = compile_unit(node.some().clone_box(), self.builder)?;
+                let none = compile_unit(node.none().clone_box(), self.builder)?;
+                let option = self.resolve_pin(view, memo, &node.option)?;
+                op_ref(
+                    self.out
+                        .add_operation(Operation::MatchOption(OpMatchOption {
+                            label: node.label.clone(),
+                            option: UntypedInputPin { from: option },
+                            some,
+                            none,
+                            none_warning: node.none_warning.clone(),
+                            placeholder_while_pending: Placeholder::of_data_type(&node.data_type()),
+                        })),
+                )
+            }
             IrNode::VideoPlayer(op) => {
                 let time = self.resolve_pin(view, memo, &op.time)?;
                 op_ref(
@@ -979,7 +1009,7 @@ impl Codegen<'_> {
                     Some(supplied) => *supplied,
                     None => OutputPinRef::Source(self.out.add_source(Source::GraphInput {
                         slot: source.slot,
-                        data_type: source.data_type,
+                        data_type: source.data_type.clone(),
                     })),
                 })
             }
@@ -1325,6 +1355,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::FloatToText(_)
         | IrNode::TextTemplate(_)
         | IrNode::ParseFont(_)
+        | IrNode::DefaultFont(_)
         | IrNode::ParseString(_)
         | IrNode::PlainTextToRichText(_)
         | IrNode::MarkdownToRichText(_)
@@ -1349,6 +1380,7 @@ fn is_operation(node: &IrNode) -> bool {
         | IrNode::AudioVolume(_)
         | IrNode::PerChannel(_)
         | IrNode::Call(_)
+        | IrNode::MatchOption(_)
         | IrNode::VideoPlayer(_) => true,
         IrNode::Constant(_)
         | IrNode::Variable(_)
@@ -1488,7 +1520,7 @@ mod tests {
     fn shared_producer_feeds_all_consumers_directly() {
         let mut graph = IrGraph::new();
         let image = add_uninitialized_image(&mut graph);
-        let pass = add_render_pass(&mut graph, vec![image]);
+        let pass = add_render_pass(&mut graph, vec![image.clone()]);
         // Another reader of the same image.
         graph.add_node(DtnImageSize::new(image));
         graph.set_output(pass.output_pin_named("attachment_0").unwrap());
@@ -2062,10 +2094,9 @@ mod tests {
         assert!(codegen(&graph).is_err());
     }
 
-    /// Constant sources fold into the pool; the operation references them, and
-    /// the decode operation is the sequence output.
+    /// Constant sources fold into the pool, and the operation references them.
     #[test]
-    fn codegens_a_constant_fed_load_file_and_decode() {
+    fn codegens_a_constant_fed_load_file() {
         let mut graph = IrGraph::new();
         let path = graph.add_node(DtnConstant::new(PathValue::new("a.png")));
         let file = {
@@ -2074,19 +2105,12 @@ mod tests {
             load_file.path.connect(path);
             graph.add_node(load_file)
         };
-        let decode = {
-            let mut decode = DtnDecodeImage::new();
-            decode.data.connect(file);
-            graph.add_node(decode)
-        };
-        graph.set_output(decode);
+        graph.set_output(file);
 
         let module = codegen(&graph).unwrap();
         let function = module.entry_function();
 
         let load_op = op_index_where(function, |op| matches!(op, Operation::LoadFile(_)));
-        let decode_op = op_index_where(function, |op| matches!(op, Operation::DecodeImage(_)));
-
         assert_eq!(
             function.sources.len(),
             1,
@@ -2096,24 +2120,53 @@ mod tests {
             unreachable!()
         };
         assert_eq!(load.path.from, OutputPinRef::Source(SourceIndex(0)));
-        let Operation::DecodeImage(decode) = &function.operations[decode_op] else {
-            unreachable!()
+    }
+
+    /// Each case of a match is checked against what it is called with: the
+    /// read bytes for the decode, nothing for the image standing in, which
+    /// says no file is picked.
+    #[test]
+    fn a_load_image_codegens_both_its_cases_and_warns_with_no_file() {
+        let mut graph = DataGraph::new();
+        let image = {
+            let mut image = crate::image::DtnLoadImage::new();
+            image
+                .path
+                .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+            graph.add_node(image)
         };
-        assert_eq!(
-            decode.data.from,
-            OutputPinRef::Operation {
-                op: OpIndex(load_op),
-                output: 0
-            },
-            "the decode reads the file it was wired to"
+        graph.set_output(image);
+        let module = compile(Box::new(graph)).unwrap();
+        assert!(module.entry_function().operations.iter().any(|op| matches!(
+            op,
+            Operation::MatchOption(match_option) if match_option.none_warning.is_some()
+        )));
+    }
+
+    /// A case returning another type than the match is refused at codegen,
+    /// not when the case runs.
+    #[test]
+    fn a_match_whose_case_returns_another_type_is_an_error() {
+        let mut graph = IrGraph::new();
+        let file = {
+            let mut file = DtnLoadFile::new();
+            file.path
+                .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+            graph.add_node(file)
+        };
+        let decoded = DataGraph::of_one_input::<DtyBytes, _>("bytes", |graph, bytes| {
+            let mut decode = DtnDecodeImage::new();
+            decode.data.connect(bytes);
+            graph.add_node(decode)
+        });
+        let mut match_option = DtnMatchOption::new::<DtyBytes, DtyImage>(
+            Box::new(decoded),
+            Box::new(DtnDefaultFont::new()),
         );
-        assert_eq!(
-            function.output,
-            Some(OutputPinRef::Operation {
-                op: OpIndex(decode_op),
-                output: 0
-            })
-        );
+        match_option.option.connect(file).unwrap();
+        let image = graph.add_node(match_option);
+        graph.set_output(image);
+        assert!(codegen(&graph).is_err());
     }
 
     #[test]

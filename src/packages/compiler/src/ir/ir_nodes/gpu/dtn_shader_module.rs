@@ -32,4 +32,4 @@ impl DtnShaderModule {
     }
 }
 
-impl_ir_node!(boxed DtnShaderModule => Shader, ShaderModule);
+impl_ir_node!(boxed DtnShaderModule => DtyShader, ShaderModule);

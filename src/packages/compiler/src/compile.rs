@@ -63,7 +63,7 @@ pub fn verify_signature(
     let actual_outputs: Vec<DataType> = node
         .output_pin_specs()
         .iter()
-        .map(|spec| spec.data_type)
+        .map(|spec| spec.data_type.clone())
         .collect();
     if actual_outputs != outputs {
         return Err(internal_error!(

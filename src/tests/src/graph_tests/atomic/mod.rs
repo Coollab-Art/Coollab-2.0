@@ -17,6 +17,7 @@ graph_tests!(
         test_embedded_file,
         test_from_variable,
     },
+    load_image_no_file,
     resize_image,
     resize_image_fixed,
     state_delay,

@@ -25,4 +25,4 @@ impl DtnUninitializedImage {
     }
 }
 
-impl_ir_node!(DtnUninitializedImage => Image, UninitializedImage);
+impl_ir_node!(DtnUninitializedImage => DtyImage, UninitializedImage);

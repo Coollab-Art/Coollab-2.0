@@ -39,7 +39,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
     {
         let mut write = DtnStateWrite::new(&positions);
-        write.next.connect(advanced_positions)?;
+        write.next.connect(advanced_positions.clone())?;
         graph.add_node(write);
     }
 
