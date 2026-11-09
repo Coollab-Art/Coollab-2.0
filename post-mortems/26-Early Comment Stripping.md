@@ -27,7 +27,7 @@ Use `Vec<u8>` instead of `String` as the result buffer, copying raw bytes verbat
 
 Call `strip_glsl_comments()` on fragment and vertex code immediately after ISF parsing, before any other text processing.
 
-- Pro: Simple one-line fix; removes the problematic bytes before they reach any processing function; `check_for_non_ascii` already ensures remaining code is pure ASCII; no need to audit every byte-level function
+- Pro: Simple one-line fix; removes the problematic bytes before they reach any processing function; `verify_ascii_outside_comments` already ensures remaining code is pure ASCII; no need to audit every byte-level function
 - Con: Comments are lost, which could mess up error line numbers (not a problem since we display the compiled code on errors, not the original source)
 
 ## Notes

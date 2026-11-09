@@ -25,7 +25,7 @@ For the shaders of the nodes we ship (`src/apps/editor/res/Library`) and of the 
 
 ## Gotchas
 
-- **glsl-lang rejects non-ASCII in code, strips it in comments** - the lexer errors on a non-ASCII byte in code (a terse `invalid token`) but discards non-ASCII inside comments. `check_for_non_ascii` turns that `invalid token` into a clear message. See `79-GLSL AST.md`
+- **glsl-lang rejects non-ASCII in code, strips it in comments** - the lexer errors on a non-ASCII byte in code (a terse `invalid token`) but discards non-ASCII inside comments. `verify_ascii_outside_comments` turns that `invalid token` into a clear message. See `79-GLSL AST.md`
 - **glsl-lang's visitors are pre-order only - there is no exit hook**, so enter/exit state (a scope stack, a depth counter) can't be kept through `Visitor`/`VisitorMut`. For identifier rewriting that respects scopes, use `glsl_utils::rewrite_unshadowed_variables` rather than writing a second hand walk. See `167-Sampler Alias Scope Resolution.md`
 - **A GLSL type qualifier belongs to the declaration, not to each declarator** - `uniform vec4 a, b;` has one qualifier, on `InitDeclaratorList`'s `head`; the `tail` entries carry no type or qualifier. Reading a qualifier off `head` covers the whole declaration; what breaks on a multi-declarator list is anything needing a *per-name* value.
 - **naga keeps declared-but-unused globals**, and bind-group reflection relies on it (ISF shaders declare inputs they never read). Never call `naga::compact` with `KeepUnused::No` in the compile pipeline; the `unused_globals_are_reflected` test is the tripwire. See `110-Bind Groups from Shader Reflection.md`
