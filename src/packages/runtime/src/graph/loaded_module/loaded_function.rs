@@ -182,10 +182,6 @@ fn config_key(function: &Function, operation: &Operation) -> Result<Key> {
 
 /// What each op's key depends on from outside it, its operands' included,
 /// and what of it comes from the functions the op calls.
-#[expect(
-    clippy::type_complexity,
-    reason = "two per-op lists returned together, read once by the caller"
-)]
 fn op_leaves(
     function: &Function,
     callees: &[Vec<&LoadedFunction>],
