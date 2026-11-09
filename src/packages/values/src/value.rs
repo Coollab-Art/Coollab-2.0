@@ -96,15 +96,6 @@ macro_rules! define_value_types {
             }
         }
 
-        impl ValueMetadata {
-            /// The variant's name (`"Vec2"`, `"Time"`, ...), for error messages.
-            pub fn variant_name(&self) -> &'static str {
-                match self {
-                    $(ValueMetadata::$variant(..) => stringify!($variant),)*
-                }
-            }
-        }
-
         impl<'a> From<&'a Value> for ValueRef<'a> {
             fn from(value: &'a Value) -> Self {
                 match value {
@@ -167,6 +158,13 @@ macro_rules! define_value_types {
         }
 
         impl ValueMetadata {
+            /// The variant's name (`"Vec2"`, `"Time"`, ...), for error messages.
+            pub fn variant_name(&self) -> &'static str {
+                match self {
+                    $(ValueMetadata::$variant(..) => stringify!($variant),)*
+                }
+            }
+
             /// The value this metadata declares as its default - the initial
             /// value for anything driven by this metadata (e.g. a fresh variable).
             pub fn default_value(&self) -> Value {

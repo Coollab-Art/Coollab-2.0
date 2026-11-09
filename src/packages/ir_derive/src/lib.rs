@@ -396,10 +396,7 @@ fn lowering_impl(
 /// derefs, a plain `String` is always `Some`, and a node without the field has
 /// no label.
 fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2::TokenStream {
-    let label = fields
-        .iter()
-        .find(|field| field.ident.as_ref().is_some_and(|ident| ident == "label"));
-    match label.map(|field| last_segment_ident(&field.ty).as_deref() == Some("Option")) {
+    match label_is_optional(fields) {
         Some(true) => quote! { self.label.as_deref() },
         Some(false) => quote! { ::core::option::Option::Some(&self.label) },
         None => quote! { ::core::option::Option::None },
@@ -410,14 +407,19 @@ fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2
 /// field swallows the label rather than refusing it: it has no identity to
 /// name, so there is nothing for a caller to do differently.
 fn set_label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2::TokenStream {
-    let label = fields
-        .iter()
-        .find(|field| field.ident.as_ref().is_some_and(|ident| ident == "label"));
-    match label.map(|field| last_segment_ident(&field.ty).as_deref() == Some("Option")) {
+    match label_is_optional(fields) {
         Some(true) => quote! { self.label = ::core::option::Option::Some(label); },
         Some(false) => quote! { self.label = label; },
         None => quote! { let _ = label; },
     }
+}
+
+/// Whether the `label` field is an `Option`, `None` when there is no such field.
+fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Option<bool> {
+    let label = fields
+        .iter()
+        .find(|field| field.ident.as_ref().is_some_and(|ident| ident == "label"))?;
+    Some(last_segment_ident(&label.ty).as_deref() == Some("Option"))
 }
 
 /// Generates the three impls a node's fixed output set needs - `StaticOutputs`,
@@ -589,17 +591,7 @@ fn inner_generic_argument(ty: &Type) -> Option<&Type> {
 
 /// Whether a `Vec<_>` / `Option<_>` wraps an `InputPin`.
 fn inner_type_is_pin(ty: &Type) -> bool {
-    let Type::Path(path) = ty else { return false };
-    let Some(segment) = path.path.segments.last() else {
-        return false;
-    };
-    let PathArguments::AngleBracketed(args) = &segment.arguments else {
-        return false;
-    };
-    args.args.iter().any(|arg| {
-        matches!(arg, GenericArgument::Type(inner)
-            if last_segment_ident(inner).as_deref() == Some("InputPin"))
-    })
+    inner_generic_argument(ty).and_then(last_segment_ident).as_deref() == Some("InputPin")
 }
 
 fn has_data_node_flag(attrs: &[syn::Attribute], flag: &str) -> bool {

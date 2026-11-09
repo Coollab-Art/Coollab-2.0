@@ -5,7 +5,6 @@ use super::*;
 use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
-use runtime::operations::input_pin::UntypedInputPin;
 use values::prelude::{ColorValue, Value};
 
 impl Lower for DtnRenderPass {
@@ -87,7 +86,7 @@ impl Lower for DtnStateWriteDyn {
         let operation = OpStateWrite {
             label: None,
             id: self.state.id,
-            next: lower_untyped_pin(codegen, &self.next)?,
+            next: codegen.lower_untyped_pin(&self.next)?,
         };
         Ok(codegen.add_operation(Operation::StateWrite(operation)))
     }
@@ -132,7 +131,7 @@ impl Lower for DtnUniformBuffer {
                 })?;
             uniforms.push(Uniform {
                 offset_in_bytes: field.offset,
-                value: lower_untyped_pin(codegen, pin)?,
+                value: codegen.lower_untyped_pin(pin)?,
                 shader_type: field.shader_type,
             });
         }
@@ -202,7 +201,7 @@ impl Lower for ConvertNode {
         }
         let operation = OpConvert {
             label: None,
-            input: lower_untyped_pin(codegen, &self.input)?,
+            input: codegen.lower_untyped_pin(&self.input)?,
             to: self.to.clone(),
         };
         Ok(codegen.add_operation(Operation::Convert(operation)))
@@ -291,10 +290,11 @@ impl Lower for DtnCall {
     const IS_OPERATION: bool = true;
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         self.verify_module_matches()?;
-        let mut arguments = Vec::with_capacity(self.arguments().len());
-        for pin in self.arguments() {
-            arguments.push(lower_untyped_pin(codegen, pin)?);
-        }
+        let arguments = self
+            .arguments()
+            .iter()
+            .map(|pin| codegen.lower_untyped_pin(pin))
+            .collect::<Result<Vec<_>>>()?;
         if let Some(node) = self.placed_by
             && !codegen.placed_calls.insert(node)
         {
@@ -350,7 +350,7 @@ impl Lower for DtnMatchOption {
         let none = compile_unit(self.none(), &[], &output, codegen.builder)?;
         let operation = OpMatchOption {
             label: self.label.clone(),
-            option: lower_untyped_pin(codegen, &self.option)?,
+            option: codegen.lower_untyped_pin(&self.option)?,
             some,
             none,
             placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
@@ -413,17 +413,6 @@ impl Lower for DtnGraphInputDyn {
             data_type: self.data_type.clone(),
         }))
     }
-}
-
-/// The generated pin of an input whose data type the op only knows at run
-/// time.
-fn lower_untyped_pin<K: PinKind>(
-    codegen: &mut Codegen<'_>,
-    pin: &GraphInputPin<K>,
-) -> Result<UntypedInputPin> {
-    Ok(UntypedInputPin {
-        from: codegen.resolve_pin(pin)?,
-    })
 }
 
 fn pin_names<K: PinKind>(pins: &[GraphInputPin<K>]) -> Vec<&str> {

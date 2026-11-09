@@ -20,7 +20,7 @@ use crate::data_graph::ErasedDataNode;
 use runtime::operations::AuthoredId;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
-use runtime::operations::input_pin::InputPin;
+use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use std::collections::btree_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -143,6 +143,16 @@ impl Codegen<'_> {
         pins: &[crate::pin::InputPin<K>],
     ) -> Result<Vec<InputPin<K>>> {
         pins.iter().map(|pin| self.lower_pin(pin)).collect()
+    }
+
+    /// `lower_pin` for an input whose data type the op only knows at run time.
+    fn lower_untyped_pin<K: PinKind>(
+        &mut self,
+        pin: &crate::pin::InputPin<K>,
+    ) -> Result<UntypedInputPin> {
+        Ok(UntypedInputPin {
+            from: self.resolve_pin(pin)?,
+        })
     }
 
     /// What `pin` is plugged into, lowered. An unplugged pin is our bug: a UI

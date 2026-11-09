@@ -17,10 +17,10 @@ impl Codegen<'_> {
     ) -> Result<Vec<Binding>> {
         // Resolve every pin up front: the layout lookups below borrow
         // `self.out`, which `resolve_pin` mutates.
-        let mut resolved = Vec::with_capacity(slots.len());
-        for slot in slots {
-            resolved.push(self.resolve_pin(&slot.resource)?);
-        }
+        let resolved = slots
+            .iter()
+            .map(|slot| self.resolve_pin(&slot.resource))
+            .collect::<Result<Vec<_>>>()?;
         let declared = self.declared_bindings(pipeline)?;
         let types = declared_types_of_slots(&declared, slots)?;
         for ((slot, from), ty) in slots.iter().zip(&resolved).zip(&types) {
@@ -53,10 +53,7 @@ impl Codegen<'_> {
         let wgpu::BindingType::StorageTexture { .. } = ty else {
             return Ok(());
         };
-        let OutputPinRef::Operation { op, .. } = from else {
-            return Ok(());
-        };
-        if let Some(Operation::UninitializedImage(image)) = self.out.operations.get(op.0)
+        if let Some(Operation::UninitializedImage(image)) = self.operation_feeding(from)
             && !image
                 .extra_usage
                 .contains(wgpu::TextureUsages::STORAGE_BINDING)
@@ -93,12 +90,7 @@ impl Codegen<'_> {
         &self,
         pipeline: OutputPinRef,
     ) -> Result<Vec<Option<InputPin<DtyBindGroupLayout>>>> {
-        let OutputPinRef::Operation { op, .. } = pipeline else {
-            return Err(internal_error!(
-                "a pass's 'pipeline' pin must be fed by a pipeline"
-            ));
-        };
-        match self.out.operations.get(op.0) {
+        match self.operation_feeding(pipeline) {
             Some(Operation::RenderPipeline(pipeline)) => Ok(pipeline.bind_group_layouts.clone()),
             Some(Operation::ComputePipeline(pipeline)) => Ok(pipeline.bind_group_layouts.clone()),
             _ => Err(internal_error!(
@@ -109,17 +101,20 @@ impl Codegen<'_> {
 
     /// The entries of the layout a pipeline's layout pin reads.
     fn layout_entries(&self, layout: OutputPinRef) -> Result<Vec<wgpu::BindGroupLayoutEntry>> {
-        let OutputPinRef::Operation { op, .. } = layout else {
-            return Err(internal_error!(
-                "a pipeline's layout pins must be fed by BindGroupLayouts"
-            ));
-        };
-        let Some(Operation::BindGroupLayout(layout_op)) = self.out.operations.get(op.0) else {
+        let Some(Operation::BindGroupLayout(layout_op)) = self.operation_feeding(layout) else {
             return Err(internal_error!(
                 "a pipeline's layout pins must be fed by BindGroupLayouts"
             ));
         };
         Ok(layout_op.layout.entries.clone())
+    }
+
+    /// The operation already generated that `pin` reads, `None` for a source.
+    fn operation_feeding(&self, pin: OutputPinRef) -> Option<&Operation> {
+        let OutputPinRef::Operation { op, .. } = pin else {
+            return None;
+        };
+        self.out.operations.get(op.0)
     }
 
     /// A pipeline op's layout array is positional (index = `@group(N)`, a wgpu

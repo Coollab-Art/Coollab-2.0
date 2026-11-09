@@ -128,33 +128,27 @@ impl ShaderInterface {
                             layout: ubo_layout,
                         });
                     }
-                    wgpu::BindingType::Texture { sample_type, .. } => {
-                        let data_type = match sample_type {
-                            wgpu::TextureSampleType::Depth => DataType::Depth,
-                            _ => DataType::Image,
+                    ref ty => {
+                        let data_type = match ty {
+                            wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Depth,
+                                ..
+                            } => DataType::Depth,
+                            wgpu::BindingType::Texture { .. }
+                            | wgpu::BindingType::StorageTexture { .. } => DataType::Image,
+                            wgpu::BindingType::Sampler(_) => DataType::Sampler,
+                            wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Storage { .. },
+                                ..
+                            } => DataType::StorageBuffer,
+                            other => {
+                                return Err(unsupported_error!(
+                                    "the shader input '{}' has a binding type we do not support: {other:?}",
+                                    entry.name
+                                ));
+                            }
                         };
                         inputs.push(InputPin::new_typed(entry.name.clone(), data_type));
-                    }
-                    wgpu::BindingType::Sampler(_) => {
-                        inputs.push(InputPin::new_typed(entry.name.clone(), DataType::Sampler));
-                    }
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { .. },
-                        ..
-                    } => {
-                        inputs.push(InputPin::new_typed(
-                            entry.name.clone(),
-                            DataType::StorageBuffer,
-                        ));
-                    }
-                    wgpu::BindingType::StorageTexture { .. } => {
-                        inputs.push(InputPin::new_typed(entry.name.clone(), DataType::Image));
-                    }
-                    ref other => {
-                        return Err(unsupported_error!(
-                            "the shader input '{}' has a binding type we do not support: {other:?}",
-                            entry.name
-                        ));
                     }
                 }
                 if BindingAccess::of(&entry.entry.ty).is_write() {

@@ -54,16 +54,12 @@ where
         for step in node_indices.windows(2) {
             // The path was found along these edges: a missing one is our bug,
             // not a missing conversion.
-            let edge = self
+            let conversion = self
                 .graph
                 .find_edge(step[0], step[1])
+                .and_then(|edge| self.graph.edge_weight(edge))
                 .internal_context("the path's edge is missing")?;
-            edges.push(
-                self.graph
-                    .edge_weight(edge)
-                    .internal_context("the path's edge is missing")?
-                    .clone(),
-            );
+            edges.push(conversion.clone());
         }
 
         Ok(Some(edges))
