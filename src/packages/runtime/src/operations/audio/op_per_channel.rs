@@ -35,7 +35,7 @@ impl Execute for OpPerChannel {
                 key: Key::of(&(audio_key, index)),
                 data: Data::Buffer(channel),
             };
-            let CallOutcome::Output(output) = ctx.call(index, self.body, &[argument])? else {
+            let CallOutcome::Output(output) = ctx.call(index, &[argument])? else {
                 return Ok(OpOutput::Pending);
             };
             match output.data {

@@ -94,7 +94,7 @@ impl LoadedFunction {
             .operations
             .iter()
             .map(|operation| {
-                let callees = function.callees_of(operation)?;
+                let callees = operation.call_slots(&function)?.functions();
                 callees
                     .into_iter()
                     .map(|id| Ok(callee(id)?.runs_jobs))
@@ -157,7 +157,7 @@ fn op_leaves<'a>(
             }
         }
         let mut from_callees = Vec::new();
-        for callee in function.callees_of(operation)? {
+        for callee in operation.call_slots(function)?.functions() {
             for leaf in leaves_of_callee(callee)? {
                 if !from_callees.contains(leaf) {
                     from_callees.push(leaf.clone());

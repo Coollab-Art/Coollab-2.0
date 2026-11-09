@@ -10,7 +10,7 @@
 use crate::audio::AudioCapture;
 use crate::graph::loaded_module::SimulationState;
 use crate::graph::op_inputs::{render_size_key, variable_key};
-use crate::operations::{FunctionId, OpSwitcher, SwitcherState};
+use crate::operations::{OpSwitcher, SwitcherState};
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
@@ -178,7 +178,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
             let version = ctx
                 .state
                 .switchers
-                .get(&(ctx.path, op))
+                .get(&(ctx.path.clone(), op))
                 .map(SwitcherState::version);
             Ok(Key::of(&(
                 pure_key(config, operation, ctx)?,
@@ -242,15 +242,15 @@ fn sampled_state<'a>(
 ) -> Option<&'a StateEntry> {
     ctx.state
         .states
-        .history(ctx.path, read.id)
+        .history(&ctx.path, read.id)
         .and_then(|history| history.sample_steps_ago(ctx.state.step_count, steps_ago))
 }
 
-/// A call an op makes, as the key pass plans it before the op runs.
+/// A call an op makes, as the key pass plans it before the op runs: which
+/// slot, whose function `Operation::call_slots` says.
 #[derive(Debug, Clone)]
 pub(crate) struct PlannedCall {
     pub slot: usize,
-    pub function: FunctionId,
     pub arguments: Vec<PlannedArgument>,
 }
 
@@ -281,7 +281,6 @@ pub(crate) fn planned_calls(
     Ok(match operation {
         Operation::Call(call) => PlannedCalls::Known(vec![PlannedCall {
             slot: 0,
-            function: call.function,
             arguments: call
                 .arguments
                 .iter()
@@ -307,7 +306,6 @@ pub(crate) fn planned_calls(
             } else {
                 vec![PlannedCall {
                     slot: 0,
-                    function: declaration.initial,
                     arguments: Vec::new(),
                 }]
             })
@@ -391,24 +389,17 @@ fn switcher_calls(
         }
         None => None,
     };
-    let state = ctx.state.switchers.get(&(ctx.path, op));
+    let state = ctx.state.switchers.get(&(ctx.path.clone(), op));
     let shown = switcher.scenes_shown(state, ctx.is_step, selected?.0, timing);
-    let scene = |index: usize| -> Result<PlannedCall> {
-        Ok(PlannedCall {
-            slot: index,
-            function: *switcher
-                .scenes
-                .get(index)
-                .with_internal_context(|| format!("Switcher has no scene {index}"))?,
-            arguments: Vec::new(),
-        })
+    let scene = |index: usize| PlannedCall {
+        slot: index,
+        arguments: Vec::new(),
     };
-    let mut calls = vec![scene(shown.incoming)?];
-    if let (Some((outgoing, progress)), Some(transition)) = (shown.outgoing, &switcher.transition) {
-        calls.push(scene(outgoing)?);
+    let mut calls = vec![scene(shown.incoming)];
+    if let (Some((outgoing, progress)), Some(_)) = (shown.outgoing, &switcher.transition) {
+        calls.push(scene(outgoing));
         calls.push(PlannedCall {
-            slot: switcher.scenes.len(),
-            function: transition.function,
+            slot: switcher.transition_slot(),
             arguments: vec![
                 PlannedArgument::OutputOf(1),
                 PlannedArgument::OutputOf(0),
@@ -438,8 +429,8 @@ impl KeyContext<'_> {
 
 /// Whose state an op reads: the simulation's, at the op's call and
 /// position.
-fn state_owner(op: OpIndex, ctx: &KeyContext<'_>) -> (u64, CallPath, usize) {
-    (ctx.state.instance, ctx.path, op.0)
+fn state_owner<'a>(op: OpIndex, ctx: &'a KeyContext<'_>) -> (u64, &'a CallPath, usize) {
+    (ctx.state.instance, &ctx.path, op.0)
 }
 
 /// An op that is a function of its inputs alone: its configuration chained

@@ -220,23 +220,23 @@ impl Operation {
         }
     }
 
-    /// The functions the op names - a *gated* container's body, which
-    /// `compile` produced separately. A state read calls its state's
-    /// initial too, which its function declares, not the op: ask
-    /// `Function::callees_of`, which answers for both.
-    pub(in crate::operations) fn named_callees(&self) -> Vec<FunctionId> {
-        match self {
-            Operation::Switcher(op) => op
-                .scenes
-                .iter()
-                .copied()
-                .chain(op.transition.as_ref().map(|transition| transition.function))
-                .collect(),
-            Operation::PerChannel(op) => vec![op.body],
-            Operation::Call(op) => vec![op.function],
+    /// The function each of the op's call slots runs: the one place that
+    /// says it. Executing and planning only choose which slots run. A state
+    /// read's initial is declared by `function`, the op's.
+    pub fn call_slots(&self, function: &Function) -> Result<CallSlots> {
+        Ok(match self {
+            Operation::Switcher(op) => CallSlots::Fixed(
+                op.scenes
+                    .iter()
+                    .copied()
+                    .chain(op.transition.as_ref().map(|transition| transition.function))
+                    .collect(),
+            ),
+            Operation::PerChannel(op) => CallSlots::Repeated(op.body),
+            Operation::Call(op) => CallSlots::Fixed(vec![op.function]),
+            Operation::StateRead(op) => CallSlots::Fixed(vec![function.state(op.id)?.initial]),
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
-            | Operation::StateRead(_)
             | Operation::StateWrite(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
@@ -280,8 +280,8 @@ impl Operation {
             | Operation::AudioInput(_)
             | Operation::Fft(_)
             | Operation::AudioVolume(_)
-            | Operation::VideoPlayer(_) => vec![],
-        }
+            | Operation::VideoPlayer(_) => CallSlots::None,
+        })
     }
 
     /// Every input pin's producer, in pin order. The single source of truth for
@@ -655,6 +655,39 @@ impl Operation {
             | Operation::PerChannel(_)
             | Operation::Call(_)
             | Operation::VideoPlayer(_) => None,
+        }
+    }
+}
+
+/// What an op's call slots run (`Operation::call_slots`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallSlots {
+    /// The op makes no call.
+    None,
+    /// One function per slot: a switcher's scenes then its transition, a
+    /// call's callee, a state read's initial.
+    Fixed(Vec<FunctionId>),
+    /// The same function at every slot: a per-channel body, once per
+    /// channel.
+    Repeated(FunctionId),
+}
+
+impl CallSlots {
+    /// `None` for a slot the op never calls.
+    pub fn function_at(&self, slot: usize) -> Option<FunctionId> {
+        match self {
+            CallSlots::None => None,
+            CallSlots::Fixed(functions) => functions.get(slot).copied(),
+            CallSlots::Repeated(function) => Some(*function),
+        }
+    }
+
+    /// Every function a slot runs.
+    pub fn functions(&self) -> Vec<FunctionId> {
+        match self {
+            CallSlots::None => Vec::new(),
+            CallSlots::Fixed(functions) => functions.clone(),
+            CallSlots::Repeated(function) => vec![*function],
         }
     }
 }

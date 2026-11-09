@@ -128,23 +128,20 @@ impl<'a> GpuContext<'a> {
         }
     }
 
-    /// Calls `function` with `arguments`, as the `slot`-th call this op
-    /// makes (a switcher's scene, a channel): each slot keeps a state of its
-    /// own. Its warnings become the op's.
-    pub fn call(
-        &mut self,
-        slot: usize,
-        function: FunctionId,
-        arguments: &[KeyedData],
-    ) -> Result<CallOutcome> {
-        let site = CallSite::of(self.scope.function, self.scope.op);
-        let path = self.scope.path.child(site, slot);
-        let origin = CallOrigin {
-            parent: self.scope.path,
-            site,
-            slot,
-        };
-        self.scope.state.record_call(path, origin);
+    /// Makes the op's `slot`-th call (a switcher's scene, a channel), which
+    /// runs what `Operation::call_slots` says, with `arguments`: each slot
+    /// keeps a state of its own. Its warnings become the op's.
+    pub fn call(&mut self, slot: usize, arguments: &[KeyedData]) -> Result<CallOutcome> {
+        let function = self
+            .scope
+            .function
+            .call_slots(self.scope.op)?
+            .function_at(slot)
+            .with_internal_context(|| format!("the op makes no call at slot {slot}"))?;
+        let path = self
+            .scope
+            .path
+            .child(self.scope.function, self.scope.op, slot);
         let pulled = self.scope.module.pull(
             self.scope.state.reborrow(),
             function,
@@ -183,7 +180,7 @@ impl<'a> GpuContext<'a> {
 
     /// The history of the state `id` of the call the op runs in.
     pub fn state_history(&self, id: StateId) -> Option<&StateHistory> {
-        self.scope.state.read().states.history(self.scope.path, id)
+        self.scope.state.read().states.history(&self.scope.path, id)
     }
 
     /// Records `value` as the state `id`'s value in this step: a step's
@@ -194,7 +191,7 @@ impl<'a> GpuContext<'a> {
         let step = state.step_count;
         state
             .states
-            .write(self.scope.path, id, history_depth, step, value);
+            .write(&self.scope.path, id, history_depth, step, value);
         Ok(())
     }
 
@@ -215,7 +212,7 @@ impl<'a> GpuContext<'a> {
         &mut self,
         work: impl FnOnce(&mut State, &mut Self) -> Result<Output>,
     ) -> Result<Output> {
-        let key = (self.scope.path, self.scope.op);
+        let key = (self.scope.path.clone(), self.scope.op);
         let kept = lock(&self.scope.state.read().op_states).remove(&key);
         let mut state = match kept {
             Some(state) => (state as Box<dyn std::any::Any>)
@@ -236,13 +233,13 @@ impl<'a> GpuContext<'a> {
             .state
             .read()
             .switchers
-            .get(&(self.scope.path, self.scope.op))
+            .get(&(self.scope.path.clone(), self.scope.op))
     }
 
     /// The switcher's state, to change - which moves its version, and so
     /// its key: a step's work, an error in a render.
     pub(crate) fn change_switcher_state(&mut self) -> Result<&mut SwitcherState> {
-        let key = (self.scope.path, self.scope.op);
+        let key = (self.scope.path.clone(), self.scope.op);
         Ok(self
             .scope
             .state

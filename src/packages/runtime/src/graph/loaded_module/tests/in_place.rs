@@ -423,7 +423,7 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
     let state = simulation
         .state
         .states
-        .history(CallPath::entry(), STATE)
+        .history(&CallPath::entry(), STATE)
         .and_then(StateHistory::newest)
         .map(|entry| match &entry.value.data {
             Data::Image(image) => image.clone(),

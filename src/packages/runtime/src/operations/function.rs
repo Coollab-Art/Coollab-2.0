@@ -26,15 +26,28 @@ pub struct Function {
     pub states: BTreeMap<StateId, StateDeclaration>,
 }
 
-/// The code: operations, sources, output and states. Not `variables`, which
-/// declare how the app seeds its store; a variable's value enters a cache
-/// key when a `Source::Variable` is read.
+/// The code: operations, sources, output and states, and the node placing
+/// each call, which an op's key leaves out but which tells two functions
+/// apart. Not `variables`, which declare how the app seeds its store; a
+/// variable's value enters a cache key when a `Source::Variable` is read.
 impl std::hash::Hash for Function {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        self.operations.hash(hasher);
-        self.sources.hash(hasher);
-        self.output.hash(hasher);
-        self.states.hash(hasher);
+        let Function {
+            operations,
+            sources,
+            output,
+            variables: _,
+            states,
+        } = self;
+        operations.hash(hasher);
+        sources.hash(hasher);
+        output.hash(hasher);
+        states.hash(hasher);
+        for operation in operations {
+            if let Operation::Call(call) = operation {
+                call.placed_by.hash(hasher);
+            }
+        }
     }
 }
 
@@ -65,49 +78,23 @@ impl Function {
             .with_internal_context(|| format!("the function declares no state {id:?}"))
     }
 
-    /// The functions `operation`, one of this function's, calls: a gated
-    /// container's body, and a state read's initial, which the function
-    /// declares rather than the op.
-    pub fn callees_of(&self, operation: &Operation) -> Result<Vec<FunctionId>> {
-        let mut called = operation.named_callees();
-        if let Operation::StateRead(read) = operation {
-            called.push(self.state(read.id)?.initial);
-        }
-        Ok(called)
-    }
-
-    /// The function the `slot`-th call of `op` calls (`GpuContext::call`):
-    /// a switcher's scene, then its transition; a per-channel body, whatever
-    /// the channel; a call's or a state read's one callee. `None` for a slot
-    /// the op never calls.
-    pub fn callee_at(&self, op: OpIndex, slot: usize) -> Option<FunctionId> {
-        match self.operations.get(op.0)? {
-            Operation::Switcher(switcher) => match switcher.scenes.get(slot) {
-                Some(scene) => Some(*scene),
-                None => switcher
-                    .transition
-                    .as_ref()
-                    .filter(|_| slot == switcher.scenes.len())
-                    .map(|transition| transition.function),
-            },
-            Operation::PerChannel(per_channel) => Some(per_channel.body),
-            Operation::Call(call) => (slot == 0).then_some(call.function),
-            Operation::StateRead(read) => self
-                .states
-                .get(&read.id)
-                .filter(|_| slot == 0)
-                .map(|state| state.initial),
-            _ => None,
-        }
-    }
-
-    /// Every function this one calls: its ops' and each state's initial.
-    pub fn callees(&self) -> Vec<FunctionId> {
+    /// What the call slots of its op `op` run.
+    pub fn call_slots(&self, op: OpIndex) -> Result<CallSlots> {
         self.operations
-            .iter()
-            .flat_map(Operation::named_callees)
-            .chain(self.states.values().map(|state| state.initial))
-            .collect()
+            .get(op.0)
+            .with_internal_context(|| format!("the function has no op {op:?}"))?
+            .call_slots(self)
+    }
+
+    /// Every function this one calls: its ops' call slots' and each state's
+    /// initial.
+    pub fn callees(&self) -> Result<Vec<FunctionId>> {
+        let mut callees = Vec::new();
+        for operation in &self.operations {
+            callees.extend(operation.call_slots(self)?.functions());
+        }
+        callees.extend(self.states.values().map(|state| state.initial));
+        Ok(callees)
     }
 
     /// Every state op reaches a state the function declares.

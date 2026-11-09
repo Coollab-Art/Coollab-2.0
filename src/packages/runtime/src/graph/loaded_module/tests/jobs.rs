@@ -370,7 +370,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
             label: None,
             function: scene,
             arguments: vec![],
-            site: None,
+            placed_by: None,
         })],
         output: Some(output_of(0)),
         ..Function::default()
@@ -476,7 +476,7 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
                 label: None,
                 function: scene,
                 arguments: vec![],
-                site: None,
+                placed_by: None,
             }),
             Operation::ImageSize(OpImageSize {
                 label: None,
@@ -586,4 +586,31 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
     // The size, asked for in the two frames before, was published by the
     // second: only the color runs.
     assert_eq!(simulation.state.executed_ops(), [OpIndex(4)]);
+}
+
+/// A recompile while a file loads takes the load in flight: the new
+/// simulation finds the job running, rather than reading the file again,
+/// and shows the file once it is done.
+#[test]
+fn a_job_in_flight_goes_on_in_the_simulation_taking_its_state() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut blackboard = blackboard();
+    set_path(&mut blackboard, &red);
+    let mut previous = runtime.instantiate(decoded_file(Some(1))).unwrap();
+    assert!(live_frame(&mut runtime, &mut previous, &mut blackboard).2);
+    assert_eq!(spawner.spawned(), 1);
+
+    let mut simulation = runtime.instantiate(decoded_file(Some(1))).unwrap();
+    simulation.take_state_from(previous).unwrap();
+    assert!(live_frame(&mut runtime, &mut simulation, &mut blackboard).2);
+    assert_eq!(spawner.spawned(), 1);
+    let mut loading = true;
+    let mut pixel = TRANSPARENT;
+    while loading {
+        spawner.release();
+        (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    assert_eq!(pixel, RED);
 }

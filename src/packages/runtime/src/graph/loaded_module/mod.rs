@@ -6,7 +6,7 @@ mod state;
 mod tests;
 
 pub use state::CallPath;
-pub(crate) use state::{CallOrigin, CallSite, SimulationState, StateAccess};
+pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
@@ -264,7 +264,13 @@ impl LoadedModule {
             .iter()
             .map(|argument| argument.data.clone())
             .collect();
-        let mut pull = CallPull::new(function, path, &argument_keys, &argument_data, memory);
+        let mut pull = CallPull::new(
+            function,
+            path.clone(),
+            &argument_keys,
+            &argument_data,
+            memory,
+        );
         let result = pull.run(self, state.reborrow(), shared);
         let output = pull.output(shared);
         if let StateAccess::Step(state) = state {
@@ -307,7 +313,7 @@ fn load_function(
         return Ok(());
     }
     let function = module.function(id)?.clone();
-    for callee in function.callees() {
+    for callee in function.callees()? {
         load_function(module, callee, loaded)?;
     }
     let function = LoadedFunction::new(function, |callee| {

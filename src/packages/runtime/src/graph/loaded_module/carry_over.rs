@@ -1,23 +1,19 @@
 //! What a simulation keeps of the one it replaces when its graph recompiles:
 //! its states, found again by the call they belong to.
 
-use super::state::{CallOrigin, CallPath, SimulationState};
+use super::state::{CallPath, CallSite, CallStep, SimulationState};
 use crate::graph::StateStore;
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
+use std::mem::discriminant;
 use std::sync::PoisonError;
 
 impl SimulationState {
     /// Takes from `previous`, the state of a simulation of `previous_module`,
-    /// what this one, of `module` and not stepped yet, still has a place for:
-    /// the step count; each state whose call the new module still makes, and
-    /// still declares of the same data type, trimmed to its new depth; a
-    /// switcher's state where a switcher still is; the jobs it held, so a
-    /// load in flight goes on. A call is found again by how it was made - its
-    /// caller's call, its site, its slot - so the state of a removed node
-    /// finds no call, and is dropped. The calls' memories (the code changed),
-    /// the ops' own states (a video decoder reopens) and the working set are
-    /// dropped, and `instance` stays this one's.
+    /// what this one, of `module` and not stepped yet, still has a place
+    /// for. A state's call is found again by walking its path through
+    /// `module`, so the state of a removed node finds no call, and is
+    /// dropped.
     pub(crate) fn carry_over(
         &mut self,
         previous: SimulationState,
@@ -29,85 +25,120 @@ impl SimulationState {
                 "a simulation already stepped took the state of another"
             ));
         }
-        let mut before = FunctionsAt::new(previous_module, &previous.call_origins);
-        let mut now = FunctionsAt::new(module, &previous.call_origins);
-        self.states = StateStore::carried_over(previous.states, previous.step_count, |path, id| {
-            let (Some(before), Some(now)) = (before.function_at(path)?, now.function_at(path)?)
-            else {
-                return Ok(None);
-            };
-            let (Some(written), Some(declared)) = (
-                previous_module.function(before)?.states.get(&id),
-                module.function(now)?.states.get(&id),
-            ) else {
-                return Ok(None);
-            };
-            Ok((written.data_type == declared.data_type).then_some(declared.history_depth))
-        })?;
+        let mut resolver = CallPathResolver::new(previous_module, module);
+        // A state is kept where its call still is and still declares it of
+        // the same data type, trimmed to its new depth.
+        self.states =
+            StateStore::carried_over(previous.states, previous.step_count, |path, id| {
+                let Some(resolved) = resolver.resolve(path)? else {
+                    return Ok(None);
+                };
+                let (Some(previous_declaration), Some(declaration)) = (
+                    previous_module.function(resolved.previous)?.states.get(&id),
+                    module.function(resolved.current)?.states.get(&id),
+                ) else {
+                    return Ok(None);
+                };
+                Ok((previous_declaration.data_type == declaration.data_type)
+                    .then_some(declaration.history_depth))
+            })?;
+        // A switcher's selection, where a switcher still is.
         for ((path, op), switcher) in previous.switchers {
-            let Some(function) = now.function_at(path)? else {
+            let Some(resolved) = resolver.resolve(&path)? else {
                 continue;
             };
-            if let Some(Operation::Switcher(_)) = module.function(function)?.operations.get(op.0) {
+            if let Some(Operation::Switcher(_)) =
+                module.function(resolved.current)?.operations.get(op.0)
+            {
                 self.switchers.insert((path, op), switcher);
             }
         }
-        // Kept for the next recompile: a state in a call no step of this
-        // simulation makes - a switcher's hidden scene - is found again by it.
-        for (path, origin) in &previous.call_origins {
-            if now.function_at(*path)?.is_some() {
-                self.call_origins.insert(*path, *origin);
-            }
-        }
+        // A load in flight goes on. The calls' memories (the code changed),
+        // the ops' own states (a video decoder reopens) and the working set
+        // are left behind, and `instance` stays this one's.
         self.jobs
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend(previous.jobs.into_inner().unwrap_or_else(PoisonError::into_inner));
+            .extend(
+                previous
+                    .jobs
+                    .into_inner()
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
         self.step_count = previous.step_count;
         Ok(())
     }
 }
 
-/// Which function each call path runs in `module`, found from how the calls
-/// were made.
-struct FunctionsAt<'a> {
+/// The function a call path runs in the previous module and in the new one,
+/// found by walking its route through both.
+struct CallPathResolver<'a> {
+    previous: &'a Module,
     module: &'a Module,
-    origins: &'a HashMap<CallPath, CallOrigin>,
-    known: HashMap<CallPath, Option<FunctionId>>,
+    resolved: HashMap<CallPath, Option<ResolvedCall>>,
 }
 
-impl<'a> FunctionsAt<'a> {
-    fn new(module: &'a Module, origins: &'a HashMap<CallPath, CallOrigin>) -> Self {
+#[derive(Debug, Clone, Copy)]
+struct ResolvedCall {
+    previous: FunctionId,
+    current: FunctionId,
+}
+
+impl<'a> CallPathResolver<'a> {
+    fn new(previous: &'a Module, module: &'a Module) -> Self {
         Self {
+            previous,
             module,
-            origins,
-            known: HashMap::new(),
+            resolved: HashMap::new(),
         }
     }
 
-    /// The function a call at `path` runs, `None` when `module` makes no
-    /// such call.
-    fn function_at(&mut self, path: CallPath) -> Result<Option<FunctionId>> {
-        if path == CallPath::entry() {
-            return Ok(Some(self.module.entry()));
+    /// `None` when the new module makes no such call.
+    fn resolve(&mut self, path: &CallPath) -> Result<Option<ResolvedCall>> {
+        let Some(step) = path.last_step() else {
+            return Ok(Some(ResolvedCall {
+                previous: self.previous.entry(),
+                current: self.module.entry(),
+            }));
+        };
+        if let Some(resolved) = self.resolved.get(path) {
+            return Ok(*resolved);
         }
-        if let Some(known) = self.known.get(&path) {
-            return Ok(*known);
-        }
-        let found = match self.origins.get(&path).copied() {
-            Some(origin) => match self.function_at(origin.parent)? {
-                Some(caller) => {
-                    let caller = self.module.function(caller)?;
-                    origin
-                        .site
-                        .op_in(caller)
-                        .and_then(|op| caller.callee_at(op, origin.slot))
-                }
-                None => None,
-            },
+        let resolved = match self.resolve(&step.caller)? {
+            Some(caller) => self.resolve_step(caller, step)?,
             None => None,
         };
-        self.known.insert(path, found);
-        Ok(found)
+        self.resolved.insert(path.clone(), resolved);
+        Ok(resolved)
     }
+
+    /// What the call `step` makes from `caller` runs, `None` when the new
+    /// caller makes no such call: no op at its site, or an op of another
+    /// kind there - another op at an index.
+    fn resolve_step(&self, caller: ResolvedCall, step: &CallStep) -> Result<Option<ResolvedCall>> {
+        let previous_caller = self.previous.function(caller.previous)?;
+        let current_caller = self.module.function(caller.current)?;
+        let (Some(previous_op), Some(current_op)) = (
+            operation_at(step.site, previous_caller),
+            operation_at(step.site, current_caller),
+        ) else {
+            return Ok(None);
+        };
+        if discriminant(previous_op) != discriminant(current_op) {
+            return Ok(None);
+        }
+        let previous = previous_op
+            .call_slots(previous_caller)?
+            .function_at(step.slot);
+        let current = current_op
+            .call_slots(current_caller)?
+            .function_at(step.slot);
+        Ok(previous
+            .zip(current)
+            .map(|(previous, current)| ResolvedCall { previous, current }))
+    }
+}
+
+fn operation_at(site: CallSite, function: &Function) -> Option<&Operation> {
+    function.operations.get(site.op_in(function)?.0)
 }

@@ -32,11 +32,11 @@ impl StateHistory {
     /// `steps_ago <= history_depth` lookup.
     fn write(&mut self, history_depth: NonZeroUsize, step: u64, value: KeyedData) {
         self.entries.push(StateEntry { step, value });
-        self.keep_depth(history_depth, step);
+        self.trim_to_depth(history_depth, step);
     }
 
     /// Keeps `history_depth` steps of the past, as seen from step `step`.
-    fn keep_depth(&mut self, history_depth: NonZeroUsize, step: u64) {
+    fn trim_to_depth(&mut self, history_depth: NonZeroUsize, step: u64) {
         self.history_depth = history_depth;
         // Future lookups query `target` in `[step - history_depth, step - 1]`
         // and resolve to the largest entry `<= target`. So we may drop
@@ -86,7 +86,7 @@ impl StateHistory {
 /// populate them; `StateRead` ops query them. See `227-State Node.md`.
 #[derive(Debug, Default)]
 pub struct StateStore {
-    histories: HashMap<(CallPath, StateId), StateHistory>,
+    histories: HashMap<CallPath, HashMap<StateId, StateHistory>>,
 }
 
 impl StateStore {
@@ -94,43 +94,51 @@ impl StateStore {
     /// steps of its past.
     pub fn write(
         &mut self,
-        path: CallPath,
+        path: &CallPath,
         id: StateId,
         history_depth: NonZeroUsize,
         step: u64,
         value: KeyedData,
     ) {
         self.histories
-            .entry((path, id))
+            .entry(path.clone())
+            .or_default()
+            .entry(id)
             .or_insert_with(|| StateHistory::new(history_depth))
             .write(history_depth, step, value);
     }
 
-    pub fn history(&self, path: CallPath, id: StateId) -> Option<&StateHistory> {
-        self.histories.get(&(path, id))
+    pub fn history(&self, path: &CallPath, id: StateId) -> Option<&StateHistory> {
+        self.histories.get(path)?.get(&id)
     }
 
-    /// The histories of `previous` that `depth_kept` gives a depth, each
+    /// The histories of `previous` that `new_depth` gives a depth, each
     /// trimmed to it as seen from step `step`; the others dropped.
     pub(crate) fn carried_over(
         previous: StateStore,
         step: u64,
-        mut depth_kept: impl FnMut(CallPath, StateId) -> Result<Option<NonZeroUsize>>,
+        mut new_depth: impl FnMut(&CallPath, StateId) -> Result<Option<NonZeroUsize>>,
     ) -> Result<StateStore> {
-        let mut histories = HashMap::new();
-        for ((path, id), mut history) in previous.histories {
-            let Some(history_depth) = depth_kept(path, id)? else {
-                continue;
-            };
-            history.keep_depth(history_depth, step);
-            histories.insert((path, id), history);
+        let mut carried = StateStore::default();
+        for (path, histories) in previous.histories {
+            let mut kept = HashMap::new();
+            for (id, mut history) in histories {
+                let Some(history_depth) = new_depth(&path, id)? else {
+                    continue;
+                };
+                history.trim_to_depth(history_depth, step);
+                kept.insert(id, history);
+            }
+            if !kept.is_empty() {
+                carried.histories.insert(path, kept);
+            }
         }
-        Ok(StateStore { histories })
+        Ok(carried)
     }
 
     #[cfg(test)]
     pub fn history_count(&self) -> usize {
-        self.histories.len()
+        self.histories.values().map(HashMap::len).sum()
     }
 }
 
@@ -157,14 +165,14 @@ mod tests {
     fn sparse_lookup_picks_largest_not_newer_than_target() {
         let mut store = StateStore::default();
         let id = StateId(0);
-        assert!(store.history(CallPath::entry(), id).is_none());
+        assert!(store.history(&CallPath::entry(), id).is_none());
 
         let deep = depth(100); // Deep enough that nothing is evicted during this test.
-        store.write(CallPath::entry(), id, deep, 1, dummy_value());
+        store.write(&CallPath::entry(), id, deep, 1, dummy_value());
         // A gap: nothing written in steps 2 and 3 (value unchanged), step 4 differs.
-        store.write(CallPath::entry(), id, deep, 4, dummy_value());
+        store.write(&CallPath::entry(), id, deep, 4, dummy_value());
 
-        let history = store.history(CallPath::entry(), id).unwrap();
+        let history = store.history(&CallPath::entry(), id).unwrap();
         assert!(history.sample(0).is_none()); // before any entry
         assert_eq!(history.sample(1).unwrap().step, 1);
         assert_eq!(history.sample(3).unwrap().step, 1); // largest <= 3 is step 1
@@ -182,9 +190,9 @@ mod tests {
         let mut store = StateStore::default();
         let id = StateId(0);
         // Step 4 (the last step), then step 5 (this step) written first.
-        store.write(CallPath::entry(), id, depth(1), 4, dummy_value());
-        store.write(CallPath::entry(), id, depth(1), 5, dummy_value());
-        let history = store.history(CallPath::entry(), id).unwrap();
+        store.write(&CallPath::entry(), id, depth(1), 4, dummy_value());
+        store.write(&CallPath::entry(), id, depth(1), 5, dummy_value());
+        let history = store.history(&CallPath::entry(), id).unwrap();
         // "1 step ago" from step 5 -> target 4 -> the last step, not 5. And
         // crucially the write in step 5 did NOT evict step 4 (the entry the
         // read needs) - eviction keeps everything back to `step - history_depth`.
@@ -193,10 +201,10 @@ mod tests {
         // And with only this step written (no last step yet), a 1-ago read
         // misses entirely - the current write never masquerades as "1 step ago".
         let mut store = StateStore::default();
-        store.write(CallPath::entry(), id, depth(1), 5, dummy_value());
+        store.write(&CallPath::entry(), id, depth(1), 5, dummy_value());
         assert!(
             store
-                .history(CallPath::entry(), id)
+                .history(&CallPath::entry(), id)
                 .unwrap()
                 .sample_steps_ago(5, 1)
                 .is_none()
@@ -211,9 +219,9 @@ mod tests {
         let mut store = StateStore::default();
         let id = StateId(0);
         for step in 0..10 {
-            store.write(CallPath::entry(), id, depth(2), step, dummy_value());
+            store.write(&CallPath::entry(), id, depth(2), step, dummy_value());
         }
-        let history = store.history(CallPath::entry(), id).unwrap();
+        let history = store.history(&CallPath::entry(), id).unwrap();
         // In step 9 with a depth of 2, the boundary is step 7. Eviction is
         // tight on both sides: step 6 (one below the boundary) IS evicted, so
         // we never keep more than needed; step 7 (the furthest-back read,
@@ -231,15 +239,14 @@ mod tests {
         let mut store = StateStore::default();
         let (kept, dropped) = (StateId(0), StateId(1));
         for step in 1..=5 {
-            store.write(CallPath::entry(), kept, depth(4), step, dummy_value());
-            store.write(CallPath::entry(), dropped, depth(4), step, dummy_value());
+            store.write(&CallPath::entry(), kept, depth(4), step, dummy_value());
+            store.write(&CallPath::entry(), dropped, depth(4), step, dummy_value());
         }
-        let store = StateStore::carried_over(store, 5, |_, id| {
-            Ok((id == kept).then_some(depth(1)))
-        })
-        .unwrap();
-        assert!(store.history(CallPath::entry(), dropped).is_none());
-        let history = store.history(CallPath::entry(), kept).unwrap();
+        let store =
+            StateStore::carried_over(store, 5, |_, id| Ok((id == kept).then_some(depth(1))))
+                .unwrap();
+        assert!(store.history(&CallPath::entry(), dropped).is_none());
+        let history = store.history(&CallPath::entry(), kept).unwrap();
         assert!(history.sample(3).is_none());
         assert_eq!(history.sample(4).unwrap().step, 4);
         assert!(history.sample_steps_ago(5, 2).is_none());
@@ -253,8 +260,8 @@ mod tests {
     fn a_read_beyond_the_depth_misses_while_its_entry_is_kept() {
         let mut store = StateStore::default();
         let id = StateId(0);
-        store.write(CallPath::entry(), id, depth(1), 1, dummy_value());
-        let history = store.history(CallPath::entry(), id).unwrap();
+        store.write(&CallPath::entry(), id, depth(1), 1, dummy_value());
+        let history = store.history(&CallPath::entry(), id).unwrap();
         assert_eq!(history.sample_steps_ago(3, 1).unwrap().step, 1);
         assert!(history.sample_steps_ago(3, 2).is_none());
     }

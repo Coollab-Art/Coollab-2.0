@@ -1,5 +1,5 @@
 use super::loaded_function::LoadedFunction;
-use super::state::{CallMemory, CallPath, CallSite, SimulationState, StateAccess};
+use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
 use super::{CallOutput, CallScope, LoadedModule, PlannedOutput, Pulled};
 use crate::graph::key_pass::{
     KeyContext, PlannedArgument, PlannedCall, PlannedCalls, op_key, planned_calls,
@@ -433,7 +433,7 @@ impl<'a> CallPull<'a> {
         shared: &SharedContext<'_>,
     ) -> Result<Vec<PlannedOutput>> {
         let mut planned: Vec<PlannedOutput> = Vec::with_capacity(calls.len());
-        let site = CallSite::of(&self.function.function, op);
+        let slots = self.function.function.call_slots(op)?;
         for call in calls {
             let argument_keys = call
                 .arguments
@@ -449,10 +449,13 @@ impl<'a> CallPull<'a> {
                 planned.push(PlannedOutput::PENDING);
                 continue;
             };
-            let path = self.path.child(site, call.slot);
+            let function = slots
+                .function_at(call.slot)
+                .with_internal_context(|| format!("the op makes no call at slot {}", call.slot))?;
+            let path = self.path.child(&self.function.function, op, call.slot);
             planned.push(module.plan_call(
                 state,
-                call.function,
+                function,
                 path,
                 &argument_keys,
                 is_step,
@@ -682,7 +685,7 @@ impl<'a> CallPull<'a> {
             config_keys: &self.function.config_keys,
             state,
             is_step,
-            path: self.path,
+            path: self.path.clone(),
             variables: shared.variables,
             render_size: shared.render_size,
             audio_capture: shared.audio_capture,
@@ -721,7 +724,7 @@ impl<'a> CallPull<'a> {
                     module,
                     function: &function.function,
                     state: state.reborrow(),
-                    path: self.path,
+                    path: self.path.clone(),
                     op,
                 };
                 let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, handed_over, key);
@@ -752,7 +755,7 @@ impl<'a> CallPull<'a> {
                 warnings.extend(inputs.operation_warnings(operand)?);
             }
         }
-        lock(&state.read().executed).push((self.path, op));
+        lock(&state.read().executed).push((self.path.clone(), op));
         self.memory.last_keys[op.0] = Some(key);
         Ok(self.keep(
             op,
@@ -782,7 +785,7 @@ impl<'a> CallPull<'a> {
             module,
             function: &function.function,
             state: state.reborrow(),
-            path: self.path,
+            path: self.path.clone(),
             op,
         };
         let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, handed_over, own_key);

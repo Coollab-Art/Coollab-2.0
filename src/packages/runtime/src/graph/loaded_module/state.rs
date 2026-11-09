@@ -6,43 +6,98 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use utils::lock;
 
-/// Where a call is, from the entry function: a hash chain of the call sites
-/// that led to it. What a call's state is kept under, so the same function
-/// called from two places keeps two states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CallPath(Key);
+/// Where a call is: the route of calls from the entry function that led to
+/// it. What a call's state is kept under, so the same function called from
+/// two places keeps two states, and what a recompile finds the call again
+/// by, walking its route through the new module. Compared and hashed by the
+/// whole route's hash, computed once.
+#[derive(Clone)]
+pub struct CallPath {
+    key: Key,
+    /// `None` at the entry.
+    last: Option<Arc<CallStep>>,
+}
+
+/// The last call of a route.
+#[derive(Debug)]
+pub(crate) struct CallStep {
+    pub caller: CallPath,
+    pub site: CallSite,
+    pub slot: usize,
+}
 
 impl CallPath {
     pub(crate) fn entry() -> Self {
-        Self(Key::of(&"entry"))
+        Self {
+            key: Key::of(&"entry"),
+            last: None,
+        }
     }
 
-    /// The path of the `slot`-th call made at `site` (a switcher's scene, a
-    /// per-channel body's channel).
-    pub(crate) fn child(self, site: CallSite, slot: usize) -> Self {
-        Self(Key::of(&(self.0, site, slot)))
+    /// The path of the `slot`-th call made by `op`, one of the ops of
+    /// `function`, which runs at this path.
+    pub(crate) fn child(&self, function: &Function, op: OpIndex, slot: usize) -> Self {
+        let site = CallSite::of(function, op);
+        Self {
+            key: Key::of(&(self.key, site, slot)),
+            last: Some(Arc::new(CallStep {
+                caller: self.clone(),
+                site,
+                slot,
+            })),
+        }
+    }
+
+    /// `None` at the entry.
+    pub(crate) fn last_step(&self) -> Option<&CallStep> {
+        self.last.as_deref()
     }
 }
 
-/// Where in its function an op making calls is.
+impl PartialEq for CallPath {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for CallPath {}
+
+impl std::hash::Hash for CallPath {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.key.hash(hasher);
+    }
+}
+
+/// The route, from the entry.
+impl std::fmt::Debug for CallPath {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut steps = Vec::new();
+        let mut path = self;
+        while let Some(step) = path.last_step() {
+            steps.push((step.site, step.slot));
+            path = &step.caller;
+        }
+        steps.reverse();
+        formatter.debug_list().entries(steps).finish()
+    }
+}
+
+/// An op making calls, by the node that placed it when one did (stable
+/// across a recompile), else by its index (a state read).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CallSite {
-    /// The node the op places: the same across a recompile wherever the op
-    /// lands.
     Authored(AuthoredId),
-    /// The op's index, for an op no node placed (one a format generates: a
-    /// state's initial, a channel's body, the switcher until its redesign),
-    /// which an edit of the function may move.
     Op(OpIndex),
 }
 
 impl CallSite {
     /// Where `op`, one of `function`'s ops, makes its calls.
-    pub(crate) fn of(function: &Function, op: OpIndex) -> Self {
+    fn of(function: &Function, op: OpIndex) -> Self {
         match function.operations.get(op.0) {
             Some(Operation::Call(OpCall {
-                site: Some(site), ..
-            })) => Self::Authored(*site),
+                placed_by: Some(node),
+                ..
+            })) => Self::Authored(*node),
             _ => Self::Op(op),
         }
     }
@@ -50,11 +105,11 @@ impl CallSite {
     /// The op of `function` at this site, if it still has one.
     pub(crate) fn op_in(self, function: &Function) -> Option<OpIndex> {
         match self {
-            CallSite::Authored(site) => function
+            CallSite::Authored(node) => function
                 .operations
                 .iter()
                 .position(|operation| {
-                    matches!(operation, Operation::Call(OpCall { site: Some(placed), .. }) if *placed == site)
+                    matches!(operation, Operation::Call(OpCall { placed_by: Some(placed_by), .. }) if *placed_by == node)
                 })
                 .map(OpIndex),
             // An op a node placed is found by its node: at its index, the
@@ -64,16 +119,6 @@ impl CallSite {
                 .then_some(op),
         }
     }
-}
-
-/// How a call was made: what a recompile finds its path again by
-/// (`SimulationState::carry_over`).
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct CallOrigin {
-    /// The path of the call the op making it runs in.
-    pub parent: CallPath,
-    pub site: CallSite,
-    pub slot: usize,
 }
 
 /// What a simulation keeps between pulls. A step changes it - each call's
@@ -91,9 +136,6 @@ pub(crate) struct SimulationState {
     /// past is counted in.
     pub step_count: u64,
     pub(super) calls: HashMap<CallPath, CallMemory>,
-    /// How each call a step made was made: what a recompile finds a state's
-    /// call again by (`carry_over`).
-    pub(super) call_origins: HashMap<CallPath, CallOrigin>,
     pub states: StateStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
@@ -122,7 +164,6 @@ impl SimulationState {
             instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
             step_count: 0,
             calls: HashMap::new(),
-            call_origins: HashMap::new(),
             states: StateStore::default(),
             switchers: HashMap::new(),
             op_states: Mutex::default(),
@@ -188,14 +229,6 @@ impl StateAccess<'_> {
 
     pub fn is_step(&self) -> bool {
         matches!(self, StateAccess::Step(_))
-    }
-
-    /// Records how the call at `path` was made, in a step: only a step
-    /// writes the states a recompile carries over.
-    pub fn record_call(&mut self, path: CallPath, origin: CallOrigin) {
-        if let StateAccess::Step(state) = self {
-            state.call_origins.entry(path).or_insert(origin);
-        }
     }
 
     pub fn reborrow(&mut self) -> StateAccess<'_> {

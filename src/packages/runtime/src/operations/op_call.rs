@@ -17,19 +17,25 @@ pub struct OpCall {
     pub function: FunctionId,
     /// One per parameter of `function`, in its order.
     pub arguments: Vec<UntypedInputPin>,
-    /// The node it places, if one did: what its callee's state is kept
+    /// The node that placed it, if one did: what its callee's state is kept
     /// under.
-    pub site: Option<AuthoredId>,
+    pub placed_by: Option<AuthoredId>,
 }
 
-/// Not the site: two placements of a scene with the same arguments compute
-/// the same output, and share it (`224-Scenes as Called Functions.md`), and a
-/// function is the same code whichever nodes it places.
+/// Not the node placing it: two placements of a scene with the same
+/// arguments compute the same output, and share it (`224-Scenes as Called
+/// Functions.md`). The function holding it hashes it instead.
 impl std::hash::Hash for OpCall {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        self.label.hash(hasher);
-        self.function.hash(hasher);
-        self.arguments.hash(hasher);
+        let OpCall {
+            label,
+            function,
+            arguments,
+            placed_by: _,
+        } = self;
+        label.hash(hasher);
+        function.hash(hasher);
+        arguments.hash(hasher);
     }
 }
 
@@ -59,7 +65,7 @@ impl Execute for OpCall {
             })
             .collect::<Result<Vec<_>>>()?;
         // One callee per op: its call is slot 0.
-        let CallOutcome::Output(output) = ctx.call(0, self.function, &arguments)? else {
+        let CallOutcome::Output(output) = ctx.call(0, &arguments)? else {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![output.data]))
@@ -71,24 +77,25 @@ mod tests {
     use super::*;
     use crate::graph::Key;
 
-    /// Two placements of one scene compute one output, and the function
-    /// placing it is the same code, whichever nodes place it.
+    /// Two placements of one scene compute one output, but the functions
+    /// placing it by two different nodes are two functions: each keeps its
+    /// calls' states under its own nodes.
     #[test]
-    fn the_site_enters_neither_the_op_key_nor_the_function_id() {
+    fn the_node_placing_a_call_enters_the_function_id_but_not_the_op_key() {
         let mut functions = ModuleBuilder::new();
         let scene = functions.add(Function::default()).unwrap();
-        let placed_by = |site| OpCall {
+        let placed_by = |node| OpCall {
             label: None,
             function: scene,
             arguments: vec![],
-            site: Some(AuthoredId(site)),
+            placed_by: Some(AuthoredId(node)),
         };
         assert_eq!(Key::of(&placed_by(1)), Key::of(&placed_by(2)));
-        let placing = |site| Function {
-            operations: vec![Operation::Call(placed_by(site))],
+        let placing = |node| Function {
+            operations: vec![Operation::Call(placed_by(node))],
             ..Function::default()
         };
-        assert_eq!(
+        assert_ne!(
             functions.add(placing(1)).unwrap(),
             functions.add(placing(2)).unwrap()
         );

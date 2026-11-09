@@ -98,7 +98,7 @@ impl Module {
             }
             let function = self.function(id)?;
             variables.extend(function.variables.iter().map(|(id, _)| id.clone()));
-            to_visit.extend(function.callees());
+            to_visit.extend(function.callees()?);
         }
         Ok(variables)
     }
@@ -157,7 +157,7 @@ impl ModuleBuilder {
     /// once.
     pub fn add(&mut self, function: Function) -> Result<FunctionId> {
         function.verify_states_declared()?;
-        for callee in function.callees() {
+        for callee in function.callees()? {
             if !self.functions.contains_key(&callee) {
                 return Err(internal_error!(
                     "a function calls {callee:?}, which was not added before it (compiler bug)"

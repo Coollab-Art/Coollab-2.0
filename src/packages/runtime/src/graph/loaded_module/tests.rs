@@ -974,7 +974,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
                 .into_iter()
                 .map(|from| UntypedInputPin { from })
                 .collect(),
-            site: None,
+            placed_by: None,
         })
     };
     let entry = Function {

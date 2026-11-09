@@ -51,7 +51,7 @@ impl Execute for OpStateRead {
             return Ok(OpOutput::Ready(vec![entry.value.data.clone()]));
         }
 
-        let CallOutcome::Output(initial) = ctx.call(0, declaration.initial, &[])? else {
+        let CallOutcome::Output(initial) = ctx.call(0, &[])? else {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![initial.data]))

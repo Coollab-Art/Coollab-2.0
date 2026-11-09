@@ -138,12 +138,13 @@ impl OpSwitcher {
     /// The image one scene produces this frame: its call is its index, so
     /// each scene keeps its own state.
     fn render_scene(&self, index: usize, ctx: &mut GpuContext) -> Result<CallOutcome> {
-        let scene = *self
-            .scenes
-            .get(index)
-            .with_internal_context(|| format!("Switcher has no scene {index}"))?;
         // Scenes are generators (no parent inputs).
-        ctx.call(index, scene, &[])
+        ctx.call(index, &[])
+    }
+
+    /// The transition's call slot, after the scenes'.
+    pub(crate) fn transition_slot(&self) -> usize {
+        self.scenes.len()
     }
 
     /// The scenes a run of the switcher shows, from `state`, in a step or
@@ -280,18 +281,8 @@ impl Execute for OpSwitcher {
         let CallOutcome::Output(outgoing) = self.render_scene(crossfade.from_scene, ctx)? else {
             return Ok(OpOutput::Pending);
         };
-        // `crossfade_progress` answered `Some`, which it only does with a
-        // transition in hand.
-        let Some(transition) = &self.transition else {
-            return Err(internal_error!(
-                "the Switcher's transition vanished mid-frame"
-            ));
-        };
         let arguments = [outgoing, incoming, Self::progress_argument(progress)];
-        // The transition's call comes after the scenes'.
-        let CallOutcome::Output(blended) =
-            ctx.call(self.scenes.len(), transition.function, &arguments)?
-        else {
+        let CallOutcome::Output(blended) = ctx.call(self.transition_slot(), &arguments)? else {
             return Ok(OpOutput::Pending);
         };
         Ok(OpOutput::Ready(vec![blended.data]))
