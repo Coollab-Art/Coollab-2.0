@@ -271,6 +271,12 @@ impl LoadedModule {
     ) -> Result<PredictedOutput> {
         let function = self.function(function)?;
         let memory = state.call_memory(&path, function);
+        // TODO(Runtime) In `Live`, a function at call depth d is keyed up to
+        // d+1 times a pull: predicted by each ancestor's key pass, then
+        // keyed again when the call is made. A pull-scoped memo from (path,
+        // argument keys) to the callee's keys and statuses, which the call
+        // then starts from, would key it once - once a step changing what
+        // the keys read (a switcher's version) invalidates it.
         CallPull::new(function, path, CallArguments::Predicted(argument_keys), memory)
             .predict_output(self, state, pull, shared)
     }
