@@ -3,10 +3,11 @@
 //! RichChar fields. Snapshotted at several frames.
 
 use crate::Result;
+use crate::graph_tests::text::default_font;
 
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::text::{DtnLoadFont, DtnRenderText};
+use compiler::text::DtnRenderText;
 use runtime::operations::prelude::{DtyTime, TextAlign, TimeComponent, TimeUnit};
 use values::prelude::*;
 use variables::prelude::*;
@@ -14,13 +15,7 @@ use variables::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    // No font file picked: the default font.
-    let font_system = {
-        let mut font = DtnLoadFont::new();
-        font.path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
-        graph.add_node(font)
-    };
+    let font_system = default_font(&mut graph);
 
     // Shared by the font size, the letter spacing and the max width.
     let unit = graph.add_node(DtnConstant::new(FontUnit::Vh));

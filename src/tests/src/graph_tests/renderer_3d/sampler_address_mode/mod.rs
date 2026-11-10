@@ -4,10 +4,9 @@
 //! what that area shows.
 
 use crate::Result;
-use crate::graph_tests::horizontal_pattern;
+use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
-use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
@@ -19,13 +18,7 @@ use variables::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let image = {
-        let mut image = DtnLoadImage::new();
-        image
-            .path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
-        graph.add_node(image)
-    };
+    let image = load_horizontal_pattern(&mut graph);
 
     let sampler = {
         let mut sampler = DtnSampler::new();

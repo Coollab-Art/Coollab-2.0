@@ -17,6 +17,13 @@ mod switcher;
 mod text;
 
 use crate::Result;
+use compiler::data_graph::*;
+use compiler::gpu_helpers::DtnAllInOneComputePass;
+use compiler::image::DtnLoadImage;
+use compiler::ir::*;
+use compiler::pin::OutputPin;
+use runtime::operations::prelude::{DtyImage, DtyImageSize};
+use values::prelude::*;
 use crate::load_variants::load_variants;
 use crate::test_definition::{Source, TestDef};
 use crate::test_kind::Kind;
@@ -202,6 +209,30 @@ fn config_json5_path(module_path: &str) -> PathBuf {
 /// directory).
 pub(crate) fn horizontal_pattern() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-images/test_pattern_horizontal.png")
+}
+
+/// The image of [`horizontal_pattern`], loaded.
+pub(crate) fn load_horizontal_pattern(graph: &mut DataGraph) -> OutputPin<DtyImage> {
+    let mut image = DtnLoadImage::new();
+    image
+        .path
+        .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
+    graph.add_node(image)
+}
+
+/// Dispatches `pass` once per pixel of an image of `size`.
+pub(crate) fn one_invocation_per_pixel(
+    graph: &mut DataGraph,
+    pass: &mut DtnAllInOneComputePass,
+    size: OutputPin<DtyImageSize>,
+) {
+    let size = {
+        let mut split = DtnSplitImageSize::new();
+        split.size.connect(size);
+        graph.add_node(split)
+    };
+    pass.invocation_count_x.connect(size.width);
+    pass.set_invocation_count_y(size.height);
 }
 
 /// Every non-`mod.rs` file stem under `graph_tests/`. `tests()` compares this

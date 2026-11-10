@@ -9,6 +9,7 @@
 //! becoming three different "correct" pictures.
 
 use crate::Result;
+use crate::graph_tests::load_horizontal_pattern;
 use crate::graph_tests::horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
@@ -22,13 +23,7 @@ use variables::prelude::*;
 pub fn test_load_file() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let load_image = {
-        let mut load_image = DtnLoadImage::new();
-        load_image
-            .path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
-        graph.add_node(load_image)
-    };
+    let load_image = load_horizontal_pattern(&mut graph);
 
     graph.set_output(load_image);
     Ok(Box::new(graph))

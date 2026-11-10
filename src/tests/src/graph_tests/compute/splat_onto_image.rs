@@ -4,35 +4,21 @@
 //! show the squares on garbage or black instead.
 
 use crate::Result;
-use crate::graph_tests::horizontal_pattern;
+use crate::graph_tests::load_horizontal_pattern;
+use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
-use compiler::image::DtnLoadImage;
 use compiler::ir::*;
-use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let image = {
-        let mut image = DtnLoadImage::new();
-        image
-            .path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
-        graph.add_node(image)
-    };
+    let image = load_horizontal_pattern(&mut graph);
     let image_size = graph.add_node(DtnImageSize::new(image));
-
-    let size = {
-        let mut size = DtnSplitImageSize::new();
-        size.size.connect(image_size);
-        graph.add_node(size)
-    };
 
     let splatted = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
-        pass.invocation_count_x.connect(size.width);
-        pass.set_invocation_count_y(size.height);
+        one_invocation_per_pixel(&mut graph, &mut pass, image_size);
         pass.input_pin("canvas")?.connect(image)?;
         graph.add_node(pass)
     };

@@ -10,6 +10,12 @@
 //! animation), each varying one setting of the base `text` test.
 
 use crate::graph_tests;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::pin::OutputPin;
+use runtime::operations::prelude::DtyFontSystem;
+use compiler::text::DtnLoadFont;
+use values::prelude::*;
 
 graph_tests!(
     float_to_text_decimals,
@@ -37,3 +43,11 @@ graph_tests!(
     text_word_overflow,
     text_word_wrap,
 );
+
+/// The font a text node uses when no font file is picked.
+fn default_font(graph: &mut DataGraph) -> OutputPin<DtyFontSystem> {
+    let mut font = DtnLoadFont::new();
+    font.path
+        .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
+    graph.add_node(font)
+}

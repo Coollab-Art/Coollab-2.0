@@ -6,6 +6,7 @@
 //! alone, on black.
 
 use crate::Result;
+use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
@@ -39,15 +40,9 @@ fn draw(
     values: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.add_node(DtnRenderSize);
-    let size = {
-        let mut size = DtnSplitImageSize::new();
-        size.size.connect(render_size);
-        graph.add_node(size)
-    };
     let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
     pass.output_size()?.connect(render_size);
-    pass.invocation_count_x.connect(size.width);
-    pass.set_invocation_count_y(size.height);
+    one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("values")?.connect(values)?;
     graph.add_node(pass).output_pin_named("image")
 }

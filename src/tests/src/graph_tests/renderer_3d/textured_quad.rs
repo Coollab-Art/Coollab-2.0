@@ -3,10 +3,9 @@
 //! attributes out of the same shader pair.
 
 use crate::Result;
-use crate::graph_tests::horizontal_pattern;
+use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
-use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{IndexData, MipmapMode, SamplerFilter},
@@ -23,13 +22,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         -0.5, 0.5, 0.0, 0.0, // top left
         0.5, 0.5, 1.0, 0.0, // top right
     ];
-    let image = {
-        let mut image = DtnLoadImage::new();
-        image
-            .path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
-        graph.add_node(image)
-    };
+    let image = load_horizontal_pattern(&mut graph);
 
     // Textured geometry can minify, so it wants the mip chain.
     let sampler = {

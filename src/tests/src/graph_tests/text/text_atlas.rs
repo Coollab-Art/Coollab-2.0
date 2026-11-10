@@ -2,22 +2,16 @@
 //! distinct glyph rasterized once, shelf-packed with 1px padding.
 
 use crate::Result;
+use crate::graph_tests::text::default_font;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use compiler::text::DtnLoadFont;
 use runtime::operations::prelude::TextAlign;
 use values::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    // No font file picked: the default font.
-    let font_system = {
-        let mut font = DtnLoadFont::new();
-        font.path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
-        graph.add_node(font)
-    };
+    let font_system = default_font(&mut graph);
 
     // Shared by the font size, the letter spacing and the max width.
     let unit = graph.add_node(DtnConstant::new(FontUnit::Vh));

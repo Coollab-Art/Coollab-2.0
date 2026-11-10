@@ -4,10 +4,10 @@
 //! pass gets a fresh target for.
 
 use crate::Result;
-use crate::graph_tests::horizontal_pattern;
+use crate::graph_tests::load_horizontal_pattern;
+use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
-use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
 use values::prelude::*;
@@ -16,13 +16,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let render_size = graph.add_node(DtnRenderSize);
 
-    let image = {
-        let mut image = DtnLoadImage::new();
-        image
-            .path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(horizontal_pattern()))));
-        graph.add_node(image)
-    };
+    let image = load_horizontal_pattern(&mut graph);
 
     let sampler = graph.add_node(DtnConstantSampler::new(
         SamplerFilter::Linear,
@@ -31,17 +25,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         SamplerAddressModes::default(),
     ));
 
-    let size = {
-        let mut size = DtnSplitImageSize::new();
-        size.size.connect(render_size);
-        graph.add_node(size)
-    };
-
     let compute_pass = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
         pass.output_size()?.connect(render_size);
-        pass.invocation_count_x.connect(size.width);
-        pass.set_invocation_count_y(size.height);
+        one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         pass.input_pin("t_source")?.connect(image)?;
         pass.input_pin("s_source")?.connect(sampler)?;
         // Fully inverted, so the reference can't be mistaken for the source.
