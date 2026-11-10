@@ -61,7 +61,7 @@ Tell the user, in this order:
 - "Updated X, Y, Z to reflect changes" with a one-line summary of each fix made automatically.
 - "Found probably-stale at A, B - please review" for cases where a fix is needed but the right answer isn't obvious.
 
-At the recap of one step of a multi-step plan, step 2's dispatch runs in full (it is what compaction would lose); the documentation freshness sweep (step 3) and the changelog (step 7) wait for the plan's last recap.
+At the recap of one step of a multi-step plan, step 2's dispatch and step 4's "more tests worth adding?" run in full (they are what compaction would lose); the documentation freshness sweep (step 3), clippy, formatting, the split-candidate flag (step 6) and the changelog (step 7) wait for the plan's last recap.
 
 ## 4. Test sweep
 
