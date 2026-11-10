@@ -1,34 +1,27 @@
 //! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into IR nodes and
-//! ShaderCodeBuilder declarations.
+//! the declarations of the shared UBO and the ShaderCodeBuilder.
 
 use super::compile::{AudioRange, SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
 use super::parse as isf;
-use compiler::convert_to_if_needed;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
 use glsl_utils::ubo_encoding;
-use runtime::DATE_ID;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
-use utils::{OptionExt, Result, ResultExt, contains_keyword, internal_error, user_error};
+use compiler::{BuiltinUniform, GlslUniformBlock};
+use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 use values::prelude::*;
-use variables::prelude::*;
 
-/// Emits only the built-ins the shader actually references (TIME, TIMEDELTA, FRAMEINDEX,
-/// DATE), to avoid unnecessary cache invalidation: TIME changes every frame, so a shader
-/// that doesn't reference it shouldn't re-render every frame.
-///
 /// TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
 /// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
 pub(super) fn add_builtin_isf_uniforms(
     combined_code: &str,
     id_scope: &str,
-    code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut UniformProducers,
+    uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
@@ -36,110 +29,26 @@ pub(super) fn add_builtin_isf_uniforms(
     // would spuriously emit the builtin uniform. Fixing needs AST scope analysis (a naive
     // AST identifier scan has the same false positive); doesn't occur in real ISF shaders.
     // See `79-GLSL AST.md`.
-    let uses_time = contains_keyword(combined_code, "TIME");
-    let uses_timedelta = contains_keyword(combined_code, "TIMEDELTA");
-    if uses_time || uses_timedelta {
-        let time_variable_id = VariableId::stable("Time", id_scope, "TIME");
-        let time = graph.add_node(DtnVariable::<DtyTime>::new(
-            time_variable_id,
-            NamedVariable {
-                name: "Time".to_owned(),
-                value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
-            },
-        ));
-        if uses_timedelta {
-            let mut convert =
-                DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
-            convert.time.connect(time);
-            let producer = graph.add_node(convert);
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                ShaderType::Float,
-                "TIMEDELTA",
-                producer,
-                graph,
-            )?;
-        }
-        if uses_time {
-            let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-            convert.time.connect(time);
-            let producer = graph.add_node(convert);
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                ShaderType::Float,
-                "TIME",
-                producer,
-                graph,
-            )?;
-        }
-    }
-
-    if contains_keyword(combined_code, "FRAMEINDEX") {
-        let frame_index_variable_id = VariableId::stable("FrameIndex", id_scope, "FRAMEINDEX");
-        let producer = graph.add_node(DtnVariable::<DtyFrameIndex>::new(
-            frame_index_variable_id,
-            NamedVariable {
-                name: "Frame Index".to_owned(),
-                value: ValueWithMetadata::FrameIndex(
-                    FrameIndexValue::ZERO,
-                    FrameIndexMetadata::default(),
-                ),
-            },
-        ));
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            ShaderType::Int,
-            "FRAMEINDEX",
-            producer,
-            graph,
-        )?;
-    }
-
-    if contains_keyword(combined_code, "DATE") {
-        let producer = graph.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
-            DATE_ID.to_owned(),
-        )));
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            ShaderType::Vec4,
-            "DATE",
-            producer,
-            graph,
-        )?;
-    }
-    Ok(())
-}
-
-/// Declares the UBO field (in the shader source) and records the producer that
-/// feeds it. A producer whose authoring type isn't the one `shader_type` is fed
-/// by gets an explicit `DtnConvertTo` inserted here (e.g. a `FrameIndex`
-/// feeding an `int`).
-fn add_builtin_uniform(
-    code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut UniformProducers,
-    shader_type: ShaderType,
-    isf_name: &str,
-    producer: impl IntoOutputPin,
-    graph: &mut IrGraph,
-) -> Result<()> {
-    code_builder.add_ubo_fields(&format!("{shader_type} {isf_name};\n"));
-    let producer = convert_to_if_needed(graph, producer, shader_type.authoring_data_type())?;
-    uniforms.push((isf_name.to_owned(), producer));
-    Ok(())
+    uniform_block.add_builtins(
+        graph,
+        combined_code,
+        &[
+            (BuiltinUniform::Time, "TIME"),
+            (BuiltinUniform::TimeDelta, "TIMEDELTA"),
+            (BuiltinUniform::FrameIndex, "FRAMEINDEX"),
+            (BuiltinUniform::Date, "DATE"),
+        ],
+        id_scope,
+    )
 }
 
 pub(super) fn add_isf_variable_inputs(
     isf: &isf::ParsedIsf,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut UniformProducers,
+    uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
-) -> Result<HashMap<String, OutputPin<TypedAtConstruction>>> {
-    let mut name_in_code_to_producer = HashMap::<String, OutputPin<TypedAtConstruction>>::new();
+) -> Result<()> {
     for input in isf.header.INPUTS.iter() {
         if !matches!(
             input.input_type,
@@ -148,11 +57,10 @@ pub(super) fn add_isf_variable_inputs(
                 | isf::InputType::AudioFFT { .. }
         ) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
-            add_value_input(code_builder, input, producer.clone(), uniforms, graph)?;
-            name_in_code_to_producer.insert(input.NAME.clone(), producer);
+            add_value_input(code_builder, input, producer, uniform_block, graph)?;
         }
     }
-    Ok(name_in_code_to_producer)
+    Ok(())
 }
 
 /// Every ISF image input is one of the scene's signature inputs, whose producer
@@ -182,8 +90,8 @@ fn producer_of_input(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    input_producers.get(name).cloned().ok_or_else(|| {
-        internal_error!("no producer for the ISF input '{name}': the signature and INPUTS disagree")
+    input_producers.get(name).cloned().with_internal_context(|| {
+        format!("no producer for the ISF input '{name}': the signature and INPUTS disagree")
     })
 }
 
@@ -395,7 +303,7 @@ fn add_value_input(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     producer: OutputPin<TypedAtConstruction>,
-    uniforms: &mut UniformProducers,
+    uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
     let metadata = value_metadata_of_input_type(&input.input_type)
@@ -415,14 +323,9 @@ fn add_value_input(
         }
         None => input.NAME.clone(),
     };
-    code_builder.add_ubo_fields(format!("{} {ubo_field_name};\n", encoding.stored_as).as_str());
-
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME.
-    let field_producer =
-        convert_to_if_needed(graph, producer, encoding.stored_as.authoring_data_type())?;
-    uniforms.push((ubo_field_name, field_producer));
-    Ok(())
+    uniform_block.add_field(graph, encoding.stored_as, &ubo_field_name, producer)
 }
 
 /// The signature input an ISF input declares: named after the input, typed by

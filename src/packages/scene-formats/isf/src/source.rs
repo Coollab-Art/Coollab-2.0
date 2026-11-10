@@ -153,7 +153,14 @@ impl SceneFormat for IsfSource<FileOnDisk> {
                 (pin.name.clone(), producer)
             })
             .collect();
-        let (image, warnings) = add_isf_nodes(&mut graph, &isf, self, id_scope, &input_producers)?;
+        let (image, warnings) = add_isf_nodes(
+            &mut graph,
+            &isf,
+            self.vertex.as_deref(),
+            &self.files,
+            id_scope,
+            &input_producers,
+        )?;
         graph.set_output(image);
         Ok((codegen(&graph)?, warnings))
     }

@@ -91,11 +91,11 @@ impl<'a> IsfExpansion<'a> {
         id_scope: &'a str,
         passes: &'a [isf::Pass],
         shared_image_entries: &'a [SharedImageEntry],
-        value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+        input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
         graph: &'a mut IrGraph,
     ) -> Result<Self> {
         let render_size_expressions =
-            create_render_size_expressions(id_scope, passes, value_input_producers, graph)?;
+            create_render_size_expressions(id_scope, passes, input_producers, graph)?;
         Ok(Self {
             id_scope,
             passes,
@@ -110,11 +110,12 @@ impl<'a> IsfExpansion<'a> {
 /// sharing a size share the node, so it's evaluated once per frame). Feeds each
 /// pass's `render_size` pin and the shared UBO's size fields (named-buffer sizes
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
+/// `input_producers` feeds each ISF input, by name.
 /// See `100-Render Pass Output Size Pin.md`.
 fn create_render_size_expressions(
     id_scope: &str,
     passes: &[isf::Pass],
-    value_input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph: &mut IrGraph,
 ) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
@@ -139,14 +140,17 @@ fn create_render_size_expressions(
                 .map(|pin| pin.name().to_owned())
                 .collect();
             for name in names {
-                let producer = value_input_producers
+                let producer = input_producers
                     .get(&name)
                     .cloned()
                     .with_context(|| {
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which no INPUT declares")
                     })
                     .fix("declare it in INPUTS")?;
-                let producer = convert_to_if_needed(graph, producer, DataType::Float)?;
+                let producer = convert_to_if_needed(graph, producer, DataType::Float)
+                    .with_context(|| {
+                        format!("a pass's WIDTH/HEIGHT reads '${name}', which is not a number")
+                    })?;
                 render_size.input_pin(&name)?.connect(producer)?;
             }
             graph.add_node(render_size)?

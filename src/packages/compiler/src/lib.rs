@@ -52,6 +52,7 @@ mod color_spaces;
 mod compile;
 mod convert;
 mod convgraph;
+mod glsl_uniform_block;
 mod load_file;
 mod parsing;
 mod plug_inputs;
@@ -68,5 +69,6 @@ pub mod text;
 
 pub use compile::{compile, expand};
 pub use convert::convert_to_if_needed;
+pub use glsl_uniform_block::{BuiltinUniform, GlslUniformBlock};
 pub use plug_inputs::*;
 pub use signature::Signature;

@@ -2,25 +2,16 @@
 //! not yet a `SceneFormat`.
 
 use compiler::data_graph::{DataNode, TypedDataNode};
-use compiler::ir::{
-    DtnConstant, DtnConvertTimeToFloat, DtnRenderSize, DtnVariable, IrGraph, UniformProducers,
-};
-use compiler::pin::{IntoOutputPin, OutputPin, OutputPinSpec};
-use runtime::DATE_ID;
+use compiler::ir::{DtnConstant, DtnRenderSize, IrGraph};
+use compiler::pin::{OutputPin, OutputPinSpec};
+use compiler::{BuiltinUniform, GlslUniformBlock};
 use runtime::operations::{
-    prelude::{
-        DataType, DtyDate, DtyFrameIndex, DtyImage, DtyTime, ShaderType, TimeComponent, TimeUnit,
-    },
+    prelude::{DataType, DtyImage, ShaderType},
     wgpu,
 };
 use utils::{Result, contains_keyword};
-use values::prelude::{
-    ColorValue, FrameIndexMetadata, FrameIndexValue, TimeMetadata, TimeValue, ValueWithMetadata,
-    Vec4Value,
-};
-use variables::prelude::{NamedVariable, VariableId};
+use values::prelude::{ColorValue, Vec4Value};
 
-use compiler::convert_to_if_needed;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
@@ -77,11 +68,10 @@ fn parse_and_adapt_shadertoy_glsl(
     Ok(translation_unit)
 }
 
-pub(crate) fn add_builtin_shadertoy_uniforms(
+fn add_builtin_shadertoy_uniforms(
     shader_code: &str,
     id_scope: &str,
-    code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut UniformProducers,
+    uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
     // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
@@ -97,108 +87,22 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
     // uniform samplerXX iChannel0..3;          // input channel. XX = 2D/Cube
     // uniform float     iSampleRate;           // sound sample rate (i.e., 44100)
 
-    let uses_time = contains_keyword(shader_code, "iTime");
-    let uses_timedelta = contains_keyword(shader_code, "iTimeDelta");
-    let uses_framerate = contains_keyword(shader_code, "iFrameRate");
-    if uses_time || uses_timedelta || uses_framerate {
-        let time_variable_id = VariableId::stable("Time", id_scope, "TIME");
-        let time = graph.add_node(DtnVariable::<DtyTime>::new(
-            time_variable_id,
-            NamedVariable {
-                name: "Time".to_owned(),
-                value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
-            },
-        ));
-        if uses_time {
-            let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-            convert.time.connect(time);
-            let producer = graph.add_node(convert);
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                ShaderType::Float,
-                "iTime",
-                producer,
-                graph,
-            )?;
-        }
-        if uses_timedelta {
-            let mut convert =
-                DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Seconds);
-            convert.time.connect(time);
-            let producer = graph.add_node(convert);
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                ShaderType::Float,
-                "iTimeDelta",
-                producer,
-                graph,
-            )?;
-        }
-        if uses_framerate {
-            // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
-            // focused Time pass should give it its own derived-value node.
-            let mut convert =
-                DtnConvertTimeToFloat::new(TimeComponent::FrameRate, TimeUnit::Seconds);
-            convert.time.connect(time);
-            let producer = graph.add_node(convert);
-            add_builtin_uniform(
-                code_builder,
-                uniforms,
-                ShaderType::Float,
-                "iFrameRate",
-                producer,
-                graph,
-            )?;
-        }
-    }
+    uniform_block.add_builtins(
+        graph,
+        shader_code,
+        &[
+            (BuiltinUniform::Time, "iTime"),
+            (BuiltinUniform::TimeDelta, "iTimeDelta"),
+            (BuiltinUniform::FrameRate, "iFrameRate"),
+            (BuiltinUniform::FrameIndex, "iFrame"),
+            (BuiltinUniform::Date, "iDate"),
+        ],
+        id_scope,
+    )?;
 
-    if contains_keyword(shader_code, "iFrame") {
-        let frame_index_variable_id = VariableId::stable("FrameIndex", id_scope, "FRAMEINDEX");
-        let producer = graph.add_node(DtnVariable::<DtyFrameIndex>::new(
-            frame_index_variable_id,
-            NamedVariable {
-                name: "Frame Index".to_owned(),
-                value: ValueWithMetadata::FrameIndex(
-                    FrameIndexValue::ZERO,
-                    FrameIndexMetadata::default(),
-                ),
-            },
-        ));
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            ShaderType::Int,
-            "iFrame",
-            producer,
-            graph,
-        )?;
-    }
-
-    if contains_keyword(shader_code, "iDate") {
-        let producer = graph.add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
-            DATE_ID.to_owned(),
-        )));
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            ShaderType::Vec4,
-            "iDate",
-            producer,
-            graph,
-        )?;
-    }
     if contains_keyword(shader_code, "iMouse") {
         let producer = graph.add_node(DtnConstant::new(Vec4Value::new(0., 0., 0., 0.)));
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
-            ShaderType::Vec4,
-            "iMouse",
-            producer,
-            graph,
-        )?;
+        uniform_block.add_field(graph, ShaderType::Vec4, "iMouse", producer)?;
     }
 
     // if contains_keyword(shader_code, "iResolution")
@@ -206,64 +110,33 @@ pub(crate) fn add_builtin_shadertoy_uniforms(
         // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
         // The `vec2` field type drives an `ImageSize -> Vec2` convert at wiring.
         let render_size = graph.add_node(DtnRenderSize);
-        add_builtin_uniform(
-            code_builder,
-            uniforms,
+        uniform_block.add_field(
+            graph,
             ShaderType::Vec2, // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             render_size,
-            graph,
         )?;
     }
     Ok(())
 }
 
-/// Declares the UBO field (in the shader source) and records the producer that
-/// feeds it. A producer whose authoring type isn't the one `shader_type` is fed
-/// by gets an explicit `DtnConvertTo` inserted here (e.g. a `FrameIndex`
-/// feeding an `int`).
-fn add_builtin_uniform(
-    code_builder: &mut ShaderCodeBuilder,
-    uniforms: &mut UniformProducers,
-    shader_type: ShaderType,
-    name: &str,
-    producer: impl IntoOutputPin,
-    graph: &mut IrGraph,
-) -> Result<()> {
-    code_builder.add_ubo_fields(&format!("{shader_type} {name};\n"));
-    let producer = convert_to_if_needed(graph, producer, shader_type.authoring_data_type())?;
-    uniforms.push((name.to_owned(), producer));
-    Ok(())
-}
-
-#[derive(Default)]
-// TODO(Shadertoy) this struct is currently duplicated with ISF
-pub(crate) struct ShaderCodeBuilder {
-    ubo_fields: String,
-}
-
-impl ShaderCodeBuilder {
-    fn add_ubo_fields(&mut self, line: &str) {
-        self.ubo_fields += line;
-    }
-
-    fn build(self, fragment_code: &str) -> Result<String> {
-        let ubo_fields = &self.ubo_fields;
-
-        let ubo_declaration = if self.ubo_fields.is_empty() {
-            String::new()
-        } else {
-            format!(
-                r"
+/// The fragment shader running `fragment_code`'s `mainImage`, reading the
+/// uniform block declaring `ubo_fields`.
+fn shadertoy_fragment(ubo_fields: &str, fragment_code: &str) -> String {
+    let ubo_declaration = if ubo_fields.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r"
 layout (set = {BIND_GROUP_INDEX}, binding = 0) uniform {UBO_NAME} {{
     {ubo_fields}
 }};"
-            )
-        };
+        )
+    };
 
-        // HACK(Shadertoy) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that Shadertoy shaders expect
-        let fragment = format!(
-            "\
+    // HACK(Shadertoy) Redefine gl_FragCoord to flip Y so it matches the OpenGL convention that Shadertoy shaders expect
+    format!(
+        "\
 out vec4 _coollab_OutColor;
 #define gl_FragCoord vec4(gl_FragCoord.x, iResolution.y - gl_FragCoord.y, gl_FragCoord.zw) // TODO(Shadertoy) TODO(ISF) Do we really need this hack ? Can't we just flip the image afterwards or something?
 {ubo_declaration}
@@ -274,10 +147,7 @@ void main()
   _coollab_OutColor.a = 1.;
 }}
 "
-        );
-
-        Ok(fragment)
-    }
+    )
 }
 
 impl TypedDataNode for DtnShadertoy {
@@ -292,17 +162,15 @@ impl TypedDataNode for DtnShadertoy {
 
         let fragment_code = ast::emit(&fragment_unit);
 
-        let mut code_builder = ShaderCodeBuilder::default();
-        let mut uniforms = UniformProducers::new();
+        let mut uniform_block = GlslUniformBlock::new();
         add_builtin_shadertoy_uniforms(
             &fragment_code, // TODO(Shadertoy) can receive the ast, don't re-convert to glsl code
             id_scope,
-            &mut code_builder,
-            &mut uniforms,
+            &mut uniform_block,
             graph,
         )?;
 
-        let shader_code = code_builder.build(&fragment_code)?;
+        let shader_code = shadertoy_fragment(&uniform_block.declarations, &fragment_code);
 
         let fragment_module = glsl_to_naga_module(
             &shader_code,
@@ -312,7 +180,7 @@ impl TypedDataNode for DtnShadertoy {
         // TODO(Shadertoy) debug option to print the graph and surface the output
 
         // The composite reflects the same UBO block out of the fragment WGSL and
-        // builds it, so each `uniforms` producer connects to its field by name.
+        // builds it, so each `uniform_block` producer connects to its field by name.
         // TODO(Shadertoy) switch the shader code from WGSL to ShaderSource::Naga (or keep
         // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
         // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
@@ -329,7 +197,7 @@ impl TypedDataNode for DtnShadertoy {
             graph.add_node(attachment)?
         };
         pass.color_attachment.connect(color_attachment);
-        for (field, producer) in uniforms {
+        for (field, producer) in uniform_block.producers {
             pass.input_pin(&field)?.connect(producer)?;
         }
         graph.add_node(pass)

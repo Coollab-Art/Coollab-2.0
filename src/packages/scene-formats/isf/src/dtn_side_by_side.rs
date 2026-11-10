@@ -1,4 +1,3 @@
-use crate::IsfSource;
 use crate::compile::add_isf_nodes;
 use crate::parse_isf;
 use compiler::data_graph::{DataNode, TypedDataNode};
@@ -81,12 +80,7 @@ void main() {{
 "#
         );
 
-        let source = IsfSource {
-            fragment,
-            vertex: None,
-            files: BTreeMap::new(),
-        };
-        let isf = parse_isf(&source.fragment)?;
+        let isf = parse_isf(&fragment)?;
         if !isf.warnings.is_empty() {
             return Err(Error::with_children(
                 "the side-by-side shader we generate loads with warnings",
@@ -106,7 +100,14 @@ void main() {{
             })
             .collect::<Result<HashMap<_, _>>>()?;
         // Single pass: nothing compiles degraded.
-        let (image, _) = add_isf_nodes(graph, &isf, &source, "side_by_side", &input_producers)?;
+        let (image, _) = add_isf_nodes(
+            graph,
+            &isf,
+            None,
+            &BTreeMap::new(),
+            "side_by_side",
+            &input_producers,
+        )?;
         Ok(image)
     }
 }

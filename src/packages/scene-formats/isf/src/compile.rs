@@ -9,8 +9,7 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, SHARED_UBO_NAME, compute_render_size_fields};
-use super::source::IsfSource;
-use compiler::Signature;
+use compiler::{GlslUniformBlock, Signature};
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -200,15 +199,9 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
     named_buffers
 }
 
-struct ShaderCodeBuildOutput {
-    code_builder: ShaderCodeBuilder,
-    uniforms: UniformProducers,
-    shared_image_entries: Vec<SharedImageEntry>,
-    /// The producer connected to each value input pin, keyed by the name the
-    /// shader code (and render-size expressions) use.
-    value_input_producers: HashMap<String, OutputPin<TypedAtConstruction>>,
-}
-
+/// The shader's declarations, but for the shared UBO's; the shared UBO's
+/// fields fed by the builtins and the INPUTS; and the images bound in the
+/// shared group.
 fn build_shader_code(
     isf: &isf::ParsedIsf,
     combined_code: &str,
@@ -217,25 +210,17 @@ fn build_shader_code(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     graph: &mut IrGraph,
     id_scope: &str,
-) -> Result<ShaderCodeBuildOutput> {
+) -> Result<(ShaderCodeBuilder, GlslUniformBlock, Vec<SharedImageEntry>)> {
     let mut code_builder = ShaderCodeBuilder::default();
-    let mut uniforms = UniformProducers::new();
+    let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
-    add_builtin_isf_uniforms(
-        combined_code,
-        id_scope,
-        &mut code_builder,
-        &mut uniforms,
-        graph,
-    )?;
-
-    // Process variable inputs first so we know if the UBO will have fields before we assign image bindings.
-    let value_input_producers = add_isf_variable_inputs(
+    add_builtin_isf_uniforms(combined_code, id_scope, &mut uniform_block, graph)?;
+    add_isf_variable_inputs(
         isf,
         input_producers,
         &mut code_builder,
-        &mut uniforms,
+        &mut uniform_block,
         graph,
     )?;
 
@@ -258,12 +243,7 @@ fn build_shader_code(
         code_builder.add_texture_2d(&buffer.name, PER_PASS_BIND_GROUP);
     }
 
-    Ok(ShaderCodeBuildOutput {
-        code_builder,
-        uniforms,
-        shared_image_entries,
-        value_input_producers,
-    })
+    Ok((code_builder, uniform_block, shared_image_entries))
 }
 
 // We use a trick explained here https://stackoverflow.com/a/59739538
@@ -370,7 +350,6 @@ pub(super) enum AudioRange {
 
 #[derive(Default)]
 pub(super) struct ShaderCodeBuilder {
-    ubo_fields: String,
     texture_declarations: String,
     image_functions: String,
     image_names: Vec<String>,
@@ -378,9 +357,6 @@ pub(super) struct ShaderCodeBuilder {
     /// order; their concrete values only matter to the shader itself - the
     /// pipeline reflects them back. See `110-Bind Groups from Shader Reflection.md`.
     next_binding_per_group: HashMap<u32, u32>,
-    /// The shared UBO's binding, allocated by the first `add_ubo_fields` call (or
-    /// in `build` if the shader has no variables but has texture-size fields).
-    shared_ubo_binding: Option<u32>,
     /// Declarations for types whose GLSL type differs from UBO representation
     /// (e.g. bool stored as uint). See `40-Bool Input Global Variable.md`.
     pub(super) ubo_type_conversions: String,
@@ -392,13 +368,6 @@ impl ShaderCodeBuilder {
         let binding = *next;
         *next += 1;
         binding
-    }
-
-    pub(super) fn add_ubo_fields(&mut self, line: &str) {
-        if self.shared_ubo_binding.is_none() {
-            self.shared_ubo_binding = Some(self.allocate_binding(SHARED_BIND_GROUP));
-        }
-        self.ubo_fields += line;
     }
 
     fn add_texture_2d_declarations(&mut self, name: &str, group_index: u32) {
@@ -541,10 +510,13 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         );
     }
 
+    /// `variable_fields` are the shared UBO's fields declared by the builtins
+    /// and the INPUTS.
     pub(super) fn build(
         mut self,
         mut fragment_unit: ast::TranslationUnit,
         custom_vertex_unit: Option<ast::TranslationUnit>,
+        variable_fields: &str,
         output_render_size_fields: &[String],
     ) -> Result<BuiltShaderCode> {
         // Shared preamble: the single UBO, texture bindings, per-image functions.
@@ -560,14 +532,10 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
         let shared_ubo_declaration = {
             let has_size_fields =
                 !self.image_names.is_empty() || !output_render_size_fields.is_empty();
-            if self.shared_ubo_binding.is_none() && !has_size_fields {
+            if variable_fields.is_empty() && !has_size_fields {
                 String::new() // No variables, no textures, no output sizes -> no block.
             } else {
-                let binding = match self.shared_ubo_binding {
-                    Some(binding) => binding,
-                    None => self.allocate_binding(SHARED_BIND_GROUP),
-                };
-                let variable_fields = &self.ubo_fields;
+                let binding = self.allocate_binding(SHARED_BIND_GROUP);
                 let texture_size_fields = self
                     .image_names
                     .iter()
@@ -648,17 +616,18 @@ out vec4 gl_FragColor;
     }
 }
 
-/// Appends the whole compiled ISF `source`, parsed as `isf`, into `graph`
-/// (UBOs, pipelines, one render pass per PASS), returning the final pass's
-/// image, and what compiled degraded (a pass reading a buffer no pass wrote
-/// yet this frame). `id_scope` scopes the variable ids it declares.
-/// `input_producers` feeds each ISF input, by name: every input of its
-/// [`signature_of`] needs one.
+/// Appends the whole compiled ISF `isf`, with its `vertex` shader and the
+/// `files` its IMPORTED images name, into `graph` (UBOs, pipelines, one render
+/// pass per PASS), returning the final pass's image, and what compiled
+/// degraded (a pass reading a buffer no pass wrote yet this frame). `id_scope`
+/// scopes the variable ids it declares. `input_producers` feeds each ISF
+/// input, by name: every input of its [`signature_of`] needs one.
 #[instrument(level = "debug", skip_all)]
 pub(crate) fn add_isf_nodes(
     graph: &mut IrGraph,
     isf: &isf::ParsedIsf,
-    source: &IsfSource<FileOnDisk>,
+    vertex: Option<&str>,
+    files: &BTreeMap<String, FileOnDisk>,
     id_scope: &str,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
 ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
@@ -666,9 +635,7 @@ pub(crate) fn add_isf_nodes(
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
     // `ShaderCodeBuilder::build`, once the image names are known.
     let fragment_unit = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
-    let custom_vertex_unit = source
-        .vertex
-        .as_deref()
+    let custom_vertex_unit = vertex
         .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
         .transpose()?;
 
@@ -702,15 +669,10 @@ pub(crate) fn add_isf_nodes(
         .map(|(name, _)| name.clone())
         .collect();
 
-    let ShaderCodeBuildOutput {
-        code_builder,
-        uniforms,
-        shared_image_entries,
-        value_input_producers,
-    } = build_shader_code(
+    let (code_builder, uniform_block, shared_image_entries) = build_shader_code(
         isf,
         &combined_code,
-        &source.files,
+        files,
         &named_buffers,
         input_producers,
         graph,
@@ -720,6 +682,7 @@ pub(crate) fn add_isf_nodes(
     let shader_code = code_builder.build(
         fragment_unit,
         custom_vertex_unit,
+        &uniform_block.declarations,
         &output_render_size_field_names,
     )?;
 
@@ -732,13 +695,13 @@ pub(crate) fn add_isf_nodes(
         id_scope,
         &passes,
         &shared_image_entries,
-        &value_input_producers,
+        input_producers,
         graph,
     )?;
 
     // Built after the render-size expressions: the shared UBO's size fields reuse them.
     let shared_ubo = expansion.add_shared_ubo(
-        uniforms,
+        uniform_block.producers,
         &render_size_fields.output_fields,
         // All passes compile from the same fragment source (only the PASSINDEX and
         // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
