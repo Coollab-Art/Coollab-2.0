@@ -89,7 +89,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let size = graph
             .add_node(DtnConstant::new(ImageSizeValue(
-                ImageSize::new(1, 1).unwrap(),
+                ImageSize::ONE_PIXEL,
             )))
             .into_output_pin();
         let converted = convert_to_if_needed(&mut graph, size.clone(), DataType::Vec2).unwrap();
@@ -111,7 +111,7 @@ mod tests {
         let mut graph = IrGraph::new();
         let producer = graph
             .add_node(DtnConstant::new(ImageSizeValue(
-                ImageSize::new(1, 1).unwrap(),
+                ImageSize::ONE_PIXEL,
             )))
             .into_output_pin();
         let converted = convert_to(&mut graph, producer.clone(), DataType::Vec2).unwrap();

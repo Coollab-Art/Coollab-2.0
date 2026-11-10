@@ -256,7 +256,7 @@ mod tests {
                 0.,
                 0.,
                 1.,
-                ImageSize::new(1, 1).unwrap(),
+                ImageSize::ONE_PIXEL,
             ))],
             warnings: Vec::new(),
         }));
