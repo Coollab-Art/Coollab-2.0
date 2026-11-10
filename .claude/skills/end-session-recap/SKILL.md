@@ -61,14 +61,16 @@ Tell the user, in this order:
 - "Updated X, Y, Z to reflect changes" with a one-line summary of each fix made automatically.
 - "Found probably-stale at A, B - please review" for cases where a fix is needed but the right answer isn't obvious.
 
+At the recap of one step of a multi-step plan, step 2's dispatch runs in full (it is what compaction would lose); the documentation freshness sweep (step 3) and the changelog (step 7) wait for the plan's last recap.
+
 ## 4. Test sweep
 
-1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests -- --ignore-group "_extras*"` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references.
+1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests -- --ignore-group "_extras*"` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references. At the recap of one step of a multi-step plan, run only the groups or tests the step has a reason to have moved (none if nothing could move a pixel); the full suite runs at the plan's last recap.
 2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `Function` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
 
 ## 5. Code review
 
-- Invoke the `/code-review` skill on the work done this session.
+- Invoke the `/code-review` skill on the work done this session. At the recap of one step of a multi-step plan, only its design check: the author's check against what was decided, and the quality reviewer limited to design and altitude. The readability reviewer and `/simplify` run once over the whole plan at its last recap, split by area.
 - Then prompt the user to do their own pass of code review. You **MUST** stop and wait for the user to explicitly tell you they have finished their code review before continuing with the rest of the end-session-recap - unless the user's own rules say commits need no review, in which case the commit (below) replaces the wait.
 - **While the user is reviewing (and may ask for changes), do NOT keep re-running the test suite or clippy.** It wastes minutes on a slow machine. Never run clippy during this phase. Only run tests if a change you just made has a reasonable chance of having broken them - otherwise leave verification for the single run at the end. The full tests + clippy pass happens once, after the user says they are done reviewing (see **Test sweep**, redo it if things have changed significantly).
 - Once the user says they are done reviewing, and before that final tests + clippy pass, **format every changed Rust file** - this is the *only* point in a session where anything is formatted (`guidelines/GENERAL.md`). Three things this recipe gets right, all easy to break:
