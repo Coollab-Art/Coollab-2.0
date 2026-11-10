@@ -21,6 +21,7 @@ pub struct ColorValue {
 
 impl ColorValue {
     pub const TRANSPARENT: Self = Self::new(0., 0., 0., 0.);
+    pub const BLACK: Self = Self::new(0., 0., 0., 1.);
 
     pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
         Self { r, g, b, a }
@@ -42,7 +43,7 @@ impl ColorMetadata {
 impl Default for ColorMetadata {
     fn default() -> Self {
         Self {
-            default: ColorValue::new(0., 0., 0., 1.),
+            default: ColorValue::BLACK,
             identity: None,
         }
     }

@@ -18,7 +18,7 @@ impl Default for ColorGradient {
             stops: vec![
                 ColorStop {
                     position: 0.0,
-                    color: ColorValue::new(0.0, 0.0, 0.0, 1.0),
+                    color: ColorValue::BLACK,
                 },
                 ColorStop {
                     position: 1.0,
@@ -43,7 +43,7 @@ impl ColorGradient {
         let position = position.clamp(0.0, 1.0);
 
         if self.stops.is_empty() {
-            return ColorValue::new(0.0, 0.0, 0.0, 1.0);
+            return ColorValue::BLACK;
         }
         if self.stops.len() == 1 {
             return self.stops[0].color;

@@ -7,11 +7,10 @@
 //! without a UI.
 
 use compiler::data_graph::{DataGraph, DataNode};
-use compiler::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
+use compiler::image::flat_color_image;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::AuthoredId;
-use runtime::operations::prelude::DtyImage;
 use scene_format::{CallableScenes, SceneId};
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
@@ -127,22 +126,13 @@ fn add_node(
             ))?;
     }
 
-    plug_unwired_image_inputs_with(graph, &mut node, black_image)?;
+    plug_unwired_image_inputs_with(graph, &mut node, |graph, _| {
+        flat_color_image(graph, ColorValue::BLACK)
+    })?;
     plug_unwired_value_inputs_with_variables(graph, &mut node)?;
     // `DtnCall` has exactly one output, so it is this node's producer.
     producers.insert(index, graph.add_node(node));
     Ok(warnings)
-}
-
-/// What an image pin the user left alone is fed.
-fn black_image(graph: &mut DataGraph, pin_name: &str) -> OutputPin<DtyImage> {
-    let mut black = DtnFlatColorImage::new();
-    black.label = Some(format!("black image for {pin_name}"));
-    black
-        .color
-        .connect(graph.add_node(DtnConstant::new(ColorValue::new(0., 0., 0., 1.))));
-    black.size.connect(graph.add_node(DtnRenderSize));
-    graph.add_node(black)
 }
 
 fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
