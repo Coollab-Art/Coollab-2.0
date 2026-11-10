@@ -378,7 +378,9 @@ fn lowering_impl(
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     quote! {
         impl #impl_generics ::compiler::ir::Lower for #name #ty_generics #where_clause {
-            const IS_OPERATION: bool = true;
+            fn lowers_to(&self) -> ::compiler::ir::LowersTo {
+                ::compiler::ir::LowersTo::Operation
+            }
             fn lower(
                 &self,
                 codegen: &mut ::compiler::ir::Codegen<'_>,

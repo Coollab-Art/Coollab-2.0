@@ -9,7 +9,9 @@ use runtime::operations::wgpu;
 use values::prelude::{ColorValue, Value};
 
 impl Lower for DtnRenderPass {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let pipeline = codegen.lower_pin(&self.pipeline)?;
         let operation = OpRenderPass {
@@ -30,7 +32,9 @@ impl Lower for DtnRenderPass {
 }
 
 impl Lower for DtnComputePass {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let pipeline = codegen.lower_pin(&self.pipeline)?;
         let operation = OpComputePass {
@@ -46,7 +50,9 @@ impl Lower for DtnComputePass {
 }
 
 impl Lower for DtnRenderPipeline {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpRenderPipeline {
             label: self.label.clone(),
@@ -63,7 +69,9 @@ impl Lower for DtnRenderPipeline {
 }
 
 impl Lower for DtnComputePipeline {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpComputePipeline {
             label: self.label.clone(),
@@ -75,7 +83,9 @@ impl Lower for DtnComputePipeline {
 }
 
 impl Lower for DtnStateWriteDyn {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         codegen.declare_state(&self.state)?;
         if !codegen.written_states.insert(self.state.id) {
@@ -94,7 +104,9 @@ impl Lower for DtnStateWriteDyn {
 }
 
 impl Lower for DtnStateReadDyn {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         codegen.declare_state(&self.state)?;
         let operation = OpStateRead {
@@ -107,7 +119,9 @@ impl Lower for DtnStateReadDyn {
 }
 
 impl Lower for DtnUniformBuffer {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         // `new` built one value pin per shader-block field, in field order.
         let uniforms = self
@@ -132,7 +146,9 @@ impl Lower for DtnUniformBuffer {
 }
 
 impl Lower for DtnUninitializedImage {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedImage {
             label: self.label.clone(),
@@ -146,7 +162,9 @@ impl Lower for DtnUninitializedImage {
 }
 
 impl Lower for DtnMathExpression {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpMathExpression {
             label: Some(
@@ -162,7 +180,9 @@ impl Lower for DtnMathExpression {
 }
 
 impl Lower for DtnTextTemplate {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpTextTemplate {
             label: Some(self.label.clone().unwrap_or_else(|| self.template.clone())),
@@ -174,7 +194,9 @@ impl Lower for DtnTextTemplate {
 }
 
 impl Lower for DtnImageSize {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         if !matches!(self.image.data_type(), DataType::Image | DataType::Depth) {
             return Err(internal_error!(
@@ -191,7 +213,9 @@ impl Lower for DtnImageSize {
 }
 
 impl Lower for ConvertNode {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let from = self.input.data_type();
         if !is_convertible(&from, &self.to) {
@@ -210,7 +234,9 @@ impl Lower for ConvertNode {
 }
 
 impl Lower for DtnSwitcher {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         if self.subgraphs.is_empty() {
             return Ok(lower_empty_switcher(self, codegen));
@@ -261,7 +287,9 @@ fn lower_empty_switcher(switcher: &DtnSwitcher, codegen: &mut Codegen<'_>) -> Ge
 }
 
 impl Lower for DtnPerChannel {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         // The body is a function Buffer -> Buffer, called once per channel.
         let body = compile_unit(
@@ -288,7 +316,9 @@ impl Lower for DtnPerChannel {
 }
 
 impl Lower for DtnCall {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         self.verify_module_matches()?;
         let arguments = self
@@ -344,7 +374,9 @@ impl DtnCall {
 }
 
 impl Lower for DtnMatchOption {
-    const IS_OPERATION: bool = true;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let output = [self.data_type()];
         let some = compile_unit(self.some(), &[self.inner()?], &output, codegen.builder)?;
@@ -361,14 +393,18 @@ impl Lower for DtnMatchOption {
 }
 
 impl Lower for DtnConstantDyn {
-    const IS_OPERATION: bool = false;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Source
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         Ok(codegen.add_source(Source::Constant(self.value.clone())))
     }
 }
 
 impl Lower for DtnVariableDyn {
-    const IS_OPERATION: bool = false;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Source
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         if let VariableOrigin::Declared(variable) = &self.origin {
             // Two nodes declaring one variable is a compiler bug: a producer
@@ -391,14 +427,18 @@ impl Lower for DtnVariableDyn {
 }
 
 impl Lower for DtnRenderSize {
-    const IS_OPERATION: bool = false;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Source
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         Ok(codegen.add_source(Source::RenderSize))
     }
 }
 
 impl Lower for DtnCurrentDate {
-    const IS_OPERATION: bool = false;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Source
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         Ok(codegen.add_source(Source::Date))
     }
@@ -407,7 +447,9 @@ impl Lower for DtnCurrentDate {
 /// A graph input is this unit's parameter, which the container supplies per
 /// call (`Source::GraphInput`). See `85-IrGraph and OpList.md`.
 impl Lower for DtnGraphInputDyn {
-    const IS_OPERATION: bool = false;
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Source
+    }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         Ok(codegen.add_source(Source::GraphInput {
             slot: self.slot,

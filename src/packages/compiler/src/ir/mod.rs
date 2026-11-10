@@ -20,7 +20,7 @@ mod codegen;
 mod ir_nodes;
 mod ubo_layout;
 pub use codegen::codegen;
-pub(crate) use codegen::{Codegen, GeneratedNode, Lower, codegen_function};
+pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo, codegen_function};
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
 // on both sides needs a different name on each.
@@ -179,9 +179,8 @@ macro_rules! with_node {
 }
 
 impl IrNode {
-    /// Whether the node lowers to an operation (`Lower::IS_OPERATION`).
-    pub(crate) fn is_operation(&self) -> bool {
-        with_node!(self, node => node.is_operation())
+    pub(crate) fn lowers_to(&self) -> LowersTo {
+        with_node!(self, node => node.lowers_to())
     }
 
     pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> utils::Result<GeneratedNode> {

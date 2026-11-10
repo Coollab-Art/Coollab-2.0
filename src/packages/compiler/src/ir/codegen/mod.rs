@@ -53,7 +53,7 @@ pub(crate) fn codegen_function(graph: &IrGraph, builder: &mut ModuleBuilder) -> 
     // Every operation runs, referenced or not (a sink is never referenced),
     // in node order; a source is added when first referenced.
     for (index, node) in graph.nodes.iter().enumerate() {
-        if node.is_operation() {
+        if node.lowers_to() == LowersTo::Operation {
             codegen.resolve_node(NodeIndex(index))?;
         }
     }
@@ -71,16 +71,18 @@ pub(crate) fn codegen_function(graph: &IrGraph, builder: &mut ModuleBuilder) -> 
 /// their own and for the sources. Every `IrNode` variant's payload implements
 /// it, so a new variant cannot be forgotten.
 pub(crate) trait Lower {
-    /// Whether the node lowers to an operation, run whether or not something
-    /// reads it; otherwise to a source, added when first referenced.
-    const IS_OPERATION: bool;
+    fn lowers_to(&self) -> LowersTo;
 
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode>;
+}
 
-    /// `IS_OPERATION`, reachable through a reference to the node.
-    fn is_operation(&self) -> bool {
-        Self::IS_OPERATION
-    }
+/// What a node lowers to, which says when it is lowered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LowersTo {
+    /// Run whether or not something reads it, in node order.
+    Operation,
+    /// Added when first referenced.
+    Source,
 }
 
 /// The state of one unit's codegen.
