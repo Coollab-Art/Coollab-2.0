@@ -187,4 +187,10 @@ impl CallableScenes {
     pub fn name(&self, id: SceneId) -> Option<&str> {
         self.scenes.get(&id).map(|scene| scene.name.as_str())
     }
+
+    /// The pins of the scene `id`; `None` when the project lacks it, or it
+    /// does not load.
+    pub fn signature(&self, id: SceneId) -> Option<&Arc<Signature>> {
+        self.scenes.get(&id)?.signature.as_ref().ok()
+    }
 }

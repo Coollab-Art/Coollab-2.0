@@ -1,10 +1,10 @@
-use crate::command::commands::require_scene;
+use crate::command::commands::{add_file_scene, require_scene};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{
-    AuthoredNode, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode, new_scene_id,
+    AuthoredNode, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode,
 };
 use crate::project::{Imported, ImportedContent, PlaceAt};
 use coollab_scenes::FileSource;
@@ -84,26 +84,25 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
         tags,
         content,
     } = imported;
-    let scene = match content {
+    let id = match content {
         ImportedContent::Copied { path, source } => {
             let version = NewVersion::of_file(path, source);
-            let (scene, edits) = ctx.document.scene_from(&name, version, None)?;
+            let (id, edits) = ctx.document.add_edits(&name, version)?;
             for edit in edits {
                 ctx.apply(edit)?;
             }
-            scene
+            id
         }
         ImportedContent::Placed { asset: (id, asset) } => {
             ctx.apply(Edit::AddAsset { id, asset })?;
-            PortableScene {
+            let scene = PortableScene {
                 name,
                 origin: None,
                 source: FileSource::Image(ImageSource { image: id }),
-            }
+            };
+            add_file_scene(ctx, scene)?
         }
     };
-    let id = new_scene_id()?;
-    ctx.apply(Edit::AddFileScene { id, scene })?;
     if !tags.is_empty() {
         ctx.apply(Edit::SetTags { scene: id, tags })?;
     }

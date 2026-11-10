@@ -5,7 +5,7 @@
 use super::library_copies::render;
 use super::{shown_scene, undo};
 use crate::command::commands::{project, scene, user_settings};
-use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode, NodeId};
+use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode, NodeId, SceneId};
 use crate::errors::StatusKey;
 use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
@@ -317,24 +317,37 @@ fn a_missing_file_is_reported_once_on_its_nodes() {
     assert_eq!(missing, [2]);
 }
 
+const WHITE: &str = r#"/*{ "INPUTS": [] }*/ void main() { gl_FragColor = vec4(1.0); }"#;
+
+/// A node of `WHITE`, imported from a file in `folder` that then holds
+/// `unreadable`, once that is its origin's status: the file, the node and
+/// its scene.
+fn place_then_break_origin(
+    editor: &mut TestEditor,
+    folder: &Path,
+    unreadable: &str,
+) -> (PathBuf, NodeId, SceneId) {
+    let path = folder.join("white.fs");
+    std::fs::write(&path, WHITE).unwrap();
+    let node = import_and_place(editor, &path);
+    let (scene, _) = editor.document().isfs().next().unwrap();
+    std::fs::write(&path, unreadable).unwrap();
+    editor.step_until("the file is read", |editor| {
+        editor.errors.status(&StatusKey::Origin(scene)).is_some()
+    });
+    (path, node, scene)
+}
+
 /// The file a scene came from that cannot be read says so on its nodes,
 /// rather than offer no update without a word, until it reads again.
 #[test]
 fn an_origin_that_cannot_be_read_is_a_status_until_it_reads_again() {
-    const WHITE: &str = r#"/*{ "INPUTS": [] }*/ void main() { gl_FragColor = vec4(1.0); }"#;
     const IMPORTS_NOTHING_THERE: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "gone": { "PATH": "gone.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
     let mut editor = TestEditor::new();
     let picked = tempfile::tempdir().unwrap();
-    let path = picked.path().join("white.fs");
-    std::fs::write(&path, WHITE).unwrap();
-    let node = import_and_place(&mut editor, &path);
-    let (scene, _) = editor.document().isfs().next().unwrap();
-
-    std::fs::write(&path, IMPORTS_NOTHING_THERE).unwrap();
-    editor.step_until("the file is read", |editor| {
-        editor.errors.status(&StatusKey::Origin(scene)).is_some()
-    });
+    let (path, node, scene) =
+        place_then_break_origin(&mut editor, picked.path(), IMPORTS_NOTHING_THERE);
     let status = editor.errors.status(&StatusKey::Origin(scene)).unwrap();
     assert_eq!(status.nodes(), [node]);
     assert!(editor.take_error().is_some(), "the status was surfaced");
@@ -358,17 +371,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
 /// A scene removed takes the status of its unreadable origin with it.
 #[test]
 fn an_unreadable_origin_says_nothing_once_its_scene_is_removed() {
-    const WHITE: &str = r#"/*{ "INPUTS": [] }*/ void main() { gl_FragColor = vec4(1.0); }"#;
     let mut editor = TestEditor::new();
     let picked = tempfile::tempdir().unwrap();
-    let path = picked.path().join("white.fs");
-    std::fs::write(&path, WHITE).unwrap();
-    let node = import_and_place(&mut editor, &path);
-    let (scene, _) = editor.document().isfs().next().unwrap();
-    std::fs::write(&path, "not an ISF").unwrap();
-    editor.step_until("the file is read", |editor| {
-        editor.errors.status(&StatusKey::Origin(scene)).is_some()
-    });
+    let (_, node, scene) = place_then_break_origin(&mut editor, picked.path(), "not an ISF");
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
     editor

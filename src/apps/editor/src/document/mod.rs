@@ -42,6 +42,7 @@ use egui_noodle::{Graph, Node};
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use scene_format::CallableScenes;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use utils::{Result, ResultExt};
 
 /// What a commit under an origin starting with this is: off the undo
@@ -133,11 +134,7 @@ impl Document {
     /// The pins of a node placing `scene`; `None` when it is not there, or
     /// does not load.
     pub fn signature(&self, scene: SceneId) -> Option<&Signature> {
-        self.callable_scenes
-            .get(scene)
-            .and_then(|scene| scene.signature())
-            .ok()
-            .map(|signature| signature.as_ref())
+        self.callable_scenes.signature(scene).map(Arc::as_ref)
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -228,6 +225,19 @@ impl Document {
             .iter()
             .filter(|(_, scene)| scene.file_source().is_some())
             .map(|(id, scene)| (*id, scene))
+    }
+
+    /// The nodes placing any of `scenes`.
+    pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
+        self.nodes()
+            .filter(|(_, node)| {
+                node.payload
+                    .scenes()
+                    .iter()
+                    .any(|scene| scenes.contains(scene))
+            })
+            .map(|(id, _)| id)
+            .collect()
     }
 
     /// The scenes the user brought into the project and that load, not those

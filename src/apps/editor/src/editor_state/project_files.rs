@@ -152,16 +152,10 @@ impl EditorState {
             .iter()
             .filter(|(scene, _)| self.document.scene(**scene).is_some())
             .map(|(scene, error)| {
-                let nodes = self
-                    .document
-                    .nodes()
-                    .filter(|(_, node)| node.payload.scenes().contains(scene))
-                    .map(|(id, _)| id)
-                    .collect();
                 (
                     StatusKey::Origin(*scene),
                     error.clone(),
-                    Some(Location::Nodes(nodes)),
+                    Some(Location::Nodes(self.document.nodes_placing(&[*scene]))),
                 )
             })
             .collect();
@@ -224,17 +218,7 @@ impl EditorState {
                 .filter(|(_, scene)| scene.assets().contains(asset))
                 .map(|(id, _)| id)
                 .collect();
-            let nodes = self
-                .document
-                .nodes()
-                .filter(|(_, node)| {
-                    node.payload
-                        .scenes()
-                        .iter()
-                        .any(|scene| users.contains(scene))
-                })
-                .map(|(id, _)| id)
-                .collect();
+            let nodes = self.document.nodes_placing(&users);
             let error = user_error!("the file '{}' is missing", utils::display_filename(&path));
             let linker = match &file.file {
                 AssetFile::Linked {

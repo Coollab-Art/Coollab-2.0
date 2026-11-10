@@ -25,7 +25,7 @@ mod settings;
 mod sync;
 
 use crate::command::commands::graph::{AddNode, Connect};
-use crate::document::test_support::{entry_id, image_output, input};
+use crate::document::test_support::{entry_id, image_output, input, isf_entry};
 use crate::document::{NodeId, SceneId};
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2};
@@ -84,12 +84,7 @@ fn redo(editor: &mut TestEditor) {
 
 /// `content` loaded as the library file `name`, as the watcher hands an edit on.
 fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
-    let (entry, warnings) = coollab_scenes::SceneInLibrary::read_isf_beside(
-        std::path::Path::new("nodes"),
-        &entry_id(name),
-        content,
-    )
-    .unwrap();
+    let (entry, warnings) = isf_entry(name, content);
     editor.apply_library_reload(
         vec![crate::scene_library::LibraryFileChange::Upsert { entry, warnings }],
         None,

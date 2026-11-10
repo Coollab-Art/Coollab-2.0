@@ -3,6 +3,7 @@
 
 use super::*;
 use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
+use utils::Error;
 use egui::Pos2;
 use egui_noodle::Wire;
 
@@ -105,6 +106,12 @@ pub fn entry_id(name: &str) -> SceneInLibraryId {
     }
 }
 
+/// The library file `name` holding the ISF `source`, and its warnings.
+pub fn isf_entry(name: &str, source: &str) -> (SceneInLibrary, Vec<Error>) {
+    SceneInLibrary::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source)
+        .unwrap()
+}
+
 pub fn library() -> SceneLibrary {
     let mut library = SceneLibrary::new("nodes");
     library
@@ -136,12 +143,10 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
     if let Some(id) = document.existing_copy(&version.origin) {
         return id;
     }
-    let (scene, edits) = document.scene_from(name, version, None).unwrap();
+    let (id, edits) = document.add_edits(name, version).unwrap();
     for edit in edits {
         edit.apply(document).unwrap();
     }
-    let id = new_scene_id().unwrap();
-    Edit::AddFileScene { id, scene }.apply(document).unwrap();
     id
 }
 
@@ -153,9 +158,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
         .find(|(_, scene)| scene.origin().and_then(Origin::entry) == Some(&entry_id(name)))
         .map(|(id, _)| id)
         .unwrap();
-    let (entry, _) =
-        SceneInLibrary::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source)
-            .unwrap();
+    let (entry, _) = isf_entry(name, source);
     let version = NewVersion::of_entry(&entry);
     for edit in document.update_edits(scene, version).unwrap() {
         edit.apply(document).unwrap();

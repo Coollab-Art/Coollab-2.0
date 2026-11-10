@@ -216,11 +216,11 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &SceneInLibraryId) -> Result<
     if let Some(existing) = ctx.document.existing_copy(&version.origin) {
         return Ok(existing);
     }
-    let (scene, edits) = ctx.document.scene_from(&entry.id.name, version, None)?;
+    let (id, edits) = ctx.document.add_edits(&entry.id.name, version)?;
     for edit in edits {
         ctx.apply(edit)?;
     }
-    add_file_scene(ctx, scene)
+    Ok(id)
 }
 
 /// Adds `scene`, answering its new id.

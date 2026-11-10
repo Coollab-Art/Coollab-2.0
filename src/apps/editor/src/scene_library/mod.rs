@@ -236,7 +236,7 @@ pub fn apply_library_file_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::{Document, Edit, NewVersion, SceneId, new_scene_id};
+    use crate::document::{Document, NewVersion, SceneId};
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
     use runtime::operations::AuthoredId;
 
@@ -297,14 +297,10 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut placed = Vec::new();
         for entry in library.entries() {
             let version = NewVersion::of_entry(entry);
-            let (scene, edits) = document.scene_from(&entry.id.name, version, None).unwrap();
+            let (id, edits) = document.add_edits(&entry.id.name, version).unwrap();
             for edit in edits {
                 edit.apply(&mut document).unwrap();
             }
-            let id = new_scene_id().unwrap();
-            Edit::AddFileScene { id, scene }
-                .apply(&mut document)
-                .unwrap();
             placed.push((entry.id.clone(), id));
         }
         (document, placed)

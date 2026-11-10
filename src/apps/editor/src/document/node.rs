@@ -96,10 +96,7 @@ impl GraphNode {
     /// places as `scenes` now holds it.
     pub(super) fn refresh_from_scene(&mut self, scenes: &CallableScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
-        self.signature = scenes
-            .get(self.scene())
-            .and_then(|scene| scene.signature().cloned())
-            .ok();
+        self.signature = scenes.signature(self.scene()).cloned();
     }
 
     /// What the node is called: its scene's name.

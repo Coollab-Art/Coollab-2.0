@@ -8,6 +8,7 @@
 
 use super::{
     Asset, AssetFile, AssetId, Document, Edit, NewVersion, Origin, PortableScene, SceneId,
+    new_scene_id,
 };
 use coollab_scenes::SceneLibrary;
 use scene_format::FileOnDisk;
@@ -150,6 +151,15 @@ impl Document {
         Ok((scene, plan.into_edits()))
     }
 
+    /// A new id, and the edits that add the scene of `version` under it,
+    /// named `name`, with its files.
+    pub fn add_edits(&self, name: &str, version: NewVersion) -> Result<(SceneId, Vec<Edit>)> {
+        let (scene, mut edits) = self.scene_from(name, version, None)?;
+        let id = new_scene_id()?;
+        edits.push(Edit::AddFileScene { id, scene });
+        Ok((id, edits))
+    }
+
     /// The scene of this origin the project already holds, to share it rather
     /// than copy again.
     pub fn existing_copy(&self, origin: &Origin) -> Option<SceneId> {
@@ -208,7 +218,6 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::new_scene_id;
     use crate::document::test_support::entry_id;
     use coollab_scenes::{FileSource, SceneInLibrary};
     use std::path::Path;
@@ -220,26 +229,16 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
     const TWO_TEXTURES: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" }, "grain": { "PATH": "grain.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(grain, vec2(0.5)); }"#;
 
-    /// The library's `name`, importing `noise.png`, which holds `image`.
-    fn entry(root: &Path, name: &str, image: &str) -> SceneInLibrary {
+    /// The library's `name`, of ISF `source`, beside each `(file, bytes)` of
+    /// `images`.
+    fn entry(root: &Path, name: &str, source: &str, images: &[(&str, &str)]) -> SceneInLibrary {
         let id = entry_id(name);
         let folder = root.join(&id.tab).join(&id.category);
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("noise.png"), image).unwrap();
-        SceneInLibrary::read_isf_beside(root, &id, TEXTURED)
-            .unwrap()
-            .0
-    }
-
-    /// The library's `name`, importing `noise.png` and `grain.png`, which
-    /// hold `noise` and `grain`.
-    fn two_image_entry(root: &Path, name: &str, noise: &str, grain: &str) -> SceneInLibrary {
-        let id = entry_id(name);
-        let folder = root.join(&id.tab).join(&id.category);
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("noise.png"), noise).unwrap();
-        std::fs::write(folder.join("grain.png"), grain).unwrap();
-        SceneInLibrary::read_isf_beside(root, &id, TWO_TEXTURES)
+        for (file, bytes) in images {
+            std::fs::write(folder.join(file), bytes).unwrap();
+        }
+        SceneInLibrary::read_isf_beside(root, &id, source)
             .unwrap()
             .0
     }
@@ -247,15 +246,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     /// Adds the copy of `entry`, or updates the one at `previous` to it.
     fn copy(document: &mut Document, entry: &SceneInLibrary, previous: Option<SceneId>) -> SceneId {
         let version = NewVersion::of_entry(entry);
-        let id = previous.unwrap_or_else(|| new_scene_id().unwrap());
-        let edits = match previous {
-            Some(scene) => document.update_edits(scene, version).unwrap(),
-            None => {
-                let (scene, mut edits) =
-                    document.scene_from(&entry.id.name, version, None).unwrap();
-                edits.push(Edit::AddFileScene { id, scene });
-                edits
-            }
+        let (id, edits) = match previous {
+            Some(scene) => (scene, document.update_edits(scene, version).unwrap()),
+            None => document.add_edits(&entry.id.name, version).unwrap(),
         };
         for edit in edits {
             edit.apply(document).unwrap();
@@ -263,11 +256,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
         id
     }
 
-    fn imported(document: &Document, scene: SceneId) -> AssetId {
-        imported_as(document, scene, "noise.png")
-    }
-
-    fn imported_as(document: &Document, scene: SceneId, path: &str) -> AssetId {
+    fn imported(document: &Document, scene: SceneId, path: &str) -> AssetId {
         let Some(FileSource::Isf(isf)) = document.scene(scene).unwrap().file_source() else {
             panic!("no ISF");
         };
@@ -283,22 +272,22 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
         let mut document = Document::new();
         let scene = copy(
             &mut document,
-            &two_image_entry(root.path(), "a.fs", "same", "same"),
+            &entry(root.path(), "a.fs", TWO_TEXTURES, &[("noise.png", "same"), ("grain.png", "same")]),
             None,
         );
         assert_eq!(
-            imported_as(&document, scene, "noise.png"),
-            imported_as(&document, scene, "grain.png")
+            imported(&document, scene, "noise.png"),
+            imported(&document, scene, "grain.png")
         );
         assert_eq!(document.assets.len(), 1);
 
         copy(
             &mut document,
-            &two_image_entry(root.path(), "a.fs", "noise", "grain"),
+            &entry(root.path(), "a.fs", TWO_TEXTURES, &[("noise.png", "noise"), ("grain.png", "grain")]),
             Some(scene),
         );
-        let noise = imported_as(&document, scene, "noise.png");
-        let grain = imported_as(&document, scene, "grain.png");
+        let noise = imported(&document, scene, "noise.png");
+        let grain = imported(&document, scene, "grain.png");
         assert_ne!(noise, grain);
         assert_ne!(
             document.assets[&noise].content_hash,
@@ -312,14 +301,14 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     fn isfs_share_an_image_until_one_changes_it() {
         let root = tempfile::tempdir().unwrap();
         let mut document = Document::new();
-        let first = copy(&mut document, &entry(root.path(), "a.fs", "old"), None);
-        let second = copy(&mut document, &entry(root.path(), "b.fs", "old"), None);
-        assert_eq!(imported(&document, first), imported(&document, second));
+        let first = copy(&mut document, &entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "old")]), None);
+        let second = copy(&mut document, &entry(root.path(), "b.fs", TEXTURED, &[("noise.png", "old")]), None);
+        assert_eq!(imported(&document, first, "noise.png"), imported(&document, second, "noise.png"));
         assert_eq!(document.assets.len(), 1);
 
-        let changed = entry(root.path(), "a.fs", "new");
+        let changed = entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "new")]);
         copy(&mut document, &changed, Some(first));
-        assert_ne!(imported(&document, first), imported(&document, second));
+        assert_ne!(imported(&document, first, "noise.png"), imported(&document, second, "noise.png"));
         assert_eq!(document.assets.len(), 2);
     }
 
@@ -329,16 +318,16 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     fn an_unshared_image_is_overwritten_by_an_update() {
         let root = tempfile::tempdir().unwrap();
         let mut document = Document::new();
-        let scene = copy(&mut document, &entry(root.path(), "a.fs", "old"), None);
-        let asset = imported(&document, scene);
+        let scene = copy(&mut document, &entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "old")]), None);
+        let asset = imported(&document, scene, "noise.png");
         let before = document.assets[&asset].clone();
 
         copy(
             &mut document,
-            &entry(root.path(), "a.fs", "new"),
+            &entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "new")]),
             Some(scene),
         );
-        assert_eq!(imported(&document, scene), asset);
+        assert_eq!(imported(&document, scene, "noise.png"), asset);
         let after = &document.assets[&asset];
         assert_ne!(after.content_hash, before.content_hash);
         assert!(after.revision > before.revision);
