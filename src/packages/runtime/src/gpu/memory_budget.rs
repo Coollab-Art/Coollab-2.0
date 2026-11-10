@@ -84,18 +84,20 @@ impl MemoryBudget {
                 }),
         };
         if is_new {
+            // Only formatted when the level is on.
+            let message = || {
+                format!(
+                    "Memory budget: measured {measurement:?}, the store holds {in_use:?}, caps {caps:?}"
+                )
+            };
             if self
                 .logged_caps
                 .is_none_or(|logged| caps_moved_noticeably(logged, caps))
             {
                 self.logged_caps = Some(caps);
-                debug!(
-                    "Memory budget: measured {measurement:?}, the store holds {in_use:?}, caps {caps:?}"
-                );
+                debug!("{}", message());
             } else {
-                trace!(
-                    "Memory budget: measured {measurement:?}, the store holds {in_use:?}, caps {caps:?}"
-                );
+                trace!("{}", message());
             }
         }
         caps

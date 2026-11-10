@@ -17,8 +17,10 @@ struct Leases {
 }
 
 impl Leases {
-    fn longest(&self) -> Option<Duration> {
-        self.durations.iter().map(|(_, duration)| *duration).max()
+    /// The longest duration leased, and the revision that says it.
+    fn longest_and_revision(&self) -> (Option<Duration>, u64) {
+        let longest = self.durations.iter().map(|(_, duration)| *duration).max();
+        (longest, self.revision)
     }
 }
 
@@ -80,13 +82,20 @@ pub struct AudioService {
     #[derivative(Debug = "ignore")]
     leases: Arc<Mutex<Leases>>,
     #[derivative(Debug = "ignore")]
-    capture: Option<AudioCapture>,
-    /// Why the audio input could not be opened, until it is.
-    open_failure: Option<Error>,
-    /// The lease revision a failed open was tried at: it is not tried again
-    /// until the leases change - a new simulation, one fewer - or a device is
-    /// picked, so a missing microphone costs one attempt, not one per frame.
-    failed_at_revision: Option<u64>,
+    capture: Option<OpenCapture>,
+    /// Why the audio input could not be opened, until it is, and the lease
+    /// revision the open was tried at: it is not tried again until the
+    /// leases change - a new simulation, one fewer - or a device is picked,
+    /// so a missing microphone costs one attempt, not one per frame.
+    open_failure: Option<(u64, Error)>,
+}
+
+/// The open capture, and the lease revision its buffer was sized for: the
+/// longest lease, hence the size, only changes with the revision, and
+/// resizing locks the buffer the audio callback writes into.
+struct OpenCapture {
+    capture: AudioCapture,
+    sized_at_revision: u64,
 }
 
 impl AudioService {
@@ -105,42 +114,40 @@ impl AudioService {
     /// the device as the leases say, and lets an open capture log what it
     /// went through and reconnect if lost.
     pub fn poll(&mut self) {
-        let (longest, revision) = {
-            let leases = lock(&self.leases);
-            (leases.longest(), leases.revision)
-        };
+        let (longest, revision) = lock(&self.leases).longest_and_revision();
         let Some(duration) = longest else {
             self.capture = None;
             self.open_failure = None;
-            self.failed_at_revision = None;
             return;
         };
         match &mut self.capture {
-            Some(capture) => {
-                capture.ensure_buffer_duration(duration);
-                capture.poll();
+            Some(open) => {
+                if open.sized_at_revision != revision {
+                    open.capture.ensure_buffer_duration(duration);
+                    open.sized_at_revision = revision;
+                }
+                open.capture.poll();
             }
-            None if self.failed_at_revision == Some(revision) => {}
+            None if matches!(&self.open_failure, Some((tried_at, _)) if *tried_at == revision) => {}
             // TODO(Audio) Opens the device on the polling thread (50-500 ms): the service should open it on a thread of its own, and own reconnecting too.
             // The graph still runs without it, on silence: not a failure of
             // the function, a status of its own (`failure`).
             None => match AudioCapture::new_default_device(duration) {
                 Ok(capture) => {
-                    self.capture = Some(capture);
+                    self.capture = Some(OpenCapture {
+                        capture,
+                        sized_at_revision: revision,
+                    });
                     self.open_failure = None;
-                    self.failed_at_revision = None;
                 }
-                Err(error) => {
-                    self.open_failure = Some(error);
-                    self.failed_at_revision = Some(revision);
-                }
+                Err(error) => self.open_failure = Some((revision, error)),
             },
         }
     }
 
     /// The open capture, for the ops that read it.
     pub fn capture(&self) -> Option<&AudioCapture> {
-        self.capture.as_ref()
+        self.capture.as_ref().map(|open| &open.capture)
     }
 
     pub fn list_devices() -> Result<Vec<AudioDeviceInfo>> {
@@ -150,19 +157,22 @@ impl AudioService {
     /// `None` with no audio input open, or while it is disconnected.
     pub fn device_name(&self) -> Result<Option<String>> {
         match &self.capture {
-            Some(capture) => capture.current_device_name(),
+            Some(open) => open.capture.current_device_name(),
             None => Ok(None),
         }
     }
 
     /// Only has effect while some simulation needs audio.
     pub fn set_device(&mut self, device: &AudioDeviceInfo) -> Result<()> {
-        let Some(duration) = lock(&self.leases).longest() else {
+        let (longest, revision) = lock(&self.leases).longest_and_revision();
+        let Some(duration) = longest else {
             return Ok(());
         };
-        self.capture = Some(AudioCapture::new_from_device_info(device, duration)?);
+        self.capture = Some(OpenCapture {
+            capture: AudioCapture::new_from_device_info(device, duration)?,
+            sized_at_revision: revision,
+        });
         self.open_failure = None;
-        self.failed_at_revision = None;
         Ok(())
     }
 
@@ -171,7 +181,8 @@ impl AudioService {
     /// for the app to show until it clears.
     pub fn failure(&self) -> Option<Error> {
         self.open_failure
-            .clone()
-            .or_else(|| self.capture.as_ref()?.failure())
+            .as_ref()
+            .map(|(_, error)| error.clone())
+            .or_else(|| self.capture.as_ref()?.capture.failure())
     }
 }
