@@ -25,9 +25,10 @@ pub struct OpComputePass {
     pub workgroup_count_z: Option<InputPin<DtyInt>>,
 }
 
-impl OpComputePass {
+impl Execute for OpComputePass {
     /// Dispatches and returns the written resources, one per written binding.
-    fn dispatch(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    #[instrument(level = "trace", skip_all)]
+    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 
         // The written bindings first: an op takes what it writes before it
@@ -83,7 +84,9 @@ impl OpComputePass {
 
         Ok(OpOutput::Ready(outputs))
     }
+}
 
+impl OpComputePass {
     /// The written bindings, each taken and made writable: the pass's outputs
     /// in binding order, and what each binds.
     #[expect(
@@ -141,12 +144,6 @@ impl OpComputePass {
     }
 }
 
-impl Execute for OpComputePass {
-    #[instrument(level = "trace", skip_all)]
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        self.dispatch(ctx)
-    }
-}
 
 impl OpTraits for OpComputePass {
     const TRAITS: Traits<Self> = Traits {

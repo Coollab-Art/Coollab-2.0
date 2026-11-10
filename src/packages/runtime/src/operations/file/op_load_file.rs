@@ -72,9 +72,9 @@ impl OpTraits for OpLoadFile {
 fn read_file(root: Option<&Path>, path: &PathValue) -> Result<Vec<u8>> {
     // Joining an absolute path gives it back as it is.
     let path = root.map_or_else(|| path.raw().to_owned(), |root| root.join(path.raw()));
-    std::fs::read(&path)
-        .with_context(|| format!("Failed to read '{}'", path.display()))
-        .fix("check the path exists and is readable")
+    utils::read_file(&path)?
+        .with_context(|| format!("'{}' does not exist", path.display()))
+        .fix("check the path")
 }
 
 // TODO(Web) a file the user picked, or one fetched from the page's server: a

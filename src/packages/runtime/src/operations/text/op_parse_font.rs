@@ -17,7 +17,7 @@ impl ExecuteJob for OpParseFont {
             lane: JobLane::Cpu,
             run: Box::new(move || {
                 Ok(vec![Data::FontSystem(Arc::new(Mutex::new(font_system(
-                    &bytes,
+                    bytes,
                 ))))])
             }),
         })
@@ -48,16 +48,17 @@ pub(crate) fn default_font_system() -> Arc<Mutex<FontSystem>> {
     static DEFAULT: OnceLock<Arc<Mutex<FontSystem>>> = OnceLock::new();
     DEFAULT
         .get_or_init(|| {
-            Arc::new(Mutex::new(font_system(include_bytes!(
-                "../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf"
-            ))))
+            let bytes: &'static [u8] =
+                include_bytes!("../../../ressources/fonts/Roboto-VariableFont_wdth,wght.ttf");
+            Arc::new(Mutex::new(font_system(Arc::new(bytes))))
         })
         .clone()
 }
 
-fn font_system(bytes: &[u8]) -> FontSystem {
+/// Shares `bytes` with the font database rather than copying them.
+fn font_system(bytes: Arc<dyn AsRef<[u8]> + Send + Sync>) -> FontSystem {
     let mut database = cosmic_text::fontdb::Database::new();
-    database.load_font_data(bytes.to_vec());
+    database.load_font_source(cosmic_text::fontdb::Source::Binary(bytes));
     let locale = sys_locale::get_locale().unwrap_or_else(|| String::from("en-US"));
     FontSystem::new_with_locale_and_db(locale, database)
 }

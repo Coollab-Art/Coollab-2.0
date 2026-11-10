@@ -12,11 +12,17 @@ use std::sync::Arc;
 pub struct DtnEmbeddedFile {
     pub label: Option<String>,
     pub data: Arc<Vec<u8>>,
+    /// What the op is hashed by instead of `data` (`OpEmbeddedFile`).
+    pub content_hash: u64,
 }
 
 impl DtnEmbeddedFile {
     pub fn new(data: Arc<Vec<u8>>) -> Self {
-        Self { label: None, data }
+        Self {
+            label: None,
+            content_hash: utils::stable_hash_of_bytes(&data),
+            data,
+        }
     }
 }
 
