@@ -2,6 +2,7 @@
 //! here rather than as a wgpu validation error when the pass runs.
 
 use super::*;
+use crate::shader_interface::data_type_of_binding;
 use runtime::operations::wgpu;
 use utils::ResultExt;
 
@@ -21,48 +22,35 @@ impl Codegen<'_> {
             .iter()
             .map(|slot| self.resolve_pin(&slot.resource))
             .collect::<Result<Vec<_>>>()?;
-        let declared = self.declared_bindings(pipeline)?;
-        let types = declared_types_of_slots(&declared, slots)?;
-        for ((slot, from), ty) in slots.iter().zip(&resolved).zip(&types) {
-            self.verify_storage_usage(ty, *from, &slot.name)?;
-        }
+        let types = declared_types_of_slots(&self.declared_bindings(pipeline)?, slots)?;
         slots
             .iter()
             .zip(resolved)
             .zip(types)
             .map(|((slot, from), ty)| {
+                if let wgpu::BindingType::StorageTexture { .. } = ty {
+                    self.grant_storage_usage(from);
+                }
                 Ok(Binding {
                     location: slot.location,
-                    resource: binding_resource(ty, slot.access, slot.resource.data_type(), from)
+                    resource: binding_resource(&ty, slot.access, slot.resource.data_type(), from)
                         .with_context(|| format!("binding '{}'", slot.name))?,
                 })
             })
             .collect()
     }
 
-    /// A storage texture fed straight by an `UninitializedImage` needs it to
-    /// have the `STORAGE_BINDING` usage: without it, the runtime silently
-    /// copies the image into one that has it, every run. A producer further
-    /// away is not checked.
-    fn verify_storage_usage(
-        &self,
-        ty: &wgpu::BindingType,
-        from: OutputPinRef,
-        name: &str,
-    ) -> Result<()> {
-        let wgpu::BindingType::StorageTexture { .. } = ty else {
-            return Ok(());
+    /// A storage texture written into an `UninitializedImage` needs it to
+    /// have the `STORAGE_BINDING` usage, which it gets here, from the binding
+    /// it feeds. A producer further away is not reached: the runtime then
+    /// copies its image into one that has the usage, every run.
+    fn grant_storage_usage(&mut self, from: OutputPinRef) {
+        let OutputPinRef::Operation { op, .. } = from else {
+            return;
         };
-        if let Some(Operation::UninitializedImage(image)) = self.operation_feeding(from)
-            && !image
-                .extra_usage
-                .contains(wgpu::TextureUsages::STORAGE_BINDING)
-        {
-            return Err(internal_error!(
-                "the storage texture '{name}' is fed by an uninitialized image without the STORAGE_BINDING usage, which the runtime would copy into one that has it every run"
-            ));
+        if let Some(Operation::UninitializedImage(image)) = self.out.operations.get_mut(op.0) {
+            image.extra_usage |= wgpu::TextureUsages::STORAGE_BINDING;
         }
-        Ok(())
     }
 
     /// Every binding the layouts `pipeline` links declare, with its type.
@@ -71,7 +59,7 @@ impl Codegen<'_> {
         pipeline: OutputPinRef,
     ) -> Result<Vec<(BindingLocation, wgpu::BindingType)>> {
         let mut declared = Vec::new();
-        for (group_index, layout) in self.pipeline_layouts(pipeline)?.into_iter().enumerate() {
+        for (group_index, layout) in self.pipeline_layouts(pipeline)?.iter().enumerate() {
             let Some(layout) = layout else { continue };
             for layout_entry in self.layout_entries(layout.from)? {
                 let location = BindingLocation {
@@ -89,10 +77,10 @@ impl Codegen<'_> {
     fn pipeline_layouts(
         &self,
         pipeline: OutputPinRef,
-    ) -> Result<Vec<Option<InputPin<DtyBindGroupLayout>>>> {
+    ) -> Result<&[Option<InputPin<DtyBindGroupLayout>>]> {
         match self.operation_feeding(pipeline) {
-            Some(Operation::RenderPipeline(pipeline)) => Ok(pipeline.bind_group_layouts.clone()),
-            Some(Operation::ComputePipeline(pipeline)) => Ok(pipeline.bind_group_layouts.clone()),
+            Some(Operation::RenderPipeline(pipeline)) => Ok(&pipeline.bind_group_layouts),
+            Some(Operation::ComputePipeline(pipeline)) => Ok(&pipeline.bind_group_layouts),
             _ => Err(internal_error!(
                 "a pass's 'pipeline' pin must be fed by a pipeline"
             )),
@@ -100,13 +88,13 @@ impl Codegen<'_> {
     }
 
     /// The entries of the layout a pipeline's layout pin reads.
-    fn layout_entries(&self, layout: OutputPinRef) -> Result<Vec<wgpu::BindGroupLayoutEntry>> {
+    fn layout_entries(&self, layout: OutputPinRef) -> Result<&[wgpu::BindGroupLayoutEntry]> {
         let Some(Operation::BindGroupLayout(layout_op)) = self.operation_feeding(layout) else {
             return Err(internal_error!(
                 "a pipeline's layout pins must be fed by BindGroupLayouts"
             ));
         };
-        Ok(layout_op.layout.entries.clone())
+        Ok(&layout_op.layout.entries)
     }
 
     /// The operation already generated that `pin` reads, `None` for a source.
@@ -146,10 +134,10 @@ impl Codegen<'_> {
 /// The type declared at each slot's location, in the slots' order. Errs
 /// unless `slots` bind every `declared` location exactly once and nothing
 /// else.
-fn declared_types_of_slots<'a>(
-    declared: &'a [(BindingLocation, wgpu::BindingType)],
+fn declared_types_of_slots(
+    declared: &[(BindingLocation, wgpu::BindingType)],
     slots: &[BindingSlot],
-) -> Result<Vec<&'a wgpu::BindingType>> {
+) -> Result<Vec<wgpu::BindingType>> {
     let mut types = Vec::with_capacity(slots.len());
     for (index, slot) in slots.iter().enumerate() {
         let BindingLocation {
@@ -174,7 +162,7 @@ fn declared_types_of_slots<'a>(
                 slot.name
             ));
         };
-        types.push(ty);
+        types.push(*ty);
     }
     if let Some((location, _)) = declared
         .iter()
@@ -203,23 +191,25 @@ fn binding_resource(
             "the pass binds it as {access:?}, but the shader declares it {declared_access:?}"
         ));
     }
-    Ok(match (ty, data_type) {
-        (
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                ..
-            },
-            DataType::UniformBuffer,
-        ) => BindingResource::UniformBuffer(InputPin::new(from)),
-        (
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { .. },
-                ..
-            },
-            DataType::StorageBuffer,
-        ) => {
-            // The backstop for a hand-built slot: `DtnComputePass`'s own
-            // methods cannot express it.
+    // A depth texture takes a `Depth` producer and any other texture an
+    // `Image` one: see `127-Depth Texture Type.md`.
+    let declared_data_type = data_type_of_binding(ty)?;
+    if data_type != declared_data_type {
+        return Err(internal_error!(
+            "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type:?} producer, got a {data_type:?} producer"
+        ));
+    }
+    Ok(match ty {
+        wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            ..
+        } => BindingResource::UniformBuffer(InputPin::new(from)),
+        wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { .. },
+            ..
+        } => {
+            // A slot can carry any access (`binding_slot`), so this is the
+            // one guard against it.
             if access == BindingAccess::Write(WriteMode::Overwrite) {
                 return Err(internal_error!(
                     "a storage buffer cannot be overwritten: WGSL has no write-only storage buffer, so its content may be read"
@@ -230,34 +220,21 @@ fn binding_resource(
                 access,
             }
         }
-        (
-            wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                ..
-            },
-            DataType::Depth,
-        ) => BindingResource::DepthTexture(InputPin::new(from)),
-        // Any non-depth texture binding takes a color `Image` producer; the
-        // guard keeps a color image out of a depth binding (and the arm above
-        // keeps depth out of a color binding). See `127-Depth Texture Type.md`.
-        (wgpu::BindingType::Texture { sample_type, .. }, DataType::Image)
-            if *sample_type != wgpu::TextureSampleType::Depth =>
-        {
-            BindingResource::Texture(InputPin::new(from))
-        }
-        (wgpu::BindingType::StorageTexture { format, .. }, DataType::Image) => {
-            BindingResource::StorageTexture {
-                image: InputPin::new(from),
-                format: *format,
-                access,
-            }
-        }
-        (wgpu::BindingType::Sampler(_), DataType::Sampler) => {
-            BindingResource::Sampler(InputPin::new(from))
-        }
-        (ty, data_type) => {
+        wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            ..
+        } => BindingResource::DepthTexture(InputPin::new(from)),
+        wgpu::BindingType::Texture { .. } => BindingResource::Texture(InputPin::new(from)),
+        wgpu::BindingType::StorageTexture { format, .. } => BindingResource::StorageTexture {
+            image: InputPin::new(from),
+            format: *format,
+            access,
+        },
+        wgpu::BindingType::Sampler(_) => BindingResource::Sampler(InputPin::new(from)),
+        // `data_type_of_binding` refused every other binding type.
+        other => {
             return Err(internal_error!(
-                "kind mismatch: the layout wants {ty:?}, got a {data_type:?} producer"
+                "a binding of type {other:?} has no resource"
             ));
         }
     })

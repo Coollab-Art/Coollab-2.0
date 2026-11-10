@@ -136,7 +136,7 @@ impl TypedDataNode for DtnFullscreenPass {
 
         let (layouts, bindings) =
             self.interface
-                .add_to_graph(graph, self.inputs, &label_prefix, &[])?;
+                .add_to_graph(graph, self.inputs, &label_prefix)?;
 
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();

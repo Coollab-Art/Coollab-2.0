@@ -270,11 +270,7 @@ impl IsfExpansion<'_> {
                 reads.extend(textures_reached(&vertex_module));
                 let entries =
                     buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
-                bindings.extend(layouts.resolve_group_bindings(
-                    PER_PASS_BIND_GROUP,
-                    entries,
-                    &[],
-                )?);
+                bindings.extend(layouts.resolve_group_bindings(PER_PASS_BIND_GROUP, entries)?);
             }
 
             let pipeline = add_pipeline(
@@ -350,7 +346,7 @@ fn add_shared_bindings(
         ));
         entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
     }
-    layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries, &[])
+    layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries)
 }
 
 /// What each named buffer reads as, as the passes are added in order.

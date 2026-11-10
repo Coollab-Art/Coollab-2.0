@@ -5,6 +5,7 @@ use super::*;
 use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
+use runtime::operations::wgpu;
 use values::prelude::{ColorValue, Value};
 
 impl Lower for DtnRenderPass {
@@ -108,39 +109,39 @@ impl Lower for DtnStateReadDyn {
 impl Lower for DtnUniformBuffer {
     const IS_OPERATION: bool = true;
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        // Each value pin fills the shader-block field of the same name.
-        if self.uniforms.len() != self.layout.fields.len() {
-            return Err(internal_error!(
-                "uniform buffer supplies {} values but its shader block has {} fields",
-                self.uniforms.len(),
-                self.layout.fields.len()
-            ));
-        }
-        let mut uniforms = Vec::with_capacity(self.uniforms.len());
-        for pin in &self.uniforms {
-            let field = self
-                .layout
-                .fields
-                .iter()
-                .find(|field| field.name == pin.name)
-                .with_internal_context(|| {
-                    format!(
-                        "uniform buffer value '{}' matches no field of the shader block",
-                        pin.name
-                    )
-                })?;
-            uniforms.push(Uniform {
-                offset_in_bytes: field.offset,
-                value: codegen.lower_untyped_pin(pin)?,
-                shader_type: field.shader_type,
-            });
-        }
+        // `new` built one value pin per shader-block field, in field order.
+        let uniforms = self
+            .uniforms
+            .iter()
+            .zip(&self.layout.fields)
+            .map(|(pin, field)| {
+                Ok(Uniform {
+                    offset_in_bytes: field.offset,
+                    value: codegen.lower_untyped_pin(pin)?,
+                    shader_type: field.shader_type,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         let operation = OpUniformBuffer {
             label: self.label.clone(),
             size_in_bytes: self.layout.size,
             uniforms,
         };
         Ok(codegen.add_operation(Operation::UniformBuffer(operation)))
+    }
+}
+
+impl Lower for DtnUninitializedImage {
+    const IS_OPERATION: bool = true;
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpUninitializedImage {
+            label: self.label.clone(),
+            format: self.format,
+            // What it feeds grants it more (`grant_storage_usage`).
+            extra_usage: wgpu::TextureUsages::empty(),
+            size: codegen.lower_pin(&self.size)?,
+        };
+        Ok(codegen.add_operation(Operation::UninitializedImage(operation)))
     }
 }
 

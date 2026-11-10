@@ -12,8 +12,8 @@ pub type UniformProducers = Vec<(String, OutputPin<TypedAtConstruction>)>;
 /// A single uniform buffer, which may be shared between several render passes.
 /// Its fields are value pins derived from the reflected shader block (`new`),
 /// each typed from the block's declared GLSL type and **named after the field it
-/// fills**: codegen matches each pin to its `layout` field by name. Wire each
-/// by name (`ubo.input_pin(NAME)?.connect(producer)`).
+/// fills**, in field order. Wire each by name
+/// (`ubo.input_pin(NAME)?.connect(producer)`).
 /// See `6-Uniform Buffer as RuntimeNode.md`,
 /// `95-Uniform Buffer Pins and Backend Layout.md`,
 /// `110-Bind Groups from Shader Reflection.md`, `118-UBO Field Type Checking.md`,
@@ -23,13 +23,10 @@ pub struct DtnUniformBuffer {
     pub label: Option<String>,
     /// The shader block's std140 byte layout, reflected off the consuming
     /// shader at graph build (`reflect_ubo_layout`).
-    pub layout: UboLayout,
-    /// Dynamic-arity: one value pin per layout field, typed from the layout.
-    // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but
-    // `DtnFullscreenPass::expand_into` assigns this wholesale to transplant
-    // already-connected pins built from the same reflected layout. Needs a
-    // `set_uniforms(pins)` expressing that move first. See `136-DataNode Derive.md`.
-    pub uniforms: Vec<InputPin<TypedAtConstruction>>,
+    pub(crate) layout: UboLayout,
+    /// Dynamic-arity: one value pin per layout field, typed from the layout,
+    /// in its order - codegen pairs them by position.
+    pub(crate) uniforms: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnUniformBuffer {

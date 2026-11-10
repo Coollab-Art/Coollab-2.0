@@ -1040,18 +1040,13 @@ fn a_binding_whose_access_mismatches_its_layout_errors() {
     assert!(read(wgpu::StorageTextureAccess::WriteOnly).is_err());
     assert!(read(wgpu::StorageTextureAccess::ReadWrite).is_err());
 
-    let written =
-        |access| codegen_compute_pass_writing(access, wgpu::TextureUsages::STORAGE_BINDING);
-    assert!(written(wgpu::StorageTextureAccess::WriteOnly).is_ok());
-    assert!(written(wgpu::StorageTextureAccess::ReadOnly).is_err());
+    assert!(codegen_compute_pass_writing(wgpu::StorageTextureAccess::WriteOnly).is_ok());
+    assert!(codegen_compute_pass_writing(wgpu::StorageTextureAccess::ReadOnly).is_err());
 }
 
 /// A compute pass writing, at group 0 binding 0 of a layout declaring it with
-/// `access`, a fresh image with `usage`.
-fn codegen_compute_pass_writing(
-    access: wgpu::StorageTextureAccess,
-    usage: wgpu::TextureUsages,
-) -> Result<Module> {
+/// `access`, a fresh image.
+fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Module> {
     let mut graph = IrGraph::new();
     let layout = graph.add_node(DtnBindGroupLayout {
         label: None,
@@ -1069,7 +1064,6 @@ fn codegen_compute_pass_writing(
     };
     let image = {
         let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-        image.extra_usage = usage;
         image.size.connect(graph.add_node(DtnRenderSize));
         graph.add_node(image)
     };
@@ -1078,21 +1072,33 @@ fn codegen_compute_pass_writing(
         pass.pipeline.connect(pipeline);
         pass.workgroup_count_x
             .connect(graph.add_node(DtnConstant::new(IntValue(1))));
-        pass.add_written_storage_texture("image", location(0, 0), WriteMode::Update, image);
+        pass.add_bindings(vec![binding_slot(
+            "image",
+            location(0, 0),
+            BindingAccess::Write(WriteMode::Update),
+            image,
+        )]);
         graph.add_node(pass)
     };
     graph.set_output(compute_pass.output_pin().unwrap());
     codegen(&graph)
 }
 
-/// An uninitialized image a storage binding writes needs the usage for it,
-/// or the runtime would silently copy it into one that has it.
+/// An uninitialized image a storage binding writes is given the usage for
+/// it, or the runtime would silently copy it into one that has it.
 #[test]
-fn a_storage_texture_fed_an_image_without_storage_usage_errors() {
-    let written =
-        |usage| codegen_compute_pass_writing(wgpu::StorageTextureAccess::WriteOnly, usage);
-    assert!(written(wgpu::TextureUsages::empty()).is_err());
-    assert!(written(wgpu::TextureUsages::STORAGE_BINDING).is_ok());
+fn an_image_a_storage_texture_writes_gets_the_storage_usage() {
+    let module = codegen_compute_pass_writing(wgpu::StorageTextureAccess::WriteOnly).unwrap();
+    let usage = module
+        .entry_function()
+        .operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::UninitializedImage(image) => Some(image.extra_usage),
+            _ => None,
+        })
+        .unwrap();
+    assert!(usage.contains(wgpu::TextureUsages::STORAGE_BINDING));
 }
 
 /// Codegen asserts the bindings cover the layouts the pipeline links
@@ -1216,18 +1222,13 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
     ));
 }
 
-/// Each value pin fills the layout field of the same name - pin order
-/// doesn't matter (here the pins are wired in the reverse of the fields).
+/// Each value pin fills the layout field of the same name, whatever order
+/// they are wired in.
 #[test]
 fn codegens_uniform_buffer_matching_fields_by_name() {
     let mut graph = IrGraph::new();
     let float_var = graph.add_node(test_variable("a", DataType::Float));
     let vec4_var = graph.add_node(test_variable("b", DataType::Vec4));
-
-    let mut float_pin = crate::pin::InputPin::new_typed("a", DataType::Float);
-    float_pin.connect(float_var).unwrap();
-    let mut vec4_pin = crate::pin::InputPin::new_typed("b", DataType::Vec4);
-    vec4_pin.connect(vec4_var).unwrap();
 
     let layout = UboLayout {
         size: 32,
@@ -1247,7 +1248,9 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
     let ubo = {
         let mut ubo = DtnUniformBuffer::new(layout);
         ubo.label = Some("ubo".to_owned());
-        ubo.uniforms = vec![vec4_pin, float_pin]; // reverse of the field order
+        // Wired in the reverse of the field order.
+        ubo.input_pin("b").unwrap().connect(vec4_var).unwrap();
+        ubo.input_pin("a").unwrap().connect(float_var).unwrap();
         graph.add_node(ubo)
     };
     graph.set_output(ubo);
@@ -1270,36 +1273,19 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
         uniform_buffer
             .uniforms
             .iter()
-            .map(|uniform| uniform.offset_in_bytes)
+            .map(|uniform| {
+                let OutputPinRef::Source(source) = uniform.value.from else {
+                    panic!("a variable is a source");
+                };
+                let Source::Variable(id) = &function.sources[source.0] else {
+                    panic!("each field reads a variable");
+                };
+                (uniform.offset_in_bytes, id.0.as_str())
+            })
             .collect::<Vec<_>>(),
-        vec![16, 0]
+        vec![(0, "a"), (16, "b")]
     );
     assert_eq!(uniform_buffer.size_in_bytes, 32);
-}
-
-/// A pin whose name matches no layout field is a compiler bug, caught at codegen.
-#[test]
-fn uniform_buffer_pin_with_no_matching_field_errors() {
-    let mut graph = IrGraph::new();
-    let float_var = graph.add_node(test_variable("a", DataType::Float));
-    let mut pin = crate::pin::InputPin::new_typed("typo", DataType::Float);
-    pin.connect(float_var).unwrap();
-
-    let ubo = {
-        let mut ubo = DtnUniformBuffer::new(UboLayout {
-            size: 4,
-            fields: vec![UboField {
-                name: "a".to_owned(),
-                offset: 0,
-                shader_type: ShaderType::Float,
-            }],
-        });
-        ubo.uniforms = vec![pin];
-        graph.add_node(ubo)
-    };
-    graph.set_output(ubo);
-
-    assert!(codegen(&graph).is_err());
 }
 
 /// A math expression reads no ambient state: each `{name}` resolves to a

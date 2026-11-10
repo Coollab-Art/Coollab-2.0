@@ -5,7 +5,7 @@ use crate::shader_interface::{
     ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size,
 };
 use runtime::operations::prelude::{
-    DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage,
+    BindingAccess, DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
 use utils::{OptionExt, ResultExt};
@@ -105,7 +105,7 @@ impl DtnAllInOneComputePass {
         self.interface
             .written_bindings()
             .iter()
-            .map(|written| OutputPinSpec::new(written.name.clone(), written.kind.data_type()))
+            .map(|written| OutputPinSpec::new(written.name.clone(), written.data_type.clone()))
             .collect()
     }
 }
@@ -115,15 +115,20 @@ impl TypedDataNode for DtnAllInOneComputePass {
     fn expand_into(mut self, graph: &mut IrGraph) -> Result<OutputPins> {
         let label_prefix = self.label.as_deref().unwrap_or("Compute Pass").to_owned();
 
-        // A fresh target's content is dead: a shared one is replaced, never
-        // copied.
         let fresh_targets = self.plug_unwired_written_bindings(graph)?;
         // The bindings come out in reflection order, as `written_bindings()`
         // does, so the atomic's outputs - its written bindings in the order it
         // binds them - are this node's `output_pin_specs` by construction.
-        let (layouts, bindings) =
+        let (layouts, mut bindings) =
             self.interface
-                .add_to_graph(graph, self.inputs, &label_prefix, &fresh_targets)?;
+                .add_to_graph(graph, self.inputs, &label_prefix)?;
+        // A fresh target's content is dead: a shared one is replaced, never
+        // copied.
+        for binding in &mut bindings {
+            if fresh_targets.contains(&binding.name) {
+                binding.access = BindingAccess::Write(WriteMode::Overwrite);
+            }
+        }
 
         let pipeline = {
             let mut pipeline = DtnComputePipeline::new();
@@ -195,7 +200,6 @@ impl DtnAllInOneComputePass {
                         .require_producer()?;
                     let target = {
                         let mut target = DtnUninitializedImage::new(format);
-                        target.extra_usage = wgpu::TextureUsages::STORAGE_BINDING;
                         target.size.connect(output_size);
                         graph.add_node(target)
                     };
@@ -251,9 +255,7 @@ fn workgroup_count_for(
 mod tests {
     use super::*;
     use crate::image::DtnLoadImage;
-    use runtime::operations::prelude::{
-        BindingAccess, DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter, WriteMode,
-    };
+    use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
     use values::prelude::{FloatValue, IntValue, PathValue};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
@@ -367,14 +369,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         };
         let composite = names_and_types(pass.output_pin_specs());
         graph.add_node(pass).unwrap();
-        let atomic = graph
-            .nodes
-            .iter()
-            .find_map(|node| match node {
-                IrNode::ComputePass(pass) => Some(names_and_types(pass.output_pin_specs())),
-                _ => None,
-            })
-            .unwrap();
+        let atomic = names_and_types(expanded_compute_pass(&graph).output_pin_specs());
         assert_eq!(composite, atomic);
     }
 
@@ -414,14 +409,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             .map(|written| written.name.clone())
             .collect();
         graph.add_node(pass).unwrap();
-        let atomic: Vec<String> = graph
-            .nodes
-            .iter()
-            .find_map(|node| match node {
-                IrNode::ComputePass(pass) => Some(pass.output_pin_specs()),
-                _ => None,
-            })
-            .unwrap()
+        let atomic: Vec<String> = expanded_compute_pass(&graph)
+            .output_pin_specs()
             .into_iter()
             .map(|spec| spec.name)
             .collect();
@@ -458,18 +447,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                     .unwrap();
             }
             graph.add_node(pass).unwrap();
-            graph
-                .nodes
+            expanded_compute_pass(&graph)
+                .bindings
                 .iter()
-                .find_map(|node| match node {
-                    IrNode::ComputePass(pass) => pass
-                        .bindings
-                        .iter()
-                        .find(|binding| binding.access.is_write())
-                        .map(|binding| binding.access),
-                    _ => None,
-                })
+                .find(|binding| binding.access.is_write())
                 .unwrap()
+                .access
         };
         assert_eq!(
             written_access(false),
@@ -479,6 +462,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             written_access(true),
             BindingAccess::Write(WriteMode::Update)
         );
+    }
+
+    /// The atomic the composite expanded into.
+    fn expanded_compute_pass(graph: &IrGraph) -> &DtnComputePass {
+        graph
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                IrNode::ComputePass(pass) => Some(&**pass),
+                _ => None,
+            })
+            .unwrap()
     }
 
     fn zeroed_buffer(graph: &mut IrGraph) -> OutputPin<DtyStorageBuffer> {

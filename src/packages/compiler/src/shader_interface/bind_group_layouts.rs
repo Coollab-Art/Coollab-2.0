@@ -11,7 +11,7 @@ use crate::ir::{
 };
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{
-    BindGroupLayoutDesc, BindingAccess, BindingLocation, DtyBindGroupLayout, WriteMode,
+    BindGroupLayoutDesc, BindingAccess, BindingLocation, DtyBindGroupLayout,
 };
 use utils::{Result, internal_error, list_by_similarity};
 
@@ -97,13 +97,13 @@ impl BindGroupLayouts {
     /// order is irrelevant. Errs if the shader declares no binding in
     /// `group_index`, no binding with an entry's name, or a binding no entry
     /// fills - the name-based twin of codegen's check, which can only say
-    /// numbers. A binding the shader writes is an update, except those named
-    /// in `overwritten`, whose content the caller knows is dead.
+    /// numbers. Each slot has the access its layout declares, so a binding
+    /// the shader writes is an update: a caller that knows its content is
+    /// dead marks it `Overwrite` itself.
     pub fn resolve_group_bindings(
         &self,
         group_index: u32,
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
-        overwritten: &[String],
     ) -> Result<Vec<BindingSlot>> {
         let Some(Some(group_layout)) = self.layout_nodes.get(group_index as usize) else {
             return Err(internal_error!(
@@ -123,12 +123,7 @@ impl BindGroupLayouts {
                     )
                 ));
             };
-            let access = match BindingAccess::of(&layout_entry.entry.ty) {
-                BindingAccess::Write(_) if overwritten.contains(&binding_name) => {
-                    BindingAccess::Write(WriteMode::Overwrite)
-                }
-                access => access,
-            };
+            let access = BindingAccess::of(&layout_entry.entry.ty);
             let location = BindingLocation {
                 group_index,
                 binding_index: layout_entry.entry.binding,
@@ -205,7 +200,7 @@ mod tests {
     fn bindings_of_an_undeclared_group_error() {
         let mut graph = DataGraph::new();
         let layouts = two_groups(&mut graph);
-        assert!(layouts.resolve_group_bindings(2, vec![], &[]).is_err());
+        assert!(layouts.resolve_group_bindings(2, vec![]).is_err());
     }
 
     /// Name resolution lives here: an entry name the group doesn't declare
@@ -218,13 +213,13 @@ mod tests {
         let (_, producer) = entry_x(&mut graph);
         assert!(
             layouts
-                .resolve_group_bindings(0, vec![("typo".to_owned(), producer)], &[])
+                .resolve_group_bindings(0, vec![("typo".to_owned(), producer)])
                 .is_err()
         );
         // The shader declares "x" but no entry fills it.
-        assert!(layouts.resolve_group_bindings(0, vec![], &[]).is_err());
+        assert!(layouts.resolve_group_bindings(0, vec![]).is_err());
         let entry = entry_x(&mut graph);
-        assert!(layouts.resolve_group_bindings(1, vec![entry], &[]).is_ok());
+        assert!(layouts.resolve_group_bindings(1, vec![entry]).is_ok());
     }
 
     /// An empty group is a `None` hole: no layout node, `has_group` is false,
@@ -256,6 +251,6 @@ mod tests {
             assert!(!pin_names.contains(&"bind_group_layout_1"));
             assert!(pin_names.contains(&"bind_group_layout_2"));
         }
-        assert!(layouts.resolve_group_bindings(1, vec![], &[]).is_err());
+        assert!(layouts.resolve_group_bindings(1, vec![]).is_err());
     }
 }

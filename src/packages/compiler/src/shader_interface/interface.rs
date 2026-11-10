@@ -10,12 +10,12 @@ use super::BindGroupLayouts;
 use super::bind_group_layout::BindGroupLayout;
 use super::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
 use crate::data_graph::GraphBuilder;
-use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout};
+use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use std::collections::{HashMap, HashSet};
-use utils::{Result, internal_error, unsupported_error, user_error};
+use std::collections::HashSet;
+use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// The part of a reflected interface a pass node keeps as config: which groups
 /// exist and which of their bindings are uniform buffers. The pins themselves
@@ -26,7 +26,7 @@ pub(crate) struct ShaderInterface {
     /// Reflected across every given stage, group-index dense.
     bind_group_layouts: Vec<BindGroupLayout>,
     /// One per uniform-buffer binding; `add_to_graph` builds each into a
-    /// `DtnUniformBuffer` holding that buffer's field pins.
+    /// `DtnUniformBuffer` fed by that buffer's field pins.
     ubos: Vec<UboBinding>,
     /// The bindings the shader writes, in group/binding order: each also has
     /// an input pin, the version the pass consumes.
@@ -45,6 +45,8 @@ struct UboBinding {
 pub(crate) struct WrittenBinding {
     pub name: String,
     pub kind: WrittenBindingKind,
+    /// What the binding's pin takes, and its output holds.
+    pub data_type: DataType,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -78,15 +80,31 @@ impl WrittenBindingKind {
             other => Err(internal_error!("a {other:?} binding is not written")),
         }
     }
+}
 
-    /// What the binding's pin takes, and its output holds.
-    pub(crate) fn data_type(self) -> DataType {
-        match self {
-            WrittenBindingKind::WriteOnlyTexture { .. } | WrittenBindingKind::ReadWriteTexture => {
-                DataType::Image
-            }
-            WrittenBindingKind::Buffer => DataType::StorageBuffer,
+/// The `DataType` of what a binding of type `ty` is fed: the one table that
+/// types a reflected pin and that codegen checks a bound producer against.
+pub(crate) fn data_type_of_binding(ty: &wgpu::BindingType) -> Result<DataType> {
+    match ty {
+        wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            ..
+        } => Ok(DataType::UniformBuffer),
+        wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { .. },
+            ..
+        } => Ok(DataType::StorageBuffer),
+        wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            ..
+        } => Ok(DataType::Depth),
+        wgpu::BindingType::Texture { .. } | wgpu::BindingType::StorageTexture { .. } => {
+            Ok(DataType::Image)
         }
+        wgpu::BindingType::Sampler(_) => Ok(DataType::Sampler),
+        other => Err(unsupported_error!(
+            "a binding of type {other:?} is not supported"
+        )),
     }
 }
 
@@ -110,51 +128,29 @@ impl ShaderInterface {
         for (group_index, layout) in bind_group_layouts.iter().enumerate() {
             let group_index = group_index as u32;
             for entry in &layout.entries {
-                match entry.entry.ty {
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        ..
-                    } => {
-                        let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
-                        for field in &ubo_layout.fields {
-                            inputs.push(InputPin::new_typed(
-                                field.name.clone(),
-                                field.shader_type.authoring_data_type(),
-                            ));
-                        }
-                        ubos.push(UboBinding {
-                            group_index,
-                            binding_name: entry.name.clone(),
-                            layout: ubo_layout,
-                        });
+                let data_type = data_type_of_binding(&entry.entry.ty)
+                    .with_context(|| format!("the shader input '{}'", entry.name))?;
+                if data_type == DataType::UniformBuffer {
+                    let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
+                    for field in &ubo_layout.fields {
+                        inputs.push(InputPin::new_typed(
+                            field.name.clone(),
+                            field.shader_type.authoring_data_type(),
+                        ));
                     }
-                    ref ty => {
-                        let data_type = match ty {
-                            wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Depth,
-                                ..
-                            } => DataType::Depth,
-                            wgpu::BindingType::Texture { .. }
-                            | wgpu::BindingType::StorageTexture { .. } => DataType::Image,
-                            wgpu::BindingType::Sampler(_) => DataType::Sampler,
-                            wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Storage { .. },
-                                ..
-                            } => DataType::StorageBuffer,
-                            other => {
-                                return Err(unsupported_error!(
-                                    "the shader input '{}' has a binding type we do not support: {other:?}",
-                                    entry.name
-                                ));
-                            }
-                        };
-                        inputs.push(InputPin::new_typed(entry.name.clone(), data_type));
-                    }
+                    ubos.push(UboBinding {
+                        group_index,
+                        binding_name: entry.name.clone(),
+                        layout: ubo_layout,
+                    });
+                } else {
+                    inputs.push(InputPin::new_typed(entry.name.clone(), data_type.clone()));
                 }
                 if BindingAccess::of(&entry.entry.ty).is_write() {
                     written_bindings.push(WrittenBinding {
                         name: entry.name.clone(),
                         kind: WrittenBindingKind::of(&entry.entry.ty)?,
+                        data_type,
                     });
                 }
             }
@@ -178,32 +174,26 @@ impl ShaderInterface {
     }
 
     /// Appends the interface's IR nodes into `graph`: a `DtnUniformBuffer` per
-    /// uniform block (each `inputs` field pin moves into its buffer) and the
-    /// layout nodes. Returns the layouts (to connect to the pipeline) and the
-    /// resources to bind on the pass, in reflection order. Every pin in
-    /// `inputs` must be connected: their producers are forwarded into the
-    /// pass's bindings here, so they can't wait for codegen. A written binding
-    /// named in `overwritten` holds content the caller knows is dead.
+    /// uniform block (each fed by its field pins' producers) and the layout
+    /// nodes. Returns the layouts (to connect to the pipeline) and the
+    /// resources to bind on the pass, in reflection order, each with the
+    /// access its layout declares. Every pin in `inputs` must be connected:
+    /// their producers are forwarded into the pass's bindings here, so they
+    /// can't wait for codegen.
     pub(crate) fn add_to_graph(
         self,
         graph: &mut impl GraphBuilder,
         inputs: Vec<InputPin<TypedAtConstruction>>,
         label_prefix: &str,
-        overwritten: &[String],
     ) -> Result<(BindGroupLayouts, Vec<BindingSlot>)> {
-        let (mut entries_per_group, mut ubo_field_pins) =
+        let (mut entries_per_group, producers_per_ubo) =
             sort_inputs_to_destinations(inputs, &self.bind_group_layouts, &self.ubos)?;
 
-        for ubo in self.ubos {
-            let field_pins = ubo_field_pins
-                .remove(&(ubo.group_index, ubo.binding_name.clone()))
-                .unwrap_or_default();
+        for (ubo, producers) in self.ubos.into_iter().zip(producers_per_ubo) {
             let uniform_buffer = {
                 let mut uniform_buffer = DtnUniformBuffer::new(ubo.layout);
                 uniform_buffer.label = Some(format!("{label_prefix} {}", ubo.binding_name));
-                // These pins were built from the same reflected layout, in
-                // field order - move them in wholesale, connections included.
-                uniform_buffer.uniforms = field_pins;
+                uniform_buffer.connect_uniforms(producers)?;
                 graph.add_node(uniform_buffer)
             };
             entries_per_group[ubo.group_index as usize]
@@ -217,11 +207,7 @@ impl ShaderInterface {
                 // An empty group has no layout and binds nothing.
                 continue;
             }
-            bindings.extend(layouts.resolve_group_bindings(
-                group_index as u32,
-                entries,
-                overwritten,
-            )?);
+            bindings.extend(layouts.resolve_group_bindings(group_index as u32, entries)?);
         }
 
         Ok((layouts, bindings))
@@ -248,18 +234,17 @@ fn reflect_ubo_layout_across_stages(
 }
 
 type EntriesPerGroup = Vec<Vec<(String, OutputPin<TypedAtConstruction>)>>;
-type UboFieldPins = HashMap<(u32, String), Vec<InputPin<TypedAtConstruction>>>;
 
-/// Where each shader-input pin lands, derived by matching its name against the
-/// reflected interface (`reflect` verified names are unique, so the lookup is
-/// well-defined): a texture, sampler or storage pin's producer goes to its
-/// group's bindings for the pass, while a UBO field pin is handed back whole,
-/// to move into its buffer node.
+/// Where each shader-input pin's producer lands, derived by matching its name
+/// against the reflected interface (`reflect` verified names are unique, so
+/// the lookup is well-defined): a texture, sampler or storage pin's goes to
+/// its group's bindings for the pass, a UBO field pin's to its buffer, one
+/// list per `ubos` entry, in its order.
 fn sort_inputs_to_destinations(
     inputs: Vec<InputPin<TypedAtConstruction>>,
     bind_group_layouts: &[BindGroupLayout],
     ubos: &[UboBinding],
-) -> Result<(EntriesPerGroup, UboFieldPins)> {
+) -> Result<(EntriesPerGroup, Vec<UniformProducers>)> {
     // The group whose layout declares `pin_name` as a binding of its own (not
     // a uniform buffer, whose pins are its fields).
     let binding_group_of = |pin_name: &str| -> Option<u32> {
@@ -285,28 +270,26 @@ fn sort_inputs_to_destinations(
     };
 
     let mut entries_per_group: EntriesPerGroup = vec![Vec::new(); bind_group_layouts.len()];
-    let mut ubo_field_pins = UboFieldPins::new();
+    let mut producers_per_ubo: Vec<UniformProducers> = vec![Vec::new(); ubos.len()];
     for pin in inputs {
-        if let Some(group_index) = binding_group_of(&pin.name) {
-            let producer = pin.require_producer()?;
-            entries_per_group[group_index as usize].push((pin.name, producer));
-        } else if let Some(ubo) = ubos
+        let destination = if let Some(group_index) = binding_group_of(&pin.name) {
+            &mut entries_per_group[group_index as usize]
+        } else if let Some(ubo_index) = ubos
             .iter()
-            .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == pin.name))
+            .position(|ubo| ubo.layout.fields.iter().any(|field| field.name == pin.name))
         {
-            ubo_field_pins
-                .entry((ubo.group_index, ubo.binding_name.clone()))
-                .or_default()
-                .push(pin);
+            &mut producers_per_ubo[ubo_index]
         } else {
             // `reflect` built every pin from this same reflected interface.
             return Err(internal_error!(
                 "pin '{}' matches no shader entry",
                 pin.name
             ));
-        }
+        };
+        let producer = pin.require_producer()?;
+        destination.push((pin.name, producer));
     }
-    Ok((entries_per_group, ubo_field_pins))
+    Ok((entries_per_group, producers_per_ubo))
 }
 
 /// Binding names are shader globals (unique), but UBO *field* names live in a

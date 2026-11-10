@@ -4,15 +4,14 @@ use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 
+/// A texture whose content is undefined, for a pass to write. Codegen grants
+/// it the usages what it feeds needs beyond what every image allows
+/// (`STORAGE_BINDING` for a compute pass's storage texture).
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
-#[data_node(op = OpUninitializedImage)]
 pub struct DtnUninitializedImage {
     pub label: Option<String>,
     pub format: wgpu::TextureFormat,
-    /// What it is written through beyond what every image allows (sampling,
-    /// copies, rendering): `STORAGE_BINDING` for a compute pass's target.
-    pub extra_usage: wgpu::TextureUsages,
     pub size: InputPin<DtyImageSize>,
 }
 
@@ -21,7 +20,6 @@ impl DtnUninitializedImage {
         dtn_uninitialized_image_with_pins!({
             label: None,
             format,
-            extra_usage: wgpu::TextureUsages::empty(),
         })
     }
 }
