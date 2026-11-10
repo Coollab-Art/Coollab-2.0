@@ -16,12 +16,10 @@ mod tests;
 
 use super::*;
 use crate::compile::compile_unit;
-use crate::data_graph::ErasedDataNode;
 use runtime::operations::AuthoredId;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
-use std::collections::btree_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use utils::{OptionExt, Result, internal_error};
@@ -47,7 +45,7 @@ pub(crate) fn codegen_function(graph: &IrGraph, builder: &mut ModuleBuilder) -> 
         out: Function::default(),
         builder,
         written_states: HashSet::new(),
-        state_initials: HashMap::new(),
+        declared_states: HashMap::new(),
         placed_calls: HashSet::new(),
     };
     // Every operation runs, referenced or not (a sink is never referenced),
@@ -97,9 +95,9 @@ pub(crate) struct Codegen<'a> {
     builder: &'a mut ModuleBuilder,
     /// The states a `StateWrite` of the unit writes: each has one writer.
     written_states: HashSet<StateId>,
-    /// The initial value each declared state was compiled from, so a node
-    /// sharing it needs no recompile to be compared.
-    state_initials: HashMap<StateId, Arc<dyn ErasedDataNode>>,
+    /// The spec each state was declared with, which every other node
+    /// reaching it must share.
+    declared_states: HashMap<StateId, StateSpecDyn>,
     /// The nodes that placed the unit's calls: each places one, which its
     /// callee's state is kept under.
     placed_calls: HashSet<AuthoredId>,
@@ -202,24 +200,24 @@ impl Codegen<'_> {
 
     /// Declares `state` on the function, its initial generator compiled into
     /// a function of the module - like a Switcher scene. Every node reaching
-    /// a state declares it, so they must agree.
+    /// a state declares it, so they must agree: on its type and depth, and
+    /// on its initial value by sharing it (one `StateSpec`, cloned).
     fn declare_state(&mut self, state: &StateSpecDyn) -> Result<()> {
-        let declared = match self.out.states.entry(state.id) {
-            Entry::Vacant(entry) => {
-                entry.insert(StateDeclaration {
+        let Some(declared) = self.declared_states.get(&state.id) else {
+            self.out.states.insert(
+                state.id,
+                StateDeclaration {
                     data_type: state.data_type.clone(),
                     history_depth: state.history_depth,
                     initial: compile_initial(state, self.builder)?,
-                });
-                self.state_initials
-                    .insert(state.id, Arc::clone(&state.initial));
-                return Ok(());
-            }
-            Entry::Occupied(entry) => entry.get().clone(),
+                },
+            );
+            self.declared_states.insert(state.id, state.clone());
+            return Ok(());
         };
         let agrees = declared.data_type == state.data_type
             && declared.history_depth == state.history_depth
-            && self.has_initial(state, declared.initial)?;
+            && Arc::ptr_eq(&declared.initial, &state.initial);
         // A disagreement is our bug, not the user's: a format names its states
         // uniquely within a function (an ISF declares one per TARGET), and a
         // scene is a function of its own.
@@ -234,20 +232,6 @@ impl Codegen<'_> {
             ));
         }
         Ok(())
-    }
-
-    /// Whether `state`'s initial value is the declared one: the same node
-    /// when both come from one spec, otherwise compiled to tell (a function's
-    /// id is what tells two initials apart).
-    fn has_initial(&mut self, state: &StateSpecDyn, declared: FunctionId) -> Result<bool> {
-        let shares_the_node = self
-            .state_initials
-            .get(&state.id)
-            .is_some_and(|initial| Arc::ptr_eq(initial, &state.initial));
-        if shares_the_node {
-            return Ok(true);
-        }
-        Ok(compile_initial(state, self.builder)? == declared)
     }
 
     /// Every state the function declares is written in it: a read whose
