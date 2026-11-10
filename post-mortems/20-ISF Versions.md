@@ -20,7 +20,7 @@ ISF has two spec versions (1.0 and 2.0). The compiler only handled v2. Many shad
 
 ### Version detection
 
-`IsfVersion` enum (V1/V2). Missing ISFVSN -> V1. Future versions (>2.0.0) -> treat as V2 with a `tracing::warn!`. This way we don't break on hypothetical v3 shaders, but the user knows it might not work.
+~~`IsfVersion` enum (V1/V2). Missing ISFVSN -> V1. Future versions (>2.0.0) -> treat as V2 with a `tracing::warn!`.~~ *2026 November 10*: the enum is gone - every decision below made v1 and v2 load the same way, so nothing ever branched on it. What stays is the check: a version above 2.0.0 is loaded as 2.0 with a warning returned beside the parsed ISF (`parse_isf_version`). This way we don't break on hypothetical v3 shaders, but the user knows it might not work.
 
 ### `vv_` -> `isf_` prefix conversion
 

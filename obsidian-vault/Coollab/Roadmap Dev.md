@@ -2,7 +2,7 @@
 
 ### Compilation caches / Thumbnail caches
 
-share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?) Also keep assets loaded like images (the Image Library already does that ? Can we improve that system ? and generalize to 3D model loading etc)
+share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?)
 Also thumbnail caches is the same mechanism ?
 
 ### User Settings
@@ -30,8 +30,6 @@ details = what do we collect?
 ### Profiling / Benchmark
 
 ### New runtime data model, pin semantic etc
-
-Same guideline for Coollab as for module authors: prefer 64 bit float and int, but if you really can't support them (like shader uniforms) then declare that you take 32 bit, and we will convert or whatever policy we decide
 
 ### Perform mode / Play mode
 
@@ -132,10 +130,6 @@ during Play you must keep the screen on
 
 ### Scenes
 
-Maybe a module can also indicate if a param is slow to change at runtime, eg if it can't/doesn't want to keep things loaded all the time. This would say "hey this is a configuration, but please don't play with it at runtime, or at least warn your users they shouldn't do that"
-
-In Coollab, an input port of a scene should be told if what it receives is animated or not, so it can optimize even across function call boundaries. (cd mod's "Baked vs Live")
-
 - save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
   - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
 
@@ -164,10 +158,6 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 - update the AGENTS.md section about compiler and runtime to talk about the new concepts.
   - Also, early in the documentation we need to explain all our prefixes (Irn, Op, Dty, etc.)*
 
-- To do "variable" override in ISF tests we don't even need Variables, we can just expose those inputs as GraphInputs and let the test framework pass them as args to the RtFunction.
-- Variables should be a last-resort thing, high up in the stack to let the UI layer allow the user to control everything via OSC etc. But internally it's much easier to connect pins and pass params to RtFunctions.
-- Compiler frontend should basically never use IrnVariable.
-- And maybe at the end of IR generation, all unplugged pins are auto-plugged to a Variable ? So that everything the graph doesn't control gets given control to the user ?
 
 - We might still need some ordering between side effects, eg if a node writes a variable and another reads it. Or maybe side effects like writing variables are only done in Sequencer graphs ? Not video scenes ?
 
@@ -210,35 +200,6 @@ In Coollab, an input port of a scene should be told if what it receives is anima
 - the markdown parser is missing headings syntax, strikethough, etc ? maybe bots of html? 
 - check the ref images to make sure the features behave as we expect
 - can some tests be grouped as variants of a single test? Eg all the alignment ones?
-
-### Pin semantic
-
-- PB: when creating a node group that eg represents a 3D scenes, users want to manipulate its output as a single Model pin, not separate vertex and index buffers etc. So, maybe not in the IR graph, but at least in the data graph, or even one lever higher, we need to have more complex pins to store eg a full 3D scene. => probably the Table solve this
-
-- In ISF the frontend still registers as variables: Time/FrameIndex/VideoTime, which the runtime mutates per frame via for_each_mut.
-=> indicates we really need pin semantics. Typically if a switcher wants to control the time of each scene, it probably wants each scene to be a RtFunction that takes Time/FrameIndex/DeltaTime as a runtime parameter. ISF must let us control how their time is driven. Samee as for rendersize, grabbing it from a global variable is bad, removes control from the caller
-=> and what the fuck is VideoTime?
-- FrameIndex, date, time, delta time should probably not be blackboard variables. FrameIndex for sure shouldn't be. The only tricky thing is how do we feed time / frameindex ? Global ? But a switcher probably wants to reset them when switching scene. (Deliberately *not* snapshot-tested: whether resetting is the right default - or whether there should be several behaviours to pick from - is undecided, and a reference image would pin a decision we expect to move. See [[Image Switcher (Launchpad Node)]])
-
-- maybe we should build the ir graph UI first and then we will see how much we need pin semantic or not to autoplug stuff like render size from the user pov
-
-- Auto-forward Ambient pins ? Eg if the subgraph  of a PerChannel needs Time, but the PerChannel doesn't provide it, it gets auto-plugged to the Time input pin of the parent graph ? Or automatically creates a Time pin on the PerChannel node?
-- Maybe it's good to distinguish Ambient (autofilled) pins and Role pins (do we want Role pins ? Or a Node Signature ?)
-
-- should FrameIndex be a separate data type (annoying because it forces a conversion FrameIndex->int when passing to shader UBO), or is the semantic annotation on an int enough ? Maybe our data types shouldn't carry semantic, because it will make the irgraph cumbersome, too many conversions needed etc. Semantic might be all we need for editing / checking eg finding the RenderSize pin to plug it automatically. And then irgraph stays low-level and close to the metal, we only create a new data type if there is something genuinely different to carry (eg Time needs its unit (second /Millisecond), it can't just be Float) Maybe even VertexBuffer and IndexBuffer types were not a good idea to introduce ? They are just generic wgpu Buffers. And then the semantic helps makes the distinction, and type check that you don't plug a vertex buffer into an index buffer ? Maybe ImageSize too doesn't earn it's weight (though technically it rejects an x or y of 0, unlike IVec2 - and `Uint`/`UVec2` no longer exist at all, see [[Variable]])
-  - if we do that we can probably remove the need for `connect_uniforms()` to auto-insert conversions when necessary, which i don't quite like because it hides things away from the shadertoy frontend function for example, nodes get auto-inserted without you realizing
-  - **Is IRGraph really the place to have semantic though ? Maybe for RenderSize, but for the transition inputs (from_image, to_image, transition_percentage) maybe not ? Yet irgraph is what we will pass around : a Switcher will need to hold a Transition irnode, and pass the right arguments to each pin** (EDIT: now that we have DataGraph/Node, maybe the semantic only lives there and not on the IrGraph, which makes it more okay ?)
-
-- the shadertoy/isf always returns a node with one image output pin, so we should have something in the rust type system to indicate that. Eg maybe a IrGeneratorNode type ? So that eg the Switcher instead of storing any nodes stores an actual IrGeneratorNode ? And also difference test wouldn't have to do the runtime-checked `try_connect(moving_disk)` if we knew moving_disk as a single output pin of Image (the check would move to compile time)
-
-- maybe RenderSize just become one normal input of the graph, in case you want your graph to produce images. This makes non-image graphs (eg one that just outputs a string) not having to be coupled with that RenderSize concept. It's very good that RenderSize is a pin because we might want to render a specific subgraph at half resolution, so it's good that it's not reading from a global RenderSize variable, but instead has an explicit input.
-  - The auto-resize to render size at the end of the RtFunction that the runtime currently does probably disappear ? It's the responsibility of the IrnGraph to do that. And for example some graphs that are just ()->Image can't have their render size controlled (eg just a LoadImage node). (We should add warning if an input pin is unused, to avoid people forgetting to use their RenderSize input) This avoids putting a resize if the graph can already prove that it's output is at the right size. But adds the risk of forgetting to resize at the end of the graph if necessary. But that also removes the weird thing were the runtime injects a resize that you have no control over (Fit and Placement modes)
-  - Nodes like a gen ai that always renders at 500x500 would not have a RenderSize pin. If we want to control RenderSize we would have to explicitly place a Resize node. Some .mod too would not necessarily be able to respect the RenderSize
-  - A node that splits the screen in 4 and renders 4 different scenes in each corner, can tell each scene to render at half resolution.
-- Probably Time and FrameIndex (and CurrentDate) too become explicit pins on the Node, this way we can choose how we control them (eg a Switcher can decide to have one FrameIndex per scene, or not, and reset it by itself when switching scene). This pushes towards a Pin Semantic rather than one global Node Signature. Since eg the snapshot tests when something that take a RenderSize and outputs an Image, but then if there is a Time pin we will provide the necessary info, same for FrameIndex, CurrentDate etc. And some nodes will not have those pins if they don't need that info, and then we can still use them. So the Snapshot Test will need to iterate over all the pins with semantics, and provide each of them if they are requested. This is a much nicer design than global Variables.
-- Some pin need fixed semantics (maybe better than the primary vs secondary distinction ?) Eg RenderSize is a semantic. The current image producing nodes that the runtime expects would be of the shape RenderSize->Image. And the new string snapshot tests would be of the shape ()->String.
-  - That same pin semantic can be reused to defined the old "ModuleSignature", eg a node with pins Image1, Image2 and TransitionPercentage is a transition. Maybe it's better to have semantic on each pin, rather than a global "here is the signature of this node" ? Or maybe not
-- Replace the graph's input pins with DtnGraphInputs and DtnGraphOutputs (a single node stores all the inputs / outputs, so that we can choose the order of inputs / outputs explicitly) NB : that's a node with multiple outputs ! But since it does disappear during codegen it will not cause problem with runtime caching
 
 ### Runtime
 

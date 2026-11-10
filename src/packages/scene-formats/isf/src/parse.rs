@@ -7,16 +7,9 @@ use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, unsupported_error, user_error};
 
-#[derive(Debug, PartialEq, Clone, Copy)]
-pub enum IsfVersion {
-    V1,
-    V2,
-}
-
 /// An ISF's header and code, parsed from its fragment: derived, never stored.
 #[derive(Debug)]
 pub struct ParsedIsf<'a> {
-    pub version: IsfVersion,
     pub header: Header,
     pub code: &'a str,
     /// What loaded, but may not work as the file meant: a version we don't
@@ -30,14 +23,13 @@ pub struct ParsedIsf<'a> {
 pub fn parse_isf(isf_text: &str) -> Result<ParsedIsf<'_>> {
     let (meta, code) = split_isf(isf_text)?;
     let mut header = parse_header(meta)?;
-    let (version, version_warning) = parse_isf_version(&header.ISFVSN);
+    let version_warning = parse_isf_version(&header.ISFVSN);
     resolve_persistent_buffers(&mut header);
     let warnings = version_warning
         .into_iter()
         .chain(absolute_import_warnings(&header))
         .collect();
     Ok(ParsedIsf {
-        version,
         header,
         code,
         warnings,
@@ -68,16 +60,13 @@ fn absolute_import_warnings(header: &Header) -> Vec<Error> {
 }
 
 /// A version we don't know is read as ISF 2.0, with a warning saying so.
-fn parse_isf_version(isfvsn: &Option<String>) -> (IsfVersion, Option<Error>) {
+/// Nothing branches on the version: 1.0 and 2.0 load the same way.
+fn parse_isf_version(isfvsn: &Option<String>) -> Option<Error> {
     match isfvsn.as_deref() {
-        None | Some("1") | Some("1.0") | Some("1.0.0") => (IsfVersion::V1, None),
-        Some("2") | Some("2.0") | Some("2.0.0") => (IsfVersion::V2, None),
-        Some(other) => (
-            IsfVersion::V2,
-            Some(unsupported_error!(
-                "ISF version '{other}': the shader is loaded as ISF 2.0, and may not work as expected"
-            )),
-        ),
+        None | Some("1" | "1.0" | "1.0.0" | "2" | "2.0" | "2.0.0") => None,
+        Some(other) => Some(unsupported_error!(
+            "ISF version '{other}': the shader is loaded as ISF 2.0, and may not work as expected"
+        )),
     }
 }
 
@@ -850,62 +839,27 @@ void main() {{}}"#
     }
 
     #[test]
-    fn test_version_missing_is_v1() {
-        assert_eq!(parse_isf_version(&None).0, IsfVersion::V1);
+    fn known_versions_load_without_a_warning() {
+        for version in [None, Some("1"), Some("1.0"), Some("1.0.0"), Some("2"), Some("2.0"), Some("2.0.0")] {
+            assert!(parse_isf_version(&version.map(str::to_owned)).is_none());
+        }
     }
 
     #[test]
-    fn test_version_1_variants() {
-        assert_eq!(parse_isf_version(&Some("1".to_owned())).0, IsfVersion::V1);
-        assert_eq!(parse_isf_version(&Some("1.0".to_owned())).0, IsfVersion::V1);
-        assert_eq!(
-            parse_isf_version(&Some("1.0.0".to_owned())).0,
-            IsfVersion::V1
-        );
+    fn an_unknown_version_warns() {
+        for version in ["3", "3.0", "abc"] {
+            assert_eq!(
+                parse_isf_version(&Some(version.to_owned())).map(|warning| warning.kind()),
+                Some(utils::ErrorKind::Unsupported)
+            );
+        }
     }
 
     #[test]
-    fn test_version_2_variants() {
-        assert_eq!(parse_isf_version(&Some("2".to_owned())).0, IsfVersion::V2);
-        assert_eq!(parse_isf_version(&Some("2.0".to_owned())).0, IsfVersion::V2);
-        assert_eq!(
-            parse_isf_version(&Some("2.0.0".to_owned())).0,
-            IsfVersion::V2
-        );
-    }
-
-    #[test]
-    fn test_version_unknown_warns_but_returns_v2() {
-        let (version, warning) = parse_isf_version(&Some("3".to_owned()));
-        assert_eq!(version, IsfVersion::V2);
-        assert_eq!(
-            warning.map(|warning| warning.kind()),
-            Some(utils::ErrorKind::Unsupported)
-        );
-        assert!(parse_isf_version(&Some("2.0".to_owned())).1.is_none());
-        assert_eq!(parse_isf_version(&Some("3".to_owned())).0, IsfVersion::V2);
-        assert_eq!(parse_isf_version(&Some("3.0".to_owned())).0, IsfVersion::V2);
-        assert_eq!(parse_isf_version(&Some("abc".to_owned())).0, IsfVersion::V2);
-    }
-
-    #[test]
-    fn test_parsing_version_from_number_instead_of_string() {
-        assert_eq!(
-            parse_isf_version(&parse_header(r#"{"ISFVSN": 1.0}"#).unwrap().ISFVSN).0,
-            IsfVersion::V1
-        );
-        assert_eq!(
-            parse_isf_version(&parse_header(r#"{"ISFVSN": 1}"#).unwrap().ISFVSN).0,
-            IsfVersion::V1
-        );
-        assert_eq!(
-            parse_isf_version(&parse_header(r#"{"ISFVSN": 2.0}"#).unwrap().ISFVSN).0,
-            IsfVersion::V2
-        );
-        assert_eq!(
-            parse_isf_version(&parse_header(r#"{"ISFVSN": 2}"#).unwrap().ISFVSN).0,
-            IsfVersion::V2
-        );
+    fn a_version_given_as_a_number_is_known() {
+        for header in [r#"{"ISFVSN": 1.0}"#, r#"{"ISFVSN": 1}"#, r#"{"ISFVSN": 2.0}"#, r#"{"ISFVSN": 2}"#] {
+            assert!(parse_isf_version(&parse_header(header).unwrap().ISFVSN).is_none());
+        }
     }
 
     #[test]
@@ -921,7 +875,6 @@ void main() {{}}"#
 void main() {}"#,
         )
         .unwrap();
-        assert_eq!(isf.version, IsfVersion::V1);
         let passes = isf.header.PASSES.unwrap();
         assert_eq!(passes[0].PERSISTENT, Some(true));
         assert_eq!(passes[1].PERSISTENT, None);
