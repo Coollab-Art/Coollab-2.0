@@ -17,6 +17,8 @@ pub(crate) struct KeyContext<'a> {
     pub inputs: OpInputs<'a>,
     pub function: &'a Function,
     pub config_keys: &'a [Key],
+    /// What feeds each op's input pins, in order (`Operation::inputs`).
+    pub input_pins: &'a [Vec<OutputPinRef>],
     pub state: &'a SimulationState,
     /// A step may change what an op calls (a switcher starting a
     /// crossfade).
@@ -126,7 +128,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         .get(op.0)
         .with_internal_context(|| format!("{op:?} has no configuration key"))?;
     match operation.key_kind() {
-        KeyKind::Pure => pure_key(config, operation, ctx),
+        KeyKind::Pure => pure_key(config, op, ctx),
         KeyKind::Switcher => {
             let version = ctx
                 .state
@@ -134,7 +136,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
                 .get(&(ctx.path.clone(), op))
                 .map(|state| state.version);
             Ok(Key::of(&(
-                pure_key(config, operation, ctx)?,
+                pure_key(config, op, ctx)?,
                 state_owner(op, ctx),
                 version,
             )))
@@ -143,14 +145,14 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
             let Operation::StateRead(read) = operation else {
                 return Err(internal_error!("only a state read is keyed as one"));
             };
-            state_read_key(op, read, pure_key(config, operation, ctx)?, ctx)
+            state_read_key(op, read, pure_key(config, op, ctx)?, ctx)
         }
         KeyKind::AudioCapture => Ok(Key::of(&(
             config,
             ExternalLeaf::AudioCapture.current_key(op, ctx)?,
         ))),
         KeyKind::UnhashedFile => Ok(Key::of(&(
-            pure_key(config, operation, ctx)?,
+            pure_key(config, op, ctx)?,
             ExternalLeaf::UnhashedFiles.current_key(op, ctx)?,
         ))),
     }
@@ -398,10 +400,14 @@ fn state_owner<'a>(op: OpIndex, ctx: &'a KeyContext<'_>) -> (Key, &'a CallPath, 
 
 /// An op that is a function of its inputs alone: its configuration chained
 /// with its inputs' keys.
-fn pure_key(config: Key, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
+fn pure_key(config: Key, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
     let mut hasher = KeyHasher::new();
     config.hash(&mut hasher);
-    for from in operation.inputs() {
+    let input_pins = ctx
+        .input_pins
+        .get(op.0)
+        .with_internal_context(|| format!("{op:?} has no input pins listed"))?;
+    for &from in input_pins {
         ctx.inputs.input_key(from)?.hash(&mut hasher);
     }
     Ok(hasher.finish_key())

@@ -1,4 +1,5 @@
 use super::loaded_function::LoadedFunction;
+use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
 use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState};
 use crate::prelude::*;
@@ -213,8 +214,37 @@ impl SimulationState {
         ignore_poison(self.working_set.get_mut()).clear();
     }
 
-    pub(super) fn keep_in_working_set(&self, entry: Arc<KeyedOutputs>) {
+    fn keep_in_working_set(&self, entry: Arc<KeyedOutputs>) {
         lock(&self.working_set).insert(entry.key, entry);
+    }
+
+    /// What `store` keeps under `key`, which this simulation then holds
+    /// until its next step.
+    pub(super) fn find_in(&self, store: &CacheStore, key: Key) -> Option<Arc<KeyedOutputs>> {
+        let found = store.get(key)?;
+        self.keep_in_working_set(found.clone());
+        Some(found)
+    }
+
+    /// `find_in`, recording that `key` was asked for
+    /// (`CacheStore::get_and_record_ask`).
+    pub(super) fn find_and_record_ask_in(
+        &self,
+        store: &CacheStore,
+        key: Key,
+    ) -> (Option<Arc<KeyedOutputs>>, KeyAsked) {
+        let (found, asked) = store.get_and_record_ask(key);
+        if let Some(found) = &found {
+            self.keep_in_working_set(found.clone());
+        }
+        (found, asked)
+    }
+
+    /// Publishes `outputs` once `frame` is submitted, which this simulation
+    /// holds until its next step.
+    pub(super) fn publish(&self, frame: &mut FrameEncoder, outputs: Arc<KeyedOutputs>) {
+        self.keep_in_working_set(outputs.clone());
+        frame.publish_on_submit(outputs);
     }
 
     /// What the call at `path`, running `function`, kept, to read: a fresh

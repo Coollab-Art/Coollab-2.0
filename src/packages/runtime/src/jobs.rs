@@ -212,7 +212,8 @@ struct JobSlot {
 
 enum SlotState {
     Running,
-    Done(Result<Vec<Data>>),
+    /// Shared, so that reading it is a reference count.
+    Done(Result<Arc<[Data]>>),
     /// Its spawner dropped it unfinished: nobody gets a result, and whoever
     /// still wants one starts it again.
     Cancelled,
@@ -312,7 +313,7 @@ pub struct JobCompleter(Option<Weak<JobShared>>);
 impl JobCompleter {
     pub fn complete(mut self, result: Result<Vec<Data>>) {
         if let Some(shared) = self.0.take() {
-            settle_job(&shared, SlotState::Done(result));
+            settle_job(&shared, SlotState::Done(result.map(Arc::from)));
         }
     }
 }
@@ -345,7 +346,7 @@ fn settle_job(shared: &Weak<JobShared>, state: SlotState) {
 #[derive(Debug, Clone)]
 pub(crate) enum JobStatus {
     /// Its result: the op's outputs.
-    Done(Vec<Data>),
+    Done(Arc<[Data]>),
     /// It failed, and is not retried yet.
     Failed(Error),
     Running,
@@ -403,9 +404,6 @@ impl JobTable {
         started
     }
 
-    fn record_failure(&self, key: Key, error: Error) {
-        lock(&self.0).record_failure(key, error, Instant::now());
-    }
 }
 
 impl JobTableEntries {
@@ -470,8 +468,9 @@ impl JobTableEntries {
 
 /// What a pull runs its ops' jobs with, and what it found of them: each
 /// key's status, the same for the whole pull - a job ending meanwhile shows
-/// in the next one - and the jobs it holds, which its simulation holds after
-/// it, so a job runs on while asked for.
+/// in the next one, a job the pull starts as it is once started - and the
+/// jobs it holds, which its simulation holds after it, so a job runs on
+/// while asked for.
 pub(crate) struct PullJobs<'a> {
     table: &'a JobTable,
     spawner: &'a dyn Spawn,
@@ -513,30 +512,15 @@ impl<'a> PullJobs<'a> {
         self.spawner.is_inline()
     }
 
-    /// Starts `job`, computing `key`'s outputs, for a later pull to find.
+    /// Starts `job`, computing `key`'s outputs: for a later pull to find, or
+    /// this one under an inline spawner, which has run it by then. Its
+    /// status, from now on, is the started job's, a failure recorded as one
+    /// found by a later pull would be.
     pub fn start(&self, key: Key, job: Job) {
-        let started = self.table.start(key, job, self.spawner);
-        self.held.borrow_mut().insert(key, started);
-    }
-
-    /// Runs `job`, computing `key`'s outputs, with an inline spawner: its
-    /// result. A failure is kept, as one found by a later pull would be.
-    pub fn run_at_once(&self, key: Key, job: Job) -> Result<Vec<Data>> {
-        let started = self.table.start(key, job, self.spawner);
-        let result = match started.status() {
-            JobStatus::Done(outputs) => Ok(outputs),
-            JobStatus::Failed(error) => Err(error),
-            JobStatus::Running | JobStatus::NotStarted => {
-                Err(internal_error!("an inline spawner left a job unfinished"))
-            }
-        };
-        match &result {
-            Ok(_) => {
-                self.held.borrow_mut().insert(key, started);
-            }
-            Err(error) => self.table.record_failure(key, error.clone()),
-        }
-        result
+        // Held until looked up: the table holds a job weakly.
+        let _started = self.table.start(key, job, self.spawner);
+        self.statuses.borrow_mut().remove(&key);
+        self.status(key);
     }
 
     /// Says the pull computed something from what stands in for a pending

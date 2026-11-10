@@ -5,6 +5,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use call_pull::OpPull;
 pub use state::CallPath;
 pub(crate) use state::{PullKind, SimulationState, StateAccess};
 

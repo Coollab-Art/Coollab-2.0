@@ -1,18 +1,19 @@
+use crate::graph::loaded_module::OpPull;
 use crate::prelude::*;
 use values::prelude::{ImageSizeValue, Value, hash_value};
 use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
 /// What an operation reads while it executes: the outputs of the ops before
 /// it (this pull's transients, the function's roots, the store's published
-/// entries, found by this pull's keys), the function's source pool, and the
+/// entries the pull found under its keys), the function's source pool, and the
 /// arguments the function was called with (`GraphInput` sources). An
 /// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct OpInputs<'a> {
     pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
-    pub(crate) store: &'a CacheStore,
-    pub(crate) op_keys: &'a [Option<Key>],
+    /// What the pull decided of each op: its key, what it found of it.
+    pub(crate) ops: &'a [OpPull],
     pub(crate) sources: &'a [Source],
     pub(crate) constant_keys: &'a [Option<Key>],
     pub(crate) arguments: CallArguments<'a>,
@@ -44,26 +45,15 @@ impl<'a> OpInputs<'a> {
     /// What degrades `op`'s outputs.
     pub(crate) fn operation_warnings(&self, op: OpIndex) -> Result<Vec<Error>> {
         if let Some(transient) = self.transients.get(&op) {
-            return Ok(transient.warnings.clone());
+            return Ok(transient.warnings().to_vec());
         }
         Ok(self.kept_outputs(op)?.warnings.clone())
     }
 
-    /// `op`'s outputs kept past this pull: the function's root's, or the
-    /// store's.
-    fn kept_outputs(&self, op: OpIndex) -> Result<Arc<KeyedOutputs>> {
-        let key = self.op_keys.get(op.0).copied().flatten();
-        if let Some(outputs) = self.root_outputs.get(op.0).and_then(Option::as_ref)
-            && Some(outputs.key) == key
-        {
-            return Ok(outputs.clone());
-        }
-        key.and_then(|key| self.store.get(key))
-            .with_internal_context(|| {
-                format!(
-                    "operation {op:?} has no output this pull (operand order invariant violated)"
-                )
-            })
+    fn kept_outputs(&self, op: OpIndex) -> Result<&'a Arc<KeyedOutputs>> {
+        kept_outputs(op, self.ops, self.root_outputs).with_internal_context(|| {
+            format!("operation {op:?} has no output this pull (operand order invariant violated)")
+        })
     }
 
     fn source(&self, index: SourceIndex) -> Result<&Source> {
@@ -98,10 +88,9 @@ impl<'a> OpInputs<'a> {
     pub fn input_key(&self, from: OutputPinRef) -> Result<Key> {
         match from {
             OutputPinRef::Operation { op, .. } => self
-                .op_keys
+                .ops
                 .get(op.0)
-                .copied()
-                .flatten()
+                .and_then(|pulled| pulled.status.key())
                 .with_internal_context(|| {
                     format!("operation {op:?} has no key (operand order invariant violated)")
                 }),
@@ -164,6 +153,22 @@ impl<'a> OpInputs<'a> {
     pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
         into_pin_type(pin, self.resolve_data(pin.from)?)
     }
+}
+
+/// `op`'s outputs kept past this pull, under the key it has this pull: the
+/// function's root's, or what the pull found in the store.
+pub(crate) fn kept_outputs<'a>(
+    op: OpIndex,
+    ops: &'a [OpPull],
+    root_outputs: &'a [Option<Arc<KeyedOutputs>>],
+) -> Option<&'a Arc<KeyedOutputs>> {
+    let pulled = ops.get(op.0)?;
+    let key = pulled.status.key()?;
+    root_outputs
+        .get(op.0)
+        .and_then(Option::as_ref)
+        .filter(|outputs| outputs.key == key)
+        .or_else(|| pulled.found.as_ref().filter(|found| found.key == key))
 }
 
 /// The key of `id`'s current value.

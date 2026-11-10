@@ -14,7 +14,7 @@ use crate::graph::key_pass::{
     KeyContext, PredictedArgument, PredictedCall, PredictedCalls, op_key, predicted_calls,
     with_callee_leaves,
 };
-use crate::graph::op_inputs::CallArguments;
+use crate::graph::op_inputs::{CallArguments, kept_outputs};
 use crate::jobs::{EvaluationMode, JobStatus, Placeholder};
 use crate::prelude::*;
 use std::borrow::Cow;
@@ -38,54 +38,70 @@ pub(super) struct CallPull<'a> {
     /// reader ran. One the plan hands over leaves when that last reader
     /// starts.
     transients: HashMap<OpIndex, TransientOutputs>,
-    /// What each op's readers key themselves on this pull: its own key, or
-    /// that of what stands in for it. `None` for an op that is unreachable,
-    /// pending, or that the warm-up left cold.
-    keys: Vec<Option<Key>>,
-    statuses: Vec<OpStatus>,
-    /// The job an op starts this pull, its own, with its key: one not
-    /// started yet, or due to be retried.
-    jobs_to_start: Vec<Option<JobToStart<'a>>>,
-    /// A function the op calls starts a job this pull: the op runs, to
-    /// make the call, even when its output is at hand.
-    calls_start_jobs: Vec<bool>,
-    /// The op's key says less than what it computes from: it calls
-    /// functions running jobs, and which ones depends on what runs before
-    /// it. Never found, never published: it runs every pull, and so does
-    /// what reads it.
-    volatile: Vec<bool>,
-    /// Whether each op's key was asked for in an earlier step: what its
-    /// output is published on (`CacheStore::get_and_record_ask`).
-    asked_before: Vec<bool>,
+    /// What the pull decided of each op.
+    ops: Vec<OpPull>,
     /// Something this pull computes from stands in for a pending op.
     loading: bool,
 }
 
-/// A job op's job to start, under the op's own key.
-#[derive(Clone, Copy)]
-struct JobToStart<'a> {
-    key: Key,
-    job_op: &'a dyn ExecuteJob,
+/// What a pull decided of one op.
+#[derive(Default)]
+pub(crate) struct OpPull {
+    pub(crate) status: OpStatus,
+    /// The key of its own job, which it starts this pull: one not started
+    /// yet, or due to be retried.
+    job_to_start: Option<Key>,
+    /// A function the op calls starts a job this pull: the op runs, to
+    /// make the call, even when its output is at hand.
+    calls_start_jobs: bool,
+    /// The op's key says less than what it computes from: it calls
+    /// functions running jobs, and which ones depends on what runs before
+    /// it. Never found, never published: it runs every pull, and so does
+    /// what reads it.
+    volatile: bool,
+    /// Its key was asked for in an earlier step: what its output is
+    /// published on (`CacheStore::get_and_record_ask`).
+    asked_before: bool,
+    /// Its outputs under its status's key, as the store held them when
+    /// the pull asked it.
+    pub(crate) found: Option<Arc<KeyedOutputs>>,
 }
 
 /// What an op's outputs are this pull. Pending is a status the pull keeps,
 /// never something an op sees: an op with a pending input does not run.
-#[derive(Debug, Clone)]
-enum OpStatus {
+#[derive(Debug, Clone, Default)]
+pub(crate) enum OpStatus {
+    /// Not keyed: unreachable this pull.
+    #[default]
+    Unkeyed,
     /// Its own, under its key.
-    Current,
+    Current(Key),
     /// Its job, or an input's, is not done: its own outputs from before,
     /// under the key they were made with - its previous root output, or
     /// the store's.
-    Previous,
+    Previous(Key),
     /// Its job, or an input's, is not done, and it has no outputs from
     /// before: its placeholder, under the placeholder's key.
     Placeholder(Placeholder),
     /// Its job, an input's or a call's is not done, and nothing stands in
     /// for it: no key, never run.
     Pending,
-    /// Its job failed: the pull fails with that error if it needs the op.
+    /// Its job failed, or an input's: the pull fails with that error if it
+    /// needs the op. A warm-up leaves a file read failing so, for the frame
+    /// that needs it to run it again and report it.
     Failed(Error),
+}
+
+impl OpStatus {
+    /// What the op's readers key themselves on this pull: its own key, or
+    /// that of what stands in for it.
+    pub(crate) fn key(&self) -> Option<Key> {
+        match self {
+            OpStatus::Current(key) | OpStatus::Previous(key) => Some(*key),
+            OpStatus::Placeholder(placeholder) => Some(placeholder.key()),
+            OpStatus::Unkeyed | OpStatus::Pending | OpStatus::Failed(_) => None,
+        }
+    }
 }
 
 impl<'a> CallPull<'a> {
@@ -102,12 +118,9 @@ impl<'a> CallPull<'a> {
             arguments,
             memory,
             transients: HashMap::new(),
-            keys: vec![None; op_count],
-            statuses: vec![OpStatus::Current; op_count],
-            jobs_to_start: vec![None; op_count],
-            calls_start_jobs: vec![false; op_count],
-            volatile: vec![false; op_count],
-            asked_before: vec![false; op_count],
+            ops: std::iter::repeat_with(OpPull::default)
+                .take(op_count)
+                .collect(),
             loading: false,
         }
     }
@@ -139,30 +152,36 @@ impl<'a> CallPull<'a> {
             PullKind::Step,
             shared,
         )?;
+        self.find_published(state, shared);
         let ops_to_run = self.ops_to_run(|op| plan.publishes[op.0] || plan.is_root[op.0], shared);
         for (index, &runs) in ops_to_run.iter().enumerate() {
-            let (Some(key), true) = (self.keys[index], runs) else {
+            let op = OpIndex(index);
+            let (Some(key), true) = (self.ops[index].status.key(), runs) else {
                 continue;
             };
-            // An operand whose warm-up failed was left cold: so is this.
-            if plan.operands[index]
-                .iter()
-                .any(|operand| self.keys[operand.0].is_none())
-            {
-                self.keys[index] = None;
+            // An operand whose warm-up failed left this one cold too.
+            if let Some(error) = self.failed_operand(op) {
+                self.ops[index].status = OpStatus::Failed(error);
                 continue;
             }
-            let state = StateAccess::Step(&mut *state);
-            match self.execute_op(module, state, OpIndex(index), key, shared) {
+            let ran = match self.ops[index].job_to_start {
+                Some(job_key) => self
+                    .start_job(module, StateAccess::Step(&mut *state), op, job_key, shared)
+                    .and_then(|()| {
+                        self.execute_op(module, StateAccess::Step(&mut *state), op, key, shared)
+                    }),
+                None => self.execute_op(module, StateAccess::Step(&mut *state), op, key, shared),
+            };
+            match ran {
                 // Without asking whether its key was asked for before: a
                 // warmed op's inputs are constants, so its key cannot move.
                 // A call's output is its callee's, which the callee kept.
-                Ok(Some(outputs)) if plan.publishes[index] => {
-                    shared.frame.publish_on_submit(outputs);
-                }
+                Ok(Some(outputs)) if plan.publishes[index] => state.publish(shared.frame, outputs),
                 Ok(_) => {}
                 // Left cold: the frame that needs it runs it, and reports it.
-                Err(_) if plan.reads_files[index] => self.keys[index] = None,
+                Err(error) if plan.reads_files[index] => {
+                    self.ops[index].status = OpStatus::Failed(error);
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -209,16 +228,15 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let function = self.function;
-        let is_placeholder = matches!(self.statuses[op.0], OpStatus::Placeholder(_));
+        let is_placeholder = matches!(self.ops[op.0].status, OpStatus::Placeholder(_));
         // An operand turned out pending as it ran: a call it made waits on a
         // job.
         let operands = &function.plan.operands[op.0];
         let reads_pending = operands
             .iter()
-            .any(|operand| matches!(self.statuses[operand.0], OpStatus::Pending));
+            .any(|operand| matches!(self.ops[operand.0].status, OpStatus::Pending));
         if reads_pending && !is_placeholder {
-            self.statuses[op.0] = OpStatus::Pending;
-            self.keys[op.0] = None;
+            self.ops[op.0].status = OpStatus::Pending;
         } else {
             self.run_ready_op(module, state, op, shared)?;
         }
@@ -240,34 +258,38 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let operation = &self.function.function.operations[op.0];
-        if let Some(job) = self.jobs_to_start[op.0] {
-            self.start_job(module, state.reborrow(), op, job, shared)?;
+        if let Some(job_key) = self.ops[op.0].job_to_start {
+            self.start_job(module, state.reborrow(), op, job_key, shared)?;
         }
-        let is_placeholder = matches!(self.statuses[op.0], OpStatus::Placeholder(_));
-        let publishable = match (self.statuses[op.0].clone(), self.keys[op.0]) {
-            (OpStatus::Current, Some(key)) => {
+        let is_placeholder = matches!(self.ops[op.0].status, OpStatus::Placeholder(_));
+        let publishable = match &self.ops[op.0].status {
+            OpStatus::Current(key) => {
+                let key = *key;
                 self.execute_op(module, state.reborrow(), op, key, shared)?
             }
-            (OpStatus::Placeholder(placeholder), Some(key)) => self.keep(
-                op,
-                Arc::new(KeyedOutputs {
-                    key,
-                    outputs: placeholder.outputs(),
-                    warnings: Vec::new(),
-                }),
-            ),
-            (OpStatus::Failed(error), _) => return Err(error.context(failure_context(operation))),
-            (OpStatus::Current | OpStatus::Placeholder(_), None)
-            | (OpStatus::Previous | OpStatus::Pending, _) => None,
+            OpStatus::Placeholder(placeholder) => {
+                let placeholder = *placeholder;
+                self.keep(
+                    op,
+                    Arc::new(KeyedOutputs {
+                        key: placeholder.key(),
+                        outputs: placeholder.outputs(),
+                        warnings: Vec::new(),
+                    }),
+                )
+            }
+            OpStatus::Failed(error) => {
+                return Err(error.clone().context(failure_context(operation)));
+            }
+            OpStatus::Unkeyed | OpStatus::Previous(_) | OpStatus::Pending => None,
         };
         // Published only when asked for before, a placeholder, or a job's: a
         // job's outputs were slow to make, and are what stands in for the op
         // while its next job runs.
         if let Some(outputs) = publishable
-            && (self.asked_before[op.0] || is_placeholder || operation.is_job())
+            && (self.ops[op.0].asked_before || is_placeholder || operation.is_job())
         {
-            state.read().keep_in_working_set(outputs.clone());
-            shared.frame.publish_on_submit(outputs);
+            state.read().publish(shared.frame, outputs);
         }
         Ok(())
     }
@@ -307,9 +329,8 @@ impl<'a> CallPull<'a> {
         pull: PullKind,
         shared: &SharedContext<'_>,
     ) -> Result<()> {
-        if let Some((status, key)) = self.status_from_operands(op, state, shared) {
-            self.statuses[op.0] = status;
-            self.keys[op.0] = key;
+        if let Some(status) = self.status_from_operands(op, state, shared) {
+            self.ops[op.0].status = status;
             return Ok(());
         }
         let (key, calls) = {
@@ -334,13 +355,13 @@ impl<'a> CallPull<'a> {
         let volatile = calls_volatile
             || self.function.plan.operands[op.0]
                 .iter()
-                .any(|operand| self.volatile[operand.0]);
+                .any(|operand| self.ops[operand.0].volatile);
         if volatile {
-            self.volatile[op.0] = true;
+            self.ops[op.0].volatile = true;
             key = volatile_key(key);
         }
-        let (status, key) = match (operation.runs_as(), volatile) {
-            (RunsAs::Job(job_op), false) => self.job_status(op, job_op, key, state, shared),
+        let status = match (operation.runs_as(), volatile) {
+            (RunsAs::Job(_), false) => self.job_status(op, key, state, shared),
             // Keyed anew every pull, its job would never be found done.
             (RunsAs::Job(_), true) => {
                 return Err(unsupported_error!(
@@ -348,39 +369,41 @@ impl<'a> CallPull<'a> {
                 )
                 .fix("feed the switcher's selector or the state read's steps from a variable rather than from another node"));
             }
-            (RunsAs::Inline(_), _) => (OpStatus::Current, Some(key)),
+            (RunsAs::Inline(_), _) => OpStatus::Current(key),
         };
-        self.statuses[op.0] = status;
-        self.keys[op.0] = key;
+        self.ops[op.0].status = status;
         Ok(())
     }
 
-    /// `op`'s status and key when an operand failed - failed too - or is
-    /// pending - what stands in for it. `None` when every operand is at hand.
+    /// `op`'s status when an operand failed - failed too - or is pending -
+    /// what stands in for it. `None` when every operand is at hand.
     fn status_from_operands(
         &mut self,
         op: OpIndex,
         state: &SimulationState,
         shared: &SharedContext<'_>,
-    ) -> Option<(OpStatus, Option<Key>)> {
-        let function = self.function;
-        let operands = &function.plan.operands[op.0];
-        if let Some(error) = operands
+    ) -> Option<OpStatus> {
+        if let Some(error) = self.failed_operand(op) {
+            return Some(OpStatus::Failed(error));
+        }
+        self.function.plan.operands[op.0]
             .iter()
-            .find_map(|operand| match &self.statuses[operand.0] {
+            .any(|operand| matches!(self.ops[operand.0].status, OpStatus::Pending))
+            .then(|| self.stand_in(op, state, shared))
+    }
+
+    /// The error of `op`'s first operand that failed.
+    fn failed_operand(&self, op: OpIndex) -> Option<Error> {
+        self.function.plan.operands[op.0]
+            .iter()
+            .find_map(|operand| match &self.ops[operand.0].status {
                 OpStatus::Failed(error) => Some(error.clone()),
-                OpStatus::Current
-                | OpStatus::Previous
+                OpStatus::Unkeyed
+                | OpStatus::Current(_)
+                | OpStatus::Previous(_)
                 | OpStatus::Placeholder(_)
                 | OpStatus::Pending => None,
             })
-        {
-            return Some((OpStatus::Failed(error), None));
-        }
-        operands
-            .iter()
-            .any(|operand| matches!(self.statuses[operand.0], OpStatus::Pending))
-            .then(|| self.stand_in(op, state, shared))
     }
 
     /// `op`'s `key` folded with what the calls it makes stand in with, as
@@ -395,7 +418,7 @@ impl<'a> CallPull<'a> {
         let Some(predicted) = predicted else {
             return (key, self.function.plan.calls_job_functions[op.0]);
         };
-        self.calls_start_jobs[op.0] = predicted.iter().any(|output| output.starts_jobs);
+        self.ops[op.0].calls_start_jobs = predicted.iter().any(|output| output.starts_jobs);
         if predicted.iter().any(|output| output.volatile) {
             return (key, true);
         }
@@ -410,34 +433,34 @@ impl<'a> CallPull<'a> {
     }
 
     /// The status of a job op whose own key is `key`: current when its
-    /// output is in the store or its job is done - or will be at once,
-    /// under an inline spawner - and otherwise what stands in for it, its
-    /// job started by the run when it is not under way.
+    /// output is in the store or its job is done - or will be once the run
+    /// starts it, under an inline spawner - and otherwise what stands in for
+    /// it, its job started by the run when it is not under way.
     fn job_status(
         &mut self,
         op: OpIndex,
-        job_op: &'a dyn ExecuteJob,
         key: Key,
         state: &SimulationState,
         shared: &SharedContext<'_>,
-    ) -> (OpStatus, Option<Key>) {
+    ) -> OpStatus {
         // Another simulation's, or this one's from before a recompile: no
         // job needed.
-        if let Some(found) = shared.store.get(key) {
-            state.keep_in_working_set(found);
-            self.memory.to_mut().last_keys[op.0] = Some(key);
-            return (OpStatus::Current, Some(key));
+        if let Some(found) = state.find_in(shared.store, key) {
+            self.ops[op.0].found = Some(found);
+            self.remember_key(op, key);
+            return OpStatus::Current(key);
         }
         match shared.jobs.status(key) {
-            JobStatus::Done(_) => (OpStatus::Current, Some(key)),
-            JobStatus::Failed(error) => (OpStatus::Failed(error), Some(key)),
+            JobStatus::Done(_) => OpStatus::Current(key),
+            JobStatus::Failed(error) => OpStatus::Failed(error),
             JobStatus::Running => self.stand_in(op, state, shared),
-            JobStatus::NotStarted if shared.jobs.runs_jobs_at_once() => {
-                (OpStatus::Current, Some(key))
-            }
             JobStatus::NotStarted => {
-                self.jobs_to_start[op.0] = Some(JobToStart { key, job_op });
-                self.stand_in(op, state, shared)
+                self.ops[op.0].job_to_start = Some(key);
+                if shared.jobs.runs_jobs_at_once() {
+                    OpStatus::Current(key)
+                } else {
+                    self.stand_in(op, state, shared)
+                }
             }
         }
     }
@@ -446,29 +469,33 @@ impl<'a> CallPull<'a> {
     /// in `Live`, its own outputs from before, else its placeholder. Pending
     /// otherwise. Marks the pull, and its jobs, loading when something
     /// stands in.
-    fn stand_in(
-        &mut self,
-        op: OpIndex,
-        state: &SimulationState,
-        shared: &SharedContext<'_>,
-    ) -> (OpStatus, Option<Key>) {
+    fn stand_in(&mut self, op: OpIndex, state: &SimulationState, shared: &SharedContext<'_>) -> OpStatus {
         if shared.jobs.mode == EvaluationMode::Await {
-            return (OpStatus::Pending, None);
+            return OpStatus::Pending;
         }
         self.loading = true;
         shared.jobs.mark_loading();
         if let Some(previous) = &self.memory.root_outputs[op.0] {
-            return (OpStatus::Previous, Some(previous.key));
+            return OpStatus::Previous(previous.key);
         }
         if let Some(key) = self.memory.last_keys[op.0]
-            && let Some(found) = shared.store.get(key)
+            && let Some(found) = state.find_in(shared.store, key)
         {
-            state.keep_in_working_set(found);
-            return (OpStatus::Previous, Some(key));
+            self.ops[op.0].found = Some(found);
+            return OpStatus::Previous(key);
         }
         match self.function.function.operations[op.0].placeholder_while_pending() {
-            Some(placeholder) => (OpStatus::Placeholder(placeholder), Some(placeholder.key())),
-            None => (OpStatus::Pending, None),
+            Some(placeholder) => OpStatus::Placeholder(placeholder),
+            None => OpStatus::Pending,
+        }
+    }
+
+    /// Notes `key` as the one `op` last had an output of its own under:
+    /// written only when it moved, so a render or a prediction reading the
+    /// step's memory copies it only then.
+    fn remember_key(&mut self, op: OpIndex, key: Key) {
+        if self.memory.last_keys[op.0] != Some(key) {
+            self.memory.to_mut().last_keys[op.0] = Some(key);
         }
     }
 
@@ -530,13 +557,15 @@ impl<'a> CallPull<'a> {
             .output_pin()
             .internal_context("a called function has no output")?;
         // An op of the call, or a function one calls, starts a job.
-        let starts_jobs =
-            self.jobs_to_start.iter().any(Option::is_some) || self.calls_start_jobs.contains(&true);
+        let starts_jobs = self
+            .ops
+            .iter()
+            .any(|pulled| pulled.job_to_start.is_some() || pulled.calls_start_jobs);
         let (key, loading, volatile) = match output {
             OutputPinRef::Operation { op, output } => (
-                self.keys[op.0].map(|key| key.of_output(output)),
+                self.ops[op.0].status.key().map(|key| key.of_output(output)),
                 self.loading,
-                self.volatile[op.0],
+                self.ops[op.0].volatile,
             ),
             OutputPinRef::Source(_) => (Some(self.inputs(shared).input_key(output)?), false, false),
         };
@@ -560,25 +589,25 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) {
         let plan = &self.function.plan;
-        for index in 0..self.keys.len() {
+        for index in 0..self.ops.len() {
             let op = OpIndex(index);
-            let (Some(key), true) = (self.keys[index], self.publishes(op)) else {
+            let (Some(key), true) = (self.ops[index].status.key(), self.publishes(op)) else {
                 continue;
             };
-            let (published, asked_before) = match pull {
-                PullKind::Step => {
-                    let (published, asked) = shared.store.get_and_record_ask(key);
-                    (published, asked == KeyAsked::Again)
-                }
-                PullKind::Render => (shared.store.get(key), false),
-            };
-            self.asked_before[index] = asked_before;
             // What this simulation uses stays in the store, read this pull
             // or not: an op upstream of a hit is never asked for.
+            let (published, asked_before) = match pull {
+                PullKind::Step => {
+                    let (published, asked) = state.find_and_record_ask_in(shared.store, key);
+                    (published, asked == KeyAsked::Again)
+                }
+                PullKind::Render => (state.find_in(shared.store, key), false),
+            };
+            self.ops[index].asked_before = asked_before;
             if let Some(published) = &published {
-                state.keep_in_working_set(published.clone());
-                if matches!(self.statuses[index], OpStatus::Current) {
-                    self.memory.to_mut().last_keys[index] = Some(key);
+                self.ops[index].found = Some(published.clone());
+                if matches!(self.ops[index].status, OpStatus::Current(_)) {
+                    self.remember_key(op, key);
                 }
             }
             if plan.is_root[index] {
@@ -591,11 +620,22 @@ impl<'a> CallPull<'a> {
         }
     }
 
+    /// What another simulation already published of each op that may be
+    /// kept, found: a warm-up does not run it again.
+    fn find_published(&mut self, state: &SimulationState, shared: &SharedContext<'_>) {
+        for index in 0..self.ops.len() {
+            if let (Some(key), true) = (self.ops[index].status.key(), self.publishes(OpIndex(index)))
+                && let Some(found) = state.find_in(shared.store, key)
+            {
+                self.ops[index].found = Some(found);
+            }
+        }
+    }
+
     /// Takes what another simulation, or this call before a recompile,
     /// published under the root's key.
     fn adopt_published_root(&mut self, root: OpIndex, published: Arc<KeyedOutputs>) {
-        let own = &self.memory.root_outputs[root.0];
-        if own
+        if self.memory.root_outputs[root.0]
             .as_ref()
             .is_none_or(|outputs| outputs.key != published.key)
         {
@@ -616,8 +656,7 @@ impl<'a> CallPull<'a> {
         if let Some(own) = &self.memory.root_outputs[root.0]
             && own.key == key
         {
-            state.keep_in_working_set(own.clone());
-            shared.frame.publish_on_submit(own.clone());
+            state.publish(shared.frame, own.clone());
         }
     }
 
@@ -632,17 +671,19 @@ impl<'a> CallPull<'a> {
         wanted: impl Fn(OpIndex) -> bool,
         shared: &SharedContext<'_>,
     ) -> Vec<bool> {
-        let operations = &self.function.function.operations;
-        let mut runs = vec![false; operations.len()];
-        for index in (0..operations.len()).rev() {
+        let mut runs = vec![false; self.ops.len()];
+        for index in (0..self.ops.len()).rev() {
             let op = OpIndex(index);
-            if self.jobs_to_start[index].is_some() || self.calls_start_jobs[index] {
+            let pulled = &self.ops[index];
+            if pulled.job_to_start.is_some() || pulled.calls_start_jobs {
                 runs[index] = true;
             }
-            let is_missing = match (&self.statuses[index], self.keys[index]) {
-                (OpStatus::Failed(_), _) => true,
-                (_, Some(key)) => !self.has_output(op, key, shared.store),
-                (_, None) => false,
+            let is_missing = match &pulled.status {
+                OpStatus::Failed(_) => true,
+                OpStatus::Unkeyed | OpStatus::Pending => false,
+                OpStatus::Current(_) | OpStatus::Previous(_) | OpStatus::Placeholder(_) => {
+                    !self.has_output(op)
+                }
             };
             if wanted(op) && is_missing {
                 runs[index] = true;
@@ -651,9 +692,7 @@ impl<'a> CallPull<'a> {
                 continue;
             }
             for &operand in &self.function.plan.operands[index] {
-                if let Some(operand_key) = self.keys[operand.0]
-                    && !self.has_output(operand, operand_key, shared.store)
-                {
+                if self.ops[operand.0].status.key().is_some() && !self.has_output(operand) {
                     runs[operand.0] = true;
                 }
             }
@@ -664,54 +703,44 @@ impl<'a> CallPull<'a> {
     /// Whether running `op` reads its operands: to compute its outputs, or
     /// to start its job. Not to take a job's result, nor to stand in.
     fn reads_operands(&self, op: OpIndex, shared: &SharedContext<'_>) -> bool {
-        if self.jobs_to_start[op.0].is_some() {
+        if self.ops[op.0].job_to_start.is_some() {
             return true;
         }
-        match (&self.statuses[op.0], self.keys[op.0]) {
-            (OpStatus::Current, Some(key)) => {
+        match &self.ops[op.0].status {
+            OpStatus::Current(key) => {
                 !(self.function.function.operations[op.0].is_job()
-                    && matches!(shared.jobs.status(key), JobStatus::Done(_)))
+                    && matches!(shared.jobs.status(*key), JobStatus::Done(_)))
             }
-            (OpStatus::Current, None)
-            | (
-                OpStatus::Previous
-                | OpStatus::Placeholder(_)
-                | OpStatus::Pending
-                | OpStatus::Failed(_),
-                _,
-            ) => false,
+            OpStatus::Unkeyed
+            | OpStatus::Previous(_)
+            | OpStatus::Placeholder(_)
+            | OpStatus::Pending
+            | OpStatus::Failed(_) => false,
         }
     }
 
-    /// Whether `op`'s output under `key` is at hand: what stands in for it
-    /// from before, a root's last output, one this pull made, or a
-    /// published entry of the store.
-    fn has_output(&self, op: OpIndex, key: Key, store: &CacheStore) -> bool {
-        if self.volatile[op.0] {
-            return self.transients.contains_key(&op);
-        }
-        matches!(self.statuses[op.0], OpStatus::Previous)
-            || self.memory.root_outputs[op.0]
-                .as_ref()
-                .is_some_and(|kept| kept.key == key)
+    /// Whether `op`'s output under its key is at hand: what stands in for
+    /// it from before, one this pull made, or one kept past the pull (the
+    /// lookup an op reading it makes, `OpInputs`).
+    fn has_output(&self, op: OpIndex) -> bool {
+        matches!(self.ops[op.0].status, OpStatus::Previous(_))
             || self.transients.contains_key(&op)
-            || (self.publishes(op) && store.get(key).is_some())
+            || kept_outputs(op, &self.ops, &self.memory.root_outputs).is_some()
     }
 
     /// Whether `op`'s output may be kept in the store: the plan's say, or a
     /// placeholder, which any pull may show - but never a volatile one.
     fn publishes(&self, op: OpIndex) -> bool {
-        (self.function.plan.publishes[op.0]
-            || matches!(self.statuses[op.0], OpStatus::Placeholder(_)))
-            && !self.volatile[op.0]
+        let pulled = &self.ops[op.0];
+        (self.function.plan.publishes[op.0] || matches!(pulled.status, OpStatus::Placeholder(_)))
+            && !pulled.volatile
     }
 
     fn inputs<'b>(&'b self, shared: &SharedContext<'b>) -> OpInputs<'b> {
         OpInputs {
             transients: &self.transients,
             root_outputs: &self.memory.root_outputs,
-            store: shared.store,
-            op_keys: &self.keys,
+            ops: &self.ops,
             sources: &self.function.function.sources,
             constant_keys: &self.function.constant_keys,
             arguments: self.arguments,
@@ -730,6 +759,7 @@ impl<'a> CallPull<'a> {
             inputs: self.inputs(shared),
             function: &self.function.function,
             config_keys: &self.function.config_keys,
+            input_pins: &self.function.plan.input_pins,
             state,
             pull,
             path: self.path.clone(),
@@ -762,20 +792,20 @@ impl<'a> CallPull<'a> {
                 match output {
                     OpOutput::Ready(outputs) => (outputs, warnings),
                     OpOutput::Pending => {
-                        self.statuses[op.0] = OpStatus::Pending;
-                        self.keys[op.0] = None;
+                        self.ops[op.0].status = OpStatus::Pending;
                         return Ok(None);
                     }
                 }
             }
-            RunsAs::Job(job_op) => match shared.jobs.status(key) {
-                JobStatus::Done(outputs) => (outputs, Vec::new()),
-                // An inline spawner's: the key pass counted on it.
-                JobStatus::Failed(_) | JobStatus::Running | JobStatus::NotStarted => self
-                    .run_in_context(module, state.reborrow(), op, key, shared, |ctx| {
-                        let job = job_op.job(ctx).with_context(label)?;
-                        ctx.shared.jobs.run_at_once(key, job).with_context(label)
-                    })?,
+            // Started before, by this run when it is under an inline spawner.
+            RunsAs::Job(_) => match shared.jobs.status(key) {
+                JobStatus::Done(outputs) => (outputs.to_vec(), Vec::new()),
+                JobStatus::Failed(error) => return Err(error.context(label())),
+                JobStatus::Running | JobStatus::NotStarted => {
+                    return Err(internal_error!(
+                        "operation {op:?} ran before its job was done"
+                    ));
+                }
             },
         };
         {
@@ -785,7 +815,7 @@ impl<'a> CallPull<'a> {
             }
         }
         lock(&state.read().executed).push((self.path.clone(), op));
-        self.memory.to_mut().last_keys[op.0] = Some(key);
+        self.remember_key(op, key);
         Ok(self.keep(
             op,
             Arc::new(KeyedOutputs {
@@ -796,16 +826,19 @@ impl<'a> CallPull<'a> {
         ))
     }
 
-    /// Runs `op` for its job, and starts it.
+    /// Runs `op` for its job, keyed `key`, and starts it.
     fn start_job(
         &mut self,
         module: &LoadedModule,
         state: StateAccess<'_>,
         op: OpIndex,
-        JobToStart { key, job_op }: JobToStart<'a>,
+        key: Key,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let operation = &self.function.function.operations[op.0];
+        let RunsAs::Job(job_op) = operation.runs_as() else {
+            return Err(internal_error!("operation {op:?} starts a job but is not one"));
+        };
         let (job, _) = self.run_in_context(module, state, op, key, shared, |ctx| {
             job_op.job(ctx).with_context(|| failure_context(operation))
         })?;
@@ -850,25 +883,14 @@ impl<'a> CallPull<'a> {
         if publishes {
             // Read from here this pull even when it is published: the store
             // may not take it.
-            self.transients.insert(
-                op,
-                TransientOutputs {
-                    outputs: outputs.outputs.iter().cloned().map(Some).collect(),
-                    warnings: outputs.warnings.clone(),
-                },
-            );
+            self.transients
+                .insert(op, TransientOutputs::Shared(outputs.clone()));
             return Some(outputs);
         }
         // Moved, not cloned, when held here alone: an output handed over to
         // its reader is then held by the transients alone.
-        let outputs = Arc::unwrap_or_clone(outputs);
-        self.transients.insert(
-            op,
-            TransientOutputs {
-                outputs: outputs.outputs.into_iter().map(Some).collect(),
-                warnings: outputs.warnings,
-            },
-        );
+        self.transients
+            .insert(op, TransientOutputs::from(Arc::unwrap_or_clone(outputs)));
         None
     }
 
@@ -876,24 +898,11 @@ impl<'a> CallPull<'a> {
     /// transients: each is read by one of its pins alone, and by no op after
     /// it.
     fn hand_over_operands(&mut self, reader: OpIndex) -> Vec<((OpIndex, usize), Option<Data>)> {
-        let function = self.function;
-        let handed_over = &function.plan.handed_over;
-        function.function.operations[reader.0]
-            .inputs()
-            .into_iter()
-            .filter_map(|from| match from {
-                OutputPinRef::Operation { op, output }
-                    if handed_over.get(&(op, output)) == Some(&reader) =>
-                {
-                    let data = self
-                        .transients
-                        .get_mut(&op)?
-                        .outputs
-                        .get_mut(output)?
-                        .take();
-                    Some(((op, output), data))
-                }
-                OutputPinRef::Operation { .. } | OutputPinRef::Source(_) => None,
+        self.function.plan.handed_over_to[reader.0]
+            .iter()
+            .filter_map(|&(op, output)| {
+                let data = self.transients.get_mut(&op)?.hand_over(output)?;
+                Some(((op, output), data))
             })
             .collect()
     }
@@ -907,7 +916,7 @@ impl<'a> CallPull<'a> {
         };
         Ok(match output {
             OutputPinRef::Operation { op, output } => {
-                let outputs = match (&self.statuses[op.0], &self.memory.root_outputs[op.0]) {
+                let outputs = match (&self.ops[op.0].status, &self.memory.root_outputs[op.0]) {
                     (OpStatus::Pending, Some(previous))
                         if shared.jobs.mode == EvaluationMode::Live =>
                     {
@@ -981,6 +990,10 @@ fn warmable_ops(
 /// both carry it, and without this a chain of diamonds would double it at
 /// each one.
 fn deduplicated(warnings: Vec<Error>) -> Vec<Error> {
+    // Nothing to compare: what most ops have, and formatting is not free.
+    if warnings.len() < 2 {
+        return warnings;
+    }
     let mut seen = HashSet::new();
     warnings
         .into_iter()

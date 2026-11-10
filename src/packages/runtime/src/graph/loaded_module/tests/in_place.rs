@@ -206,9 +206,13 @@ fn an_output_read_by_two_pins_of_its_last_reader_is_not_handed_over() {
     ]);
     let runtime = Runtime::new_headless().unwrap();
     let loaded = loaded_module_of(&runtime, function_of(operations, sources, 5)).unwrap();
-    let handed_over = &loaded.entry_plan().handed_over;
-    assert_eq!(handed_over.get(&(OpIndex(3), 0)), Some(&OpIndex(4)));
-    assert_eq!(handed_over.get(&(OpIndex(4), 0)), None);
+    let handed_over_to = &loaded.entry_plan().handed_over_to;
+    assert!(handed_over_to[4].contains(&(OpIndex(3), 0)));
+    assert!(
+        !handed_over_to
+            .iter()
+            .any(|outputs| outputs.contains(&(OpIndex(4), 0)))
+    );
 }
 
 struct ChainPins {

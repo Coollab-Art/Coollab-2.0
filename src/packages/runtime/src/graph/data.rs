@@ -244,26 +244,58 @@ impl KeyedOutputs {
     }
 }
 
-/// An op's outputs a pull holds until their last reader ran, as they are
-/// not kept past it.
-pub(crate) struct TransientOutputs {
-    /// `None` once handed over to its last reader.
-    pub(crate) outputs: Vec<Option<Data>>,
-    pub(crate) warnings: Vec<Error>,
+/// An op's outputs a pull holds until their last reader ran.
+pub(crate) enum TransientOutputs {
+    /// Published too, and so never handed over: shared with the store.
+    Shared(Arc<KeyedOutputs>),
+    /// Not kept past the pull.
+    Owned {
+        /// `None` once handed over to its last reader.
+        outputs: Vec<Option<Data>>,
+        warnings: Vec<Error>,
+    },
+}
+
+impl From<KeyedOutputs> for TransientOutputs {
+    fn from(outputs: KeyedOutputs) -> Self {
+        TransientOutputs::Owned {
+            outputs: outputs.outputs.into_iter().map(Some).collect(),
+            warnings: outputs.warnings,
+        }
+    }
 }
 
 impl TransientOutputs {
     /// Output `index` of `op`, which these are.
     pub(crate) fn output(&self, op: OpIndex, index: usize) -> Result<&Data> {
-        self.outputs
-            .get(index)
-            .with_internal_context(|| no_such_output(op, index))?
-            .as_ref()
-            .with_internal_context(|| {
-                format!(
-                    "output {index} of operation {op:?} was handed over to another reader (execution plan bug)"
-                )
-            })
+        match self {
+            TransientOutputs::Shared(outputs) => outputs.output(op, index),
+            TransientOutputs::Owned { outputs, .. } => outputs
+                .get(index)
+                .with_internal_context(|| no_such_output(op, index))?
+                .as_ref()
+                .with_internal_context(|| {
+                    format!(
+                        "output {index} of operation {op:?} was handed over to another reader (execution plan bug)"
+                    )
+                }),
+        }
+    }
+
+    pub(crate) fn warnings(&self) -> &[Error] {
+        match self {
+            TransientOutputs::Shared(outputs) => &outputs.warnings,
+            TransientOutputs::Owned { warnings, .. } => warnings,
+        }
+    }
+
+    /// Output `index`, handed over to its last reader: `None` when there is
+    /// no such output to hand over, `Some(None)` once it was.
+    pub(crate) fn hand_over(&mut self, index: usize) -> Option<Option<Data>> {
+        match self {
+            TransientOutputs::Shared(_) => None,
+            TransientOutputs::Owned { outputs, .. } => outputs.get_mut(index).map(Option::take),
+        }
     }
 }
 
