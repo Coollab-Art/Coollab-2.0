@@ -15,10 +15,21 @@ pub struct OpInputs<'a> {
     pub(crate) op_keys: &'a [Option<Key>],
     pub(crate) sources: &'a [Source],
     pub(crate) constant_keys: &'a [Option<Key>],
-    pub(crate) argument_keys: &'a [Key],
-    /// Empty while the key pass plans a call before it is made: only the
-    /// arguments' keys are known then.
-    pub(crate) arguments: &'a [Data],
+    pub(crate) arguments: CallArguments<'a>,
+    /// What a `Source::Variable` reads this pull.
+    pub(crate) variables: &'a dyn VariableStore,
+    /// What a `Source::RenderSize` reads this pull.
+    pub(crate) render_size: Option<ImageSize>,
+}
+
+/// What a function is called with, as its `GraphInput` sources read it.
+#[derive(Clone, Copy)]
+pub(crate) enum CallArguments<'a> {
+    /// The call is made: its arguments.
+    Passed(&'a [KeyedData]),
+    /// The key pass predicts the call before it is made: only the
+    /// arguments' keys are known.
+    Predicted(&'a [Key]),
 }
 
 impl<'a> OpInputs<'a> {
@@ -62,27 +73,29 @@ impl<'a> OpInputs<'a> {
     }
 
     pub fn argument(&self, slot: usize) -> Result<&Data> {
-        self.arguments
-            .get(slot)
-            .with_internal_context(|| format!("graph input slot {slot} not supplied"))
+        match self.arguments {
+            CallArguments::Passed(arguments) => arguments
+                .get(slot)
+                .map(|argument| &argument.data)
+                .with_internal_context(|| format!("graph input slot {slot} not supplied")),
+            CallArguments::Predicted(_) => Err(internal_error!(
+                "graph input slot {slot} read while the key pass predicts the call, which knows only its arguments' keys"
+            )),
+        }
     }
 
     pub fn argument_key(&self, slot: usize) -> Result<Key> {
-        self.argument_keys
-            .get(slot)
-            .copied()
-            .with_internal_context(|| format!("graph input slot {slot} not supplied"))
+        match self.arguments {
+            CallArguments::Passed(arguments) => arguments.get(slot).map(|argument| argument.key),
+            CallArguments::Predicted(keys) => keys.get(slot).copied(),
+        }
+        .with_internal_context(|| format!("graph input slot {slot} not supplied"))
     }
 
     /// The key of what feeds a pin this pull: the producing op's, or the
     /// source's, which is its value's - a constant and a variable holding the
     /// same value key the same, which is what lets a cache serve both.
-    pub fn input_key(
-        &self,
-        from: OutputPinRef,
-        variables: &dyn VariableStore,
-        render_size: Option<ImageSize>,
-    ) -> Result<Key> {
+    pub fn input_key(&self, from: OutputPinRef) -> Result<Key> {
         match from {
             OutputPinRef::Operation { op, .. } => self
                 .op_keys
@@ -99,8 +112,8 @@ impl<'a> OpInputs<'a> {
                     .copied()
                     .flatten()
                     .internal_context("a constant source has no key"),
-                Source::Variable(id) => variable_key(variables, id),
-                Source::RenderSize => render_size_key(render_size),
+                Source::Variable(id) => variable_key(self.variables, id),
+                Source::RenderSize => render_size_key(self.render_size),
                 Source::GraphInput { slot, .. } => self.argument_key(*slot),
                 // TODO(Runtime) Date source not produced yet.
                 source @ Source::Date => Err(internal_error!(
@@ -110,24 +123,28 @@ impl<'a> OpInputs<'a> {
         }
     }
 
+    /// What feeds a pin, with its key (`input_key`).
+    pub fn resolve_keyed(&self, from: OutputPinRef) -> Result<KeyedData> {
+        Ok(KeyedData {
+            key: self.input_key(from)?,
+            data: self.resolve_data(from)?,
+        })
+    }
+
     /// Resolve a pin to its current `Data`: a producing op's output, a
     /// constant, a variable's current value, the render size, or a value this
-    /// unit was called with. Needs only `variables` and the render size, no GPU
-    /// state. Prefer `resolve`, or `GpuContext::resolve` in an op, which also
-    /// check the pin's type.
-    pub fn resolve_data(
-        &self,
-        from: OutputPinRef,
-        variables: &dyn VariableStore,
-        render_size: Option<ImageSize>,
-    ) -> Result<Data> {
+    /// unit was called with. Needs no GPU state. Prefer `resolve`, or
+    /// `GpuContext::resolve` in an op, which also check the pin's type.
+    pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
         match from {
             OutputPinRef::Operation { op, output } => self.operation_output(op, output),
             OutputPinRef::Source(index) => match self.source(index)? {
                 Source::Constant(value) => Ok(Data::Value(value.clone())),
-                Source::Variable(id) => Ok(Data::Value(variable(variables, id)?.value.to_value())),
+                Source::Variable(id) => {
+                    Ok(Data::Value(variable(self.variables, id)?.value.to_value()))
+                }
                 Source::RenderSize => Ok(Data::Value(Value::ImageSize(ImageSizeValue(
-                    render_size_of_image_graph(render_size)?,
+                    render_size_of_image_graph(self.render_size)?,
                 )))),
                 // A value this unit was called with - a transition's progress,
                 // say. The caller supplies it per invocation.
@@ -144,13 +161,8 @@ impl<'a> OpInputs<'a> {
     /// types, so a mismatch is a compiler bug; the executor's context adds the
     /// operation's label.
     #[track_caller]
-    pub fn resolve<T: PinType>(
-        &self,
-        pin: &InputPin<T>,
-        variables: &dyn VariableStore,
-        render_size: Option<ImageSize>,
-    ) -> Result<T::Output> {
-        into_pin_type(pin, self.resolve_data(pin.from, variables, render_size)?)
+    pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
+        into_pin_type(pin, self.resolve_data(pin.from)?)
     }
 }
 

@@ -15,12 +15,12 @@ impl GpuContext<'_> {
     /// The key of what feeds a pin this pull: the producer's, or the source's
     /// value key. What a function passes on when it calls another with it.
     pub fn input_key(&self, from: OutputPinRef) -> Result<Key> {
-        self.inputs
-            .input_key(from, self.shared.variables, self.shared.render_size)
+        self.inputs.input_key(from)
     }
 
     /// What feeds a pin, with its key (`input_key`): an argument to pass on,
-    /// or a value to keep.
+    /// or a value to keep. Reads a handed-over operand too, which has left
+    /// `OpInputs`.
     pub fn resolve_keyed(&self, from: OutputPinRef) -> Result<KeyedData> {
         Ok(KeyedData {
             key: self.input_key(from)?,
@@ -58,13 +58,18 @@ impl GpuContext<'_> {
     /// What the pull handed over to the op for the pin reading `from`: the
     /// output itself, `None` once taken.
     fn handed_over_slot(&mut self, from: OutputPinRef) -> Option<&mut Option<Data>> {
+        let index = self.handed_over_index(from)?;
+        self.handed_over.get_mut(index).map(|(_, slot)| slot)
+    }
+
+    /// Where the pin reading `from` is among the handed-over operands.
+    fn handed_over_index(&self, from: OutputPinRef) -> Option<usize> {
         let OutputPinRef::Operation { op, output } = from else {
             return None;
         };
         self.handed_over
-            .iter_mut()
-            .find(|(handed, _)| *handed == (op, output))
-            .map(|(_, slot)| slot)
+            .iter()
+            .position(|(handed, _)| *handed == (op, output))
     }
 
     /// Resolve a pin whose type is only known at construction (an
@@ -130,17 +135,14 @@ impl GpuContext<'_> {
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
         // A handed-over operand has left the transients, so an op resolving
         // it instead of taking it reads it here.
-        if let OutputPinRef::Operation { op, output } = from
-            && let Some((_, slot)) = self
-                .handed_over
-                .iter()
-                .find(|(handed, _)| *handed == (op, output))
+        if let Some((_, slot)) = self
+            .handed_over_index(from)
+            .and_then(|index| self.handed_over.get(index))
         {
             return slot.clone().with_internal_context(|| {
                 format!("the pin reading {from:?} was resolved after being taken")
             });
         }
-        self.inputs
-            .resolve_data(from, self.shared.variables, self.shared.render_size)
+        self.inputs.resolve_data(from)
     }
 }

@@ -14,6 +14,7 @@ use crate::graph::key_pass::{
     KeyContext, PredictedArgument, PredictedCall, PredictedCalls, op_key, predicted_calls,
     with_callee_leaves,
 };
+use crate::graph::op_inputs::CallArguments;
 use crate::jobs::{EvaluationMode, JobStatus, Placeholder};
 use crate::prelude::*;
 use std::collections::HashSet;
@@ -27,9 +28,7 @@ use utils::lock;
 pub(super) struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,
-    argument_keys: &'a [Key],
-    /// Empty while the pull only plans a call, which computes keys alone.
-    arguments: &'a [Data],
+    arguments: CallArguments<'a>,
     /// The call's memory: taken from the simulation by a step, which puts
     /// it back after; a copy a render drops.
     memory: CallMemory,
@@ -91,15 +90,13 @@ impl<'a> CallPull<'a> {
     pub(super) fn new(
         function: &'a LoadedFunction,
         path: CallPath,
-        argument_keys: &'a [Key],
-        arguments: &'a [Data],
+        arguments: CallArguments<'a>,
         memory: CallMemory,
     ) -> Self {
         let op_count = function.function.operations.len();
         Self {
             function,
             path,
-            argument_keys,
             arguments,
             memory,
             transients: HashMap::new(),
@@ -539,15 +536,7 @@ impl<'a> CallPull<'a> {
                 self.loading,
                 self.volatile[op.0],
             ),
-            OutputPinRef::Source(_) => (
-                Some(self.inputs(shared.store).input_key(
-                    output,
-                    shared.variables,
-                    shared.render_size,
-                )?),
-                false,
-                false,
-            ),
+            OutputPinRef::Source(_) => (Some(self.inputs(shared).input_key(output)?), false, false),
         };
         Ok(PredictedOutput {
             key,
@@ -715,16 +704,17 @@ impl<'a> CallPull<'a> {
             && !self.volatile[op.0]
     }
 
-    fn inputs<'b>(&'b self, store: &'b CacheStore) -> OpInputs<'b> {
+    fn inputs<'b>(&'b self, shared: &SharedContext<'b>) -> OpInputs<'b> {
         OpInputs {
             transients: &self.transients,
             root_outputs: &self.memory.root_outputs,
-            store,
+            store: shared.store,
             op_keys: &self.keys,
             sources: &self.function.function.sources,
             constant_keys: &self.function.constant_keys,
-            argument_keys: self.argument_keys,
             arguments: self.arguments,
+            variables: shared.variables,
+            render_size: shared.render_size,
         }
     }
 
@@ -735,14 +725,12 @@ impl<'a> CallPull<'a> {
         shared: &'b SharedContext<'_>,
     ) -> KeyContext<'b> {
         KeyContext {
-            inputs: self.inputs(shared.store),
+            inputs: self.inputs(shared),
             function: &self.function.function,
             config_keys: &self.function.config_keys,
             state,
             pull,
             path: self.path.clone(),
-            variables: shared.variables,
-            render_size: shared.render_size,
             audio_capture: shared.audio_capture,
             files_root: shared.files_root,
         }
@@ -789,7 +777,7 @@ impl<'a> CallPull<'a> {
             },
         };
         {
-            let inputs = self.inputs(shared.store);
+            let inputs = self.inputs(shared);
             for &operand in &function.plan.operands[op.0] {
                 warnings.extend(inputs.operation_warnings(operand)?);
             }
@@ -835,7 +823,7 @@ impl<'a> CallPull<'a> {
         run: impl FnOnce(&mut GpuContext) -> Result<T>,
     ) -> Result<(T, Vec<Error>)> {
         let handed_over = self.hand_over_operands(op);
-        let inputs = self.inputs(shared.store);
+        let inputs = self.inputs(shared);
         let scope = CallScope {
             module,
             function: &self.function.function,
@@ -939,16 +927,10 @@ impl<'a> CallPull<'a> {
                     warnings: outputs.warnings.clone(),
                 }))
             }
-            OutputPinRef::Source(_) => {
-                let inputs = self.inputs(shared.store);
-                Pulled::Ready(Some(PulledOutput {
-                    data: KeyedData {
-                        key: inputs.input_key(output, shared.variables, shared.render_size)?,
-                        data: inputs.resolve_data(output, shared.variables, shared.render_size)?,
-                    },
-                    warnings: Vec::new(),
-                }))
-            }
+            OutputPinRef::Source(_) => Pulled::Ready(Some(PulledOutput {
+                data: self.inputs(shared).resolve_keyed(output)?,
+                warnings: Vec::new(),
+            })),
         })
     }
 }

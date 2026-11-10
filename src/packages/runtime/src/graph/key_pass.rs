@@ -9,7 +9,7 @@ use crate::operations::{OpCall, OpStateRead, OpSwitcher, TransitionTiming};
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
-use variables::prelude::{VariableId, VariableStore};
+use variables::prelude::VariableId;
 
 /// What a pull's key pass reads. Its inputs hold the keys computed so far:
 /// every operand's, since operands come first.
@@ -22,8 +22,6 @@ pub(crate) struct KeyContext<'a> {
     /// crossfade).
     pub pull: PullKind,
     pub path: CallPath,
-    pub variables: &'a dyn VariableStore,
-    pub render_size: Option<ImageSize>,
     pub audio_capture: Option<&'a AudioCapture>,
     pub files_root: Option<&'a Path>,
 }
@@ -112,8 +110,8 @@ impl ExternalLeaf {
     /// The key of what this leaf reads, this pull, for `op`.
     fn current_key(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
         Ok(match self {
-            ExternalLeaf::Variable(id) => variable_key(ctx.variables, id)?,
-            ExternalLeaf::RenderSize => render_size_key(ctx.render_size)?,
+            ExternalLeaf::Variable(id) => variable_key(ctx.inputs.variables, id)?,
+            ExternalLeaf::RenderSize => render_size_key(ctx.inputs.render_size)?,
             ExternalLeaf::State => Key::of(&(state_owner(op, ctx), ctx.state.step_count)),
             ExternalLeaf::AudioCapture => Key::of(&ctx.audio_capture.map(AudioCapture::version)),
             ExternalLeaf::UnhashedFiles => Key::of(&(ctx.state.instance, ctx.files_root)),
@@ -246,7 +244,7 @@ pub(crate) fn predicted_calls(
                 .iter()
                 .map(|argument| {
                     ctx.inputs
-                        .input_key(argument.from, ctx.variables, ctx.render_size)
+                        .input_key(argument.from)
                         .map(PredictedArgument::Key)
                 })
                 .collect::<Result<_>>()?,
@@ -385,7 +383,7 @@ impl KeyContext<'_> {
         };
         match self.inputs.sources.get(index.0)? {
             Source::Constant(_) | Source::Variable(_) | Source::RenderSize => {
-                Some(self.inputs.resolve(pin, self.variables, self.render_size))
+                Some(self.inputs.resolve(pin))
             }
             Source::GraphInput { .. } | Source::Date => None,
         }
@@ -404,9 +402,7 @@ fn pure_key(config: Key, operation: &Operation, ctx: &KeyContext<'_>) -> Result<
     let mut hasher = KeyHasher::new();
     config.hash(&mut hasher);
     for from in operation.inputs() {
-        ctx.inputs
-            .input_key(from, ctx.variables, ctx.render_size)?
-            .hash(&mut hasher);
+        ctx.inputs.input_key(from)?.hash(&mut hasher);
     }
     Ok(hasher.finish_key())
 }

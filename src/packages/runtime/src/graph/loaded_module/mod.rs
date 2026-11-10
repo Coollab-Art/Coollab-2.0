@@ -9,6 +9,7 @@ pub use state::CallPath;
 pub(crate) use state::{PullKind, SimulationState, StateAccess};
 
 use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
+use crate::graph::op_inputs::CallArguments;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
@@ -191,7 +192,7 @@ impl LoadedModule {
                     // Warmed at the entry's path: only the entry's calls are
                     // made where a frame makes them.
                     let makes_calls = id == self.module.entry();
-                    CallPull::new(function, CallPath::entry(), &[], &[], memory).warm_up(
+                    CallPull::new(function, CallPath::entry(), CallArguments::Passed(&[]), memory).warm_up(
                         self,
                         makes_calls,
                         state,
@@ -264,16 +265,10 @@ impl LoadedModule {
             StateAccess::Render(state) => state.calls.get(&path).cloned(),
         }
         .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
-        let argument_keys: Vec<Key> = arguments.iter().map(|argument| argument.key).collect();
-        let argument_data: Vec<Data> = arguments
-            .iter()
-            .map(|argument| argument.data.clone())
-            .collect();
         let mut pull = CallPull::new(
             function,
             path.clone(),
-            &argument_keys,
-            &argument_data,
+            CallArguments::Passed(arguments),
             memory,
         );
         let output = pull
@@ -307,7 +302,7 @@ impl LoadedModule {
             .get(&path)
             .cloned()
             .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
-        CallPull::new(function, path, argument_keys, &[], memory)
+        CallPull::new(function, path, CallArguments::Predicted(argument_keys), memory)
             .predict_output(self, state, pull, shared)
     }
 }
