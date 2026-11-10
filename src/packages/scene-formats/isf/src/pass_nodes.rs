@@ -3,6 +3,7 @@
 use super::buffer_reads::textures_reached;
 use super::compile::{
     CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
+    VertexModules,
     pass_output_format, sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
@@ -179,8 +180,14 @@ impl IsfExpansion<'_> {
                 convert_to_if_needed(self.graph, producer, DataType::Vec2)?,
             ));
         }
-        for pass in self.passes {
+        // A TARGET several passes render into gets one field, sized as the last
+        // of them renders it: what its persistent state keeps.
+        let mut sized_targets = HashSet::new();
+        for pass in self.passes.iter().rev() {
             let Some(target) = &pass.TARGET else { continue };
+            if !sized_targets.insert(target) {
+                continue;
+            }
             uniforms.push((
                 size_field_name(target),
                 convert_to_if_needed(
@@ -232,11 +239,12 @@ impl IsfExpansion<'_> {
 
         // The binding interface is pass-invariant (all passes compile from the same
         // source, only the PASSINDEX define varies), so reflect it once from pass 0.
+        let first_vertex_module = match &compiled_passes.vertex_modules {
+            VertexModules::Shared(module) => module,
+            VertexModules::PerPass(modules) => &modules[0],
+        };
         let reflected_layouts = reflect_bind_group_layouts(&[
-            (
-                &compiled_passes.vertex_modules[0],
-                wgpu::ShaderStages::VERTEX,
-            ),
+            (first_vertex_module, wgpu::ShaderStages::VERTEX),
             (
                 &compiled_passes.fragment_modules[0],
                 wgpu::ShaderStages::FRAGMENT,
@@ -252,11 +260,12 @@ impl IsfExpansion<'_> {
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one constant node.
         let vertex_end = graph.add_node(DtnConstant::new(IntValue(vertex_count.into())));
+        let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex_modules, passes.len())?;
         let mut output: Option<OutputPin<DtyImage>> = None;
-        for (pass_index, ((pass, fragment_module), vertex_module)) in passes
+        for (pass_index, ((pass, fragment_module), (vertex_shader, vertex_reads))) in passes
             .iter()
             .zip(compiled_passes.fragment_modules)
-            .zip(compiled_passes.vertex_modules)
+            .zip(vertex_shaders)
             .enumerate()
         {
             let output_format = match &pass.TARGET {
@@ -271,7 +280,7 @@ impl IsfExpansion<'_> {
             let mut bindings = shared_bindings.clone();
             if layouts.has_group(PER_PASS_BIND_GROUP) {
                 let mut reads = textures_reached(&fragment_module);
-                reads.extend(textures_reached(&vertex_module));
+                reads.extend(vertex_reads);
                 let entries =
                     buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
                 bindings.extend(layouts.resolve_group_bindings(PER_PASS_BIND_GROUP, entries)?);
@@ -281,7 +290,7 @@ impl IsfExpansion<'_> {
                 graph,
                 &label,
                 output_format,
-                &vertex_module,
+                vertex_shader,
                 &fragment_module,
                 &layouts,
             )?;
@@ -493,21 +502,40 @@ fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) ->
         .fix("make the buffer PERSISTENT to read its last frame, or reorder the PASSES")
 }
 
+/// Each pass's vertex shader node, with the textures it reads: one node
+/// every pass shares for the default vertex shader.
+fn add_vertex_shaders(
+    graph: &mut IrGraph,
+    modules: VertexModules,
+    pass_count: usize,
+) -> Result<Vec<(OutputPin<DtyShader>, HashSet<String>)>> {
+    let add = |graph: &mut IrGraph, module: &naga::Module| -> Result<_> {
+        let shader = graph.add_node(DtnShaderModule::wgsl(
+            naga_module_to_wgsl(module)?,
+            ShaderStage::Vertex,
+        ));
+        Ok((shader, textures_reached(module)))
+    };
+    match modules {
+        VertexModules::Shared(module) => Ok(vec![add(graph, &module)?; pass_count]),
+        VertexModules::PerPass(modules) => modules
+            .iter()
+            .map(|module| add(graph, module))
+            .collect(),
+    }
+}
+
 fn add_pipeline(
     graph: &mut IrGraph,
     label: &str,
     output_format: wgpu::TextureFormat,
-    vertex_module: &naga::Module,
+    vertex_shader: OutputPin<DtyShader>,
     fragment_module: &naga::Module,
     layouts: &BindGroupLayouts,
 ) -> Result<OutputPin<DtyRenderPipeline>> {
     // TODO(ISF) switch the shader code from WGSL to ShaderSource::Naga (or keep
     // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
     // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-    let vertex_shader = graph.add_node(DtnShaderModule::wgsl(
-        naga_module_to_wgsl(vertex_module)?,
-        ShaderStage::Vertex,
-    ));
     let fragment_shader = graph.add_node(DtnShaderModule::wgsl(
         naga_module_to_wgsl(fragment_module)?,
         ShaderStage::Fragment,

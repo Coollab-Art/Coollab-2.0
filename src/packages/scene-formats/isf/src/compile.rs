@@ -31,9 +31,9 @@ pub(super) const SHARED_BIND_GROUP: u32 = 0;
 /// Bind group index for the per-pass group (named buffer textures only - no UBO).
 pub(super) const PER_PASS_BIND_GROUP: u32 = 1;
 
-// The per-image GLSL binding names this codegen authors - the single source of
-// the `Coollab*` suffix convention. The resource tables (`pass_nodes`) and the
-// macro expansion (`glsl_transforms`) must produce these exact identifiers.
+// The per-image GLSL names this codegen authors - the single source of the
+// convention. The resource tables (`pass_nodes`) and the macro expansion
+// (`glsl_transforms`) must produce these exact identifiers.
 pub(super) fn texture_binding_name(image: &str) -> String {
     format!("{image}CoollabTexture")
 }
@@ -42,6 +42,15 @@ pub(super) fn sampler_binding_name(image: &str) -> String {
 }
 pub(super) fn size_field_name(image: &str) -> String {
     format!("{image}CoollabSize")
+}
+pub(super) fn sample_function_name(image: &str) -> String {
+    format!("_coollab_sample_{image}")
+}
+pub(super) fn norm_pixel_function_name(image: &str) -> String {
+    format!("_coollab_img_norm_pixel_{image}")
+}
+pub(super) fn pixel_function_name(image: &str) -> String {
+    format!("_coollab_img_pixel_{image}")
 }
 
 /// One pin per ISF input, named after it, in INPUTS order.
@@ -288,7 +297,15 @@ pub(super) struct BuiltShaderCode {
 
 pub(super) struct CompiledPasses {
     pub fragment_modules: Vec<naga::Module>,
-    pub vertex_modules: Vec<naga::Module>,
+    pub vertex_modules: VertexModules,
+}
+
+pub(super) enum VertexModules {
+    /// The default vertex shader, the same for every pass.
+    Shared(naga::Module),
+    /// A custom vertex shader, compiled per pass: it may read PASSINDEX or
+    /// RENDERSIZE.
+    PerPass(Vec<naga::Module>),
 }
 
 fn compile_passes(
@@ -316,22 +333,31 @@ fn compile_passes(
     let fragment_modules = compile_per_pass(&shader_code.fragment, naga::ShaderStage::Fragment)?;
 
     let vertex_modules = if shader_code.has_custom_vertex_shader {
-        // Custom vertex shader: compile per-pass (may use PASSINDEX / RENDERSIZE)
-        compile_per_pass(&shader_code.vertex, naga::ShaderStage::Vertex)?
+        VertexModules::PerPass(compile_per_pass(
+            &shader_code.vertex,
+            naga::ShaderStage::Vertex,
+        )?)
     } else {
-        // Default vertex shader: compile once, clone for each pass
-        let module = glsl_to_naga_module(
+        VertexModules::Shared(glsl_to_naga_module(
             &shader_code.vertex,
             naga::ShaderStage::Vertex,
             naga::FastHashMap::default(),
-        )?;
-        vec![module; pass_count]
+        )?)
     };
 
     Ok(CompiledPasses {
         fragment_modules,
         vertex_modules,
     })
+}
+
+/// The per-image sample, norm-pixel and pixel functions' names.
+fn per_image_function_names(image: &str) -> [String; 3] {
+    [
+        sample_function_name(image),
+        norm_pixel_function_name(image),
+        pixel_function_name(image),
+    ]
 }
 
 /// The range an audio texture's samples come in.
@@ -375,6 +401,7 @@ impl ShaderCodeBuilder {
         let binding_sampler = self.allocate_binding(group_index);
         let texture_name = texture_binding_name(name);
         let sampler_name = sampler_binding_name(name);
+        let sample = sample_function_name(name);
 
         // The texture's pixel size (`size_field_name`) is not declared here: it
         // is a field of the shared UBO emitted in `build`.
@@ -400,7 +427,7 @@ layout(set = {group_index}, binding = {binding_sampler}) uniform sampler {sample
         // `uv` is in wgpu convention (Y=0 at top), i.e. already Y-flipped by the caller.
         self.image_functions += &format!(
             r"
-vec4 _coollab_sample_{name}(vec2 uv) {{
+vec4 {sample}(vec2 uv) {{
     return texture(sampler2D({texture_name}, {sampler_name}), uv);
 }}
 "
@@ -412,6 +439,7 @@ vec4 _coollab_sample_{name}(vec2 uv) {{
     pub(super) fn add_texture_2d(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
         let size_name = size_field_name(name);
+        let [sample, norm_pixel, pixel] = per_image_function_names(name);
         // Per-image functions for sampling with Y-flip. ISF coordinates
         // (isf_FragNormCoord, gl_FragCoord after the Y-flip hack) are in OpenGL
         // convention (Y=0 at bottom), but wgpu texture UV has Y=0 at top.
@@ -419,17 +447,17 @@ vec4 _coollab_sample_{name}(vec2 uv) {{
         // has no mipmaps, so GL ignores the bias there too.
         self.image_functions += &format!(
             r"
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
-    return _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y));
+vec4 {norm_pixel}(vec2 coord) {{
+    return {sample}(vec2(coord.x, 1.0 - coord.y));
 }}
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y));
+vec4 {norm_pixel}(vec2 coord, float bias) {{
+    return {sample}(vec2(coord.x, 1.0 - coord.y));
 }}
-vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return _coollab_sample_{name}(vec2(coord.x, {size_name}.y - coord.y) / {size_name});
+vec4 {pixel}(vec2 coord) {{
+    return {sample}(vec2(coord.x, {size_name}.y - coord.y) / {size_name});
 }}
-vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_sample_{name}(vec2(coord.x, {size_name}.y - coord.y) / {size_name});
+vec4 {pixel}(vec2 coord, float bias) {{
+    return {sample}(vec2(coord.x, {size_name}.y - coord.y) / {size_name});
 }}
 "
         );
@@ -448,6 +476,7 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
     pub(super) fn add_texture_2d_letterboxed(&mut self, name: &str, group_index: u32) {
         self.add_texture_2d_declarations(name, group_index);
         let size_name = size_field_name(name);
+        let [sample, norm_pixel, pixel] = per_image_function_names(name);
         self.image_functions += &format!(
             r"
 vec2 _coollab_letterbox_uv_{name}(vec2 norm_coord) {{
@@ -464,19 +493,19 @@ vec2 _coollab_letterbox_uv_{name}(vec2 norm_coord) {{
     }}
     return (norm_coord - offset) / scale;
 }}
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
+vec4 {norm_pixel}(vec2 coord) {{
     vec2 uv = _coollab_letterbox_uv_{name}(coord);
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
-    return _coollab_sample_{name}(vec2(uv.x, 1.0 - uv.y));
+    return {sample}(vec2(uv.x, 1.0 - uv.y));
 }}
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_img_norm_pixel_{name}(coord);
+vec4 {norm_pixel}(vec2 coord, float bias) {{
+    return {norm_pixel}(coord);
 }}
-vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return _coollab_img_norm_pixel_{name}(coord / RENDERSIZE);
+vec4 {pixel}(vec2 coord) {{
+    return {norm_pixel}(coord / RENDERSIZE);
 }}
-vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_img_norm_pixel_{name}(coord / RENDERSIZE);
+vec4 {pixel}(vec2 coord, float bias) {{
+    return {norm_pixel}(coord / RENDERSIZE);
 }}
 "
         );
@@ -491,20 +520,21 @@ vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
             AudioRange::MinusOneToOne => " * 0.5 + 0.5",
             AudioRange::ZeroToOne => "",
         };
+        let [sample, norm_pixel, pixel] = per_image_function_names(name);
         self.image_functions += &format!(
             r"
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord) {{
-    float v = _coollab_sample_{name}(vec2(coord.x, 1.0 - coord.y)).r{to_unit_range};
+vec4 {norm_pixel}(vec2 coord) {{
+    float v = {sample}(vec2(coord.x, 1.0 - coord.y)).r{to_unit_range};
     return vec4(v, v, v, 1.0);
 }}
-vec4 _coollab_img_norm_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_img_norm_pixel_{name}(coord);
+vec4 {norm_pixel}(vec2 coord, float bias) {{
+    return {norm_pixel}(coord);
 }}
-vec4 _coollab_img_pixel_{name}(vec2 coord) {{
-    return _coollab_img_norm_pixel_{name}(coord / {size_name});
+vec4 {pixel}(vec2 coord) {{
+    return {norm_pixel}(coord / {size_name});
 }}
-vec4 _coollab_img_pixel_{name}(vec2 coord, float bias) {{
-    return _coollab_img_pixel_{name}(coord);
+vec4 {pixel}(vec2 coord, float bias) {{
+    return {pixel}(coord);
 }}
 "
         );

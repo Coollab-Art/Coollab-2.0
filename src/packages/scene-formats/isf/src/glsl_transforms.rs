@@ -1,6 +1,9 @@
 //! ISF-specific AST transforms (generic glsl compat lives in `glsl_utils::apply_foreign_glsl_fixes`).
 
-use super::compile::{sampler_binding_name, size_field_name, texture_binding_name};
+use super::compile::{
+    norm_pixel_function_name, pixel_function_name, sample_function_name, sampler_binding_name,
+    size_field_name, texture_binding_name,
+};
 use glsl_utils::ast::{self, Host as _, HostMut as _, Visit, Visitor, VisitorMut, ast as glsl_ast};
 use glsl_utils::{InitializerScope, rewrite_unshadowed_variables};
 use utils::Result;
@@ -88,19 +91,19 @@ fn expand_one_image_call(
     match name {
         "IMG_NORM_THIS_PIXEL" | "IMG_THIS_NORM_PIXEL" | "IMG_THIS_PIXEL" => {
             Some(ast::function_call(
-                &format!("_coollab_img_norm_pixel_{image}"),
+                &norm_pixel_function_name(&image),
                 vec![ast::variable("isf_FragNormCoord")],
             ))
         }
         "IMG_SIZE" => Some(ast::variable(&size_field_name(&image))),
         "IMG_NORM_PIXEL" => Some(ast::function_call(
-            &format!("_coollab_img_norm_pixel_{image}"),
+            &norm_pixel_function_name(&image),
             vec![args.get(1)?.clone()],
         )),
         // texture2DRect samples in pixel coords, like IMG_PIXEL. Vulkan has no rectangle
         // textures, so we emulate it with the per-image pixel helper. See `79-GLSL AST.md`.
         "IMG_PIXEL" | "texture2DRect" => Some(ast::function_call(
-            &format!("_coollab_img_pixel_{image}"),
+            &pixel_function_name(&image),
             vec![args.get(1)?.clone()],
         )),
         // Direct sampling of an image (`texture2D` renamed by `opengl_to_vulkan`, coord
@@ -110,7 +113,7 @@ fn expand_one_image_call(
         // Images passed as `sampler2D` values to user functions still sample in hardware
         // (see `sampler_alias`). See `132-Texture Sampling and VVISF Parity.md`.
         "texture" => Some(ast::function_call(
-            &format!("_coollab_sample_{image}"),
+            &sample_function_name(&image),
             vec![args.get(1)?.clone()],
         )),
         _ => None,

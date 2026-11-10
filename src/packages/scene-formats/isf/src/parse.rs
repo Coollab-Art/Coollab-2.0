@@ -5,7 +5,7 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
-use utils::{Error, OptionExt, Result, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
 
 /// An ISF's header and code, parsed from its fragment: derived, never stored.
 #[derive(Debug)]
@@ -288,7 +288,7 @@ fn value_to_f64(value: &serde_json::Value) -> Result<f64> {
         serde_json::Value::Number(n) => n.as_f64().with_context(|| format!("invalid number: {n}")),
         serde_json::Value::String(s) => s
             .parse::<f64>()
-            .map_err(|_| user_error!("expected a number, got \"{s}\"")),
+            .with_context(|| format!("expected a number, got \"{s}\"")),
         other => Err(user_error!("expected a number, got {other}")),
     }
 }
@@ -301,10 +301,7 @@ fn value_to_i64(value: &serde_json::Value) -> Result<i64> {
             .as_i64()
             .or_else(|| n.as_f64().map(|v| v as i64))
             .with_context(|| format!("invalid number: {n}")),
-        serde_json::Value::String(s) => s
-            .parse::<f64>()
-            .map(|v| v as i64)
-            .map_err(|_| user_error!("expected a number, got \"{s}\"")),
+        serde_json::Value::String(_) => value_to_f64(value).map(|v| v as i64),
         other => Err(user_error!("expected a number, got {other}")),
     }
 }
