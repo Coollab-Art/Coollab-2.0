@@ -123,12 +123,7 @@ impl FrameEncoder {
                     rows_per_image: Some(size.height()),
                 },
             },
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            texture.as_image_copy(),
             wgpu::Extent3d {
                 width: size.width(),
                 height: size.height(),

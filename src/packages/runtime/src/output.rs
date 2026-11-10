@@ -1,4 +1,4 @@
-use crate::gpu::texture_blitter::TextureBlitter;
+use crate::gpu::texture_blitter::{BlitParams, TextureBlitter};
 use crate::gpu::wgpu_context::prefer_non_srgb_surface_format;
 use crate::prelude::*;
 use std::ops::Deref;
@@ -45,9 +45,16 @@ pub trait Output: Send + Sync + std::fmt::Debug {
 #[derive(Debug)]
 pub struct WindowOutput {
     output_blitter: TextureBlitter,
+    /// The blit's parameters, rewritten each frame: presenting runs outside
+    /// any pull, with no frame or store to upload them through.
+    blit_params: wgpu::Buffer,
 }
 
 impl WindowOutput {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "outside any pull, the buffer is owned here"
+    )]
     pub fn new(ctx: &WgpuContext) -> Result<Self> {
         // The surface half of `WgpuContext` as a type of its own would make this
         // error impossible: see the TODO(GPU) on `WgpuContext`.
@@ -64,11 +71,25 @@ impl WindowOutput {
                 .catch_errors("create the window output's blitter", || {
                     TextureBlitter::new(&ctx.gpu.device, swapchain_format)
                 })?,
+            blit_params: ctx
+                .gpu
+                .catch_errors("create the window output's blit parameters", || {
+                    ctx.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("WindowOutput blit parameters"),
+                        size: size_of::<BlitParams>() as wgpu::BufferAddress,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    })
+                })?,
         })
     }
 }
 
 impl Output for WindowOutput {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "outside any pull, no frame records the upload; the submit below orders it"
+    )]
     fn present(
         &mut self,
         ctx: &WgpuContext,
@@ -99,7 +120,9 @@ impl Output for WindowOutput {
             filter: wgpu::FilterMode::Linear,
             source_is_srgb: true,
         };
-        let params = blit_params_buffer(&ctx.gpu, &settings.uniform_bytes())?;
+        ctx.gpu
+            .queue
+            .write_buffer(&self.blit_params, 0, &settings.uniform_bytes());
         // Outside any pull: presenting records and submits an encoder of its own.
         let mut encoder = ctx
             .gpu
@@ -115,35 +138,12 @@ impl Output for WindowOutput {
             &frame
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default()),
-            settings.source_is_srgb,
-            &params,
+            &settings,
+            &self.blit_params,
         );
 
         ctx.gpu.submit(encoder)?;
         ctx.gpu.queue.present(frame);
         Ok(PresentOutcome::Presented)
     }
-}
-
-/// A buffer holding the blit's parameters: presenting runs outside any pull,
-/// with no frame or store to upload them through.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "outside any pull, the buffer is scoped here"
-)]
-fn blit_params_buffer(gpu: &GpuDevice, bytes: &[u8]) -> Result<wgpu::Buffer> {
-    let buffer = gpu.catch_errors("create the blit parameters", || {
-        gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("WindowOutput blit parameters"),
-            size: padded_buffer_size(bytes.len()),
-            usage: wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: true,
-        })
-    })?;
-    {
-        let mut view = buffer.slice(..).get_mapped_range_mut()?;
-        view.slice(..bytes.len()).copy_from_slice(bytes);
-    }
-    buffer.unmap();
-    Ok(buffer)
 }

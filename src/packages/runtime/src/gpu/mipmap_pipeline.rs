@@ -10,9 +10,12 @@ use wgpu::{
 
 /// How many mip levels a texture of `size` has down to 1x1.
 pub fn max_mip_levels(size: ImageSize) -> u32 {
-    // No zero guard needed: `ImageSize` is at least 1x1 by construction.
-    let largest_side = size.width().max(size.height());
-    largest_side.ilog2() + 1
+    wgpu::Extent3d {
+        width: size.width(),
+        height: size.height(),
+        depth_or_array_layers: 1,
+    }
+    .max_mips(wgpu::TextureDimension::D2)
 }
 
 /// A view of the single mip `level` of `texture`: what a render attachment

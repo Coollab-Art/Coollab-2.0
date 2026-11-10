@@ -4,7 +4,6 @@
 mod resolve;
 
 use crate::audio::AudioCapture;
-use crate::gpu::texture_blitter::TextureBlitter;
 use crate::graph::PullKind;
 use crate::jobs::PullJobs;
 use crate::operations::SwitcherState;
@@ -45,26 +44,22 @@ impl FrameContext<'_> {
         Ok(buffer)
     }
 
-    pub fn blitter(&self, format: wgpu::TextureFormat) -> Result<Arc<TextureBlitter>> {
-        self.store.blitter(self.gpu, format)
-    }
-
-    /// Records a blit of `source` into `destination` with `blitter`, its
-    /// parameters uploaded in the frame.
+    /// Records a blit of `source` into mip 0 of `destination`, which has the
+    /// `RENDER_ATTACHMENT` usage, its parameters uploaded in the frame.
     pub fn blit(
         &mut self,
-        blitter: &TextureBlitter,
         source: &wgpu::TextureView,
-        destination: &wgpu::TextureView,
+        destination: &wgpu::Texture,
         settings: BlitSettings,
     ) -> Result<()> {
+        let blitter = self.store.blitter(self.gpu, destination.format())?;
         let params = self.upload_buffer(wgpu::BufferUsages::UNIFORM, &settings.uniform_bytes())?;
         blitter.blit(
             &self.gpu.device,
             self.frame.encoder(),
             source,
-            destination,
-            settings.source_is_srgb,
+            &mip_view(destination, 0),
+            &settings,
             &params,
         );
         Ok(())

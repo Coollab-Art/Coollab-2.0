@@ -3,7 +3,7 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
-use utils::Rect;
+use utils::{ImageSize, Rect};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, ColorTargetState, ColorWrites,
@@ -28,6 +28,16 @@ pub struct BlitSettings {
 }
 
 impl BlitSettings {
+    /// Fills a destination of `size` from a source of the same size: Nearest
+    /// copies texels exactly.
+    pub fn exact_copy(size: ImageSize) -> Self {
+        Self {
+            destination_rect: Rect::from_size(size),
+            filter: FilterMode::Nearest,
+            source_is_srgb: false,
+        }
+    }
+
     /// The parameters [`TextureBlitter::blit`] binds, to upload in a
     /// `UNIFORM` buffer.
     pub fn uniform_bytes(&self) -> [u8; size_of::<BlitParams>()] {
@@ -48,7 +58,7 @@ impl BlitSettings {
 /// padded to a 16-byte multiple).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct BlitParams {
+pub(crate) struct BlitParams {
     rect: [f32; 4],
     filter_mode: u32,
     _padding: [u32; 3],
@@ -169,15 +179,15 @@ impl TextureBlitter {
     /// - `encoder` - A [`CommandEncoder`]
     /// - `source` - A [`TextureView`] that gets copied. The format does not matter.
     /// - `destination` - A [`TextureView`] that gets the data copied from the `source`. It has to be the same format as the format specified in [`TextureBlitter::new`]
-    /// - `source_is_srgb` - As [`BlitSettings::source_is_srgb`].
-    /// - `params` - A `UNIFORM` buffer holding the settings' [`BlitSettings::uniform_bytes`].
+    /// - `settings` - How it blits; `params` holds their [`BlitSettings::uniform_bytes`].
+    /// - `params` - A `UNIFORM` buffer.
     pub fn blit(
         &self,
         device: &Device,
         encoder: &mut CommandEncoder,
         source: &TextureView,
         destination: &TextureView,
-        source_is_srgb: bool,
+        settings: &BlitSettings,
         params: &Buffer,
     ) {
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
@@ -211,7 +221,7 @@ impl TextureBlitter {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let pipeline = if source_is_srgb {
+        let pipeline = if settings.source_is_srgb {
             // Falls back to the normal pipeline if destination is not sRGB (no conversion needed)
             self.srgb_to_linear_pipeline
                 .as_ref()

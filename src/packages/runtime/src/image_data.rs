@@ -148,7 +148,7 @@ impl ImageData {
                 let (width, height) = cpu.0.dimensions();
                 ImageSize::new(width, height)
             }
-            ImageContent::Gpu(texture) => ImageSize::new(texture.width(), texture.height()),
+            ImageContent::Gpu(texture) => Ok(texture.spec().size),
         }
     }
 
@@ -171,33 +171,29 @@ impl ImageData {
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
 
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
-        match &self.content {
-            ImageContent::Gpu(texture) => self.resized_gpu(
-                key(ResizedOn::Gpu),
-                texture,
-                target_size,
-                destination_rect,
-                settings.filter,
-                ctx,
-            ),
+        let texture = match &self.content {
+            ImageContent::Gpu(texture) => texture.clone(),
             ImageContent::Cpu(cpu) => match self.existing_upload(ctx) {
-                Some(texture) => self.resized_gpu(
-                    key(ResizedOn::Gpu),
-                    &texture,
-                    target_size,
-                    destination_rect,
-                    settings.filter,
-                    ctx,
-                ),
-                None => self.resized_cpu(
-                    key(ResizedOn::Cpu),
-                    cpu,
-                    target_size,
-                    destination_rect,
-                    settings.filter,
-                ),
+                Some(upload) => upload,
+                None => {
+                    return self.resized_cpu(
+                        key(ResizedOn::Cpu),
+                        cpu,
+                        target_size,
+                        destination_rect,
+                        settings.filter,
+                    );
+                }
             },
-        }
+        };
+        self.resized_gpu(
+            key(ResizedOn::Gpu),
+            &texture,
+            target_size,
+            destination_rect,
+            settings.filter,
+            ctx,
+        )
     }
 
     /// The image an op writes, as `required`, under `key`, the op's output
@@ -330,8 +326,6 @@ impl ImageData {
             mip_level_count: max_mip_levels(target_size),
         })?;
 
-        let blitter = ctx.blitter(source.format())?;
-
         let destination_view = mip_view(&destination, 0);
 
         // Clear destination first; the subsequent blit writes only `destination_rect`.
@@ -355,9 +349,8 @@ impl ImageData {
             });
 
         ctx.blit(
-            &blitter,
             &source.create_view(&Default::default()),
-            &destination_view,
+            &destination,
             BlitSettings {
                 destination_rect,
                 filter: filter.to_wgpu(),
@@ -559,8 +552,6 @@ pub struct PendingReadback {
     buffer: PooledBuffer,
     device: wgpu::Device,
     size: ImageSize,
-    unpadded_bytes_per_row: u32,
-    padded_bytes_per_row: u32,
     /// `None` until the first poll asks for the mapping.
     mapping: Option<Arc<Mutex<Mapping>>>,
     /// A mapping was asked for and the buffer not unmapped since: it must
@@ -628,7 +619,8 @@ impl PendingReadback {
 
     /// The part of the buffer the rows were copied into.
     fn read_rows(&self) -> wgpu::BufferSlice<'_> {
-        let len = u64::from(self.padded_bytes_per_row) * u64::from(self.size.height());
+        let (_, padded_bytes_per_row) = readback_bytes_per_row(self.size);
+        let len = u64::from(padded_bytes_per_row) * u64::from(self.size.height());
         self.buffer.slice(..len)
     }
 
@@ -639,10 +631,11 @@ impl PendingReadback {
             .get_mapped_range()
             .context("reading the mapped readback buffer")?;
         // Strip row padding
+        let (unpadded_bytes_per_row, padded_bytes_per_row) = readback_bytes_per_row(self.size);
         let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
-        for row in data.chunks_exact(self.padded_bytes_per_row as usize) {
+        for row in data.chunks_exact(padded_bytes_per_row as usize) {
             pixels.extend_from_slice(
-                row.get(..self.unpadded_bytes_per_row as usize)
+                row.get(..unpadded_bytes_per_row as usize)
                     .internal_context("a padded row is shorter than the pixels it holds")?,
             );
         }
@@ -727,7 +720,6 @@ fn submit_gpu_readback(
     texture: &PooledTexture,
 ) -> Result<PendingReadback> {
     let size = texture.spec().size;
-    let (width, height) = (size.width(), size.height());
 
     // Copy to our texture to make sure it's in the right format
     let staging_texture = ctx.acquire_texture(&TextureSpec {
@@ -737,51 +729,33 @@ fn submit_gpu_readback(
         mip_level_count: 1,
     })?;
 
-    let blitter = ctx.blitter(wgpu::TextureFormat::Rgba8Unorm)?;
     ctx.blit(
-        &blitter,
         &texture.create_view(&Default::default()),
-        &staging_texture.create_view(&Default::default()),
-        BlitSettings {
-            destination_rect: Rect::from_size(size),
-            // Same-size blit: Nearest copies texels exactly.
-            filter: wgpu::FilterMode::Nearest,
-            source_is_srgb: false,
-        },
+        &staging_texture,
+        BlitSettings::exact_copy(size),
     )?;
 
     // Copy to the buffer to get the pixels on the CPU
-    let bytes_per_pixel = 4u32;
-    let unpadded_bytes_per_row = width * bytes_per_pixel;
-    let padded_bytes_per_row = padded_bytes_per_row(unpadded_bytes_per_row);
+    let (_, padded_bytes_per_row) = readback_bytes_per_row(size);
     let buffer = ctx.store.acquire_buffer(
         ctx.gpu,
         &BufferSpec {
-            size: padded_buffer_size(padded_bytes_per_row as usize * height as usize),
+            size: padded_buffer_size(padded_bytes_per_row as usize * size.height() as usize),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         },
     )?;
 
     ctx.frame.encoder().copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: &staging_texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
+        staging_texture.as_image_copy(),
         wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
             layout: wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(padded_bytes_per_row),
-                rows_per_image: Some(height),
+                rows_per_image: Some(size.height()),
             },
         },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
+        staging_texture.size(),
     );
 
     ctx.frame.flush()?;
@@ -790,11 +764,16 @@ fn submit_gpu_readback(
         buffer,
         device: ctx.gpu.device.clone(),
         size,
-        unpadded_bytes_per_row,
-        padded_bytes_per_row,
         mapping: None,
         is_mapping: false,
     })
+}
+
+/// What a row of a readback's RGBA8 pixels of `size` takes, then what it
+/// takes in the buffer, aligned for the copy.
+fn readback_bytes_per_row(size: ImageSize) -> (u32, u32) {
+    let unpadded = size.width() * 4;
+    (unpadded, padded_bytes_per_row(unpadded))
 }
 
 /// `source` copied on the GPU into a fresh texture `required` allows, which a
@@ -806,7 +785,6 @@ fn copied(
     required: TextureRequirement,
     ctx: &mut FrameContext<'_>,
 ) -> Result<PooledTexture> {
-    let size = source.spec().size;
     let features = ctx.gpu.device.features();
 
     // `copy_texture_to_texture` when the formats match and the source allows
@@ -823,24 +801,13 @@ fn copied(
         ctx.frame.encoder().copy_texture_to_texture(
             source.as_image_copy(),
             destination.as_image_copy(),
-            wgpu::Extent3d {
-                width: size.width(),
-                height: size.height(),
-                depth_or_array_layers: 1,
-            },
+            source.size(),
         );
     } else {
-        let blitter = ctx.blitter(required.format)?;
         ctx.blit(
-            &blitter,
             &source.create_view(&Default::default()),
-            &mip_view(&destination, 0),
-            BlitSettings {
-                destination_rect: Rect::from_size(size),
-                // Same-size blit: Nearest copies texels exactly.
-                filter: wgpu::FilterMode::Nearest,
-                source_is_srgb: false,
-            },
+            &destination,
+            BlitSettings::exact_copy(source.spec().size),
         )?;
     }
     Ok(destination)
@@ -989,9 +956,25 @@ fn write_cpu_pixels(
     let image: &image::DynamicImage = cpu.0.as_ref();
     let (width, height) = image.dimensions();
     let size = ImageSize::new_clamped(width, height);
-    let (bytes, bytes_per_pixel) = convert_image_to_format(image, format)?;
-    ctx.frame
-        .write_texture(texture, &bytes, bytes_per_pixel * size.width(), size)
+    let mut write = |rows: &[u8], bytes_per_pixel: u32| {
+        ctx.frame
+            .write_texture(texture, rows, bytes_per_pixel * size.width(), size)
+    };
+    // Borrowed when the image already is in the texture's layout, converted
+    // otherwise.
+    match format {
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => match image {
+            image::DynamicImage::ImageRgba8(rgba) => write(rgba.as_raw(), 4),
+            _ => write(image.to_rgba8().as_raw(), 4),
+        },
+        wgpu::TextureFormat::Rgba32Float => match image {
+            image::DynamicImage::ImageRgba32F(rgba) => write(bytemuck::cast_slice(rgba.as_raw()), 16),
+            _ => write(bytemuck::cast_slice(image.to_rgba32f().as_raw()), 16),
+        },
+        _ => Err(unsupported_error!(
+            "the texture format {format:?} cannot be converted from the CPU to the GPU yet"
+        )),
+    }
 }
 
 /// The texture CPU pixels of `size` are uploaded into.
@@ -1031,26 +1014,6 @@ fn writable_spec(
         },
         features,
     )
-}
-
-/// Returns (raw bytes in the requested GPU format, bytes_per_pixel).
-fn convert_image_to_format(
-    image: &image::DynamicImage,
-    format: wgpu::TextureFormat,
-) -> Result<(Vec<u8>, u32)> {
-    match format {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
-            let rgba = image.to_rgba8(); // TODO(Image) we could avoid the copy if it's already in the right format
-            Ok((rgba.into_raw(), 4))
-        }
-        wgpu::TextureFormat::Rgba32Float => {
-            let rgba = image.to_rgba32f();
-            Ok((bytemuck::cast_slice(rgba.as_raw()).to_vec(), 16))
-        }
-        _ => Err(unsupported_error!(
-            "the texture format {format:?} cannot be converted from the CPU to the GPU yet"
-        )),
-    }
 }
 
 #[cfg(test)]
