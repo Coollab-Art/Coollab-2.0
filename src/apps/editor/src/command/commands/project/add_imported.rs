@@ -3,9 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{
-    AuthoredNode, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode,
-};
+use crate::document::{AuthoredNode, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode};
 use crate::project::{Imported, ImportedContent, PlaceAt};
 use coollab_scenes::FileSource;
 use image_file::ImageSource;

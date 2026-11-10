@@ -355,7 +355,11 @@ mod tests {
         ];
         for (index, first) in zeros.iter().enumerate() {
             for second in zeros.iter().skip(index + 1) {
-                assert_ne!(hash_of([first]), hash_of([second]), "{first:?} and {second:?}");
+                assert_ne!(
+                    hash_of([first]),
+                    hash_of([second]),
+                    "{first:?} and {second:?}"
+                );
             }
         }
     }

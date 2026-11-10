@@ -968,7 +968,9 @@ fn write_cpu_pixels(
             _ => write(image.to_rgba8().as_raw(), 4),
         },
         wgpu::TextureFormat::Rgba32Float => match image {
-            image::DynamicImage::ImageRgba32F(rgba) => write(bytemuck::cast_slice(rgba.as_raw()), 16),
+            image::DynamicImage::ImageRgba32F(rgba) => {
+                write(bytemuck::cast_slice(rgba.as_raw()), 16)
+            }
             _ => write(bytemuck::cast_slice(image.to_rgba32f().as_raw()), 16),
         },
         _ => Err(unsupported_error!(
@@ -1021,7 +1023,6 @@ mod tests {
     use super::*;
     use crate::Runtime;
     use crate::gpu::cache_store::texture_bytes;
-
 
     fn red(key: u8) -> ImageData {
         ImageData::flat_color(Key::of(&key), 1., 0., 0., 1., ImageSize::new(4, 4).unwrap())

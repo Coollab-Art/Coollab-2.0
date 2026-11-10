@@ -1130,12 +1130,8 @@ fn two_calls_of_one_function_keep_two_states() {
 fn a_call_is_never_published() {
     let runtime = Runtime::new_headless().unwrap();
     let module = two_calls_of_one_scene();
-    let loaded = LoadedModule::load(
-        &runtime.handle(),
-        module,
-        &mut SimulationState::new(),
-    )
-    .unwrap();
+    let loaded =
+        LoadedModule::load(&runtime.handle(), module, &mut SimulationState::new()).unwrap();
     let publishes = &loaded.entry_plan().publishes;
     assert!(!publishes[0] && !publishes[1] && !publishes[2]);
 }

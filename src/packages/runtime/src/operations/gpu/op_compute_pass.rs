@@ -144,7 +144,6 @@ impl OpComputePass {
     }
 }
 
-
 impl OpTraits for OpComputePass {
     const TRAITS: Traits<Self> = Traits {
         sink: false,

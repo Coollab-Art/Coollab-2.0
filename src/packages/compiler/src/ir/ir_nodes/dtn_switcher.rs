@@ -1,9 +1,7 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
 use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
-use crate::ir::{
-    DtnConstant, DtnFlatColorImage, DtnRenderSize, IntoIrNode, IrGraph, IrNode,
-};
+use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::*;
 use values::prelude::{ColorValue, FloatMetadata, ValueMetadata};

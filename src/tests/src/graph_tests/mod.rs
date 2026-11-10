@@ -17,18 +17,18 @@ mod switcher;
 mod text;
 
 use crate::Result;
+use crate::load_variants::load_variants;
+use crate::test_definition::{Source, TestDef};
+use crate::test_kind::Kind;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{DtyImage, DtyImageSize};
-use values::prelude::*;
-use crate::load_variants::load_variants;
-use crate::test_definition::{Source, TestDef};
-use crate::test_kind::Kind;
 use std::path::{Path, PathBuf};
 use utils::user_error;
+use values::prelude::*;
 
 /// The graph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then

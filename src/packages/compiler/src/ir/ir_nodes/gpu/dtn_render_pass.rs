@@ -1,9 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::ir_nodes::gpu::{BindingSlot, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{
-    ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin,
-};
+use crate::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin};
 use runtime::operations::prelude::*;
 use utils::{Result, unsupported_error};
 

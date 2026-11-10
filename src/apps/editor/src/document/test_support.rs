@@ -3,9 +3,9 @@
 
 use super::*;
 use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
-use utils::Error;
 use egui::Pos2;
 use egui_noodle::Wire;
+use utils::Error;
 
 /// Declares an audio input *before* the image one, so a translation that
 /// used positions in `meta.INPUTS` would wire the image to the wrong pin:
@@ -108,8 +108,7 @@ pub fn entry_id(name: &str) -> SceneInLibraryId {
 
 /// The library file `name` holding the ISF `source`, and its warnings.
 pub fn isf_entry(name: &str, source: &str) -> (SceneInLibrary, Vec<Error>) {
-    SceneInLibrary::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source)
-        .unwrap()
+    SceneInLibrary::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source).unwrap()
 }
 
 pub fn library() -> SceneLibrary {

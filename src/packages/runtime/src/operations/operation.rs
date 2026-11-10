@@ -222,7 +222,11 @@ impl Operation {
     }
 
     /// See `Traits::predicted_calls`.
-    pub(crate) fn predicted_calls(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<PredictedCalls> {
+    pub(crate) fn predicted_calls(
+        &self,
+        op: OpIndex,
+        ctx: &KeyContext<'_>,
+    ) -> Result<PredictedCalls> {
         for_each_operation!(self, operation => (operation.traits().predicted_calls)(operation, op, ctx))
     }
 

@@ -249,7 +249,11 @@ impl SimulationState {
 
     /// What the call at `path`, running `function`, kept, to read: a fresh
     /// memory when it kept nothing.
-    pub(super) fn call_memory(&self, path: &CallPath, function: &LoadedFunction) -> Cow<'_, CallMemory> {
+    pub(super) fn call_memory(
+        &self,
+        path: &CallPath,
+        function: &LoadedFunction,
+    ) -> Cow<'_, CallMemory> {
         match self.calls.get(path) {
             Some(memory) => Cow::Borrowed(memory),
             None => Cow::Owned(function.fresh_memory()),
@@ -258,7 +262,11 @@ impl SimulationState {
 
     /// What the call at `path`, running `function`, kept, taken for a step
     /// to change and put back: a fresh memory when it kept nothing.
-    pub(super) fn take_call_memory(&mut self, path: &CallPath, function: &LoadedFunction) -> CallMemory {
+    pub(super) fn take_call_memory(
+        &mut self,
+        path: &CallPath,
+        function: &LoadedFunction,
+    ) -> CallMemory {
         self.calls
             .remove(path)
             .unwrap_or_else(|| function.fresh_memory())

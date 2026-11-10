@@ -272,7 +272,12 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
         let mut document = Document::new();
         let scene = copy(
             &mut document,
-            &entry(root.path(), "a.fs", TWO_TEXTURES, &[("noise.png", "same"), ("grain.png", "same")]),
+            &entry(
+                root.path(),
+                "a.fs",
+                TWO_TEXTURES,
+                &[("noise.png", "same"), ("grain.png", "same")],
+            ),
             None,
         );
         assert_eq!(
@@ -283,7 +288,12 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
 
         copy(
             &mut document,
-            &entry(root.path(), "a.fs", TWO_TEXTURES, &[("noise.png", "noise"), ("grain.png", "grain")]),
+            &entry(
+                root.path(),
+                "a.fs",
+                TWO_TEXTURES,
+                &[("noise.png", "noise"), ("grain.png", "grain")],
+            ),
             Some(scene),
         );
         let noise = imported(&document, scene, "noise.png");
@@ -301,14 +311,28 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     fn isfs_share_an_image_until_one_changes_it() {
         let root = tempfile::tempdir().unwrap();
         let mut document = Document::new();
-        let first = copy(&mut document, &entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "old")]), None);
-        let second = copy(&mut document, &entry(root.path(), "b.fs", TEXTURED, &[("noise.png", "old")]), None);
-        assert_eq!(imported(&document, first, "noise.png"), imported(&document, second, "noise.png"));
+        let first = copy(
+            &mut document,
+            &entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "old")]),
+            None,
+        );
+        let second = copy(
+            &mut document,
+            &entry(root.path(), "b.fs", TEXTURED, &[("noise.png", "old")]),
+            None,
+        );
+        assert_eq!(
+            imported(&document, first, "noise.png"),
+            imported(&document, second, "noise.png")
+        );
         assert_eq!(document.assets.len(), 1);
 
         let changed = entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "new")]);
         copy(&mut document, &changed, Some(first));
-        assert_ne!(imported(&document, first, "noise.png"), imported(&document, second, "noise.png"));
+        assert_ne!(
+            imported(&document, first, "noise.png"),
+            imported(&document, second, "noise.png")
+        );
         assert_eq!(document.assets.len(), 2);
     }
 
@@ -318,7 +342,11 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     fn an_unshared_image_is_overwritten_by_an_update() {
         let root = tempfile::tempdir().unwrap();
         let mut document = Document::new();
-        let scene = copy(&mut document, &entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "old")]), None);
+        let scene = copy(
+            &mut document,
+            &entry(root.path(), "a.fs", TEXTURED, &[("noise.png", "old")]),
+            None,
+        );
         let asset = imported(&document, scene, "noise.png");
         let before = document.assets[&asset].clone();
 

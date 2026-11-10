@@ -403,7 +403,6 @@ impl JobTable {
         lock(&self.0).insert_started(key, &started, Instant::now());
         started
     }
-
 }
 
 impl JobTableEntries {

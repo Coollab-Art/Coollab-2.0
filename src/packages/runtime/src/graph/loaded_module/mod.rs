@@ -13,10 +13,10 @@ use crate::graph::op_inputs::CallArguments;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
+use crate::runtime_handle::RuntimeHandle;
 use call_pull::CallPull;
 use loaded_function::LoadedFunction;
 use std::borrow::Cow;
-use crate::runtime_handle::RuntimeHandle;
 use utils::ignore_poison;
 use variables::prelude::Blackboard;
 
@@ -72,7 +72,6 @@ impl PredictedOutput {
         starts_jobs: false,
     };
 }
-
 
 /// What an op running inside a call reaches of its simulation: the module
 /// to call into, and the state kept under its call path - to change in a
@@ -170,12 +169,13 @@ impl LoadedModule {
                     // made where a frame makes them.
                     let makes_calls = id == self.module.entry();
                     let memory = Cow::Owned(function.fresh_memory());
-                    CallPull::new(function, CallPath::entry(), CallArguments::Passed(&[]), memory).warm_up(
-                        self,
-                        makes_calls,
-                        state,
-                        &mut shared,
-                    )?;
+                    CallPull::new(
+                        function,
+                        CallPath::entry(),
+                        CallArguments::Passed(&[]),
+                        memory,
+                    )
+                    .warm_up(self, makes_calls, state, &mut shared)?;
                     std::mem::take(ignore_poison(state.executed.get_mut()))
                 };
                 // The function's own: what its calls ran is under their paths.
@@ -277,8 +277,13 @@ impl LoadedModule {
         // argument keys) to the callee's keys and statuses, which the call
         // then starts from, would key it once - once a step changing what
         // the keys read (a switcher's version) invalidates it.
-        CallPull::new(function, path, CallArguments::Predicted(argument_keys), memory)
-            .predict_output(self, state, pull, shared)
+        CallPull::new(
+            function,
+            path,
+            CallArguments::Predicted(argument_keys),
+            memory,
+        )
+        .predict_output(self, state, pull, shared)
     }
 }
 

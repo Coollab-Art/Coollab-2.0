@@ -11,8 +11,7 @@ use super::state::{CallMemory, CallPath, PullKind, SimulationState, StateAccess}
 use super::{CallScope, LoadedModule, PredictedOutput, Pulled, PulledOutput};
 use crate::gpu::cache_store::KeyAsked;
 use crate::graph::key_pass::{
-    KeyContext, PredictedArgument, PredictedCall, PredictedCalls, op_key,
-    with_callee_leaves,
+    KeyContext, PredictedArgument, PredictedCall, PredictedCalls, op_key, with_callee_leaves,
 };
 use crate::graph::op_inputs::{CallArguments, kept_outputs};
 use crate::jobs::{EvaluationMode, JobStatus, Placeholder};
@@ -469,7 +468,12 @@ impl<'a> CallPull<'a> {
     /// in `Live`, its own outputs from before, else its placeholder. Pending
     /// otherwise. Marks the pull, and its jobs, loading when something
     /// stands in.
-    fn stand_in(&mut self, op: OpIndex, state: &SimulationState, shared: &SharedContext<'_>) -> OpStatus {
+    fn stand_in(
+        &mut self,
+        op: OpIndex,
+        state: &SimulationState,
+        shared: &SharedContext<'_>,
+    ) -> OpStatus {
         if shared.jobs.mode == EvaluationMode::Await {
             return OpStatus::Pending;
         }
@@ -624,7 +628,8 @@ impl<'a> CallPull<'a> {
     /// kept, found: a warm-up does not run it again.
     fn find_published(&mut self, state: &SimulationState, shared: &SharedContext<'_>) {
         for index in 0..self.ops.len() {
-            if let (Some(key), true) = (self.ops[index].status.key(), self.publishes(OpIndex(index)))
+            if let (Some(key), true) =
+                (self.ops[index].status.key(), self.publishes(OpIndex(index)))
                 && let Some(found) = state.find_in(shared.store, key)
             {
                 self.ops[index].found = Some(found);
@@ -837,7 +842,9 @@ impl<'a> CallPull<'a> {
     ) -> Result<()> {
         let operation = &self.function.function.operations[op.0];
         let RunsAs::Job(job_op) = operation.runs_as() else {
-            return Err(internal_error!("operation {op:?} starts a job but is not one"));
+            return Err(internal_error!(
+                "operation {op:?} starts a job but is not one"
+            ));
         };
         let (job, _) = self.run_in_context(module, state, op, key, shared, |ctx| {
             job_op.job(ctx).with_context(|| failure_context(operation))

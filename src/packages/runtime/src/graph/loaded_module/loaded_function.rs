@@ -256,7 +256,8 @@ impl ExecutionPlan {
         let reachable_in_render = reachable_ops(function, &is_output);
         let (consumers, output_last_reader) = readers(function, &reachable);
         let publishes = publishing_ops(function, &reachable, &is_root, &consumers, &op_leaves);
-        let handed_over_to = handed_over_outputs(function, output_last_reader, &is_root, &publishes);
+        let handed_over_to =
+            handed_over_outputs(function, output_last_reader, &is_root, &publishes);
         let operands: Vec<Vec<OpIndex>> = function
             .operations
             .iter()

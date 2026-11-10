@@ -71,16 +71,17 @@ impl WindowOutput {
                 .catch_errors("create the window output's blitter", || {
                     TextureBlitter::new(&ctx.gpu.device, swapchain_format)
                 })?,
-            blit_params: ctx
-                .gpu
-                .catch_errors("create the window output's blit parameters", || {
+            blit_params: ctx.gpu.catch_errors(
+                "create the window output's blit parameters",
+                || {
                     ctx.gpu.device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("WindowOutput blit parameters"),
                         size: size_of::<BlitParams>() as wgpu::BufferAddress,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     })
-                })?,
+                },
+            )?,
         })
     }
 }

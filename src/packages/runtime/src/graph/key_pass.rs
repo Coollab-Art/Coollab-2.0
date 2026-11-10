@@ -228,7 +228,10 @@ impl KeyContext<'_> {
     /// `pin`'s value when the key pass can read it before anything runs: a
     /// constant, a variable, the render size. `None` for an op's output, or
     /// an argument, which a call planned ahead of time has not been passed.
-    pub(crate) fn resolve_before_running<T: PinType>(&self, pin: &InputPin<T>) -> Option<Result<T::Output>> {
+    pub(crate) fn resolve_before_running<T: PinType>(
+        &self,
+        pin: &InputPin<T>,
+    ) -> Option<Result<T::Output>> {
         let OutputPinRef::Source(index) = pin.from else {
             return None;
         };

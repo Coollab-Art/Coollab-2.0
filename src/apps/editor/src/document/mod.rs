@@ -541,7 +541,15 @@ mod tests {
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
         assert_eq!(document.graph().wires().len(), 1);
-        assert!(document.node(post).unwrap().payload.input_pins().next().is_some());
+        assert!(
+            document
+                .node(post)
+                .unwrap()
+                .payload
+                .input_pins()
+                .next()
+                .is_some()
+        );
     }
 
     /// Two placements of one scene must not share a variable-ID scope.

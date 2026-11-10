@@ -1,8 +1,6 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{
-    InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction,
-};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;

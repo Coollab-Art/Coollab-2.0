@@ -776,8 +776,10 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
         decode.data.connect(bytes);
         graph.add_node(decode)
     });
-    let mut match_option =
-        DtnMatchOption::<DtyBytes, DtyImage>::new(Box::new(decoded), Box::new(DtnDefaultFont::new()));
+    let mut match_option = DtnMatchOption::<DtyBytes, DtyImage>::new(
+        Box::new(decoded),
+        Box::new(DtnDefaultFont::new()),
+    );
     match_option.option.connect(file);
     let image = graph.add_node(match_option);
     graph.set_output(image);

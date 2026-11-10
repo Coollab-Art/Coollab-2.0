@@ -13,8 +13,8 @@ use crate::graph_tests;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
-use runtime::operations::prelude::DtyFontSystem;
 use compiler::text::DtnLoadFont;
+use runtime::operations::prelude::DtyFontSystem;
 use values::prelude::*;
 
 graph_tests!(

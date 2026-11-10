@@ -9,8 +9,8 @@
 //! becoming three different "correct" pictures.
 
 use crate::Result;
-use crate::graph_tests::load_horizontal_pattern;
 use crate::graph_tests::horizontal_pattern;
+use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
