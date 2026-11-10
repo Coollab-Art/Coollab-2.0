@@ -11,7 +11,7 @@ use super::state::{CallMemory, CallPath, PullKind, SimulationState, StateAccess}
 use super::{CallScope, LoadedModule, PredictedOutput, Pulled, PulledOutput};
 use crate::gpu::cache_store::KeyAsked;
 use crate::graph::key_pass::{
-    KeyContext, PredictedArgument, PredictedCall, PredictedCalls, op_key, predicted_calls,
+    KeyContext, PredictedArgument, PredictedCall, PredictedCalls, op_key,
     with_callee_leaves,
 };
 use crate::graph::op_inputs::{CallArguments, kept_outputs};
@@ -341,7 +341,7 @@ impl<'a> CallPull<'a> {
                 // Nothing stands in for anything: a call is current, or
                 // pending, which the op learns as it makes it.
                 EvaluationMode::Await => PredictedCalls::Known(Vec::new()),
-                EvaluationMode::Live => predicted_calls(op, operation, &ctx)?,
+                EvaluationMode::Live => operation.predicted_calls(op, &ctx)?,
             };
             (key, calls)
         };

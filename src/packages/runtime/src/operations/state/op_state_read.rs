@@ -15,6 +15,23 @@ pub struct OpStateRead {
 impl OpStateRead {
     /// The call slot of the state's initial-value function, its only one.
     pub(crate) const INITIAL_SLOT: usize = 0;
+
+    /// Its call to the initial-value function on a miss, none on a hit.
+    /// Unknown when `steps_ago` is not known before the pull runs.
+    fn predicted_calls(&self, ctx: &KeyContext<'_>) -> Result<PredictedCalls> {
+        let Some(steps_ago) = ctx.resolve_before_running(&self.steps_ago) else {
+            return Ok(PredictedCalls::Unknown);
+        };
+        let is_hit = sampled_state(self, steps_ago?.0, ctx)?.is_some();
+        Ok(PredictedCalls::Known(if is_hit {
+            Vec::new()
+        } else {
+            vec![PredictedCall {
+                slot: Self::INITIAL_SLOT,
+                arguments: Vec::new(),
+            }]
+        }))
+    }
 }
 
 impl Execute for OpStateRead {
@@ -57,7 +74,15 @@ impl OpTraits for OpStateRead {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::StateRead,
+        key_kind: |op| KeyKind::StateRead(op),
+        // With its state's declaration, so two functions whose reads differ
+        // only in their initial value key differently in the store every
+        // simulation shares.
+        config_key: |op, function| Ok(Key::of(&(op, function.state(op.id)?))),
+        // The state's initial is declared by the function holding the read
+        // (`229-State Across Recompiles.md`).
+        call_slots: |op, function| Ok(CallSlots::Fixed(vec![function.state(op.id)?.initial])),
+        predicted_calls: |op, _, ctx| op.predicted_calls(ctx),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

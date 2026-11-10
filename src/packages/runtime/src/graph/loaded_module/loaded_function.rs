@@ -109,7 +109,7 @@ impl LoadedFunction {
         let config_keys = function
             .operations
             .iter()
-            .map(|operation| config_key(&function, operation))
+            .map(|operation| operation.config_key(&function))
             .collect::<Result<_>>()?;
         let constant_keys = function
             .sources
@@ -127,7 +127,7 @@ impl LoadedFunction {
             .operations
             .iter()
             .map(|operation| {
-                let ids = operation.call_slots(&function)?.functions();
+                let ids = operation.call_slots(&function)?.into_functions();
                 ids.into_iter().map(&callee).collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
@@ -157,17 +157,7 @@ impl LoadedFunction {
     }
 }
 
-/// `operation`'s configuration. A state read's includes its state's
-/// declaration, so two functions whose reads differ only in their initial
-/// value key differently in the store every simulation shares.
-fn config_key(function: &Function, operation: &Operation) -> Result<Key> {
-    match operation {
-        Operation::StateRead(read) => Ok(Key::of(&(operation, function.state(read.id)?))),
-        _ => Ok(Key::of(operation)),
-    }
-}
-
-/// What the functions each op calls read from outside their arguments.
+// What the functions each op calls read from outside their arguments.
 fn callee_leaves(callees: &[Vec<&LoadedFunction>]) -> Vec<Vec<ExternalLeaf>> {
     callees
         .iter()

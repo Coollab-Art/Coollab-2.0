@@ -11,7 +11,9 @@ pub use data::*;
 pub use execute::*;
 pub use gpu_context::*;
 pub use key::*;
-pub(crate) use key_pass::KeyKind;
+pub(crate) use key_pass::{
+    KeyContext, KeyKind, PredictedArgument, PredictedCall, PredictedCalls, sampled_state,
+};
 pub use loaded_module::*;
 pub use op_inputs::*;
 pub use state_store::*;

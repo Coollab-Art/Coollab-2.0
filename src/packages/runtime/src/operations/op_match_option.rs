@@ -21,11 +21,6 @@ pub struct OpMatchOption {
 impl OpMatchOption {
     pub(crate) const SOME_SLOT: usize = 0;
     pub(crate) const NONE_SLOT: usize = 1;
-
-    /// The function each call slot runs, `SOME_SLOT` then `NONE_SLOT`.
-    pub(crate) fn slot_functions(&self) -> Vec<FunctionId> {
-        vec![self.some, self.none]
-    }
 }
 
 impl Execute for OpMatchOption {
@@ -58,6 +53,15 @@ impl OpTraits for OpMatchOption {
         reads_files: false,
         placeholder_while_pending: |op| op.placeholder_while_pending,
         key_kind: |_| KeyKind::Pure,
+        config_key: |op, _| Ok(Key::of(op)),
+        // `SOME_SLOT` then `NONE_SLOT`.
+        call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.some, op.none])),
+        // Which case runs is read off the option, which the pull computes:
+        // in `Live`, a match with a case that may run jobs is volatile, so it
+        // and its readers are keyed anew every pull.
+        // TODO(Runtime) The lazy pull ("C", `Runtime.md` in the vault)
+        // decides the match when it reaches it, with the option at hand.
+        predicted_calls: |_, _, _| Ok(PredictedCalls::Unknown),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

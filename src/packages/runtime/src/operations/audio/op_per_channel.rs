@@ -55,6 +55,11 @@ impl OpTraits for OpPerChannel {
         reads_files: false,
         placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Pure,
+        config_key: |op, _| Ok(Key::of(op)),
+        // Called at the slot of each channel.
+        call_slots: |op, _| Ok(CallSlots::Repeated(op.body)),
+        // How many channels it calls for is known once the buffer is.
+        predicted_calls: |_, _, _| Ok(PredictedCalls::Unknown),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

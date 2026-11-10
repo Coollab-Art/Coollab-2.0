@@ -34,9 +34,9 @@ pub struct Transition {
 /// The transition's clock reading and duration, which only a switcher with a
 /// transition reads.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct TransitionTiming {
-    pub now_in_seconds: f64,
-    pub duration_in_seconds: f64,
+struct TransitionTiming {
+    now_in_seconds: f64,
+    duration_in_seconds: f64,
 }
 
 impl Transition {
@@ -97,27 +97,31 @@ impl SwitcherState {
 /// What a switcher shows in a run: the scene selected, and while a
 /// crossfade is under way, the scene fading out and how far along it is.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ScenesShown {
-    pub incoming: usize,
-    pub outgoing: Option<(usize, f64)>,
-    /// The crossfade under way, started by this run if it switches.
-    crossfade: Option<Crossfade>,
+struct ScenesShown {
+    incoming: usize,
+    /// The crossfade under way, started by this run if it switches, and how
+    /// far along it is.
+    crossfade: Option<(Crossfade, f64)>,
+}
+
+impl ScenesShown {
+    /// The scene fading out and how far along the crossfade is.
+    fn outgoing(&self) -> Option<(usize, f64)> {
+        self.crossfade
+            .map(|(crossfade, progress)| (crossfade.from_scene, progress))
+    }
 }
 
 impl OpSwitcher {
-    /// The call slot of the scene at `index`: each scene keeps its own state.
-    pub(crate) fn scene_slot(index: usize) -> usize {
-        index
-    }
-
-    /// The transition's call slot, after the scenes'.
-    pub(crate) fn transition_slot(&self) -> usize {
+    /// The transition's call slot, after the scenes', each at its index:
+    /// each scene keeps its own state.
+    fn transition_slot(&self) -> usize {
         self.scenes.len()
     }
 
-    /// The function each call slot runs, indexed by `scene_slot` and
-    /// `transition_slot`.
-    pub(crate) fn slot_functions(&self) -> Vec<FunctionId> {
+    /// The function each call slot runs: the scenes, then the transition
+    /// (`transition_slot`).
+    fn slot_functions(&self) -> Vec<FunctionId> {
         let transition = self
             .transition
             .as_ref()
@@ -136,7 +140,7 @@ impl OpSwitcher {
     /// selector's value: what `execute` calls, and what the key pass plans
     /// its calls by before it runs. Only a step starts a crossfade: a render
     /// between two steps shows the one the step left.
-    pub(crate) fn scenes_shown(
+    fn scenes_shown(
         &self,
         state: Option<&SwitcherState>,
         pull: PullKind,
@@ -152,16 +156,15 @@ impl OpSwitcher {
         {
             crossfade = Some(started);
         }
-        let outgoing = match (crossfade, timing) {
+        let crossfade = match (crossfade, timing) {
             (Some(crossfade), Some(timing)) => {
-                progress(crossfade, timing).map(|progress| (crossfade.from_scene, progress))
+                progress(crossfade, timing).map(|progress| (crossfade, progress))
             }
             (Some(_), None) | (None, _) => None,
         };
         ScenesShown {
             incoming,
-            outgoing,
-            crossfade: outgoing.and(crossfade),
+            crossfade,
         }
     }
 
@@ -183,7 +186,7 @@ impl OpSwitcher {
             let scene = self.scenes.get(shown.incoming).copied();
             let state = ctx.change_switcher_state()?;
             state.active_index = Some(shown.incoming);
-            state.crossfade = shown.crossfade;
+            state.crossfade = shown.crossfade.map(|(crossfade, _)| crossfade);
             state.reset_pending = if reset_time { scene } else { None };
         } else if crossfade_ended {
             ctx.change_switcher_state()?.crossfade = None;
@@ -202,9 +205,51 @@ impl OpSwitcher {
         }
     }
 
-    /// The key of the transition's progress argument.
-    pub(crate) fn progress_key(progress: f64) -> Key {
-        Self::progress_argument(progress).key
+    /// The scenes it shows this pull, and its transition while one runs,
+    /// when its selector and its clock are known before it runs.
+    // HACK(Switcher) Planned from its state through `scenes_shown`, which
+    // its run calls too, until its PinSemantic redesign makes the selection
+    // and the crossfade arguments of its calls.
+    fn predicted_calls(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<PredictedCalls> {
+        let Some(selected) = ctx.resolve_before_running(&self.active_scene) else {
+            return Ok(PredictedCalls::Unknown);
+        };
+        let timing = match &self.transition {
+            Some(transition) => {
+                let (Some(now), Some(duration)) = (
+                    ctx.resolve_before_running(&transition.time),
+                    ctx.resolve_before_running(&transition.duration),
+                ) else {
+                    return Ok(PredictedCalls::Unknown);
+                };
+                Some(TransitionTiming {
+                    now_in_seconds: now?.time_in_seconds_f64(),
+                    duration_in_seconds: duration?.0,
+                })
+            }
+            None => None,
+        };
+        let state = ctx.state.switchers.get(&(ctx.path.clone(), op));
+        let shown = self.scenes_shown(state, ctx.pull, selected?.0, timing);
+        let scene = |index: usize| PredictedCall {
+            slot: index,
+            arguments: Vec::new(),
+        };
+        let mut calls = vec![scene(shown.incoming)];
+        if let (Some((outgoing, progress)), Some(_)) = (shown.outgoing(), &self.transition) {
+            calls.push(scene(outgoing));
+            calls.push(PredictedCall {
+                slot: self.transition_slot(),
+                // The transition's (from: the outgoing scene, to: the
+                // incoming one, progress), as `execute` passes them.
+                arguments: vec![
+                    PredictedArgument::OutputOf(1),
+                    PredictedArgument::OutputOf(0),
+                    PredictedArgument::Key(Self::progress_argument(progress).key),
+                ],
+            });
+        }
+        Ok(PredictedCalls::Known(calls))
     }
 }
 
@@ -251,13 +296,13 @@ impl Execute for OpSwitcher {
         }
 
         // Scenes are generators (no parent inputs).
-        let CallOutcome::Output(incoming) = ctx.call(Self::scene_slot(shown.incoming), &[])? else {
+        let CallOutcome::Output(incoming) = ctx.call(shown.incoming, &[])? else {
             return Ok(OpOutput::Pending);
         };
-        let Some((outgoing, progress)) = shown.outgoing else {
+        let Some((outgoing, progress)) = shown.outgoing() else {
             return Ok(OpOutput::Ready(vec![incoming.data]));
         };
-        let CallOutcome::Output(outgoing) = ctx.call(Self::scene_slot(outgoing), &[])? else {
+        let CallOutcome::Output(outgoing) = ctx.call(outgoing, &[])? else {
             return Ok(OpOutput::Pending);
         };
         let arguments = [outgoing, incoming, Self::progress_argument(progress)];
@@ -273,6 +318,9 @@ impl OpTraits for OpSwitcher {
         reads_files: false,
         placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Switcher,
+        config_key: |op, _| Ok(Key::of(op)),
+        call_slots: |op, _| Ok(CallSlots::Fixed(op.slot_functions())),
+        predicted_calls: |switcher, op, ctx| switcher.predicted_calls(op, ctx),
         audio_input_duration: |_| None,
         unsupported: || None,
     };
@@ -323,7 +371,7 @@ mod tests {
             Some(AT_TEN_SECONDS),
         );
         assert_eq!(shown.incoming, 1);
-        assert_eq!(shown.outgoing, Some((0, 0.0)));
+        assert_eq!(shown.outgoing(), Some((0, 0.0)));
     }
 
     /// A render between two steps shows what the step left: it starts no
@@ -336,7 +384,7 @@ mod tests {
             1,
             Some(AT_TEN_SECONDS),
         );
-        assert_eq!(shown.outgoing, None);
+        assert_eq!(shown.outgoing(), None);
     }
 
     #[test]
@@ -347,7 +395,7 @@ mod tests {
             started_at_in_seconds: 7.0,
         });
         let shown = switcher().scenes_shown(Some(&state), PullKind::Step, 0, Some(AT_TEN_SECONDS));
-        assert_eq!(shown.outgoing, None);
+        assert_eq!(shown.outgoing(), None);
     }
 
     /// `InputPins` reaches into a field holding pins of its own: the

@@ -1,4 +1,4 @@
-use super::key_pass::KeyKind;
+use super::key_pass::{KeyContext, KeyKind, PredictedCalls};
 use crate::jobs::{Job, Placeholder};
 use crate::prelude::*;
 use std::time::Duration;
@@ -66,7 +66,18 @@ pub(crate) struct Traits<Op> {
     /// (`228-Async Ops as Jobs.md`).
     pub placeholder_while_pending: fn(&Op) -> Option<Placeholder>,
     /// How its key is made.
-    pub key_kind: fn(&Op) -> KeyKind,
+    pub key_kind: fn(&Op) -> KeyKind<'_>,
+    /// What keys its configuration, given the function holding it: the op
+    /// itself, for most kinds (`Operation::config_key`).
+    pub config_key: fn(&Op, &Function) -> Result<Key>,
+    /// The function each of its call slots runs, given the function holding
+    /// it: the one place that says it. Executing and predicting only choose
+    /// which slots run.
+    pub call_slots: fn(&Op, &Function) -> Result<CallSlots>,
+    /// The calls it makes this pull, at its `OpIndex`, in the order it makes
+    /// them, as the key pass predicts them before it runs
+    /// (`228-Async Ops as Jobs.md`).
+    pub predicted_calls: fn(&Op, OpIndex, &KeyContext<'_>) -> Result<PredictedCalls>,
     /// How much audio it reads itself, if it reads the audio input. The
     /// functions it calls answer for themselves
     /// (`Module::max_audio_input_duration`).

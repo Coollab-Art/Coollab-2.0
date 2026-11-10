@@ -53,6 +53,9 @@ impl OpTraits for OpVideoPlayer {
         reads_files: false,
         placeholder_while_pending: |_| None,
         key_kind: |_| KeyKind::Pure,
+        config_key: |op, _| Ok(Key::of(op)),
+        call_slots: |_, _| Ok(CallSlots::None),
+        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
         audio_input_duration: |_| None,
         unsupported: video_player_unsupported,
     };

@@ -5,7 +5,7 @@
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::graph::{Execute, ExecuteJob, KeyKind, OpTraits};
+use crate::graph::{Execute, ExecuteJob, Key, KeyContext, KeyKind, OpTraits, PredictedCalls};
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
 use utils::Result;
@@ -216,68 +216,21 @@ impl Operation {
         for_each_operation!(self, op => op.label.as_deref())
     }
 
-    /// The function each of the op's call slots runs: the one place that
-    /// says it. Executing and predicting only choose which slots run. A
-    /// state read's initial is declared by `function`, the op's
-    /// (`229-State Across Recompiles.md`).
+    /// See `Traits::call_slots`.
     pub fn call_slots(&self, function: &Function) -> Result<CallSlots> {
-        Ok(match self {
-            Operation::Switcher(op) => CallSlots::Fixed(op.slot_functions()),
-            Operation::PerChannel(op) => CallSlots::Repeated(op.body),
-            // The one slot, `OpCall::FUNCTION_SLOT`.
-            Operation::Call(op) => CallSlots::Fixed(vec![op.function]),
-            // `OpMatchOption::SOME_SLOT` then `OpMatchOption::NONE_SLOT`.
-            Operation::MatchOption(op) => CallSlots::Fixed(op.slot_functions()),
-            // The one slot, `OpStateRead::INITIAL_SLOT`.
-            Operation::StateRead(op) => CallSlots::Fixed(vec![function.state(op.id)?.initial]),
-            Operation::RenderPass(_)
-            | Operation::ComputePass(_)
-            | Operation::StateWrite(_)
-            | Operation::ShaderModule(_)
-            | Operation::BindGroupLayout(_)
-            | Operation::Sampler(_)
-            | Operation::RenderPipeline(_)
-            | Operation::ComputePipeline(_)
-            | Operation::FlatColorImage(_)
-            | Operation::UninitializedDepth(_)
-            | Operation::UninitializedImage(_)
-            | Operation::ZeroedBuffer(_)
-            | Operation::LoadFile(_)
-            | Operation::EmbeddedFile(_)
-            | Operation::DecodeImage(_)
-            | Operation::VertexBuffer(_)
-            | Operation::IndexBuffer(_)
-            | Operation::UniformBuffer(_)
-            | Operation::ColorAttachment(_)
-            | Operation::DepthStencilAttachment(_)
-            | Operation::MathExpression(_)
-            | Operation::FloatToText(_)
-            | Operation::TextTemplate(_)
-            | Operation::ParseFont(_)
-            | Operation::DefaultFont(_)
-            | Operation::ParseString(_)
-            | Operation::PlainTextToRichText(_)
-            | Operation::MarkdownToRichText(_)
-            | Operation::AnimateTextFall(_)
-            | Operation::AnimateTextRotate(_)
-            | Operation::AnimateTextScale(_)
-            | Operation::ShapeText(_)
-            | Operation::GenerateGlyphAtlas(_)
-            | Operation::TextMesher(_)
-            | Operation::ResizeImage(_)
-            | Operation::ImageSize(_)
-            | Operation::SplitImageSize(_)
-            | Operation::ImageSizeFromComponents(_)
-            | Operation::MultiChannelBufferToImage(_)
-            | Operation::Convert(_)
-            | Operation::ConvertTimeToFloat(_)
-            | Operation::ConvertFloatToInt(_)
-            | Operation::OrbitCamera(_)
-            | Operation::AudioInput(_)
-            | Operation::Fft(_)
-            | Operation::AudioVolume(_)
-            | Operation::VideoPlayer(_) => CallSlots::None,
-        })
+        for_each_operation!(self, op => (op.traits().call_slots)(op, function))
+    }
+
+    /// See `Traits::predicted_calls`.
+    pub(crate) fn predicted_calls(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<PredictedCalls> {
+        for_each_operation!(self, operation => (operation.traits().predicted_calls)(operation, op, ctx))
+    }
+
+    /// The key of the op's configuration (`Traits::config_key`), its kind
+    /// included: two kinds of op with alike fields key apart.
+    pub(crate) fn config_key(&self, function: &Function) -> Result<Key> {
+        let own = for_each_operation!(self, op => (op.traits().config_key)(op, function))?;
+        Ok(Key::of(&(std::mem::discriminant(self), own)))
     }
 
     /// Every input pin's producer, in field order (`InputPins`, derived). The
@@ -333,7 +286,7 @@ impl Operation {
     }
 
     /// See `Traits::key_kind`.
-    pub(crate) fn key_kind(&self) -> KeyKind {
+    pub(crate) fn key_kind(&self) -> KeyKind<'_> {
         for_each_operation!(self, op => (op.traits().key_kind)(op))
     }
 
@@ -375,11 +328,11 @@ impl CallSlots {
     }
 
     /// Every function a slot runs.
-    pub fn functions(&self) -> Vec<FunctionId> {
+    pub fn into_functions(self) -> Vec<FunctionId> {
         match self {
             CallSlots::None => Vec::new(),
-            CallSlots::Fixed(functions) => functions.clone(),
-            CallSlots::Repeated(function) => vec![*function],
+            CallSlots::Fixed(functions) => functions,
+            CallSlots::Repeated(function) => vec![function],
         }
     }
 }

@@ -46,9 +46,9 @@ impl FunctionOutput {
     }
 }
 
-/// The code: operations, sources, output and states, how each op's pins
-/// are wired and the node placing each call - which an op's key leaves out
-/// but which tell two functions apart. Not `variables`, which declare how the app seeds its store; a
+/// The code: operations, sources, output and states, and how each op's pins
+/// are wired - which an op's hash leaves out but which tells two functions
+/// apart. Not `variables`, which declare how the app seeds its store; a
 /// variable's value enters a cache key when a `Source::Variable` is read.
 impl std::hash::Hash for Function {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
@@ -65,9 +65,6 @@ impl std::hash::Hash for Function {
         states.hash(hasher);
         for operation in operations {
             operation.inputs().hash(hasher);
-            if let Operation::Call(call) = operation {
-                call.placed_by.hash(hasher);
-            }
         }
     }
 }
@@ -117,7 +114,7 @@ impl Function {
     pub fn callees(&self) -> Result<Vec<FunctionId>> {
         let mut callees = Vec::new();
         for operation in &self.operations {
-            callees.extend(operation.call_slots(self)?.functions());
+            callees.extend(operation.call_slots(self)?.into_functions());
         }
         callees.extend(self.states.values().map(|state| state.initial));
         Ok(callees)
