@@ -100,7 +100,7 @@ impl SceneInLibrary {
         id: &SceneInLibraryId,
         source: FileSource<FileOnDisk>,
     ) -> Result<(Self, Vec<Error>)> {
-        let (signature, warnings) = source.signature(&id.name)?;
+        let (signature, warnings) = source.signature()?;
         let entry = Self {
             id: id.clone(),
             signature: Arc::new(signature),

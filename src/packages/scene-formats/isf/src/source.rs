@@ -130,7 +130,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Self::read_beside(folder, &file_name, &fragment)
     }
 
-    fn signature(&self, _id_scope: &str) -> Result<(Signature, Vec<Error>)> {
+    fn signature(&self) -> Result<(Signature, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
         Ok((signature_of(&isf)?, isf.warnings))
     }

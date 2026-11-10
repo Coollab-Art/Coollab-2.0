@@ -43,19 +43,18 @@ pub trait SceneFormat:
     /// The pins of `self`: cheap - an ISF parses its header, no code. Also
     /// what loaded differently from what the source asked for, for the app
     /// to show.
+    fn signature(&self) -> Result<(Signature, Vec<Error>)>;
+
+    /// `self` compiled to a module of its own whose entry takes and returns
+    /// what [`Self::signature`] says: slow, never on the UI thread. Also what
+    /// compiled degraded (an ISF pass reading a buffer no pass wrote yet),
+    /// for the app to show.
     ///
     /// `id_scope` scopes the ids of the variables the scene's function
     /// declares (an ISF's `TIME`): two scenes compiled with the same one
     /// share them. The ids of its states (a `PERSISTENT` buffer) are not
     /// scoped: each only has to be unique within the function, each call
     /// keeping its own.
-    fn signature(&self, id_scope: &str) -> Result<(Signature, Vec<Error>)>;
-
-    /// `self` compiled to a module of its own whose entry takes and returns
-    /// what [`Self::signature`] says, the ids it declares scoped by
-    /// `id_scope`: slow, never on the UI thread. Also what compiled
-    /// degraded (an ISF pass reading a buffer no pass wrote yet), for the
-    /// app to show.
     fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)>;
 }
 

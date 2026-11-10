@@ -10,6 +10,7 @@ compiler = {path = "../compiler"}
 runtime = {path = "../runtime"}
 utils = {path = "../utils"}
 # External
+derivative = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 

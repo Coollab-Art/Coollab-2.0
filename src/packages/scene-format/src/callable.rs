@@ -4,7 +4,8 @@ use compiler::ir::DtnCall;
 use runtime::operations::Module;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
-use utils::{Error, OptionExt, Result};
+use derivative::Derivative;
+use utils::{Error, OptionExt, Result, ResultExt};
 
 /// A scene ready to be placed in a graph: its pins, and its module, compiled
 /// on first use and shared by every placement and every build of a graph
@@ -15,7 +16,8 @@ use utils::{Error, OptionExt, Result};
 /// The compile depends only on what the scene was made from, so its result,
 /// an error included, is cached with it: its holder makes a new one when that
 /// changes ([`Self::source_hash`]).
-#[derive(Clone)]
+#[derive(Clone, Derivative)]
+#[derivative(Debug)]
 pub struct CallableScene {
     name: String,
     /// An error when the scene does not load: shown on the nodes placing it.
@@ -24,7 +26,9 @@ pub struct CallableScene {
     /// (an ISF of an unsupported version read as V2).
     signature_warnings: Vec<Error>,
     source_hash: u64,
+    #[derivative(Debug = "ignore")]
     compile: Arc<dyn Fn() -> Result<(Module, Vec<Error>)> + Send + Sync>,
+    #[derivative(Debug(format_with = "debug_whether_compiled"))]
     compiled: Arc<OnceLock<Result<Compiled>>>,
 }
 
@@ -45,7 +49,7 @@ impl CallableScene {
         source: S,
     ) -> Self {
         let name = name.into();
-        let (signature, signature_warnings) = match source.signature(&name) {
+        let (signature, signature_warnings) = match source.signature() {
             Ok((signature, warnings)) => (Ok(Arc::new(signature)), warnings),
             Err(error) => (Err(error), Vec::new()),
         };
@@ -114,9 +118,8 @@ impl CallableScene {
     fn compiled(&self) -> Result<&Compiled> {
         self.compiled
             .get_or_init(|| {
-                let (module, warnings) = (self.compile)().map_err(|error| {
-                    error.context(format!("the scene '{}' does not compile", self.name))
-                })?;
+                let (module, warnings) = (self.compile)()
+                    .with_context(|| format!("the scene '{}' does not compile", self.name))?;
                 Ok(Compiled {
                     module: Arc::new(module),
                     warnings,
@@ -127,17 +130,11 @@ impl CallableScene {
     }
 }
 
-impl std::fmt::Debug for CallableScene {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CallableScene")
-            .field("name", &self.name)
-            .field("signature", &self.signature)
-            .field("signature_warnings", &self.signature_warnings)
-            .field("source_hash", &self.source_hash)
-            .field("compiled", &self.compiled.get().is_some())
-            .finish()
-    }
+fn debug_whether_compiled(
+    compiled: &Arc<OnceLock<Result<Compiled>>>,
+    formatter: &mut std::fmt::Formatter<'_>,
+) -> std::fmt::Result {
+    std::fmt::Debug::fmt(&compiled.get().is_some(), formatter)
 }
 
 /// The scenes a project's graphs are built against, by the ids they name

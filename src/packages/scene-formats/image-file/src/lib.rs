@@ -54,7 +54,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         })
     }
 
-    fn signature(&self, _id_scope: &str) -> Result<(Signature, Vec<Error>)> {
+    fn signature(&self) -> Result<(Signature, Vec<Error>)> {
         let signature = Signature {
             inputs: Vec::new(),
             output: OutputPinSpec::new("image", DataType::Image),

@@ -117,10 +117,10 @@ impl SceneFormat for FileSource<FileOnDisk> {
         })
     }
 
-    fn signature(&self, id_scope: &str) -> Result<(Signature, Vec<Error>)> {
+    fn signature(&self) -> Result<(Signature, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.signature(id_scope),
-            FileSource::Image(image) => image.signature(id_scope),
+            FileSource::Isf(isf) => isf.signature(),
+            FileSource::Image(image) => image.signature(),
         }
     }
 
