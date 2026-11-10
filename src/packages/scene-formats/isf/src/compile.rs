@@ -302,7 +302,7 @@ pub(super) struct CompiledPasses {
 
 pub(super) enum VertexModules {
     /// The default vertex shader, the same for every pass.
-    Shared(naga::Module),
+    Shared(Box<naga::Module>),
     /// A custom vertex shader, compiled per pass: it may read PASSINDEX or
     /// RENDERSIZE.
     PerPass(Vec<naga::Module>),
@@ -338,11 +338,11 @@ fn compile_passes(
             naga::ShaderStage::Vertex,
         )?)
     } else {
-        VertexModules::Shared(glsl_to_naga_module(
+        VertexModules::Shared(Box::new(glsl_to_naga_module(
             &shader_code.vertex,
             naga::ShaderStage::Vertex,
             naga::FastHashMap::default(),
-        )?)
+        )?))
     };
 
     Ok(CompiledPasses {

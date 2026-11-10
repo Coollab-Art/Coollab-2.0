@@ -239,7 +239,7 @@ impl IsfExpansion<'_> {
         // The binding interface is pass-invariant (all passes compile from the same
         // source, only the PASSINDEX define varies), so reflect it once from pass 0.
         let first_vertex_module = match &compiled_passes.vertex_modules {
-            VertexModules::Shared(module) => module,
+            VertexModules::Shared(module) => &**module,
             VertexModules::PerPass(modules) => &modules[0],
         };
         let reflected_layouts = reflect_bind_group_layouts(&[
