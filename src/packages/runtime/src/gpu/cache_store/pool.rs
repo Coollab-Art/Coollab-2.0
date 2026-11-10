@@ -44,68 +44,27 @@ pub fn padded_buffer_size(byte_count: usize) -> wgpu::BufferAddress {
 impl CacheStore {
     /// A texture of `spec`, from the free list or new. Its contents are
     /// whatever its last user left: treat them as garbage.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the store's own allocation, scoped and counted"
-    )]
     pub fn acquire_texture(&self, gpu: &GpuDevice, spec: &TextureSpec) -> Result<PooledTexture> {
-        let (free, generation) = self.take_free::<wgpu::Texture>(spec);
-        let texture = match free {
-            Some(texture) => texture,
-            None => self.allocate_counted(
-                gpu,
-                texture_bytes(spec),
-                generation,
-                "create a texture",
-                || {
-                    debug!(
-                        "Creating a texture ({}x{}, {:?})",
-                        spec.size.width(),
-                        spec.size.height(),
-                        spec.format
-                    );
-                    gpu.device.create_texture(&wgpu::TextureDescriptor {
-                        label: Some("PooledTexture"),
-                        size: wgpu::Extent3d {
-                            width: spec.size.width(),
-                            height: spec.size.height(),
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: spec.mip_level_count,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format: spec.format,
-                        usage: spec.usage,
-                        view_formats: &[],
-                    })
-                },
-            )?,
-        };
-        Ok(PooledTexture(Arc::new(
-            self.lend(texture, *spec, generation),
-        )))
+        Ok(PooledTexture(self.acquire(gpu, spec)?))
     }
 
     /// A buffer of `spec`, from the free list or new. Its contents are
     /// whatever its last user left.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the store's own allocation, scoped and counted"
-    )]
     pub fn acquire_buffer(&self, gpu: &GpuDevice, spec: &BufferSpec) -> Result<PooledBuffer> {
-        let (free, generation) = self.take_free::<wgpu::Buffer>(spec);
-        let buffer = match free {
-            Some(buffer) => buffer,
-            None => self.allocate_counted(gpu, spec.size, generation, "create a buffer", || {
-                gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("PooledBuffer"),
-                    size: spec.size,
-                    usage: spec.usage,
-                    mapped_at_creation: false,
-                })
-            })?,
+        Ok(PooledBuffer(self.acquire(gpu, spec)?))
+    }
+
+    fn acquire<Allocation: PooledAllocation>(
+        &self,
+        gpu: &GpuDevice,
+        spec: &Allocation::Spec,
+    ) -> Result<Arc<Pooled<Allocation>>> {
+        let (free, generation) = self.take_free::<Allocation>(spec);
+        let allocation = match free {
+            Some(allocation) => allocation,
+            None => self.allocate_counted(gpu, spec, generation)?,
         };
-        Ok(PooledBuffer(Arc::new(self.lend(buffer, *spec, generation))))
+        Ok(Arc::new(self.lend(allocation, *spec, generation)))
     }
 
     /// A buffer of its own, neither pooled nor counted, for what dies with
@@ -125,22 +84,22 @@ impl CacheStore {
         })
     }
 
-    /// Adds `bytes` to what the allocations take, unless the store was
-    /// cleared since `generation`: the allocation then belongs to no
-    /// generation it counts. Out of GPU memory, it trims to nothing and
+    /// A new allocation of `spec`, counted in what the allocations take
+    /// unless the store was cleared since `generation`: it then belongs to
+    /// no generation it counts. Out of GPU memory, it trims to nothing and
     /// tries once more.
-    pub(super) fn allocate_counted<Allocation>(
+    pub(super) fn allocate_counted<Allocation: PooledAllocation>(
         &self,
         gpu: &GpuDevice,
-        bytes: u64,
+        spec: &Allocation::Spec,
         generation: Generation,
-        what_failed: &str,
-        allocate: impl Fn() -> Allocation,
     ) -> Result<Allocation> {
-        let allocation = self.create_or_trim_and_retry(gpu, what_failed, allocate)?;
+        let allocation = self.create_or_trim_and_retry(gpu, Allocation::WHAT_FAILED, || {
+            Allocation::create(gpu, spec)
+        })?;
         let mut pool = lock(&self.pool);
         if pool.generation == generation {
-            pool.allocated_bytes += bytes;
+            pool.allocated_bytes += Allocation::bytes(spec);
         }
         Ok(allocation)
     }
@@ -213,14 +172,23 @@ impl CacheStore {
 /// What a texture of `spec` takes on the GPU, every mip level included: an
 /// estimate, which the driver's padding and alignment exceed a little.
 pub(crate) fn texture_bytes(spec: &TextureSpec) -> u64 {
-    // A depth-stencil format has no single block size: 4 bytes a texel at
-    // most, except `Depth32FloatStencil8` (8), which this underestimates.
-    let bytes_per_texel = u64::from(spec.format.block_copy_size(None).unwrap_or(4));
+    let format = spec.format;
+    let extent = wgpu::Extent3d {
+        width: spec.size.width(),
+        height: spec.size.height(),
+        depth_or_array_layers: 1,
+    };
     (0..spec.mip_level_count)
         .map(|level| {
-            let width = u64::from((spec.size.width() >> level).max(1));
-            let height = u64::from((spec.size.height() >> level).max(1));
-            width * height * bytes_per_texel
+            let level_extent = extent.mip_level_size(level, wgpu::TextureDimension::D2);
+            // wgpu's footprint is `unimplemented!` for a format with no block
+            // size other than a depth-stencil one (the multi-planar video
+            // formats, never pooled): 4 bytes a texel then.
+            if format.block_copy_size(None).is_some() || format.is_depth_stencil_format() {
+                format.theoretical_memory_footprint(level_extent)
+            } else {
+                u64::from(level_extent.width) * u64::from(level_extent.height) * 4
+            }
         })
         .sum()
 }
@@ -236,6 +204,26 @@ impl<Allocation: PooledAllocation> Pooled<Allocation> {
         self.0
             .as_ref()
             .expect("a pooled allocation is lent until dropped")
+    }
+}
+
+/// No other holder of `pooled` but this one. An allocation cloned through
+/// `Deref`, or a texture's view, is not counted.
+fn is_uniquely_held<Allocation: PooledAllocation>(pooled: &Arc<Pooled<Allocation>>) -> bool {
+    // Sound although pulls run on several threads, each with its own frame
+    // encoder, and the pool's open frames only protect an allocation's last
+    // drop: one shared across simulations is also held by this simulation's
+    // working set or by the store, which keeps its count above 1.
+    Arc::strong_count(pooled) == 1
+}
+
+/// What dropping this holder of `pooled` returns to the free list: the
+/// allocation's bytes when it is the only holder, nothing otherwise.
+fn bytes_held_alone<Allocation: PooledAllocation>(pooled: &Arc<Pooled<Allocation>>) -> u64 {
+    if is_uniquely_held(pooled) {
+        Allocation::bytes(&pooled.lent().spec)
+    } else {
+        0
     }
 }
 
@@ -275,12 +263,47 @@ pub(super) type FreeLists<Spec, Allocation> = HashMap<Spec, VecDeque<(Allocation
 
 pub(super) trait PooledAllocation: std::fmt::Debug + Sized {
     type Spec: Copy + std::fmt::Debug + Hash + Eq;
+    /// What failed, for the error headline, when creating one fails.
+    const WHAT_FAILED: &str;
+    fn create(gpu: &GpuDevice, spec: &Self::Spec) -> Self;
+    /// What one of `spec` takes on the GPU.
+    fn bytes(spec: &Self::Spec) -> u64;
     fn free_lists(pool: &mut Pool) -> &mut FreeLists<Self::Spec, Self>;
     fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>>;
 }
 
 impl PooledAllocation for wgpu::Texture {
     type Spec = TextureSpec;
+    const WHAT_FAILED: &str = "create a texture";
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the store's own allocation, scoped and counted"
+    )]
+    fn create(gpu: &GpuDevice, spec: &TextureSpec) -> Self {
+        debug!(
+            "Creating a texture ({}x{}, {:?})",
+            spec.size.width(),
+            spec.size.height(),
+            spec.format
+        );
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("PooledTexture"),
+            size: wgpu::Extent3d {
+                width: spec.size.width(),
+                height: spec.size.height(),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: spec.mip_level_count,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: spec.format,
+            usage: spec.usage,
+            view_formats: &[],
+        })
+    }
+    fn bytes(spec: &TextureSpec) -> u64 {
+        texture_bytes(spec)
+    }
     fn free_lists(pool: &mut Pool) -> &mut FreeLists<TextureSpec, Self> {
         &mut pool.free_textures
     }
@@ -291,6 +314,22 @@ impl PooledAllocation for wgpu::Texture {
 
 impl PooledAllocation for wgpu::Buffer {
     type Spec = BufferSpec;
+    const WHAT_FAILED: &str = "create a buffer";
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the store's own allocation, scoped and counted"
+    )]
+    fn create(gpu: &GpuDevice, spec: &BufferSpec) -> Self {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("PooledBuffer"),
+            size: spec.size,
+            usage: spec.usage,
+            mapped_at_creation: false,
+        })
+    }
+    fn bytes(spec: &BufferSpec) -> u64 {
+        spec.size
+    }
     fn free_lists(pool: &mut Pool) -> &mut FreeLists<BufferSpec, Self> {
         &mut pool.free_buffers
     }
@@ -326,12 +365,7 @@ impl PooledTexture {
     /// No other `PooledTexture` holds it. A `wgpu::Texture` cloned through
     /// `Deref`, or a view, is not counted.
     pub fn is_uniquely_held(&self) -> bool {
-        // Sound although pulls run on several threads, each with its own
-        // frame encoder, and the pool's open frames only protect a texture's
-        // last drop: a texture shared across simulations is also held by this
-        // simulation's working set or by the store, which keeps its count
-        // above 1.
-        Arc::strong_count(&self.0) == 1
+        is_uniquely_held(&self.0)
     }
 
     pub fn spec(&self) -> TextureSpec {
@@ -341,11 +375,7 @@ impl PooledTexture {
     /// What dropping this holder returns to the free list: the texture's
     /// bytes when it is the only holder, nothing otherwise.
     pub(crate) fn bytes_held_alone(&self) -> u64 {
-        if self.is_uniquely_held() {
-            texture_bytes(&self.spec())
-        } else {
-            0
-        }
+        bytes_held_alone(&self.0)
     }
 }
 
@@ -363,16 +393,12 @@ pub struct PooledBuffer(Arc<Pooled<wgpu::Buffer>>);
 impl PooledBuffer {
     /// No other `PooledBuffer` holds it, as `PooledTexture::is_uniquely_held`.
     pub fn is_uniquely_held(&self) -> bool {
-        Arc::strong_count(&self.0) == 1
+        is_uniquely_held(&self.0)
     }
 
     /// As `PooledTexture::bytes_held_alone`.
     pub(crate) fn bytes_held_alone(&self) -> u64 {
-        if self.is_uniquely_held() {
-            self.0.lent().spec.size
-        } else {
-            0
-        }
+        bytes_held_alone(&self.0)
     }
 }
 

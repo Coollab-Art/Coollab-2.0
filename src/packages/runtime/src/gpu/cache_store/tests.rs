@@ -218,10 +218,6 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
 /// generation: it is never counted in the new one, where its release could
 /// never subtract it.
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "plays the store's own allocation"
-)]
 fn an_allocation_made_across_a_clear_is_not_counted() {
     let runtime = Runtime::new_headless().unwrap();
     let gpu = runtime.gpu();
@@ -229,28 +225,7 @@ fn an_allocation_made_across_a_clear_is_not_counted() {
     let (_, generation) = store.take_free::<wgpu::Texture>(&spec());
     store.clear();
     let texture = store
-        .allocate_counted(
-            gpu,
-            texture_bytes(&spec()),
-            generation,
-            "create a texture",
-            || {
-                gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: None,
-                    size: wgpu::Extent3d {
-                        width: 4,
-                        height: 4,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                })
-            },
-        )
+        .allocate_counted::<wgpu::Texture>(gpu, &spec(), generation)
         .unwrap();
     assert_eq!(store.bytes_in_use().vram, 0);
     drop(texture);

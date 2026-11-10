@@ -1,8 +1,7 @@
 use super::open_frame::SuspendedFrames;
-use super::pool::{FreeLists, texture_bytes};
+use super::pool::{FreeLists, PooledAllocation};
 use super::{CacheStore, Entry, MemoryBytes};
 use crate::prelude::*;
-use std::hash::Hash;
 use tracing::trace;
 use utils::lock;
 
@@ -28,6 +27,12 @@ impl CacheStore {
     pub fn trim(&self, caps: MemoryBytes) {
         self.forget_old_asks();
         self.drop_free_allocations_beyond(caps.vram);
+        // Under both caps, the common case after a pull: not worth sorting
+        // every entry.
+        if lock(&self.pool).allocated_bytes <= caps.vram && lock(&self.keyed).cpu_bytes <= caps.ram
+        {
+            return;
+        }
         // An entry the current pull did not use is read by no command this
         // thread's open frame recorded: what it holds is free at once.
         let _suspended = SuspendedFrames::begin();
@@ -93,37 +98,27 @@ impl CacheStore {
             let mut pool = lock(&self.pool);
             let pool = &mut *pool;
             let PullId(current) = pool.current_pull;
-            enum Oldest {
-                Texture(TextureSpec),
-                Buffer(BufferSpec),
-            }
             loop {
-                let (PullId(released), oldest) = match (
+                let (PullId(released), is_texture_older) = match (
                     oldest_free(&pool.free_textures),
                     oldest_free(&pool.free_buffers),
                 ) {
-                    (Some((texture_released, _)), Some((buffer_released, buffer)))
-                        if buffer_released < texture_released =>
-                    {
-                        (buffer_released, Oldest::Buffer(buffer))
-                    }
-                    (Some((released, texture)), _) => (released, Oldest::Texture(texture)),
-                    (None, Some((released, buffer))) => (released, Oldest::Buffer(buffer)),
+                    (Some(texture_released), Some(buffer_released)) => (
+                        texture_released.min(buffer_released),
+                        texture_released <= buffer_released,
+                    ),
+                    (Some(released), None) => (released, true),
+                    (None, Some(released)) => (released, false),
                     (None, None) => break,
                 };
                 let is_too_old = released + FREE_LIFETIME_IN_PULLS < current;
                 if pool.allocated_bytes <= vram && !is_too_old {
                     break;
                 }
-                let bytes = match oldest {
-                    Oldest::Texture(spec) => {
-                        take_oldest(&mut pool.free_textures, spec, &mut dropped_textures);
-                        texture_bytes(&spec)
-                    }
-                    Oldest::Buffer(spec) => {
-                        take_oldest(&mut pool.free_buffers, spec, &mut dropped_buffers);
-                        spec.size
-                    }
+                let bytes = if is_texture_older {
+                    take_oldest(&mut pool.free_textures, &mut dropped_textures)
+                } else {
+                    take_oldest(&mut pool.free_buffers, &mut dropped_buffers)
                 };
                 pool.allocated_bytes = pool.allocated_bytes.saturating_sub(bytes);
             }
@@ -156,25 +151,30 @@ impl Entry {
     }
 }
 
-/// When the oldest free allocation of `lists` was released, and its spec.
-fn oldest_free<Spec: Copy, Allocation>(
-    lists: &FreeLists<Spec, Allocation>,
-) -> Option<(PullId, Spec)> {
+/// When the oldest free allocation of `lists` was released.
+fn oldest_free<Spec, Allocation>(lists: &FreeLists<Spec, Allocation>) -> Option<PullId> {
     lists
+        .values()
+        .filter_map(|list| list.front().map(|(_, released)| *released))
+        .min()
+}
+
+/// Moves the oldest free allocation of `lists` into `dropped`, forgets its
+/// list once empty, and says what it took.
+fn take_oldest<Allocation: PooledAllocation>(
+    lists: &mut FreeLists<Allocation::Spec, Allocation>,
+    dropped: &mut Vec<Allocation>,
+) -> u64 {
+    let Some(spec) = lists
         .iter()
         .filter_map(|(spec, list)| list.front().map(|(_, released)| (*released, *spec)))
         .min_by_key(|(released, _)| *released)
-}
-
-/// Moves the oldest free allocation of `spec` into `dropped`, and forgets
-/// the list once empty.
-fn take_oldest<Spec: Hash + Eq, Allocation>(
-    lists: &mut FreeLists<Spec, Allocation>,
-    spec: Spec,
-    dropped: &mut Vec<Allocation>,
-) {
+        .map(|(_, spec)| spec)
+    else {
+        return 0;
+    };
     let Some(list) = lists.get_mut(&spec) else {
-        return;
+        return 0;
     };
     if let Some((allocation, _)) = list.pop_front() {
         dropped.push(allocation);
@@ -182,4 +182,5 @@ fn take_oldest<Spec: Hash + Eq, Allocation>(
     if list.is_empty() {
         lists.remove(&spec);
     }
+    Allocation::bytes(&spec)
 }
