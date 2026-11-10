@@ -10,6 +10,7 @@ mod error;
 pub mod foldwatch;
 #[cfg(not(target_arch = "wasm32"))]
 mod fs;
+mod hex_id;
 mod image_size;
 mod math;
 mod path;

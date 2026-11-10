@@ -85,81 +85,26 @@ impl NodeIdMinter {
     }
 }
 
-/// An id drawn at random when the thing it names is made, never derived from
-/// anything the user changes. Written as its hex string: a JSON number, or a
-/// Loro one, can't hold every 64-bit value.
-macro_rules! random_id {
-    ($(#[$doc:meta])* $name:ident, $what:literal) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub struct $name(u64);
-
-        impl $name {
-            pub fn new() -> Result<Self> {
-                Ok(Self(random_u64().context(concat!(
-                    "could not draw a random id for the ",
-                    $what
-                ))?))
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                write!(formatter, "{:016x}", self.0)
-            }
-        }
-
-        /// The inverse of `Display`, which is how the document keys them.
-        impl std::str::FromStr for $name {
-            type Err = Error;
-
-            fn from_str(text: &str) -> Result<Self> {
-                u64::from_str_radix(text, 16)
-                    .map(Self)
-                    .with_internal_context(|| format!(concat!("'{}' is not a ", $what, " id"), text))
-            }
-        }
-
-        impl serde::Serialize for $name {
-            fn serialize<S: serde::Serializer>(
-                &self,
-                serializer: S,
-            ) -> std::result::Result<S::Ok, S::Error> {
-                serializer.collect_str(self)
-            }
-        }
-
-        impl<'de> serde::Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(
-                deserializer: D,
-            ) -> std::result::Result<Self, D::Error> {
-                let text = String::deserialize(deserializer)?;
-                text.parse().map_err(serde::de::Error::custom)
-            }
-        }
-
-        impl schemars::JsonSchema for $name {
-            fn schema_name() -> std::borrow::Cow<'static, str> {
-                stringify!($name).into()
-            }
-
-            fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-                String::json_schema(generator)
-            }
-        }
-    };
-}
-
-/// A fresh [`SceneId`], drawn at random like the ids above.
+/// A fresh [`SceneId`], drawn at random.
 pub fn new_scene_id() -> Result<SceneId> {
     Ok(SceneId::from_raw(
         random_u64().context("could not draw a random id for the scene")?,
     ))
 }
 
-random_id!(
+utils::hex_id!(
     /// Identifies a file of the project - what its file in the project's
-    /// `assets` folder is named after. See `208-Project Assets.md`.
+    /// `assets` folder is named after. Drawn at random when the file is
+    /// added, never derived from anything the user changes. See
+    /// `208-Project Assets.md`.
     AssetId,
     "asset"
 );
+
+impl AssetId {
+    pub fn new() -> Result<Self> {
+        Ok(Self::from_raw(
+            random_u64().context("could not draw a random id for the asset")?,
+        ))
+    }
+}
