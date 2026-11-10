@@ -173,8 +173,8 @@ impl Document {
     pub fn library_update(&self, scene: SceneId, library: &SceneLibrary) -> Option<NewVersion> {
         let origin = self.scenes.get(&scene)?.origin()?;
         let entry = library.find(origin.entry()?)?;
-        let version = NewVersion::of_entry(entry);
-        (version.origin != *origin).then_some(version)
+        // The entry is the one the scene names, so only the versions can differ.
+        (entry.version_hash() != origin.version_hash()).then(|| NewVersion::of_entry(entry))
     }
 
     /// The edits that bring the scene at `scene` to `version`, the newer

@@ -181,12 +181,14 @@ impl Origin {
 impl NewVersion {
     /// What a library entry holds.
     pub fn of_entry(entry: &SceneInLibrary) -> Self {
-        let source = entry.source().clone();
         let origin = Origin::Library {
             entry: entry.id.clone(),
-            version_hash: source.version_hash(),
+            version_hash: entry.version_hash(),
         };
-        Self { origin, source }
+        Self {
+            origin,
+            source: entry.source().clone(),
+        }
     }
 
     /// What the user's file at `path` holds.

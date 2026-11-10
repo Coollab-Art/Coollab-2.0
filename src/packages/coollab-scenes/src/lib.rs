@@ -19,7 +19,7 @@ use scene_format::{FileOnDisk, SceneFormat};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, get_or_insert_sorted, user_error};
 
 /// Hierarchical catalog of the entries discovered on disk (Tab -> Category ->
 /// Entry), in the libraries' folders: the ones we ship, and the user's.
@@ -69,6 +69,9 @@ pub struct SceneInLibrary {
     signature: Arc<Signature>,
     /// What the library read it from: what a project copies.
     source: FileSource<FileOnDisk>,
+    /// `source`'s, hashed once as it is read, off the thread that owns the
+    /// library.
+    version_hash: u64,
 }
 
 impl SceneInLibrary {
@@ -101,6 +104,7 @@ impl SceneInLibrary {
         let entry = Self {
             id: id.clone(),
             signature: Arc::new(signature),
+            version_hash: source.version_hash(),
             source,
         };
         Ok((entry, warnings))
@@ -113,6 +117,11 @@ impl SceneInLibrary {
     /// What a project copies of it.
     pub fn source(&self) -> &FileSource<FileOnDisk> {
         &self.source
+    }
+
+    /// Its source's [`FileSource::version_hash`].
+    pub fn version_hash(&self) -> u64 {
+        self.version_hash
     }
 }
 
@@ -169,8 +178,8 @@ impl SceneInLibraryId {
 
     /// Expects the layout `<root>/<tab>/<category>/<name>`.
     pub fn from_path(path: &Path, library: Library, root: &Path) -> Result<Self> {
-        let relative = path.strip_prefix(root).map_err(|_| {
-            internal_error!(
+        let relative = path.strip_prefix(root).with_internal_context(|| {
+            format!(
                 "the scene file '{}' is not inside the library folder '{}'",
                 path.display(),
                 root.display()
@@ -255,10 +264,9 @@ impl SceneLibrary {
     /// the library already has - an editor saving a file it did not change -
     /// changes nothing, not even the revision.
     pub fn add_or_replace_entry(&mut self, entry: SceneInLibrary) {
-        let version_hash = entry.source.version_hash();
         if self
             .find(&entry.id)
-            .is_some_and(|known| known.source.version_hash() == version_hash)
+            .is_some_and(|known| known.version_hash == entry.version_hash)
         {
             return;
         }
@@ -321,17 +329,12 @@ impl SceneLibrary {
     /// Kept in name order: inserted at its position.
     // TODO(Compiler) add a "priority" to tabs and sort according to that
     fn get_or_create_tab_mut(&mut self, tab_name: &str) -> &mut Tab {
-        let position = match self
-            .tabs
-            .binary_search_by(|tab| tab.name.as_str().cmp(tab_name))
-        {
-            Ok(position) => position,
-            Err(position) => {
-                self.tabs.insert(position, Tab::new(tab_name.into()));
-                position
-            }
-        };
-        &mut self.tabs[position]
+        get_or_insert_sorted(
+            &mut self.tabs,
+            tab_name,
+            |tab| tab.name.as_str(),
+            || Tab::new(tab_name.into()),
+        )
     }
 
     /// The entry the tabs show at `id`'s tab, category and name, whichever
@@ -403,18 +406,12 @@ impl Tab {
     /// Kept in name order: inserted at its position.
     // TODO(Compiler) add a "priority" to categories and sort according to that
     fn get_or_create_category_mut(&mut self, category_name: &str) -> &mut Category {
-        let position = match self
-            .categories
-            .binary_search_by(|category| category.name.as_str().cmp(category_name))
-        {
-            Ok(position) => position,
-            Err(position) => {
-                self.categories
-                    .insert(position, Category::new(category_name.into()));
-                position
-            }
-        };
-        &mut self.categories[position]
+        get_or_insert_sorted(
+            &mut self.categories,
+            category_name,
+            |category| category.name.as_str(),
+            || Category::new(category_name.into()),
+        )
     }
 }
 
@@ -705,7 +702,7 @@ void main() { gl_FragColor = vec4(0.0); }
         let hash = || {
             let (entry, _) =
                 SceneInLibrary::read_isf_beside(root.path(), &id, GENERATOR_ISF).unwrap();
-            entry.source().version_hash()
+            entry.version_hash()
         };
         let without = hash();
         std::fs::write(folder.join("a.vs"), "void main() {}").unwrap();

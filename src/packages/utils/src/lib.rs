@@ -19,6 +19,7 @@ mod rect;
 mod running_lock;
 mod serde_hash;
 mod similarity;
+mod sorted_vec;
 mod string;
 mod sync;
 
@@ -35,6 +36,7 @@ pub use rect::*;
 pub use running_lock::*;
 pub use serde_hash::*;
 pub use similarity::*;
+pub use sorted_vec::*;
 pub use string::*;
 pub use sync::*;
 

@@ -62,6 +62,19 @@ impl StableHasher {
     }
 }
 
+/// Hashes what a writer such as `serde_json::to_writer` streams, as
+/// [`stable_hash_of_bytes`] would hash it whole.
+impl std::io::Write for StableHasher {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        StableHasher::write(self, bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 pub fn format_base36(value: u64) -> String {
     if value == 0 {
         return "0".to_owned();

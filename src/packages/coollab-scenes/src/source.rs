@@ -11,12 +11,24 @@ use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::path::Path;
-use strum::{EnumIter, IntoEnumIterator};
-use utils::{Error, Result, user_error};
+use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
+use utils::{Error, Result, StableHasher, user_error};
 
 /// A scene's source, by format: the closed set of formats Coollab reads files
-/// of. Each variant's type, and what it does, is its format's.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+/// of. Each variant's type, and what it does, is its format's; [`Format`]
+/// names the variants, which `FileSource::read` dispatches on.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    EnumDiscriminants,
+)]
+#[strum_discriminants(name(Format), derive(EnumIter))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FileSource<Location> {
     Isf(IsfSource<Location>),
@@ -57,31 +69,26 @@ impl FileSource<FileOnDisk> {
     )]
     pub fn version_hash(&self) -> u64 {
         let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
-        utils::stable_hash(&serde_json::to_string(&hashes).unwrap())
+        let mut hasher = StableHasher::new();
+        serde_json::to_writer(&mut hasher, &hashes).unwrap();
+        hasher.finish()
     }
 
     /// The format of the file at `path`, told from its name; `None` for a
     /// format we don't read.
     pub fn format_of(path: &Path) -> Option<Format> {
-        if IsfSource::<FileOnDisk>::recognizes(path) {
-            Some(Format::Isf)
-        } else if ImageSource::<FileOnDisk>::recognizes(path) {
-            Some(Format::Image)
-        } else {
-            None
-        }
+        Format::iter().find(|format| format.recognizes(path))
     }
 }
 
-/// The formats, each reading its own files: what `FileSource::read`
-/// dispatches on, listed once.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
-pub enum Format {
-    Isf,
-    Image,
-}
-
 impl Format {
+    fn recognizes(self, path: &Path) -> bool {
+        match self {
+            Format::Isf => IsfSource::<FileOnDisk>::recognizes(path),
+            Format::Image => ImageSource::<FileOnDisk>::recognizes(path),
+        }
+    }
+
     /// What a file of it is, to the user.
     fn description(self) -> &'static str {
         match self {
