@@ -4,7 +4,7 @@
 use naga::front::glsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 #[cfg(not(target_arch = "wasm32"))]
-use utils::internal_error;
+use utils::{internal_error, panic_message};
 use utils::{Result, ResultExt, user_error};
 
 pub fn glsl_to_naga_module(
@@ -27,9 +27,12 @@ pub fn glsl_to_naga_module(
             .spawn(move || parse_and_validate(&glsl_code, shader_stage, defines))
             .context("failed to spawn the GLSL compilation thread")?;
 
-        handle
-            .join()
-            .map_err(|_| internal_error!("GLSL compilation thread panicked"))?
+        handle.join().map_err(|panic| {
+            internal_error!(
+                "the GLSL compilation thread panicked: {}",
+                panic_message(&*panic)
+            )
+        })?
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -42,6 +45,9 @@ fn parse_and_validate(
     shader_stage: naga::ShaderStage,
     defines: naga::FastHashMap<String, String>,
 ) -> Result<naga::Module> {
+    // naga's report, with the code it points into.
+    let shader_error = |report: String| user_error!("{report}\n\n{glsl_code}");
+
     let module = glsl::Frontend::default() // TODO(Compiler) reuse the Frontend to improve performance
         .parse(
             &glsl::Options {
@@ -50,20 +56,12 @@ fn parse_and_validate(
             },
             glsl_code,
         )
-        .map_err(|error| {
-            user_error!(
-                "{error:#}\n\n{glsl_code:#}",
-                error = error.emit_to_string(glsl_code)
-            )
-        })?;
+        .map_err(|error| shader_error(error.emit_to_string(glsl_code)))?;
 
     let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all()); // TODO(Compiler) maybe not all capabilities, but just the ones we set in our device?
-    validator.validate(&module).map_err(|error| {
-        user_error!(
-            "{error:#}\n\n{glsl_code:#}",
-            error = error.emit_to_string(glsl_code)
-        )
-    })?;
+    validator
+        .validate(&module)
+        .map_err(|error| shader_error(error.emit_to_string(glsl_code)))?;
 
     Ok(module)
 }
