@@ -9,10 +9,10 @@ use super::inputs::{
 };
 use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, SHARED_UBO_NAME, compute_render_size_fields};
-use compiler::{GlslUniformBlock, Signature};
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
+use compiler::{GlslUniformBlock, Signature};
 use glsl_utils::{
     ForeignGlslFixes, GLSL_VERSION, VaryingRewrite, apply_foreign_glsl_fixes, ast,
     glsl_to_naga_module, has_varying_declarations,

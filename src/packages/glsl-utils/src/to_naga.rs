@@ -3,9 +3,9 @@
 
 use naga::front::glsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
+use utils::{Result, ResultExt, user_error};
 #[cfg(not(target_arch = "wasm32"))]
 use utils::{internal_error, panic_message};
-use utils::{Result, ResultExt, user_error};
 
 pub fn glsl_to_naga_module(
     glsl_code: &str,

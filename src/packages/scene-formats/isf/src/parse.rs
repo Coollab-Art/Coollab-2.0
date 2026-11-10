@@ -837,7 +837,15 @@ void main() {{}}"#
 
     #[test]
     fn known_versions_load_without_a_warning() {
-        for version in [None, Some("1"), Some("1.0"), Some("1.0.0"), Some("2"), Some("2.0"), Some("2.0.0")] {
+        for version in [
+            None,
+            Some("1"),
+            Some("1.0"),
+            Some("1.0.0"),
+            Some("2"),
+            Some("2.0"),
+            Some("2.0.0"),
+        ] {
             assert!(parse_isf_version(&version.map(str::to_owned)).is_none());
         }
     }
@@ -854,7 +862,12 @@ void main() {{}}"#
 
     #[test]
     fn a_version_given_as_a_number_is_known() {
-        for header in [r#"{"ISFVSN": 1.0}"#, r#"{"ISFVSN": 1}"#, r#"{"ISFVSN": 2.0}"#, r#"{"ISFVSN": 2}"#] {
+        for header in [
+            r#"{"ISFVSN": 1.0}"#,
+            r#"{"ISFVSN": 1}"#,
+            r#"{"ISFVSN": 2.0}"#,
+            r#"{"ISFVSN": 2}"#,
+        ] {
             assert!(parse_isf_version(&parse_header(header).unwrap().ISFVSN).is_none());
         }
     }

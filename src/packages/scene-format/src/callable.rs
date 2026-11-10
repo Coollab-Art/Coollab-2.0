@@ -1,10 +1,10 @@
 use crate::{SceneFormat, SceneId};
 use compiler::Signature;
 use compiler::ir::DtnCall;
+use derivative::Derivative;
 use runtime::operations::Module;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
-use derivative::Derivative;
 use utils::{Error, OptionExt, Result, ResultExt};
 
 /// A scene ready to be placed in a graph: its pins, and its module, compiled

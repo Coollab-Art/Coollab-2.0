@@ -7,12 +7,12 @@ use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
+use compiler::{BuiltinUniform, GlslUniformBlock};
 use glsl_utils::ubo_encoding;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
-use compiler::{BuiltinUniform, GlslUniformBlock};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 use values::prelude::*;
 
@@ -90,9 +90,12 @@ fn producer_of_input(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    input_producers.get(name).cloned().with_internal_context(|| {
-        format!("no producer for the ISF input '{name}': the signature and INPUTS disagree")
-    })
+    input_producers
+        .get(name)
+        .cloned()
+        .with_internal_context(|| {
+            format!("no producer for the ISF input '{name}': the signature and INPUTS disagree")
+        })
 }
 
 /// Each audio input gets its own AudioCapture node (+ FFT node for audioFFT). They bind as

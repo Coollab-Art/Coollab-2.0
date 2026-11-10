@@ -78,7 +78,10 @@ impl GlslUniformBlock {
                 graph.add_node(convert).into_output_pin()
             };
             let (shader_type, producer) = match builtin {
-                BuiltinUniform::Time => (ShaderType::Float, time_component(graph, TimeComponent::Time)),
+                BuiltinUniform::Time => (
+                    ShaderType::Float,
+                    time_component(graph, TimeComponent::Time),
+                ),
                 BuiltinUniform::TimeDelta => (
                     ShaderType::Float,
                     time_component(graph, TimeComponent::DeltaTime),
@@ -123,7 +126,10 @@ fn frame_index_variable(graph: &mut IrGraph, id_scope: &str) -> OutputPin<DtyFra
         VariableId::stable("FrameIndex", id_scope, "FRAMEINDEX"),
         NamedVariable {
             name: "Frame Index".to_owned(),
-            value: ValueWithMetadata::FrameIndex(FrameIndexValue::ZERO, FrameIndexMetadata::default()),
+            value: ValueWithMetadata::FrameIndex(
+                FrameIndexValue::ZERO,
+                FrameIndexMetadata::default(),
+            ),
         },
     ))
 }

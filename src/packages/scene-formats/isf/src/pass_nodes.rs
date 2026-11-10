@@ -3,8 +3,7 @@
 use super::buffer_reads::textures_reached;
 use super::compile::{
     CompiledPasses, NamedBuffer, PER_PASS_BIND_GROUP, SHARED_BIND_GROUP, SharedImageEntry,
-    VertexModules,
-    pass_output_format, sampler_binding_name, size_field_name, texture_binding_name,
+    VertexModules, pass_output_format, sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
 use super::parse as isf;
@@ -260,7 +259,8 @@ impl IsfExpansion<'_> {
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one constant node.
         let vertex_end = graph.add_node(DtnConstant::new(IntValue(vertex_count.into())));
-        let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex_modules, passes.len())?;
+        let vertex_shaders =
+            add_vertex_shaders(graph, compiled_passes.vertex_modules, passes.len())?;
         let mut output: Option<OutputPin<DtyImage>> = None;
         for (pass_index, ((pass, fragment_module), (vertex_shader, vertex_reads))) in passes
             .iter()
@@ -518,10 +518,9 @@ fn add_vertex_shaders(
     };
     match modules {
         VertexModules::Shared(module) => Ok(vec![add(graph, &module)?; pass_count]),
-        VertexModules::PerPass(modules) => modules
-            .iter()
-            .map(|module| add(graph, module))
-            .collect(),
+        VertexModules::PerPass(modules) => {
+            modules.iter().map(|module| add(graph, module)).collect()
+        }
     }
 }
 
