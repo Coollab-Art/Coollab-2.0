@@ -10,6 +10,7 @@ use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{Runtime, Simulation, system_blackboard};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
+use std::path::Path;
 use std::time::Duration;
 use values::prelude::*;
 use variables::prelude::*;
@@ -78,14 +79,10 @@ fn color_at_render_size(color: Value) -> Function {
     }
 }
 
-/// A module of `entry` alone, loaded against a store of its own.
+/// A module of `entry` alone, loaded through `runtime`.
 fn loaded_module_of(runtime: &Runtime, entry: Function) -> Result<LoadedModule> {
     LoadedModule::load(
-        &InstantiationContext {
-            gpu: runtime.gpu(),
-            store: &CacheStore::default(),
-            files_root: None,
-        },
+        &runtime.handle(),
         Arc::new(ModuleBuilder::new().finish(entry)?),
         &mut SimulationState::new(),
     )
@@ -127,11 +124,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
             ..Function::default()
         };
         LoadedModule::load(
-            &InstantiationContext {
-                gpu: runtime.gpu(),
-                store: &CacheStore::default(),
-                files_root: None,
-            },
+            &runtime.handle(),
             Arc::new(functions.finish(entry).unwrap()),
             &mut SimulationState::new(),
         )
@@ -766,13 +759,10 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
-    let store = CacheStore::default();
+    let handle = runtime.handle();
+    let store = handle.store().clone();
     let loaded = LoadedModule::load(
-        &InstantiationContext {
-            gpu: runtime.gpu(),
-            store: &store,
-            files_root: None,
-        },
+        &handle,
         Arc::new(functions.finish(entry).unwrap()),
         &mut SimulationState::new(),
     )
@@ -795,11 +785,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
     let mut gain_out = |blackboard: &Blackboard| {
-        let mut frame = FrameEncoder::new(
-            runtime.gpu().clone(),
-            StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
-            store.clone(),
-        );
+        let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
             variables: blackboard,
@@ -858,11 +844,7 @@ fn a_call_with_another_argument_recomputes() {
     let no_variables = Blackboard::default();
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
-    let mut frame = FrameEncoder::new(
-        runtime.gpu().clone(),
-        StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
-        store.clone(),
-    );
+    let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
         variables: &no_variables,
@@ -1149,11 +1131,7 @@ fn a_call_is_never_published() {
     let runtime = Runtime::new_headless().unwrap();
     let module = two_calls_of_one_scene();
     let loaded = LoadedModule::load(
-        &InstantiationContext {
-            gpu: runtime.gpu(),
-            store: &CacheStore::default(),
-            files_root: None,
-        },
+        &runtime.handle(),
         module,
         &mut SimulationState::new(),
     )
@@ -1224,11 +1202,7 @@ fn pull_entry(function: Function) -> PulledOutput {
     let no_variables = Blackboard::default();
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
-    let mut frame = FrameEncoder::new(
-        runtime.gpu().clone(),
-        StagingBelt::new(runtime.gpu().device.clone(), STAGING_CHUNK_SIZE),
-        store.clone(),
-    );
+    let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
         variables: &no_variables,

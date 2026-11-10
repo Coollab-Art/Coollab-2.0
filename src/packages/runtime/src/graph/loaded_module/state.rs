@@ -1,9 +1,10 @@
+use super::loaded_function::LoadedFunction;
 use crate::jobs::JobHandle;
 use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState};
 use crate::prelude::*;
 use std::any::Any;
+use std::borrow::Cow;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 use utils::{ignore_poison, lock};
 
 /// Where a call is: the route of calls from the entry function that led to
@@ -145,7 +146,7 @@ impl CallSite {
 pub(crate) struct SimulationState {
     /// This simulation among all the runtime's: what a file read with no
     /// content hash keys itself on (`KeyKind::UnhashedFile`).
-    pub instance: u64,
+    pub instance: Key,
     /// How many steps ran: what an op reading state keys itself on, so a
     /// render between two steps finds the step's outputs, and what a state's
     /// past is counted in.
@@ -177,9 +178,8 @@ pub(crate) struct SimulationState {
 
 impl SimulationState {
     pub fn new() -> Self {
-        static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(0);
         Self {
-            instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
+            instance: Key::unique(),
             step_count: 0,
             calls: HashMap::new(),
             states: StateStore::default(),
@@ -202,8 +202,9 @@ impl SimulationState {
     }
 
     /// Begins a step: what ran and what was used are the step's from now,
-    /// and the calls the last step did not pull are forgotten.
-    pub(super) fn begin_step(&mut self) {
+    /// and the calls the last step did not pull are forgotten. Not when a
+    /// step finishes one that was pending: that is the same step.
+    pub(crate) fn begin_step(&mut self) {
         let last_step = self.step_count;
         self.calls
             .retain(|_, memory| memory.pulled_in_step == last_step);
@@ -214,6 +215,23 @@ impl SimulationState {
 
     pub(super) fn keep_in_working_set(&self, entry: Arc<KeyedOutputs>) {
         lock(&self.working_set).insert(entry.key, entry);
+    }
+
+    /// What the call at `path`, running `function`, kept, to read: a fresh
+    /// memory when it kept nothing.
+    pub(super) fn call_memory(&self, path: &CallPath, function: &LoadedFunction) -> Cow<'_, CallMemory> {
+        match self.calls.get(path) {
+            Some(memory) => Cow::Borrowed(memory),
+            None => Cow::Owned(function.fresh_memory()),
+        }
+    }
+
+    /// What the call at `path`, running `function`, kept, taken for a step
+    /// to change and put back: a fresh memory when it kept nothing.
+    pub(super) fn take_call_memory(&mut self, path: &CallPath, function: &LoadedFunction) -> CallMemory {
+        self.calls
+            .remove(path)
+            .unwrap_or_else(|| function.fresh_memory())
     }
 }
 
@@ -285,6 +303,7 @@ pub(super) struct CallMemory {
 }
 
 impl CallMemory {
+    /// One of a function of `op_count` ops, which kept nothing yet.
     pub(super) fn new(op_count: usize) -> Self {
         Self {
             root_outputs: vec![None; op_count],

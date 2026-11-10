@@ -1,6 +1,6 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::gpu::cache_store::MemoryBytes;
-use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
+use crate::gpu::frame_encoder::new_staging_belt;
 use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
@@ -93,10 +93,7 @@ impl Runtime {
 
     fn create(wgpu: WgpuContext, window_output: Option<WindowOutput>) -> Self {
         Self {
-            staging_belt: Some(StagingBelt::new(
-                wgpu.gpu.device.clone(),
-                STAGING_CHUNK_SIZE,
-            )),
+            staging_belt: Some(new_staging_belt(&wgpu.gpu)),
             wgpu,
             window_output,
             store: CacheStore::default(),
@@ -151,10 +148,7 @@ impl Runtime {
     }
 
     fn renew_staging_belt(&mut self) {
-        self.staging_belt = Some(StagingBelt::new(
-            self.wgpu.gpu.device.clone(),
-            STAGING_CHUNK_SIZE,
-        ));
+        self.staging_belt = Some(new_staging_belt(&self.wgpu.gpu));
     }
 
     pub fn list_audio_devices() -> Result<Vec<AudioDeviceInfo>> {
@@ -220,11 +214,9 @@ impl Runtime {
         let mut frame =
             FrameEncoder::new(self.wgpu.gpu.clone(), self.take_belt()?, self.store.clone());
         let result = work(self, &mut frame);
-        let flushed = frame.flush();
+        let result = frame.flush_after(result);
         self.staging_belt = Some(frame.into_belt());
-        let value = result?;
-        flushed?;
-        Ok(value)
+        result
     }
 
     fn frame_context<'a>(&'a mut self, frame: &'a mut FrameEncoder) -> FrameContext<'a> {
@@ -305,11 +297,8 @@ impl Runtime {
         render_size: Option<ImageSize>,
         mode: EvaluationMode,
     ) -> Result<Evaluation<()>> {
-        let start = match simulation.unfinished_step {
-            true => StepStart::Resume,
-            false => StepStart::Begin,
-        };
-        if start == StepStart::Begin {
+        let begins = !simulation.unfinished_step;
+        if begins {
             // A failed step leaves no warning of the last one standing.
             simulation.warnings.clear();
             simulation.advance_clocks(variables, real_delta)?;
@@ -323,7 +312,12 @@ impl Runtime {
                 &*variables,
                 render_size,
                 mode,
-                |shared| loaded.step_entry(state, start, shared),
+                |shared| {
+                    if begins {
+                        state.begin_step();
+                    }
+                    loaded.step_entry(state, shared)
+                },
                 |output, _| Ok(output.map(|output| output.warnings).unwrap_or_default()),
             )
         };
@@ -505,21 +499,26 @@ impl Runtime {
             });
             let loading = jobs.is_loading();
             held = jobs.into_held();
-            let running: Vec<JobHandle> = held
-                .values()
-                .filter(|job| job.is_running())
-                .cloned()
-                .collect();
+            let running = |held: &HashMap<Key, JobHandle>| -> Vec<JobHandle> {
+                held.values()
+                    .filter(|job| job.is_running())
+                    .cloned()
+                    .collect()
+            };
             let output = match (pulled?, mode) {
-                // A sink waiting on a job leaves the step unfinished too.
                 (Pulled::Pending, EvaluationMode::Await) => {
-                    return Ok(Evaluation::Pending(PendingJobs(running)));
+                    return Ok(Evaluation::Pending(PendingJobs(running(&held))));
                 }
-                (Pulled::Ready(_), EvaluationMode::Await) if !running.is_empty() => {
-                    return Ok(Evaluation::Pending(PendingJobs(running)));
+                // A sink waiting on a job leaves the step unfinished too.
+                (Pulled::Ready(output), EvaluationMode::Await) => {
+                    let running = running(&held);
+                    if !running.is_empty() {
+                        return Ok(Evaluation::Pending(PendingJobs(running)));
+                    }
+                    output
                 }
                 (Pulled::Pending, EvaluationMode::Live) => None,
-                (Pulled::Ready(output), EvaluationMode::Live | EvaluationMode::Await) => output,
+                (Pulled::Ready(output), EvaluationMode::Live) => output,
             };
             let finished = finish_output(output, &mut runtime.frame_context(frame))?;
             Ok(match loading {

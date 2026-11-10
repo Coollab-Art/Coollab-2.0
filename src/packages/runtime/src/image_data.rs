@@ -1058,7 +1058,7 @@ mod tests {
     use super::*;
     use crate::Runtime;
     use crate::gpu::cache_store::texture_bytes;
-    use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
+
 
     fn red(key: u8) -> ImageData {
         ImageData::flat_color(Key::of(&key), 1., 0., 0., 1., ImageSize::new(4, 4).unwrap())
@@ -1378,11 +1378,7 @@ mod tests {
         store.begin_step();
         store.begin_pull(PullId(pull));
         let gpu = runtime.gpu();
-        let mut frame = FrameEncoder::new(
-            gpu.clone(),
-            wgpu::util::StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
-            store.clone(),
-        );
+        let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
         let result = work(&mut FrameContext {
             gpu,
             store,

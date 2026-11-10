@@ -8,27 +8,16 @@ mod tests;
 pub use state::CallPath;
 pub(crate) use state::{PullKind, SimulationState, StateAccess};
 
-use crate::gpu::frame_encoder::STAGING_CHUNK_SIZE;
 use crate::graph::op_inputs::CallArguments;
 use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use call_pull::CallPull;
 use loaded_function::LoadedFunction;
-use state::CallMemory;
-use std::path::Path;
+use std::borrow::Cow;
+use crate::runtime_handle::RuntimeHandle;
 use utils::ignore_poison;
 use variables::prelude::Blackboard;
-use wgpu::util::StagingBelt;
-
-/// What instantiating a module needs: the device it builds for, the store
-/// its warm-up publishes into, and the files root a relative path reads
-/// under.
-pub(crate) struct InstantiationContext<'a> {
-    pub gpu: &'a GpuDevice,
-    pub store: &'a CacheStore,
-    pub files_root: Option<&'a Path>,
-}
 
 /// A `Module` ready to run: each function planned, its constant ops warmed.
 /// How a pull runs is on `CallPull`.
@@ -83,13 +72,6 @@ impl PredictedOutput {
     };
 }
 
-/// Whether a step begins, or finishes one that was pending: the same step,
-/// whose clocks already moved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StepStart {
-    Begin,
-    Resume,
-}
 
 /// What an op running inside a call reaches of its simulation: the module
 /// to call into, and the state kept under its call path - to change in a
@@ -104,11 +86,11 @@ pub struct CallScope<'a> {
 }
 
 impl LoadedModule {
-    /// `module`, loaded for the simulation of `state`, which the warm-up
-    /// keys its ops for: a file read with no content hash is keyed by its
-    /// simulation, which then finds it done.
+    /// `module`, loaded through `runtime` for the simulation of `state`,
+    /// which the warm-up keys its ops for: a file read with no content hash
+    /// is keyed by its simulation, which then finds it done.
     pub(crate) fn load(
-        context: &InstantiationContext,
+        runtime: &RuntimeHandle,
         module: Arc<Module>,
         state: &mut SimulationState,
     ) -> Result<Self> {
@@ -121,7 +103,7 @@ impl LoadedModule {
             functions,
             warmed: Vec::new(),
         };
-        loaded.warmed = loaded.warm_up(context, state)?;
+        loaded.warmed = loaded.warm_up(runtime, state)?;
         Ok(loaded)
     }
 
@@ -159,7 +141,7 @@ impl LoadedModule {
     /// `219-Cache Store.md`.
     fn warm_up(
         &self,
-        context: &InstantiationContext,
+        runtime: &RuntimeHandle,
         state: &mut SimulationState,
     ) -> Result<Vec<(FunctionId, OpIndex)>> {
         // These ops read nothing a frame provides: no variables, no render
@@ -168,30 +150,25 @@ impl LoadedModule {
         // Its slow ops' jobs run on the instantiating thread.
         let table = JobTable::default();
         let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
-        let gpu = context.gpu;
-        let mut frame = FrameEncoder::new(
-            gpu.clone(),
-            StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
-            context.store.clone(),
-        );
+        let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), runtime.store().clone());
         let mut shared = SharedContext {
-            gpu,
+            gpu: runtime.gpu(),
             variables: &no_variables,
             render_size: None,
             frame: &mut frame,
-            store: context.store,
+            store: runtime.store(),
             audio_capture: None,
-            files_root: context.files_root,
+            files_root: runtime.files_root(),
             jobs: &jobs,
         };
         let mut warmed = Vec::new();
         let result = (|| -> Result<()> {
             for (&id, function) in &self.functions {
                 let executed = {
-                    let memory = CallMemory::new(function.function.operations.len());
                     // Warmed at the entry's path: only the entry's calls are
                     // made where a frame makes them.
                     let makes_calls = id == self.module.entry();
+                    let memory = Cow::Owned(function.fresh_memory());
                     CallPull::new(function, CallPath::entry(), CallArguments::Passed(&[]), memory).warm_up(
                         self,
                         makes_calls,
@@ -211,9 +188,7 @@ impl LoadedModule {
             Ok(())
         })();
         // Flushed even when a warm-up fails: what it recorded is submitted.
-        let flushed = frame.flush();
-        result?;
-        flushed?;
+        frame.flush_after(result)?;
         Ok(warmed)
     }
 
@@ -222,13 +197,8 @@ impl LoadedModule {
     pub(crate) fn step_entry(
         &self,
         state: &mut SimulationState,
-        start: StepStart,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        match start {
-            StepStart::Begin => state.begin_step(),
-            StepStart::Resume => {}
-        }
         let state = StateAccess::Step(state);
         self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
     }
@@ -258,13 +228,15 @@ impl LoadedModule {
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
         let function = self.function(function)?;
-        // A render works on a copy, so that it leaves the call as the step
-        // left it.
+        // A render reads the step's, and copies it before writing to it, so
+        // that it leaves the call as the step left it.
         let memory = match &mut state {
-            StateAccess::Step(state) => state.calls.remove(&path),
-            StateAccess::Render(state) => state.calls.get(&path).cloned(),
-        }
-        .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
+            StateAccess::Step(state) => Cow::Owned(state.take_call_memory(&path, function)),
+            StateAccess::Render(state) => {
+                let state: &SimulationState = state;
+                state.call_memory(&path, function)
+            }
+        };
         let mut pull = CallPull::new(
             function,
             path.clone(),
@@ -277,7 +249,7 @@ impl LoadedModule {
         // Kept even when the pull failed: what ran is still what the call
         // last made.
         if let StateAccess::Step(state) = state {
-            let mut memory = pull.into_memory();
+            let mut memory = pull.into_memory().into_owned();
             memory.pulled_in_step = state.step_count;
             state.calls.insert(path, memory);
         }
@@ -297,11 +269,7 @@ impl LoadedModule {
         shared: &SharedContext<'_>,
     ) -> Result<PredictedOutput> {
         let function = self.function(function)?;
-        let memory = state
-            .calls
-            .get(&path)
-            .cloned()
-            .unwrap_or_else(|| CallMemory::new(function.function.operations.len()));
+        let memory = state.call_memory(&path, function);
         CallPull::new(function, path, CallArguments::Predicted(argument_keys), memory)
             .predict_output(self, state, pull, shared)
     }

@@ -29,6 +29,12 @@ pub struct FrameEncoder {
 }
 
 impl FrameEncoder {
+    /// A frame encoder with a staging belt of its own, dropped with it.
+    pub fn with_new_belt(gpu: GpuDevice, store: CacheStore) -> Self {
+        let belt = new_staging_belt(&gpu);
+        Self::new(gpu, belt, store)
+    }
+
     pub fn new(gpu: GpuDevice, belt: StagingBelt, store: CacheStore) -> Self {
         Self {
             gpu,
@@ -210,6 +216,20 @@ impl FrameEncoder {
     pub fn into_belt(self) -> StagingBelt {
         self.belt
     }
+
+    /// Flushes what `result`'s work recorded, even when it failed: what it
+    /// recorded is submitted. The work's error comes first.
+    pub fn flush_after<T>(&mut self, result: Result<T>) -> Result<T> {
+        let flushed = self.flush();
+        let value = result?;
+        flushed?;
+        Ok(value)
+    }
+}
+
+/// A staging belt of `STAGING_CHUNK_SIZE` chunks.
+pub fn new_staging_belt(gpu: &GpuDevice) -> StagingBelt {
+    StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE)
 }
 
 /// What a copy between a texture and a buffer takes for a row of
@@ -231,11 +251,7 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let gpu = runtime.gpu();
         let store = CacheStore::default();
-        let mut frame = FrameEncoder::new(
-            gpu.clone(),
-            StagingBelt::new(gpu.device.clone(), STAGING_CHUNK_SIZE),
-            store.clone(),
-        );
+        let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
         let key = Key::of(&1u8);
         frame.publish_on_submit(Arc::new(KeyedOutputs {
             key,

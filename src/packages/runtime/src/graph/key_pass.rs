@@ -392,7 +392,7 @@ impl KeyContext<'_> {
 
 /// Whose state an op reads: the simulation's, at the op's call and
 /// position.
-fn state_owner<'a>(op: OpIndex, ctx: &'a KeyContext<'_>) -> (u64, &'a CallPath, usize) {
+fn state_owner<'a>(op: OpIndex, ctx: &'a KeyContext<'_>) -> (Key, &'a CallPath, usize) {
     (ctx.state.instance, &ctx.path, op.0)
 }
 

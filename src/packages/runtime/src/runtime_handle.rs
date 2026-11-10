@@ -1,9 +1,9 @@
 use crate::audio::AudioLeases;
 use crate::gpu::wgpu_context::GpuDevice;
-use crate::graph::{InstantiationContext, LoadedModule, SimulationState};
+use crate::graph::{LoadedModule, SimulationState};
 use crate::prelude::*;
 use crate::simulation::Simulation;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What instantiating a simulation needs, clonable to any thread: the
 /// `Runtime` stays on the thread that renders, and hands this to the task
@@ -47,15 +47,21 @@ impl RuntimeHandle {
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
         let mut state = SimulationState::new();
-        let loaded = LoadedModule::load(
-            &InstantiationContext {
-                gpu: &self.gpu,
-                store: &self.store,
-                files_root: self.files_root.as_deref(),
-            },
-            module,
-            &mut state,
-        )?;
+        let loaded = LoadedModule::load(self, module, &mut state)?;
         Ok(Simulation::new(loaded, state, self.gpu.generation, audio))
+    }
+
+    pub(crate) fn gpu(&self) -> &GpuDevice {
+        &self.gpu
+    }
+
+    /// What the warm-up publishes into.
+    pub(crate) fn store(&self) -> &CacheStore {
+        &self.store
+    }
+
+    /// What a relative path the warm-up reads is under.
+    pub(crate) fn files_root(&self) -> Option<&Path> {
+        self.files_root.as_deref()
     }
 }

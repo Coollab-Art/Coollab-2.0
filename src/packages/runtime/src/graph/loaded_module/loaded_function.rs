@@ -4,6 +4,7 @@
     reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
 )]
 
+use super::state::CallMemory;
 use crate::graph::PullKind;
 use crate::graph::key_pass::{ExternalLeaf, Leaf};
 use crate::operations::FunctionId;
@@ -28,6 +29,13 @@ pub(super) struct LoadedFunction {
     /// A call of it can run in a module's warm-up: every op a step of it
     /// may run is warmable, and it reads nothing a frame provides.
     pub(super) runs_at_load: bool,
+}
+
+impl LoadedFunction {
+    /// The memory of a call of the function that kept nothing yet.
+    pub(super) fn fresh_memory(&self) -> CallMemory {
+        CallMemory::new(self.function.operations.len())
+    }
 }
 
 /// Whether the functions an op calls can run in a module's warm-up.

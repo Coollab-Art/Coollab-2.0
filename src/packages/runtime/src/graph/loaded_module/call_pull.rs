@@ -17,6 +17,7 @@ use crate::graph::key_pass::{
 use crate::graph::op_inputs::CallArguments;
 use crate::jobs::{EvaluationMode, JobStatus, Placeholder};
 use crate::prelude::*;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use utils::lock;
 
@@ -30,8 +31,9 @@ pub(super) struct CallPull<'a> {
     path: CallPath,
     arguments: CallArguments<'a>,
     /// The call's memory: taken from the simulation by a step, which puts
-    /// it back after; a copy a render drops.
-    memory: CallMemory,
+    /// it back after; read by a render or a prediction, copied on their
+    /// first write, which they drop.
+    memory: Cow<'a, CallMemory>,
     /// This pull's outputs that are not kept past it, held until their last
     /// reader ran. One the plan hands over leaves when that last reader
     /// starts.
@@ -91,7 +93,7 @@ impl<'a> CallPull<'a> {
         function: &'a LoadedFunction,
         path: CallPath,
         arguments: CallArguments<'a>,
-        memory: CallMemory,
+        memory: Cow<'a, CallMemory>,
     ) -> Self {
         let op_count = function.function.operations.len();
         Self {
@@ -111,7 +113,7 @@ impl<'a> CallPull<'a> {
     }
 
     /// The call's memory, for a step to put back in the simulation.
-    pub(super) fn into_memory(self) -> CallMemory {
+    pub(super) fn into_memory(self) -> Cow<'a, CallMemory> {
         self.memory
     }
 
@@ -423,7 +425,7 @@ impl<'a> CallPull<'a> {
         // job needed.
         if let Some(found) = shared.store.get(key) {
             state.keep_in_working_set(found);
-            self.memory.last_keys[op.0] = Some(key);
+            self.memory.to_mut().last_keys[op.0] = Some(key);
             return (OpStatus::Current, Some(key));
         }
         match shared.jobs.status(key) {
@@ -576,7 +578,7 @@ impl<'a> CallPull<'a> {
             if let Some(published) = &published {
                 state.keep_in_working_set(published.clone());
                 if matches!(self.statuses[index], OpStatus::Current) {
-                    self.memory.last_keys[index] = Some(key);
+                    self.memory.to_mut().last_keys[index] = Some(key);
                 }
             }
             if plan.is_root[index] {
@@ -592,12 +594,12 @@ impl<'a> CallPull<'a> {
     /// Takes what another simulation, or this call before a recompile,
     /// published under the root's key.
     fn adopt_published_root(&mut self, root: OpIndex, published: Arc<KeyedOutputs>) {
-        let own = &mut self.memory.root_outputs[root.0];
+        let own = &self.memory.root_outputs[root.0];
         if own
             .as_ref()
             .is_none_or(|outputs| outputs.key != published.key)
         {
-            *own = Some(published);
+            self.memory.to_mut().root_outputs[root.0] = Some(published);
         }
     }
 
@@ -783,7 +785,7 @@ impl<'a> CallPull<'a> {
             }
         }
         lock(&state.read().executed).push((self.path.clone(), op));
-        self.memory.last_keys[op.0] = Some(key);
+        self.memory.to_mut().last_keys[op.0] = Some(key);
         Ok(self.keep(
             op,
             Arc::new(KeyedOutputs {
@@ -842,7 +844,7 @@ impl<'a> CallPull<'a> {
     fn keep(&mut self, op: OpIndex, outputs: Arc<KeyedOutputs>) -> Option<Arc<KeyedOutputs>> {
         let publishes = self.publishes(op);
         if self.function.plan.is_root[op.0] {
-            self.memory.root_outputs[op.0] = Some(outputs.clone());
+            self.memory.to_mut().root_outputs[op.0] = Some(outputs.clone());
             return publishes.then_some(outputs);
         }
         if publishes {

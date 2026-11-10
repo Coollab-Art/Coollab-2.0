@@ -36,7 +36,7 @@ pub struct Simulation {
     /// measured from.
     last_step: Option<Instant>,
     /// The last step was `Pending`: the next one finishes it, with the
-    /// clocks where they are.
+    /// clocks where they are and the simulation's step not begun again.
     pub(crate) unfinished_step: bool,
 }
 
