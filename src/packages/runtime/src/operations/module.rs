@@ -21,8 +21,8 @@ pub struct FunctionId(Key);
 #[derive(Debug, Clone)]
 pub struct Module {
     functions: HashMap<FunctionId, Arc<Function>>,
+    /// In `functions`: `ModuleBuilder::finish`, the only constructor, adds it.
     entry: FunctionId,
-    entry_function: Arc<Function>,
 }
 
 impl Module {
@@ -31,7 +31,11 @@ impl Module {
     }
 
     pub fn entry_function(&self) -> &Arc<Function> {
-        &self.entry_function
+        #[expect(
+            clippy::unwrap_used,
+            reason = "`ModuleBuilder::finish`, the only constructor, adds the entry to `functions`"
+        )]
+        self.functions.get(&self.entry).unwrap()
     }
 
     pub fn function(&self, id: FunctionId) -> Result<&Arc<Function>> {
@@ -67,7 +71,7 @@ impl Module {
             .filter(|(id, _)| **id != self.entry)
             .collect();
         others.sort_by_key(|(id, _)| **id);
-        let functions = std::iter::once(&self.entry_function)
+        let functions = std::iter::once(self.entry_function())
             .chain(others.into_iter().map(|(_, function)| function));
         let mut declared: HashMap<&VariableId, &NamedVariable> = HashMap::new();
         let mut variables = Vec::new();
@@ -135,11 +139,9 @@ impl ModuleBuilder {
     /// The module of `entry` and the functions added so far.
     pub fn finish(mut self, entry: Function) -> Result<Module> {
         let entry = self.add(entry)?;
-        let entry_function = self.function(entry)?.clone();
         Ok(Module {
             functions: self.functions,
             entry,
-            entry_function,
         })
     }
 
