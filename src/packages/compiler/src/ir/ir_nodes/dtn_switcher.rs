@@ -1,10 +1,12 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
-use crate::data_graph::{DataNode, ErasedDataNode};
-use crate::ir::impl_ir_node;
-use crate::pin::InputPin;
+use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
+use crate::ir::{
+    DtnConstant, DtnFlatColorImage, DtnRenderSize, IntoIrNode, IrGraph, IrNode,
+};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::*;
-use values::prelude::{FloatMetadata, ValueMetadata};
+use values::prelude::{ColorValue, FloatMetadata, ValueMetadata};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
 /// self-contained generator node); only the active one runs - except during a
@@ -96,7 +98,36 @@ impl DtnSwitcher {
 
 // Boxed: the pins plus the held scenes and transition make it the largest
 // variant by far.
-impl_ir_node!(boxed DtnSwitcher => DtyImage, Switcher);
+impl IntoIrNode for DtnSwitcher {
+    fn into_node(self) -> IrNode {
+        IrNode::Switcher(Box::new(self))
+    }
+}
+
+impl TypedDataNode for DtnSwitcher {
+    type Outputs = OutputPin<DtyImage>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        if !self.subgraphs.is_empty() {
+            return graph.add_atomic(self);
+        }
+        // Nothing to switch between, yet the consumer is owed an image: a
+        // transparent one of the render size.
+        let mut transparent = DtnFlatColorImage::new();
+        transparent.label = self.label;
+        transparent
+            .color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+        transparent.size.connect(graph.add_node(DtnRenderSize));
+        graph.add_node(transparent)
+    }
+}
+
+impl DtnSwitcher {
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", DataType::Image)]
+    }
+}
 
 #[cfg(test)]
 mod tests {

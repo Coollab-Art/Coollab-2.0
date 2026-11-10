@@ -12,7 +12,7 @@ pub struct OpSwitcher {
     pub active_scene: InputPin<DtyInt>,
     /// Whether Time/FrameIndex reset on scene change.
     pub reset_time_on_scene_change: InputPin<DtyBool>,
-    /// Never empty: codegen makes a switcher with no scene a flat color.
+    /// Never empty: a switcher with no scene expands to a flat color.
     pub scenes: Vec<FunctionId>,
     /// `None` cuts.
     #[input_pins]
@@ -282,7 +282,7 @@ impl Execute for OpSwitcher {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         if self.scenes.is_empty() {
             return Err(internal_error!(
-                "a switcher with no scene reached the runtime, which codegen makes a flat color"
+                "a switcher with no scene reached the runtime, which its expansion makes a flat color"
             ));
         }
         let IntValue(selected) = ctx.resolve(&self.active_scene)?;

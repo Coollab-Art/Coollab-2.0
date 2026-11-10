@@ -6,7 +6,6 @@ use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::wgpu;
-use values::prelude::{ColorValue, Value};
 
 impl Lower for DtnRenderPass {
     fn lowers_to(&self) -> LowersTo {
@@ -238,9 +237,6 @@ impl Lower for DtnSwitcher {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        if self.subgraphs.is_empty() {
-            return Ok(lower_empty_switcher(self, codegen));
-        }
         let scenes = self
             .subgraphs
             .iter()
@@ -271,19 +267,6 @@ impl Lower for DtnSwitcher {
         };
         Ok(codegen.add_operation(Operation::Switcher(operation)))
     }
-}
-
-/// Nothing to switch between, yet the consumer is owed an image: a
-/// transparent one of the render size.
-fn lower_empty_switcher(switcher: &DtnSwitcher, codegen: &mut Codegen<'_>) -> GeneratedNode {
-    let transparent = Value::Color(ColorValue::TRANSPARENT);
-    let color = codegen.out.add_source(Source::Constant(transparent));
-    let size = codegen.out.add_source(Source::RenderSize);
-    codegen.add_operation(Operation::FlatColorImage(OpFlatColorImage {
-        label: switcher.label.clone(),
-        color: InputPin::new(OutputPinRef::Source(color)),
-        size: InputPin::new(OutputPinRef::Source(size)),
-    }))
 }
 
 impl Lower for DtnPerChannel {
