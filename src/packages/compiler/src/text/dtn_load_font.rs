@@ -1,7 +1,8 @@
-use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
-use crate::ir::{DtnDefaultFont, DtnLoadFile, DtnMatchOption, DtnParseFont, IrGraph};
+use crate::data_graph::{DataNode, TypedDataNode};
+use crate::ir::{DtnDefaultFont, DtnLoadFile, DtnParseFont, IrGraph};
+use crate::load_file::load_and_decode;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
-use runtime::operations::prelude::{DataType, DtyBytes, DtyFontSystem, DtyPath};
+use runtime::operations::prelude::{DataType, DtyFontSystem, DtyPath};
 use utils::Result;
 
 /// Loads a font from disk: reads the file, then parses it. With no file
@@ -26,27 +27,21 @@ impl DtnLoadFont {
 impl TypedDataNode for DtnLoadFont {
     type Outputs = Result<OutputPin<DtyFontSystem>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let file = {
-            let mut file = DtnLoadFile::new();
-            // TODO(DtnText) hot reload toggle for fonts?
-            file.is_hot_reloaded = false;
-            file.path.connect(self.path.require_producer()?);
-            graph.add_node(file)
-        };
-        let mut font = DtnMatchOption::new::<DtyBytes, DtyFontSystem>(
-            Box::new(DataGraph::of_one_input::<DtyBytes, _>(
-                "bytes",
-                |graph, bytes| {
-                    let mut font = DtnParseFont::new();
-                    font.label = self.label.clone();
-                    font.data.connect(bytes);
-                    graph.add_node(font)
-                },
-            )),
+        let mut file = DtnLoadFile::new();
+        // TODO(DtnText) hot reload toggle for fonts?
+        file.is_hot_reloaded = false;
+        file.path.connect(self.path.require_producer()?);
+        Ok(load_and_decode(
+            graph,
+            file,
+            self.label.clone(),
+            |graph, bytes| {
+                let mut font = DtnParseFont::new();
+                font.label = self.label;
+                font.data.connect(bytes);
+                graph.add_node(font)
+            },
             Box::new(DtnDefaultFont::new()),
-        );
-        font.label = self.label;
-        font.option.connect(file)?;
-        graph.add_node(font).try_typed()
+        ))
     }
 }

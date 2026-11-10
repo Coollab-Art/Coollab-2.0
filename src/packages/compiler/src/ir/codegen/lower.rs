@@ -373,13 +373,18 @@ impl DtnCall {
     }
 }
 
-impl Lower for DtnMatchOption {
+impl Lower for DtnMatchOptionDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let output = [self.data_type()];
-        let some = compile_unit(self.some(), &[self.inner()?], &output, codegen.builder)?;
+        let some = compile_unit(
+            self.some(),
+            std::slice::from_ref(self.inner()),
+            &output,
+            codegen.builder,
+        )?;
         let none = compile_unit(self.none(), &[], &output, codegen.builder)?;
         let operation = OpMatchOption {
             label: self.label.clone(),

@@ -1,6 +1,6 @@
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
@@ -68,9 +68,13 @@ impl DtnVariableDyn {
 impl TypedDataNode for DtnVariableDyn {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let data_type = self.data_type.clone();
-        let index = graph.add_erased_node(IrNode::Variable(self));
-        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for DtnVariableDyn {
+    fn into_node(self) -> IrNode {
+        IrNode::Variable(self)
     }
 }
 
@@ -133,7 +137,6 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnVariable<T> {
 impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnVariable<T> {
     type Outputs = OutputPin<T>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.add_erased_node(self.into_node());
-        OutputPin::new(OutputPinAddress::new(index))
+        graph.add_atomic(self)
     }
 }

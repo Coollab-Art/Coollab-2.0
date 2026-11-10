@@ -43,7 +43,7 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateWrite<T> {
 impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateWrite<T> {
     type Outputs = ();
     fn expand_into(self, graph: &mut IrGraph) {
-        graph.add_erased_node(self.into_node());
+        graph.add_atomic(self)
     }
 }
 

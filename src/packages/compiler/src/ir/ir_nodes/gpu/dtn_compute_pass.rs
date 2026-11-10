@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::ir_nodes::gpu::BindingSlot;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, NodeIndex, OutputPinSpec, OutputPins};
+use crate::pin::{InputPin, OutputPinSpec, OutputPins};
 use runtime::operations::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
@@ -62,8 +62,6 @@ impl IntoIrNode for DtnComputePass {
 impl TypedDataNode for DtnComputePass {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let outputs = OutputPins::at_node(NodeIndex(graph.nodes.len()), &self.output_pin_specs());
-        graph.add_erased_node(self.into_node());
-        outputs
+        graph.add_atomic(self)
     }
 }

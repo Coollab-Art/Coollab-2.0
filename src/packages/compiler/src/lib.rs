@@ -52,6 +52,7 @@ mod color_spaces;
 mod compile;
 mod convert;
 mod convgraph;
+mod load_file;
 mod parsing;
 mod plug_inputs;
 mod signature;

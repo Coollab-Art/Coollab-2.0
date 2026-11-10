@@ -1,7 +1,7 @@
 use crate::Signature;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
-use crate::ir::{IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinAddress, OutputPinSpec, TypedAtConstruction};
+use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use runtime::operations::{AuthoredId, Module};
 use std::sync::Arc;
@@ -73,8 +73,12 @@ impl DynOutputNode for DtnCall {
 impl TypedDataNode for DtnCall {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let data_type = self.output.data_type.clone();
-        let index = graph.add_erased_node(IrNode::Call(Box::new(self)));
-        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for DtnCall {
+    fn into_node(self) -> IrNode {
+        IrNode::Call(Box::new(self))
     }
 }

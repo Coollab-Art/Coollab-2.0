@@ -27,7 +27,7 @@ pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo, codegen_functi
 pub use ir_nodes::*;
 pub use ubo_layout::*;
 
-use crate::data_graph::{DataNode, TypedDataNode};
+use crate::data_graph::{AddressedOutputs, DataNode, TypedDataNode};
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
 };
@@ -100,7 +100,7 @@ pub enum IrNode {
     // Boxed: a call's pins are a scene's, any number of them.
     Call(Box<DtnCall>),
     // Boxed: it holds its two bodies.
-    MatchOption(Box<DtnMatchOption>),
+    MatchOption(Box<DtnMatchOptionDyn>),
     VideoPlayer(DtnVideoPlayer),
     // Sources. The varying-data-type ones pair a typed `Dtn*<T>` builder with a
     // `Dtn*Dyn` form that is both the erased payload stored here *and* a node
@@ -246,8 +246,7 @@ macro_rules! impl_ir_node {
         impl $crate::data_graph::TypedDataNode for $ty {
             type Outputs = $outputs;
             fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
-                let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
-                <$outputs as $crate::data_graph::StaticOutputs>::at_node(index)
+                graph.add_atomic(self)
             }
         }
         impl $ty {
@@ -274,8 +273,7 @@ macro_rules! impl_ir_node {
         impl $crate::data_graph::TypedDataNode for $ty {
             type Outputs = $crate::pin::OutputPin<$pin>;
             fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
-                let index = graph.add_erased_node($crate::ir::IntoIrNode::into_node(self));
-                $crate::pin::OutputPin::new($crate::pin::OutputPinAddress::new(index))
+                graph.add_atomic(self)
             }
         }
         impl $ty {
@@ -342,9 +340,7 @@ impl IntoIrNode for IrNode {
 impl TypedDataNode for IrNode {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let outputs = OutputPins::at_node(NodeIndex(graph.nodes.len()), &self.output_pin_specs());
-        graph.add_erased_node(self);
-        outputs
+        graph.add_atomic(self)
     }
 }
 
@@ -384,12 +380,16 @@ impl IrGraph {
         res
     }
 
-    /// Append one already-erased node, returning where it landed. The primitive
-    /// every atomic's `expand_into` is built on.
-    pub(crate) fn add_erased_node(&mut self, node: IrNode) -> NodeIndex {
-        let index = NodeIndex(self.nodes.len());
-        self.nodes.push(node);
-        index
+    /// Append the atomic `node`, handing back its outputs as
+    /// `DataGraph::add_node` does: what every atomic's `expand_into` is.
+    pub(crate) fn add_atomic<N>(&mut self, node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
+    where
+        N: IntoIrNode + TypedDataNode,
+        N::Outputs: AddressedOutputs<N>,
+    {
+        let outputs = N::Outputs::at_address(NodeIndex(self.nodes.len()), &node);
+        self.nodes.push(node.into_node());
+        outputs
     }
 
     /// The graph's primary output producer address (first named output), if any.

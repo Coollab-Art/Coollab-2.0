@@ -1,44 +1,82 @@
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
-use crate::ir::{IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinAddress, OutputPinSpec, TypedAtConstruction};
+use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use derivative::Derivative;
 use runtime::operations::prelude::*;
-use utils::{Result, internal_error};
+use std::marker::PhantomData;
 
 /// What a missing value (a file not picked yet) does: `some` runs with the
-/// value `option` holds, `none` with nothing when it holds none. Each is its
-/// own compilation unit, and both return the node's output.
+/// `Inner` value `option` holds, `none` with nothing when it holds none. Each
+/// is its own compilation unit, and both return an `Output`.
+#[derive(Derivative, DataNode)]
+#[derivative(Debug(bound = ""), Clone(bound = ""))]
+#[data_node(no_default)]
+pub struct DtnMatchOption<Inner: WithDataType, Output: WithDataType + StaticPinKind> {
+    pub label: Option<String>,
+    pub option: InputPin<DtyOption<Inner>>,
+    some: Box<dyn ErasedDataNode>,
+    none: Box<dyn ErasedDataNode>,
+    output: PhantomData<Output>,
+}
+
+impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> DtnMatchOption<Inner, Output> {
+    pub fn new(some: Box<dyn ErasedDataNode>, none: Box<dyn ErasedDataNode>) -> Self {
+        dtn_match_option_with_pins!({
+            label: None,
+            some,
+            none,
+            output: PhantomData,
+        })
+    }
+
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", Output::data_type())]
+    }
+}
+
+impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> IntoIrNode
+    for DtnMatchOption<Inner, Output>
+{
+    fn into_node(self) -> IrNode {
+        IrNode::MatchOption(Box::new(DtnMatchOptionDyn {
+            label: self.label,
+            option: self.option.erase(),
+            some: self.some,
+            none: self.none,
+            inner: Inner::data_type(),
+            output: Output::data_type(),
+        }))
+    }
+}
+
+impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> TypedDataNode
+    for DtnMatchOption<Inner, Output>
+{
+    type Outputs = OutputPin<Output>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        graph.add_atomic(self)
+    }
+}
+
+/// The erased `MatchOption` payload stored in the graph, with `Inner` and
+/// `Output` erased to runtime `DataType`s. Built via the typed
+/// `DtnMatchOption`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
-pub struct DtnMatchOption {
+pub struct DtnMatchOptionDyn {
     pub label: Option<String>,
     pub option: InputPin<TypedAtConstruction>,
     some: Box<dyn ErasedDataNode>,
     none: Box<dyn ErasedDataNode>,
+    /// The type of the value, which `some` takes.
+    inner: DataType,
     output: DataType,
 }
 
-impl DtnMatchOption {
-    /// A match on a `DtyOption<Inner>`: `some` takes an `Inner`, and both
-    /// return an `Output`.
-    pub fn new<Inner: WithDataType, Output: WithDataType>(
-        some: Box<dyn ErasedDataNode>,
-        none: Box<dyn ErasedDataNode>,
-    ) -> Self {
-        Self {
-            label: None,
-            option: InputPin::new_typed("option", DtyOption::<Inner>::data_type()),
-            some,
-            none,
-            output: Output::data_type(),
-        }
-    }
-
-    /// The type of the value, which `some` takes.
-    pub fn inner(&self) -> Result<DataType> {
-        match self.option.data_type() {
-            DataType::Option(inner) => Ok(*inner),
-            other => Err(internal_error!("a match on an option reads a {other:?}")),
-        }
+impl DtnMatchOptionDyn {
+    pub fn inner(&self) -> &DataType {
+        &self.inner
     }
 
     pub fn some(&self) -> &dyn ErasedDataNode {
@@ -55,17 +93,8 @@ impl DtnMatchOption {
     }
 }
 
-impl DynOutputNode for DtnMatchOption {
+impl DynOutputNode for DtnMatchOptionDyn {
     fn data_type(&self) -> DataType {
         self.output.clone()
-    }
-}
-
-impl TypedDataNode for DtnMatchOption {
-    type Outputs = OutputPin<TypedAtConstruction>;
-    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let data_type = self.output.clone();
-        let index = graph.add_erased_node(IrNode::MatchOption(Box::new(self)));
-        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
     }
 }

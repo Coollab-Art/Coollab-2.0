@@ -1,9 +1,8 @@
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
-use crate::ir::{
-    DtnConstant, DtnDecodeImage, DtnFlatColorImage, DtnLoadFile, DtnMatchOption, IrGraph,
-};
+use crate::ir::{DtnConstant, DtnDecodeImage, DtnFlatColorImage, DtnLoadFile, IrGraph};
+use crate::load_file::load_and_decode;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
-use runtime::operations::prelude::{DataType, DtyBytes, DtyImage, DtyPath};
+use runtime::operations::prelude::{DataType, DtyImage, DtyPath};
 use utils::{ImageSize, Result};
 use values::prelude::{ColorValue, ImageSizeValue};
 
@@ -32,29 +31,22 @@ impl DtnLoadImage {
 impl TypedDataNode for DtnLoadImage {
     type Outputs = Result<OutputPin<DtyImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let path = self.path.require_producer()?;
-        let file = {
-            let mut file = DtnLoadFile::new();
-            file.is_hot_reloaded = self.is_hot_reloaded;
-            file.content_hash = self.content_hash;
-            file.path.connect(path);
-            graph.add_node(file)
-        };
-        let mut image = DtnMatchOption::new::<DtyBytes, DtyImage>(
-            Box::new(DataGraph::of_one_input::<DtyBytes, _>(
-                "bytes",
-                |graph, bytes| {
-                    let mut decode = DtnDecodeImage::new();
-                    decode.label = self.label.clone();
-                    decode.data.connect(bytes);
-                    graph.add_node(decode)
-                },
-            )),
+        let mut file = DtnLoadFile::new();
+        file.is_hot_reloaded = self.is_hot_reloaded;
+        file.content_hash = self.content_hash;
+        file.path.connect(self.path.require_producer()?);
+        Ok(load_and_decode(
+            graph,
+            file,
+            self.label.clone(),
+            |graph, bytes| {
+                let mut decode = DtnDecodeImage::new();
+                decode.label = self.label;
+                decode.data.connect(bytes);
+                graph.add_node(decode)
+            },
             Box::new(transparent_pixel()),
-        );
-        image.label = self.label;
-        image.option.connect(file)?;
-        graph.add_node(image).try_typed()
+        ))
     }
 }
 

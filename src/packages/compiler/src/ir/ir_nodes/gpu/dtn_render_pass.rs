@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::ir_nodes::gpu::{BindingSlot, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{
-    ConnectInto, InputPin, IntoOutputPin, NodeIndex, OutputPinSpec, OutputPins, connected_pin,
+    ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin,
 };
 use runtime::operations::prelude::*;
 use utils::{Result, unsupported_error};
@@ -127,8 +127,6 @@ impl IntoIrNode for DtnRenderPass {
 impl TypedDataNode for DtnRenderPass {
     type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let outputs = OutputPins::at_node(NodeIndex(graph.nodes.len()), &self.output_pin_specs());
-        graph.add_erased_node(self.into_node());
-        outputs
+        graph.add_atomic(self)
     }
 }

@@ -1,6 +1,6 @@
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use values::prelude::Value;
@@ -71,9 +71,13 @@ impl DtnConstantDyn {
 impl TypedDataNode for DtnConstantDyn {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let data_type = self.data_type();
-        let index = graph.add_erased_node(IrNode::Constant(self));
-        OutputPin::new_typed(OutputPinAddress::new(index), data_type)
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for DtnConstantDyn {
+    fn into_node(self) -> IrNode {
+        IrNode::Constant(self)
     }
 }
 
@@ -89,7 +93,6 @@ where
 {
     type Outputs = OutputPin<V::DataType>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.add_erased_node(self.into_node());
-        OutputPin::new(OutputPinAddress::new(index))
+        graph.add_atomic(self)
     }
 }

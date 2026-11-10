@@ -3,7 +3,7 @@ use crate::Signature;
 use crate::compile::compile;
 use crate::data_graph::DataGraph;
 use crate::data_graph::ErasedDataNode;
-use crate::image::flat_color_initial;
+use crate::image::{flat_color_image, flat_color_initial};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::wgpu;
 use std::num::NonZeroUsize;
@@ -524,13 +524,7 @@ fn codegens_a_state_read_and_write() {
         graph.add_node(read)
     };
 
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
-    let produced = {
-        let mut produced = DtnFlatColorImage::new();
-        produced.color.connect(color);
-        produced.size.connect(graph.add_node(DtnRenderSize));
-        graph.add_node(produced)
-    };
+    let produced = flat_color_image(&mut graph, ColorValue::new(1., 0., 0., 1.));
 
     let mut write = DtnStateWrite::new(&state);
     write.next.connect(produced);
@@ -782,11 +776,9 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
         decode.data.connect(bytes);
         graph.add_node(decode)
     });
-    let mut match_option = DtnMatchOption::new::<DtyBytes, DtyImage>(
-        Box::new(decoded),
-        Box::new(DtnDefaultFont::new()),
-    );
-    match_option.option.connect(file).unwrap();
+    let mut match_option =
+        DtnMatchOption::<DtyBytes, DtyImage>::new(Box::new(decoded), Box::new(DtnDefaultFont::new()));
+    match_option.option.connect(file);
     let image = graph.add_node(match_option);
     graph.set_output(image);
     assert!(codegen(&graph).is_err());
@@ -904,11 +896,7 @@ fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
 
 /// A `FlatColorImage` producer to bind at a texture binding.
 fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
-    let color = graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 0., 1.)));
-    let mut flat = DtnFlatColorImage::new();
-    flat.color.connect(color);
-    flat.size.connect(graph.add_node(DtnRenderSize));
-    graph.add_node(flat)
+    flat_color_image(graph, ColorValue::new(1., 0., 0., 1.))
 }
 
 /// A render pass whose pipeline links one layout per `(group, entries)`

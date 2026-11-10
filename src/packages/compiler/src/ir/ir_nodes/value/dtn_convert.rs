@@ -1,7 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{
-    InputPin, OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind, TypedAtConstruction,
+    InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction,
 };
 use derivative::Derivative;
 use runtime::operations::prelude::*;
@@ -73,7 +73,6 @@ impl<To: WithDataType + StaticPinKind> IntoIrNode for DtnConvertTo<To> {
 impl<To: WithDataType + StaticPinKind> TypedDataNode for DtnConvertTo<To> {
     type Outputs = OutputPin<To>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.add_erased_node(self.into_node());
-        OutputPin::new(OutputPinAddress::new(index))
+        graph.add_atomic(self)
     }
 }

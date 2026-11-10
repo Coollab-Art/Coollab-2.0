@@ -1,7 +1,7 @@
 use super::{StateSpec, StateSpecDyn};
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinAddress, OutputPinSpec, StaticPinKind};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use values::prelude::{IntMetadata, ValueMetadata};
@@ -55,8 +55,7 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateRead<T> {
 impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateRead<T> {
     type Outputs = OutputPin<T>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let index = graph.add_erased_node(self.into_node());
-        OutputPin::new(OutputPinAddress::new(index))
+        graph.add_atomic(self)
     }
 }
 
