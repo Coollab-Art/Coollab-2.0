@@ -1,6 +1,5 @@
 use crate::operations::text::easing::animate_staggered;
 use crate::prelude::*;
-use values::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAnimateTextFall {
@@ -17,18 +16,13 @@ pub struct OpAnimateTextFall {
 
 impl Execute for OpAnimateTextFall {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        let rich_text = ctx.resolve(&self.text)?;
-        let time = ctx.resolve(&self.time)?.0 as f32;
-        let duration = ctx.resolve(&self.duration)?.0 as f32;
-        let delay_per_char = ctx.resolve(&self.delay_per_char)?.0 as f32;
         let fall_distance = ctx.resolve(&self.fall_distance)?.0 as f32;
-
-        let mut rich_text = rich_text.0;
         animate_staggered(
-            &mut rich_text,
-            time,
-            duration,
-            delay_per_char,
+            ctx,
+            &self.text,
+            &self.time,
+            &self.duration,
+            &self.delay_per_char,
             |rich_char, ease| {
                 // Y offset: starts at -fall_distance (above the final position,
                 // Y-down), eases to 0.
@@ -36,11 +30,7 @@ impl Execute for OpAnimateTextFall {
                 // Fade-in tied to the same progress.
                 rich_char.color[3] *= ease;
             },
-        );
-
-        Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
-            RichTextValue(rich_text),
-        ))]))
+        )
     }
 }
 

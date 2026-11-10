@@ -1,6 +1,5 @@
 use crate::operations::text::easing::animate_staggered;
 use crate::prelude::*;
-use values::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAnimateTextScale {
@@ -17,19 +16,14 @@ pub struct OpAnimateTextScale {
 
 impl Execute for OpAnimateTextScale {
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        let rich_text = ctx.resolve(&self.text)?;
-        let time = ctx.resolve(&self.time)?.0 as f32;
-        let duration = ctx.resolve(&self.duration)?.0 as f32;
-        let delay_per_char = ctx.resolve(&self.delay_per_char)?.0 as f32;
         let start_scale = ctx.resolve(&self.start_scale)?.0 as f32;
         let end_scale = ctx.resolve(&self.end_scale)?.0 as f32;
-
-        let mut rich_text = rich_text.0;
         animate_staggered(
-            &mut rich_text,
-            time,
-            duration,
-            delay_per_char,
+            ctx,
+            &self.text,
+            &self.time,
+            &self.duration,
+            &self.delay_per_char,
             |rich_char, ease| {
                 // Multiplicative (uniform, about the glyph center at draw
                 // time), so chained scale animations compose.
@@ -37,11 +31,7 @@ impl Execute for OpAnimateTextScale {
                 rich_char.scale[0] *= current_scale;
                 rich_char.scale[1] *= current_scale;
             },
-        );
-
-        Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
-            RichTextValue(rich_text),
-        ))]))
+        )
     }
 }
 

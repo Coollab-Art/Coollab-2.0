@@ -1,15 +1,22 @@
-use values::prelude::RichChar;
+use crate::prelude::*;
+use values::prelude::{RichChar, RichTextValue, Value};
 
-/// Calls `animate` on each character of `text` with its eased progress
-/// (`staggered_ease_out_cubic`). Whitespace is skipped, and not counted, so
-/// the stagger stays visually consistent across spaces.
+/// The output of a text animation op: `text` with `animate` called on each
+/// of its characters with its eased progress (`staggered_ease_out_cubic`),
+/// the timing pins in seconds. Whitespace is skipped, and not counted, so the
+/// stagger stays visually consistent across spaces.
 pub fn animate_staggered(
-    text: &mut [RichChar],
-    time: f32,
-    duration: f32,
-    delay_per_char: f32,
+    ctx: &GpuContext,
+    text: &InputPin<DtyRichText>,
+    time: &InputPin<DtyFloat>,
+    duration: &InputPin<DtyFloat>,
+    delay_per_char: &InputPin<DtyFloat>,
     mut animate: impl FnMut(&mut RichChar, f32),
-) {
+) -> Result<OpOutput> {
+    let RichTextValue(mut text) = ctx.resolve(text)?;
+    let time = ctx.resolve(time)?.0 as f32;
+    let duration = ctx.resolve(duration)?.0 as f32;
+    let delay_per_char = ctx.resolve(delay_per_char)?.0 as f32;
     let visible = text
         .iter_mut()
         .filter(|rich_char| !rich_char.character.is_whitespace());
@@ -17,6 +24,9 @@ pub fn animate_staggered(
         let ease = staggered_ease_out_cubic(time, duration, delay_per_char, char_index);
         animate(rich_char, ease);
     }
+    Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
+        RichTextValue(text),
+    ))]))
 }
 
 /// The easing of the text animation ops: each character starts
