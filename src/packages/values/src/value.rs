@@ -335,15 +335,19 @@ mod tests {
         assert_eq!(value_as_f64(&Value::Float(FloatValue(5.0))).ok(), Some(5.0));
     }
 
+    /// `values` hashed in sequence, as a derived hash does.
+    fn hash_of<'a>(values: impl IntoIterator<Item = impl Into<ValueRef<'a>>>) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        for value in values {
+            hash_value(value, &mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// A content-addressed cache keys on the hash alone, so two values of
     /// different types that share their bytes must not collide.
     #[test]
     fn values_of_different_types_hash_differently() {
-        fn hash_of(value: &Value) -> u64 {
-            let mut hasher = DefaultHasher::new();
-            hash_value(value, &mut hasher);
-            hasher.finish()
-        }
         let zeros = [
             Value::Int(IntValue(0)),
             Value::Float(FloatValue(0.0)),
@@ -351,7 +355,7 @@ mod tests {
         ];
         for (index, first) in zeros.iter().enumerate() {
             for second in zeros.iter().skip(index + 1) {
-                assert_ne!(hash_of(first), hash_of(second), "{first:?} and {second:?}");
+                assert_ne!(hash_of([first]), hash_of([second]), "{first:?} and {second:?}");
             }
         }
     }
@@ -360,13 +364,6 @@ mod tests {
     /// splits between two of them must change the hash.
     #[test]
     fn two_texts_in_sequence_hash_by_where_they_split() {
-        fn hash_of(values: &[Value]) -> u64 {
-            let mut hasher = DefaultHasher::new();
-            for value in values {
-                hash_value(value, &mut hasher);
-            }
-            hasher.finish()
-        }
         let text = |text: &str| Value::String(StringValue(text.to_owned()));
         assert_ne!(
             hash_of(&[text("a"), text("bc")]),
@@ -376,11 +373,6 @@ mod tests {
 
     #[test]
     fn enum_hash_uses_underlying_int() {
-        fn hash_of(value: &Value) -> u64 {
-            let mut hasher = DefaultHasher::new();
-            hash_value(value, &mut hasher);
-            hasher.finish()
-        }
         // Same label, different underlying int: the hash must distinguish them.
         let ten = Value::Enum(EnumValue::from_option(&EnumOption {
             as_int: 10,
@@ -390,7 +382,7 @@ mod tests {
             as_int: 999,
             as_string: "ten".to_owned(),
         }));
-        assert_ne!(hash_of(&ten), hash_of(&not_ten));
+        assert_ne!(hash_of([&ten]), hash_of([&not_ten]));
     }
 
     /// String values must participate in cache invalidation: a different
@@ -398,16 +390,11 @@ mod tests {
     /// would serve stale output when the string changes).
     #[test]
     fn string_hash_changes_with_value() {
-        fn hash_of(value: &ValueWithMetadata) -> u64 {
-            let mut hasher = DefaultHasher::new();
-            hash_value(value.value(), &mut hasher);
-            hasher.finish()
-        }
         let first =
             ValueWithMetadata::String(StringValue("a/b.png".to_owned()), StringMetadata::default());
         let second =
             ValueWithMetadata::String(StringValue("a/c.png".to_owned()), StringMetadata::default());
-        assert_ne!(hash_of(&first), hash_of(&second));
+        assert_ne!(hash_of([first.value()]), hash_of([second.value()]));
     }
 
     /// A mismatched write is a bug in the caller, and must not be dropped
