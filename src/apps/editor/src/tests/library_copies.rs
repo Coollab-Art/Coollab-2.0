@@ -19,7 +19,6 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .unwrap()
         .payload
         .input_pins()
-        .iter()
         .map(|pin| pin.name().to_owned())
         .collect()
 }

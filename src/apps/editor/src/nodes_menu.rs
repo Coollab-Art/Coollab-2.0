@@ -2,7 +2,7 @@ use crate::command::commands::Placing;
 use crate::command::{CommandQueue, commands};
 use crate::document::Document;
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use coollab_scenes::{SceneInLibrary, SceneLibrary};
+use coollab_scenes::SceneLibrary;
 
 /// The menu's two places nodes come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -123,23 +123,21 @@ fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
         .id_salt("nodes_menu_scroll")
         .show(ui, |ui| {
             for tab in library.tabs() {
-                let categories: Vec<(&str, Vec<&SceneInLibrary>)> = tab
-                    .categories
-                    .iter()
-                    .map(|category| {
-                        let nodes: Vec<&SceneInLibrary> = category.entries.iter().collect();
-                        (category.name.as_str(), nodes)
-                    })
-                    .filter(|(_, nodes)| !nodes.is_empty())
-                    .collect();
-                if categories.is_empty() {
+                let categories = || {
+                    tab.categories
+                        .iter()
+                        .filter(|category| !category.entries.is_empty())
+                };
+                if categories().next().is_none() {
                     continue; // A heading over nothing reads as a broken menu.
                 }
                 ui.heading(&tab.name);
-                for (category_name, nodes) in categories {
+                for category in categories() {
+                    let category_name = category.name.as_str();
                     ui.colored_label(egui::Color32::RED, category_name);
-                    let nodes = nodes
-                        .into_iter()
+                    let nodes = category
+                        .entries
+                        .iter()
                         .map(|node| (node.id.name.as_str(), Placing::Library(node.id.clone())));
                     let id = egui::Id::new(("nodes_menu_grid", &tab.name, category_name));
                     let clicked = node_grid(ui, id, nodes);

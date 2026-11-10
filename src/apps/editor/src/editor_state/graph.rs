@@ -34,9 +34,9 @@ use web_time::Instant;
 
 /// The node a build error points at, if it points at one: `AtNode` is only
 /// attached by `build_data_graph`, so any other error answers `None`.
-fn node_location(error: &Error, node_ids: &[NodeId]) -> Option<Location> {
+fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
     let at = error.find::<AtNode>()?;
-    node_ids.get(at.0.0).map(|id| Location::node(*id))
+    node_ids.get(at.0.0).copied()
 }
 
 /// The preview's compile in flight.
@@ -190,7 +190,7 @@ impl EditorState {
             // Finished says the output is there (`try_take_end`).
             self.errors.set_status(
                 StatusKey::Compile,
-                utils::internal_error!("a finished compile has no outcome"),
+                internal_error!("a finished compile has no outcome"),
                 None,
             );
             return;
@@ -214,7 +214,7 @@ impl EditorState {
             // shared by every placement, so the call's label is not on the
             // path of the error.
             TaskEnd::Failed(error) => {
-                let location = node_location(&error, &node_ids);
+                let location = node_of(&error, &node_ids).map(Location::node);
                 self.errors.set_status(StatusKey::Compile, error, location);
             }
         }
@@ -225,9 +225,8 @@ impl EditorState {
     fn show_scene_warnings(&mut self, warnings: Vec<Error>, node_ids: &[NodeId]) {
         let mut by_node: BTreeMap<NodeId, Vec<Error>> = BTreeMap::new();
         for warning in warnings {
-            let node = warning.find::<AtNode>().and_then(|at| node_ids.get(at.0.0));
-            match node {
-                Some(node) => by_node.entry(*node).or_default().push(warning),
+            match node_of(&warning, node_ids) {
+                Some(node) => by_node.entry(node).or_default().push(warning),
                 None => self.errors.report(warning, None),
             }
         }
@@ -387,6 +386,11 @@ impl EditorState {
             }
             Err(error) => return Err(error),
         };
+        // Two images of one key hold the same pixels: the one bound already
+        // shows this frame.
+        if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
+            return Ok(());
+        }
         let texture = runtime.to_gpu_texture(&image)?;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 

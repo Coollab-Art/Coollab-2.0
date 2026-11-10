@@ -1,13 +1,12 @@
 //! Which tabs the editor has, how they are laid out, and what each one draws.
 
-use std::time::Duration;
 use utils::ImageSize;
 
 use crate::command::CommandQueue;
 use crate::document::Document;
 use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
-use crate::preview::{PreviewTexture, show_preview};
+use crate::preview::{Busy, PreviewTexture, show_preview};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 
@@ -30,11 +29,8 @@ pub struct TabViewerImpl<'a> {
     /// What the files the project's scenes came from hold now.
     pub origins: &'a Origins,
     pub frames_per_second: f32,
-    /// How long the preview's compile has been running, while one is.
-    pub compiling_for: Option<Duration>,
-    /// How long the preview has shown what stands in for a file still
-    /// loading, while it does.
-    pub loading_for: Option<Duration>,
+    /// Why the preview shows a spinner, once it has been busy long enough.
+    pub busy: Option<Busy>,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -59,8 +55,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     self.errors,
                     self.commands,
                     self.frames_per_second,
-                    self.compiling_for,
-                    self.loading_for,
+                    self.busy,
                 );
             }
             Tab::NodeGraph => {

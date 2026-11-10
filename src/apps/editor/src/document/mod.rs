@@ -454,8 +454,13 @@ mod tests {
     fn an_audio_input_declares_no_pin() {
         let (mut document, mut minter) = document();
         let post = place(&mut document, &mut minter, "post.fs");
-        let pins = document.node(post).unwrap().payload.input_pins();
-        let names: Vec<&str> = pins.iter().map(|pin| pin.name()).collect();
+        let names: Vec<&str> = document
+            .node(post)
+            .unwrap()
+            .payload
+            .input_pins()
+            .map(|pin| pin.name())
+            .collect();
         assert_eq!(names, vec!["inputImage"]);
     }
 
@@ -526,7 +531,7 @@ mod tests {
         add_wire(&mut document, wire(generator, post, "inputImage"));
 
         assert_eq!(document.graph().wires().len(), 1);
-        assert!(!document.node(post).unwrap().payload.input_pins().is_empty());
+        assert!(document.node(post).unwrap().payload.input_pins().next().is_some());
     }
 
     /// Two placements of one scene must not share a variable-ID scope.

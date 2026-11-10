@@ -3,12 +3,15 @@
 use crate::command::CommandQueue;
 use crate::errors::{Errors, StatusKey, show_error_body, show_location_link};
 use runtime::ImageData;
-use std::time::Duration;
 use utils::{ImageSize, Result};
 
-/// A compile or a load shorter than this shows no spinner, so a quick edit
-/// doesn't flicker one.
-pub(crate) const SPINNER_DELAY: Duration = Duration::from_millis(200);
+/// Why the preview shows a spinner: the last good frame stays up while the
+/// next one compiles, and a file still loading shows what stands in for it.
+#[derive(Clone, Copy, Debug)]
+pub enum Busy {
+    Compiling,
+    Loading,
+}
 
 pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
     let mut png = std::io::Cursor::new(Vec::new());
@@ -27,10 +30,6 @@ pub struct PreviewTexture {
 /// Draws the rendered graph, and records the size to render the *next* frame at
 /// (the graph is rendered before egui lays this out, so a resize takes one frame
 /// to follow).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "independent handles of the editor's state, not one concept to bundle"
-)]
 pub fn show_preview(
     ui: &mut egui::Ui,
     preview_texture: Option<&PreviewTexture>,
@@ -38,8 +37,7 @@ pub fn show_preview(
     errors: &Errors,
     commands: &mut CommandQueue,
     frames_per_second: f32,
-    compiling_for: Option<Duration>,
-    loading_for: Option<Duration>,
+    busy: Option<Busy>,
 ) {
     let available = ui.available_size();
     *preview_size = Some(ImageSize::new_clamped(
@@ -64,18 +62,15 @@ pub fn show_preview(
         egui::Color32::from_white_alpha(160),
     );
 
-    // The last good frame stays up while the next one compiles, and a file
-    // still loading shows what stands in for it: this says it is coming.
-    let busy = if compiling_for.is_some_and(|age| age >= SPINNER_DELAY) {
-        Some("Your changes to the graph are being processed and will take effect shortly.")
-    } else if loading_for.is_some_and(|age| age >= SPINNER_DELAY) {
-        Some(
-            "Some files the graph uses are still loading: the preview shows what they held before, or nothing, until they are here.",
-        )
-    } else {
-        None
-    };
-    if let Some(why) = busy {
+    if let Some(busy) = busy {
+        let why = match busy {
+            Busy::Compiling => {
+                "Your changes to the graph are being processed and will take effect shortly."
+            }
+            Busy::Loading => {
+                "Some files the graph uses are still loading: the preview shows what they held before, or nothing, until they are here."
+            }
+        };
         let corner = ui.max_rect().left_top() + egui::vec2(8.0, 8.0);
         ui.put(
             egui::Rect::from_min_size(corner, egui::vec2(18.0, 18.0)),

@@ -54,7 +54,6 @@ impl NodeContent for GraphContent<'_> {
 
     fn inputs(&mut self, node: &GraphNode) -> Vec<InputSpec> {
         node.input_pins()
-            .iter()
             .map(|pin| InputSpec {
                 id: input_id(pin.name()),
                 label: pin.label().to_owned(),

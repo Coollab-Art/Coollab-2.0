@@ -19,7 +19,7 @@ use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dial
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::NodeGraphState;
 use crate::nodes_menu::show_nodes_menu_modal;
-use crate::preview::SPINNER_DELAY;
+use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
@@ -37,6 +37,10 @@ use utils::Error;
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
 /// few results, too little to be felt.
 const MAIN_LANE_BUDGET: Duration = Duration::from_millis(2);
+
+/// A compile or a load shorter than this shows no spinner, so a quick edit
+/// doesn't flicker one.
+const SPINNER_DELAY: Duration = Duration::from_millis(200);
 
 impl EditorState {
     /// Brings the graph up to date and renders it, before the UI that
@@ -166,6 +170,13 @@ impl EditorState {
         if let Some(remaining) = loading_for.and_then(|age| SPINNER_DELAY.checked_sub(age)) {
             ui.ctx().request_repaint_after(remaining);
         }
+        let busy = if compiling_for.is_some_and(|age| age >= SPINNER_DELAY) {
+            Some(Busy::Compiling)
+        } else if loading_for.is_some_and(|age| age >= SPINNER_DELAY) {
+            Some(Busy::Loading)
+        } else {
+            None
+        };
         let tasks = &self.tasks;
         let window_captures = &mut self.window_captures;
         let ui_answers = &mut self.ui_answers;
@@ -228,8 +239,7 @@ impl EditorState {
             errors,
             origins,
             frames_per_second,
-            compiling_for,
-            loading_for,
+            busy,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)

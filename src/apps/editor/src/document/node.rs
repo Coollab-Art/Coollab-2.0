@@ -174,18 +174,15 @@ impl GraphNode {
 
     /// The pin with this id - see [`input_id`].
     pub fn input_pin(&self, input: InputId) -> Option<&dyn InputPinView> {
-        self.input_pins()
-            .into_iter()
-            .find(|pin| input_id(pin.name()) == input)
+        self.input_pins().find(|pin| input_id(pin.name()) == input)
     }
 
     /// The pins to draw and wire, in declaration order.
-    pub fn input_pins(&self) -> Vec<&dyn InputPinView> {
+    pub fn input_pins(&self) -> impl Iterator<Item = &dyn InputPinView> {
         self.signature
             .iter()
             .flat_map(|signature| signature.inputs.iter())
             .map(|pin| pin as &dyn InputPinView)
-            .collect()
     }
 
     /// The pin it outputs; `None` while its signature is unknown.
