@@ -126,9 +126,16 @@ impl Task for PreviewCompile {
     /// Not split into slices: the whole body runs on the Cpu lane, with a
     /// checkpoint between its three stages.
     async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>)> {
+        let started = Instant::now();
         let (graph, warnings) = build_data_graph(&self.ui_graph, &self.callable_scenes)?;
+        let built = started.elapsed();
         task.checkpoint()?;
         let module = Arc::new(compiler::compile(Box::new(graph))?);
+        tracing::debug!(
+            "the preview's graph of {} nodes built in {built:?}, its scenes' first compiles included, and compiled in {:?}",
+            self.ui_graph.nodes.len(),
+            started.elapsed().saturating_sub(built)
+        );
         task.checkpoint()?;
         Ok((self.runtime.instantiate(module)?, warnings))
     }
