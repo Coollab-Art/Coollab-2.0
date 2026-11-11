@@ -1,6 +1,7 @@
 //! What a compilation unit calls: a unit compiled on its own, once, in a task
 //! of its own, and linked by whoever calls it - a scene a `DtnCall` places,
-//! a gated container's body, a state's initial value.
+//! a gated container's body, a state's initial value. See
+//! `231-Callees Compiled by the Compiler.md`.
 
 use crate::compile::{expand, verify_signature};
 use crate::data_graph::ErasedDataNode;

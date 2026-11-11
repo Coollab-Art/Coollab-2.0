@@ -84,5 +84,3 @@
 - Low priority - the current per-pass-define approach works and renders correctly. Only worth it if multi-pass compile time becomes a concern.
 - When users can add their own ISF shaders, announce it in the release notes (`CHANGELOG.md`): any shader from https://editor.isf.video/shaders can be imported, and editing a shader file updates its node live. Kept out of `2.0.0-alpha.1`'s notes since only the shipped nodes are loaded.
 
-- `DtnSideBySide` writes ISF text and calls the ISF crate's internal `add_isf_nodes`: the last thing that inlines an ISF's nodes, now that a placed ISF is a call (`224-Scenes as Called Functions.md`).
-- `DtnSideBySide` compiles its generated ISF inside `expand`, which is synchronous, so the ISF crate keeps a synchronous `add_isf_nodes` next to `add_isf_nodes_in_slices`, the one scenes use (`230-Scene Compiles as Tasks.md`). Making it a scene placed by a `DtnCall`, compiled like any other, would remove the sync path.

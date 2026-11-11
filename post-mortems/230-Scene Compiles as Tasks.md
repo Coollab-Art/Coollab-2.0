@@ -2,7 +2,7 @@
 
 *2026 November 11*
 
-A scene compiled on its first `place()`, inside the editor's `PreviewCompile`, one synchronous chunk on one Cpu worker: opening a project, or a relink invalidating several scenes, waited for the sum of every scene's compile, and an ISF ran its passes' GLSL -> naga compiles one after the other, each on an 8 MB thread `glsl_to_naga_module` spawned and joined at once. Now `build_data_graph` starts a `CompileScene` task for every scene it reaches, an ISF compiles each pass on a `task.cpu(..)` slice of its scene's task, and the scheduler's workers carry the stack naga needs.
+A scene compiled on its first `place()`, inside the editor's `PreviewCompile`, one synchronous chunk on one Cpu worker: opening a project, or a relink invalidating several scenes, waited for the sum of every scene's compile, and an ISF ran its passes' GLSL -> naga compiles one after the other, each on an 8 MB thread `glsl_to_naga_module` spawned and joined at once. Now ~~`build_data_graph` starts a `CompileScene` task for every scene it reaches~~ the compiler starts a task for every scene a graph calls (`231-Callees Compiled by the Compiler.md`), an ISF compiles each pass on a `task.cpu(..)` slice of its scene's task, and the scheduler's workers carry the stack naga needs.
 
 ## Alternatives considered
 
@@ -14,11 +14,11 @@ A scene compiled on its first `place()`, inside the editor's `PreviewCompile`, o
 
 **Dedup keyed by the scene's id and source hash.** Two builds asking for one scene while it compiles share one compile (`compile_scene/{id}/{source_hash}`); a finished result stays in the scene's `OnceLock`, since `Dedup` only merges work in flight. That needs an identity on the scene, so `CallableScene` stores its `SceneId`. Rejected: `compile(&self, id, task)`, with every caller passing an id it could get wrong. The awaiter fills its own cell too, so if a join ever matched two cells with one key, both end filled.
 
-**Start every scene, then await in order, vs a join.** `CallableScene::compile` spawns at once and returns a future that only awaits; `build_data_graph` starts every distinct scene `upstream_of_root` reaches, in dependency order, then awaits them all, then places the nodes as before. The `tasks` crate has no join of several handles, and this shape needs none. `place` stays synchronous and reads the filled cell, so a failing scene is still reported at its node, in dependency order, as before.
+**Start every scene, then await in order, vs a join.** ~~`CallableScene::compile` spawns at once and returns a future that only awaits; `build_data_graph` starts every distinct scene `upstream_of_root` reaches, in dependency order, then awaits them all, then places the nodes as before.~~ `Callee::start` spawns at once and returns a future that only awaits; `codegen` starts every callee of the graph, then awaits them all, then links them (`231-Callees Compiled by the Compiler.md`). The `tasks` crate has no join of several handles, and this shape needs none. ~~`place` stays synchronous and reads the filled cell, so a failing scene is still reported at its node, in dependency order, as before.~~ `place` needs no compile at all; a failing scene is reported at the node placing it when its call links.
 
 **One `Tasks::run_and_wait`, vs a test task per crate.** The tests of `isf`, `scene-format`, `coollab-formats` and the editor, and the tests app, all need to run async work from outside any lane. One helper in `tasks` (native only) runs it as a Cpu task and blocks; it passes the output through a channel, since a `TaskHandle` is a future only for a `Clone` output.
 
-**`add_isf_nodes` keeps a synchronous path.** `DtnSideBySide` generates an ISF and compiles it inside `expand`, which is synchronous, so the ISF compile is split into `prepare_isf_nodes` and `PreparedIsf::finish`, with `add_isf_nodes` (sync) and `add_isf_nodes_in_slices` (one slice per shader compile, awaited fragment-first in pass order) on top.
+~~**`add_isf_nodes` keeps a synchronous path.** `DtnSideBySide` generates an ISF and compiles it inside `expand`, which is synchronous, so the ISF compile is split into `prepare_isf_nodes` and `PreparedIsf::finish`, with `add_isf_nodes` (sync) and `add_isf_nodes_in_slices` (one slice per shader compile, awaited fragment-first in pass order) on top.~~ `DtnSideBySide` became a call, so only the slice compile remains (`231-Callees Compiled by the Compiler.md`).
 
 ## Measurements
 
