@@ -11,6 +11,7 @@ pub mod foldwatch;
 #[cfg(not(target_arch = "wasm32"))]
 mod fs;
 mod hex_id;
+mod histogram;
 mod image_size;
 mod math;
 mod path;
@@ -28,6 +29,7 @@ pub use debug_option::*;
 pub use error::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use fs::*;
+pub use histogram::*;
 pub use image_size::*;
 pub use math::*;
 pub use path::*;
