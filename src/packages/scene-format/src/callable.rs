@@ -198,7 +198,8 @@ fn debug_whether_compiled(
 /// Compiles a scene and fills its cell, so every build after it places the
 /// scene at once. Keyed by the scene's content, so two builds asking for it
 /// while it compiles share one compile. Goes on when the build that started
-/// it is superseded: the next build reads what it fills.
+/// it is superseded: the next build reads what it fills. See
+/// `230-Scene Compiles as Tasks.md`.
 struct CompileScene {
     scene: CallableScene,
 }

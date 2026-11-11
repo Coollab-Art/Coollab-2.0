@@ -8,7 +8,8 @@ use utils::{Result, ResultExt, user_error};
 /// The stack naga's GLSL frontend needs: it recurses deeply, and a large
 /// shader overflows a thread's default (1 MB for Windows' main thread, 2 MB
 /// for another). What the apps give their task workers, and what the wasm
-/// target's main thread gets (`src/.cargo/config.toml`).
+/// target's main thread gets (`src/.cargo/config.toml`). See
+/// `230-Scene Compiles as Tasks.md`.
 pub const NAGA_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 /// Must run on a thread with [`NAGA_STACK_SIZE`] of stack: a task worker

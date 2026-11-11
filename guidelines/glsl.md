@@ -25,6 +25,8 @@ For the shaders of the nodes we ship (`src/apps/editor/res/Library`) and of the 
 
 ## Gotchas
 
+- **naga's GLSL frontend needs `glsl_utils::NAGA_STACK_SIZE` (8 MB) of stack, and a missing one only shows in a released build.** `glsl_to_naga_module` runs on the calling thread: a task worker of a `Tasks` built with `worker_stack_size: Some(NAGA_STACK_SIZE)`, or wasm's main thread. `RUST_MIN_STACK` in `src/.cargo/config.toml` gives every thread that stack under `cargo run` and `cargo test` too, so a new `Tasks` that forgets the setting works in development and overflows on a large shader once packaged. See `230-Scene Compiles as Tasks.md`.
+
 - **glsl-lang's visitors are pre-order only - there is no exit hook**, so enter/exit state (a scope stack, a depth counter) can't be kept through `Visitor`/`VisitorMut`. For identifier rewriting that respects scopes, use `glsl_utils::rewrite_unshadowed_variables` rather than writing a second hand walk. See `167-Sampler Alias Scope Resolution.md`
 - **A GLSL type qualifier belongs to the declaration, not to each declarator** - `uniform vec4 a, b;` has one qualifier, on `InitDeclaratorList`'s `head`; the `tail` entries carry no type or qualifier. Reading a qualifier off `head` covers the whole declaration; what breaks on a multi-declarator list is anything needing a *per-name* value.
 - **`half` is a reserved word in GLSL** - `vec2 half = 0.5 / IMG_SIZE(img);` fails to parse, and the error points at the *next* token, so it reads as a syntax error somewhere else. Reserved-but-unused words are a long list (`half`, `fixed`, `input`, `output`, `sampler3DRect`, ...); when a plausible-looking declaration will not parse, suspect the name before the syntax.

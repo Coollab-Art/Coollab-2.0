@@ -83,3 +83,4 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 
 - `Document::signature` being `None` means three things: not read yet, scene missing, scene does not load. The projection reads every `None` again on every projection, as it did with the instance it replaced.
 - `AuthoredNode` has one variant since the switcher left (`224-Scenes as Called Functions.md`), which makes `scene()`, `name()` and `scenes()` trivial matches; it comes back to life with the next node kind.
+- `TestEditor` has no way to wait for one specific error: placing a broken scene surfaces its error, and wiring it surfaces another, so `a_scene_that_does_not_compile_upstream_points_at_its_node` drains `take_error` in a loop. An error log the test can query by node would say what it means.
