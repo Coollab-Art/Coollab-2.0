@@ -357,7 +357,10 @@ mod tests {
         apply_json_to_value(&mut value, &serde_json::json!("a/b/c.png")).unwrap();
         assert_eq!(
             value,
-            ValueWithMetadata::String(StringValue("a/b/c.png".to_owned()), StringMetadata::default())
+            ValueWithMetadata::String(
+                StringValue("a/b/c.png".to_owned()),
+                StringMetadata::default()
+            )
         );
     }
 

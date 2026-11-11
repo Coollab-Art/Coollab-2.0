@@ -17,9 +17,9 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let gradient = {
         let attachment = {
             let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-            attachment
-                .size
-                .connect(graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(320, 180)?))));
+            attachment.size.connect(
+                graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(320, 180)?))),
+            );
             attachment
                 .clear_color
                 .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 1.0))));

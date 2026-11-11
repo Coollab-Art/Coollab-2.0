@@ -355,7 +355,9 @@ fn the_wake_hook_is_told_each_time_a_task_ends() {
     let mut failing = probe("failing", Family::Visible, &log);
     failing.body = body(|_| async { Err(utils::user_error!("it failed")) });
     let failing = tasks.spawn(failing).unwrap();
-    let cancelled = tasks.spawn(probe("cancelled", Family::Visible, &log)).unwrap();
+    let cancelled = tasks
+        .spawn(probe("cancelled", Family::Visible, &log))
+        .unwrap();
     tasks.cancel(cancelled.id());
     poll_all(&tasks, Lane::Cpu);
     assert!(matches!(done.try_end(), Some(TaskEnd::Done(_))));

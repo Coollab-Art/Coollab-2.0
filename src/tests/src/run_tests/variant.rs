@@ -2,8 +2,8 @@ use super::TestRunConfig;
 use super::outcome::describe;
 use super::outcome::{PreviewOutcome, TestOutcome, TestResult};
 use super::produced::{
-    ComparisonSubject, FRAME_DELTA, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
-    save_preview, save_reference,
+    ComparisonSubject, FRAME_DELTA, Produced, compare_with_reference, inline_text,
+    produce_up_to_target_frame, save_preview, save_reference,
 };
 use super::source::{ReferenceRole, SourceRun};
 use super::timing::VariantTiming;
