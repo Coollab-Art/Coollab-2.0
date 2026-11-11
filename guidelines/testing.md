@@ -64,6 +64,7 @@ Any test folder can hold a `config.json5` listing variants, each getting its own
 ## Importing a shader
 
 - **An imported shader's `DESCRIPTION` reads `"<why it earns a place as a test> // <the upstream description>"`** (`rgb_display.fs`: `"Global variables computed from a uniform // Your shader description"`). It puts the reason the shader is in the suite where you find it, so don't strip the prefix, and add one when importing.
+- **An imported shader's license goes in `CREDIT`** (`"pschroen (MIT). Converted from ..."`) **or in a plain comment below the header** - ISF has no `LICENSE` key. A license that requires retaining its notice (gl-transitions ships a BSD-3 shader) keeps its full text in that comment.
 
 ## The loop
 
@@ -92,7 +93,6 @@ The editor's own tests - a headless `TestEditor` driven with commands, clicks an
 - **Renaming a test's kind or group, or moving a test between groups, moves its refs** - `git mv` the matching `refs/` folder in the same commit (the README's [reference naming](../src/tests/README.md#reference-file-naming)). The kind's serialize string is also the `--kind` CLI value, so update the docs that quote it.
   - **A multi-frame or multi-variant test has no bare `<name>.png` to move**, and `git mv` fails the *whole* invocation on one bad source, silently leaving the good ones behind. Move a group's refs with one `git mv refs/<kind>/<old>/ refs/<kind>/<new>/` on the folder, or glob `<name>-*` alongside `<name>.png`.
 - **The web ISF implementation (editor.isf.video / interactive-shader-format-js) has known rendering bugs** - don't treat it as authoritative where they apply; desktop VVISF (VDMX / mac ISF Editor app) is the reference of last resort. Known bugs: (1) regex macro expansion truncates `IMG_PIXEL(img, vec2(a, b))` at the inner comma into the broadcast `vec2(a)` - hoist the coord into a variable to compare (`vec2 c = ...; IMG_PIXEL(img, c)`); (2) `IMG_PIXEL` divides the coord by RENDERSIZE instead of the image's own size, wrong for inputs whose size differs from the render (its own `IMG_NORM_PIXEL` path contradicts it); (3) `"FLOAT": true` buffers are silently disabled ("float buffers have a lot of problems in webgl"), so feedback accumulation is quantized to 8 bits there.
-- **ISF's JSON header has no `LICENSE` key** - the schema rejects it (the editor flags it, and it is not in the spec). An imported shader's license goes in `CREDIT` (`"pschroen (MIT). Converted from ..."`) or in a plain comment below the header, which is also where a license that requires retaining its notice - gl-transitions ships a BSD-3 shader - must keep the full text.
 
 ## See also
 
