@@ -255,14 +255,11 @@ fn render_size(
 fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboard> {
     let mut blackboard = seeded_blackboard(module)?;
     blackboard.for_each_mut(&mut |_, named_variable| {
-        match &mut named_variable.value {
-            ValueWithMetadata::Date(value, metadata) => {
-                *value = DateValue(glam::DVec4::new(
-                    2026.0, 1.0, 15.0, 43200.0, /* noon (12 * 3600) */
-                ));
-                metadata.auto_update = false;
-            }
-            _ => {}
+        if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value {
+            *value = DateValue(glam::DVec4::new(
+                2026.0, 1.0, 15.0, 43200.0, /* noon (12 * 3600) */
+            ));
+            metadata.auto_update = false;
         }
     });
 
