@@ -2,7 +2,7 @@
 //! an import hold, how it is read beside its file, and how it compiles to a
 //! module of its own (`208-Project Assets.md`).
 
-use crate::compile::{add_isf_nodes_in_slices, signature_of};
+use crate::compile::{add_isf_nodes, signature_of};
 use crate::parse_isf;
 use compiler::Signature;
 use compiler::ir::{DtnGraphInputDyn, IrGraph, codegen};
@@ -155,7 +155,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
                 (pin.name.clone(), producer)
             })
             .collect();
-        let (image, mut warnings) = add_isf_nodes_in_slices(
+        let (image, mut warnings) = add_isf_nodes(
             task,
             &mut graph,
             &isf,

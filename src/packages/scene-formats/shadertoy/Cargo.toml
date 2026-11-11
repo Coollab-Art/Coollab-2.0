@@ -9,6 +9,7 @@ publish = false
 compiler = {path = "../../compiler"}
 glsl-utils = {path = "../../glsl-utils"}
 runtime = {path = "../../runtime"}
+tasks = {path = "../../tasks"}
 utils = {path = "../../utils"}
 values = {path = "../../values"}
 # External

@@ -1,6 +1,7 @@
 //! ISF compilation orchestrator: an ISF's pins read from its header
 //! ([`signature_of`]), and its shader source (+ optional vertex shader) driven
-//! through the stages declared below into a graph ([`add_isf_nodes`]).
+//! through the stages declared below into a graph ([`add_isf_nodes`]), its
+//! passes' shaders compiled on slices of the task compiling it.
 
 use super::glsl_transforms::isf_v1_to_v2;
 use super::inputs::{
@@ -8,8 +9,8 @@ use super::inputs::{
     add_isf_variable_inputs, input_pin_of_isf_input,
 };
 use super::parse as isf;
-use super::pass_nodes::{IsfExpansion, RenderSizeFields, compute_render_size_fields};
-use super::pass_shaders::{CompiledPasses, Passes, ShaderCompile};
+use super::pass_nodes::{IsfExpansion, compute_render_size_fields};
+use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
@@ -262,28 +263,10 @@ fn build_shader_code(
 /// pass per PASS), returning the final pass's image, and what compiled
 /// degraded (a pass reading a buffer no pass wrote yet this frame). `id_scope`
 /// scopes the variable ids it declares. `input_producers` feeds each ISF
-/// input, by name: every input of its [`signature_of`] needs one.
-///
-/// Its passes' shaders compile one after the other, on this thread: for an
-/// ISF a node generates, which expands within a compile already running.
+/// input, by name: every input of its [`signature_of`] needs one. Its passes'
+/// shaders compile in parallel, each on a slice of `task`.
 #[instrument(level = "debug", skip_all)]
-pub(crate) fn add_isf_nodes(
-    graph: &mut IrGraph,
-    isf: &isf::ParsedIsf,
-    vertex: Option<&str>,
-    files: &BTreeMap<String, FileOnDisk>,
-    id_scope: &str,
-    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
-    let (prepared, compiles) =
-        prepare_isf_nodes(graph, isf, vertex, files, id_scope, input_producers)?;
-    prepared.finish(graph, compiles.run_here()?, id_scope, input_producers)
-}
-
-/// [`add_isf_nodes`], its passes' shaders compiled in parallel, each on a
-/// slice of `task`.
-#[instrument(level = "debug", skip_all)]
-pub(crate) async fn add_isf_nodes_in_slices(
+pub(crate) async fn add_isf_nodes(
     task: &TaskContext,
     graph: &mut IrGraph,
     isf: &isf::ParsedIsf<'_>,
@@ -292,33 +275,6 @@ pub(crate) async fn add_isf_nodes_in_slices(
     id_scope: &str,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
 ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
-    let (prepared, compiles) =
-        prepare_isf_nodes(graph, isf, vertex, files, id_scope, input_producers)?;
-    let compiled = compiles.run_in_slices(task).await?;
-    prepared.finish(graph, compiled, id_scope, input_producers)
-}
-
-/// What [`add_isf_nodes`] adds before its passes' shaders compile, and what
-/// it adds once they have.
-struct PreparedIsf {
-    passes: Vec<isf::Pass>,
-    named_buffers: Vec<NamedBuffer>,
-    render_size_fields: RenderSizeFields,
-    uniform_block: GlslUniformBlock,
-    shared_image_entries: Vec<SharedImageEntry>,
-    vertex_count: u32,
-}
-
-/// Everything [`add_isf_nodes`] does up to its passes' shaders, and their
-/// compiles.
-fn prepare_isf_nodes(
-    graph: &mut IrGraph,
-    isf: &isf::ParsedIsf,
-    vertex: Option<&str>,
-    files: &BTreeMap<String, FileOnDisk>,
-    id_scope: &str,
-    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-) -> Result<(PreparedIsf, Passes<ShaderCompile>)> {
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
     // `ShaderCodeBuilder::build`, once the image names are known.
@@ -374,57 +330,40 @@ fn prepare_isf_nodes(
         &output_render_size_field_names,
     )?;
 
-    let compiles = Passes::of(
+    let compiled_passes = Passes::of(
         &shader_code,
         passes.len(),
         &render_size_fields.per_pass_field,
-    );
-    let prepared = PreparedIsf {
-        passes,
-        named_buffers,
-        render_size_fields,
-        uniform_block,
-        shared_image_entries,
-        vertex_count: shader_code.vertex_count,
-    };
-    Ok((prepared, compiles))
-}
+    )
+    .run_in_slices(task)
+    .await?;
 
-impl PreparedIsf {
-    fn finish(
-        self,
-        graph: &mut IrGraph,
-        compiled_passes: CompiledPasses,
-        id_scope: &str,
-        input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-    ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
-        let mut expansion = IsfExpansion::new(
-            id_scope,
-            &self.passes,
-            &self.shared_image_entries,
-            input_producers,
-            graph,
-        )?;
+    let mut expansion = IsfExpansion::new(
+        id_scope,
+        &passes,
+        &shared_image_entries,
+        input_producers,
+        graph,
+    )?;
 
-        // Built after the render-size expressions: the shared UBO's size fields reuse them.
-        let shared_ubo = expansion.add_shared_ubo(
-            self.uniform_block.producers,
-            &self.render_size_fields.output_fields,
-            // All passes compile from the same fragment source (only the PASSINDEX and
-            // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
-            // module serves for reflecting the UBO block's layout.
-            &compiled_passes.fragment[0],
-        )?;
+    // Built after the render-size expressions: the shared UBO's size fields reuse them.
+    let shared_ubo = expansion.add_shared_ubo(
+        uniform_block.producers,
+        &render_size_fields.output_fields,
+        // All passes compile from the same fragment source (only the PASSINDEX and
+        // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
+        // module serves for reflecting the UBO block's layout.
+        &compiled_passes.fragment[0],
+    )?;
 
-        // TODO(ISF) debug option to print the graph and surface the output
+    // TODO(ISF) debug option to print the graph and surface the output
 
-        expansion.add_pass_nodes(
-            compiled_passes,
-            self.vertex_count,
-            &self.named_buffers,
-            shared_ubo,
-        )
-    }
+    expansion.add_pass_nodes(
+        compiled_passes,
+        shader_code.vertex_count,
+        &named_buffers,
+        shared_ubo,
+    )
 }
 
 #[cfg(test)]

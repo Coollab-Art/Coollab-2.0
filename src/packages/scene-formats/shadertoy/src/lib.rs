@@ -1,15 +1,18 @@
-//! A Shadertoy shader (`mainImage`) as a composite node, [`DtnShadertoy`];
-//! not yet a `SceneFormat`.
+//! A Shadertoy shader (`mainImage`) as a node, [`DtnShadertoy`], a call of
+//! the shader compiled with the graph; not yet a `SceneFormat`.
 
 use compiler::data_graph::{DataNode, TypedDataNode};
-use compiler::ir::{DtnConstant, DtnRenderSize, IrGraph};
+use compiler::ir::{DtnCall, DtnConstant, DtnRenderSize, IrGraph, codegen};
 use compiler::pin::{OutputPin, OutputPinSpec};
-use compiler::{BuiltinUniform, GlslUniformBlock};
+use compiler::{BuiltinUniform, Callee, GlslUniformBlock, Signature};
 use runtime::operations::{
+    Module,
     prelude::{DataType, DtyImage, ShaderType},
     wgpu,
 };
-use utils::{Result, contains_keyword};
+use std::sync::Arc;
+use tasks::TaskContext;
+use utils::{Error, Result, contains_keyword};
 use values::prelude::{ColorValue, Vec4Value};
 
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
@@ -26,7 +29,7 @@ const BIND_GROUP_INDEX: u32 = 0;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
-/// a composite node. No declared inputs today (the builtin `iTime`/`iFrame`/...
+/// a node. No declared inputs today (the builtin `iTime`/`iFrame`/...
 /// uniforms become blackboard variables); one image output.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnShadertoy {
@@ -152,54 +155,80 @@ void main()
 
 impl TypedDataNode for DtnShadertoy {
     type Outputs = Result<OutputPin<DtyImage>>;
-    /// Compiles the Shadertoy GLSL and appends the fullscreen pass rendering it.
+    /// Appends a call of the shader, compiled with the graph: its GLSL
+    /// compiles on a slice of the task compiling it, not here.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let shader_code: Arc<str> = self.shader_code.into();
+        let callee = Callee::new("the Shadertoy shader", None, move |task| {
+            let shader_code = shader_code.clone();
+            Box::pin(async move { compile(&shader_code, task).await })
+        });
+        let signature = Signature {
+            inputs: Vec::new(),
+            output: OutputPinSpec::new("image", DataType::Image),
+        };
+        graph
+            .add_node(DtnCall::new(self.label, &signature, callee))
+            .try_typed()
+    }
+}
+
+/// `shader_code` compiled to a module of its own: the fullscreen pass
+/// rendering it, its GLSL compiled on a slice of `task`.
+async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    let id_scope = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy shares this scope, so their iTime/iFrame variables collide; give DtnShadertoy a real one
+    let mut graph = IrGraph::new();
+    let (fragment_shader, uniform_block) = {
         // Parse once and apply the foreign-GLSL fixes.
         let fragment_unit =
-            parse_and_adapt_shadertoy_glsl(&self.shader_code, naga::ShaderStage::Fragment)?;
-
-        let id_scope = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy shares this scope, so their iTime/iFrame variables collide; give DtnShadertoy a real one
-
+            parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
         let fragment_code = ast::emit(&fragment_unit);
-
         let mut uniform_block = GlslUniformBlock::new();
         add_builtin_shadertoy_uniforms(
             &fragment_code, // TODO(Shadertoy) can receive the ast, don't re-convert to glsl code
             id_scope,
             &mut uniform_block,
-            graph,
+            &mut graph,
         )?;
+        (
+            shadertoy_fragment(&uniform_block.declarations, &fragment_code),
+            uniform_block,
+        )
+    };
 
-        let shader_code = shadertoy_fragment(&uniform_block.declarations, &fragment_code);
+    // TODO(Shadertoy) switch the shader code from WGSL to ShaderSource::Naga (or keep
+    // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
+    // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
+    let fragment_wgsl = task
+        .cpu(move || {
+            let fragment_module = glsl_to_naga_module(
+                &fragment_shader,
+                naga::ShaderStage::Fragment,
+                Default::default(),
+            )?;
+            naga_module_to_wgsl(&fragment_module)
+        })
+        .await??;
+    // TODO(Shadertoy) debug option to print the graph and surface the output
 
-        let fragment_module = glsl_to_naga_module(
-            &shader_code,
-            naga::ShaderStage::Fragment,
-            Default::default(),
-        )?;
-        // TODO(Shadertoy) debug option to print the graph and surface the output
-
-        // The composite reflects the same UBO block out of the fragment WGSL and
-        // builds it, so each `uniform_block` producer connects to its field by name.
-        // TODO(Shadertoy) switch the shader code from WGSL to ShaderSource::Naga (or keep
-        // GLSL) once our naga fork is bumped to match wgpu's naga version, so we
-        // don't force a naga dependency on other runtimes and avoid the WGSL roundtrip.
-        let mut pass =
-            DtnFullscreenPass::new(&naga_module_to_wgsl(&fragment_module)?, COLOR_FORMAT)?;
-        pass.label = Some(format!("'{id_scope}'"));
-        let render_size = graph.add_node(DtnRenderSize);
-        let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
-            attachment.size.connect(render_size);
-            attachment
-                .clear_color
-                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
-            graph.add_node(attachment)?
-        };
-        pass.color_attachment.connect(color_attachment);
-        for (field, producer) in uniform_block.producers {
-            pass.input_pin(&field)?.connect(producer)?;
-        }
-        graph.add_node(pass)
+    // The composite reflects the same UBO block out of the fragment WGSL and
+    // builds it, so each `uniform_block` producer connects to its field by name.
+    let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT)?;
+    pass.label = Some(format!("'{id_scope}'"));
+    let render_size = graph.add_node(DtnRenderSize);
+    let color_attachment = {
+        let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+        attachment.size.connect(render_size);
+        attachment
+            .clear_color
+            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+        graph.add_node(attachment)?
+    };
+    pass.color_attachment.connect(color_attachment);
+    for (field, producer) in uniform_block.producers {
+        pass.input_pin(&field)?.connect(producer)?;
     }
+    let image = graph.add_node(pass)?;
+    graph.set_output(image);
+    codegen(&graph, task).await
 }

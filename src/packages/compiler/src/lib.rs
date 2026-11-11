@@ -32,14 +32,14 @@
 //!   ...) or for an image-domain operation (`DtnLoadImage`,
 //!   `DtnSquareRenderSize`). They expand away.
 //! - `renderer_3d` / `text` - composites standing for a whole renderer. They
-//!   expand away too. (The `shadertoy` crate adds its imported shader format
-//!   the same way.)
+//!   expand away too.
 //!
 //! A scene - an ISF, an image file - is not a composite: its format compiles
 //! it to a `Module` of its own, once, and a `DtnCall` placing it links that
 //! module in, each call keeping its own state. A node generating code it
-//! must compile (`DtnShadertoy`'s GLSL) is a call too, of a [`Callee`] of its
-//! own, so that compile runs in a task rather than within `expand`.
+//! must compile (`DtnShadertoy`'s GLSL, `DtnSideBySide`'s ISF) is a call too,
+//! of a [`Callee`] of its own, so that compile runs in a task rather than
+//! within `expand`.
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IR nodes a pass

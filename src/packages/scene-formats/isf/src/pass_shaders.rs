@@ -23,25 +23,6 @@ pub(super) enum VertexShaders<T> {
 pub(super) type CompiledPasses = Passes<naga::Module>;
 
 impl<T> Passes<T> {
-    /// In pass order, stopping at the first error.
-    fn try_map<U>(self, mut transform: impl FnMut(T) -> Result<U>) -> Result<Passes<U>> {
-        Ok(Passes {
-            fragment: self
-                .fragment
-                .into_iter()
-                .map(&mut transform)
-                .collect::<Result<_>>()?,
-            vertex: match self.vertex {
-                VertexShaders::Shared(shader) => {
-                    VertexShaders::Shared(Box::new(transform(*shader)?))
-                }
-                VertexShaders::PerPass(shaders) => VertexShaders::PerPass(
-                    shaders.into_iter().map(transform).collect::<Result<_>>()?,
-                ),
-            },
-        })
-    }
-
     fn map<U>(self, mut transform: impl FnMut(T) -> U) -> Passes<U> {
         Passes {
             fragment: self.fragment.into_iter().map(&mut transform).collect(),
@@ -108,11 +89,6 @@ impl Passes<ShaderCompile> {
                 }))
             },
         }
-    }
-
-    /// One after the other, on this thread.
-    pub(super) fn run_here(self) -> Result<CompiledPasses> {
-        self.try_map(ShaderCompile::run)
     }
 
     /// Each on a Cpu slice of `task`, all started at once, then awaited in

@@ -1,10 +1,11 @@
-use crate::compile::add_isf_nodes;
-use crate::parse_isf;
+use crate::IsfSource;
+use compiler::Callee;
 use compiler::data_graph::{DataNode, TypedDataNode};
-use compiler::ir::IrGraph;
-use compiler::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPin, OutputPinSpec};
+use compiler::ir::{DtnCall, IrGraph};
+use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage};
-use std::collections::{BTreeMap, HashMap};
+use scene_format::SceneFormat;
+use std::collections::BTreeMap;
 use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
@@ -40,12 +41,14 @@ impl DtnSideBySide {
 
 impl TypedDataNode for DtnSideBySide {
     type Outputs = Result<OutputPin<DtyImage>>;
-    /// Appends the compositing pass into `graph`, returning the combined image.
+    /// Appends a call of the compositing pass, an ISF generated for this
+    /// many images and compiled with the graph, returning the combined image.
     /// All image pins must be connected (`add_image` connects on the spot).
     // TODO(Compiler) reimplement over `DtnFullscreenPass` with N WGSL texture
     // bindings, and move it back to `compiler`'s `gpu_helpers`: generating ISF
     // is the only reason this debug helper lives in the `isf` crate
-    // (`214-Scene Formats.md`).
+    // (`214-Scene Formats.md`), and it makes every test using it depend on an
+    // ISF compile it is not testing.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let image_count = self.images.len();
         debug_assert!(image_count >= 2, "DtnSideBySide needs at least two images");
@@ -80,34 +83,29 @@ void main() {{
 "#
         );
 
-        let isf = parse_isf(&fragment)?;
-        if !isf.warnings.is_empty() {
+        let isf = IsfSource {
+            fragment,
+            vertex: None,
+            files: BTreeMap::new(),
+        };
+        let (signature, warnings) = isf.signature()?;
+        if !warnings.is_empty() {
             return Err(Error::with_children(
                 "the side-by-side shader we generate loads with warnings",
-                isf.warnings.clone(),
+                warnings,
             )
             .internal_context("generating the side-by-side shader"));
         }
-        // Inlined, not called: it is generated for these images only.
-        let input_producers = self
-            .images
-            .iter()
-            .map(|image| {
-                Ok((
-                    image.name.clone(),
-                    image.require_producer()?.into_output_pin(),
-                ))
-            })
-            .collect::<Result<HashMap<_, _>>>()?;
-        // Single pass: nothing compiles degraded.
-        let (image, _) = add_isf_nodes(
-            graph,
-            &isf,
-            None,
-            &BTreeMap::new(),
-            "side_by_side",
-            &input_producers,
-        )?;
-        Ok(image)
+        let callee = Callee::new("the side-by-side shader", None, move |task| {
+            let isf = isf.clone();
+            Box::pin(async move { isf.compile("side_by_side", task).await })
+        });
+        let label = self.label.unwrap_or_else(|| "side_by_side".to_owned());
+        let mut call = DtnCall::new(label, &signature, callee);
+        for image in &self.images {
+            call.input_pin(&image.name)?
+                .connect(image.require_producer()?)?;
+        }
+        graph.add_node(call).try_typed()
     }
 }

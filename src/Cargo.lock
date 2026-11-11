@@ -6608,6 +6608,7 @@ dependencies = [
  "glsl-utils",
  "naga 30.0.1",
  "runtime",
+ "tasks",
  "utils",
  "values",
 ]
