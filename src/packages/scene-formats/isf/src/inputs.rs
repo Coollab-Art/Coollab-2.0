@@ -1,8 +1,9 @@
 //! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into IR nodes and
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
-use super::compile::{AudioRange, SHARED_BIND_GROUP, ShaderCodeBuilder, SharedImageEntry};
+use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
 use super::parse as isf;
+use super::shader_code::{AudioRange, ShaderCodeBuilder};
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;

@@ -13,6 +13,8 @@ mod glsl_transforms;
 mod inputs;
 mod parse;
 mod pass_nodes;
+mod pass_shaders;
+mod shader_code;
 mod source;
 
 pub use dtn_side_by_side::DtnSideBySide;
