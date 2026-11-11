@@ -265,7 +265,7 @@ fn build_shader_code(
 /// scopes the variable ids it declares. `input_producers` feeds each ISF
 /// input, by name: every input of its [`signature_of`] needs one. Its passes'
 /// shaders compile in parallel, each on a slice of `task`.
-#[instrument(level = "debug", skip_all)]
+#[instrument(skip_all)]
 pub(crate) async fn add_isf_nodes(
     task: &TaskContext,
     graph: &mut IrGraph,

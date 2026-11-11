@@ -27,7 +27,6 @@ pub struct OpUniformBuffer {
 }
 
 impl Execute for OpUniformBuffer {
-    #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let mut buffer_data = vec![0u8; self.size_in_bytes as usize];
         let mut scratch = Vec::<u8>::new();

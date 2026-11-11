@@ -133,18 +133,18 @@ impl Task for PreviewCompile {
     /// the rest of the body runs on the Cpu lane, with a checkpoint between
     /// its three stages.
     async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>)> {
-        let started = Instant::now();
-        let (graph, mut warnings) = build_data_graph(&self.ui_graph, &self.callable_scenes)?;
-        let built = started.elapsed();
+        // Timed by its scopes, and the compile and the instantiation by theirs
+        // (`guidelines/profiling.md`); the whole task by its kind's statistics.
+        let (graph, mut warnings) = {
+            let _scope =
+                tracing::info_span!("build_data_graph", nodes = self.ui_graph.nodes.len())
+                    .entered();
+            build_data_graph(&self.ui_graph, &self.callable_scenes)?
+        };
         task.checkpoint()?;
         let (module, compile_warnings) = compiler::compile(Box::new(graph), &task).await?;
         warnings.extend(compile_warnings);
         let module = Arc::new(module);
-        tracing::debug!(
-            "the preview's graph of {} nodes built in {built:?}, and compiled in {:?}, its scenes' first compiles included",
-            self.ui_graph.nodes.len(),
-            started.elapsed().saturating_sub(built)
-        );
         task.checkpoint()?;
         Ok((self.runtime.instantiate(module)?, warnings))
     }

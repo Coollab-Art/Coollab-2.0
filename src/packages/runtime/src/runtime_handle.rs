@@ -41,7 +41,7 @@ impl RuntimeHandle {
     /// step and render: plans every function, and builds every shader module and
     /// pipeline the module's constants determine, so the first render finds
     /// them ready. Leases the audio input if the module reads it.
-    #[instrument(level = "debug", skip_all)]
+    #[instrument(skip_all)]
     pub fn instantiate(&self, module: Arc<Module>) -> Result<Simulation> {
         let audio = module
             .max_audio_input_duration()

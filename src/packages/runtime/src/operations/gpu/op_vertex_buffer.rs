@@ -27,7 +27,6 @@ impl std::hash::Hash for OpVertexBuffer {
 }
 
 impl Execute for OpVertexBuffer {
-    #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let buffer =
             ctx.upload_buffer(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&self.data))?;

@@ -27,7 +27,6 @@ pub struct OpLoadFile {
 }
 
 impl ExecuteJob for OpLoadFile {
-    #[instrument(level = "trace", skip_all)]
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let path = ctx.resolve(&self.path)?;
         let root = ctx.shared.files_root.map(Path::to_owned);

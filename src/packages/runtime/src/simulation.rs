@@ -162,7 +162,6 @@ fn reset_clocks(variables: &mut dyn VariableStore, ids: &[VariableId]) {
     }
 }
 
-#[instrument(level = "trace", skip_all)]
 fn update_time(
     variables: &mut dyn VariableStore,
     real_delta_time_in_nanoseconds: i64,

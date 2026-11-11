@@ -787,6 +787,8 @@ impl<'a> CallPull<'a> {
     ) -> Result<Option<Arc<KeyedOutputs>>> {
         let function = self.function;
         let operation = &function.function.operations[op.0];
+        let _scope =
+            tracing::info_span!("execute", kind = <&'static str>::from(operation)).entered();
         let label = || failure_context(operation);
         let (outputs, mut warnings) = match operation.runs_as() {
             RunsAs::Inline(inline) => {

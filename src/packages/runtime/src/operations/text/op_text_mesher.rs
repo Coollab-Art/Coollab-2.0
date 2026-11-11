@@ -27,7 +27,6 @@ pub struct OpTextMesher {
 }
 
 impl Execute for OpTextMesher {
-    #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let layout = ctx.resolve(&self.layout)?;
         let glyph_info = ctx.resolve(&self.glyph_info)?;

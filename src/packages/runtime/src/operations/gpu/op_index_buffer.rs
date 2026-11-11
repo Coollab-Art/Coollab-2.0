@@ -60,7 +60,6 @@ pub struct OpIndexBuffer {
 }
 
 impl Execute for OpIndexBuffer {
-    #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::INDEX, self.data.bytes())?;
 

@@ -11,6 +11,7 @@ use utils::{Error, Result, internal_error};
 /// runtime runs, `node` its entry function, and what compiled degraded. What
 /// the unit calls - a scene, a gated container's body - compiles in a task of
 /// its own, a child of `task`, and is linked in. See `222-Flat Module.md`.
+#[tracing::instrument(skip_all)]
 pub async fn compile(
     node: Box<dyn ErasedDataNode>,
     task: &TaskContext,
@@ -20,6 +21,7 @@ pub async fn compile(
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its output wired to
 /// the graph's, for inspecting the graph before codegen.
+#[tracing::instrument(skip_all)]
 pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;

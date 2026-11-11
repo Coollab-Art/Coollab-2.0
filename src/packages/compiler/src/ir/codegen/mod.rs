@@ -29,6 +29,7 @@ use utils::{Error, OptionExt, Result, internal_error};
 /// callee the graph holds starts compiling, each in a child task of `task`,
 /// before any is awaited; the graph is lowered once they all have, linking
 /// each.
+#[tracing::instrument(skip_all)]
 pub async fn codegen(root: &IrGraph, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
     let mut callees: Vec<&Callee> = Vec::new();
     for callee in root.callees() {

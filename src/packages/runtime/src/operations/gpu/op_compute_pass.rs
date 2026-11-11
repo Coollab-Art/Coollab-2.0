@@ -27,7 +27,6 @@ pub struct OpComputePass {
 
 impl Execute for OpComputePass {
     /// Dispatches and returns the written resources, one per written binding.
-    #[instrument(level = "trace", skip_all)]
     fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 

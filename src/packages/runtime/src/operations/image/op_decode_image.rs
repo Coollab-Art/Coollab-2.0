@@ -23,7 +23,6 @@ pub fn is_image_file(path: &std::path::Path) -> bool {
 }
 
 impl ExecuteJob for OpDecodeImage {
-    #[instrument(level = "trace", skip_all)]
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let bytes = ctx.resolve(&self.data)?.0;
         let key = ctx.output_key(0);

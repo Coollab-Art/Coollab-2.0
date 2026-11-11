@@ -286,6 +286,7 @@ impl Runtime {
     /// value. Under [`Await`], a step after one that was pending finishes it
     /// instead: it advances no clock, and `real_delta` is ignored. See
     /// `223-Step and Render.md`.
+    #[instrument(skip_all)]
     pub fn step_by<M: EvaluationMode>(
         &mut self,
         simulation: &mut Simulation,
@@ -341,6 +342,7 @@ impl Runtime {
     /// keyed by content: an export at another size between two frames
     /// leaves the next frame as it would have been. Does NOT present to a window. See
     /// `32-Device Loss Check in render().md` and `223-Step and Render.md`.
+    #[instrument(skip_all)]
     pub fn render<M: EvaluationMode>(
         &mut self,
         simulation: &Simulation,
@@ -373,6 +375,7 @@ impl Runtime {
     /// Runs a graph whose output is a CPU value rather than an image, and so has
     /// no render size at all - a graph that asks for one is an error, not a graph
     /// handed a made-up size. `None` when the graph has no output node.
+    #[instrument(skip_all)]
     pub fn execute_value<M: EvaluationMode>(
         &mut self,
         simulation: &Simulation,
