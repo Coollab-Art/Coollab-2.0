@@ -85,10 +85,6 @@ impl Quit {
         if keep_working || response.should_close() {
             *self = Quit::Running;
         }
-        // The list shrinks as tasks end, which wakes nobody.
-        if waiting {
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
-        }
     }
 }
 

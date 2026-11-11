@@ -162,12 +162,10 @@ impl ImageExportDialog {
                 ),
             }
         }
-        // A worker finishing the check does not wake the UI.
-        let wait = if self.is_checking() {
-            Duration::from_millis(50)
-        } else {
-            Duration::from_secs_f64(EXISTS_RECHECK_INTERVAL)
-        };
-        ctx.request_repaint_after(wait);
+        // A running check's end wakes a frame itself (the tasks' wake hook),
+        // which then asks for the next recheck.
+        if !self.is_checking() {
+            ctx.request_repaint_after(Duration::from_secs_f64(EXISTS_RECHECK_INTERVAL));
+        }
     }
 }

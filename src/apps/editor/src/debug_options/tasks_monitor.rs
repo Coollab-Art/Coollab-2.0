@@ -47,8 +47,8 @@ pub fn show_tasks_monitor(ui: &mut Ui, tasks: &Tasks, commands: &mut CommandQueu
         ui.label("No tasks.");
         return;
     }
-    // Keeps progress moving while something runs; a queued task cannot
-    // change until a lane wakes it, which already asks for a frame.
+    // Keeps progress moving while something runs. A queued task starting on
+    // a worker asks for no frame, but its end does (the tasks' wake hook).
     if infos
         .iter()
         .any(|info| matches!(info.state, TaskState::Running | TaskState::Waiting))

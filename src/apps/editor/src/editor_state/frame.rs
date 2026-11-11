@@ -163,20 +163,11 @@ impl EditorState {
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
         let frames_per_second = self.frames_per_second;
-        let compiling_for = self.compiling.as_ref().map(Compiling::age);
-        let loading_for = self.preview_loading_since.map(|since| since.elapsed());
-        // A job's end wakes a frame itself; the spinner is owed one once the
-        // load has lasted long enough to show it.
-        if let Some(remaining) = loading_for.and_then(|age| SPINNER_DELAY.checked_sub(age)) {
-            ui.ctx().request_repaint_after(remaining);
-        }
-        let busy = if compiling_for.is_some_and(|age| age >= SPINNER_DELAY) {
-            Some(Busy::Compiling)
-        } else if loading_for.is_some_and(|age| age >= SPINNER_DELAY) {
-            Some(Busy::Loading)
-        } else {
-            None
-        };
+        let busy = spinner(
+            ui.ctx(),
+            self.compiling.as_ref().map(Compiling::age),
+            self.preview_loading_since.map(|since| since.elapsed()),
+        );
         let tasks = &self.tasks;
         let window_captures = &mut self.window_captures;
         let ui_answers = &mut self.ui_answers;
@@ -458,6 +449,30 @@ impl EditorState {
         }
         let measured = 1.0 / delta_time_in_seconds;
         self.frames_per_second += (measured - self.frames_per_second) * SMOOTHING;
+    }
+}
+
+/// What the preview's spinner shows, given how long a compile and a load have
+/// lasted. Their end wakes a frame itself (the tasks' wake hook); the spinner
+/// is owed one once either has lasted long enough to show it.
+fn spinner(
+    ctx: &egui::Context,
+    compiling_for: Option<Duration>,
+    loading_for: Option<Duration>,
+) -> Option<Busy> {
+    for remaining in [compiling_for, loading_for]
+        .into_iter()
+        .flatten()
+        .filter_map(|age| SPINNER_DELAY.checked_sub(age))
+    {
+        ctx.request_repaint_after(remaining);
+    }
+    if compiling_for.is_some_and(|age| age >= SPINNER_DELAY) {
+        Some(Busy::Compiling)
+    } else if loading_for.is_some_and(|age| age >= SPINNER_DELAY) {
+        Some(Busy::Loading)
+    } else {
+        None
     }
 }
 

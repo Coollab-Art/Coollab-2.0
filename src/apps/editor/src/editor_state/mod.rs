@@ -73,7 +73,7 @@ use crate::toasts::Toasts;
 use graph::{CompileKey, Compiling};
 #[cfg(not(target_arch = "wasm32"))]
 use tasks::Trigger;
-use tasks::{Lane, TaskHandle, Tasks};
+use tasks::{Lane, TaskHandle, Tasks, Wake};
 
 use ui_automation::UiAutomation;
 
@@ -274,23 +274,20 @@ impl EditorState {
             None => Tasks::new(tasks::Config::default())?,
         };
         // The Main and Gpu lanes only run inside a frame, so work for them
-        // asks for one.
+        // asks for one; so does a task's end, which a frame reads.
         tasks.set_wake_hook({
             let egui_ctx = egui_ctx.clone();
-            move |lane| {
-                if matches!(lane, Lane::Main | Lane::Gpu) {
+            move |wake| match wake {
+                Wake::LaneGotWork(Lane::Main | Lane::Gpu) | Wake::TaskEnded => {
                     egui_ctx.request_repaint();
                 }
+                Wake::LaneGotWork(Lane::Cpu | Lane::Blocking) => {}
             }
         });
         // The runtime's slow ops - a file read, a decode - run as tasks, and
-        // what they give shows at the next frame.
+        // what they give shows at the frame their end asks for.
         runtime.set_spawner(Arc::new(TaskSpawn {
             tasks: tasks.clone(),
-            wake: {
-                let egui_ctx = egui_ctx.clone();
-                Arc::new(move || egui_ctx.request_repaint())
-            },
         }));
         // Each Gpu slice in its own error scopes: what the GPU refuses during
         // a background job's step fails that job, not the next live frame.

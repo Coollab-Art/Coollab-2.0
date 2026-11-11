@@ -3,7 +3,6 @@
 //! (`228-Async Ops as Jobs.md`, `guidelines/tasks.md`).
 
 use runtime::{Job, JobCompleter, JobHandle, JobLane, Spawn};
-use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks, UserCancel,
@@ -15,8 +14,6 @@ use utils::Result;
 /// long as the runtime holds its handle.
 pub struct TaskSpawn {
     pub tasks: Tasks,
-    /// Called once a job's result is in: a frame that shows it is wanted.
-    pub wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl std::fmt::Debug for TaskSpawn {
@@ -28,11 +25,7 @@ impl std::fmt::Debug for TaskSpawn {
 impl Spawn for TaskSpawn {
     fn spawn(&self, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
-        let run = RunJob {
-            job,
-            completer,
-            wake: self.wake.clone(),
-        };
+        let run = RunJob { job, completer };
         // A spawn refused - the app is quitting - drops the completer, which
         // cancels the job.
         if let Ok(task) = self.tasks.spawn(run) {
@@ -51,7 +44,6 @@ impl Spawn for TaskSpawn {
 pub struct RunJob {
     job: Job,
     completer: JobCompleter,
-    wake: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl std::fmt::Debug for RunJob {
@@ -118,13 +110,8 @@ impl Task for RunJob {
     }
 
     async fn run(self, _task: TaskContext) -> Result<()> {
-        let Self {
-            job,
-            completer,
-            wake,
-        } = self;
+        let Self { job, completer } = self;
         completer.complete((job.run)());
-        wake();
         Ok(())
     }
 }
