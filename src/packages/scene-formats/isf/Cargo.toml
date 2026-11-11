@@ -10,6 +10,7 @@ compiler = {path = "../../compiler"}
 glsl-utils = {path = "../../glsl-utils"}
 runtime = {path = "../../runtime"}
 scene-format = {path = "../../scene-format"}
+tasks = {path = "../../tasks"}
 utils = {path = "../../utils"}
 values = {path = "../../values"}
 variables = {path = "../../variables"}

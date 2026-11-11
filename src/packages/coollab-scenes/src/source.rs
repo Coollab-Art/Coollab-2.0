@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::path::Path;
 use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
+use tasks::TaskContext;
 use utils::{Error, Result, StableHasher, user_error};
 
 /// A scene's source, by format: the closed set of formats Coollab reads files
@@ -124,10 +125,10 @@ impl SceneFormat for FileSource<FileOnDisk> {
         }
     }
 
-    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)> {
+    async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.compile(id_scope),
-            FileSource::Image(image) => image.compile(id_scope),
+            FileSource::Isf(isf) => isf.compile(id_scope, task).await,
+            FileSource::Image(image) => image.compile(id_scope, task).await,
         }
     }
 }

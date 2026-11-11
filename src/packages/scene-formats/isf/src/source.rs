@@ -2,7 +2,7 @@
 //! an import hold, how it is read beside its file, and how it compiles to a
 //! module of its own (`208-Project Assets.md`).
 
-use crate::compile::{add_isf_nodes, signature_of};
+use crate::compile::{add_isf_nodes_in_slices, signature_of};
 use crate::parse_isf;
 use compiler::Signature;
 use compiler::ir::{DtnGraphInputDyn, IrGraph, codegen};
@@ -11,6 +11,7 @@ use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt};
 
 /// An ISF's code - its fragment shader, and the vertex shader found beside
@@ -137,8 +138,9 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 
     /// `id_scope` scopes its builtins' variables (`TIME`, `FRAMEINDEX`):
     /// scenes compiled with one share them. Its `PERSISTENT` buffers' states
-    /// are named after their TARGET alone.
-    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)> {
+    /// are named after their TARGET alone. Its passes' shaders compile in
+    /// parallel, each on a slice of `task`.
+    async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
         let signature = signature_of(&isf)?;
         let mut graph = IrGraph::new();
@@ -153,14 +155,16 @@ impl SceneFormat for IsfSource<FileOnDisk> {
                 (pin.name.clone(), producer)
             })
             .collect();
-        let (image, warnings) = add_isf_nodes(
+        let (image, warnings) = add_isf_nodes_in_slices(
+            task,
             &mut graph,
             &isf,
             self.vertex.as_deref(),
             &self.files,
             id_scope,
             &input_producers,
-        )?;
+        )
+        .await?;
         graph.set_output(image);
         Ok((codegen(&graph)?, warnings))
     }
@@ -169,6 +173,23 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glsl_utils::NAGA_STACK_SIZE;
+    use tasks::{Config, Tasks};
+
+    /// Compiled as the app compiles it: in a task, on workers with the stack
+    /// naga needs.
+    fn compile(isf: &IsfSource<FileOnDisk>) -> Result<(Module, Vec<Error>)> {
+        let tasks = Tasks::new(Config {
+            worker_stack_size: Some(NAGA_STACK_SIZE),
+            ..Config::default()
+        })?;
+        let isf = isf.clone();
+        let compiled = tasks.run_and_wait("compile", |task| async move {
+            isf.compile("a.fs", &task).await
+        });
+        tasks.shutdown();
+        compiled
+    }
 
     const IMPORTING: &str = r#"/*{ "IMPORTED": { "noise": { "PATH": "../noise.png" } } }*/
 void main() { gl_FragColor = IMG_THIS_PIXEL(noise); }"#;
@@ -209,13 +230,13 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(noise); }"#;
 void main() { gl_FragColor = IMG_THIS_PIXEL(trail) + vec4(0.1); }"#;
         let folder = tempfile::tempdir().unwrap();
         let isf = IsfSource::read_beside(folder.path(), "a.fs", TWO_PASSES).unwrap();
-        isf.compile("a.fs").unwrap();
+        compile(&isf).unwrap();
     }
 
     fn compile_warnings(fragment: &str) -> Vec<Error> {
         let folder = tempfile::tempdir().unwrap();
         let isf = IsfSource::read_beside(folder.path(), "a.fs", fragment).unwrap();
-        isf.compile("a.fs").unwrap().1
+        compile(&isf).unwrap().1
     }
 
     #[test]

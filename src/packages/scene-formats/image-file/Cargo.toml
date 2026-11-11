@@ -9,6 +9,7 @@ publish = false
 compiler = {path = "../../compiler"}
 runtime = {path = "../../runtime"}
 scene-format = {path = "../../scene-format"}
+tasks = {path = "../../tasks"}
 utils = {path = "../../utils"}
 values = {path = "../../values"}
 # External

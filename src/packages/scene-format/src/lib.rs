@@ -18,6 +18,7 @@ use runtime::operations::Module;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
 
 /// Implemented by a format's source type: a value holding one scene of the
@@ -46,7 +47,8 @@ pub trait SceneFormat:
     fn signature(&self) -> Result<(Signature, Vec<Error>)>;
 
     /// `self` compiled to a module of its own whose entry takes and returns
-    /// what [`Self::signature`] says: slow, never on the UI thread. Also what
+    /// what [`Self::signature`] says: slow, so it runs in `task`, on the Cpu
+    /// lane, and may split its work into slices (an ISF's passes). Also what
     /// compiled degraded (an ISF pass reading a buffer no pass wrote yet),
     /// for the app to show.
     ///
@@ -55,7 +57,11 @@ pub trait SceneFormat:
     /// share them. The ids of its states (a `PERSISTENT` buffer) are not
     /// scoped: each only has to be unique within the function, each call
     /// keeping its own.
-    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)>;
+    fn compile(
+        &self,
+        id_scope: &str,
+        task: &TaskContext,
+    ) -> impl Future<Output = Result<(Module, Vec<Error>)>> + Send;
 }
 
 /// A file a scene reads, where its holder found it: where it is, and what it

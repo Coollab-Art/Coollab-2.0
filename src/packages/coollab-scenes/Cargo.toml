@@ -11,6 +11,7 @@ image-file = {path = "../scene-formats/image-file"}
 isf = {path = "../scene-formats/isf"}
 runtime = {path = "../runtime"}
 scene-format = {path = "../scene-format"}
+tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 # External
 schemars = {workspace = true, features = ["derive"]}

@@ -12,6 +12,7 @@ use runtime::operations::{Module, is_image_file};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use tasks::TaskContext;
 use utils::{Error, Result};
 use values::prelude::PathValue;
 
@@ -62,8 +63,9 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         Ok((signature, Vec::new()))
     }
 
-    /// `id_scope` labels the load: an image declares no ids.
-    fn compile(&self, id_scope: &str) -> Result<(Module, Vec<Error>)> {
+    /// `id_scope` labels the load: an image declares no ids. Quick: the
+    /// image is read when the module runs.
+    async fn compile(&self, id_scope: &str, _: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let mut graph = DataGraph::new();
         let path = graph.add_node(DtnConstant::new(PathValue::new(self.image.path.clone())));
         let mut load = DtnLoadImage::new();

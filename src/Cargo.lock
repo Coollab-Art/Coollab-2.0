@@ -1279,6 +1279,7 @@ dependencies = [
  "serde",
  "serde_json",
  "strum",
+ "tasks",
  "tempfile",
  "utils",
 ]
@@ -3306,6 +3307,7 @@ dependencies = [
  "scene-format",
  "schemars",
  "serde",
+ "tasks",
  "utils",
  "values",
 ]
@@ -3415,6 +3417,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tasks",
  "tempfile",
  "tracing",
  "utils",
@@ -6270,7 +6273,9 @@ dependencies = [
  "runtime",
  "schemars",
  "serde",
+ "tasks",
  "utils",
+ "values",
 ]
 
 [[package]]

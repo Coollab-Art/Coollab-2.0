@@ -8,7 +8,9 @@ use super::inputs::{
     add_isf_variable_inputs, input_pin_of_isf_input,
 };
 use super::parse as isf;
-use super::pass_nodes::{IsfExpansion, SHARED_UBO_NAME, compute_render_size_fields};
+use super::pass_nodes::{
+    IsfExpansion, RenderSizeFields, SHARED_UBO_NAME, compute_render_size_fields,
+};
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -22,6 +24,8 @@ use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
+use std::sync::Arc;
+use tasks::TaskContext;
 use tracing::instrument;
 use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
 use values::prelude::ColorValue;
@@ -295,60 +299,133 @@ pub(super) struct BuiltShaderCode {
     pub has_custom_vertex_shader: bool,
 }
 
-pub(super) struct CompiledPasses {
-    pub fragment_modules: Vec<naga::Module>,
-    pub vertex_modules: VertexModules,
+/// What each of an ISF's passes needs compiled - its compile, its module:
+/// a fragment shader per pass, and a vertex shader per pass or one they
+/// share.
+pub(super) struct Passes<T> {
+    pub fragment: Vec<T>,
+    pub vertex: VertexShaders<T>,
 }
 
-pub(super) enum VertexModules {
+pub(super) enum VertexShaders<T> {
     /// The default vertex shader, the same for every pass.
-    Shared(Box<naga::Module>),
+    Shared(Box<T>),
     /// A custom vertex shader, compiled per pass: it may read PASSINDEX or
     /// RENDERSIZE.
-    PerPass(Vec<naga::Module>),
+    PerPass(Vec<T>),
 }
 
-fn compile_passes(
-    shader_code: &BuiltShaderCode,
-    pass_count: usize,
-    per_pass_render_size_field: &[String],
-) -> Result<CompiledPasses> {
-    let per_pass_defines = |pass_index: usize| {
-        let mut defines = naga::FastHashMap::default();
-        defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
-        defines.insert("__VERSION__".to_owned(), GLSL_VERSION.to_string());
-        defines.insert(
-            "RENDERSIZE".to_owned(),
-            per_pass_render_size_field[pass_index].clone(),
-        );
-        defines
-    };
+pub(super) type CompiledPasses = Passes<naga::Module>;
 
-    let compile_per_pass = |code: &str, stage: naga::ShaderStage| {
-        (0..pass_count)
-            .map(|pass_index| glsl_to_naga_module(code, stage, per_pass_defines(pass_index)))
-            .collect::<Result<Vec<_>>>()
-    };
+impl<T> Passes<T> {
+    /// In pass order, stopping at the first error.
+    fn try_map<U>(self, mut transform: impl FnMut(T) -> Result<U>) -> Result<Passes<U>> {
+        Ok(Passes {
+            fragment: self
+                .fragment
+                .into_iter()
+                .map(&mut transform)
+                .collect::<Result<_>>()?,
+            vertex: match self.vertex {
+                VertexShaders::Shared(shader) => VertexShaders::Shared(Box::new(transform(*shader)?)),
+                VertexShaders::PerPass(shaders) => VertexShaders::PerPass(
+                    shaders.into_iter().map(transform).collect::<Result<_>>()?,
+                ),
+            },
+        })
+    }
 
-    let fragment_modules = compile_per_pass(&shader_code.fragment, naga::ShaderStage::Fragment)?;
+    fn map<U>(self, mut transform: impl FnMut(T) -> U) -> Passes<U> {
+        Passes {
+            fragment: self.fragment.into_iter().map(&mut transform).collect(),
+            vertex: match self.vertex {
+                VertexShaders::Shared(shader) => VertexShaders::Shared(Box::new(transform(*shader))),
+                VertexShaders::PerPass(shaders) => {
+                    VertexShaders::PerPass(shaders.into_iter().map(transform).collect())
+                }
+            },
+        }
+    }
+}
 
-    let vertex_modules = if shader_code.has_custom_vertex_shader {
-        VertexModules::PerPass(compile_per_pass(
-            &shader_code.vertex,
-            naga::ShaderStage::Vertex,
-        )?)
-    } else {
-        VertexModules::Shared(Box::new(glsl_to_naga_module(
-            &shader_code.vertex,
-            naga::ShaderStage::Vertex,
-            naga::FastHashMap::default(),
-        )?))
-    };
+/// One GLSL -> naga compile of a pass's shader.
+struct ShaderCompile {
+    code: Arc<str>,
+    stage: naga::ShaderStage,
+    defines: naga::FastHashMap<String, String>,
+}
 
-    Ok(CompiledPasses {
-        fragment_modules,
-        vertex_modules,
-    })
+impl ShaderCompile {
+    fn run(self) -> Result<naga::Module> {
+        glsl_to_naga_module(&self.code, self.stage, self.defines)
+    }
+}
+
+impl Passes<ShaderCompile> {
+    fn of(
+        shader_code: &BuiltShaderCode,
+        pass_count: usize,
+        per_pass_render_size_field: &[String],
+    ) -> Self {
+        let per_pass = |code: &str, stage: naga::ShaderStage| {
+            let code: Arc<str> = code.into();
+            (0..pass_count)
+                .map(|pass_index| {
+                    let mut defines = naga::FastHashMap::default();
+                    defines.insert("PASSINDEX".to_owned(), pass_index.to_string());
+                    defines.insert("__VERSION__".to_owned(), GLSL_VERSION.to_string());
+                    defines.insert(
+                        "RENDERSIZE".to_owned(),
+                        per_pass_render_size_field[pass_index].clone(),
+                    );
+                    ShaderCompile {
+                        code: code.clone(),
+                        stage,
+                        defines,
+                    }
+                })
+                .collect()
+        };
+
+        Passes {
+            fragment: per_pass(&shader_code.fragment, naga::ShaderStage::Fragment),
+            vertex: if shader_code.has_custom_vertex_shader {
+                VertexShaders::PerPass(per_pass(&shader_code.vertex, naga::ShaderStage::Vertex))
+            } else {
+                VertexShaders::Shared(Box::new(ShaderCompile {
+                    code: shader_code.vertex.as_str().into(),
+                    stage: naga::ShaderStage::Vertex,
+                    defines: naga::FastHashMap::default(),
+                }))
+            },
+        }
+    }
+
+    /// One after the other, on this thread.
+    fn run_here(self) -> Result<CompiledPasses> {
+        self.try_map(ShaderCompile::run)
+    }
+
+    /// Each on a Cpu slice of `task`, all started at once, then awaited in
+    /// pass order: the first to fail, in that order, is the error.
+    async fn run_in_slices(self, task: &TaskContext) -> Result<CompiledPasses> {
+        let started = self.map(|compile| task.cpu(move || compile.run()));
+        let mut fragment = Vec::with_capacity(started.fragment.len());
+        for slice in started.fragment {
+            fragment.push(slice.await??);
+        }
+        let vertex = match started.vertex {
+            VertexShaders::Shared(slice) => VertexShaders::Shared(Box::new(slice.await??)),
+            VertexShaders::PerPass(slices) => {
+                let mut modules = Vec::with_capacity(slices.len());
+                for slice in slices {
+                    modules.push(slice.await??);
+                }
+                VertexShaders::PerPass(modules)
+            }
+        };
+        Ok(Passes { fragment, vertex })
+    }
 }
 
 /// The per-image sample, norm-pixel and pixel functions' names.
@@ -652,6 +729,9 @@ out vec4 gl_FragColor;
 /// degraded (a pass reading a buffer no pass wrote yet this frame). `id_scope`
 /// scopes the variable ids it declares. `input_producers` feeds each ISF
 /// input, by name: every input of its [`signature_of`] needs one.
+///
+/// Its passes' shaders compile one after the other, on this thread: for an
+/// ISF a node generates, which expands within a compile already running.
 #[instrument(level = "debug", skip_all)]
 pub(crate) fn add_isf_nodes(
     graph: &mut IrGraph,
@@ -661,6 +741,50 @@ pub(crate) fn add_isf_nodes(
     id_scope: &str,
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
 ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
+    let (prepared, compiles) =
+        prepare_isf_nodes(graph, isf, vertex, files, id_scope, input_producers)?;
+    prepared.finish(graph, compiles.run_here()?, id_scope, input_producers)
+}
+
+/// [`add_isf_nodes`], its passes' shaders compiled in parallel, each on a
+/// slice of `task`.
+#[instrument(level = "debug", skip_all)]
+pub(crate) async fn add_isf_nodes_in_slices(
+    task: &TaskContext,
+    graph: &mut IrGraph,
+    isf: &isf::ParsedIsf<'_>,
+    vertex: Option<&str>,
+    files: &BTreeMap<String, FileOnDisk>,
+    id_scope: &str,
+    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
+    let (prepared, compiles) =
+        prepare_isf_nodes(graph, isf, vertex, files, id_scope, input_producers)?;
+    let compiled = compiles.run_in_slices(task).await?;
+    prepared.finish(graph, compiled, id_scope, input_producers)
+}
+
+/// What [`add_isf_nodes`] adds before its passes' shaders compile, and what
+/// it adds once they have.
+struct PreparedIsf {
+    passes: Vec<isf::Pass>,
+    named_buffers: Vec<NamedBuffer>,
+    render_size_fields: RenderSizeFields,
+    uniform_block: GlslUniformBlock,
+    shared_image_entries: Vec<SharedImageEntry>,
+    vertex_count: u32,
+}
+
+/// Everything [`add_isf_nodes`] does up to its passes' shaders, and their
+/// compiles.
+fn prepare_isf_nodes(
+    graph: &mut IrGraph,
+    isf: &isf::ParsedIsf,
+    vertex: Option<&str>,
+    files: &BTreeMap<String, FileOnDisk>,
+    id_scope: &str,
+    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+) -> Result<(PreparedIsf, Passes<ShaderCompile>)> {
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
     // `ShaderCodeBuilder::build`, once the image names are known.
@@ -716,37 +840,57 @@ pub(crate) fn add_isf_nodes(
         &output_render_size_field_names,
     )?;
 
-    let compiled_passes = compile_passes(
+    let compiles = Passes::of(
         &shader_code,
         passes.len(),
         &render_size_fields.per_pass_field,
-    )?;
-    let mut expansion = IsfExpansion::new(
-        id_scope,
-        &passes,
-        &shared_image_entries,
-        input_producers,
-        graph,
-    )?;
+    );
+    let prepared = PreparedIsf {
+        passes,
+        named_buffers,
+        render_size_fields,
+        uniform_block,
+        shared_image_entries,
+        vertex_count: shader_code.vertex_count,
+    };
+    Ok((prepared, compiles))
+}
 
-    // Built after the render-size expressions: the shared UBO's size fields reuse them.
-    let shared_ubo = expansion.add_shared_ubo(
-        uniform_block.producers,
-        &render_size_fields.output_fields,
-        // All passes compile from the same fragment source (only the PASSINDEX and
-        // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
-        // module serves for reflecting the UBO block's layout.
-        &compiled_passes.fragment_modules[0],
-    )?;
+impl PreparedIsf {
+    fn finish(
+        self,
+        graph: &mut IrGraph,
+        compiled_passes: CompiledPasses,
+        id_scope: &str,
+        input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+    ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
+        let mut expansion = IsfExpansion::new(
+            id_scope,
+            &self.passes,
+            &self.shared_image_entries,
+            input_producers,
+            graph,
+        )?;
 
-    // TODO(ISF) debug option to print the graph and surface the output
+        // Built after the render-size expressions: the shared UBO's size fields reuse them.
+        let shared_ubo = expansion.add_shared_ubo(
+            self.uniform_block.producers,
+            &self.render_size_fields.output_fields,
+            // All passes compile from the same fragment source (only the PASSINDEX and
+            // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
+            // module serves for reflecting the UBO block's layout.
+            &compiled_passes.fragment[0],
+        )?;
 
-    expansion.add_pass_nodes(
-        compiled_passes,
-        shader_code.vertex_count,
-        &named_buffers,
-        shared_ubo,
-    )
+        // TODO(ISF) debug option to print the graph and surface the output
+
+        expansion.add_pass_nodes(
+            compiled_passes,
+            self.vertex_count,
+            &self.named_buffers,
+            shared_ubo,
+        )
+    }
 }
 
 #[cfg(test)]
