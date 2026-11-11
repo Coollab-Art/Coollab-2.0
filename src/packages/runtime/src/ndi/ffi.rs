@@ -62,11 +62,11 @@ impl NdiFunctions {
     pub unsafe fn load(lib: &libloading::Library) -> crate::prelude::Result<Self> {
         unsafe {
             Ok(Self {
-                initialize: *lib.get(b"NDIlib_initialize\0")?,
-                destroy: *lib.get(b"NDIlib_destroy\0")?,
-                send_create: *lib.get(b"NDIlib_send_create\0")?,
-                send_destroy: *lib.get(b"NDIlib_send_destroy\0")?,
-                send_send_video_v2: *lib.get(b"NDIlib_send_send_video_v2\0")?,
+                initialize: *lib.get(c"NDIlib_initialize")?,
+                destroy: *lib.get(c"NDIlib_destroy")?,
+                send_create: *lib.get(c"NDIlib_send_create")?,
+                send_destroy: *lib.get(c"NDIlib_send_destroy")?,
+                send_send_video_v2: *lib.get(c"NDIlib_send_send_video_v2")?,
             })
         }
     }

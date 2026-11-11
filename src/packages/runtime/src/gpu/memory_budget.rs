@@ -34,8 +34,10 @@ pub(crate) struct MemoryBudget {
     /// Both caps, overriding the measurement.
     pub override_in_bytes: Option<u64>,
     #[cfg(not(target_arch = "wasm32"))]
+    /// Created on the first measurement; a failure is kept, so it is not
+    /// retried every second.
     #[derivative(Debug = "ignore")]
-    system: Option<sysinfo::System>,
+    system: Option<Result<sysinfo::System, sysinfo::Error>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -105,7 +107,17 @@ impl MemoryBudget {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn available_ram(&mut self) -> Option<u64> {
-        let system = self.system.get_or_insert_with(sysinfo::System::new);
+        let system = self
+            .system
+            .get_or_insert_with(|| {
+                let system = sysinfo::System::new();
+                if let Err(error) = &system {
+                    debug!("The OS gives no RAM figure, the RAM cap is the fallback: {error}");
+                }
+                system
+            })
+            .as_mut()
+            .ok()?;
         system.refresh_memory();
         Some(system.available_memory()).filter(|&bytes| bytes > 0)
     }

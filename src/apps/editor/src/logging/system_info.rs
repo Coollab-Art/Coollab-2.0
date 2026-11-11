@@ -50,7 +50,7 @@ pub fn system_info() -> String {
         let _ = writeln!(
             out,
             "os: {} {} (kernel {}), {}",
-            System::name().unwrap_or_else(|| std::env::consts::OS.to_owned()),
+            System::name().unwrap_or_else(|_| std::env::consts::OS.to_owned()),
             System::os_version().unwrap_or_default(),
             System::kernel_version().unwrap_or_default(),
             std::env::consts::ARCH
@@ -58,20 +58,26 @@ pub fn system_info() -> String {
         let _ = writeln!(
             out,
             "cpu: {}, {} cores",
-            system
-                .cpus()
-                .first()
-                .map(|cpu| cpu.brand().trim().to_owned())
-                .unwrap_or_else(|| "unknown".to_owned()),
+            match &system {
+                Ok(system) => system
+                    .cpus()
+                    .first()
+                    .map(|cpu| cpu.brand().trim().to_owned())
+                    .unwrap_or_else(|| "unknown".to_owned()),
+                Err(error) => format!("unknown ({error})"),
+            },
             std::thread::available_parallelism()
                 .map(|cores| cores.get())
                 .unwrap_or(0)
         );
-        let _ = writeln!(
-            out,
-            "ram: {:.1} GB",
-            system.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0)
-        );
+        let _ = match &system {
+            Ok(system) => writeln!(
+                out,
+                "ram: {:.1} GB",
+                system.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0)
+            ),
+            Err(error) => writeln!(out, "ram: unknown ({error})"),
+        };
     }
     let _ = writeln!(
         out,
