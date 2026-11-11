@@ -11,6 +11,8 @@ serde = {workspace = true, features = ["derive"]}
 # `sync` only: the executor-agnostic channels and semaphores a task body
 # composes with, which the browser build needs too.
 tokio = {workspace = true, features = ["sync"]}
+# Its timing scopes: each poll and each slice is a span (`guidelines/profiling.md`).
+tracing = {workspace = true}
 web-time = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 

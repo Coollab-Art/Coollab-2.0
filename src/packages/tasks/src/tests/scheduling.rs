@@ -435,6 +435,7 @@ fn a_poll_ending_after_the_next_one_began_leaves_the_task_running() {
     let record = Record::new(
         TaskId(1),
         "task".to_owned(),
+        "Test",
         String::new(),
         None,
         Policy {

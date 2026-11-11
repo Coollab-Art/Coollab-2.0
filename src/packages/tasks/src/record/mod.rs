@@ -80,6 +80,10 @@ impl std::fmt::Debug for FinishHookSlot {
 pub(crate) struct Record {
     pub id: TaskId,
     pub name: String,
+    /// Its task's type, short: the same for every task of one kind, and never
+    /// holding what the user named (a path, a file), so what statistics and
+    /// timing scopes group by.
+    pub kind: &'static str,
     pub details: String,
     /// A child task's parent, which it reads its family, deadline and
     /// Perform policy through, so a parent boosted after its child was
@@ -108,6 +112,7 @@ impl Record {
     pub fn new(
         id: TaskId,
         name: String,
+        kind: &'static str,
         details: String,
         parent: Option<Arc<Record>>,
         policy: Policy,
@@ -123,6 +128,7 @@ impl Record {
         Self {
             id,
             name,
+            kind,
             details,
             parent,
             policy,

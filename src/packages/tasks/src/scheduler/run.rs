@@ -84,10 +84,17 @@ impl Inner {
     /// its own `Cancelled` output, so a cancelled entry runs like any other.
     pub(super) fn run_entry(&self, entry: Entry, resource: &mut dyn Any) {
         match entry {
-            Entry::Future(runnable) => self.poll_future(runnable),
+            Entry::Future(runnable) => {
+                let record = runnable.metadata();
+                let _scope = tracing::info_span!("task", kind = record.kind, task = record.id.0)
+                    .entered();
+                self.poll_future(runnable);
+            }
             // The closure catches what panics in it, the lane's scope
             // included, and answers its handle with it.
             Entry::Slice { task, slice, work } => {
+                let _scope =
+                    tracing::info_span!("task", kind = task.kind, task = task.id.0).entered();
                 slice.began(self.now());
                 work(SliceRun {
                     cancelled: task.is_slice_cancelled(&slice),

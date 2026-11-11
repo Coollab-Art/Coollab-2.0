@@ -17,6 +17,7 @@ fn record(now: Instant) -> Arc<Record> {
     Arc::new(Record::new(
         TaskId(1),
         "task".to_owned(),
+        "Test",
         String::new(),
         None,
         Policy {

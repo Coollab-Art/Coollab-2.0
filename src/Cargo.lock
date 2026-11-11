@@ -7063,6 +7063,7 @@ dependencies = [
  "schemars",
  "serde",
  "tokio",
+ "tracing",
  "utils",
  "web-time",
 ]

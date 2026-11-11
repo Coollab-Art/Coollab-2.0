@@ -108,6 +108,7 @@ impl Inner {
         let record = Arc::new(Record::new(
             self.next_id(),
             task.name(),
+            kind_of::<T>(),
             format!("{task:?}"),
             parent.cloned(),
             policy,
@@ -226,5 +227,24 @@ impl Inner {
             work,
         });
         slice
+    }
+}
+
+/// `T`'s name without its module path or generics: `PreviewCompile`.
+fn kind_of<T>() -> &'static str {
+    let name = std::any::type_name::<T>();
+    let name = name.split('<').next().unwrap_or(name);
+    name.rsplit("::").next().unwrap_or(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kind_of;
+
+    #[test]
+    fn a_kind_drops_the_module_path_and_the_generics() {
+        struct Compile;
+        assert_eq!(kind_of::<Compile>(), "Compile");
+        assert_eq!(kind_of::<std::collections::HashMap<String, Vec<u8>>>(), "HashMap");
     }
 }
