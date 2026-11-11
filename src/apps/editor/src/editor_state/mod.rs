@@ -269,9 +269,14 @@ impl EditorState {
             egui_wgpu::RendererOptions::default(),
         );
 
+        // A scene's compile runs naga's GLSL frontend on the workers.
+        let config = tasks::Config {
+            worker_stack_size: Some(glsl_utils::NAGA_STACK_SIZE),
+            ..tasks::Config::default()
+        };
         let tasks = match clock {
-            Some(clock) => Tasks::with_clock(tasks::Config::default(), clock)?,
-            None => Tasks::new(tasks::Config::default())?,
+            Some(clock) => Tasks::with_clock(config, clock)?,
+            None => Tasks::new(config)?,
         };
         // The Main and Gpu lanes only run inside a frame, so work for them
         // asks for one; so does a task's end, which a frame reads.

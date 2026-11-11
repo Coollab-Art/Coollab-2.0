@@ -14,6 +14,7 @@ static-dxc = ["runtime/static-dxc"]
 compiler = {path = "../../packages/compiler"}
 coollab-formats = {path = "../../packages/scene-formats/coollab"}
 coollab-scenes = {path = "../../packages/coollab-scenes"}
+glsl-utils = {path = "../../packages/glsl-utils"}
 image-file = {path = "../../packages/scene-formats/image-file"}
 isf = {path = "../../packages/scene-formats/isf"}
 editor-session = {path = "../../packages/editor-session"}

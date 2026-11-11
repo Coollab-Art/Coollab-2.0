@@ -7,10 +7,12 @@ publish = false
 [dependencies]
 # Internal
 compiler = {path = "../packages/compiler"}
+glsl-utils = {path = "../packages/glsl-utils"}
 isf = {path = "../packages/scene-formats/isf"}
 runtime = {path = "../packages/runtime"}
 scene-format = {path = "../packages/scene-format"}
 shadertoy = {path = "../packages/scene-formats/shadertoy"}
+tasks = {path = "../packages/tasks"}
 utils = {path = "../packages/utils"}
 values = {path = "../packages/values"}
 variables = {path = "../packages/variables"}

@@ -34,8 +34,7 @@
 use crate::Result;
 use crate::fs::{display_relative_path, extension, has_extension, sorted_dir_entries};
 use crate::load_variants::load_variants;
-use crate::test_definition::{Source, Variant};
-use compiler::data_graph::ErasedDataNode;
+use crate::test_definition::{Built, Source, Variant};
 use std::path::{Path, PathBuf};
 use utils::{ResultExt, user_error};
 
@@ -70,9 +69,9 @@ pub struct DiscoveredTest {
 /// several. A test folder with `model.obj` beside `model.gltf` is one test
 /// asserting that both render the same image, not two tests - which is why the
 /// entry files carry the same fixed stem and differ only by extension.
-pub fn sources_from_entries(
+pub fn sources_from_entries<B: Built>(
     entries: Vec<PathBuf>,
-    build_node: fn(&Path) -> Result<Box<dyn ErasedDataNode>>,
+    build_node: fn(&Path) -> B,
 ) -> Vec<Source> {
     let has_several = entries.len() > 1;
     entries

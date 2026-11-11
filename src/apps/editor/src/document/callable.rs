@@ -37,13 +37,14 @@ fn source_hash(name: &str, source: &FileSource<AssetId>, assets: &BTreeMap<Asset
 /// for an ISF: its compile waits for a graph placing it. A scene that does
 /// not load says so on the nodes placing it.
 fn derive_scene(
+    id: SceneId,
     name: &str,
     source: &FileSource<AssetId>,
     assets: &BTreeMap<AssetId, Asset>,
     source_hash: u64,
 ) -> CallableScene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
-        let scene = CallableScene::from_source(name, source_hash, on_disk);
+        let scene = CallableScene::from_source(id, name, source_hash, on_disk);
         scene.signature()?;
         Ok(scene)
     });
@@ -51,7 +52,7 @@ fn derive_scene(
         let error = error
             .context(format!("the scene '{name}' does not load"))
             .fix("update it from where it came from, if that has a version that loads");
-        CallableScene::unloadable(name, source_hash, error)
+        CallableScene::unloadable(id, name, source_hash, error)
     })
 }
 
@@ -93,7 +94,7 @@ pub(super) fn refresh_callable_scenes(
         {
             continue;
         }
-        callable_scenes.insert(*id, derive_scene(&scene.name, source, assets, source_hash));
+        callable_scenes.insert(derive_scene(*id, &scene.name, source, assets, source_hash));
         changed.insert(*id);
     }
     changed

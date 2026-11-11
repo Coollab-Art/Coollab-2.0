@@ -15,6 +15,7 @@ pub use outcome::TestsSummary;
 use crate::RunMode;
 use crate::test_definition::TestDef;
 use colored::Colorize;
+use glsl_utils::NAGA_STACK_SIZE;
 use indicatif::{ProgressBar, ProgressStyle};
 use outcome::{PreviewOutcome, TestOutcome, TestResult};
 use runtime::Runtime;
@@ -23,6 +24,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::Path;
+use tasks::Tasks;
 use timing::{TestTiming, print_benchmark_results};
 use utils::Result;
 
@@ -62,6 +64,11 @@ pub fn run_tests(
     let mut summary = TestsSummary::default();
     let mut all_timings: Vec<TestTiming> = Vec::new();
     let mut runtime = Runtime::new_headless()?;
+    // A test compiles on these workers, naga's GLSL frontend included.
+    let tasks = Tasks::new(tasks::Config {
+        worker_stack_size: Some(NAGA_STACK_SIZE),
+        ..tasks::Config::default()
+    })?;
     {
         // What a failure on another machine's GPU needs first.
         let info = runtime.gpu().adapter.get_info();
@@ -103,6 +110,7 @@ pub fn run_tests(
     for test in tests {
         let (results, timings) = run_test(
             &mut runtime,
+            &tasks,
             test,
             config,
             &progress_bar,
@@ -124,6 +132,7 @@ pub fn run_tests(
         progress_bar.finish_and_clear();
     }
 
+    tasks.shutdown();
     if config.benchmark {
         print_benchmark_results(&all_timings);
     }

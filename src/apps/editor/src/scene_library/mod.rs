@@ -320,24 +320,30 @@ void main() { gl_FragColor = vec4(1.0); }
             scene_library.root(Library::Shipped).unwrap().display()
         );
 
-        let failures: Vec<String> = placed
-            .iter()
-            .filter_map(|(entry, scene)| {
-                let ui_graph = UiGraph {
-                    nodes: vec![UiNode {
-                        instance_label: entry.name.clone(),
-                        authored_id: AuthoredId(0),
-                        scene: *scene,
-                    }],
-                    connections: vec![],
-                    root: UiNodeIndex(0),
-                };
-                build_data_graph(&ui_graph, document.callable_scenes())
-                    .and_then(|(graph, _)| compiler::compile(Box::new(graph)))
-                    .err()
-                    .map(|error| format!("{}: {error}", entry.name))
+        let scenes = document.callable_scenes().clone();
+        let failures: Vec<String> = compile_tasks()
+            .run_and_wait("compile every shipped node", |task| async move {
+                let mut failures = Vec::new();
+                for (entry, scene) in placed {
+                    let ui_graph = UiGraph {
+                        nodes: vec![UiNode {
+                            instance_label: entry.name.clone(),
+                            authored_id: AuthoredId(0),
+                            scene,
+                        }],
+                        connections: vec![],
+                        root: UiNodeIndex(0),
+                    };
+                    let compiled = build_data_graph(&ui_graph, &scenes, &task)
+                        .await
+                        .and_then(|(graph, _)| compiler::compile(Box::new(graph)));
+                    if let Err(error) = compiled {
+                        failures.push(format!("{}: {error}", entry.name));
+                    }
+                }
+                Ok(failures)
             })
-            .collect();
+            .unwrap();
 
         assert!(
             failures.is_empty(),
@@ -345,6 +351,15 @@ void main() { gl_FragColor = vec4(1.0); }
             failures.len(),
             failures.join("\n")
         );
+    }
+
+    /// Workers with the stack naga needs, as the app has.
+    fn compile_tasks() -> tasks::Tasks {
+        tasks::Tasks::new(tasks::Config {
+            worker_stack_size: Some(glsl_utils::NAGA_STACK_SIZE),
+            ..tasks::Config::default()
+        })
+        .unwrap()
     }
 
     /// A changed vertex shader reloads the node beside it; a changed image

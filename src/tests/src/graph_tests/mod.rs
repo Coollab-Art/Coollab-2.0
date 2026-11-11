@@ -68,7 +68,8 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// Declare every graph test under a group in one go. Each listed `$module` is a
 /// `.rs` file beside the invoking `mod.rs` - or a folder holding a `mod.rs`, once
 /// the test needs a second file - expected to expose a builder with the fixed
-/// signature `pub fn test() -> Result<Box<dyn ErasedDataNode>>`. Each test's
+/// signature `pub fn test() -> Result<Box<dyn ErasedDataNode>>`, or `-> InTask`
+/// for one that awaits something first (a scene it places compiling). Each test's
 /// `name`/`group` is derived from the compile-time module path, which is the same
 /// either way. A folder-form test's `config.json5` is loaded as its variants
 /// (the same layout every other kind uses, see `test_discovery`); variants vary

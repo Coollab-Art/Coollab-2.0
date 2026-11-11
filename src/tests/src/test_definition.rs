@@ -5,7 +5,10 @@ use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
+use tasks::TaskContext;
 use utils::{ImageSize, number_of_digits};
 use variables::prelude::VariableId;
 
@@ -82,27 +85,60 @@ pub struct Source {
     /// The test's root node, built exactly once - hence `FnOnce`, which is what
     /// makes the runner take its `TestDef`s by value (`158-Test Sources.md`). Its
     /// signature is the test's signature: the runner compiles it as one
-    /// compilation unit, exactly like a gated container body.
-    pub build_node: Box<dyn FnOnce() -> Result<Box<dyn ErasedDataNode>>>,
+    /// compilation unit, exactly like a gated container body. Built in a task,
+    /// as the editor builds a graph, so a builder can await the scenes it
+    /// places compiling.
+    pub build_node: Box<dyn FnOnce(TaskContext) -> BuildFuture + Send>,
 }
+
+pub type BuildFuture = Pin<Box<dyn Future<Output = Result<Box<dyn ErasedDataNode>>> + Send>>;
 
 impl Source {
     /// The only source of a test, so it needs no name to be told apart.
-    pub fn only(build_node: impl FnOnce() -> Result<Box<dyn ErasedDataNode>> + 'static) -> Self {
+    pub fn only<B: Built>(build_node: impl FnOnce() -> B + Send + 'static) -> Self {
         Self {
             name: None,
-            build_node: Box::new(build_node),
+            build_node: Box::new(move |task| build_node().in_task(task)),
         }
     }
 
-    pub fn named(
+    pub fn named<B: Built>(
         name: impl Into<String>,
-        build_node: impl FnOnce() -> Result<Box<dyn ErasedDataNode>> + 'static,
+        build_node: impl FnOnce() -> B + Send + 'static,
     ) -> Self {
         Self {
             name: Some(name.into()),
-            build_node: Box::new(build_node),
+            build_node: Box::new(move |task| build_node().in_task(task)),
         }
+    }
+}
+
+/// What a source's builder returns: its root node, or [`InTask`], a build
+/// that awaits something in its task first.
+pub trait Built: Send + 'static {
+    fn in_task(self, task: TaskContext) -> BuildFuture;
+}
+
+impl Built for Result<Box<dyn ErasedDataNode>> {
+    fn in_task(self, _: TaskContext) -> BuildFuture {
+        Box::pin(std::future::ready(self))
+    }
+}
+
+/// A build that awaits something in its task: a scene it places compiling.
+pub struct InTask(Box<dyn FnOnce(TaskContext) -> BuildFuture + Send>);
+
+impl InTask {
+    pub fn new<F: Future<Output = Result<Box<dyn ErasedDataNode>>> + Send + 'static>(
+        build: impl FnOnce(TaskContext) -> F + Send + 'static,
+    ) -> Self {
+        Self(Box::new(move |task| Box::pin(build(task))))
+    }
+}
+
+impl Built for InTask {
+    fn in_task(self, task: TaskContext) -> BuildFuture {
+        (self.0)(task)
     }
 }
 

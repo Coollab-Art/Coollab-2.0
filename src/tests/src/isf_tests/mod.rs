@@ -3,7 +3,7 @@
 //! `shader.vs`, `config.json5`, assets). See `test_discovery`.
 
 use crate::Result;
-use crate::test_definition::TestDef;
+use crate::test_definition::{InTask, TestDef};
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
@@ -11,8 +11,9 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use isf::IsfSource;
-use scene_format::CallableScene;
+use scene_format::{CallableScene, SceneId};
 use std::path::{Path, PathBuf};
+use tasks::TaskContext;
 use utils::{OptionExt, ResultExt};
 use values::prelude::PathValue;
 
@@ -38,11 +39,17 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     })
 }
 
-/// The ISF placed as the editor places a scene, a call of its own module.
-/// Every image input pin is wired to its own `DtnLoadImage` (see
-/// `test_image_for` for which picture); every value input pin becomes a
-/// blackboard variable, so the config json5's per-variant overrides reach it.
-fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
+/// The ISF placed as the editor places a scene, a call of its own module,
+/// compiled as the editor compiles it. Every image input pin is wired to its
+/// own `DtnLoadImage` (see `test_image_for` for which picture); every value
+/// input pin becomes a blackboard variable, so the config json5's per-variant
+/// overrides reach it.
+fn build_isf_graph(path: &Path) -> InTask {
+    let path = path.to_owned();
+    InTask::new(move |task| async move { build_isf_graph_in(&path, &task).await })
+}
+
+async fn build_isf_graph_in(path: &Path, task: &TaskContext) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let isf_stem = path
         .file_stem()
@@ -56,7 +63,9 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     // not a reason not to render it.
     let file_name = format!("{isf_stem}.fs");
     let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
-    let scene = CallableScene::from_source(&file_name, 0, isf);
+    // The only scene of the test: any id does.
+    let scene = CallableScene::from_source(SceneId::from_raw(0), &file_name, 0, isf);
+    scene.compile(task).await?;
     // Labelled after the file, which names the variables of its unwired pins.
     let (mut node, _) = scene.place(isf_stem).context("Compilation failed")?;
 

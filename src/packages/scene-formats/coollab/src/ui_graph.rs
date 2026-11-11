@@ -12,7 +12,8 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::AuthoredId;
 use scene_format::{CallableScenes, SceneId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 use values::prelude::ColorValue;
 
@@ -57,23 +58,27 @@ pub struct UiGraph {
 /// Build the `DataGraph` for the sub-graph feeding `ui_graph.root`. Nodes the
 /// root does not depend on are ignored rather than compiled and discarded.
 ///
-/// Each node calls its scene, which compiles the first time a build places
-/// it - so this is slow, never for the UI thread - and once for every build
-/// against the same `scenes`. Input pins the user left unwired are filled in
-/// here: image pins with black, value pins with a blackboard variable the
-/// user can then drive. Also what each node's scene loaded or compiled
-/// differently from what it asked for, each warning pointing at its node.
-pub fn build_data_graph(
+/// Each node calls its scene, which compiles the first time a build reaches
+/// it, in a task of its own, and once for every build against the same
+/// `scenes`: the scenes this build reaches compile in parallel, before any
+/// node is placed. Input pins the user left unwired are filled in here:
+/// image pins with black, value pins with a blackboard variable the user can
+/// then drive. Also what each node's scene loaded or compiled differently
+/// from what it asked for, each warning pointing at its node.
+pub async fn build_data_graph(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
+    task: &TaskContext,
 ) -> Result<(DataGraph, Vec<Error>)> {
+    // Dependency-first, so a node's producers already have an address by the
+    // time it is added: a `DataGraph` child may only reference earlier children.
+    let order = upstream_of_root(ui_graph)?;
+    compile_scenes(ui_graph, scenes, &order, task).await?;
+
     let mut graph = DataGraph::new();
     let mut producers: HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>> = HashMap::new();
     let mut warnings = Vec::new();
-
-    // Dependency-first, so a node's producers already have an address by the
-    // time it is added: a `DataGraph` child may only reference earlier children.
-    for index in upstream_of_root(ui_graph)? {
+    for index in order {
         let at_node = |error: Error| {
             let label = node_at(ui_graph, index).map_or("?", |node| node.instance_label.as_str());
             error
@@ -90,6 +95,32 @@ pub fn build_data_graph(
         .internal_context("the graph has no output node")?;
     graph.set_output(root.clone());
     Ok((graph, warnings))
+}
+
+/// Starts the compile of every scene the nodes of `order` place, then awaits
+/// them all. A scene's compile error is not this function's: it is cached
+/// with the scene, and placing the scene reports it at the first node that
+/// does, as does a scene the project lacks.
+async fn compile_scenes(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    order: &[UiNodeIndex],
+    task: &TaskContext,
+) -> Result<()> {
+    let mut started = HashSet::new();
+    let mut compiles = Vec::new();
+    for index in order {
+        let id = node_at(ui_graph, *index)?.scene;
+        if started.insert(id)
+            && let Ok(scene) = scenes.get(id)
+        {
+            compiles.push(scene.compile(task));
+        }
+    }
+    for compile in compiles {
+        compile.await?;
+    }
+    Ok(())
 }
 
 /// Attached to an error or a warning raised while building one node - its
@@ -186,12 +217,14 @@ fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glsl_utils::NAGA_STACK_SIZE;
     use isf::IsfSource;
     use runtime::operations::Module;
     use scene_format::CallableScene;
     use std::collections::BTreeSet;
     use std::path::Path;
     use std::sync::Arc;
+    use tasks::{Config, Tasks};
 
     const GENERATOR: &str = r#"/*
 {
@@ -284,7 +317,7 @@ void main() {
             (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
         ] {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
-            scenes.insert(id, CallableScene::from_source(name, 0, isf));
+            scenes.insert(CallableScene::from_source(id, name, 0, isf));
         }
         scenes
     }
@@ -306,8 +339,23 @@ void main() {
     }
 
     fn compile_against(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Module> {
-        let (graph, _) = build_data_graph(ui_graph, scenes)?;
+        let (graph, _) = build(ui_graph, scenes)?;
         compiler::compile(Box::new(graph))
+    }
+
+    /// Built as the app builds it: in a task, on workers with the stack naga
+    /// needs.
+    fn build(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<(DataGraph, Vec<Error>)> {
+        let tasks = Tasks::new(Config {
+            worker_stack_size: Some(NAGA_STACK_SIZE),
+            ..Config::default()
+        })?;
+        let (ui_graph, scenes) = (ui_graph.clone(), scenes.clone());
+        let built = tasks.run_and_wait("build", |task| async move {
+            build_data_graph(&ui_graph, &scenes, &task).await
+        });
+        tasks.shutdown();
+        built
     }
 
     #[test]
@@ -436,7 +484,7 @@ void main() {
         let state_ids = |name: &str| {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, TRAIL).unwrap();
             let mut scenes = CallableScenes::new();
-            scenes.insert(TRAIL_ID, CallableScene::from_source(name, 0, isf));
+            scenes.insert(CallableScene::from_source(TRAIL_ID, name, 0, isf));
             let ui_graph = UiGraph {
                 nodes: vec![ui_node(TRAIL_ID, "trail")],
                 connections: vec![],
@@ -470,18 +518,20 @@ void main() {
         assert!(Arc::ptr_eq(&first, &second));
     }
 
-    /// A scene that does not compile is reported on the node placing it.
+    /// A scene that does not compile is reported on the node placing it,
+    /// though the scenes compile together.
     #[test]
     fn a_scene_that_does_not_compile_points_at_its_node() {
         let ui_graph = UiGraph {
-            nodes: vec![
-                ui_node(GENERATOR_ID, "generator"),
-                ui_node(BROKEN_ID, "broken"),
-            ],
-            connections: vec![],
-            root: UiNodeIndex(1),
+            nodes: vec![ui_node(POST_ID, "post"), ui_node(BROKEN_ID, "broken")],
+            connections: vec![UiConnection {
+                from: UiNodeIndex(1),
+                to: UiNodeIndex(0),
+                to_input: "inputImage".into(),
+            }],
+            root: UiNodeIndex(0),
         };
-        let error = build_data_graph(&ui_graph, &scenes()).unwrap_err();
+        let error = build(&ui_graph, &scenes()).unwrap_err();
         assert_eq!(error.find::<AtNode>(), Some(&AtNode(UiNodeIndex(1))));
     }
 
@@ -493,7 +543,7 @@ void main() {
             connections: vec![],
             root: UiNodeIndex(0),
         };
-        let (_, warnings) = build_data_graph(&ui_graph, &scenes()).unwrap();
+        let (_, warnings) = build(&ui_graph, &scenes()).unwrap();
         let [warning] = warnings.as_slice() else {
             panic!("expected one warning, got {warnings:?}");
         };

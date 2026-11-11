@@ -18,10 +18,12 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tasks::Tasks;
 use utils::user_error;
 
 pub(super) fn run_test(
     runtime: &mut Runtime,
+    tasks: &Tasks,
     mut test: TestDef,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
@@ -61,6 +63,7 @@ pub(super) fn run_test(
         };
         let (source_results, timing) = run_single_source(
             runtime,
+            tasks,
             &test,
             source,
             role,
@@ -99,8 +102,11 @@ pub(super) enum ReferenceRole<'a> {
 
 /// Compiles one source and renders every variant with it. Returns its frame
 /// results and what it cost (benchmark mode only, see `run_single_variant`).
+/// The source is built and compiled in tasks on `tasks`' workers, as the
+/// editor compiles a graph; it renders on this thread.
 fn run_single_source(
     runtime: &mut Runtime,
+    tasks: &Tasks,
     test: &TestDef,
     source: Source,
     role: ReferenceRole<'_>,
@@ -124,8 +130,10 @@ fn run_single_source(
     // variant; variants differ only by the variable overrides applied to the
     // blackboard at render time. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
-    let compile_start = config.benchmark.then(Instant::now);
-    let data_node = match (source.build_node)() {
+    let build_start = config.benchmark.then(Instant::now);
+    let built = tasks.run_and_wait(format!("Build {label}"), source.build_node);
+    let build_duration = build_start.map(|start| start.elapsed());
+    let data_node = match built {
         Ok(data_node) => data_node,
         Err(message) => return fail_early(describe(&message)),
     };
@@ -156,22 +164,18 @@ fn run_single_source(
         return fail_early(describe(&message));
     }
 
-    let graph = match expand(data_node) {
-        Ok(graph) => graph,
-        Err(message) => return fail_early(describe(&message)),
-    };
-
-    // Paused around the graph dump above: that's a debug side-effect, not part of
-    // what compiling a test costs.
-    let build_and_expand_duration = compile_start.map(|start| start.elapsed());
-
-    let codegen_start = config.benchmark.then(Instant::now);
-    let module = match codegen(&graph) {
+    // Timed apart from the build: the graph dump and the checks between them
+    // are not part of what compiling a test costs.
+    let compile_start = config.benchmark.then(Instant::now);
+    let compiled = tasks.run_and_wait(format!("Compile {label}"), |_| async move {
+        codegen(&expand(data_node)?)
+    });
+    let module = match compiled {
         Ok(module) => Arc::new(module),
         Err(message) => return fail_early(describe(&message)),
     };
-    let compile_duration = build_and_expand_duration.map(|build_and_expand| {
-        build_and_expand + codegen_start.map_or(Duration::ZERO, |start| start.elapsed())
+    let compile_duration = build_duration.map(|build| {
+        build + compile_start.map_or(Duration::ZERO, |start| start.elapsed())
     });
 
     let source_run = SourceRun {

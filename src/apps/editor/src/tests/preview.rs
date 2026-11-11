@@ -1,6 +1,6 @@
 use super::library_copies::render;
 use super::project::folder;
-use super::{place, reload_library_file};
+use super::{connect, place, reload_library_file};
 use crate::command::commands;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
@@ -18,6 +18,32 @@ fn a_shader_that_does_not_compile_is_the_users_error() {
 
     let error = editor.take_error().expect("the preview shows the error");
     assert_ne!(error.kind(), utils::ErrorKind::Internal);
+}
+
+/// The scenes of a graph compile together, yet the error points at the node
+/// whose scene does not compile, not at the node previewed.
+#[test]
+fn a_scene_that_does_not_compile_upstream_points_at_its_node() {
+    let mut editor = TestEditor::new();
+    let broken = place(&mut editor, "broken.fs", Pos2::new(-300.0, 0.0));
+    let post = place(&mut editor, "post.fs", Pos2::ZERO);
+    connect(&mut editor, broken, post, "inputImage");
+    editor
+        .run_command(commands::canvas::Select {
+            nodes: [post].into(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(
+        editor
+            .errors
+            .status(&StatusKey::Compile)
+            .map(|report| report.nodes().to_vec()),
+        Some(vec![broken])
+    );
+    assert!(editor.take_error().is_some(), "the status was surfaced");
+    // Previewed alone once placed, the broken scene surfaced it too.
+    while editor.take_error().is_some() {}
 }
 
 /// A scene that compiles degraded still renders, and its node says why.

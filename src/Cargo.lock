@@ -1259,9 +1259,11 @@ name = "coollab-formats"
 version = "0.0.0"
 dependencies = [
  "compiler",
+ "glsl-utils",
  "isf",
  "runtime",
  "scene-format",
+ "tasks",
  "utils",
  "values",
 ]
@@ -1774,6 +1776,7 @@ dependencies = [
  "egui_kittest",
  "flate2",
  "getrandom 0.4.3",
+ "glsl-utils",
  "harfrust 0.12.0",
  "image",
  "image-file",
@@ -6999,6 +7002,7 @@ dependencies = [
  "clap",
  "colored",
  "compiler",
+ "glsl-utils",
  "image",
  "image-compare",
  "indicatif",
@@ -7011,6 +7015,7 @@ dependencies = [
  "serde_json",
  "shadertoy",
  "strum",
+ "tasks",
  "utils",
  "values",
  "variables",

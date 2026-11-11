@@ -57,8 +57,9 @@ impl Compiling {
 /// Builds the preview's graph, compiles it and instantiates it, so the
 /// scenes' compiles and the shader compiles happen off the UI thread
 /// (`217-Instantiation Off the UI Thread.md`). A scene compiles the first time
-/// a graph placing it is built, and is shared by every compile after while
-/// the document keeps it. One at a time: a newer edit supersedes a compile
+/// a graph placing it is built, in a child task of its own, in parallel with
+/// the other scenes the graph reaches, and is shared by every compile after
+/// while the document keeps it. One at a time: a newer edit supersedes a compile
 /// still running, since its result would be stale on arrival. Its output also
 /// holds the warnings of the scenes it placed, each pointing at its node.
 struct PreviewCompile {
@@ -123,11 +124,13 @@ impl Task for PreviewCompile {
         Some((TaskKey("preview_compile".to_owned()), KeyPolicy::Supersede))
     }
 
-    /// Not split into slices: the whole body runs on the Cpu lane, with a
-    /// checkpoint between its three stages.
+    /// Its scenes compile in tasks of their own, which the build awaits; the
+    /// rest of the body runs on the Cpu lane, with a checkpoint between its
+    /// three stages.
     async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>)> {
         let started = Instant::now();
-        let (graph, warnings) = build_data_graph(&self.ui_graph, &self.callable_scenes)?;
+        let (graph, warnings) =
+            build_data_graph(&self.ui_graph, &self.callable_scenes, &task).await?;
         let built = started.elapsed();
         task.checkpoint()?;
         let module = Arc::new(compiler::compile(Box::new(graph))?);
