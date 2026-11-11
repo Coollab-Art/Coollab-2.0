@@ -17,9 +17,12 @@
 //! atomics) - that is what `graph.add_node(node)` does, for every node;
 //! **codegen** turns one built graph into a `Function` of the `Module`;
 //! **`compile`** is the composition, run once for the root and once per
-//! *gated* container's body (`compile_unit`), each a function the container
-//! calls. **Compilation ends at the module** - instantiation is the runtime's
-//! side, not a compiler phase.
+//! [`Callee`] the root reaches - a gated container's body, a scene a `DtnCall`
+//! places - each compiled on its own, in a task of its own, and linked in as
+//! a function the caller calls. Expansion is synchronous, so any node can be
+//! added anywhere; the asynchrony is codegen's, which starts every callee
+//! before awaiting any. **Compilation ends at the module** - instantiation is
+//! the runtime's side, not a compiler phase.
 //!
 //! Nodes come in three families:
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring
@@ -34,7 +37,9 @@
 //!
 //! A scene - an ISF, an image file - is not a composite: its format compiles
 //! it to a `Module` of its own, once, and a `DtnCall` placing it links that
-//! module in, each call keeping its own state.
+//! module in, each call keeping its own state. A node generating code it
+//! must compile (`DtnShadertoy`'s GLSL) is a call too, of a [`Callee`] of its
+//! own, so that compile runs in a task rather than within `expand`.
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IR nodes a pass
@@ -48,6 +53,9 @@
 // resolve here too, not only in the crates that depend on us.
 extern crate self as compiler;
 
+mod callee;
+#[cfg(test)]
+mod test_utils;
 mod color_spaces;
 mod compile;
 mod convert;
@@ -67,6 +75,7 @@ pub mod renderer_3d;
 pub mod shader_interface;
 pub mod text;
 
+pub use callee::{Callee, CompileFuture, Compiled};
 pub use compile::{compile, expand};
 pub use convert::convert_to_if_needed;
 pub use glsl_uniform_block::{BuiltinUniform, GlslUniformBlock};

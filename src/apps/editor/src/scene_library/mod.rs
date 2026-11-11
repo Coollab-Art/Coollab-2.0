@@ -334,9 +334,10 @@ void main() { gl_FragColor = vec4(1.0); }
                         connections: vec![],
                         root: UiNodeIndex(0),
                     };
-                    let compiled = build_data_graph(&ui_graph, &scenes, &task)
-                        .await
-                        .and_then(|(graph, _)| compiler::compile(Box::new(graph)));
+                    let compiled = match build_data_graph(&ui_graph, &scenes) {
+                        Ok((graph, _)) => compiler::compile(Box::new(graph), &task).await,
+                        Err(error) => Err(error),
+                    };
                     if let Err(error) = compiled {
                         failures.push(format!("{}: {error}", entry.name));
                     }

@@ -46,10 +46,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     switcher
         .reset_time_on_scene_change
         .connect(graph.add_node(DtnConstant::new(BoolValue(true))));
-    switcher.subgraphs = vec![
-        Box::new(flat_color_scene(ColorValue::new(1.0, 0.0, 0.0, 1.0))),
-        Box::new(flat_color_scene(ColorValue::new(0.0, 0.0, 1.0, 1.0))),
-    ];
+    for color in [
+        ColorValue::new(1.0, 0.0, 0.0, 1.0),
+        ColorValue::new(0.0, 0.0, 1.0, 1.0),
+    ] {
+        switcher.add_scene(Box::new(flat_color_scene(color)));
+    }
     // The clock and the duration exist only once there is a transition, and are
     // reached by name like any pin a node builds rather than declares.
     switcher.set_transition(Some(Box::new(crossfade()?)));

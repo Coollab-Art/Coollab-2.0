@@ -29,11 +29,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     switcher
         .reset_time_on_scene_change
         .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
-    switcher.subgraphs = vec![
-        Box::new(flat_color_scene(ColorValue::new(0.9, 0.1, 0.1, 1.0))),
-        Box::new(flat_color_scene(ColorValue::new(0.1, 0.9, 0.1, 1.0))),
-        Box::new(flat_color_scene(ColorValue::new(0.1, 0.1, 0.9, 1.0))),
-    ];
+    for color in [
+        ColorValue::new(0.9, 0.1, 0.1, 1.0),
+        ColorValue::new(0.1, 0.9, 0.1, 1.0),
+        ColorValue::new(0.1, 0.1, 0.9, 1.0),
+    ] {
+        switcher.add_scene(Box::new(flat_color_scene(color)));
+    }
 
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);

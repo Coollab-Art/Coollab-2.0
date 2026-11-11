@@ -15,9 +15,10 @@ use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
-use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
+use coollab_formats::ui_graph::{UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
+use runtime::operations::AuthoredId;
 use runtime::operations::prelude::DataType;
 use runtime::{Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
@@ -32,18 +33,21 @@ use utils::{Error, Result, internal_error, user_error};
 use variables::prelude::VariableStore;
 use web_time::Instant;
 
-/// The node a build error points at, if it points at one: `AtNode` is only
-/// attached by `build_data_graph`, so any other error answers `None`.
+/// The node of `node_ids` an error or a warning points at, by the
+/// `AuthoredId` the build or the compile attached, if it points at one. The
+/// outermost first: a scene's own nodes, attached inside it, are not the
+/// graph's.
 fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
-    let at = error.find::<AtNode>()?;
-    node_ids.get(at.0.0).copied()
+    let authored_ids = error.find_all::<AuthoredId>();
+    authored_ids.into_iter().rev().find_map(|authored_id| {
+        (node_ids.iter().copied()).find(|node| node.authored_id() == *authored_id)
+    })
 }
 
 /// The preview's compile in flight.
 pub(super) struct Compiling {
     handle: TaskHandle<(Simulation, Vec<Error>)>,
-    /// The node each `UiNodeIndex` of the graph it builds stands for: where
-    /// a failure points.
+    /// The nodes of the graph it builds: where a failure points.
     node_ids: Vec<NodeId>,
 }
 
@@ -57,11 +61,12 @@ impl Compiling {
 /// Builds the preview's graph, compiles it and instantiates it, so the
 /// scenes' compiles and the shader compiles happen off the UI thread
 /// (`217-Instantiation Off the UI Thread.md`). A scene compiles the first time
-/// a graph placing it is built, in a child task of its own, in parallel with
-/// the other scenes the graph reaches, and is shared by every compile after
-/// while the document keeps it. One at a time: a newer edit supersedes a compile
-/// still running, since its result would be stale on arrival. Its output also
-/// holds the warnings of the scenes it placed, each pointing at its node.
+/// a graph placing it is compiled, in a child task of its own, in parallel
+/// with the other scenes the graph reaches, and is shared by every compile
+/// after while the document keeps it. One at a time: a newer edit supersedes a
+/// compile still running, since its result would be stale on arrival. Its
+/// output also holds the warnings of the scenes it placed, each pointing at
+/// its node.
 struct PreviewCompile {
     ui_graph: UiGraph,
     /// A clone of the document's: each scene's compile is shared with it.
@@ -124,18 +129,19 @@ impl Task for PreviewCompile {
         Some((TaskKey("preview_compile".to_owned()), KeyPolicy::Supersede))
     }
 
-    /// Its scenes compile in tasks of their own, which the build awaits; the
-    /// rest of the body runs on the Cpu lane, with a checkpoint between its
-    /// three stages.
+    /// Its scenes compile in tasks of their own, which the compile awaits;
+    /// the rest of the body runs on the Cpu lane, with a checkpoint between
+    /// its three stages.
     async fn run(self, task: TaskContext) -> Result<(Simulation, Vec<Error>)> {
         let started = Instant::now();
-        let (graph, warnings) =
-            build_data_graph(&self.ui_graph, &self.callable_scenes, &task).await?;
+        let (graph, mut warnings) = build_data_graph(&self.ui_graph, &self.callable_scenes)?;
         let built = started.elapsed();
         task.checkpoint()?;
-        let module = Arc::new(compiler::compile(Box::new(graph))?);
+        let (module, compile_warnings) = compiler::compile(Box::new(graph), &task).await?;
+        warnings.extend(compile_warnings);
+        let module = Arc::new(module);
         tracing::debug!(
-            "the preview's graph of {} nodes built in {built:?}, its scenes' first compiles included, and compiled in {:?}",
+            "the preview's graph of {} nodes built in {built:?}, and compiled in {:?}, its scenes' first compiles included",
             self.ui_graph.nodes.len(),
             started.elapsed().saturating_sub(built)
         );
@@ -218,11 +224,11 @@ impl EditorState {
             // handle was replaced unread.
             TaskEnd::Cancelled => {}
             // TODO(Compiler) only a build error and a scene's compile error
-            // carry `AtNode`: an error compiling the root graph, or one
-            // `runtime.instantiate` raises - an ISF that parses but fails naga
-            // or wgpu validation - points at no node. The callee's ops are
-            // shared by every placement, so the call's label is not on the
-            // path of the error.
+            // carry the node's `AuthoredId`: an error lowering the root graph
+            // itself, or one `runtime.instantiate` raises - an ISF that parses
+            // but fails naga or wgpu validation - points at no node. The
+            // callee's ops are shared by every placement, so the call's label
+            // is not on the path of the error.
             TaskEnd::Failed(error) => {
                 let location = node_of(&error, &node_ids).map(Location::node);
                 self.errors.set_status(StatusKey::Compile, error, location);
@@ -230,7 +236,7 @@ impl EditorState {
         }
     }
 
-    /// Each node's scene warnings, as built by `build_data_graph`, as its
+    /// Each node's scene warnings, of the build and of the compile, as its
     /// status, replacing those of the last compile.
     fn show_scene_warnings(&mut self, warnings: Vec<Error>, node_ids: &[NodeId]) {
         let mut by_node: BTreeMap<NodeId, Vec<Error>> = BTreeMap::new();

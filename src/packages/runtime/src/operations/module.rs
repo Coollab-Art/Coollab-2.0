@@ -137,7 +137,8 @@ impl ModuleBuilder {
     }
 
     /// Adds every function of `module`, a closed set, and returns its entry's
-    /// id: linking a scene compiled on its own into the module calling it.
+    /// id: linking a unit compiled on its own - a scene, a gated body - into
+    /// the module calling it.
     /// The same code is one function, whichever module it came from.
     pub fn link(&mut self, module: &Module) -> FunctionId {
         for (id, function) in module.functions() {

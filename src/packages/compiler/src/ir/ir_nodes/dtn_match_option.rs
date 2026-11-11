@@ -1,3 +1,4 @@
+use crate::Callee;
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
@@ -14,8 +15,8 @@ use std::marker::PhantomData;
 pub struct DtnMatchOption<Inner: WithDataType, Output: WithDataType + StaticPinKind> {
     pub label: Option<String>,
     pub option: InputPin<DtyOption<Inner>>,
-    some: Box<dyn ErasedDataNode>,
-    none: Box<dyn ErasedDataNode>,
+    some: Callee,
+    none: Callee,
     output: PhantomData<Output>,
 }
 
@@ -23,8 +24,18 @@ impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> DtnMatchOption<I
     pub fn new(some: Box<dyn ErasedDataNode>, none: Box<dyn ErasedDataNode>) -> Self {
         dtn_match_option_with_pins!({
             label: None,
-            some,
-            none,
+            some: Callee::body(
+                "the branch run with a value",
+                some,
+                vec![Inner::data_type()],
+                vec![Output::data_type()],
+            ),
+            none: Callee::body(
+                "the branch run without a value",
+                none,
+                Vec::new(),
+                vec![Output::data_type()],
+            ),
             output: PhantomData,
         })
     }
@@ -44,7 +55,6 @@ impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> IntoIrNode
             option: self.option.erase(),
             some: self.some,
             none: self.none,
-            inner: Inner::data_type(),
             output: Output::data_type(),
         }))
     }
@@ -67,24 +77,19 @@ impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> TypedDataNode
 pub struct DtnMatchOptionDyn {
     pub label: Option<String>,
     pub option: InputPin<TypedAtConstruction>,
-    some: Box<dyn ErasedDataNode>,
-    none: Box<dyn ErasedDataNode>,
-    /// The type of the value, which `some` takes.
-    inner: DataType,
+    /// Takes the value `option` holds.
+    some: Callee,
+    none: Callee,
     output: DataType,
 }
 
 impl DtnMatchOptionDyn {
-    pub fn inner(&self) -> &DataType {
-        &self.inner
+    pub fn some(&self) -> &Callee {
+        &self.some
     }
 
-    pub fn some(&self) -> &dyn ErasedDataNode {
-        self.some.as_ref()
-    }
-
-    pub fn none(&self) -> &dyn ErasedDataNode {
-        self.none.as_ref()
+    pub fn none(&self) -> &Callee {
+        &self.none
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.

@@ -155,7 +155,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
                 (pin.name.clone(), producer)
             })
             .collect();
-        let (image, warnings) = add_isf_nodes_in_slices(
+        let (image, mut warnings) = add_isf_nodes_in_slices(
             task,
             &mut graph,
             &isf,
@@ -166,7 +166,9 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         )
         .await?;
         graph.set_output(image);
-        Ok((codegen(&graph)?, warnings))
+        let (module, codegen_warnings) = codegen(&graph, task).await?;
+        warnings.extend(codegen_warnings);
+        Ok((module, warnings))
     }
 }
 

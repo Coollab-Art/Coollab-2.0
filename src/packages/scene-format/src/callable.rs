@@ -1,29 +1,19 @@
 use crate::{SceneFormat, SceneId};
-use compiler::Signature;
 use compiler::ir::DtnCall;
-use derivative::Derivative;
-use runtime::operations::Module;
+use compiler::{Callee, Signature};
 use std::collections::BTreeMap;
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
-use tasks::{
-    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
-    WhenUnwanted, is_cancelled,
-};
-use utils::{Error, OptionExt, Result};
+use std::sync::Arc;
+use utils::{Error, OptionExt, Result, ResultExt};
 
-/// A scene ready to be placed in a graph: its pins, and its module, compiled
-/// once by a [`CompileScene`] task the first build reaching it starts, and
-/// shared by every placement and every build of a graph while it lives. A
-/// clone shares the signature and the compiled module.
+/// A scene ready to be placed in a graph: its pins, and its [`Callee`],
+/// compiled once, in a task of its own, by the first compile of a graph
+/// placing it, and shared by every placement and every compile while it
+/// lives. A clone shares the signature and the compile.
 ///
 /// The compile depends only on what the scene was made from, so its result,
 /// an error included, is cached with it: its holder makes a new one when that
 /// changes ([`Self::source_hash`]).
-#[derive(Clone, Derivative)]
-#[derivative(Debug)]
+#[derive(Debug, Clone)]
 pub struct CallableScene {
     id: SceneId,
     name: String,
@@ -33,34 +23,16 @@ pub struct CallableScene {
     /// (an ISF of an unsupported version read as V2).
     signature_warnings: Vec<Error>,
     source_hash: u64,
-    #[derivative(Debug = "ignore")]
-    compile: Arc<CompileFn>,
-    #[derivative(Debug(format_with = "debug_whether_compiled"))]
-    compiled: Arc<OnceLock<Result<Compiled>>>,
-}
-
-type CompileFuture<'a> = Pin<Box<dyn Future<Output = Result<(Module, Vec<Error>)>> + Send + 'a>>;
-type CompileFn = dyn for<'a> Fn(&'a TaskContext) -> CompileFuture<'a> + Send + Sync;
-
-/// Gives a closure the higher-ranked signature of [`CompileFn`], which
-/// inference alone does not.
-fn compile_fn(
-    compile: impl for<'a> Fn(&'a TaskContext) -> CompileFuture<'a> + Send + Sync + 'static,
-) -> Arc<CompileFn> {
-    Arc::new(compile)
-}
-
-#[derive(Clone)]
-struct Compiled {
-    module: Arc<Module>,
-    /// What compiled degraded (an ISF pass reading a buffer no pass wrote yet).
-    warnings: Vec<Error>,
+    /// Keyed by the scene's id and source hash, so two scenes of the same
+    /// content share one compile in flight. See `230-Scene Compiles as
+    /// Tasks.md`.
+    callee: Callee,
 }
 
 impl CallableScene {
     /// The scene `id` of `source`, named `name`, which also scopes the
     /// variable ids it declares: its signature read now, which is cheap, its
-    /// compile left for the first build reaching it.
+    /// compile left for the first compile of a graph placing it.
     pub fn from_source<S: SceneFormat + Send + Sync + 'static>(
         id: SceneId,
         name: impl Into<String>,
@@ -74,18 +46,23 @@ impl CallableScene {
         };
         let id_scope: Arc<str> = name.as_str().into();
         let source = Arc::new(source);
+        let headline = format!("the scene '{name}' does not compile");
+        let callee = Callee::new(
+            format!("the scene '{name}'"),
+            Some(compile_key(id, source_hash)),
+            move |task| {
+                let (source, id_scope, headline) =
+                    (source.clone(), id_scope.clone(), headline.clone());
+                Box::pin(async move { source.compile(&id_scope, task).await.context(headline) })
+            },
+        );
         Self {
             id,
             name,
             signature,
             signature_warnings,
             source_hash,
-            compile: compile_fn(move |task| {
-                let source = source.clone();
-                let id_scope = id_scope.clone();
-                Box::pin(async move { source.compile(&id_scope, task).await })
-            }),
-            compiled: Arc::new(OnceLock::new()),
+            callee,
         }
     }
 
@@ -97,18 +74,23 @@ impl CallableScene {
         source_hash: u64,
         error: Error,
     ) -> Self {
+        let name = name.into();
         let compile_error = error.clone();
+        let callee = Callee::new(
+            format!("the scene '{name}'"),
+            Some(compile_key(id, source_hash)),
+            move |_| {
+                let compile_error = compile_error.clone();
+                Box::pin(async move { Err(compile_error) })
+            },
+        );
         Self {
             id,
-            name: name.into(),
+            name,
             signature: Err(error),
             signature_warnings: Vec::new(),
             source_hash,
-            compile: compile_fn(move |_| {
-                let compile_error = compile_error.clone();
-                Box::pin(async move { Err(compile_error) })
-            }),
-            compiled: Arc::new(OnceLock::new()),
+            callee,
         }
     }
 
@@ -132,147 +114,24 @@ impl CallableScene {
         self.signature.as_ref().map_err(Error::clone)
     }
 
-    /// Starts compiling it, as a child of `task`, unless it already is: the
-    /// future only awaits it, so a build starts every scene it reaches before
-    /// awaiting any. Two builds asking for it while it compiles share one
-    /// compile. Its error is not this future's but the scene's, cached with
-    /// it and read by [`Self::place`]; this one fails only when the compile
-    /// could not run to its end - cancelled, or the task system gone.
-    pub fn compile(&self, task: &TaskContext) -> impl Future<Output = Result<()>> + Send + 'static {
-        let started = self.compiled.get().is_none().then(|| {
-            task.spawn(CompileScene {
-                scene: self.clone(),
-            })
-        });
-        let cell = self.compiled.clone();
-        async move {
-            if let Some(handle) = started {
-                let compiled = handle?.await?;
-                // A compile joined by its key may have filled the cell of
-                // another scene of the same content.
-                cell.get_or_init(|| compiled);
-            }
-            Ok(())
-        }
+    /// Its compile, which every node placing it shares.
+    pub fn callee(&self) -> &Callee {
+        &self.callee
     }
 
-    /// Its module, once [`Self::compile`] has compiled it. Codegen checks a
-    /// call of it against its signature.
-    pub fn module(&self) -> Result<Arc<Module>> {
-        Ok(self.compiled()?.module.clone())
-    }
-
-    /// A node placing it, labelled `label`, once [`Self::compile`] has
-    /// compiled it. Also what loaded or compiled differently from what its
-    /// source asked for, for the app to show on the node.
+    /// A node placing it, labelled `label`: it compiles with the graph
+    /// holding the node. Also what its signature loaded differently from
+    /// what its source asked for, for the app to show on the node; what it
+    /// compiled degraded comes from the compile.
     pub fn place(&self, label: impl Into<String>) -> Result<(DtnCall, Vec<Error>)> {
-        let compiled = self.compiled()?;
-        let call = DtnCall::new(label, self.signature()?, compiled.module.clone());
-        let warnings = self
-            .signature_warnings
-            .iter()
-            .chain(&compiled.warnings)
-            .cloned()
-            .collect();
-        Ok((call, warnings))
-    }
-
-    fn compiled(&self) -> Result<&Compiled> {
-        self.compiled
-            .get()
-            .with_internal_context(|| {
-                format!("the scene '{}' is placed before it compiled", self.name)
-            })?
-            .as_ref()
-            .map_err(Error::clone)
+        let call = DtnCall::new(label, self.signature()?, self.callee.clone());
+        Ok((call, self.signature_warnings.clone()))
     }
 }
 
-fn debug_whether_compiled(
-    compiled: &Arc<OnceLock<Result<Compiled>>>,
-    formatter: &mut std::fmt::Formatter<'_>,
-) -> std::fmt::Result {
-    std::fmt::Debug::fmt(&compiled.get().is_some(), formatter)
-}
-
-/// Compiles a scene and fills its cell, so every build after it places the
-/// scene at once. Keyed by the scene's content, so two builds asking for it
-/// while it compiles share one compile. Goes on when the build that started
-/// it is superseded: the next build reads what it fills. See
-/// `230-Scene Compiles as Tasks.md`.
-struct CompileScene {
-    scene: CallableScene,
-}
-
-impl std::fmt::Debug for CompileScene {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("CompileScene")
-            .field("name", &self.scene.name)
-            .finish()
-    }
-}
-
-impl Task for CompileScene {
-    /// The compile's own outcome, its error included, as the cell caches it.
-    type Output = Result<Compiled>;
-
-    fn name(&self) -> String {
-        format!("Compile the scene '{}'", self.scene.name)
-    }
-
-    /// The build that starts it waits for it.
-    fn family(&self) -> Family {
-        Family::Awaited
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Cpu
-    }
-
-    fn deadline(&self) -> Option<Duration> {
-        None
-    }
-
-    fn when_unwanted(&self) -> WhenUnwanted {
-        WhenUnwanted::Continue
-    }
-
-    fn visibility(&self) -> Visibility {
-        Visibility::Invisible
-    }
-
-    fn in_perform(&self) -> InPerform {
-        InPerform::Continue
-    }
-
-    fn on_app_quit(&self) -> OnQuit {
-        OnQuit::Cancel
-    }
-
-    fn user_cancel(&self) -> UserCancel {
-        UserCancel::Allowed
-    }
-
-    fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        let key = format!("compile_scene/{}/{}", self.scene.id, self.scene.source_hash);
-        Some((TaskKey(key), KeyPolicy::Dedup))
-    }
-
-    async fn run(self, task: TaskContext) -> Result<Result<Compiled>> {
-        let compiled = match (self.scene.compile)(&task).await {
-            Ok((module, warnings)) => Ok(Compiled {
-                module: Arc::new(module),
-                warnings,
-            }),
-            // Not the scene's: a later build compiles it again.
-            Err(error) if is_cancelled(&error) => return Err(error),
-            Err(error) => {
-                Err(error.context(format!("the scene '{}' does not compile", self.scene.name)))
-            }
-        };
-        Ok(self.scene.compiled.get_or_init(|| compiled).clone())
-    }
+/// What a scene's compile is shared under: its content.
+fn compile_key(id: SceneId, source_hash: u64) -> String {
+    format!("compile_scene/{id}/{source_hash}")
 }
 
 /// The scenes a project's graphs are built against, by the ids they name
@@ -339,8 +198,9 @@ mod tests {
     use runtime::operations::prelude::DataType;
     use serde::{Deserialize, Serialize};
     use std::path::Path;
+    use runtime::operations::Module;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use tasks::{Config, Tasks};
+    use tasks::{Config, TaskContext, Tasks};
     use values::prelude::FloatValue;
 
     /// A format whose compile counts its calls, into a counter every clone
@@ -380,19 +240,20 @@ mod tests {
             Ok((signature, Vec::new()))
         }
 
-        async fn compile(&self, _: &str, _: &TaskContext) -> Result<(Module, Vec<Error>)> {
+        async fn compile(&self, _: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
             self.compiles.fetch_add(1, Ordering::Relaxed);
             let mut graph = DataGraph::new();
             let constant = graph.add_node(DtnConstant::new(FloatValue(1.0)));
             graph.set_output(constant);
-            Ok((compiler::compile(Box::new(graph))?, Vec::new()))
+            compiler::compile(Box::new(graph), task).await
         }
     }
 
     const ID: SceneId = SceneId::from_raw(1);
 
-    /// One worker, busy with the task compiling both: neither compile can
-    /// start, let alone end, before both are asked for.
+    /// One worker, busy with the task compiling a graph placing both:
+    /// neither scene's compile can start, let alone end, before both are
+    /// asked for.
     fn compile_both_at_once(first: &CallableScene, second: &CallableScene) {
         let tasks = Tasks::new(Config {
             cpu_workers: 1,
@@ -400,13 +261,13 @@ mod tests {
             worker_stack_size: None,
         })
         .unwrap();
-        let (first, second) = (first.clone(), second.clone());
+        let mut graph = DataGraph::new();
+        let first = graph.add_node(first.place("first").unwrap().0);
+        graph.add_node(second.place("second").unwrap().0);
+        graph.set_output(first);
         tasks
             .run_and_wait("build", move |task| async move {
-                let first = first.compile(&task);
-                let second = second.compile(&task);
-                first.await?;
-                second.await
+                compiler::compile(Box::new(graph), &task).await
             })
             .unwrap();
         tasks.shutdown();
@@ -419,8 +280,8 @@ mod tests {
         let second = CallableScene::from_source(ID, "a", 7, source.clone());
         compile_both_at_once(&first, &second);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 1);
-        assert!(first.place("first").is_ok());
-        assert!(second.place("second").is_ok());
+        assert!(first.callee().compiled().is_ok());
+        assert!(second.callee().compiled().is_ok());
     }
 
     #[test]
@@ -430,11 +291,5 @@ mod tests {
         let after = CallableScene::from_source(ID, "a", 8, source.clone());
         compile_both_at_once(&before, &after);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
-    }
-
-    #[test]
-    fn a_scene_placed_before_it_compiled_is_an_error() {
-        let scene = CallableScene::from_source(ID, "a", 7, Counted::default());
-        assert!(scene.place("early").is_err());
     }
 }

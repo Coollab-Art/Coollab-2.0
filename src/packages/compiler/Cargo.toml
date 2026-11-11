@@ -8,6 +8,7 @@ publish = false
 # Internal
 ir_derive = {path = "../ir_derive"}
 runtime = {path = "../runtime"}
+tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 values = {path = "../values"}
 variables = {path = "../variables"}

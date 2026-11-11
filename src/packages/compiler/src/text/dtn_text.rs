@@ -148,7 +148,8 @@ impl TypedDataNode for DtnText {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnConstant, DtnRenderSize, codegen};
+    use crate::ir::{DtnConstant, DtnRenderSize};
+    use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::TextAlign;
     use values::prelude::{FloatValue, FontUnit, PathValue, StringValue};
 
@@ -185,7 +186,7 @@ mod tests {
             let text = wired(markup, &mut graph);
             let image = graph.add_node(text).unwrap();
             graph.set_output(image);
-            assert!(codegen(&graph).is_ok(), "{markup:?} failed to codegen");
+            assert!(codegen_blocking(&graph).is_ok(), "{markup:?} failed to codegen");
         }
     }
 

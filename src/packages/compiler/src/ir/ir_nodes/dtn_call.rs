@@ -1,43 +1,44 @@
-use crate::Signature;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::{Callee, Signature};
+use runtime::operations::AuthoredId;
 use runtime::operations::prelude::DataType;
-use runtime::operations::{AuthoredId, Module};
-use std::sync::Arc;
 
-/// A call of a module compiled on its own - a scene placed in a graph - with
-/// one input pin per parameter of the module's entry function, wired like
-/// any node's. Codegen links the module into the one being built: its
-/// functions are added once whatever calls them, and each call keeps its own
-/// state. See `224-Scenes as Called Functions.md`.
-#[derive(Clone, DataNode)]
+/// A call of a unit compiled on its own - a scene placed in a graph - with
+/// one input pin per parameter of its entry function, wired like any
+/// node's. Its callee compiles when the graph holding the call does, in a
+/// task of its own; codegen then links the callee's module into the one
+/// being built: its functions are added once whatever calls them, and each
+/// call keeps its own state. See `224-Scenes as Called Functions.md`.
+#[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnCall {
     pub label: String,
     /// The node that placed it, if one did: what its callee's state is kept
-    /// under, across a recompile.
+    /// under, across a recompile, and what its callee's errors and warnings
+    /// point at.
     pub placed_by: Option<AuthoredId>,
-    module: Arc<Module>,
+    callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     output: OutputPinSpec,
 }
 
 impl DtnCall {
-    /// A call of `module`, whose entry function takes and returns what
+    /// A call of `callee`, whose entry function takes and returns what
     /// `signature` says.
-    pub fn new(label: impl Into<String>, signature: &Signature, module: Arc<Module>) -> Self {
+    pub fn new(label: impl Into<String>, signature: &Signature, callee: Callee) -> Self {
         Self {
             label: label.into(),
             placed_by: None,
-            module,
+            callee,
             arguments: signature.inputs.clone(),
             output: signature.output.clone(),
         }
     }
 
-    pub fn module(&self) -> &Arc<Module> {
-        &self.module
+    pub fn callee(&self) -> &Callee {
+        &self.callee
     }
 
     pub fn arguments(&self) -> &[InputPin<TypedAtConstruction>] {
@@ -47,20 +48,6 @@ impl DtnCall {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![self.output.clone()]
-    }
-}
-
-/// The callee by its entry's id, not its whole code.
-impl std::fmt::Debug for DtnCall {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("DtnCall")
-            .field("label", &self.label)
-            .field("placed_by", &self.placed_by)
-            .field("entry", &self.module.entry())
-            .field("arguments", &self.arguments)
-            .field("output", &self.output)
-            .finish()
     }
 }
 

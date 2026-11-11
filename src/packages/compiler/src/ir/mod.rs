@@ -20,13 +20,14 @@ mod codegen;
 mod ir_nodes;
 mod ubo_layout;
 pub use codegen::codegen;
-pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo, codegen_function};
+pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
 // on both sides needs a different name on each.
 pub use ir_nodes::*;
 pub use ubo_layout::*;
 
+use crate::Callee;
 use crate::data_graph::{AddressedOutputs, DataNode, TypedDataNode};
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
@@ -185,6 +186,70 @@ impl IrNode {
 
     pub(crate) fn lower(&self, codegen: &mut Codegen<'_>) -> utils::Result<GeneratedNode> {
         with_node!(self, node => node.lower(codegen))
+    }
+
+    /// The units the node calls, each compiled on its own and linked when
+    /// the node lowers.
+    fn callees(&self) -> Vec<&Callee> {
+        match self {
+            IrNode::Call(call) => vec![call.callee()],
+            IrNode::Switcher(switcher) => switcher.callees(),
+            IrNode::PerChannel(per_channel) => vec![&per_channel.body],
+            IrNode::MatchOption(match_option) => vec![match_option.some(), match_option.none()],
+            IrNode::StateRead(read) => vec![&read.state.initial],
+            IrNode::StateWrite(write) => vec![&write.state.initial],
+            IrNode::RenderPass(_)
+            | IrNode::ComputePass(_)
+            | IrNode::ShaderModule(_)
+            | IrNode::BindGroupLayout(_)
+            | IrNode::Sampler(_)
+            | IrNode::RenderPipeline(_)
+            | IrNode::ComputePipeline(_)
+            | IrNode::FlatColorImage(_)
+            | IrNode::UninitializedDepth(_)
+            | IrNode::UninitializedImage(_)
+            | IrNode::ZeroedBuffer(_)
+            | IrNode::ColorAttachment(_)
+            | IrNode::DepthStencilAttachment(_)
+            | IrNode::LoadFile(_)
+            | IrNode::EmbeddedFile(_)
+            | IrNode::DecodeImage(_)
+            | IrNode::VertexBuffer(_)
+            | IrNode::IndexBuffer(_)
+            | IrNode::UniformBuffer(_)
+            | IrNode::MathExpression(_)
+            | IrNode::FloatToText(_)
+            | IrNode::TextTemplate(_)
+            | IrNode::ParseFont(_)
+            | IrNode::DefaultFont(_)
+            | IrNode::ParseString(_)
+            | IrNode::PlainTextToRichText(_)
+            | IrNode::MarkdownToRichText(_)
+            | IrNode::AnimateTextFall(_)
+            | IrNode::AnimateTextRotate(_)
+            | IrNode::AnimateTextScale(_)
+            | IrNode::ShapeText(_)
+            | IrNode::GenerateGlyphAtlas(_)
+            | IrNode::TextMesher(_)
+            | IrNode::ResizeImage(_)
+            | IrNode::ImageSize(_)
+            | IrNode::SplitImageSize(_)
+            | IrNode::ImageSizeFromComponents(_)
+            | IrNode::MultiChannelBufferToImage(_)
+            | IrNode::Convert(_)
+            | IrNode::ConvertTimeToFloat(_)
+            | IrNode::ConvertFloatToInt(_)
+            | IrNode::OrbitCamera(_)
+            | IrNode::AudioInput(_)
+            | IrNode::Fft(_)
+            | IrNode::AudioVolume(_)
+            | IrNode::VideoPlayer(_)
+            | IrNode::Constant(_)
+            | IrNode::Variable(_)
+            | IrNode::RenderSize(_)
+            | IrNode::CurrentDate(_)
+            | IrNode::GraphInput(_) => Vec::new(),
+        }
     }
 }
 
@@ -390,6 +455,12 @@ impl IrGraph {
         let outputs = N::Outputs::at_address(NodeIndex(self.nodes.len()), &node);
         self.nodes.push(node.into_node());
         outputs
+    }
+
+    /// The units its nodes call, each compiled on its own: what `codegen`
+    /// starts compiling before it lowers the graph.
+    pub fn callees(&self) -> impl Iterator<Item = &Callee> {
+        self.nodes.iter().flat_map(IrNode::callees)
     }
 
     /// The graph's primary output producer address (first named output), if any.

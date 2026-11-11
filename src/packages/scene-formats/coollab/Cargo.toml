@@ -9,13 +9,13 @@ publish = false
 compiler = {path = "../../compiler"}
 runtime = {path = "../../runtime"}
 scene-format = {path = "../../scene-format"}
-tasks = {path = "../../tasks"}
 utils = {path = "../../utils"}
 values = {path = "../../values"}
 
 [dev-dependencies]
 glsl-utils = {path = "../../glsl-utils"}
 isf = {path = "../isf"}
+tasks = {path = "../../tasks"}
 
 [lints]
 workspace = true

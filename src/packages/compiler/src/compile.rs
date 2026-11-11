@@ -1,31 +1,21 @@
-//! The compiler's entry point, and the signature check a gated container runs
-//! against the body it holds.
+//! The compiler's entry point, and the signature check a gated container's
+//! body goes through.
 
 use crate::data_graph::{DataNode, ErasedDataNode};
-use crate::ir::{IrGraph, codegen, codegen_function};
-use runtime::operations::prelude::{DataType, FunctionId, Module, ModuleBuilder};
-use utils::Result;
-use utils::internal_error;
+use crate::ir::{IrGraph, codegen};
+use runtime::operations::prelude::{DataType, Module};
+use tasks::TaskContext;
+use utils::{Error, Result, internal_error};
 
 /// **The whole compiler**: expand `node`, then codegen it into the module the
-/// runtime runs, `node` its entry function. Each gated container's body is a
-/// function of that module of its own (`compile_unit`). See `222-Flat Module.md`.
-pub fn compile(node: Box<dyn ErasedDataNode>) -> Result<Module> {
-    codegen(&expand(node)?)
-}
-
-/// One gated body, verified to take `parameters` and return `outputs`, then
-/// compiled into a function added to `builder`, with the functions it calls
-/// in turn.
-pub(crate) fn compile_unit(
-    node: &dyn ErasedDataNode,
-    parameters: &[DataType],
-    outputs: &[DataType],
-    builder: &mut ModuleBuilder,
-) -> Result<FunctionId> {
-    verify_signature(node, parameters, outputs)?;
-    let function = codegen_function(&expand(node.clone_box())?, builder)?;
-    builder.add(function)
+/// runtime runs, `node` its entry function, and what compiled degraded. What
+/// the unit calls - a scene, a gated container's body - compiles in a task of
+/// its own, a child of `task`, and is linked in. See `222-Flat Module.md`.
+pub async fn compile(
+    node: Box<dyn ErasedDataNode>,
+    task: &TaskContext,
+) -> Result<(Module, Vec<Error>)> {
+    codegen(&expand(node)?, task).await
 }
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its output wired to
@@ -41,7 +31,7 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
 /// its declared input pins are the unit's *parameters* (the container feeds one
 /// per call, so they are legitimately unconnected - anything else unconnected is
 /// a codegen error), and its outputs are what the container reads back.
-fn verify_signature(
+pub(crate) fn verify_signature(
     node: &dyn DataNode,
     parameters: &[DataType],
     outputs: &[DataType],

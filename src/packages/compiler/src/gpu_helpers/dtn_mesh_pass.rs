@@ -481,7 +481,8 @@ mod tests {
     use super::*;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
-    use crate::ir::{DtnRenderSize, codegen};
+    use crate::ir::DtnRenderSize;
+    use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, Mat4Value, PathValue, Vec4Value};
 
@@ -963,7 +964,7 @@ fn main() -> GBuffer {
         };
         graph.set_output(mesh_pass.output_pin_named("out").unwrap());
 
-        assert!(codegen(&graph).is_ok());
+        assert!(codegen_blocking(&graph).is_ok());
     }
 
     /// The baked path resolves names as the caller hands over the data, so a typo
@@ -1036,7 +1037,7 @@ fn main() -> GBuffer {
         let pass = graph.add_node(pass).unwrap();
         graph.set_output(pass.output_pin_named("out").unwrap());
 
-        let module = codegen(&graph).unwrap();
+        let module = codegen_blocking(&graph).unwrap();
         let function = module.entry_function();
         let counts: Vec<u32> = function
             .operations

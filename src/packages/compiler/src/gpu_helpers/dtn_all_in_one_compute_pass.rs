@@ -254,6 +254,7 @@ fn workgroup_count_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_utils::codegen_blocking;
     use crate::image::DtnLoadImage;
     use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
     use values::prelude::{FloatValue, IntValue, PathValue};
@@ -558,7 +559,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         };
         graph.set_output(compute_pass.output_pin_named("output_tex").unwrap());
 
-        assert!(codegen(&graph).is_ok());
+        assert!(codegen_blocking(&graph).is_ok());
     }
 
     /// Unplugged is always an error, never "use a default".

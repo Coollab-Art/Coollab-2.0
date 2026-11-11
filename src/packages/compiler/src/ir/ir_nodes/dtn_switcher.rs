@@ -1,5 +1,6 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
+use crate::Callee;
 use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
@@ -28,10 +29,10 @@ pub struct DtnSwitcher {
     /// In seconds. Exists only while a transition does - see `set_transition`.
     #[data_node(no_setter)]
     transition_duration: Option<InputPin<DtyFloat>>,
-    /// One scene per switchable branch - each a separate compilation unit, held
-    /// **unexpanded** (see `compile`). Signature: no parameters, one Image out.
-    pub subgraphs: Vec<Box<dyn ErasedDataNode>>,
-    transition: Option<Box<dyn ErasedDataNode>>,
+    /// One scene per switchable branch - each a unit of its own, compiled on
+    /// its own (`add_scene`).
+    scenes: Vec<Callee>,
+    transition: Option<Callee>,
 }
 
 impl Default for DtnSwitcher {
@@ -42,7 +43,7 @@ impl Default for DtnSwitcher {
             reset_time_on_scene_change: InputPin::new("reset_time_on_scene_change"),
             time: None,
             transition_duration: None,
-            subgraphs: vec![],
+            scenes: vec![],
             transition: None,
         }
     }
@@ -51,6 +52,26 @@ impl Default for DtnSwitcher {
 impl DtnSwitcher {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Appends a switchable branch: a generator, no parameters and one Image
+    /// out.
+    pub fn add_scene(&mut self, scene: Box<dyn ErasedDataNode>) {
+        self.scenes.push(Callee::body(
+            "a switcher's scene",
+            scene,
+            Vec::new(),
+            vec![DataType::Image],
+        ));
+    }
+
+    pub fn scenes(&self) -> &[Callee] {
+        &self.scenes
+    }
+
+    /// Its scenes, then its transition.
+    pub(crate) fn callees(&self) -> Vec<&Callee> {
+        self.scenes.iter().chain(&self.transition).collect()
     }
 
     /// The crossfade to run on a switch, its own compilation unit: the outgoing
@@ -78,16 +99,21 @@ impl DtnSwitcher {
                     steps: None,
                 }))
         });
-        self.transition = transition;
+        self.transition = transition.map(|transition| {
+            Callee::body(
+                "a switcher's transition",
+                transition,
+                vec![DataType::Image, DataType::Image, DataType::Float],
+                vec![DataType::Image],
+            )
+        });
     }
 
     /// The crossfade and the two pins that exist only alongside it. `None` for
     /// a cut - and then neither pin is in the node's pin surface either.
-    pub fn transition(
-        &self,
-    ) -> Option<(&dyn ErasedDataNode, &InputPin<DtyTime>, &InputPin<DtyFloat>)> {
+    pub fn transition(&self) -> Option<(&Callee, &InputPin<DtyTime>, &InputPin<DtyFloat>)> {
         Some((
-            self.transition.as_deref()?,
+            self.transition.as_ref()?,
             self.time.as_ref()?,
             self.transition_duration.as_ref()?,
         ))
@@ -105,7 +131,7 @@ impl IntoIrNode for DtnSwitcher {
 impl TypedDataNode for DtnSwitcher {
     type Outputs = OutputPin<DtyImage>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        if !self.subgraphs.is_empty() {
+        if !self.scenes.is_empty() {
             return graph.add_atomic(self);
         }
         // Nothing to switch between, yet the consumer is owed an image: a

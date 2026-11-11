@@ -7,7 +7,6 @@
 //! yet, differenced against the transparent initial value) shows the whole disk.
 
 use crate::Result;
-use crate::test_definition::InTask;
 use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
@@ -17,15 +16,9 @@ use scene_format::{CallableScene, SceneId};
 use shadertoy::DtnShadertoy;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use tasks::TaskContext;
 use values::prelude::*;
 
-/// In a task: the difference is a scene, placed once it compiled.
-pub fn test() -> InTask {
-    InTask::new(|task| async move { build(&task).await })
-}
-
-async fn build(task: &TaskContext) -> Result<Box<dyn ErasedDataNode>> {
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
     // Producer: a white disk on black background, its centre moving left->right with iFrame.
@@ -85,7 +78,6 @@ void main() {
                 files: BTreeMap::new(),
             },
         );
-        scene.compile(task).await?;
         let (mut difference, _) = scene.place("difference")?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;

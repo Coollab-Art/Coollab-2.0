@@ -46,9 +46,8 @@ impl Document {
     }
 
     /// The graph upstream of `root`, in the UI-agnostic form `coollab-formats`
-    /// compiles.
-    /// Also the node each `UiNodeIndex` stands for, so an error the build
-    /// attaches to an index (`AtNode`) finds its node again.
+    /// compiles, and its nodes: what an error pointing at one by its
+    /// `AuthoredId` is looked up among.
     pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph, Vec<NodeId>)> {
         let graph = self
             .graph_of(root)

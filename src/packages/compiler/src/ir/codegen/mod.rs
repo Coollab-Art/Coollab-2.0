@@ -3,11 +3,11 @@
 //! node lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or a source added to the resolved-on-reference
 //! pool - and a graph input becomes the function's *parameter*
-//! (`Source::GraphInput`). A **gated container** (a switcher scene, a state's
-//! initial value, a `PerChannel` body) holds an unexpanded node and is a
-//! separate compilation unit, a function of the module it calls
-//! (`compile_unit`). An unplugged pin is a codegen error. See
-//! `85-IrGraph and OpList.md` and `222-Flat Module.md`.
+//! (`Source::GraphInput`). What the unit calls - a scene a `DtnCall` places,
+//! a gated container's body (a switcher scene, a state's initial value, a
+//! `PerChannel` body) - is a `Callee`, a unit compiled on its own, in a task
+//! of its own, and linked into the module. An unplugged pin is a codegen
+//! error. See `85-IrGraph and OpList.md` and `222-Flat Module.md`.
 
 mod bindings;
 mod lower;
@@ -15,26 +15,44 @@ mod lower;
 mod tests;
 
 use super::*;
-use crate::compile::compile_unit;
+use crate::Callee;
 use runtime::operations::AuthoredId;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-use utils::{OptionExt, Result, internal_error};
+use tasks::TaskContext;
+use utils::{Error, OptionExt, Result, internal_error};
 
-/// Codegens an expanded root graph into a module whose entry it is; its first
-/// output is the entry's output.
-pub fn codegen(root: &IrGraph) -> Result<Module> {
+/// Codegens an expanded root graph into a module whose entry it is - its
+/// first output is the entry's output - and what compiled degraded. Every
+/// callee the graph holds starts compiling, each in a child task of `task`,
+/// before any is awaited; the graph is lowered once they all have, linking
+/// each.
+pub async fn codegen(root: &IrGraph, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    let mut callees: Vec<&Callee> = Vec::new();
+    for callee in root.callees() {
+        // The nodes reaching one state share its initial value.
+        if !callees.iter().any(|started| started.is_same(callee)) {
+            callees.push(callee);
+        }
+    }
+    let started: Vec<_> = callees.iter().map(|callee| callee.start(task)).collect();
+    for compile in started {
+        compile.await?;
+    }
     let mut builder = ModuleBuilder::new();
-    let entry = codegen_function(root, &mut builder)?;
-    builder.finish(entry)
+    let (entry, warnings) = codegen_function(root, &mut builder)?;
+    Ok((builder.finish(entry)?, warnings))
 }
 
-/// The function of one unit of a module being built, not added yet: the
-/// functions it calls are added to `builder`.
-pub(crate) fn codegen_function(graph: &IrGraph, builder: &mut ModuleBuilder) -> Result<Function> {
+/// The function of one unit of a module being built, not added yet, and
+/// what its callees compiled degraded: the functions it calls are linked
+/// into `builder`.
+fn codegen_function(
+    graph: &IrGraph,
+    builder: &mut ModuleBuilder,
+) -> Result<(Function, Vec<Error>)> {
     let output = graph
         .outputs
         .first()
@@ -47,6 +65,7 @@ pub(crate) fn codegen_function(graph: &IrGraph, builder: &mut ModuleBuilder) -> 
         written_states: HashSet::new(),
         declared_states: HashMap::new(),
         placed_calls: HashSet::new(),
+        warnings: Vec::new(),
     };
     // Every operation runs, referenced or not (a sink is never referenced),
     // in node order; a source is added when first referenced.
@@ -60,7 +79,7 @@ pub(crate) fn codegen_function(graph: &IrGraph, builder: &mut ModuleBuilder) -> 
         data_type: output.data_type.clone(),
     });
     codegen.verify_states_written()?;
-    Ok(codegen.out)
+    Ok((codegen.out, codegen.warnings))
 }
 
 /// How codegen lowers one kind of IR node into the function. Derived by
@@ -91,8 +110,10 @@ pub(crate) struct Codegen<'a> {
     /// consumers lowers once.
     generated: HashMap<NodeIndex, GeneratedNode>,
     out: Function,
-    /// Where the functions this unit calls go.
+    /// Where the functions this unit calls are linked.
     builder: &'a mut ModuleBuilder,
+    /// What the callees it links compiled degraded.
+    warnings: Vec<Error>,
     /// The states a `StateWrite` of the unit writes: each has one writer.
     written_states: HashSet<StateId>,
     /// The spec each state was declared with, which every other node
@@ -198,18 +219,19 @@ impl Codegen<'_> {
         Ok(generated)
     }
 
-    /// Declares `state` on the function, its initial generator compiled into
-    /// a function of the module - like a Switcher scene. Every node reaching
+    /// Declares `state` on the function, its initial generator linked as a
+    /// function of the module - like a Switcher scene. Every node reaching
     /// a state declares it, so they must agree: on its type and depth, and
     /// on its initial value by sharing it (one `StateSpec`, cloned).
     fn declare_state(&mut self, state: &StateSpecDyn) -> Result<()> {
         let Some(declared) = self.declared_states.get(&state.id) else {
+            let initial = self.link_body(&state.initial)?;
             self.out.states.insert(
                 state.id,
                 StateDeclaration {
                     data_type: state.data_type.clone(),
                     history_depth: state.history_depth,
-                    initial: compile_initial(state, self.builder)?,
+                    initial,
                 },
             );
             self.declared_states.insert(state.id, state.clone());
@@ -217,7 +239,7 @@ impl Codegen<'_> {
         };
         let agrees = declared.data_type == state.data_type
             && declared.history_depth == state.history_depth
-            && Arc::ptr_eq(&declared.initial, &state.initial);
+            && declared.initial.is_same(&state.initial);
         // A disagreement is our bug, not the user's: a format names its states
         // uniquely within a function (an ISF declares one per TARGET), and a
         // scene is a function of its own.
@@ -248,14 +270,12 @@ impl Codegen<'_> {
         }
         Ok(())
     }
-}
 
-/// `state`'s initial value, a generator returning its data type, compiled.
-fn compile_initial(state: &StateSpecDyn, builder: &mut ModuleBuilder) -> Result<FunctionId> {
-    compile_unit(
-        state.initial.as_ref(),
-        &[],
-        std::slice::from_ref(&state.data_type),
-        builder,
-    )
+    /// Links the gated body `callee`, compiled already, and keeps its
+    /// warnings: the id of the function the container calls.
+    fn link_body(&mut self, callee: &Callee) -> Result<FunctionId> {
+        let compiled = callee.compiled()?;
+        self.warnings.extend(compiled.warnings.iter().cloned());
+        Ok(self.builder.link(&compiled.module))
+    }
 }

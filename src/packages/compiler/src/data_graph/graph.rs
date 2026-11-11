@@ -191,7 +191,8 @@ impl TypedDataNode for DataGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, codegen};
+    use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
+    use crate::test_utils::codegen_blocking;
     use values::prelude::ColorValue;
 
     /// Two children wired to each other flatten into one `IrGraph`, and the
@@ -218,7 +219,7 @@ mod tests {
             3,
             "the children land in the target graph"
         );
-        assert!(codegen(&graph).is_ok());
+        assert!(codegen_blocking(&graph).is_ok());
     }
 
     /// A nested `DataGraph` is flattened too - nesting is not a compilation
@@ -247,7 +248,7 @@ mod tests {
         let outputs = graph.add_node(outer).unwrap();
         graph.set_output(outputs.output_pin().unwrap());
         assert_eq!(graph.nodes.len(), 3, "no nesting survives expansion");
-        assert!(codegen(&graph).is_ok());
+        assert!(codegen_blocking(&graph).is_ok());
     }
 
     #[test]

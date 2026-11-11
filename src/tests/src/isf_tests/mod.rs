@@ -3,7 +3,7 @@
 //! `shader.vs`, `config.json5`, assets). See `test_discovery`.
 
 use crate::Result;
-use crate::test_definition::{InTask, TestDef};
+use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
@@ -13,7 +13,6 @@ use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_va
 use isf::IsfSource;
 use scene_format::{CallableScene, SceneId};
 use std::path::{Path, PathBuf};
-use tasks::TaskContext;
 use utils::{OptionExt, ResultExt};
 use values::prelude::PathValue;
 
@@ -44,12 +43,7 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 /// own `DtnLoadImage` (see `test_image_for` for which picture); every value
 /// input pin becomes a blackboard variable, so the config json5's per-variant
 /// overrides reach it.
-fn build_isf_graph(path: &Path) -> InTask {
-    let path = path.to_owned();
-    InTask::new(move |task| async move { build_isf_graph_in(&path, &task).await })
-}
-
-async fn build_isf_graph_in(path: &Path, task: &TaskContext) -> Result<Box<dyn ErasedDataNode>> {
+fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let isf_stem = path
         .file_stem()
@@ -65,9 +59,8 @@ async fn build_isf_graph_in(path: &Path, task: &TaskContext) -> Result<Box<dyn E
     let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
     // The only scene of the test: any id does.
     let scene = CallableScene::from_source(SceneId::from_raw(0), &file_name, 0, isf);
-    scene.compile(task).await?;
     // Labelled after the file, which names the variables of its unwired pins.
-    let (mut node, _) = scene.place(isf_stem).context("Compilation failed")?;
+    let (mut node, _) = scene.place(isf_stem).context("Loading failed")?;
 
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
         let mut load = DtnLoadImage::new();

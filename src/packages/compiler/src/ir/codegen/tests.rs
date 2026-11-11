@@ -1,6 +1,6 @@
 use super::*;
 use crate::Signature;
-use crate::compile::compile;
+use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use crate::data_graph::DataGraph;
 use crate::data_graph::ErasedDataNode;
 use crate::image::{flat_color_image, flat_color_initial};
@@ -81,7 +81,7 @@ fn render_pass_with_unplugged_vertex_end_errors() {
     render_pass.vertex_end = Some(crate::pin::InputPin::new("vertex_end"));
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// Index of the single operation matching `matches`; panics on 0 or 2+.
@@ -106,7 +106,7 @@ fn consuming_a_second_output_addresses_output_index_1() {
     let pass = add_render_pass(&mut graph, vec![image_a, image_b]);
     graph.set_output(pass.output_pin_named("attachment_1").unwrap());
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
 
     let pass_op = op_index_where(function, |op| matches!(op, Operation::RenderPass(_)));
@@ -133,7 +133,7 @@ fn shared_producer_feeds_all_consumers_directly() {
     graph.add_node(DtnImageSize::new(image));
     graph.set_output(pass.output_pin_named("attachment_0").unwrap());
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
 
     let uninit = op_index_where(function, |op| {
@@ -165,7 +165,7 @@ fn convert_node_codegens_with_its_target_type() {
     convert.input.connect(producer).unwrap();
     let converted: OutputPin<DtyVec2> = graph.add_node(convert);
     graph.set_output(converted);
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let convert = function
         .operations
@@ -191,7 +191,7 @@ fn convert_time_to_float_codegens_with_its_config() {
         graph.add_node(time_to_float)
     };
     graph.set_output(time_to_float);
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let convert = function
         .operations
@@ -214,7 +214,7 @@ fn unsupported_conversion_fails_to_codegen() {
     convert.input.connect(producer).unwrap();
     let converted = graph.add_node(convert);
     graph.set_output(converted);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// A declared variable of `data_type`, at its type's default value - for
@@ -277,8 +277,8 @@ fn a_dyn_constant_matches_its_typed_form() {
     };
 
     assert_eq!(
-        codegen(&typed).unwrap().entry_function().sources,
-        codegen(&dynamic).unwrap().entry_function().sources,
+        codegen_blocking(&typed).unwrap().entry_function().sources,
+        codegen_blocking(&dynamic).unwrap().entry_function().sources,
     );
 }
 
@@ -340,7 +340,7 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile(Box::new(graph)).unwrap();
+    let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
     let output = function.output_pin().unwrap();
     let OutputPinRef::Operation { op, .. } = output else {
@@ -365,11 +365,11 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
 fn a_gated_units_variables_land_on_its_own_function() {
     let mut graph = DataGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.subgraphs = vec![Box::new(scene_declaring("scene color"))];
+    switcher.add_scene(Box::new(scene_declaring("scene color")));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile(Box::new(graph)).unwrap();
+    let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
 
     assert!(
@@ -397,15 +397,13 @@ fn a_gated_units_variables_land_on_its_own_function() {
 fn a_transition_compiles_to_its_own_unit() {
     let mut graph = DataGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.subgraphs = vec![
-        Box::new(scene_declaring("first")),
-        Box::new(scene_declaring("second")),
-    ];
+    switcher.add_scene(Box::new(scene_declaring("first")));
+    switcher.add_scene(Box::new(scene_declaring("second")));
     with_transition(&mut switcher, &mut graph, Box::new(transition_body())).unwrap();
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    let module = compile(Box::new(graph)).unwrap();
+    let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
 
     let switcher_op = function
@@ -433,7 +431,7 @@ fn a_transition_compiles_to_its_own_unit() {
 fn a_transition_with_the_wrong_signature_is_rejected() {
     let mut graph = DataGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.subgraphs = vec![Box::new(scene_declaring("only scene"))];
+    switcher.add_scene(Box::new(scene_declaring("only scene")));
     // A scene, not a transition: it takes no parameters at all.
     with_transition(
         &mut switcher,
@@ -444,7 +442,7 @@ fn a_transition_with_the_wrong_signature_is_rejected() {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
-    assert!(compile(Box::new(graph)).is_err());
+    assert!(compile_blocking(Box::new(graph)).is_err());
 }
 
 /// `(startImage, endImage, progress) -> image`, a placeholder pass drawing
@@ -484,7 +482,7 @@ fn declaring_one_variable_twice_in_a_unit_errors() {
     let first = flat_color_of_variable(&mut graph, "dup");
     flat_color_of_variable(&mut graph, "dup");
     graph.set_output(first);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// A flat-color image driven by a colour variable named `id` - an operation
@@ -532,7 +530,7 @@ fn codegens_a_state_read_and_write() {
 
     graph.set_output(read);
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
 
     let state_write = function
@@ -600,7 +598,7 @@ fn state_ids_stay_distinct_across_a_nested_data_graph() {
     let subgraph = parent.add_node(inner).unwrap();
     parent.set_output(subgraph.output_pin().unwrap());
 
-    let module = codegen(&parent).unwrap();
+    let module = codegen_blocking(&parent).unwrap();
     assert_eq!(module.entry_function().states.len(), 2);
 }
 
@@ -625,7 +623,7 @@ fn a_stateful_graph_placed_twice_in_one_function_is_refused() {
     let first = parent.add_node(inner.clone()).unwrap();
     parent.add_node(inner).unwrap();
     parent.set_output(first.output_pin().unwrap());
-    assert!(codegen(&parent).is_err());
+    assert!(codegen_blocking(&parent).is_err());
 }
 
 /// Each node reaching a state declares it; two disagreeing - here on its
@@ -647,7 +645,7 @@ fn two_nodes_declaring_one_state_differently_are_refused() {
     write.next.connect(read);
     graph.add_node(write);
     graph.set_output(read);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// Two writers of one state in one step would each overwrite the other.
@@ -667,7 +665,7 @@ fn a_state_written_twice_is_refused() {
         graph.add_node(write);
     }
     graph.set_output(read);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// Two nodes of one state agreeing on everything but their initial
@@ -689,7 +687,7 @@ fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
     write.next.connect(read);
     graph.add_node(write);
     graph.set_output(read);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// A state read with no write in its graph - as when the write is in the
@@ -706,7 +704,7 @@ fn a_state_read_but_not_written_in_its_graph_is_refused() {
         graph.add_node(read)
     };
     graph.set_output(read);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// Constant sources fold into the pool, and the operation references them.
@@ -722,7 +720,7 @@ fn codegens_a_constant_fed_load_file() {
     };
     graph.set_output(file);
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
 
     let load_op = op_index_where(function, |op| matches!(op, Operation::LoadFile(_)));
@@ -750,7 +748,7 @@ fn a_load_image_codegens_both_its_cases() {
         graph.add_node(image)
     };
     graph.set_output(image);
-    let module = compile(Box::new(graph)).unwrap();
+    let module = compile_blocking(Box::new(graph)).unwrap();
     assert!(
         module
             .entry_function()
@@ -783,7 +781,7 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
     match_option.option.connect(file);
     let image = graph.add_node(match_option);
     graph.set_output(image);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 #[test]
@@ -791,7 +789,7 @@ fn unplugged_pin_is_an_error() {
     let mut graph = IrGraph::new();
     let load = graph.add_node(DtnLoadFile::new());
     graph.set_output(load);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// The shader -> pipeline -> render-pass chain codegens so the render pass's
@@ -821,7 +819,7 @@ fn codegens_shader_pipeline_render_pass_chain() {
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
 
     // The render pass's pipeline pin -> a RenderPipeline op.
@@ -935,7 +933,7 @@ fn codegen_pass_over_layouts(
     attach_color_attachment(&mut graph, &mut render_pass);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
-    codegen(&graph)
+    codegen_blocking(&graph)
 }
 
 fn location(group_index: u32, binding_index: u32) -> BindingLocation {
@@ -1071,7 +1069,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
         graph.add_node(pass)
     };
     graph.set_output(compute_pass.output_pin().unwrap());
-    codegen(&graph)
+    codegen_blocking(&graph)
 }
 
 /// An uninitialized image a storage binding writes is given the usage for
@@ -1245,7 +1243,7 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
     };
     graph.set_output(ubo);
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let uniform_buffer = function
         .operations
@@ -1311,7 +1309,7 @@ fn codegens_math_expression_to_source_fed_pins() {
     };
     graph.set_output(expression);
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let math_expression = function
         .operations
@@ -1350,7 +1348,7 @@ fn a_malformed_template_fails_codegen() {
     let mut graph = IrGraph::new();
     let template = graph.add_node(DtnTextTemplate::new("{width"));
     graph.set_output(template);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// The render size reaches an expression as two numbers and comes back as an
@@ -1374,7 +1372,7 @@ fn codegens_an_image_size_split_and_rebuilt() {
     };
     graph.set_output(size);
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
 
     let from_components = function
@@ -1412,7 +1410,7 @@ fn codegens_float_to_uint_with_its_rounding() {
     };
     graph.set_output(rounded);
 
-    let module = codegen(&graph).unwrap();
+    let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let convert = function
         .operations
@@ -1426,9 +1424,8 @@ fn codegens_float_to_uint_with_its_rounding() {
 }
 
 /// A scene of a red image, compiled on its own, and its signature.
-fn red_scene() -> (Arc<Module>, Signature) {
-    let graph = flat_color_initial(ColorValue::new(1., 0., 0., 1.));
-    let scene = Arc::new(compile(Box::new(graph)).expect("the scene compiles"));
+fn red_scene() -> (Callee, Signature) {
+    let scene = callee_compiling(flat_color_initial(ColorValue::new(1., 0., 0., 1.)));
     let signature = Signature {
         inputs: vec![],
         output: OutputPinSpec::new("image", DataType::Image),
@@ -1443,9 +1440,9 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let (scene, signature) = red_scene();
     let codegen_call = |signature: &Signature| {
         let mut graph = IrGraph::new();
-        let call = graph.add_node(DtnCall::new("red", signature, Arc::clone(&scene)));
+        let call = graph.add_node(DtnCall::new("red", signature, scene.clone()));
         graph.set_output(call);
-        codegen(&graph)
+        codegen_blocking(&graph)
     };
     assert!(codegen_call(&signature).is_ok());
     let wrong_output = Signature {
@@ -1458,7 +1455,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
         let mut graph = DataGraph::new();
         let progress = graph.add_input::<DtyFloat>("progress");
         graph.set_output(progress);
-        Arc::new(compile(Box::new(graph)).expect("the scene compiles"))
+        callee_compiling(graph)
     };
     let mut graph = IrGraph::new();
     let mut call = DtnCall::new(
@@ -1475,7 +1472,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
         .unwrap();
     let call = graph.add_node(call);
     graph.set_output(call);
-    assert!(codegen(&graph).is_err());
+    assert!(codegen_blocking(&graph).is_err());
 }
 
 /// A scene called from two places is one function of the module, linked
@@ -1487,7 +1484,7 @@ fn two_calls_of_one_module_link_it_once() {
     let first = graph.add_node(DtnCall::new("first", &signature, scene.clone()));
     graph.add_node(DtnCall::new("second", &signature, scene));
     graph.set_output(first);
-    let module = compile(Box::new(graph)).expect("the calls compile");
+    let module = compile_blocking(Box::new(graph)).expect("the calls compile");
     assert_eq!(module.functions().count(), 2);
 }
 
@@ -1495,7 +1492,7 @@ fn two_calls_of_one_module_link_it_once() {
 #[test]
 fn two_calls_placed_by_one_node_are_refused() {
     let (scene, signature) = red_scene();
-    let placed_by_one_node = |label: &str, scene: Arc<Module>| {
+    let placed_by_one_node = |label: &str, scene: Callee| {
         let mut call = DtnCall::new(label, &signature, scene);
         call.placed_by = Some(AuthoredId(1));
         call
@@ -1504,5 +1501,83 @@ fn two_calls_placed_by_one_node_are_refused() {
     let first = graph.add_node(placed_by_one_node("first", scene.clone()));
     graph.add_node(placed_by_one_node("second", scene));
     graph.set_output(first);
-    assert!(compile(Box::new(graph)).is_err());
+    assert!(compile_blocking(Box::new(graph)).is_err());
+}
+
+/// A callee compiling `node`, unkeyed.
+fn callee_compiling(node: impl ErasedDataNode + 'static) -> Callee {
+    let node: Arc<dyn ErasedDataNode> = Arc::new(node);
+    Callee::new("a scene", None, move |task| {
+        let node = node.clone_box();
+        Box::pin(async move { crate::compile(node, task).await })
+    })
+}
+
+/// A callee's compile error is the error of the node that placed the call,
+/// which a UI points at.
+#[test]
+fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
+    let (_, signature) = red_scene();
+    let broken = Callee::new("a broken scene", None, |_| {
+        Box::pin(async { Err(utils::user_error!("the scene is broken")) })
+    });
+    let mut call = DtnCall::new("broken", &signature, broken);
+    call.placed_by = Some(AuthoredId(7));
+    let mut graph = DataGraph::new();
+    let call = graph.add_node(call);
+    graph.set_output(call);
+    let error = compile_blocking(Box::new(graph)).unwrap_err();
+    assert_eq!(error.find::<AuthoredId>(), Some(&AuthoredId(7)));
+}
+
+/// What a callee compiled degraded is a warning of the compile calling it,
+/// pointing at the node that placed the call.
+#[test]
+fn a_callee_s_warning_points_at_the_node_placing_it() {
+    let (_, signature) = red_scene();
+    let degraded = Callee::new("a degraded scene", None, |task| {
+        Box::pin(async move {
+            let graph = flat_color_initial(ColorValue::new(1., 0., 0., 1.));
+            let (module, _) = crate::compile(Box::new(graph), task).await?;
+            Ok((module, vec![utils::user_error!("it compiled degraded")]))
+        })
+    });
+    let mut call = DtnCall::new("degraded", &signature, degraded);
+    call.placed_by = Some(AuthoredId(7));
+    let mut graph = IrGraph::new();
+    let call = graph.add_node(call);
+    graph.set_output(call);
+    let warnings = codegen_with_warnings(&graph).unwrap();
+    let [warning] = warnings.as_slice() else {
+        panic!("expected one warning, got {warnings:?}");
+    };
+    assert_eq!(warning.find::<AuthoredId>(), Some(&AuthoredId(7)));
+}
+
+/// A body nested in a body compiles in a task of its own, started once the
+/// outer body expands: a switcher whose scene is itself a switcher.
+#[test]
+fn a_body_nested_in_a_body_compiles() {
+    let mut graph = DataGraph::new();
+    let inner = {
+        let mut inner_graph = DataGraph::new();
+        let mut inner = switcher_in(&mut inner_graph);
+        inner.add_scene(Box::new(scene_declaring("inner scene")));
+        let inner = inner_graph.add_node(inner);
+        inner_graph.set_output(inner);
+        inner_graph
+    };
+    let mut outer = switcher_in(&mut graph);
+    outer.add_scene(Box::new(inner));
+    let outer = graph.add_node(outer);
+    graph.set_output(outer);
+
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    assert!(
+        module
+            .all_variables()
+            .unwrap()
+            .iter()
+            .any(|(id, _)| id.as_str() == "inner scene")
+    );
 }

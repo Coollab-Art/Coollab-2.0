@@ -1,9 +1,9 @@
+use crate::Callee;
 use crate::data_graph::ErasedDataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 /// A state holding a `T`, as the nodes reaching it declare it: what codegen
 /// collects into the function's `StateDeclaration`. Build one and hand it to
@@ -17,11 +17,10 @@ pub struct StateSpec<T: WithDataType> {
     /// shows the initial value.
     pub history_depth: NonZeroUsize,
     /// The generator giving the state's value before anything was written -
-    /// a separate compilation unit, held **unexpanded** so `codegen` puts it
-    /// through the whole chain (see `compile_unit`). Signature: no parameters,
-    /// one `T` out. Shared by every node built from this spec, so codegen
+    /// a unit of its own, compiled on its own. Signature: no parameters, one
+    /// `T` out. Shared by every node built from this spec, so codegen
     /// compiles it once.
-    pub initial: Arc<dyn ErasedDataNode>,
+    pub initial: Callee,
     data_type: PhantomData<T>,
 }
 
@@ -34,7 +33,12 @@ impl<T: WithDataType> StateSpec<T> {
         Self {
             id,
             history_depth,
-            initial: Arc::new(initial),
+            initial: Callee::body(
+                "a state's initial value",
+                Box::new(initial),
+                Vec::new(),
+                vec![T::data_type()],
+            ),
             data_type: PhantomData,
         }
     }
@@ -58,5 +62,5 @@ pub struct StateSpecDyn {
     pub id: StateId,
     pub data_type: DataType,
     pub history_depth: NonZeroUsize,
-    pub initial: Arc<dyn ErasedDataNode>,
+    pub initial: Callee,
 }

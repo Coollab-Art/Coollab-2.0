@@ -238,21 +238,16 @@ impl Lower for DtnSwitcher {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let scenes = self
-            .subgraphs
+            .scenes()
             .iter()
-            .map(|scene| compile_unit(scene.as_ref(), &[], &[DataType::Image], codegen.builder))
+            .map(|scene| codegen.link_body(scene))
             .collect::<Result<Vec<_>>>()?;
         // The transition takes the two images it blends and how far along it
         // is, so unlike a scene it is a *parameterized* unit. Its clock and
         // duration pins exist only alongside it.
         let transition = match self.transition() {
             Some((body, time, duration)) => Some(Transition {
-                function: compile_unit(
-                    body,
-                    &[DataType::Image, DataType::Image, DataType::Float],
-                    &[DataType::Image],
-                    codegen.builder,
-                )?,
+                function: codegen.link_body(body)?,
                 time: codegen.lower_pin(time)?,
                 duration: codegen.lower_pin(duration)?,
             }),
@@ -275,12 +270,7 @@ impl Lower for DtnPerChannel {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         // The body is a function Buffer -> Buffer, called once per channel.
-        let body = compile_unit(
-            self.body.as_ref(),
-            &[DataType::Buffer],
-            &[DataType::Buffer],
-            codegen.builder,
-        )?;
+        let body = codegen.link_body(&self.body)?;
         let label = format!(
             "PerChannel({})",
             codegen
@@ -303,7 +293,14 @@ impl Lower for DtnCall {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        self.verify_module_matches()?;
+        let compiled = self.callee().compiled().map_err(|error| self.at_node(error))?;
+        self.verify_module_matches(&compiled.module)?;
+        codegen.warnings.extend(
+            compiled
+                .warnings
+                .iter()
+                .map(|warning| self.at_node(warning.clone())),
+        );
         let arguments = self
             .arguments()
             .iter()
@@ -318,7 +315,7 @@ impl Lower for DtnCall {
         }
         let operation = OpCall {
             label: Some(self.label.clone()),
-            function: codegen.builder.link(self.module()),
+            function: codegen.builder.link(&compiled.module),
             arguments,
             placed_by: self.placed_by,
         };
@@ -327,11 +324,21 @@ impl Lower for DtnCall {
 }
 
 impl DtnCall {
-    /// The module's entry reads each parameter as the argument of its slot
-    /// is typed, and returns what the call outputs: the signature and the
-    /// module it was built from agree.
-    fn verify_module_matches(&self) -> Result<()> {
-        let entry = self.module().entry_function();
+    /// `error`, of its callee, as the error of the node that placed the call:
+    /// what a UI points at.
+    fn at_node(&self, error: Error) -> Error {
+        let error = error.context(format!("the node '{}'", self.label));
+        match self.placed_by {
+            Some(node) => error.attach(node),
+            None => error,
+        }
+    }
+
+    /// `module`'s entry reads each parameter as the argument of its slot is
+    /// typed, and returns what the call outputs: the signature and the
+    /// module its callee compiled to agree.
+    fn verify_module_matches(&self, module: &Module) -> Result<()> {
+        let entry = module.entry_function();
         for source in &entry.sources {
             let Source::GraphInput { slot, data_type } = source else {
                 continue;
@@ -361,14 +368,8 @@ impl Lower for DtnMatchOptionDyn {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let output = [self.data_type()];
-        let some = compile_unit(
-            self.some(),
-            std::slice::from_ref(self.inner()),
-            &output,
-            codegen.builder,
-        )?;
-        let none = compile_unit(self.none(), &[], &output, codegen.builder)?;
+        let some = codegen.link_body(self.some())?;
+        let none = codegen.link_body(self.none())?;
         let operation = OpMatchOption {
             label: self.label.clone(),
             option: codegen.lower_untyped_pin(&self.option)?,

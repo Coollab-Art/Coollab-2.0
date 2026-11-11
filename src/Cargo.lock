@@ -1206,6 +1206,7 @@ dependencies = [
  "runtime",
  "serde",
  "serde_json",
+ "tasks",
  "tempfile",
  "tracing",
  "utils",
@@ -6365,7 +6366,6 @@ name = "scene-format"
 version = "0.0.0"
 dependencies = [
  "compiler",
- "derivative",
  "runtime",
  "schemars",
  "serde",
