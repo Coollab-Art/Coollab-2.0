@@ -19,7 +19,7 @@ on:
       only_os:
         description: Run the tests on this OS only, and skip the OS-independent checks - to save minutes while chasing one platform's failure. A run like this doesn't count as green for a release.
         type: choice
-        options: [all, ubuntu-22.04, windows-latest, macos-14]
+        options: [all, ubuntu-22.04, windows-latest, macos-latest]
         default: all
       skip_extras:
         description: Skip the slow `_extras*` snapshot groups (~150 heavy 3D models, most of the 30+ minutes Windows and Linux spend rendering on the CPU). The weekly run always includes them, and a run like this doesn't count as green for a release.
@@ -71,7 +71,7 @@ jobs:
         # paravirtualized Metal device. The same setups wgpu's own CI uses.
         # ubuntu-22.04 rather than -latest: it is also where releases are
         # built, for its older glibc (see release-build.yml).
-        os: ${{ fromJSON((inputs.only_os == '' || inputs.only_os == 'all') && '["ubuntu-22.04", "windows-latest", "macos-14"]' || format('["{0}"]', inputs.only_os)) }}
+        os: ${{ fromJSON((inputs.only_os == '' || inputs.only_os == 'all') && '["ubuntu-22.04", "windows-latest", "macos-latest"]' || format('["{0}"]', inputs.only_os)) }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_INCREMENTAL: 0
