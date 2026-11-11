@@ -8,7 +8,7 @@ use crate::command::CommandOutput;
 use crate::editor_state::GpuLane;
 use crate::files;
 use crate::preview::encode_png;
-use runtime::{Evaluation, EvaluationMode, PendingReadback};
+use runtime::{Await, AwaitedEvaluation, PendingReadback};
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
@@ -32,7 +32,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
     let readback = loop {
         let rendered = task
             .gpu(
-                move |lane: &mut GpuLane| -> Result<Evaluation<PendingReadback>> {
+                move |lane: &mut GpuLane| -> Result<AwaitedEvaluation<PendingReadback>> {
                     let GpuLane {
                         runtime,
                         simulation,
@@ -43,7 +43,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                             .fix("wait for the preview to compile")
                     })?;
                     runtime
-                        .render(simulation, blackboard, size, EvaluationMode::Await)?
+                        .render::<Await>(simulation, blackboard, size)?
                         .try_map(|image| {
                             let image = image.ok_or_else(|| {
                                 user_error!(
@@ -57,13 +57,8 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
             )
             .await??;
         match rendered {
-            Evaluation::Done(readback) => break readback,
-            Evaluation::Loading(_) => {
-                return Err(internal_error!(
-                    "a render awaiting its files showed what stands in for one"
-                ));
-            }
-            Evaluation::Pending(mut jobs) => {
+            AwaitedEvaluation::Done(readback) => break readback,
+            AwaitedEvaluation::Pending(mut jobs) => {
                 task.progress().set_status("loading files");
                 (&mut jobs).await;
                 held_jobs = Some(jobs);
@@ -372,7 +367,7 @@ impl Task for WindowCapture {
         task.progress().set_total(2);
         task.progress().set_status("waiting for the paint");
         let readback = self.readback.await.unwrap_or_else(|_| {
-            Err(utils::internal_error!(
+            Err(internal_error!(
                 "a window capture was dropped without a readback"
             ))
         })?;

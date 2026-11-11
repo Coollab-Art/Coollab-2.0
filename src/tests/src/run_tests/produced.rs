@@ -6,7 +6,7 @@ use crate::test_definition::TestOutput;
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
-use runtime::{EvaluationMode, ImageData, Runtime, Simulation};
+use runtime::{Await, ImageData, Runtime, Simulation};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
@@ -30,10 +30,6 @@ pub(super) enum Produced {
 /// fixed delta, the same on every machine, which its real-time Time variables
 /// advance by. 1/60 s, rounded to the nearest nanosecond.
 const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
-
-/// A test shows only what is current. Its runtime keeps the inline spawner,
-/// which runs a job at once: nothing is ever left pending (`into_done`).
-const EVALUATION_MODE: EvaluationMode = EvaluationMode::Await;
 
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame. `render_size` is `Some`
@@ -96,7 +92,9 @@ enum Frame {
 }
 
 /// Steps the simulation by one frame, then renders it at `render_size`, or
-/// runs it for its value without one.
+/// runs it for its value without one. A test shows only what is current, so
+/// it evaluates in `Await`; its runtime keeps the inline spawner, which runs
+/// a job at once: nothing is ever left pending (`into_done`).
 fn advance(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
@@ -104,26 +102,20 @@ fn advance(
     render_size: Option<ImageSize>,
 ) -> Result<Frame> {
     runtime
-        .step_by(
-            simulation,
-            blackboard,
-            FRAME_DELTA,
-            render_size,
-            EVALUATION_MODE,
-        )
+        .step_by::<Await>(simulation, blackboard, FRAME_DELTA, render_size)
         .and_then(|step| step.into_done())
         .context("Failed to step")?;
     Ok(match render_size {
         Some(render_size) => Frame::Image {
             image: runtime
-                .render(simulation, blackboard, render_size, EVALUATION_MODE)
+                .render::<Await>(simulation, blackboard, render_size)
                 .and_then(|render| render.into_done())
                 .context("Failed to render")?,
             rendered_size: render_size,
         },
         None => Frame::Value(
             runtime
-                .execute_value(simulation, blackboard, EVALUATION_MODE)
+                .execute_value::<Await>(simulation, blackboard)
                 .and_then(|value| value.into_done())
                 .context("Failed to execute")?,
         ),

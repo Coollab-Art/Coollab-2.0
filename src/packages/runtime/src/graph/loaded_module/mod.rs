@@ -10,7 +10,7 @@ pub use state::CallPath;
 pub(crate) use state::{PullKind, SimulationState, StateAccess};
 
 use crate::graph::op_inputs::CallArguments;
-use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, PullJobs};
+use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -149,7 +149,7 @@ impl LoadedModule {
         let no_variables = Blackboard::default();
         // Its slow ops' jobs run on the instantiating thread.
         let table = JobTable::default();
-        let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
+        let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), runtime.store().clone());
         let mut shared = SharedContext {
             gpu: runtime.gpu(),

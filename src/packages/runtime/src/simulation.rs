@@ -1,7 +1,7 @@
 use crate::audio::AudioLease;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedModule, SimulationState};
-use crate::jobs::JobHandle;
+use crate::jobs::HeldJobs;
 use crate::prelude::*;
 use crate::system_variables::GLOBAL_TIME_SPEED_ID;
 use chrono::{Datelike, Timelike};
@@ -35,7 +35,7 @@ pub struct Simulation {
     /// When the clock was last stepped: what the next step's real delta is
     /// measured from.
     last_step: Option<Instant>,
-    /// The last step was `Pending`: the next one finishes it, with the
+    /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with the
     /// clocks where they are and the simulation's step not begun again.
     pub(crate) unfinished_step: bool,
 }
@@ -60,13 +60,13 @@ impl Simulation {
     }
 
     /// Holds only the jobs `held`, which a step asked for, dropping the rest.
-    pub(crate) fn replace_held_jobs(&mut self, held: HashMap<Key, JobHandle>) {
+    pub(crate) fn replace_held_jobs(&mut self, held: HeldJobs) {
         *ignore_poison(self.state.jobs.get_mut()) = held;
     }
 
     /// Holds the jobs a render asked for too, until the next step: an export
     /// awaiting one finds it, and its result, when it renders again.
-    pub(crate) fn extend_held_jobs(&self, held: HashMap<Key, JobHandle>) {
+    pub(crate) fn extend_held_jobs(&self, held: HeldJobs) {
         lock(&self.state.jobs).extend(held);
     }
 

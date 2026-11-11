@@ -5,9 +5,7 @@ use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingReadback};
-use crate::jobs::{
-    Evaluation, EvaluationMode, InlineSpawn, JobHandle, JobTable, PendingJobs, PullJobs, Spawn,
-};
+use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, PullJobs, Spawn};
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -270,15 +268,14 @@ impl Runtime {
 
     /// Steps `simulation` by the real time elapsed since its last step: see
     /// [`Self::step_by`].
-    pub fn step(
+    pub fn step<M: EvaluationMode>(
         &mut self,
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
         render_size: Option<ImageSize>,
-        mode: EvaluationMode,
-    ) -> Result<Evaluation<()>> {
+    ) -> Result<M::Outcome<()>> {
         let real_delta = simulation.take_real_delta();
-        self.step_by(simulation, variables, real_delta, render_size, mode)
+        self.step_by::<M>(simulation, variables, real_delta, render_size)
     }
 
     /// Advances the clocks (`Simulation::advance_clocks`), then runs what
@@ -286,17 +283,16 @@ impl Runtime {
     /// output at `render_size`, which a render at that size then finds done.
     /// The one call that changes a simulation: once per frame, before
     /// rendering it. `render_size` is `None` for a graph whose output is a
-    /// value. A step after one that was `Pending` finishes it instead: it
-    /// advances no clock, and `real_delta` is ignored. See
+    /// value. Under [`Await`], a step after one that was pending finishes it
+    /// instead: it advances no clock, and `real_delta` is ignored. See
     /// `223-Step and Render.md`.
-    pub fn step_by(
+    pub fn step_by<M: EvaluationMode>(
         &mut self,
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
         real_delta: Duration,
         render_size: Option<ImageSize>,
-        mode: EvaluationMode,
-    ) -> Result<Evaluation<()>> {
+    ) -> Result<M::Outcome<()>> {
         let begins = !simulation.unfinished_step;
         if begins {
             // A failed step leaves no warning of the last one standing.
@@ -306,47 +302,51 @@ impl Runtime {
         }
         let generation = simulation.generation;
         let (evaluation, held) = {
-            let Simulation { loaded, state, .. } = &mut *simulation;
-            self.checked_pull(
+            let Simulation {
+                loaded,
+                state,
+                warnings,
+                ..
+            } = &mut *simulation;
+            self.checked_pull::<M, ()>(
                 generation,
                 &*variables,
                 render_size,
-                mode,
                 |shared| {
                     if begins {
                         state.begin_step();
                     }
                     loaded.step_entry(state, shared)
                 },
-                |output, _| Ok(output.map(|output| output.warnings).unwrap_or_default()),
+                |output, _| {
+                    *warnings = output.map(|output| output.warnings).unwrap_or_default();
+                    Ok(())
+                },
             )
         };
         if let Some(held) = held {
             simulation.replace_held_jobs(held);
         }
-        let evaluation = evaluation
-            .map(|evaluation| evaluation.map(|step_warnings| simulation.warnings = step_warnings));
-        simulation.unfinished_step = matches!(evaluation, Ok(Evaluation::Pending(_)));
+        simulation.unfinished_step = evaluation.as_ref().is_ok_and(M::is_pending);
         evaluation
     }
 
     /// Renders `simulation` as its last step left it, fitted to
     /// `render_size`; `None` for a graph with no output node, which has no
-    /// image to show - or, `Loading`, none to show yet. What degrades the
-    /// render is dropped: the warnings shown are the step's
-    /// (`Simulation::warnings`). Publishes no op output, and what it
+    /// image to show - or, [`LiveEvaluation::Loading`], none to show yet.
+    /// What degrades the render is dropped: the warnings shown are the
+    /// step's (`Simulation::warnings`). Publishes no op output, and what it
     /// changes - an upload published, an op's state behind its lock (a
     /// video decoder's cursor), the working set, the jobs it starts - is
     /// keyed by content: an export at another size between two frames
     /// leaves the next frame as it would have been. Does NOT present to a window. See
     /// `32-Device Loss Check in render().md` and `223-Step and Render.md`.
-    pub fn render(
+    pub fn render<M: EvaluationMode>(
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
         render_size: ImageSize,
-        mode: EvaluationMode,
-    ) -> Result<Evaluation<Option<ImageData>>> {
+    ) -> Result<M::Outcome<Option<ImageData>>> {
         // Enforce the invariant that the graph always outputs an image at the
         // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
@@ -357,12 +357,8 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        self.render_entry(
-            simulation,
-            variables,
-            Some(render_size),
-            mode,
-            |output, ctx| match output.map(|output| output.data.data) {
+        self.render_entry::<M, _>(simulation, variables, Some(render_size), |output, ctx| {
+            match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
                     render_size,
                     fit_to_render_size,
@@ -370,44 +366,41 @@ impl Runtime {
                 )?)),
                 Some(_) => Err(internal_error!("Output node should produce an Image")),
                 None => Ok(None),
-            },
-        )
+            }
+        })
     }
 
     /// Runs a graph whose output is a CPU value rather than an image, and so has
     /// no render size at all - a graph that asks for one is an error, not a graph
     /// handed a made-up size. `None` when the graph has no output node.
-    pub fn execute_value(
+    pub fn execute_value<M: EvaluationMode>(
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        mode: EvaluationMode,
-    ) -> Result<Evaluation<Option<Value>>> {
-        self.render_entry(simulation, variables, None, mode, |output, _| match output
-            .map(|output| output.data.data)
-        {
-            Some(Data::Value(value)) => Ok(Some(value)),
-            Some(_) => Err(internal_error!("Output node should produce a Value")),
-            None => Ok(None),
+    ) -> Result<M::Outcome<Option<Value>>> {
+        self.render_entry::<M, _>(simulation, variables, None, |output, _| {
+            match output.map(|output| output.data.data) {
+                Some(Data::Value(value)) => Ok(Some(value)),
+                Some(_) => Err(internal_error!("Output node should produce a Value")),
+                None => Ok(None),
+            }
         })
     }
 
     /// A render of `simulation`'s entry, its output through `finish_output`
     /// (see [`Self::checked_pull`]); the jobs it asks for, held by the
     /// simulation until its next step.
-    fn render_entry<T>(
+    fn render_entry<M: EvaluationMode, T>(
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        mode: EvaluationMode,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
-    ) -> Result<Evaluation<T>> {
-        let (evaluation, held) = self.checked_pull(
+    ) -> Result<M::Outcome<T>> {
+        let (evaluation, held) = self.checked_pull::<M, T>(
             simulation.generation,
             variables,
             render_size,
-            mode,
             |shared| simulation.loaded.render_entry(&simulation.state, shared),
             finish_output,
         );
@@ -431,15 +424,14 @@ impl Runtime {
     /// render size - is GPU work of the frame too. Returns the jobs the pull
     /// holds, for the simulation to hold: `None` when no pull ran, which
     /// leaves what the simulation holds as it is.
-    fn checked_pull<T>(
+    fn checked_pull<M: EvaluationMode, T>(
         &mut self,
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
-    ) -> (Result<Evaluation<T>>, Option<HashMap<Key, JobHandle>>) {
+    ) -> (Result<M::Outcome<T>>, Option<HeldJobs>) {
         if let Some(error) = self.wgpu.take_device_lost_error() {
             if let Err(recovery) = self.recover_from_device_loss() {
                 return (Err(recovery), None);
@@ -461,7 +453,8 @@ impl Runtime {
             return (Err(error), None);
         }
 
-        let (result, held) = self.pull_in_frame(variables, render_size, mode, pull, finish_output);
+        let (result, held) =
+            self.pull_in_frame::<M, T>(variables, render_size, pull, finish_output);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return (Err(error), Some(held));
@@ -470,14 +463,13 @@ impl Runtime {
     }
 
     /// Runs `pull` in a frame of its own, then trims the store to its caps.
-    fn pull_in_frame<T>(
+    fn pull_in_frame<M: EvaluationMode, T>(
         &mut self,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        mode: EvaluationMode,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
-    ) -> (Result<Evaluation<T>>, HashMap<Key, JobHandle>) {
+    ) -> (Result<M::Outcome<T>>, HeldJobs) {
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
         self.audio.poll();
@@ -486,7 +478,7 @@ impl Runtime {
         self.store.begin_pull(PullId(self.pull_count));
         let mut held = HashMap::new();
         let result = self.in_frame(|runtime, frame| {
-            let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, mode);
+            let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, M::KIND);
             let pulled = pull(&mut SharedContext {
                 gpu: &runtime.wgpu.gpu,
                 variables,
@@ -499,31 +491,12 @@ impl Runtime {
             });
             let loading = jobs.is_loading();
             held = jobs.into_held();
-            let running = |held: &HashMap<Key, JobHandle>| -> Vec<JobHandle> {
-                held.values()
-                    .filter(|job| job.is_running())
-                    .cloned()
-                    .collect()
+            let (output, pending) = match pulled? {
+                Pulled::Ready(output) => (output, false),
+                Pulled::Pending => (None, true),
             };
-            let output = match (pulled?, mode) {
-                (Pulled::Pending, EvaluationMode::Await) => {
-                    return Ok(Evaluation::Pending(PendingJobs(running(&held))));
-                }
-                // A sink waiting on a job leaves the step unfinished too.
-                (Pulled::Ready(output), EvaluationMode::Await) => {
-                    let running = running(&held);
-                    if !running.is_empty() {
-                        return Ok(Evaluation::Pending(PendingJobs(running)));
-                    }
-                    output
-                }
-                (Pulled::Pending, EvaluationMode::Live) => None,
-                (Pulled::Ready(output), EvaluationMode::Live) => output,
-            };
-            let finished = finish_output(output, &mut runtime.frame_context(frame))?;
-            Ok(match loading {
-                true => Evaluation::Loading(finished),
-                false => Evaluation::Done(finished),
+            M::outcome(pending, loading, &held, || {
+                finish_output(output, &mut runtime.frame_context(frame))
             })
         });
         // A pull that fails still published what it ran.

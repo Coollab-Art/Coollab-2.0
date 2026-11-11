@@ -14,7 +14,7 @@ use crate::graph::key_pass::{
     KeyContext, PredictedArgument, PredictedCall, PredictedCalls, op_key, with_callee_leaves,
 };
 use crate::graph::op_inputs::{CallArguments, kept_outputs};
-use crate::jobs::{EvaluationMode, JobStatus, Placeholder};
+use crate::jobs::{JobStatus, ModeKind, Placeholder};
 use crate::prelude::*;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -339,8 +339,8 @@ impl<'a> CallPull<'a> {
             let calls = match shared.jobs.mode {
                 // Nothing stands in for anything: a call is current, or
                 // pending, which the op learns as it makes it.
-                EvaluationMode::Await => PredictedCalls::Known(Vec::new()),
-                EvaluationMode::Live => operation.predicted_calls(op, &ctx)?,
+                ModeKind::Await => PredictedCalls::Known(Vec::new()),
+                ModeKind::Live => operation.predicted_calls(op, &ctx)?,
             };
             (key, calls)
         };
@@ -474,7 +474,7 @@ impl<'a> CallPull<'a> {
         state: &SimulationState,
         shared: &SharedContext<'_>,
     ) -> OpStatus {
-        if shared.jobs.mode == EvaluationMode::Await {
+        if shared.jobs.mode == ModeKind::Await {
             return OpStatus::Pending;
         }
         self.loading = true;
@@ -924,9 +924,7 @@ impl<'a> CallPull<'a> {
         Ok(match output {
             OutputPinRef::Operation { op, output } => {
                 let outputs = match (&self.ops[op.0].status, &self.memory.root_outputs[op.0]) {
-                    (OpStatus::Pending, Some(previous))
-                        if shared.jobs.mode == EvaluationMode::Live =>
-                    {
+                    (OpStatus::Pending, Some(previous)) if shared.jobs.mode == ModeKind::Live => {
                         shared.jobs.mark_loading();
                         previous
                     }

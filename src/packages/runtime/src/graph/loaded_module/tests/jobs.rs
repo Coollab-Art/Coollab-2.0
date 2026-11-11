@@ -3,7 +3,9 @@
 //! returns, and who shares a job.
 
 use super::*;
-use crate::jobs::{Evaluation, EvaluationMode, Job, JobCompleter, JobHandle, Spawn};
+use crate::jobs::{
+    Await, AwaitedEvaluation, Job, JobCompleter, JobHandle, Live, LiveEvaluation, Spawn,
+};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -111,22 +113,20 @@ fn live_frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> (Key, [u8; 4], bool) {
-    let mode = EvaluationMode::Live;
     let stepped = runtime
-        .step_by(
+        .step_by::<Live>(
             simulation,
             blackboard,
             Duration::from_millis(16),
             Some(size()),
-            mode,
         )
         .unwrap();
     let rendered = runtime
-        .render(simulation, blackboard, size(), mode)
+        .render::<Live>(simulation, blackboard, size())
         .unwrap();
-    let loading = matches!(rendered, Evaluation::Loading(_));
-    assert_eq!(loading, matches!(stepped, Evaluation::Loading(_)));
-    let image = rendered.into_value().unwrap().unwrap();
+    let loading = matches!(rendered, LiveEvaluation::Loading(_));
+    assert_eq!(loading, matches!(stepped, LiveEvaluation::Loading(_)));
+    let image = rendered.into_value().unwrap();
     (image.key(), first_pixel(runtime, &image), loading)
 }
 
@@ -257,21 +257,19 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
     let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
-    let mode = EvaluationMode::Await;
     let mut step = |runtime: &mut Runtime, simulation: &mut Simulation| {
         runtime
-            .step_by(
+            .step_by::<Await>(
                 simulation,
                 &mut blackboard,
                 Duration::from_millis(16),
                 Some(size()),
-                mode,
             )
             .unwrap()
     };
 
     for _ in 0..2 {
-        let Evaluation::Pending(mut jobs) = step(&mut runtime, &mut simulation) else {
+        let AwaitedEvaluation::Pending(mut jobs) = step(&mut runtime, &mut simulation) else {
             panic!("the file read, then its decode, is pending");
         };
         assert!(!is_ready(&mut jobs));
@@ -280,12 +278,12 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     }
     assert!(matches!(
         step(&mut runtime, &mut simulation),
-        Evaluation::Done(())
+        AwaitedEvaluation::Done(())
     ));
     // The step pending twice was finished twice: one step.
     assert_eq!(simulation.state.step_count, 1);
     let image = runtime
-        .render(&simulation, &blackboard, size(), mode)
+        .render::<Await>(&simulation, &blackboard, size())
         .unwrap()
         .into_done()
         .unwrap()
@@ -400,12 +398,11 @@ fn a_failed_job_is_retried_on_the_next_pull() {
     live_frame(&mut runtime, &mut simulation, &mut blackboard);
     // The file is not there yet.
     spawner.release();
-    let failed = runtime.step_by(
+    let failed = runtime.step_by::<Live>(
         &mut simulation,
         &mut blackboard,
         Duration::from_millis(16),
         Some(size()),
-        EvaluationMode::Live,
     );
     assert!(failed.is_err());
 
@@ -494,17 +491,16 @@ fn await_with_a_pending_callee_runs_nothing_that_reads_the_call() {
     set_path(&mut blackboard, &red);
     let mut step = |runtime: &mut Runtime, simulation: &mut Simulation| {
         runtime
-            .step_by(
+            .step_by::<Await>(
                 simulation,
                 &mut blackboard,
                 Duration::from_millis(16),
                 Some(size()),
-                EvaluationMode::Await,
             )
             .unwrap()
     };
 
-    while let Evaluation::Pending(_) = step(&mut runtime, &mut simulation) {
+    while let AwaitedEvaluation::Pending(_) = step(&mut runtime, &mut simulation) {
         assert_eq!(simulation.state.executed_ops(), []);
         spawner.release();
     }
@@ -567,17 +563,16 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
         set_path(&mut blackboard, file);
         // The file feeds a sink, which only the step pulls.
         let stepped = runtime
-            .step_by(
+            .step_by::<Live>(
                 &mut simulation,
                 &mut blackboard,
                 Duration::from_millis(16),
                 Some(size()),
-                EvaluationMode::Live,
             )
             .unwrap();
-        assert!(matches!(stepped, Evaluation::Loading(())));
+        assert!(matches!(stepped, LiveEvaluation::Loading(())));
         runtime
-            .render(&simulation, &blackboard, size(), EvaluationMode::Live)
+            .render::<Live>(&simulation, &blackboard, size())
             .unwrap();
     }
     // The size, asked for in the two frames before, was published by the

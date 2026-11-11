@@ -3,8 +3,8 @@
 //! run off the pull - instead of its outputs, and the runtime runs it
 //! through the [`Spawn`] its app gave it: the editor's runs it as a task, the
 //! [`InlineSpawn`] at once. Until a job is done, its op is pending: what a
-//! pull does then is its [`EvaluationMode`]'s. See
-//! `228-Async Ops as Jobs.md`.
+//! pull does then, and what it gives, is its [`EvaluationMode`]'s - [`Live`]
+//! or [`Await`], a type the caller names. See `228-Async Ops as Jobs.md`.
 
 use crate::graph::{Data, Key};
 use crate::image_data::ImageData;
@@ -81,45 +81,120 @@ impl Spawn for InlineSpawn {
 }
 
 /// What an evaluation trades for not waiting on a job its ops need and that
-/// is not done. About jobs only: an evaluation never waits on anything else.
+/// is not done, and so what it gives: [`Live`] or [`Await`]. About jobs only:
+/// an evaluation never waits on anything else.
+pub trait EvaluationMode: sealed::Sealed {
+    /// What an evaluation computing a `T` gives.
+    type Outcome<T>;
+
+    #[doc(hidden)]
+    const KIND: ModeKind;
+
+    /// The outcome of a pull, what it computed given by `finish_output`:
+    /// `pending` when its output waits on a job and nothing stands in for
+    /// it, `loading` when it computed from what stands in for a pending op,
+    /// `held` the jobs it holds.
+    #[doc(hidden)]
+    fn outcome<T>(
+        pending: bool,
+        loading: bool,
+        held: &HashMap<Key, JobHandle>,
+        finish_output: impl FnOnce() -> Result<T>,
+    ) -> Result<Self::Outcome<T>>;
+
+    /// Whether `outcome` waits on jobs: a step that does is finished by the
+    /// next one.
+    #[doc(hidden)]
+    fn is_pending<T>(outcome: &Self::Outcome<T>) -> bool;
+}
+
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::Live {}
+    impl Sealed for super::Await {}
+}
+
+/// Never waits: a pending op shows its previous output, else its
+/// placeholder, else leaves the call showing its previous output.
+#[derive(Debug, Clone, Copy)]
+pub struct Live;
+
+/// Shows only what is current: a pending op makes the evaluation
+/// [`AwaitedEvaluation::Pending`], to await and evaluate again.
+#[derive(Debug, Clone, Copy)]
+pub struct Await;
+
+/// The run-time side of an [`EvaluationMode`], which the pull branches on
+/// op by op. Crate-private: `pub` only because the trait names it, and the
+/// crate does not export it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EvaluationMode {
-    /// Never waits: a pending op shows its previous output, else its
-    /// placeholder, else leaves the call showing its previous output.
+pub enum ModeKind {
     Live,
-    /// Shows only what is current: a pending op makes the evaluation
-    /// [`Evaluation::Pending`], to await and evaluate again.
     Await,
 }
 
-/// What an evaluation gave.
+/// What a [`Live`] evaluation gave.
 #[derive(Debug)]
-pub enum Evaluation<T> {
+pub enum LiveEvaluation<T> {
     /// Everything it computed from was current.
     Done(T),
-    /// `Live` only: computed, in part, from what stands in for jobs not
-    /// done - a previous output, a placeholder.
+    /// Computed, in part, from what stands in for jobs not done - a
+    /// previous output, a placeholder.
     Loading(T),
-    /// `Await` only: what it waits on. A step that is pending is finished
-    /// by the next one, which advances no clock.
+}
+
+impl<T> LiveEvaluation<T> {
+    pub fn into_value(self) -> T {
+        match self {
+            LiveEvaluation::Done(value) | LiveEvaluation::Loading(value) => value,
+        }
+    }
+}
+
+impl EvaluationMode for Live {
+    type Outcome<T> = LiveEvaluation<T>;
+
+    const KIND: ModeKind = ModeKind::Live;
+
+    /// A pending output leaves the call showing its previous one: nothing
+    /// to finish.
+    fn outcome<T>(
+        _pending: bool,
+        loading: bool,
+        _held: &HashMap<Key, JobHandle>,
+        finish_output: impl FnOnce() -> Result<T>,
+    ) -> Result<LiveEvaluation<T>> {
+        let finished = finish_output()?;
+        Ok(match loading {
+            true => LiveEvaluation::Loading(finished),
+            false => LiveEvaluation::Done(finished),
+        })
+    }
+
+    fn is_pending<T>(_: &LiveEvaluation<T>) -> bool {
+        false
+    }
+}
+
+/// What an [`Await`] evaluation gave.
+#[derive(Debug)]
+pub enum AwaitedEvaluation<T> {
+    /// Everything it computed from was current.
+    Done(T),
+    /// What it waits on. A step that is pending is finished by the next
+    /// one, which advances no clock.
     Pending(PendingJobs),
 }
 
-impl<T> Evaluation<T> {
-    pub fn map<U>(self, transform: impl FnOnce(T) -> U) -> Evaluation<U> {
-        match self {
-            Evaluation::Done(value) => Evaluation::Done(transform(value)),
-            Evaluation::Loading(value) => Evaluation::Loading(transform(value)),
-            Evaluation::Pending(jobs) => Evaluation::Pending(jobs),
-        }
-    }
-
-    /// [`Self::map`] with a `transform` that may fail.
-    pub fn try_map<U>(self, transform: impl FnOnce(T) -> Result<U>) -> Result<Evaluation<U>> {
+impl<T> AwaitedEvaluation<T> {
+    /// Maps what it gave, with a `transform` that may fail.
+    pub fn try_map<U>(
+        self,
+        transform: impl FnOnce(T) -> Result<U>,
+    ) -> Result<AwaitedEvaluation<U>> {
         Ok(match self {
-            Evaluation::Done(value) => Evaluation::Done(transform(value)?),
-            Evaluation::Loading(value) => Evaluation::Loading(transform(value)?),
-            Evaluation::Pending(jobs) => Evaluation::Pending(jobs),
+            AwaitedEvaluation::Done(value) => AwaitedEvaluation::Done(transform(value)?),
+            AwaitedEvaluation::Pending(jobs) => AwaitedEvaluation::Pending(jobs),
         })
     }
 
@@ -127,19 +202,40 @@ impl<T> Evaluation<T> {
     /// ([`Spawn::is_inline`]): a bug otherwise.
     pub fn into_done(self) -> Result<T> {
         match self {
-            Evaluation::Done(value) => Ok(value),
-            Evaluation::Loading(_) | Evaluation::Pending(_) => Err(internal_error!(
+            AwaitedEvaluation::Done(value) => Ok(value),
+            AwaitedEvaluation::Pending(_) => Err(internal_error!(
                 "a job was left pending, with a spawner that runs them at once"
             )),
         }
     }
+}
 
-    /// What it gave, `None` while it is pending.
-    pub fn into_value(self) -> Option<T> {
-        match self {
-            Evaluation::Done(value) | Evaluation::Loading(value) => Some(value),
-            Evaluation::Pending(_) => None,
+impl EvaluationMode for Await {
+    type Outcome<T> = AwaitedEvaluation<T>;
+
+    const KIND: ModeKind = ModeKind::Await;
+
+    /// Nothing stands in for a pending op: `loading` never is.
+    fn outcome<T>(
+        pending: bool,
+        _loading: bool,
+        held: &HashMap<Key, JobHandle>,
+        finish_output: impl FnOnce() -> Result<T>,
+    ) -> Result<AwaitedEvaluation<T>> {
+        let running: Vec<JobHandle> = held
+            .values()
+            .filter(|job| job.is_running())
+            .cloned()
+            .collect();
+        // A sink waiting on a job leaves the step unfinished too.
+        if pending || !running.is_empty() {
+            return Ok(AwaitedEvaluation::Pending(PendingJobs(running)));
         }
+        Ok(AwaitedEvaluation::Done(finish_output()?))
+    }
+
+    fn is_pending<T>(outcome: &AwaitedEvaluation<T>) -> bool {
+        matches!(outcome, AwaitedEvaluation::Pending(_))
     }
 }
 
@@ -465,6 +561,9 @@ impl JobTableEntries {
     }
 }
 
+/// The jobs a pull holds, by the key of the op whose outputs they compute.
+pub(crate) type HeldJobs = HashMap<Key, JobHandle>;
+
 /// What a pull runs its ops' jobs with, and what it found of them: each
 /// key's status, the same for the whole pull - a job ending meanwhile shows
 /// in the next one, a job the pull starts as it is once started - and the
@@ -473,15 +572,15 @@ impl JobTableEntries {
 pub(crate) struct PullJobs<'a> {
     table: &'a JobTable,
     spawner: &'a dyn Spawn,
-    pub mode: EvaluationMode,
+    pub mode: ModeKind,
     statuses: RefCell<HashMap<Key, JobStatus>>,
-    held: RefCell<HashMap<Key, JobHandle>>,
+    held: RefCell<HeldJobs>,
     /// Something this pull computed from stands in for a pending op.
     loading: Cell<bool>,
 }
 
 impl<'a> PullJobs<'a> {
-    pub fn new(table: &'a JobTable, spawner: &'a dyn Spawn, mode: EvaluationMode) -> Self {
+    pub fn new(table: &'a JobTable, spawner: &'a dyn Spawn, mode: ModeKind) -> Self {
         Self {
             table,
             spawner,
@@ -533,7 +632,7 @@ impl<'a> PullJobs<'a> {
     }
 
     /// The jobs the pull holds.
-    pub fn into_held(self) -> HashMap<Key, JobHandle> {
+    pub fn into_held(self) -> HeldJobs {
         self.held.into_inner()
     }
 }

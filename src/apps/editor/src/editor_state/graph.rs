@@ -19,7 +19,7 @@ use coollab_formats::ui_graph::{AtNode, UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::prelude::DataType;
-use runtime::{Evaluation, EvaluationMode, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
+use runtime::{Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -358,25 +358,21 @@ impl EditorState {
             return Ok(()); // Nothing compiled yet.
         };
         // A frame every frame: what is loading shows what stands in for it.
-        let mode = EvaluationMode::Live;
-        let stepped = runtime.step(simulation, blackboard, Some(render_size), mode);
+        let stepped = runtime.step::<Live>(simulation, blackboard, Some(render_size));
         let rendered =
-            stepped.and_then(|_| runtime.render(simulation, blackboard, render_size, mode));
-        let loading = matches!(rendered, Ok(Evaluation::Loading(_)));
+            stepped.and_then(|_| runtime.render::<Live>(simulation, blackboard, render_size));
+        let loading = matches!(rendered, Ok(LiveEvaluation::Loading(_)));
         self.preview_loading_since =
             loading.then(|| self.preview_loading_since.unwrap_or_else(Instant::now));
         let image = match rendered {
-            Ok(Evaluation::Done(Some(image)) | Evaluation::Loading(Some(image))) => image,
+            Ok(LiveEvaluation::Done(Some(image)) | LiveEvaluation::Loading(Some(image))) => image,
             // Nothing to show yet while its first files load: the last image
             // stays.
-            Ok(Evaluation::Loading(None)) => return Ok(()),
+            Ok(LiveEvaluation::Loading(None)) => return Ok(()),
             // A graph with no output node shows nothing.
-            Ok(Evaluation::Done(None)) => {
+            Ok(LiveEvaluation::Done(None)) => {
                 self.drop_preview_texture();
                 return Ok(());
-            }
-            Ok(Evaluation::Pending(_)) => {
-                return Err(internal_error!("a Live render came back pending"));
             }
             // The device was recreated: the graph compiles again, for the new
             // one, in the background - and a failure is the compile's error.

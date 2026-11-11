@@ -1,6 +1,6 @@
 use super::loaded_function::ExecutionPlan;
 use super::*;
-use crate::jobs::{EvaluationMode, InlineSpawn, JobTable, Placeholder, PullJobs};
+use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
     OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpMatchOption,
@@ -299,12 +299,11 @@ fn frame(
 /// spawner leaves nothing pending.
 fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
     runtime
-        .step_by(
+        .step_by::<Await>(
             simulation,
             blackboard,
             Duration::from_millis(16),
             Some(size()),
-            EvaluationMode::Await,
         )
         .unwrap()
         .into_done()
@@ -319,7 +318,7 @@ fn render_at(
     render_size: ImageSize,
 ) -> ImageData {
     runtime
-        .render(simulation, blackboard, render_size, EvaluationMode::Await)
+        .render::<Await>(simulation, blackboard, render_size)
         .unwrap()
         .into_done()
         .unwrap()
@@ -783,7 +782,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         ),
     };
     let table = JobTable::default();
-    let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
+    let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
     let mut gain_out = |blackboard: &Blackboard| {
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
         let mut shared = SharedContext {
@@ -843,7 +842,7 @@ fn a_call_with_another_argument_recomputes() {
     let mut state = SimulationState::new();
     let no_variables = Blackboard::default();
     let table = JobTable::default();
-    let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
+    let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
     let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
@@ -1197,7 +1196,7 @@ fn pull_entry(function: Function) -> PulledOutput {
     let mut state = SimulationState::new();
     let no_variables = Blackboard::default();
     let table = JobTable::default();
-    let jobs = PullJobs::new(&table, &InlineSpawn, EvaluationMode::Await);
+    let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
     let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
     let mut shared = SharedContext {
         gpu: runtime.gpu(),

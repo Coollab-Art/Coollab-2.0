@@ -47,8 +47,8 @@ pub use gpu::wgpu_context::{
 pub use graph::Key;
 pub use image_data::{ColorSpace, ImageData, PendingReadback, ReadbackData};
 pub use jobs::{
-    Evaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane, PendingJobs,
-    Placeholder, Spawn,
+    Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
+    Live, LiveEvaluation, PendingJobs, Placeholder, Spawn,
 };
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
