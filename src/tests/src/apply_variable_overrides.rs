@@ -138,7 +138,7 @@ fn apply_json_to_value(
             let seconds = json_value.as_f64().with_context(|| {
                 format!("Expected a number for Time variable, got {json_value}")
             })?;
-            value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds as f32));
+            value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds));
         }
         ValueWithMetadata::FrameIndex(value, _meta) => {
             let frame_index = json_value.as_i64().with_context(|| {

@@ -27,10 +27,10 @@ pub(super) enum Produced {
 }
 
 /// The real time a test's frame stands for: a test steps its simulation by a
-/// fixed delta, the same on every machine. Its Time variables do not read it:
-/// `build_test_blackboard` gives them a fixed timestep of their own, which
-/// rounds 1/60 s to 1 ns more.
-const FRAME_DELTA: Duration = Duration::from_nanos(1_000_000_000 / 60);
+/// fixed delta, the same on every machine, and `build_test_blackboard` gives
+/// its Time variables this same fixed timestep. 1/60 s, rounded to the nearest
+/// nanosecond.
+pub(super) const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
 
 /// A test shows only what is current. Its runtime keeps the inline spawner,
 /// which runs a job at once: nothing is ever left pending (`into_done`).

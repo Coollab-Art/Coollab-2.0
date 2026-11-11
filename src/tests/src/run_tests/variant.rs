@@ -2,7 +2,7 @@ use super::TestRunConfig;
 use super::outcome::describe;
 use super::outcome::{PreviewOutcome, TestOutcome, TestResult};
 use super::produced::{
-    ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
+    ComparisonSubject, FRAME_DELTA, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
     save_preview, save_reference,
 };
 use super::source::{ReferenceRole, SourceRun};
@@ -263,7 +263,7 @@ fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboar
                 metadata.auto_update = false;
             }
             ValueWithMetadata::Time(_, metadata) => {
-                metadata.timestep = TimestepMode::fixed_from_seconds(1.0 / 60.0);
+                metadata.timestep = TimestepMode::fixed_from_duration(FRAME_DELTA);
             }
             _ => {}
         }

@@ -1,6 +1,7 @@
 // See `65-Time and FrameIndex Variable Types.md`
 
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
@@ -49,8 +50,9 @@ impl TimeValue {
     }
 }
 
-pub fn seconds_to_nanoseconds(seconds: f32) -> i64 {
-    (seconds as f64 * NANOS_PER_SECOND as f64) as i64
+/// Rounds to the nearest nanosecond, saturating at the ends of `i64`.
+pub fn seconds_to_nanoseconds(seconds: f64) -> i64 {
+    (seconds * NANOS_PER_SECOND as f64).round() as i64
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -63,9 +65,10 @@ pub enum TimestepMode {
 }
 
 impl TimestepMode {
-    pub fn fixed_from_seconds(seconds: f32) -> Self {
+    /// Saturates at `i64::MAX` nanoseconds (~292 years).
+    pub fn fixed_from_duration(step: Duration) -> Self {
         Self::Fixed {
-            nanoseconds_per_step: seconds_to_nanoseconds(seconds),
+            nanoseconds_per_step: i64::try_from(step.as_nanos()).unwrap_or(i64::MAX),
         }
     }
 }
@@ -116,5 +119,21 @@ mod tests {
         t.set_time_in_nanoseconds_i64(1_000_000_000);
         t.set_time_in_nanoseconds_i64(1_500_000_000);
         assert!((t.delta_time_in_seconds_f64() - 0.5).abs() < 1e-9);
+    }
+
+    /// Going through f32 would turn 0.1 s into 100_000_001 ns.
+    #[test]
+    fn seconds_to_nanoseconds_keeps_decimal_seconds_exact() {
+        assert_eq!(seconds_to_nanoseconds(0.1), 100_000_000);
+    }
+
+    #[test]
+    fn fixed_from_duration_saturates_beyond_i64() {
+        assert_eq!(
+            TimestepMode::fixed_from_duration(Duration::MAX),
+            TimestepMode::Fixed {
+                nanoseconds_per_step: i64::MAX
+            }
+        );
     }
 }
