@@ -68,7 +68,9 @@ impl EditorState {
     /// Whether a compile is in flight, a command's work is still waiting on
     /// a frame, a job the UI started (an export) is still running, or a check
     /// or a save is still on its way to the disk - what is owed and not yet a
-    /// running task. The test harness waits for every task besides.
+    /// running task. The test harness waits for every task besides. A new job
+    /// that only starts a frame later belongs here, or `TestEditor::settle`
+    /// returns in the gap and a test reads before it ran.
     pub fn is_busy(&self) -> bool {
         self.compiling.is_some()
             // A job's result shows only on the next frame: not idle while

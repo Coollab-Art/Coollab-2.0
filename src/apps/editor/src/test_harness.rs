@@ -197,7 +197,9 @@ impl TestEditor {
 
     /// Frames until the editor has nothing left in flight - the preview
     /// compiled, every command answered - and egui asks for no more: a
-    /// window that just opened takes a few frames to find its size.
+    /// window that just opened takes a few frames to find its size. A
+    /// `Family::Background` task is not waited for: a test that needs one
+    /// steps until what it does is seen.
     pub fn settle(&mut self) {
         self.step_until("the editor settled", |editor| {
             !editor.is_busy() && !editor.has_unfinished_tasks() && !editor.wants_another_frame()
