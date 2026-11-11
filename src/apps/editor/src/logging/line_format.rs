@@ -7,7 +7,6 @@
 //! (the header states the time zone once), and the lines of a multi-line
 //! message indented under it, so an entry always starts at a timestamp.
 
-use std::fmt::Write as _;
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
@@ -31,14 +30,6 @@ where
     ) -> std::fmt::Result {
         let metadata = event.metadata();
         let mut message = String::new();
-        // The spans an event happens in (`#[instrument]` in the runtime),
-        // outermost first.
-        if let Some(scope) = ctx.event_scope() {
-            let spans: Vec<&str> = scope.from_root().map(|span| span.name()).collect();
-            if !spans.is_empty() {
-                let _ = write!(message, "{}: ", spans.join(":"));
-            }
-        }
         ctx.format_fields(Writer::new(&mut message), event)?;
 
         let (color, reset) = if writer.has_ansi_escapes() {

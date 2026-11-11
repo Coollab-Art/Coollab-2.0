@@ -57,6 +57,8 @@ use tracing_subscriber::layer::SubscriberExt;
 #[cfg(not(target_arch = "wasm32"))]
 use tracing_subscriber::util::SubscriberInitExt;
 #[cfg(not(target_arch = "wasm32"))]
+use tracing_subscriber::filter::{FilterExt, filter_fn};
+#[cfg(not(target_arch = "wasm32"))]
 use tracing_subscriber::{Layer, fmt};
 use tracing_subscriber::{Registry, reload};
 #[cfg(not(target_arch = "wasm32"))]
@@ -96,9 +98,10 @@ static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 /// file goes, along with what native libraries print (`stdio`); `None` logs
 /// to the console only (a test, a browser).
 ///
-/// Every layer shares one filter, so the console and the file get the same
-/// entries. The console writer is lossy - a slow terminal drops lines rather
-/// than stalling a frame - and the file's is not.
+/// The console, the file and the error sink share one filter, which passes
+/// events only: a span is a timing scope (`guidelines/profiling.md`), never
+/// part of a log line. The console writer is lossy - a slow terminal drops
+/// lines rather than stalling a frame - and the file's is not.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
     let (filter, handle) = reload::Layer::new(filter(false));
@@ -128,11 +131,12 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
         }
         None => (None, None, None, Vec::new()),
     };
+    // `Layer::and_then`, not `Option::and_then`: both are optional layers.
+    let log = Layer::and_then(stdout, file)
+        .and_then(forward::ForwardLibraryEvents(library_events.clone()))
+        .with_filter(filter.and(filter_fn(|metadata| metadata.is_event())));
     tracing_subscriber::registry()
-        .with(filter)
-        .with(stdout)
-        .with(file)
-        .with(forward::ForwardLibraryEvents(library_events.clone()))
+        .with(log)
         .try_init()
         .internal_context("a global tracing subscriber was already installed")?;
     warnings.extend(capture_failure);
