@@ -721,6 +721,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "benchmark"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "utils",
+ "web-time",
+]
+
+[[package]]
 name = "bimap"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1815,6 +1827,7 @@ version = "2.0.0-alpha.1"
 dependencies = [
  "axum",
  "base64",
+ "benchmark",
  "chrono",
  "compiler",
  "coollab-formats",
@@ -1842,6 +1855,7 @@ dependencies = [
  "pathdiff",
  "persistence",
  "pollster",
+ "profiling",
  "rfd",
  "rmcp",
  "runtime",
@@ -5628,6 +5642,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 dependencies = [
  "profiling-procmacros",
+ "tracing",
 ]
 
 [[package]]

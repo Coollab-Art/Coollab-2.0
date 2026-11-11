@@ -111,6 +111,7 @@ impl EditorWindow {
     }
 
     /// One frame of the editor, put on the window's surface.
+    #[tracing::instrument(name = "frame", skip_all)]
     pub fn render(&mut self) {
         self.editor.before_frame();
         let mut raw_input = self.egui_winit_state.take_egui_input(&self.window);

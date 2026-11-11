@@ -47,6 +47,7 @@ impl EditorState {
     /// displays the result is built. The graph renders *before* egui so its
     /// texture is ready to be drawn this frame - which is also why the
     /// preview's size is a frame old (see `show_preview`).
+    #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self) {
         // Handed the editor itself: a Main slice applies a task's result
         // (`192-Task System.md`).
@@ -133,6 +134,7 @@ impl EditorState {
 
     /// Builds the whole UI for one frame, then runs every command the frame
     /// asked for.
+    #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         self.update_frames_per_second(ui.ctx());
 
@@ -380,6 +382,7 @@ impl EditorState {
     }
 
     /// Once the frame has run.
+    #[tracing::instrument(skip_all)]
     pub fn after_frame(&mut self) {
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();

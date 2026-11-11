@@ -1,0 +1,16 @@
+[package]
+edition = "2024"
+name = "benchmark"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+tracing = {workspace = true}
+tracing-subscriber = {workspace = true, features = ["registry"]}
+utils = {path = "../utils"}
+web-time = {workspace = true}
+
+[lints]
+workspace = true

@@ -22,6 +22,7 @@ pub mod nodes_menu;
 pub mod palette;
 pub mod preview;
 pub mod process;
+pub mod profiler;
 pub mod project;
 pub mod render;
 pub mod scene;

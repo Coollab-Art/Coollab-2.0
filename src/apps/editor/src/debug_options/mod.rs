@@ -8,6 +8,7 @@
 
 mod dummy_task;
 mod menu;
+mod profiler_scopes;
 // Native only: a browser has no file to keep them in.
 #[cfg(not(target_arch = "wasm32"))]
 mod saved;
@@ -43,6 +44,10 @@ utils::debug_options! {
     /// Every background task, the invisible ones included: its family, lane,
     /// state, progress and timing, with cancel and pause.
     pub TASKS_MONITOR: Window = "tasks.monitor";
+    /// Time every scope - each frame and its phases, each executed op, each
+    /// task slice, each compile phase - while this window is open: count,
+    /// median, 95th percentile and max per scope and thread.
+    pub PROFILER_SCOPES: Window = "profiler.scopes";
     /// Fail every compile with a pretend user error at the previewed node:
     /// the error over the preview, the node's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";
@@ -128,4 +133,19 @@ pub fn or_pretend(
 pub fn apply_effects() {
     #[cfg(not(target_arch = "wasm32"))]
     crate::logging::set_verbose(LOG_VERBOSE.is_on());
+    // The window shows a recording, so opening it starts one unless a
+    // `profiler.*` command already did, and closing it ends the one it
+    // started.
+    if let Some(recorder) = crate::logging::scope_recorder() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static STARTED_BY_THE_WINDOW: AtomicBool = AtomicBool::new(false);
+        if PROFILER_SCOPES.is_on() {
+            if !recorder.is_recording() {
+                recorder.start(false);
+                STARTED_BY_THE_WINDOW.store(true, Ordering::Relaxed);
+            }
+        } else if STARTED_BY_THE_WINDOW.swap(false, Ordering::Relaxed) {
+            recorder.stop();
+        }
+    }
 }

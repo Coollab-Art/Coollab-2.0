@@ -20,6 +20,7 @@ impl EditorState {
     /// readbacks of the window captures that were waiting for this frame -
     /// their tasks await and encode them. The target's format is the
     /// one `EditorState::new` was given.
+    #[tracing::instrument(skip_all)]
     pub fn paint(
         &mut self,
         ctx: &egui::Context,
@@ -31,7 +32,10 @@ impl EditorState {
         let shapes = self
             .color_emoji
             .paint_over(ctx, shapes, &mut textures_delta);
-        let paint_jobs = ctx.tessellate(shapes, pixels_per_point);
+        let paint_jobs = {
+            let _scope = tracing::info_span!("tessellate").entered();
+            ctx.tessellate(shapes, pixels_per_point)
+        };
 
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
             size_in_pixels: target.size_in_pixels,

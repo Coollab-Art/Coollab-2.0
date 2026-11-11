@@ -49,6 +49,7 @@ pub use tasks::log_task_event;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
+use benchmark::ScopeRecorder;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use tracing_subscriber::filter::EnvFilter;
@@ -94,6 +95,16 @@ pub struct Logging {
 /// The filter, kept to switch the verbose option on and off.
 static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 
+/// The recorder of timing scopes, installed with the global subscriber.
+static SCOPE_RECORDER: OnceLock<ScopeRecorder> = OnceLock::new();
+
+/// What records the timing scopes, for the `profiler.*` commands; `None`
+/// before the log is set up, and in a test, which logs through a subscriber
+/// of its own.
+pub fn scope_recorder() -> Option<&'static ScopeRecorder> {
+    SCOPE_RECORDER.get()
+}
+
 /// Installs the global subscriber. `log_directory` is where this session's
 /// file goes, along with what native libraries print (`stdio`); `None` logs
 /// to the console only (a test, a browser).
@@ -135,10 +146,13 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
     let log = Layer::and_then(stdout, file)
         .and_then(forward::ForwardLibraryEvents(library_events.clone()))
         .with_filter(filter.and(filter_fn(|metadata| metadata.is_event())));
+    let recorder = ScopeRecorder::new();
     tracing_subscriber::registry()
         .with(log)
+        .with(recorder.layer())
         .try_init()
         .internal_context("a global tracing subscriber was already installed")?;
+    let _ = SCOPE_RECORDER.set(recorder);
     warnings.extend(capture_failure);
     // Only the installed filter's handle: one kept from an init that failed
     // would switch a filter nothing reads.
@@ -231,6 +245,7 @@ fn filter(verbose: bool) -> EnvFilter {
 /// capture's: the log's targets that are not a library's.
 const OUR_TARGETS: &[&str] = &[
     "coollab",
+    "benchmark",
     "editor",
     "runtime",
     "compiler",

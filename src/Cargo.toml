@@ -8,6 +8,7 @@ exclude = [
 members = [
   "apps/editor",
   "apps/editor-mcp",
+  "packages/benchmark",
   "packages/compiler",
   "packages/coollab-scenes",
   "packages/editor-session",
@@ -106,6 +107,7 @@ quote = "1"
 rapidfuzz = "0.5"
 raw-window-handle = "0.6"
 realfft = "3"
+profiling = "1.0.18"
 ref-cast = "1.0.27"
 rfd = "0.18"
 rmcp = { version = "3.5", default-features = false }
