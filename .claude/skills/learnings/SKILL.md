@@ -21,6 +21,7 @@ Two flavors:
 
 - **Coding rule we want to follow** - style, naming, error handling, type choice, code organization, Rust-specific patterns. Triggers: "we should always do X", "prefer A over B", "avoid Y". Goes in a `## Coding Guidelines` subsection (main file) or the rules section of an area file.
 - **Surprising external behavior we have to work around** - library quirks, non-obvious failure modes of code we don't own. Triggers: "library Z does this surprising thing", "this API panics if". Goes in a `## Gotchas` section.
+  - It must pass the bar in `guidelines/README.md` (silent, misleading, wrong obvious fix, or destructive); one whose error message already says what to do is not written down at all.
   - An invariant of **our own** code is not a gotcha: it goes on the type that owns it, via `/dev-doc`. The exception is an invariant broken in *new* code far from its owner ("a new texture write path must regenerate mipmaps"): a one-line gotcha pointing at the owner, which holds the full statement.
 
 When ambiguous (a rule whose existence is justified by an external quirk), surface to the user and let them decide.
