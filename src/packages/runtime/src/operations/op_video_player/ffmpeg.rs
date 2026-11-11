@@ -135,6 +135,10 @@ struct VideoDecoder {
 // `70-Video Decoder unsafe Send impl.md`.
 // SAFETY: exclusive because `with_op_memory` takes the state out of the
 // simulation's locked map for the duration of the call.
+#[expect(
+    unsafe_code,
+    reason = "ffmpeg's decoder is a C object behind raw pointers, which Rust can't see is safe to move"
+)]
 unsafe impl Send for VideoDecoder {}
 
 static FFMPEG_INIT: std::sync::Once = std::sync::Once::new();

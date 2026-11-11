@@ -1,3 +1,4 @@
+use ref_cast::RefCast;
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
 
@@ -19,7 +20,7 @@ impl VariableId {
 }
 
 /// Borrowed variable identifier (like Path for paths). Zero-cost to create from `&str`.
-#[derive(Debug, Hash, Eq, PartialEq)]
+#[derive(Debug, Hash, Eq, PartialEq, RefCast)]
 #[repr(transparent)]
 pub struct VariableIdRef(str);
 
@@ -29,8 +30,7 @@ impl VariableIdRef {
     }
 
     pub fn new(s: &str) -> &Self {
-        // SAFETY: VariableIdRef is #[repr(transparent)] over str
-        unsafe { &*(s as *const str as *const VariableIdRef) }
+        Self::ref_cast(s)
     }
 }
 

@@ -5,7 +5,11 @@
 //! (`[stdout]` / `[stderr]`), and on to the console there was, if any.
 //!
 //! This rewires the C runtime's file descriptors 1 and 2, which only FFI can
-//! do: hence the `unsafe` here, the one place in the editor that needs it.
+//! do: hence the `unsafe` here.
+#![expect(
+    unsafe_code,
+    reason = "redirecting the C runtime's stdout and stderr is only possible through FFI"
+)]
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
@@ -200,6 +204,7 @@ mod tests {
         unsafe {
             libc::write(1, line.as_ptr().cast(), line.len());
         }
+        // SAFETY: as above.
         #[cfg(windows)]
         unsafe {
             libc::write(1, line.as_ptr().cast(), line.len() as u32);

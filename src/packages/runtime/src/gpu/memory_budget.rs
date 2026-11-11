@@ -144,6 +144,10 @@ fn query_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
 
 /// DXGI's budget for the local segment, the GPU's own memory.
 #[cfg(windows)]
+#[expect(
+    unsafe_code,
+    reason = "wgpu exposes the OS's VRAM budget only through the raw backend adapter"
+)]
 fn query_dx12_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
     // SAFETY: the raw adapter is only queried, and not kept past the call.
     let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Dx12>() }?;
@@ -167,6 +171,10 @@ fn query_dx12_vram(_adapter: &wgpu::Adapter) -> Option<VramReport> {
     windows,
     all(unix, not(target_vendor = "apple"), not(target_arch = "wasm32"))
 ))]
+#[expect(
+    unsafe_code,
+    reason = "wgpu exposes the OS's VRAM budget only through the raw backend adapter"
+)]
 fn query_vulkan_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
     use ash::vk;
     // SAFETY: the raw adapter is only queried, and not kept past the call.
@@ -222,6 +230,10 @@ fn query_vulkan_vram(_adapter: &wgpu::Adapter) -> Option<VramReport> {
 
 /// The working set Metal recommends, and what the device has allocated.
 #[cfg(target_vendor = "apple")]
+#[expect(
+    unsafe_code,
+    reason = "wgpu exposes the OS's VRAM budget only through the raw backend adapter"
+)]
 fn query_metal_vram(adapter: &wgpu::Adapter) -> Option<VramReport> {
     use objc2_metal::MTLDevice;
     // SAFETY: the raw adapter is only queried, and not kept past the call.

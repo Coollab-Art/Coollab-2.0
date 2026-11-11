@@ -36,6 +36,8 @@ resolver = "3"
 [workspace.lints.rust]
 # `tasks` runs its loom tests under `--cfg loom` (`loom_tests.rs`). Declared here because a crate inheriting the workspace lints can't add its own.
 unexpected_cfgs = {level = "warn", check-cfg = ['cfg(loom)']}
+# `guidelines/GENERAL.md`: no `unsafe`. An exception is an `#[expect(unsafe_code, reason = "..")]` on the item or module, and each block says why it is sound in a `// SAFETY:` comment.
+unsafe_code = "warn"
 
 # `guidelines/GENERAL.md`, Error handling and Logging: no panic, and packages report through `Result`, never a print.
 # Test code is exempt (`clippy.toml`), and so are the dev-only crates, through an `allow` at their root.
@@ -49,6 +51,7 @@ dbg_macro = "warn"
 allow_attributes_without_reason = "warn"
 # `#[expect]`, which warns once it no longer fires. An inner `#![allow]` (a crate root's) is not flagged.
 allow_attributes = "warn"
+undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
 ab_glyph = "0.2.32"
@@ -103,6 +106,7 @@ quote = "1"
 rapidfuzz = "0.5"
 raw-window-handle = "0.6"
 realfft = "3"
+ref-cast = "1.0.27"
 rfd = "0.18"
 rmcp = { version = "3.5", default-features = false }
 schemars = "1.2"

@@ -5,6 +5,7 @@ license = "BSL-1.0"
 publish = false
 
 [dependencies]
+ref-cast = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 utils = {path = "../utils"}
 values = {path = "../values"}

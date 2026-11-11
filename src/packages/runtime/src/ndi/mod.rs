@@ -1,5 +1,9 @@
 //! NDI output support via dynamic loading.
 //! See `63-NDI Output.md`.
+#![expect(
+    unsafe_code,
+    reason = "the NDI runtime is a C library loaded at run time, reachable only through FFI"
+)]
 
 #[expect(
     non_camel_case_types,
@@ -40,6 +44,7 @@ impl Drop for NdiLibraryInner {
 
 // SAFETY: The NDI library functions are thread-safe according to the NDI SDK documentation.
 unsafe impl Send for NdiLibraryInner {}
+// SAFETY: as for `Send`: the functions may be called from several threads at once.
 unsafe impl Sync for NdiLibraryInner {}
 
 impl NdiLibrary {
@@ -80,6 +85,8 @@ impl NdiLibrary {
         let functions = unsafe { NdiFunctions::load(&lib) }
             .with_context(|| format!("{} is not a compatible NDI runtime", path.display()))
             .fix("install the NDI Runtime from ndi.video")?;
+        // SAFETY: the symbols were just loaded from the NDI runtime, which stays loaded
+        // while `functions` lives.
         let initialized = unsafe { (functions.initialize)() };
         if !initialized {
             return Err(user_error!("NDI initialization failed"));

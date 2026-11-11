@@ -38,6 +38,10 @@ impl Command for Crash {
             CrashKind::Panic => {
                 panic!("a pretend crash, from the Debug menu, to try how crashes are reported")
             }
+            #[expect(
+                unsafe_code,
+                reason = "a hard crash, without the panic hook, is what this debug command is for"
+            )]
             // SAFETY: `abort` ends the process; it has no precondition.
             CrashKind::Abort => unsafe { libc::abort() },
         }

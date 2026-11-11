@@ -3,6 +3,10 @@
 //! writer would die with it: the last ones, which say what led to the crash.
 //! These handlers write them out first, then let the crash go on as it would
 //! have. Nothing runs until the process is dying.
+#![expect(
+    unsafe_code,
+    reason = "signal handlers and Windows exception filters are only reachable through FFI"
+)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

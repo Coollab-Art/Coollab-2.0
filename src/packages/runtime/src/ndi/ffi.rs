@@ -1,5 +1,4 @@
 //! Raw FFI types and function signatures matching the NDI SDK C headers.
-//! All unsafe code for NDI interop is confined to this module.
 //! See `63-NDI Output.md`.
 
 use crate::prelude::Result;
@@ -62,6 +61,8 @@ impl NdiFunctions {
     /// # Safety
     /// The library must be the NDI runtime library with the expected ABI.
     pub unsafe fn load(lib: &libloading::Library) -> Result<Self> {
+        // SAFETY: the caller guarantees `lib` is the NDI runtime, so each symbol has
+        // the signature its field declares.
         unsafe {
             Ok(Self {
                 initialize: *lib.get(c"NDIlib_initialize")?,
