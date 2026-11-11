@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Vec4Value(#[schemars(with = "[f64; 4]")] pub glam::DVec4);
 
 impl Vec4Value {
@@ -11,7 +11,7 @@ impl Vec4Value {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Vec4Metadata {
     pub default: glam::DVec4,
     pub identity: Option<glam::DVec4>,

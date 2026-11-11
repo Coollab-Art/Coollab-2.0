@@ -300,12 +300,15 @@ mod tests {
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
     use crate::document::{AssetFile, NodeIdMinter, input_id};
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use values::prelude::FloatValue;
 
     /// What the round-trip tests compare: the wires, and where every node is,
     /// what it is and the values set on its pins.
-    type Shape = (BTreeSet<Wire<NodeId>>, Vec<(NodeId, Pos2, String, String)>);
+    type Shape = (
+        BTreeSet<Wire<NodeId>>,
+        Vec<(NodeId, Pos2, String, BTreeMap<InputId, Value>)>,
+    );
 
     fn shape(document: &Document) -> Shape {
         (
@@ -315,8 +318,7 @@ mod tests {
                 .nodes()
                 .map(|(id, node)| {
                     let what = node.payload.name(document.callable_scenes());
-                    let pin_values = format!("{:?}", node.payload.pin_values());
-                    (id, node.pos, what, pin_values)
+                    (id, node.pos, what, node.payload.pin_values().clone())
                 })
                 .collect(),
         )

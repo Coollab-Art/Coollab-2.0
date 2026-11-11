@@ -919,10 +919,7 @@ fn a_pin_value_both_set_is_offered_and_settled() {
     let value =
         editor.document().node(node).unwrap().payload.pin_values()[&input_id("amount")].clone();
     let expected = if conflict.kept_mine { 0.75 } else { 0.25 };
-    assert_eq!(
-        format!("{value:?}"),
-        format!("{:?}", Value::Float(FloatValue(expected)))
-    );
+    assert_eq!(value, Value::Float(FloatValue(expected)));
 }
 
 /// A scene both sessions renamed is offered, and using the other name

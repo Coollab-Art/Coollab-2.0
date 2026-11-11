@@ -1,13 +1,13 @@
 use crate::val_color::ColorValue;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ColorStop {
     pub position: f32,
     pub color: ColorValue,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ColorGradient {
     pub stops: Vec<ColorStop>, // Always sorted by stop.position
 }

@@ -8,7 +8,7 @@ use crate::operations::prelude::DataType;
 use values::prelude::Value;
 use variables::prelude::VariableId;
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum Source {
     /// A fixed value baked into the graph.
     Constant(Value),

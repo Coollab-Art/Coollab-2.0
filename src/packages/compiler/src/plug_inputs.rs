@@ -126,15 +126,15 @@ mod tests {
 
     #[test]
     fn value_port_with_metadata_gets_a_variable_with_that_metadata() {
-        let metadata = ValueMetadata::Float(FloatMetadata {
+        let metadata = FloatMetadata {
             default: 0.25,
             min: Some(-1.0),
             max: Some(2.0),
             ..Default::default()
-        });
+        };
         let mut node = node_with_ports([InputPin::new_typed("amount", DataType::Float)
             .with_label("Amount")
-            .with_metadata(metadata)]);
+            .with_metadata(ValueMetadata::Float(metadata.clone()))]);
 
         let mut parent = DataGraph::new();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
@@ -146,12 +146,10 @@ mod tests {
         let (id, variable) = &declared_variables(parent)[0];
         assert_eq!(variable.name, "Amount");
         assert!(id.as_str().starts_with("Amount@"));
-        let ValueWithMetadata::Float(value, metadata) = &variable.value else {
-            panic!("expected a Float variable");
-        };
-        assert_eq!(value.0, 0.25);
-        assert_eq!(metadata.min, Some(-1.0));
-        assert_eq!(metadata.max, Some(2.0));
+        assert_eq!(
+            variable.value,
+            ValueWithMetadata::Float(FloatValue(0.25), metadata)
+        );
     }
 
     #[test]

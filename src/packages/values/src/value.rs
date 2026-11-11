@@ -64,17 +64,17 @@ macro_rules! for_each_value_variant {
 
 macro_rules! define_value_types {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
-        #[derive(Serialize, Deserialize, Debug, Clone)]
+        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
         pub enum ValueWithMetadata {
             $($variant($value, $meta),)*
         }
 
-        #[derive(Serialize, Deserialize, Debug, Clone, schemars::JsonSchema)]
+        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema)]
         pub enum Value {
             $($variant($value),)*
         }
 
-        #[derive(Serialize, Deserialize, Debug, Clone)]
+        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
         pub enum ValueMetadata {
             $($variant($meta),)*
         }
@@ -186,7 +186,8 @@ macro_rules! define_value_types {
 for_each_value_variant!(define_value_types);
 
 /// By content: a float by its bytes, so `-0.0` and `0.0` differ and a `NaN`
-/// equals itself.
+/// equals itself. It tells apart values `==` treats as equal (`-0.0` and
+/// `0.0`), so it must never back an `Eq`.
 impl Hash for Value {
     fn hash<H: Hasher>(&self, hasher: &mut H) {
         hash_value(self, hasher);
@@ -315,7 +316,7 @@ mod tests {
         for (value, expected) in cases {
             assert_eq!(serde_json::to_value(&value).unwrap(), expected);
             let back: Value = serde_json::from_value(expected.clone()).unwrap();
-            assert_eq!(serde_json::to_value(&back).unwrap(), expected);
+            assert_eq!(back, value);
         }
     }
 

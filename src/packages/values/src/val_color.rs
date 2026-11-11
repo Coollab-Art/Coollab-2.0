@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
     Clone,
     Copy,
     Debug,
+    PartialEq,
     bytemuck::Pod,
     bytemuck::Zeroable,
     schemars::JsonSchema,
@@ -28,7 +29,7 @@ impl ColorValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ColorMetadata {
     pub default: ColorValue,
     pub identity: Option<ColorValue>,

@@ -303,10 +303,10 @@ mod tests {
     fn uint_override_reads_a_non_negative_integer() {
         let mut value = ValueWithMetadata::Int(IntValue(0), IntMetadata::default());
         apply_json_to_value(&mut value, &serde_json::json!(42)).unwrap();
-        match value {
-            ValueWithMetadata::Int(value, _) => assert_eq!(value.0, 42),
-            _ => unreachable!(),
-        }
+        assert_eq!(
+            value,
+            ValueWithMetadata::Int(IntValue(42), IntMetadata::default())
+        );
     }
 
     #[test]
@@ -314,10 +314,13 @@ mod tests {
         let mut value =
             ValueWithMetadata::IVec3(IVec3Value(glam::I64Vec3::ZERO), IVec3Metadata::default());
         apply_json_to_value(&mut value, &serde_json::json!([1, -2, 3])).unwrap();
-        match value {
-            ValueWithMetadata::IVec3(value, _) => assert_eq!(value.0, glam::I64Vec3::new(1, -2, 3)),
-            _ => unreachable!(),
-        }
+        assert_eq!(
+            value,
+            ValueWithMetadata::IVec3(
+                IVec3Value(glam::I64Vec3::new(1, -2, 3)),
+                IVec3Metadata::default()
+            )
+        );
     }
 
     /// A matrix is written row-major (natural math order); `transpose` reads
@@ -352,10 +355,10 @@ mod tests {
         let mut value =
             ValueWithMetadata::String(StringValue(String::new()), StringMetadata::default());
         apply_json_to_value(&mut value, &serde_json::json!("a/b/c.png")).unwrap();
-        match value {
-            ValueWithMetadata::String(value, _) => assert_eq!(value.0, "a/b/c.png"),
-            _ => unreachable!(),
-        }
+        assert_eq!(
+            value,
+            ValueWithMetadata::String(StringValue("a/b/c.png".to_owned()), StringMetadata::default())
+        );
     }
 
     #[test]

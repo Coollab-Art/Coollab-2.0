@@ -8,7 +8,7 @@ use crate::graph::Key;
 use crate::operations::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, internal_error};
 use variables::prelude::{NamedVariable, VariableId};
 
 /// A function by its content: the same code is one function wherever it
@@ -82,7 +82,7 @@ impl Module {
                 variables.push(declaration);
                 continue;
             };
-            if !is_same_declaration(first, variable)? {
+            if *first != variable {
                 return Err(internal_error!(
                     "two functions of the module declare the variable '{id}' differently: {first:?} and {variable:?}"
                 ));
@@ -106,15 +106,6 @@ impl Module {
         }
         Ok(variables)
     }
-}
-
-/// Compared by their serialized form: a variable's metadata has no equality.
-fn is_same_declaration(first: &NamedVariable, second: &NamedVariable) -> Result<bool> {
-    let serialize = |variable: &NamedVariable| {
-        serde_json::to_value(variable)
-            .internal_context("could not serialize a variable's declaration")
-    };
-    Ok(serialize(first)? == serialize(second)?)
 }
 
 /// The functions of a module being built: a function is added only once

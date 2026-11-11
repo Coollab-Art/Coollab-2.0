@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct FrameIndexValue {
     frame_index: i64,
     /// Tracks whether this variable has been updated at least once.
@@ -35,7 +35,7 @@ impl FrameIndexValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct FrameIndexMetadata {
     pub is_paused: bool,
 }

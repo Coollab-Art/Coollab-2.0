@@ -157,10 +157,10 @@ mod tests {
     #[test]
     fn image_size_to_vec2() {
         let value = Value::ImageSize(ImageSizeValue(ImageSize::new(1920, 1080).unwrap()));
-        let Value::Vec2(Vec2Value(vec2)) = convert_value(&value, &DataType::Vec2).unwrap() else {
-            panic!("expected a Vec2");
-        };
-        assert_eq!(vec2, glam::DVec2::new(1920.0, 1080.0));
+        assert_eq!(
+            convert_value(&value, &DataType::Vec2).unwrap(),
+            Value::Vec2(Vec2Value(glam::DVec2::new(1920.0, 1080.0)))
+        );
     }
 
     #[test]
@@ -171,17 +171,9 @@ mod tests {
 
     #[test]
     fn bool_converts_to_int_zero_or_one() {
-        let Value::Int(IntValue(one)) =
-            convert_value(&Value::Bool(BoolValue(true)), &DataType::Int).unwrap()
-        else {
-            panic!("expected an Int");
-        };
-        let Value::Int(IntValue(zero)) =
-            convert_value(&Value::Bool(BoolValue(false)), &DataType::Int).unwrap()
-        else {
-            panic!("expected an Int");
-        };
-        assert_eq!((one, zero), (1, 0));
+        let to_int = |bool| convert_value(&Value::Bool(BoolValue(bool)), &DataType::Int).unwrap();
+        assert_eq!(to_int(true), Value::Int(IntValue(1)));
+        assert_eq!(to_int(false), Value::Int(IntValue(0)));
     }
 
     /// An off-list enum (no `as_int`) converts to the sentinel that drives the
@@ -190,11 +182,9 @@ mod tests {
     fn off_list_enum_converts_to_the_sentinel_int() {
         let off_list = EnumValue::label_only("not-a-real-option");
         assert!(off_list.as_int().is_none());
-        let Value::Int(IntValue(as_int)) =
-            convert_value(&Value::Enum(off_list), &DataType::Int).unwrap()
-        else {
-            panic!("expected an Int");
-        };
-        assert_eq!(as_int, OFF_LIST_ENUM_INT);
+        assert_eq!(
+            convert_value(&Value::Enum(off_list), &DataType::Int).unwrap(),
+            Value::Int(IntValue(OFF_LIST_ENUM_INT))
+        );
     }
 }

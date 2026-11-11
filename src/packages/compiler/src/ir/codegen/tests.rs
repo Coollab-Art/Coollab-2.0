@@ -277,8 +277,8 @@ fn a_dyn_constant_matches_its_typed_form() {
     };
 
     assert_eq!(
-        format!("{:?}", codegen(&typed).unwrap().entry_function().sources),
-        format!("{:?}", codegen(&dynamic).unwrap().entry_function().sources),
+        codegen(&typed).unwrap().entry_function().sources,
+        codegen(&dynamic).unwrap().entry_function().sources,
     );
 }
 

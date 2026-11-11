@@ -18,7 +18,7 @@ struct ImageSizeSchema {
     height: u32,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ImageSizeMetadata {
     pub default: ImageSize,
 }

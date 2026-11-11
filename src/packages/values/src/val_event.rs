@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct EventValue {
     triggered: bool,
     pending: bool, // We want to make sure the event is true for one full frame, so whenever someone triggers it we delay it to the beginning of the next frame.
@@ -35,7 +35,7 @@ impl EventValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct EventMetadata {}
 
 impl EventMetadata {

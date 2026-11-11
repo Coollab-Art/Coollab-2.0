@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 // Arc-backed Data variants. Fine while strings/paths are small, but if large
 // ones ever flow between operations, switch to a copy-on-write representation
 // (e.g. Arc<str>) so Value/Data clones stay cheap.
-#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct StringValue(pub String);
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct StringMetadata {
     pub default: String,
 }

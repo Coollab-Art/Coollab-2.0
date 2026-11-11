@@ -10,7 +10,7 @@ use utils::{OptionExt, Result, user_error};
 /// ISF value is mostly identified by its **int** sent to the shader (`as_string` is
 /// `None` for an off-list int). Resolving a missing field needs the metadata.
 /// See `86-Enum Value Model.md` (and `58-MIDI Controller.md`, `85-IrGraph and OpList.md`).
-#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct EnumValue {
     as_int: Option<i64>,
     as_string: Option<String>,
@@ -112,13 +112,13 @@ impl EnumValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct EnumOption {
     pub as_int: i64,
     pub as_string: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct EnumMetadata {
     pub default: EnumValue,
     pub identity: Option<EnumValue>,

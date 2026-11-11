@@ -6086,7 +6086,6 @@ dependencies = [
  "realfft",
  "runtime_derive",
  "serde",
- "serde_json",
  "siphasher",
  "strum",
  "sys-locale",

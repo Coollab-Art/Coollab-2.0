@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
-#[derive(Serialize, Deserialize, Clone, Debug, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct TimeValue {
     /// Current time in nanoseconds. i64 gives ~292 years of range with no precision loss.
     time_in_nanoseconds: i64,
@@ -53,7 +53,7 @@ pub fn seconds_to_nanoseconds(seconds: f32) -> i64 {
     (seconds as f64 * NANOS_PER_SECOND as f64) as i64
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum TimestepMode {
     Realtime,
     /// Nanoseconds (not seconds) so accumulation stays precise integer arithmetic.
@@ -80,7 +80,7 @@ impl Default for TimestepMode {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct TimeMetadata {
     pub is_paused: bool,
     pub speed: f64,
