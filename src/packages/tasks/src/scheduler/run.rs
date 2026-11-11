@@ -150,8 +150,12 @@ impl Inner {
             for index in 0..count {
                 let inner = Arc::downgrade(self);
                 let lanes = self.lanes.clone();
-                let worker = std::thread::Builder::new()
-                    .name(format!("tasks-{lane:?}-{index}").to_lowercase())
+                let mut builder =
+                    std::thread::Builder::new().name(format!("tasks-{lane:?}-{index}").to_lowercase());
+                if let Some(stack_size) = config.worker_stack_size {
+                    builder = builder.stack_size(stack_size);
+                }
+                let worker = builder
                     .spawn(move || worker_loop(inner, lanes, lane))
                     .context("could not start a task worker thread")?;
                 lock(&self.workers).push(worker);

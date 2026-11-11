@@ -375,6 +375,7 @@ mod tests {
             let tasks = Tasks::new(tasks::Config {
                 cpu_workers: 1,
                 blocking_workers: 1,
+                worker_stack_size: None,
             })
             .unwrap();
             for ServerRequest { call, reply } in requests {

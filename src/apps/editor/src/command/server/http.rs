@@ -211,6 +211,7 @@ mod tests {
         Tasks::new(tasks::Config {
             cpu_workers: 0,
             blocking_workers: 0,
+            worker_stack_size: None,
         })
         .unwrap()
     }

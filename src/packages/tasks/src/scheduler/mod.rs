@@ -26,6 +26,9 @@ use web_time::Instant;
 pub struct Config {
     pub cpu_workers: usize,
     pub blocking_workers: usize,
+    /// In bytes, for every worker; `None` for the platform's default. For
+    /// work that recurses deeply, like naga's GLSL frontend.
+    pub worker_stack_size: Option<usize>,
 }
 
 impl Default for Config {
@@ -35,6 +38,7 @@ impl Default for Config {
         Self {
             cpu_workers: cores.saturating_sub(1).max(1),
             blocking_workers: 2,
+            worker_stack_size: None,
         }
     }
 }

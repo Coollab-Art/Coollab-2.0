@@ -52,6 +52,7 @@ fn block_on_awaits_a_task_run_by_a_worker() {
     let tasks = Tasks::new(Config {
         cpu_workers: 1,
         blocking_workers: 0,
+        worker_stack_size: None,
     })
     .unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -59,6 +60,35 @@ fn block_on_awaits_a_task_run_by_a_worker() {
     task.body = body(|_| async { Ok(42) });
     let handle = tasks.spawn(task).unwrap();
     assert_eq!(block_on(handle).unwrap(), 42);
+    tasks.shutdown();
+}
+
+/// Recurses deeper than the 8 MB `RUST_MIN_STACK` gives cargo's threads
+/// (`src/.cargo/config.toml`), which a worker without a stack size of its
+/// own would get too: a worker ignoring its configured size overflows.
+#[test]
+fn a_worker_has_the_stack_size_it_is_configured_with() {
+    const KIBIBYTES_DEEP: u64 = 16 * 1024;
+    fn recurse(depth: u64) -> u32 {
+        let frame = std::hint::black_box([0u8; 1024]);
+        if depth == 0 {
+            u32::from(frame[0])
+        } else {
+            recurse(depth - 1) + u32::from(frame[1])
+        }
+    }
+
+    let tasks = Tasks::new(Config {
+        cpu_workers: 1,
+        blocking_workers: 0,
+        worker_stack_size: Some(64 * 1024 * 1024),
+    })
+    .unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut task = probe("deep", Family::Visible, &log);
+    task.body = body(|_| async { Ok(recurse(KIBIBYTES_DEEP)) });
+    let handle = tasks.spawn(task).unwrap();
+    assert_eq!(block_on(handle).unwrap(), 0);
     tasks.shutdown();
 }
 
@@ -124,6 +154,7 @@ fn stress_a_cancel_always_reaches_a_task_being_polled() {
     let tasks = Tasks::new(Config {
         cpu_workers: 1,
         blocking_workers: 0,
+        worker_stack_size: None,
     })
     .unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -153,6 +184,7 @@ fn stress_tasks(cpu_workers: usize) -> Tasks {
     Tasks::new(Config {
         cpu_workers,
         blocking_workers: 1,
+        worker_stack_size: None,
     })
     .unwrap()
 }
@@ -586,6 +618,7 @@ fn moving_the_clock_wakes_a_worker_waiting_on_a_sleep() {
         Config {
             cpu_workers: 1,
             blocking_workers: 0,
+            worker_stack_size: None,
         },
         clock,
     )

@@ -143,6 +143,7 @@ pub(super) fn tasks() -> (Tasks, TestClock, Log) {
         Config {
             cpu_workers: 0,
             blocking_workers: 0,
+            worker_stack_size: None,
         },
         clock,
     )
