@@ -326,33 +326,12 @@ impl ImageData {
             mip_level_count: max_mip_levels(target_size),
         })?;
 
-        let destination_view = mip_view(&destination, 0);
-
-        // Clear destination first; the subsequent blit writes only `destination_rect`.
-        ctx.frame
-            .encoder()
-            .begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ImageData::resized_gpu()"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &destination_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-
         ctx.blit(
             &source.create_view(&Default::default()),
             &destination,
             BlitSettings {
                 destination_rect,
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 filter: filter.to_wgpu(),
                 source_is_srgb: false,
             },

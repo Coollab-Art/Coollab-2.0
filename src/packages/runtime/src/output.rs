@@ -118,6 +118,8 @@ impl Output for WindowOutput {
         };
         let settings = BlitSettings {
             destination_rect: preview_rect.0,
+            // Keeps the UI drawn around the preview.
+            load: wgpu::LoadOp::Load,
             filter: wgpu::FilterMode::Linear,
             source_is_srgb: true,
         };

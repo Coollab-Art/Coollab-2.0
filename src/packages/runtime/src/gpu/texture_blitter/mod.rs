@@ -16,9 +16,12 @@ use wgpu::{
 /// Where a blit writes and how it samples.
 #[derive(Debug, Clone, Copy)]
 pub struct BlitSettings {
-    /// The rect of the destination to write into; fragments outside it are left
-    /// untouched. Use `Rect::from_size(destination_size)` to fill the whole destination.
+    /// The rect of the destination to write into; fragments outside it keep what
+    /// `load` gave them. Use `Rect::from_size(destination_size)` to fill the whole destination.
     pub destination_rect: Rect<f32>,
+    /// What the destination holds before the blit: `Clear` also covers what lies
+    /// outside `destination_rect`, `Load` keeps it.
+    pub load: LoadOp<wgpu::Color>,
     /// How to interpolate between source texels.
     pub filter: FilterMode,
     /// When the source holds sRGB values *and* the destination format is sRGB,
@@ -33,6 +36,7 @@ impl BlitSettings {
     pub fn exact_copy(size: ImageSize) -> Self {
         Self {
             destination_rect: Rect::from_size(size),
+            load: LoadOp::Load,
             filter: FilterMode::Nearest,
             source_is_srgb: false,
         }
@@ -212,7 +216,7 @@ impl TextureBlitter {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: LoadOp::Load,
+                    load: settings.load,
                     store: StoreOp::Store,
                 },
             })],
