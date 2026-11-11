@@ -186,7 +186,9 @@ impl Error {
     }
 
     /// The first attachment of type `T`, on this error or, depth-first, on a
-    /// child.
+    /// child. Attachments are kept in the order they were attached, so when
+    /// callers up the stack attach `T` again, this is the innermost one:
+    /// choose among them with [`Self::find_all`].
     pub fn find<T: Any + Send + Sync>(&self) -> Option<&T> {
         self.find_all::<T>().into_iter().next()
     }
