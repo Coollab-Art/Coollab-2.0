@@ -244,10 +244,7 @@ impl IsfExpansion<'_> {
         };
         let reflected_layouts = reflect_bind_group_layouts(&[
             (first_vertex_module, wgpu::ShaderStages::VERTEX),
-            (
-                &compiled_passes.fragment[0],
-                wgpu::ShaderStages::FRAGMENT,
-            ),
+            (&compiled_passes.fragment[0], wgpu::ShaderStages::FRAGMENT),
         ])?;
         let layouts =
             BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{id_scope}'"));
@@ -259,8 +256,7 @@ impl IsfExpansion<'_> {
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one constant node.
         let vertex_end = graph.add_node(DtnConstant::new(IntValue(vertex_count.into())));
-        let vertex_shaders =
-            add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
+        let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
         let mut output: Option<OutputPin<DtyImage>> = None;
         for (pass_index, ((pass, fragment_module), (vertex_shader, vertex_reads))) in passes
             .iter()

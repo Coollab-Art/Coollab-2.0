@@ -150,8 +150,8 @@ impl Inner {
             for index in 0..count {
                 let inner = Arc::downgrade(self);
                 let lanes = self.lanes.clone();
-                let mut builder =
-                    std::thread::Builder::new().name(format!("tasks-{lane:?}-{index}").to_lowercase());
+                let mut builder = std::thread::Builder::new()
+                    .name(format!("tasks-{lane:?}-{index}").to_lowercase());
                 if let Some(stack_size) = config.worker_stack_size {
                     builder = builder.stack_size(stack_size);
                 }

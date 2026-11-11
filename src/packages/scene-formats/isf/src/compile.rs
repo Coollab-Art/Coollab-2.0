@@ -327,7 +327,9 @@ impl<T> Passes<T> {
                 .map(&mut transform)
                 .collect::<Result<_>>()?,
             vertex: match self.vertex {
-                VertexShaders::Shared(shader) => VertexShaders::Shared(Box::new(transform(*shader)?)),
+                VertexShaders::Shared(shader) => {
+                    VertexShaders::Shared(Box::new(transform(*shader)?))
+                }
                 VertexShaders::PerPass(shaders) => VertexShaders::PerPass(
                     shaders.into_iter().map(transform).collect::<Result<_>>()?,
                 ),
@@ -339,7 +341,9 @@ impl<T> Passes<T> {
         Passes {
             fragment: self.fragment.into_iter().map(&mut transform).collect(),
             vertex: match self.vertex {
-                VertexShaders::Shared(shader) => VertexShaders::Shared(Box::new(transform(*shader))),
+                VertexShaders::Shared(shader) => {
+                    VertexShaders::Shared(Box::new(transform(*shader)))
+                }
                 VertexShaders::PerPass(shaders) => {
                     VertexShaders::PerPass(shaders.into_iter().map(transform).collect())
                 }

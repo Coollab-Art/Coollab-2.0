@@ -1,8 +1,8 @@
-use super::TestRunConfig;
 use super::outcome::describe;
 use super::outcome::{TestOutcome, TestResult};
 use super::timing::TestTiming;
 use super::variant::run_single_variant;
+use super::{Machine, TestRunConfig};
 use crate::Result;
 use crate::RunMode;
 use crate::graph_dump::dump_graph;
@@ -12,18 +12,15 @@ use compiler::data_graph::ErasedDataNode;
 use compiler::expand;
 use compiler::ir::codegen;
 use indicatif::ProgressBar;
-use runtime::Runtime;
 use runtime::operations::prelude::{DataType, Module};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tasks::Tasks;
 use utils::user_error;
 
 pub(super) fn run_test(
-    runtime: &mut Runtime,
-    tasks: &Tasks,
+    machine: &mut Machine,
     mut test: TestDef,
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
@@ -62,8 +59,7 @@ pub(super) fn run_test(
             }
         };
         let (source_results, timing) = run_single_source(
-            runtime,
-            tasks,
+            machine,
             &test,
             source,
             role,
@@ -102,11 +98,10 @@ pub(super) enum ReferenceRole<'a> {
 
 /// Compiles one source and renders every variant with it. Returns its frame
 /// results and what it cost (benchmark mode only, see `run_single_variant`).
-/// The source is built and compiled in tasks on `tasks`' workers, as the
-/// editor compiles a graph; it renders on this thread.
+/// The source is built and compiled in tasks, as the editor compiles a
+/// graph; it renders on this thread.
 fn run_single_source(
-    runtime: &mut Runtime,
-    tasks: &Tasks,
+    machine: &mut Machine,
     test: &TestDef,
     source: Source,
     role: ReferenceRole<'_>,
@@ -131,7 +126,9 @@ fn run_single_source(
     // blackboard at render time. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
     let build_start = config.benchmark.then(Instant::now);
-    let built = tasks.run_and_wait(format!("Build {label}"), source.build_node);
+    let built = machine
+        .tasks
+        .run_and_wait(format!("Build {label}"), source.build_node);
     let build_duration = build_start.map(|start| start.elapsed());
     let data_node = match built {
         Ok(data_node) => data_node,
@@ -167,16 +164,17 @@ fn run_single_source(
     // Timed apart from the build: the graph dump and the checks between them
     // are not part of what compiling a test costs.
     let compile_start = config.benchmark.then(Instant::now);
-    let compiled = tasks.run_and_wait(format!("Compile {label}"), |_| async move {
-        codegen(&expand(data_node)?)
-    });
+    let compiled = machine
+        .tasks
+        .run_and_wait(format!("Compile {label}"), |_| async move {
+            codegen(&expand(data_node)?)
+        });
     let module = match compiled {
         Ok(module) => Arc::new(module),
         Err(message) => return fail_early(describe(&message)),
     };
-    let compile_duration = build_duration.map(|build| {
-        build + compile_start.map_or(Duration::ZERO, |start| start.elapsed())
-    });
+    let compile_duration = build_duration
+        .map(|build| build + compile_start.map_or(Duration::ZERO, |start| start.elapsed()));
 
     let source_run = SourceRun {
         test,
@@ -190,7 +188,7 @@ fn run_single_source(
     let mut variant_timings = Vec::new();
     for variant_index in 0..test.variants.len() {
         let (variant_results, variant_timing) = run_single_variant(
-            runtime,
+            &mut machine.runtime,
             &source_run,
             variant_index,
             config,

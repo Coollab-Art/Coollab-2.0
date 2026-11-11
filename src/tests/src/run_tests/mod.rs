@@ -28,6 +28,13 @@ use tasks::Tasks;
 use timing::{TestTiming, print_benchmark_results};
 use utils::Result;
 
+/// What a test runs on: the GPU it renders with, on this thread, and the
+/// workers it compiles on, which naga's GLSL frontend needs the stack of.
+pub(super) struct Machine {
+    pub(super) runtime: Runtime,
+    pub(super) tasks: Tasks,
+}
+
 /// Configuration shared by every layer of a test run. Built once in `main` and
 /// threaded by reference all the way down; the leaf comparison helpers take only
 /// the fields they need (`tmp_dir`) rather than the whole config.
@@ -63,16 +70,17 @@ pub fn run_tests(
 ) -> Result<(TestsSummary, HashSet<OsString>)> {
     let mut summary = TestsSummary::default();
     let mut all_timings: Vec<TestTiming> = Vec::new();
-    let mut runtime = Runtime::new_headless()?;
-    // A test compiles on these workers, naga's GLSL frontend included.
-    let tasks = Tasks::new(tasks::Config {
-        worker_stack_size: Some(NAGA_STACK_SIZE),
-        ..tasks::Config::default()
-    })?;
+    let mut machine = Machine {
+        runtime: Runtime::new_headless()?,
+        tasks: Tasks::new(tasks::Config {
+            worker_stack_size: Some(NAGA_STACK_SIZE),
+            ..tasks::Config::default()
+        })?,
+    };
     {
         // What a failure on another machine's GPU needs first.
-        let info = runtime.gpu().adapter.get_info();
-        let (caps, _) = runtime.memory_caps_and_use();
+        let info = machine.runtime.gpu().adapter.get_info();
+        let (caps, _) = machine.runtime.memory_caps_and_use();
         println!(
             "GPU: {} ({:?}, {:?}), cache caps: {} MiB on the GPU, {} MiB in RAM",
             info.name,
@@ -109,8 +117,7 @@ pub fn run_tests(
 
     for test in tests {
         let (results, timings) = run_test(
-            &mut runtime,
-            &tasks,
+            &mut machine,
             test,
             config,
             &progress_bar,
@@ -132,7 +139,7 @@ pub fn run_tests(
         progress_bar.finish_and_clear();
     }
 
-    tasks.shutdown();
+    machine.tasks.shutdown();
     if config.benchmark {
         print_benchmark_results(&all_timings);
     }

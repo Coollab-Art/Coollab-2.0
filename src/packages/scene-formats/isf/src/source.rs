@@ -184,9 +184,11 @@ mod tests {
             ..Config::default()
         })?;
         let isf = isf.clone();
-        let compiled = tasks.run_and_wait("compile", |task| async move {
-            isf.compile("a.fs", &task).await
-        });
+        let compiled =
+            tasks.run_and_wait(
+                "compile",
+                |task| async move { isf.compile("a.fs", &task).await },
+            );
         tasks.shutdown();
         compiled
     }

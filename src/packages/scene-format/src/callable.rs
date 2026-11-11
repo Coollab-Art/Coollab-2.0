@@ -9,8 +9,8 @@ use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tasks::{
-    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
-    Visibility, WhenUnwanted, is_cancelled,
+    Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
+    WhenUnwanted, is_cancelled,
 };
 use utils::{Error, OptionExt, Result};
 
@@ -91,7 +91,12 @@ impl CallableScene {
 
     /// A scene that does not load, for `error`: what a holder keeps for a
     /// scene it could not even make a source of, to show on its nodes.
-    pub fn unloadable(id: SceneId, name: impl Into<String>, source_hash: u64, error: Error) -> Self {
+    pub fn unloadable(
+        id: SceneId,
+        name: impl Into<String>,
+        source_hash: u64,
+        error: Error,
+    ) -> Self {
         let compile_error = error.clone();
         Self {
             id,
@@ -249,10 +254,7 @@ impl Task for CompileScene {
     }
 
     fn key(&self) -> Option<(TaskKey, KeyPolicy)> {
-        let key = format!(
-            "compile_scene/{}/{}",
-            self.scene.id, self.scene.source_hash
-        );
+        let key = format!("compile_scene/{}/{}", self.scene.id, self.scene.source_hash);
         Some((TaskKey(key), KeyPolicy::Dedup))
     }
 
