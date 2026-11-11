@@ -19,6 +19,8 @@ mod info;
 mod progress;
 mod queue;
 mod record;
+#[cfg(not(target_arch = "wasm32"))]
+mod run_and_wait;
 mod scheduler;
 mod slice;
 mod sync;

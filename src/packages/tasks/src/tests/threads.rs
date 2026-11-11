@@ -63,6 +63,31 @@ fn block_on_awaits_a_task_run_by_a_worker() {
     tasks.shutdown();
 }
 
+/// Its output is not `Clone`, which awaiting a handle would need, and a
+/// slice it starts runs on the same workers.
+#[test]
+fn run_and_wait_returns_what_the_work_returns() {
+    let tasks = Tasks::new(Config {
+        cpu_workers: 1,
+        blocking_workers: 0,
+        worker_stack_size: None,
+    })
+    .unwrap();
+    struct NotClone(u32);
+    let output = tasks
+        .run_and_wait("work", |task| async move {
+            let half = task.cpu(|| 21).await?;
+            Ok(NotClone(half * 2))
+        })
+        .unwrap();
+    assert_eq!(output.0, 42);
+    let failed = tasks.run_and_wait("failing", |_| async {
+        Err::<(), _>(utils::user_error!("it fails"))
+    });
+    assert!(failed.is_err());
+    tasks.shutdown();
+}
+
 /// Recurses deeper than the 8 MB `RUST_MIN_STACK` gives cargo's threads
 /// (`src/.cargo/config.toml`), which a worker without a stack size of its
 /// own would get too: a worker ignoring its configured size overflows.
