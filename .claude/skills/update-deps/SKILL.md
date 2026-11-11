@@ -42,11 +42,10 @@ Then **stop and let the user decide**.
 
 In this order, building (`cargo build`) after each group and fixing breakage before the next one:
 
-1. `cargo update`.
-2. Each chosen major bump, one coupled group at a time: `cargo upgrade --incompatible -p <crate>...`.
+1. The toolchain (the new `channel` in `src/rust-toolchain.toml`) and `cargo update`, built together: each rebuilds almost everything, so one build covers both. Fix the toolchain's new warnings (CI denies them), deprecations included.
+2. Each chosen major bump, one coupled group at a time: `cargo upgrade --incompatible -p <crate>...`. These builds are incremental, and one per group says which bump broke what.
 3. FFmpeg: `python src/packages/ffmpeg-prebuilt/update.py <major.minor>`, then the matching `ffmpeg-the-third`. It only builds with `runtime`'s `video` feature, so build that too.
-4. GitHub Action version bumps.
-5. The toolchain: the new `channel` in `src/rust-toolchain.toml`, then fix its new warnings (CI denies them) - deprecations included.
+4. GitHub Action version bumps, which need no build.
 
 A bump that brings in a new crate goes through the dependency rules of `guidelines/GENERAL.md` - check its license (`cargo tree -e normal -i <crate>`), copyleft is not acceptable.
 

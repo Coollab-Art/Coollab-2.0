@@ -4,7 +4,7 @@
 
 *Status: implemented.*
 
-Nothing kept the dependencies current: there was no dependabot or renovate, no written procedure, and the couplings were scattered across files. The naga fork has to match crates.io `wgpu`, the FFmpeg major ties to `ffmpeg-the-third`'s build metadata, and assimp is tied to `asset-importer-sys`. The user wanted regular updates that include merging upstream into our forks. They also wanted a changelog per dependency, with an assessment of which new features we could use. The result is `.claude/commands/update-deps.md`, plus a SessionStart hook (`.claude/hooks/update_deps_reminder.py`) that reminds once the last run is over 30 days old.
+Nothing kept the dependencies current: there was no dependabot or renovate, no written procedure, and the couplings were scattered across files. The naga fork has to match crates.io `wgpu`, the FFmpeg major ties to `ffmpeg-the-third`'s build metadata, and assimp is tied to `asset-importer-sys`. The user wanted regular updates that include merging upstream into our forks. They also wanted a changelog per dependency, with an assessment of which new features we could use. The result is the `/update-deps` skill (`.claude/skills/update-deps/SKILL.md`), plus a SessionStart hook (`.claude/hooks/update_deps_reminder.py`) that reminds once the last run is over 30 days old.
 
 ## Alternatives considered
 
@@ -22,5 +22,7 @@ So the command rebases each branch onto the release tag of the `wgpu` version be
 **Claude rebases and pushes the forks itself.** The user's standing rule is that Claude never commits. The options offered were: Claude prepares the rebase and the user pushes, the user runs all the fork git, or Claude does it all. The user chose the last. The exception covers the `Coollab-Art` fork repos only, always with `--force-with-lease`. In the main repo, the bumped submodule pointer is still left for the user to stage.
 
 **assimp gets a `Coollab-Art/assimp` fork.** Rebasing carried branches and pushing the result needs a repo we can push to, and Killian's is not one. This reverses the call recorded in `153-Assimp Build.md`; the details are there. The other two options offered were to only *check* assimp (report upstream progress and wait for the patch to land), or to leave it out of the workflow.
+
+**The toolchain and `cargo update` share the first build; each major bump gets its own, vs. one build for everything.** *(2026 November 11)* The first run built the lockfile bump (10 min 53 s, since it touches `syn`, `libc`, `serde_json` and the `windows` crates), then three major bumps (1 min 29 s), then the toolchain (a full rebuild again). The user proposed applying every update before a single build. Measured, most of the saving is in pairing the two changes that each rebuild almost everything; the build per major group is incremental, and it is what pinned sysinfo 0.40's `System::new` returning a `Result`, which its changelog never mentioned, on sysinfo. It also keeps each commit a state that built.
 
 **The npm side is out of scope.** `website/` and `src/tests/isf-reference-compare/` were in the first draft. The user dropped them ("i don't really care about the website and that tooling"). The command says so, so that a later edit doesn't add them back.
