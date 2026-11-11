@@ -13,8 +13,9 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::path::PathBuf;
 
-/// A scene as the project stores it.
-pub struct SceneInProject {
+/// A scene as the project holds it; its graph as the canvas shows it by
+/// default.
+pub struct SceneInProject<G = GraphSource> {
     pub(super) name: String,
     /// What it is filed under: what folders are for the user - `"Clips/Day 1"`.
     pub(super) tags: BTreeSet<String>,
@@ -24,16 +25,18 @@ pub struct SceneInProject {
     /// `None` for what the user authored, moved in or linked: nothing to
     /// update it from.
     pub(super) origin: Option<Origin>,
-    pub(super) source: SceneSource,
+    pub(super) source: SceneSource<G>,
 }
 
 /// What a scene is made of: a graph is the editor's own, mergeable
 /// structure; a file's source is what its format holds, replaced whole, its
-/// files located at the project's assets. Not generic over where files are,
-/// as a library's sources are: only the project holds graphs today. See
-/// `214-Scene Formats.md`.
-pub enum SceneSource {
-    Graph(GraphSource),
+/// files located at the project's assets. Generic over the form of its graph:
+/// parsed as the canvas shows it (`GraphSource`), or as the Loro document
+/// holds it, its nodes unparsed (`store::StoredGraph`). Not generic over
+/// where files are, as a library's sources are: only the project holds
+/// graphs today. See `214-Scene Formats.md`.
+pub enum SceneSource<G = GraphSource> {
+    Graph(G),
     File(FileSource<AssetId>),
 }
 
@@ -88,7 +91,7 @@ pub struct NewVersion {
     pub source: FileSource<FileOnDisk>,
 }
 
-impl SceneInProject {
+impl<G> SceneInProject<G> {
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -110,7 +113,7 @@ impl SceneInProject {
         self.source.file_source()
     }
 
-    pub fn graph_source(&self) -> Option<&GraphSource> {
+    pub fn graph_source(&self) -> Option<&G> {
         match &self.source {
             SceneSource::Graph(graph) => Some(graph),
             SceneSource::File(_) => None,
@@ -131,7 +134,7 @@ impl SceneInProject {
     }
 }
 
-impl SceneSource {
+impl<G> SceneSource<G> {
     /// Its source, for a scene read from a file.
     pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
         match self {

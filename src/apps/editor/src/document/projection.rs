@@ -2,7 +2,7 @@
 //! every edit, undo and merge ends with.
 
 use super::callable::refresh_callable_scenes;
-use super::store::{StoredGraph, StoredSource};
+use super::store::StoredGraph;
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
 };
@@ -45,7 +45,7 @@ impl Document {
         }
         // A node now in another scene leaves the one it was in first.
         for (scene_id, scene) in &stored {
-            let StoredSource::Graph(graph) = &scene.source else {
+            let Some(graph) = scene.graph_source() else {
                 continue;
             };
             for node in graph.nodes.keys() {
@@ -65,7 +65,7 @@ impl Document {
         }
 
         for (id, stored_scene) in stored {
-            let store::StoredScene {
+            let SceneInProject {
                 name,
                 tags,
                 follows_origin,
@@ -77,8 +77,8 @@ impl Document {
                 .get(&id)
                 .is_some_and(|previous| previous.name != name);
             let source = match source {
-                StoredSource::File(source) => SceneSource::File(source),
-                StoredSource::Graph(graph) => {
+                SceneSource::File(source) => SceneSource::File(source),
+                SceneSource::Graph(graph) => {
                     let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
                     SceneSource::Graph(projected)
                 }

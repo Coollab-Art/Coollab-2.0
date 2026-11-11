@@ -83,7 +83,7 @@ pub(super) fn refresh_callable_scenes(
 ) -> BTreeSet<SceneId> {
     let mut changed = remove_gone_scenes(callable_scenes, stored);
     for (id, scene) in stored {
-        let Some(source) = scene.source.file_source() else {
+        let Some(source) = scene.file_source() else {
             continue;
         };
         let source_hash = source_hash(&scene.name, source, assets);
@@ -110,7 +110,7 @@ fn remove_gone_scenes(
         .filter(|id| {
             stored
                 .get(id)
-                .and_then(|scene| scene.source.file_source())
+                .and_then(|scene| scene.file_source())
                 .is_none()
         })
         .collect();

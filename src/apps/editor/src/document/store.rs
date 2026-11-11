@@ -14,7 +14,10 @@
 //! `207-Project Document and Sync.md`, `208-Project Assets.md` and
 //! `211-Scenes and Library Copies.md`.
 
-use super::{Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, SceneId};
+use super::{
+    Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, SceneId, SceneInProject,
+    SceneSource,
+};
 use coollab_scenes::FileSource;
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
@@ -52,18 +55,7 @@ const FOLLOWS_ORIGIN: &str = "follows_origin";
 /// A scene as the document holds it, a graph's nodes unparsed: comparing one
 /// with what was projected last tells whether it changed, without parsing
 /// it.
-pub(super) struct StoredScene {
-    pub name: String,
-    pub tags: BTreeSet<String>,
-    pub follows_origin: bool,
-    pub origin: Option<Origin>,
-    pub source: StoredSource,
-}
-
-pub(super) enum StoredSource {
-    Graph(StoredGraph),
-    File(FileSource<AssetId>),
-}
+pub(super) type StoredScene = SceneInProject<StoredGraph>;
 
 pub(super) struct StoredGraph {
     /// Where it sits among the graphs: they are listed by increasing order.
@@ -71,16 +63,6 @@ pub(super) struct StoredGraph {
     pub nodes: BTreeMap<NodeId, serde_json::Value>,
     /// Those whose nodes are gone included, for the caller to leave out.
     pub wires: BTreeSet<Wire<NodeId>>,
-}
-
-impl StoredSource {
-    /// Its source, for a scene read from a file.
-    pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
-        match self {
-            StoredSource::Graph(_) => None,
-            StoredSource::File(source) => Some(source),
-        }
-    }
 }
 
 /// A scene's fields, as the Loro map holds them.
@@ -435,7 +417,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 order,
                 nodes,
                 wires,
-            } => StoredSource::Graph(StoredGraph {
+            } => SceneSource::Graph(StoredGraph {
                 order,
                 nodes: nodes
                     .into_iter()
@@ -446,7 +428,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                     .map(|(key, source)| parse_wire(&key, source))
                     .collect::<Result<_>>()?,
             }),
-            SourceFields::File { source } => StoredSource::File(source),
+            SourceFields::File { source } => SceneSource::File(source),
             SourceFields::Unread => {
                 return Err(user_error!(
                     "the scene '{}' was saved by another version of Coollab, and this one cannot read it",
@@ -455,7 +437,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 .fix("open the project with the version of Coollab that saved it, remove the scene there, and add it again here"));
             }
         };
-        let scene = StoredScene {
+        let scene = SceneInProject {
             name: fields.name,
             tags: fields.tags.into_keys().collect(),
             follows_origin: fields.follows_origin,
