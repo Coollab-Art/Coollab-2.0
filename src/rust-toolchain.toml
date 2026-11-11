@@ -1,7 +1,7 @@
 # The Rust version every build uses, here and in CI, so a new stable release can't
 # fail CI with warnings the dev machine hasn't seen yet. Bumped by `/update-deps`.
 [toolchain]
-channel = "1.99.0"
+channel = "1.99.1"
 components = ["clippy", "rustfmt"]
 # `scripts/check_browser_build.py` builds for the browser.
 targets = ["wasm32-unknown-unknown"]
