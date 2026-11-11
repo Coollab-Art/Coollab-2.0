@@ -2,4 +2,3 @@
 
 - A codegen error names the shader, not the node, so the `Compile` status gets a generic fix instead of a location: mapping it back needs provenance through expand (a `TODO(Compiler)` in `editor_state/graph.rs`). See [[Compiler]].
 - The debug-build log path reads `apps/editor/../../../user-data/machine/logs/...`; normalize it once a path helper exists in `utils`.
-- `utils::Error::find` returns the innermost attachment of a type, so an `AuthoredId` attached by an outer call is not the one found: the editor's `node_of` walks `find_all().rev()` to take the outermost id belonging to its graph (`231-Callees Compiled by the Compiler.md`). Should `find` return the outermost, which is usually the caller's view, or should callers say which they want?
