@@ -316,7 +316,10 @@ fn the_wake_hook_names_each_lane_that_gets_work() {
     let woken: Arc<Mutex<Vec<Lane>>> = Arc::new(Mutex::new(Vec::new()));
     tasks.set_wake_hook({
         let woken = woken.clone();
-        move |lane| lock(&woken).push(lane)
+        move |wake| match wake {
+            Wake::LaneGotWork(lane) => lock(&woken).push(lane),
+            Wake::TaskEnded => {}
+        }
     });
     let mut task = probe("task", Family::Visible, &log);
     task.body = body(|task| async move {
@@ -334,6 +337,31 @@ fn the_wake_hook_names_each_lane_that_gets_work() {
         *lock(&woken),
         [Lane::Cpu, Lane::Gpu, Lane::Cpu, Lane::Main, Lane::Cpu]
     );
+}
+
+#[test]
+fn the_wake_hook_is_told_each_time_a_task_ends() {
+    let (tasks, _, log) = tasks();
+    let ended = Arc::new(Mutex::new(0));
+    tasks.set_wake_hook({
+        let ended = ended.clone();
+        move |wake| {
+            if wake == Wake::TaskEnded {
+                *lock(&ended) += 1;
+            }
+        }
+    });
+    let done = tasks.spawn(probe("done", Family::Visible, &log)).unwrap();
+    let mut failing = probe("failing", Family::Visible, &log);
+    failing.body = body(|_| async { Err(utils::user_error!("it failed")) });
+    let failing = tasks.spawn(failing).unwrap();
+    let cancelled = tasks.spawn(probe("cancelled", Family::Visible, &log)).unwrap();
+    tasks.cancel(cancelled.id());
+    poll_all(&tasks, Lane::Cpu);
+    assert!(matches!(done.try_end(), Some(TaskEnd::Done(_))));
+    assert!(matches!(failing.try_end(), Some(TaskEnd::Failed(_))));
+    assert!(matches!(cancelled.try_end(), Some(TaskEnd::Cancelled)));
+    assert_eq!(*lock(&ended), 3);
 }
 
 #[test]

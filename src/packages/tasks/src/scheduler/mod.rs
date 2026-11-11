@@ -73,7 +73,16 @@ pub struct TasksToHandleBeforeQuitting {
 /// Where "now" comes from. Injected so tests and tools drive time by hand.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-type WakeHook = Box<dyn Fn(Lane) + Send + Sync>;
+/// Why the wake hook is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wake {
+    /// The lane got work, which only its owner's poll will run.
+    LaneGotWork(Lane),
+    /// A task ended, so a frame reading `TaskHandle::try_end` has an answer.
+    TaskEnded,
+}
+
+type WakeHook = Box<dyn Fn(Wake) + Send + Sync>;
 type EventHook = Box<dyn Fn(TaskInfo) + Send + Sync>;
 
 /// Finished tasks kept for the monitor.
@@ -101,8 +110,8 @@ pub(crate) struct Inner {
     /// `withdraw` or `cancel`, which take it again.
     keyed: Mutex<HashMap<(TypeId, TaskKey), KeyedEntry>>,
     next_id: AtomicU64,
-    /// Told whenever a lane gets work, so the app can request a frame for
-    /// the lanes it polls.
+    /// Told whenever a lane gets work and whenever a task ends, so the app
+    /// can request a frame for the lanes it polls and for the ends it reads.
     wake_hook: OnceLock<WakeHook>,
     /// Told when a task is spawned and when it ends, for clients following
     /// the registry from outside (`GET /events`).
@@ -162,10 +171,11 @@ impl Tasks {
         self.0.poll(lane, resource, budget)
     }
 
-    /// Called, from any thread, whenever a lane gets work. The editor requests
-    /// a repaint for the Main and Gpu lanes, which only its frame polls. Set
-    /// once; a second hook is ignored.
-    pub fn set_wake_hook(&self, hook: impl Fn(Lane) + Send + Sync + 'static) {
+    /// Called, from any thread, whenever a lane gets work and whenever a task
+    /// ends. The editor requests a repaint for the Main and Gpu lanes, which
+    /// only its frame polls, and for every end, which its frame reads with
+    /// `try_end`. Set once; a second hook is ignored.
+    pub fn set_wake_hook(&self, hook: impl Fn(Wake) + Send + Sync + 'static) {
         let _ = self.0.wake_hook.set(Box::new(hook));
     }
 
@@ -397,6 +407,11 @@ impl Inner {
         let awaited = record.is_awaited();
         deliver();
         record.finish(state, error, self.now());
+        // After the record turned terminal, so the frame it asks for finds
+        // `try_end` answering.
+        if let Some(hook) = self.wake_hook.get() {
+            hook(Wake::TaskEnded);
+        }
         if state == TaskState::Failed && !awaited {
             let mut unread = lock(&self.unread_failures);
             unread.push_back(record.snapshot(self.now()));

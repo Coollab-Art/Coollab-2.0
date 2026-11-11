@@ -2,7 +2,7 @@
 //! one poll of an entry, and the worker threads that poll the Cpu and
 //! Blocking lanes.
 
-use super::{Budget, Inner, PollOutcome};
+use super::{Budget, Inner, PollOutcome, Wake};
 use crate::queue::Entry;
 use crate::record::Record;
 use crate::slice::SliceRun;
@@ -48,7 +48,7 @@ impl Inner {
         let lane = entry.lane();
         self.lanes.get(lane).push(entry);
         if let Some(hook) = self.wake_hook.get() {
-            hook(lane);
+            hook(Wake::LaneGotWork(lane));
         }
     }
 
