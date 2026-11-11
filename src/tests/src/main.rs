@@ -103,6 +103,7 @@ fn run() -> Result<ExitCode> {
         .context("Failed to set the working directory to the crate root")?;
 
     let args = parse_cli_args()?;
+    let scope_recorder = start_recording_scopes(&args);
 
     // Resolve paths relative to the crate root (where Cargo.toml is).
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -236,6 +237,9 @@ fn run() -> Result<ExitCode> {
     }
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
+    if let Some(recorder) = scope_recorder {
+        write_recorded_scopes(&recorder, &args);
+    }
 
     let tmp_dir_link = utils::file_link_in_terminal(&tmp_dir);
     let tmp_message = match args.run_mode {
@@ -269,4 +273,33 @@ fn run() -> Result<ExitCode> {
     }
 
     Ok(ExitCode::SUCCESS)
+}
+
+/// With `--profile-scopes` or `--trace-out`, the recorder timing every scope
+/// from now on, installed as the global subscriber: the tests app has no
+/// other.
+fn start_recording_scopes(args: &parse_cli_args::Args) -> Option<benchmark::ScopeRecorder> {
+    if args.profile_scopes.is_none() && args.trace_out.is_none() {
+        return None;
+    }
+    use tracing_subscriber::layer::SubscriberExt;
+    let recorder = benchmark::ScopeRecorder::new();
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(recorder.layer()))
+        .expect("the tests app installs no other subscriber");
+    recorder.start(args.trace_out.is_some());
+    Some(recorder)
+}
+
+fn write_recorded_scopes(recorder: &benchmark::ScopeRecorder, args: &parse_cli_args::Args) {
+    let report = recorder.stop().expect("the recording started with the run");
+    if let Some(path) = &args.profile_scopes {
+        let json = serde_json::to_string_pretty(&report).expect("a scope report serializes");
+        std::fs::write(path, json).expect("--profile-scopes names a writable file");
+        println!("Scope statistics written to {}", path.display());
+    }
+    if let Some(path) = &args.trace_out {
+        let trace = report.chrome_trace().expect("the recording kept its trace");
+        std::fs::write(path, trace).expect("--trace-out names a writable file");
+        println!("Trace written to {}", path.display());
+    }
 }

@@ -10,6 +10,8 @@ pub struct Args {
     pub refs_override: Option<PathBuf>,
     pub verbose: bool,
     pub benchmark: bool,
+    pub profile_scopes: Option<PathBuf>,
+    pub trace_out: Option<PathBuf>,
     pub graph_dump: Option<usize>,
     pub graph_ignore: Vec<String>,
 }
@@ -75,6 +77,17 @@ struct Cli {
     #[arg(long)]
     benchmark: bool,
 
+    /// Time every scope while the tests run (each executed op, task slice,
+    /// compile phase), and write their statistics per scope and thread to
+    /// FILE, as JSON (`guidelines/profiling.md`)
+    #[arg(long, value_name = "FILE")]
+    profile_scopes: Option<PathBuf>,
+
+    /// Write a trace of every scope to FILE, in the Chrome trace format that
+    /// ui.perfetto.dev opens
+    #[arg(long, value_name = "FILE")]
+    trace_out: Option<PathBuf>,
+
     /// Print each test name as it runs
     #[arg(long, short)]
     verbose: bool,
@@ -123,6 +136,8 @@ pub fn parse_cli_args() -> Result<Args> {
         refs_override,
         verbose: cli.verbose,
         benchmark: cli.benchmark,
+        profile_scopes: cli.profile_scopes,
+        trace_out: cli.trace_out,
         graph_dump: cli.graph,
         graph_ignore: cli
             .graph_ignore

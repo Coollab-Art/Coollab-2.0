@@ -7126,6 +7126,7 @@ dependencies = [
 name = "tests"
 version = "0.0.0"
 dependencies = [
+ "benchmark",
  "clap",
  "colored",
  "compiler",
@@ -7136,6 +7137,7 @@ dependencies = [
  "isf",
  "json5",
  "naga 30.0.1",
+ "profiling",
  "runtime",
  "scene-format",
  "serde",
@@ -7143,6 +7145,8 @@ dependencies = [
  "shadertoy",
  "strum",
  "tasks",
+ "tracing",
+ "tracing-subscriber",
  "utils",
  "values",
  "variables",
