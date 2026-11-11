@@ -42,42 +42,43 @@ pub fn system_info() -> String {
     let _ = writeln!(out, "time zone: UTC{}", chrono::Local::now().format("%:z"));
     {
         use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
-        let system = System::new_with_specifics(
-            RefreshKind::nothing()
-                .with_cpu(CpuRefreshKind::nothing())
-                .with_memory(MemoryRefreshKind::nothing().with_ram()),
-        );
+        let or_unknown = |result: Result<String, sysinfo::Error>| {
+            result.unwrap_or_else(|error| format!("unknown ({error})"))
+        };
         let _ = writeln!(
             out,
             "os: {} {} (kernel {}), {}",
-            System::name().unwrap_or_else(|_| std::env::consts::OS.to_owned()),
-            System::os_version().unwrap_or_default(),
-            System::kernel_version().unwrap_or_default(),
+            or_unknown(System::name()),
+            or_unknown(System::os_version()),
+            or_unknown(System::kernel_version()),
             std::env::consts::ARCH
         );
-        let _ = writeln!(
-            out,
-            "cpu: {}, {} cores",
-            match &system {
-                Ok(system) => system
+        let (cpu_brand, ram) = match System::new_with_specifics(
+            RefreshKind::nothing()
+                .with_cpu(CpuRefreshKind::nothing())
+                .with_memory(MemoryRefreshKind::nothing().with_ram()),
+        ) {
+            Ok(system) => (
+                system
                     .cpus()
                     .first()
                     .map(|cpu| cpu.brand().trim().to_owned())
                     .unwrap_or_else(|| "unknown".to_owned()),
-                Err(error) => format!("unknown ({error})"),
-            },
+                format!(
+                    "{:.1} GiB",
+                    system.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0)
+                ),
+            ),
+            Err(error) => (format!("unknown ({error})"), format!("unknown ({error})")),
+        };
+        let _ = writeln!(
+            out,
+            "cpu: {cpu_brand}, {} cores",
             std::thread::available_parallelism()
                 .map(|cores| cores.get())
                 .unwrap_or(0)
         );
-        let _ = match &system {
-            Ok(system) => writeln!(
-                out,
-                "ram: {:.1} GB",
-                system.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0)
-            ),
-            Err(error) => writeln!(out, "ram: unknown ({error})"),
-        };
+        let _ = writeln!(out, "ram: {ram}");
     }
     let _ = writeln!(
         out,

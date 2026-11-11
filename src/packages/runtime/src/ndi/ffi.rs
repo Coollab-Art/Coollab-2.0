@@ -1,6 +1,8 @@
-/// Raw FFI types and function signatures matching the NDI SDK C headers.
-/// All unsafe code for NDI interop is confined to this module.
-/// See `63-NDI Output.md`.
+//! Raw FFI types and function signatures matching the NDI SDK C headers.
+//! All unsafe code for NDI interop is confined to this module.
+//! See `63-NDI Output.md`.
+
+use crate::prelude::Result;
 use std::ffi::{c_char, c_int, c_void};
 use std::os::raw::c_float;
 
@@ -59,7 +61,7 @@ pub struct NdiFunctions {
 impl NdiFunctions {
     /// # Safety
     /// The library must be the NDI runtime library with the expected ABI.
-    pub unsafe fn load(lib: &libloading::Library) -> crate::prelude::Result<Self> {
+    pub unsafe fn load(lib: &libloading::Library) -> Result<Self> {
         unsafe {
             Ok(Self {
                 initialize: *lib.get(c"NDIlib_initialize")?,

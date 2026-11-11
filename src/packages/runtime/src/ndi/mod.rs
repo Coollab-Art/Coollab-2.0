@@ -77,7 +77,9 @@ impl NdiLibrary {
         let lib = unsafe { libloading::Library::new(path) }
             .with_context(|| format!("Failed to load NDI runtime from {}", path.display()))?;
         // SAFETY: We just loaded the NDI runtime library and are loading its symbols.
-        let functions = unsafe { NdiFunctions::load(&lib)? };
+        let functions = unsafe { NdiFunctions::load(&lib) }
+            .with_context(|| format!("{} is not a compatible NDI runtime", path.display()))
+            .fix("install the NDI Runtime from ndi.video")?;
         let initialized = unsafe { (functions.initialize)() };
         if !initialized {
             return Err(user_error!("NDI initialization failed"));
