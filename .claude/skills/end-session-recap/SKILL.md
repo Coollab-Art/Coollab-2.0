@@ -65,7 +65,7 @@ At the recap of one step of a multi-step plan, step 2's dispatch and step 4's "m
 
 ## 4. Test sweep
 
-1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests -- --ignore-group "_extras*"` from `src/`. Treat a failure as a judgment call per AGENTS.md - ask the user before refreshing references. At the recap of one step of a multi-step plan, run only the groups or tests the step has a reason to have moved (none if nothing could move a pixel); the full suite runs at the plan's last recap.
+1. **Run the test suite if it wasn't already run this session** and the work touched `compiler`, `runtime`, or anything else that could change test output. Use `cargo run -p tests -- --ignore-group "_extras*"` from `src/`. Treat a failure as a judgment call per `guidelines/GENERAL.md` - a reference refreshed for an intended change is reported to the user. At the recap of one step of a multi-step plan, run only the groups or tests the step has a reason to have moved (none if nothing could move a pixel); the full suite runs at the plan's last recap.
 2. **Ask yourself: "Are there more tests worth adding for the work that landed?"** Especially for compiler-side `Function` assertions or snapshot tests for new ISF/runtime features. If yes, add them before wrapping the recap.
 
 ## 5. Code review

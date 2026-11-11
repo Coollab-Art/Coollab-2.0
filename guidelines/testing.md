@@ -78,7 +78,7 @@ Any test folder can hold a `config.json5` listing variants, each getting its own
 A failing test is a judgment call, per `GENERAL.md`. On top of that:
 
 - **A test that differs between CI's GPUs is a shader to make deterministic, not a reference to refresh** - see "Writing shaders that render the same on every GPU" in `guidelines/glsl.md`.
-- **ISF snapshot tests are reference-matched, not arbitrary** - Coollab must visually match the reference ISF implementation. Visible image diffs are regressions, never reference updates. Only sub-perceptual changes (a handful of pixels with near-zero channel difference) are acceptable, and even those must be surfaced to the user before refreshing the ref
+- **ISF snapshot tests are reference-matched, not arbitrary** - Coollab must visually match the reference ISF implementation. Visible image diffs are regressions, never reference updates. Only sub-perceptual changes (a handful of pixels with near-zero channel difference) are acceptable, and even those are named to the user when the ref is refreshed
 - **Model refs are ours, and are mostly only a regression baseline.** `refs/` holds what our 3D renderer currently produces, flaws included, so a model test going red means "something moved", not "we got it wrong". The renders we are *aiming* at are the upstream Khronos ones in `refs-gltf/`, compared on demand with `--refs-override`. A green line there is a chore: the test graduates, in the two steps the README's [foreign reference set](../src/tests/README.md#comparing-against-a-foreign-reference-set) section gives - skipping the second leaves a "validated" baseline that was never validated.
 
 ## Don't forget unit tests
