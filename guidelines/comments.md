@@ -21,10 +21,6 @@ Doc comments describe *what* and *why*, not *how*. Implementation details go in 
 - **Each crate's entry point gets a `//!` block** (`lib.rs` for libraries, `main.rs` for apps) with one paragraph of orientation: what the crate or app is for, the main entry point or pattern, optional pointer to a relevant Post-Mortem - and nothing more. Not a usage / how-to-run guide, and not a feature or per-section rundown that duplicates the comments living next to the code.
 - **A non-entry module `//!` is optional and must earn its place** - say what the module is for conceptually, or surface a non-obvious relationship the code doesn't show (e.g. "generic compat lives in `glsl_utils::apply_foreign_glsl_fixes`"), and nothing more. Never list the module's own items or restate what each does - the code is that listing. Post-mortem pointers belong on the relevant function, not duplicated in the module header. If there's nothing to add beyond what the items already show, write no `//!` at all.
 
-## Gotchas
-
-- **Never start a wrapped doc-comment line with `- `.** Rustdoc parses the block as markdown, so a continuation line beginning with a dash becomes a list item and `clippy::doc_lazy_continuation` fires. It bites when a mid-sentence em-dash-style aside happens to wrap onto its own line - reword or move the dash off the line start.
-
 ## Regular comments (`//`)
 
 - Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
