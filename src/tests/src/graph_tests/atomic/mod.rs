@@ -18,6 +18,7 @@ graph_tests!(
         test_from_variable,
     },
     load_image_no_file,
+    resize_gpu_image,
     resize_image,
     resize_image_fixed,
     state_delay,
