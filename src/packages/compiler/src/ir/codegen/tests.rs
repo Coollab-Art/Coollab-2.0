@@ -1,10 +1,10 @@
 use super::*;
 use crate::Signature;
-use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use crate::data_graph::DataGraph;
 use crate::data_graph::ErasedDataNode;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::pin::{OutputPin, TypedAtConstruction};
+use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::wgpu;
 use std::num::NonZeroUsize;
 use std::sync::Arc;

@@ -254,8 +254,8 @@ fn workgroup_count_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_utils::codegen_blocking;
     use crate::image::DtnLoadImage;
+    use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
     use values::prelude::{FloatValue, IntValue, PathValue};
 

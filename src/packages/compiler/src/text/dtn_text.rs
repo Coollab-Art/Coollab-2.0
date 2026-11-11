@@ -186,7 +186,10 @@ mod tests {
             let text = wired(markup, &mut graph);
             let image = graph.add_node(text).unwrap();
             graph.set_output(image);
-            assert!(codegen_blocking(&graph).is_ok(), "{markup:?} failed to codegen");
+            assert!(
+                codegen_blocking(&graph).is_ok(),
+                "{markup:?} failed to codegen"
+            );
         }
     }
 

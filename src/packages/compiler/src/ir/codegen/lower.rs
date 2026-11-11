@@ -293,7 +293,10 @@ impl Lower for DtnCall {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let compiled = self.callee().compiled().map_err(|error| self.at_node(error))?;
+        let compiled = self
+            .callee()
+            .compiled()
+            .map_err(|error| self.at_node(error))?;
         self.verify_module_matches(&compiled.module)?;
         codegen.warnings.extend(
             compiled

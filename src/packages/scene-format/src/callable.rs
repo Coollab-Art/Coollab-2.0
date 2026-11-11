@@ -195,10 +195,10 @@ mod tests {
     use compiler::data_graph::DataGraph;
     use compiler::ir::DtnConstant;
     use compiler::pin::OutputPinSpec;
+    use runtime::operations::Module;
     use runtime::operations::prelude::DataType;
     use serde::{Deserialize, Serialize};
     use std::path::Path;
-    use runtime::operations::Module;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
     use values::prelude::FloatValue;

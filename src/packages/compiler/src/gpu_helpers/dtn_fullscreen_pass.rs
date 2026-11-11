@@ -208,8 +208,8 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
 mod tests {
     use super::*;
     use crate::gpu_helpers::DtnInitialColorAttachment;
-    use crate::test_utils::codegen_blocking;
     use crate::image::DtnLoadImage;
+    use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{MipmapMode, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 

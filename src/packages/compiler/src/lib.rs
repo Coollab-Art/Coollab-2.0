@@ -54,8 +54,6 @@
 extern crate self as compiler;
 
 mod callee;
-#[cfg(test)]
-mod test_utils;
 mod color_spaces;
 mod compile;
 mod convert;
@@ -65,6 +63,8 @@ mod load_file;
 mod parsing;
 mod plug_inputs;
 mod signature;
+#[cfg(test)]
+mod test_utils;
 
 pub mod data_graph;
 pub mod gpu_helpers;
