@@ -13,10 +13,14 @@ xtask = "run -p xtask --"
 ASSIMP_DIR = {value = "../src-external/assimp", relative = true}
 # Turns Draco on. See the file itself for why it has to go through a toolchain file.
 CMAKE_TOOLCHAIN_FILE = {value = ".cargo/assimp-draco-toolchain.cmake", relative = true}
+# naga's GLSL frontend recurses deeply (`glsl_utils::NAGA_STACK_SIZE`). The apps give
+# their task workers that stack; this gives it to the threads cargo runs unit tests on,
+# which compile GLSL directly. 8 MB, like `NAGA_STACK_SIZE`.
+RUST_MIN_STACK = "8388608"
 
 
 [target.wasm32-unknown-unknown]
-# naga's GLSL parser recurses deeply on large shaders. Natively it gets an 8 MB
-# thread of its own (`compiler/src/glsl/to_naga.rs`); a browser has no threads,
-# so the whole module gets that stack instead.
+# naga's GLSL parser recurses deeply on large shaders. Natively it runs on a task
+# worker given `glsl_utils::NAGA_STACK_SIZE`; a browser polls every lane on its main
+# thread, so the whole module gets that stack instead (8 MB).
 rustflags = ["-C", "link-arg=-zstack-size=8388608"]

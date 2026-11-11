@@ -4,43 +4,16 @@
 use naga::front::glsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 use utils::{Result, ResultExt, user_error};
-#[cfg(not(target_arch = "wasm32"))]
-use utils::{internal_error, panic_message};
 
+/// The stack naga's GLSL frontend needs: it recurses deeply, and a large
+/// shader overflows a thread's default (1 MB for Windows' main thread, 2 MB
+/// for another). What the apps give their task workers, and what the wasm
+/// target's main thread gets (`src/.cargo/config.toml`).
+pub const NAGA_STACK_SIZE: usize = 8 * 1024 * 1024;
+
+/// Must run on a thread with [`NAGA_STACK_SIZE`] of stack: a task worker
+/// configured with it, or a browser's main thread.
 pub fn glsl_to_naga_module(
-    glsl_code: &str,
-    shader_stage: naga::ShaderStage,
-    defines: naga::FastHashMap<String, String>,
-) -> Result<naga::Module> {
-    // naga's GLSL parser uses deep recursion that can overflow the default thread stack
-    // on large shaders. We run it on a thread with a larger stack to avoid this.
-    // 8 MB stack - enough for very large shaders (default is typically 1-2 MB)
-    // A browser has no threads: there it runs inline, on the stack size set for
-    // the wasm target in `src/.cargo/config.toml` (`189-Browser Build Check.md`).
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        const STACK_SIZE: usize = 8 * 1024 * 1024;
-
-        let glsl_code = glsl_code.to_owned();
-        let handle = std::thread::Builder::new()
-            .stack_size(STACK_SIZE)
-            .spawn(move || parse_and_validate(&glsl_code, shader_stage, defines))
-            .context("failed to spawn the GLSL compilation thread")?;
-
-        handle.join().map_err(|panic| {
-            internal_error!(
-                "the GLSL compilation thread panicked: {}",
-                panic_message(&*panic)
-            )
-        })?
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        parse_and_validate(glsl_code, shader_stage, defines)
-    }
-}
-
-fn parse_and_validate(
     glsl_code: &str,
     shader_stage: naga::ShaderStage,
     defines: naga::FastHashMap<String, String>,
