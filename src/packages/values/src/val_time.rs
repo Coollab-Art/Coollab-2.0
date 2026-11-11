@@ -1,7 +1,6 @@
 // See `65-Time and FrameIndex Variable Types.md`
 
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
 
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
@@ -64,15 +63,6 @@ pub enum TimestepMode {
     },
 }
 
-impl TimestepMode {
-    /// Saturates at `i64::MAX` nanoseconds (~292 years).
-    pub fn fixed_from_duration(step: Duration) -> Self {
-        Self::Fixed {
-            nanoseconds_per_step: i64::try_from(step.as_nanos()).unwrap_or(i64::MAX),
-        }
-    }
-}
-
 #[expect(
     clippy::derivable_impls,
     reason = "an explicit `impl Default` documents that real-time stepping is a design choice"
@@ -125,15 +115,5 @@ mod tests {
     #[test]
     fn seconds_to_nanoseconds_keeps_decimal_seconds_exact() {
         assert_eq!(seconds_to_nanoseconds(0.1), 100_000_000);
-    }
-
-    #[test]
-    fn fixed_from_duration_saturates_beyond_i64() {
-        assert_eq!(
-            TimestepMode::fixed_from_duration(Duration::MAX),
-            TimestepMode::Fixed {
-                nanoseconds_per_step: i64::MAX
-            }
-        );
     }
 }

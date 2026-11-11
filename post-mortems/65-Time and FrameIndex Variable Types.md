@@ -33,7 +33,7 @@ i64 nanoseconds gives ~292 years of range, supports negative time, and integer a
 
 ### Fixed timestep stores i64 nanoseconds internally
 
-`TimestepMode::Fixed { nanoseconds_per_step: i64 }` - ~~the f32-to-i64 conversion happens once at construction via `TimestepMode::fixed_from_seconds()`~~ superseded: `fixed_from_seconds` is gone, a fixed step is built from a `Duration` by `TimestepMode::fixed_from_duration()`, exact nanoseconds with no float in between (an f32 had turned 1/60 s into 16_666_667 ns while the tests stepped by 16_666_666). All subsequent accumulation is integer arithmetic.
+`TimestepMode::Fixed { nanoseconds_per_step: i64 }` - ~~the f32-to-i64 conversion happens once at construction via `TimestepMode::fixed_from_seconds()`~~ superseded: `fixed_from_seconds` is gone, with its only caller - the tests app now leaves its Time variables `Realtime`, advanced by the fixed delta it steps every simulation by (`FRAME_DELTA`), so one value drives a test's clock. A fixed step is written in nanoseconds directly. All subsequent accumulation is integer arithmetic.
 
 ### `TimeData` fields are private
 

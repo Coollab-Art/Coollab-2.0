@@ -2,8 +2,8 @@ use super::TestRunConfig;
 use super::outcome::describe;
 use super::outcome::{PreviewOutcome, TestOutcome, TestResult};
 use super::produced::{
-    ComparisonSubject, FRAME_DELTA, Produced, compare_with_reference, inline_text,
-    produce_up_to_target_frame, save_preview, save_reference,
+    ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
+    save_preview, save_reference,
 };
 use super::source::{ReferenceRole, SourceRun};
 use super::timing::VariantTiming;
@@ -261,9 +261,6 @@ fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboar
                     2026.0, 1.0, 15.0, 43200.0, /* noon (12 * 3600) */
                 ));
                 metadata.auto_update = false;
-            }
-            ValueWithMetadata::Time(_, metadata) => {
-                metadata.timestep = TimestepMode::fixed_from_duration(FRAME_DELTA);
             }
             _ => {}
         }
