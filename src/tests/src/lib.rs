@@ -122,6 +122,11 @@ fn run() -> Result<ExitCode> {
 
     let mut args = parse_cli_args()?;
     move_to_crate_root(&mut [&mut args.scope_timings_out, &mut args.trace_out])?;
+    if args.capture && runtime::graphics_debugger().is_none() {
+        return Err(utils::user_error!("`--capture` needs a graphics debugger, and none is attached").fix(
+            "run the tests from RenderDoc, in a debug build: `renderdoccmd capture -w target/debug/tests.exe --capture ...`",
+        ));
+    }
 
     let scope_recording = start_recording_scopes(&args);
 

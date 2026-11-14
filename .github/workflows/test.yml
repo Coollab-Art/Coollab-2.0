@@ -204,6 +204,10 @@ jobs:
       - name: The editor's clippy config repeats the workspace's
         run: python scripts/check_clippy_configs.py
 
+      # The shared packages may serve another app: their text never names Coollab.
+      - name: No shared package names Coollab
+        run: python scripts/check_product_name.py
+
       # ALSA for cpal. FFmpeg (libav*-dev) for the `video` clippy step, and
       # libblas3, which Ubuntu's libavfilter dlopens.
       - name: Install system libraries

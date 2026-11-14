@@ -51,7 +51,7 @@ pub(super) fn produce_up_to_target_frame(
         *current_frame += 1;
     }
 
-    let capture = capture
+    let frame_capture = capture
         .then(|| runtime.gpu().start_capture())
         .transpose()
         .context("capturing the frame")?;
@@ -59,7 +59,9 @@ pub(super) fn produce_up_to_target_frame(
     let frame = advance(runtime, simulation, blackboard, render_size, None)?;
     let counted = runtime.counter_snapshot().since(&before);
     // Ended before the readback, which is not the frame's.
-    drop(capture);
+    if let Some(frame_capture) = frame_capture {
+        frame_capture.end()?;
+    }
     let produced = match frame {
         Frame::Image {
             image,

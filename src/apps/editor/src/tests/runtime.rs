@@ -34,15 +34,15 @@ fn the_counters_answer_every_counter_with_its_op_kinds() {
     );
 }
 
-/// Without RenderDoc or Xcode attached, a capture would silently hold
-/// nothing: the command says how to get one instead.
+/// Without RenderDoc or Xcode attached, the command is unavailable, and says
+/// how to launch one.
 #[test]
 fn capturing_frames_needs_a_graphics_debugger() {
     let mut editor = TestEditor::new();
     let completion = editor
         .run_command(CaptureFrames {
             frames_from_now: 0,
-            count: 1,
+            count: std::num::NonZeroU32::MIN,
         })
         .unwrap();
     assert!(matches!(completion, CommandCompletion::Unavailable { .. }));

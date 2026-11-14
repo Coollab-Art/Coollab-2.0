@@ -193,8 +193,6 @@ pub trait PreviewSource {
     fn last_frame(&mut self) -> Result<GraphPng>;
     /// What the preview's runtime counted since launch.
     fn counter_snapshot(&self) -> runtime::CounterSnapshot;
-    /// The graphics debugger attached to the preview's GPU, if one is.
-    fn graphics_debugger(&self) -> Option<&'static str>;
 }
 
 /// How the running server can be reached, for `process.status`. `None` until
@@ -263,8 +261,7 @@ pub struct FrameAnswerSender(oneshot::Sender<Result<CommandOutput>>);
 
 impl FrameAnswerSender {
     /// Nobody waits for the answer any more: the task was cancelled - its
-    /// client cancelled or hung up, or it was issued from the UI, which
-    /// never waits. Check it before doing the work.
+    /// client cancelled or hung up. Check it before doing the work.
     pub fn is_abandoned(&self) -> bool {
         self.0.is_closed()
     }
@@ -420,7 +417,7 @@ pub struct CommandContext<'a> {
     /// description of the UI.
     pub ui_tree_requests: Vec<UiTreeRequest>,
     /// `gpu.capture_frames`, waiting for the preview's next frames.
-    pub capture_requests: Vec<CaptureRequest>,
+    capture_requests: Vec<CaptureRequest>,
     /// For measuring a node before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
@@ -534,6 +531,27 @@ impl<'a> CommandContext<'a> {
         Ok(pending)
     }
 
+    /// The preview's frames after the next `frames_from_now`, `count` of them,
+    /// each captured in the graphics debugger: answered once they are.
+    pub fn capture_preview_frames(
+        &mut self,
+        frames_from_now: u32,
+        count: u32,
+    ) -> Result<CommandCompletion> {
+        let (reply, pending) = self.frame_answer("Capture the preview's frames")?;
+        self.capture_requests.push(CaptureRequest {
+            frames_from_now,
+            count,
+            reply,
+        });
+        Ok(pending)
+    }
+
+    /// What the frame's commands asked to capture, for the preview to do.
+    pub fn take_capture_requests(&mut self) -> Vec<CaptureRequest> {
+        std::mem::take(&mut self.capture_requests)
+    }
+
     /// Found in the next frame's tree, clicked in the frame after it, and
     /// answered once that one has run.
     pub fn defer_click(&mut self, what: &str, widget: WidgetQuery) -> Result<CommandCompletion> {
@@ -546,7 +564,7 @@ impl<'a> CommandContext<'a> {
     /// Starts the task that carries an answer a later frame produces, named
     /// `what` in the monitor, and hands back the sender the frame answers
     /// through.
-    pub fn frame_answer(&self, what: &str) -> Result<(FrameAnswerSender, CommandCompletion)> {
+    fn frame_answer(&self, what: &str) -> Result<(FrameAnswerSender, CommandCompletion)> {
         let (sender, output) = oneshot::channel();
         let handle = self.tasks.spawn(FrameAnswer {
             what: what.to_owned(),

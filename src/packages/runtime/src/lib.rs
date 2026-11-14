@@ -44,7 +44,7 @@ pub use audio::AudioDeviceInfo;
 pub use counters::{Counter, CounterSnapshot};
 pub use executor::Runtime;
 pub use gpu::cache_store::{CacheReport, MemoryBytes, OutputsOfKind};
-pub use gpu::capture::GpuCapture;
+pub use gpu::capture::{GpuCapture, GraphicsDebugger, graphics_debugger};
 pub use gpu::resource_report::{GpuAllocatorTotals, GpuResourceReport, HeldResources};
 pub use gpu::wgpu_context::{GpuDevice, WgpuContext}; // TODO(Runtime) WgpuContext should be private, owned by the Runtime? The editor's image export (`preview_png.rs`) goes through the Runtime today, so nothing else needs it
 pub use gpu::wgpu_context::{

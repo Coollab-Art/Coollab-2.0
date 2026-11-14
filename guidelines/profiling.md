@@ -40,9 +40,9 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 
 ## GPU captures
 
-- **A capture is RenderDoc's** (or Xcode's, with Metal capture enabled): it holds the API calls, resources and pixels of the frames captured. wgpu takes one only when the debugger launched the process, so launch through it: `renderdoccmd capture -w <exe> <args>`, whose captures land next to the path `-c` gives.
+- **A capture is RenderDoc's** (or Xcode's, with Metal capture enabled): it holds the API calls, resources and pixels of the frame captured, and what each resource held when it began. wgpu takes one only when the debugger launched the process, and RenderDoc's **only in a debug build** (wgpu-hal loads it under `debug_assertions` alone): `renderdoccmd capture -w <debug exe> <args>`, whose captures land next to the path `-c` gives.
 - **Tests app**: `--capture` captures each frame the run compares, not the frames before it nor its readback: `renderdoccmd capture -c <folder>/name -w target/debug/tests.exe --test <name> --capture`, one capture per frame.
-- **Editor**: `gpu.capture_frames { frames_from_now, count }` captures the preview's next frames - their step and render, not egui's paint - in one capture, and answers once it is done. It is unavailable without a debugger attached.
+- **Editor**: `gpu.capture_frames { frames_from_now, count }` captures the preview's next frames - their step and render, not egui's paint - each in a capture of its own, and answers once they are done, with the ops they ran: a static graph's frames run none, and capture nothing. It is unavailable without a debugger attached.
 - **Read it as text**: `renderdoccmd convert -f <capture>.rdc -o capture.xml -c xml` writes every call of the capture as XML, which a script or an agent can read (`vkCmdDraw`, `vkCmdCopyBuffer`, the debug labels naming each pass).
 - **In code, a capture is `GpuDevice::start_capture`**, a guard that ends it, the GPU waited for, when dropped: the one `unsafe` wgpu's capture API asks for lives in `runtime/src/gpu/capture.rs`.
 

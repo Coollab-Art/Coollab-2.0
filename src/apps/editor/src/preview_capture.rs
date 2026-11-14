@@ -1,18 +1,15 @@
-//! `gpu.capture_frames`: the preview's next frames - its step and render
-//! only, not egui's paint - in the graphics debugger that launched the
-//! editor. One capture at a time, the others queued, each answered once its
-//! last frame is done.
+//! `gpu.capture_frames` under way: one at a time, the others queued.
 
 use crate::command::{CommandOutput, FrameAnswerSender};
-use runtime::{GpuCapture, GpuDevice};
+use runtime::{Counter, CounterSnapshot, GpuCapture, Runtime};
 use std::collections::VecDeque;
+use utils::{Error, internal_error, user_error};
 
 /// A capture a command asked for.
 pub struct CaptureRequest {
     /// The preview's frames to let pass first.
     pub frames_from_now: u32,
-    /// Consecutive frames in the one capture: a feedback bug is frame N
-    /// reading frame N-1.
+    /// The frames to capture, each in a capture of its own.
     pub count: u32,
     pub reply: FrameAnswerSender,
 }
@@ -20,30 +17,34 @@ pub struct CaptureRequest {
 #[derive(Default)]
 pub struct PreviewCaptures {
     queued: VecDeque<CaptureRequest>,
-    running: Option<Running>,
+    running: Option<RunningCapture>,
 }
 
-struct Running {
+struct RunningCapture {
     request: CaptureRequest,
     frames_waited: u32,
     frames_captured: u32,
-    /// Under way from the first frame captured to the last.
-    capture: Option<GpuCapture>,
+    /// The capture of the frame under way, between its step and its render.
+    frame_capture: Option<GpuCapture>,
+    /// What the runtime had counted before the first captured frame.
+    counted_before: Option<CounterSnapshot>,
 }
 
 impl PreviewCaptures {
-    pub fn ask(&mut self, requests: Vec<CaptureRequest>) {
+    pub fn queue(&mut self, requests: Vec<CaptureRequest>) {
         self.queued.extend(requests);
     }
 
-    /// Before the preview's step: starts the capture its frame begins.
-    pub fn before_frame(&mut self, gpu: &GpuDevice) {
+    /// Call before the preview's step: starts the next queued request, and
+    /// captures this frame once its `frames_from_now` have passed.
+    pub fn before_frame(&mut self, runtime: &Runtime) {
         if self.running.is_none() {
-            self.running = self.queued.pop_front().map(|request| Running {
+            self.running = self.queued.pop_front().map(|request| RunningCapture {
                 request,
                 frames_waited: 0,
                 frames_captured: 0,
-                capture: None,
+                frame_capture: None,
+                counted_before: None,
             });
         }
         let Some(running) = &mut self.running else {
@@ -53,45 +54,80 @@ impl PreviewCaptures {
             self.running = None;
             return;
         }
-        if running.capture.is_some() || running.frames_waited < running.request.frames_from_now {
+        if running.frames_waited < running.request.frames_from_now {
             return;
         }
-        match gpu.start_capture() {
-            Ok(capture) => running.capture = Some(capture),
-            Err(error) => {
-                if let Some(running) = self.running.take() {
-                    running.request.reply.send(Err(error));
-                }
+        match runtime.gpu().start_capture() {
+            Ok(capture) => {
+                running
+                    .counted_before
+                    .get_or_insert_with(|| runtime.counter_snapshot());
+                running.frame_capture = Some(capture);
             }
+            Err(error) => self.fail(error),
         }
     }
 
-    /// After the preview's render: counts the frame, and ends the capture
-    /// once it holds all it was asked for.
-    pub fn after_frame(&mut self, gpu: &GpuDevice) {
+    /// Call after the preview's render: ends this frame's capture, and
+    /// answers once all the frames asked for are captured.
+    pub fn after_frame(&mut self, runtime: &Runtime) {
         let Some(running) = &mut self.running else {
             return;
         };
-        if running.capture.is_none() {
+        let Some(capture) = running.frame_capture.take() else {
             running.frames_waited += 1;
             return;
+        };
+        let debugger = capture.debugger();
+        if capture.generation() != runtime.gpu().generation {
+            return self.fail(internal_error!(
+                "the GPU device was recreated during the capture, which holds the lost one's work"
+            ));
+        }
+        if let Err(error) = capture.end() {
+            return self.fail(error);
         }
         running.frames_captured += 1;
         if running.frames_captured < running.request.count {
             return;
         }
-        let debugger = gpu.graphics_debugger().unwrap_or("the graphics debugger");
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        let counted = running
+            .counted_before
+            .map(|before| runtime.counter_snapshot().since(&before));
+        let count = |counter| counted.as_ref().map(|counted| counted.get(counter));
+        running
+            .request
+            .reply
+            .send(Ok(CommandOutput::Json(serde_json::json!({
+                "debugger": debugger.to_string(),
+                "captures": running.frames_captured,
+                // A frame whose outputs were all at hand submits nothing: an
+                // empty capture explains itself.
+                "ops_executed": count(Counter::OpsExecuted),
+                "submits": count(Counter::Submits),
+            }))));
+    }
+
+    /// The preview made no frame - nothing compiled, a device lost: a
+    /// capture under way would hold whatever runs instead.
+    pub fn no_frame(&mut self) {
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|running| running.frame_capture.is_some() || running.frames_captured > 0)
+        {
+            self.fail(user_error!(
+                "the preview stopped making frames during the capture"
+            ));
+        }
+    }
+
+    fn fail(&mut self, error: Error) {
         if let Some(running) = self.running.take() {
-            // Dropping it waits for the GPU, then ends the capture.
-            drop(running.capture);
-            running
-                .request
-                .reply
-                .send(Ok(CommandOutput::Json(serde_json::json!({
-                    "debugger": debugger,
-                    "frames": running.frames_captured,
-                    "where": format!("the capture is in {debugger}'s list of captures"),
-                }))));
+            running.request.reply.send(Err(error));
         }
     }
 }
