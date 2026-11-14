@@ -154,7 +154,7 @@ fn the_op_profile_window_and_the_performance_badges_draw() {
 }
 
 #[test]
-fn the_frame_times_cover_every_phase_of_the_frames_done() {
+fn the_frame_times_count_the_frames_done_and_time_their_ui() {
     let mut editor = TestEditor::new();
     for _ in 0..5 {
         editor.step();

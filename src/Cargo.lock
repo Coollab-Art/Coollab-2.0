@@ -748,11 +748,15 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "benchmark"
 version = "0.0.0"
 dependencies = [
+ "clap",
  "colored",
  "machine-info",
  "serde",
+ "serde_json",
  "toml",
  "utils",
+ "web-time",
+ "wgpu",
 ]
 
 [[package]]
@@ -1910,6 +1914,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skrifa 0.44.0",
+ "strum",
  "sys-locale",
  "tasks",
  "tempfile",

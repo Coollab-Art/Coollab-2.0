@@ -41,7 +41,7 @@ impl EditorState {
         };
         let tessellated = Instant::now();
         self.frame_times
-            .add(Phase::Tessellate, tessellated.duration_since(began));
+            .add_phase_time(Phase::Tessellate, tessellated.duration_since(began));
 
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
             size_in_pixels: target.size_in_pixels,
@@ -118,7 +118,8 @@ impl EditorState {
         for id in textures_delta.free.drain() {
             self.egui_renderer.free_texture(&id);
         }
-        self.frame_times.add(Phase::Paint, tessellated.elapsed());
+        self.frame_times
+            .add_phase_time(Phase::Paint, tessellated.elapsed());
     }
 
     fn encode_egui_pass(

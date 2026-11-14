@@ -1,22 +1,48 @@
 //! What each frame of the editor took on the UI thread, phase by phase:
-//! always measured, the last seconds kept, for the `editor.frame_times`
-//! window and `profiler.read_frame_times`
+//! always measured, the last seconds kept
 //! (`238-Editor Frame Times and Bench.md`).
 
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
+use strum::{EnumCount, IntoEnumIterator};
 use tasks::RanEntry;
-use utils::DurationSummary;
+use utils::{DurationSummary, in_milliseconds};
 use web_time::Instant;
 
 /// How far back the frames go.
 const KEPT_FOR: Duration = Duration::from_secs(30);
 /// The spikes a summary lists, the latest ones.
 const LISTED_SPIKES: usize = 10;
+/// Our own work in one frame past this froze the UI: a bug, since slow work
+/// belongs on a task (`guidelines/GENERAL.md`). A debug build runs about ten
+/// times slower.
+const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
+    Duration::from_millis(2500)
+} else {
+    Duration::from_millis(250)
+};
 
-/// A part of a frame, in the order a frame runs them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// On the error that reports a freeze: what a bench building a large graph
+/// in a debug build takes, as expected.
+#[derive(Debug)]
+pub struct UiFroze;
+
+/// A part of a frame, in the order a frame runs them: its declaration order
+/// is its index in [`FrameWork::phases`].
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Serialize,
+    strum::EnumCount,
+    strum::EnumIter,
+    strum::IntoStaticStr,
+)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 pub enum Phase {
     /// Before the UI: compiles, the preview's step and render. The task
     /// slices it runs are a phase of their own.
@@ -30,56 +56,33 @@ pub enum Phase {
     Paint,
 }
 
-impl Phase {
-    pub const ALL: [Self; 6] = [
-        Self::BeforeFrame,
-        Self::TaskSlices,
-        Self::Ui,
-        Self::AfterFrame,
-        Self::Tessellate,
-        Self::Paint,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::BeforeFrame => "before_frame",
-            Self::TaskSlices => "task_slices",
-            Self::Ui => "ui",
-            Self::AfterFrame => "after_frame",
-            Self::Tessellate => "tessellate",
-            Self::Paint => "paint",
-        }
-    }
-}
-
 /// One frame's work on the UI thread.
 #[derive(Clone, Debug)]
-pub struct FrameTimes {
+pub struct FrameWork {
     pub started: Instant,
-    /// By [`Phase`], in [`Phase::ALL`]'s order.
-    pub phases: [Duration; Phase::ALL.len()],
+    /// By [`Phase`].
+    pub phases: [Duration; Phase::COUNT],
     /// The task slices it ran on the UI thread, in order.
     pub task_slices: Vec<RanEntry>,
 }
 
-impl FrameTimes {
+impl FrameWork {
     /// All of its phases: our own work in it, whatever the frame waited for.
-    pub fn work(&self) -> Duration {
+    pub fn total(&self) -> Duration {
         self.phases.iter().sum()
     }
 
-    /// What took its time: its longest phase, and its longest task slice's
-    /// kind when that phase is the slices.
-    pub fn culprit(&self) -> String {
-        let longest = Phase::ALL
-            .into_iter()
+    /// What took its time, in words: its longest phase, and its longest task
+    /// slice's kind when that phase is the slices.
+    pub fn describe_culprit(&self) -> String {
+        let longest = Phase::iter()
             .max_by_key(|phase| self.phase(*phase))
             .unwrap_or(Phase::Ui);
         match self.task_slices.iter().max_by_key(|entry| entry.took) {
             Some(slice) if longest == Phase::TaskSlices => {
                 format!("a task slice of `{}`", slice.kind)
             }
-            _ => format!("its `{}` phase", longest.name()),
+            _ => format!("its `{}` phase", <&str>::from(longest)),
         }
     }
 
@@ -88,31 +91,21 @@ impl FrameTimes {
     }
 }
 
+/// The frames of the last [`KEPT_FOR`], and the one under way.
 #[derive(Default)]
 pub struct EditorFrameTimes {
     /// The frames done, oldest first.
-    frames: VecDeque<FrameTimes>,
-    /// The frame under way.
-    current: Option<FrameTimes>,
+    frames: VecDeque<FrameWork>,
+    current: Option<FrameWork>,
 }
-
-/// Our own work in one frame past this froze the UI: a bug, since slow work
-/// belongs on a task (`guidelines/GENERAL.md`). A debug build runs about ten
-/// times slower.
-const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
-    Duration::from_millis(2500)
-} else {
-    Duration::from_millis(250)
-};
 
 impl EditorFrameTimes {
     /// Ends the frame before - a frame lasts until the next one starts, so
-    /// one that painted nothing still ends - and starts one. Returns the
-    /// frame before when its work froze the UI.
-    pub fn begin_frame(&mut self, now: Instant) -> Option<&FrameTimes> {
-        let started = FrameTimes {
+    /// one that painted nothing still ends - and starts one.
+    pub fn begin_frame(&mut self, now: Instant) {
+        let started = FrameWork {
             started: now,
-            phases: [Duration::ZERO; Phase::ALL.len()],
+            phases: [Duration::ZERO; Phase::COUNT],
             task_slices: Vec::new(),
         };
         if let Some(done) = self.current.replace(started) {
@@ -125,9 +118,13 @@ impl EditorFrameTimes {
         {
             self.frames.pop_front();
         }
+    }
+
+    /// The last frame done, when its work froze the UI.
+    pub fn last_frame_if_frozen(&self) -> Option<&FrameWork> {
         self.frames
             .back()
-            .filter(|frame| frame.work() > FROZEN_AFTER)
+            .filter(|frame| frame.total() > FROZEN_AFTER)
     }
 
     /// The frames started over the last second.
@@ -141,7 +138,7 @@ impl EditorFrameTimes {
             .count() as f64
     }
 
-    pub fn add(&mut self, phase: Phase, took: Duration) {
+    pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {
         if let Some(current) = &mut self.current {
             current.phases[phase as usize] += took;
         }
@@ -150,59 +147,52 @@ impl EditorFrameTimes {
     /// What a lane's poll ran; returns the time it took.
     pub fn add_task_slices(&mut self, ran: Vec<RanEntry>) -> Duration {
         let took = ran.iter().map(|entry| entry.took).sum();
-        self.add(Phase::TaskSlices, took);
+        self.add_phase_time(Phase::TaskSlices, took);
         if let Some(current) = &mut self.current {
             current.task_slices.extend(ran);
         }
         took
     }
 
-    pub fn summary(&self) -> FrameTimesSummary {
-        let summarize = |times: Vec<Duration>| {
-            let mut sorted = times;
-            sorted.sort();
-            DurationSummary::of_sorted(&sorted)
-        };
-        let work = summarize(self.frames.iter().map(FrameTimes::work).collect());
-        let intervals = self
+    pub fn summary(&self, now: Instant) -> FrameTimesSummary {
+        let work = DurationSummary::of(self.frames.iter().map(FrameWork::total).collect());
+        let frame_intervals = self
             .frames
             .iter()
             .zip(self.frames.iter().skip(1))
             .map(|(earlier, later)| later.started.saturating_duration_since(earlier.started))
             .collect();
-        let phases = Phase::ALL
-            .into_iter()
+        let phases = Phase::iter()
             .map(|phase| PhaseTimes {
-                phase: phase.name(),
-                times: summarize(self.frames.iter().map(|frame| frame.phase(phase)).collect()),
+                phase,
+                times: DurationSummary::of(
+                    self.frames.iter().map(|frame| frame.phase(phase)).collect(),
+                ),
             })
             .collect();
         FrameTimesSummary {
             frames: self.frames.len(),
-            interval: summarize(intervals),
+            frame_interval: DurationSummary::of(frame_intervals),
             work,
             phases,
             task_slices: self.task_slices_by_kind(),
-            spikes: work.map(|work| self.spikes(work)).unwrap_or_default(),
+            spikes: work.map(|work| self.spikes(work, now)).unwrap_or_default(),
         }
     }
 
     /// The kinds that took the most first.
-    fn task_slices_by_kind(&self) -> Vec<KindTimes> {
+    fn task_slices_by_kind(&self) -> Vec<TaskKindTimes> {
         let mut by_kind: HashMap<&'static str, Vec<Duration>> = HashMap::new();
         for entry in self.frames.iter().flat_map(|frame| &frame.task_slices) {
             by_kind.entry(entry.kind).or_default().push(entry.took);
         }
-        let mut kinds: Vec<KindTimes> = by_kind
+        let mut kinds: Vec<TaskKindTimes> = by_kind
             .into_iter()
-            .map(|(kind, mut times)| {
-                times.sort();
-                KindTimes {
-                    kind,
-                    slices: times.len(),
-                    total_in_milliseconds: in_milliseconds(times.iter().sum()),
-                    times: DurationSummary::of_sorted(&times),
-                }
+            .map(|(kind, times)| TaskKindTimes {
+                kind,
+                slices: times.len(),
+                total_in_milliseconds: in_milliseconds(times.iter().sum()),
+                times: DurationSummary::of(times),
             })
             .collect();
         kinds.sort_by(|a, b| b.total_in_milliseconds.total_cmp(&a.total_in_milliseconds));
@@ -211,26 +201,24 @@ impl EditorFrameTimes {
 
     /// The latest frames whose work stood out from the typical one: more
     /// than twice as long, and by more than a few milliseconds.
-    fn spikes(&self, work: DurationSummary) -> Vec<Spike> {
-        let now = Instant::now();
+    fn spikes(&self, work: DurationSummary, now: Instant) -> Vec<Spike> {
         let typical = work.median_in_milliseconds;
         let mut spikes: Vec<Spike> = self
             .frames
             .iter()
             .rev()
             .filter(|frame| {
-                let work = in_milliseconds(frame.work());
+                let work = in_milliseconds(frame.total());
                 work > 2.0 * typical && work - typical > 4.0
             })
             .take(LISTED_SPIKES)
             .map(|frame| Spike {
                 seconds_ago: now.saturating_duration_since(frame.started).as_secs_f64(),
-                work_in_milliseconds: in_milliseconds(frame.work()),
-                phases: Phase::ALL
-                    .into_iter()
-                    .map(|phase| (phase.name(), in_milliseconds(frame.phase(phase))))
+                work_in_milliseconds: in_milliseconds(frame.total()),
+                phases_in_milliseconds: Phase::iter()
+                    .map(|phase| (phase, in_milliseconds(frame.phase(phase))))
                     .collect(),
-                slowest_task_slice: frame
+                slowest_task_slice_in_milliseconds: frame
                     .task_slices
                     .iter()
                     .max_by_key(|entry| entry.took)
@@ -248,24 +236,24 @@ pub struct FrameTimesSummary {
     pub frames: usize,
     /// From one frame's start to the next's: what sets the frame rate,
     /// waits included.
-    pub interval: Option<DurationSummary>,
+    pub frame_interval: Option<DurationSummary>,
     /// Our own work in a frame, every phase.
     pub work: Option<DurationSummary>,
     pub phases: Vec<PhaseTimes>,
     /// What each kind of task took on the UI thread, the most first.
-    pub task_slices: Vec<KindTimes>,
+    pub task_slices: Vec<TaskKindTimes>,
     /// The latest frames whose work stood out, oldest first.
     pub spikes: Vec<Spike>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct PhaseTimes {
-    pub phase: &'static str,
+    pub phase: Phase,
     pub times: Option<DurationSummary>,
 }
 
 #[derive(Debug, Serialize)]
-pub struct KindTimes {
+pub struct TaskKindTimes {
     pub kind: &'static str,
     pub slices: usize,
     pub total_in_milliseconds: f64,
@@ -276,14 +264,9 @@ pub struct KindTimes {
 pub struct Spike {
     pub seconds_ago: f64,
     pub work_in_milliseconds: f64,
-    /// Each phase's milliseconds.
-    pub phases: Vec<(&'static str, f64)>,
-    /// What ran longest on the UI thread for a task, and its milliseconds.
-    pub slowest_task_slice: Option<(&'static str, f64)>,
-}
-
-fn in_milliseconds(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1000.0
+    pub phases_in_milliseconds: Vec<(Phase, f64)>,
+    /// What ran longest on the UI thread for a task: its kind.
+    pub slowest_task_slice_in_milliseconds: Option<(&'static str, f64)>,
 }
 
 #[cfg(test)]
@@ -294,23 +277,23 @@ mod tests {
         Duration::from_millis(value)
     }
 
-    /// Frames 16 ms apart, each taking `work` in the UI phase.
-    fn frames_taking(work: &[u64]) -> EditorFrameTimes {
+    /// Frames 16 ms apart, each taking its milliseconds in the UI phase.
+    fn frames_taking(work_in_milliseconds: &[u64]) -> EditorFrameTimes {
         let mut frame_times = EditorFrameTimes::default();
         let start = Instant::now();
-        for (index, took) in work.iter().enumerate() {
+        for (index, took) in work_in_milliseconds.iter().enumerate() {
             frame_times.begin_frame(start + milliseconds(16 * index as u64));
-            frame_times.add(Phase::Ui, milliseconds(*took));
+            frame_times.add_phase_time(Phase::Ui, milliseconds(*took));
         }
         // Ends the last one.
-        frame_times.begin_frame(start + milliseconds(16 * work.len() as u64));
+        frame_times.begin_frame(start + milliseconds(16 * work_in_milliseconds.len() as u64));
         frame_times
     }
 
     #[test]
     fn only_a_frame_well_above_the_typical_one_is_a_spike() {
         // 9 ms is more than twice 4 ms but only 5 ms more; 7 ms is not twice.
-        let summary = frames_taking(&[4, 4, 4, 30, 4, 9, 7, 4]).summary();
+        let summary = frames_taking(&[4, 4, 4, 30, 4, 9, 7, 4]).summary(Instant::now());
         let spikes: Vec<f64> = summary
             .spikes
             .iter()
@@ -326,26 +309,27 @@ mod tests {
         frame_times.begin_frame(start);
         frame_times.begin_frame(start + KEPT_FOR);
         // The first is now older than that, the second not.
-        frame_times.begin_frame(start + KEPT_FOR + milliseconds(1));
-        assert_eq!(frame_times.summary().frames, 1);
+        let now = start + KEPT_FOR + milliseconds(1);
+        frame_times.begin_frame(now);
+        assert_eq!(frame_times.summary(now).frames, 1);
     }
 
     #[test]
-    fn a_frame_whose_work_froze_the_ui_is_returned_with_its_culprit() {
+    fn a_frame_whose_work_froze_the_ui_is_named_with_its_culprit() {
         let mut frame_times = EditorFrameTimes::default();
         let start = Instant::now();
         frame_times.begin_frame(start);
-        frame_times.add(Phase::Ui, milliseconds(4));
+        frame_times.add_phase_time(Phase::Ui, milliseconds(4));
         frame_times.add_task_slices(vec![RanEntry {
             kind: "Import",
             took: FROZEN_AFTER,
         }]);
-        let frozen = frame_times
-            .begin_frame(start + FROZEN_AFTER * 2)
-            .expect("the frame froze");
-        assert!(frozen.culprit().contains("Import"));
-        frame_times.add(Phase::Ui, milliseconds(4));
-        assert!(frame_times.begin_frame(start + FROZEN_AFTER * 3).is_none());
+        frame_times.begin_frame(start + FROZEN_AFTER * 2);
+        let frozen = frame_times.last_frame_if_frozen().expect("the frame froze");
+        assert!(frozen.describe_culprit().contains("Import"));
+        frame_times.add_phase_time(Phase::Ui, milliseconds(4));
+        frame_times.begin_frame(start + FROZEN_AFTER * 3);
+        assert!(frame_times.last_frame_if_frozen().is_none());
     }
 
     #[test]
@@ -359,9 +343,10 @@ mod tests {
         let took =
             frame_times.add_task_slices(vec![entry("Load", 1), entry("Save", 5), entry("Load", 2)]);
         assert_eq!(took, milliseconds(8));
-        frame_times.begin_frame(Instant::now());
+        let now = Instant::now();
+        frame_times.begin_frame(now);
         let kinds: Vec<(&str, usize)> = frame_times
-            .summary()
+            .summary(now)
             .task_slices
             .iter()
             .map(|kind| (kind.kind, kind.slices))

@@ -14,7 +14,7 @@ fn add(editor: &mut TestEditor, name: &str) -> crate::document::NodeId {
 fn add_command(editor: &TestEditor, name: &str) -> Box<dyn Command> {
     Box::new(commands::graph::AddNode {
         placing: entry_id(name).into(),
-        scene: super::shown_scene(editor),
+        scene: editor.shown_scene(),
         pos: Pos2::ZERO,
     })
 }

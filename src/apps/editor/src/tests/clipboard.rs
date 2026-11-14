@@ -1,9 +1,9 @@
 //! Copy, cut, paste and duplicate: the nodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
-use super::{connect, place, shown_scene, undo, wires};
+use super::{connect, place, undo, wires};
+use crate::command::CommandCompletion;
 use crate::command::commands::{graph, project};
-use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -11,20 +11,11 @@ use egui_noodle::Wire;
 use std::collections::BTreeSet;
 
 fn text_of(editor: &mut TestEditor, nodes: &[NodeId]) -> String {
-    let completion = editor
-        .run_command(graph::PortableNodes {
-            nodes: nodes.iter().copied().collect(),
-        })
-        .unwrap();
-    let CommandCompletion::Done(CommandOutput::Json(serde_json::Value::String(text))) = completion
-    else {
-        panic!("expected the text, got {completion:?}");
-    };
-    text
+    editor.portable_text(nodes.iter().copied().collect())
 }
 
 fn paste(editor: &mut TestEditor, text: &str, at: Pos2) -> CommandCompletion {
-    let scene = shown_scene(editor);
+    let scene = editor.shown_scene();
     editor
         .run_command(graph::Paste {
             scene,
@@ -113,7 +104,7 @@ fn cut_removes_the_nodes_and_a_paste_brings_them_back() {
 #[test]
 fn text_that_is_not_coollab_nodes_is_refused() {
     let mut editor = TestEditor::new();
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     let refused = editor.run_command(graph::Paste {
         scene,
         at: Pos2::ZERO,
@@ -198,7 +189,7 @@ fn an_image_pasted_into_another_project_brings_its_file() {
     image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
         .save(&path)
         .unwrap();
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     editor
         .run_command(project::Import {
             paths: vec![path.clone()],

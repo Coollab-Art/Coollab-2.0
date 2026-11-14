@@ -3,7 +3,7 @@
 //! folders, and a big file is moved, copied or linked as the user says.
 
 use super::library_copies::render;
-use super::{shown_scene, undo};
+use super::undo;
 use crate::command::commands::{project, scene, user_settings};
 use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode, NodeId, SceneId};
 use crate::errors::StatusKey;
@@ -133,7 +133,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("sunset.png");
     red_png(&path);
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
 
     editor
         .run_command(project::Import {
@@ -166,7 +166,7 @@ fn solid_png(path: &Path, rgba: [u8; 4]) {
 
 /// Imports the image at `path` and places it, answering its node.
 fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
-    let scene = shown_scene(editor);
+    let scene = editor.shown_scene();
     editor
         .run_command(project::Import {
             paths: vec![path.to_owned()],

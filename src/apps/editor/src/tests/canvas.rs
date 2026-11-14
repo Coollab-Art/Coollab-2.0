@@ -2,8 +2,8 @@
 //! event into, and the undo entry that command lands in.
 
 use super::{
-    click_at, click_label, connect, double_click_at, drag, generator_into_post, header_on_screen,
-    is_shown, node_pos, nodes, on_screen, place, preview_root, undo, wire_on_screen, wires,
+    click_at, click_label, connect, double_click_at, drag, generator_into_post, is_shown, node_pos,
+    nodes, on_screen, place, preview_root, undo, wire_on_screen, wires,
 };
 use crate::command::commands::canvas::Select;
 use crate::document::test_support::wire;
@@ -18,7 +18,7 @@ fn a_drag_is_one_undo_entry_that_the_release_closes() {
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
     let start = node_pos(&editor, node);
 
-    let grab = header_on_screen(&editor, node);
+    let grab = editor.header_on_screen(node);
     drag(
         &mut editor,
         grab,
@@ -27,7 +27,7 @@ fn a_drag_is_one_undo_entry_that_the_release_closes() {
     );
     let after_first = node_pos(&editor, node);
     assert_ne!(after_first, start);
-    let grab = header_on_screen(&editor, node);
+    let grab = editor.header_on_screen(node);
     drag(
         &mut editor,
         grab,
@@ -46,7 +46,7 @@ fn a_drag_is_one_undo_entry_that_the_release_closes() {
 fn a_drag_is_one_line_in_the_log() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
-    let grab = header_on_screen(&editor, node);
+    let grab = editor.header_on_screen(node);
     drag(
         &mut editor,
         grab,
@@ -165,7 +165,7 @@ fn the_preview_follows_the_node_clicked() {
     let (generator, post) = generator_into_post(&mut editor);
     assert_eq!(preview_root(&editor), Some(post));
 
-    let header = header_on_screen(&editor, generator);
+    let header = editor.header_on_screen(generator);
     click_at(&mut editor, header, PointerButton::Primary);
     assert_eq!(preview_root(&editor), Some(generator));
 }

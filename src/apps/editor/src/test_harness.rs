@@ -7,16 +7,18 @@
 //! editor surfaced that it did not take with `take_error`. Why it is shaped
 //! this way: `194-Editor UI Tests.md`.
 
+use crate::command::commands::graph::PortableNodes;
 use crate::command::registry::{self, CommandCall};
-use crate::command::{Command, CommandCompletion, CommandOutput};
-use crate::document::NodeId;
+use crate::command::{Answer, Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::library;
+use crate::document::{NodeId, SceneId};
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::Errors;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
 use egui_kittest::Harness;
 use runtime::{Runtime, request_gpu};
+use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -250,14 +252,37 @@ impl TestEditor {
     }
 
     /// Queues `command` for the next frame's commands, without stepping: for
-    /// a test counting the frames until it shows.
-    pub fn queue_command(&mut self, command: impl Command + 'static) {
-        let _answer = self
-            .harness
+    /// a test counting the frames until it shows. Its answer arrives once
+    /// that frame ran.
+    pub fn queue_command(&mut self, command: impl Command + 'static) -> Answer {
+        self.harness
             .state_mut()
             .as_mut()
             .unwrap()
-            .request(Box::new(command));
+            .request(Box::new(command))
+    }
+
+    /// The scene the Nodes tab shows.
+    pub fn shown_scene(&self) -> SceneId {
+        self.node_graph()
+            .shown_scene(self.document())
+            .expect("the project has a scene")
+    }
+
+    /// Where `node`'s header is on screen, as the canvas last drew it: what
+    /// grabs it to drag it.
+    pub fn header_on_screen(&self, node: NodeId) -> egui::Pos2 {
+        let layout = self.node_graph().canvas.layout();
+        layout.to_global * layout.nodes[&node].grab_point()
+    }
+
+    /// `nodes` as `graph.copy` puts them on the clipboard.
+    pub fn portable_text(&mut self, nodes: BTreeSet<NodeId>) -> String {
+        let answer = self.run_command_json(PortableNodes { nodes });
+        answer
+            .as_str()
+            .unwrap_or_else(|| panic!("expected the nodes as text, got {answer}"))
+            .to_owned()
     }
 
     /// Runs one command as a client would, and waits for its answer, a

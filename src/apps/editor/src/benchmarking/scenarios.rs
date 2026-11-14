@@ -3,20 +3,21 @@
 //! again.
 
 use super::sampler::Sampler;
-use crate::command::commands::graph::{AddNode, Connect, Paste, PortableNodes, SetPinValue};
+use crate::command::commands::graph::{AddNode, Connect, Paste, SetPinValue};
 use crate::command::commands::{debug_options, history, nodes_menu, palette};
-use crate::command::{CommandCompletion, CommandOutput};
 use crate::debug_options::all_options;
+use crate::document::NodeId;
 use crate::document::test_support::{entry_id, image_output, input};
-use crate::document::{NodeId, SceneId};
+use crate::frame_times::UiFroze;
 use crate::test_harness::TestEditor;
+use benchmark::ScenarioMeasurements;
 use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
 use std::collections::BTreeSet;
-use utils::DebugOptionKind;
+use utils::{DebugOptionKind, Result};
 use values::prelude::{FloatValue, Value};
 
-/// A scenario: its name, and what it times.
-pub(super) type Scenario = (&'static str, fn(&mut Sampler));
+/// A scenario: its name, and how it measures.
+pub(super) type Scenario = (&'static str, fn(&Sampler) -> Result<ScenarioMeasurements>);
 
 pub(super) const SCENARIOS: &[Scenario] = &[
     ("startup", startup),
@@ -24,7 +25,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     ("pan_frame", pan_frame),
     ("zoom_frame", zoom_frame),
     ("node_drag_frame", node_drag_frame),
-    ("slider_value", slider_value),
+    ("set_pin_value_until_shown", set_pin_value_until_shown),
     ("palette_search_frame", palette_search_frame),
     ("nodes_menu_search_frame", nodes_menu_search_frame),
     ("every_window_frame", every_window_frame),
@@ -36,24 +37,24 @@ pub(super) const SCENARIOS: &[Scenario] = &[
 const LARGE_GRAPH_NODES: usize = 512;
 
 /// A new editor, until it settled.
-fn startup(sampler: &mut Sampler) {
-    sampler.repeat(|| {
+fn startup(sampler: &Sampler) -> Result<ScenarioMeasurements> {
+    sampler.measure(|| {
         let mut editor = TestEditor::new();
         editor.settle();
-    });
+    })
 }
 
 /// A frame of an editor with nothing to do, showing a large graph.
-fn idle_frame(sampler: &mut Sampler) {
+fn idle_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
-    sampler.repeat(|| editor.step());
+    sampler.measure(|| editor.step())
 }
 
 /// A frame of scrolling over a large graph.
-fn pan_frame(sampler: &mut Sampler) {
+fn pan_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     let mut down = true;
-    sampler.repeat(|| {
+    sampler.measure(|| {
         let delta = if down { -40.0 } else { 40.0 };
         down = !down;
         editor.ui().event(Event::MouseWheel {
@@ -63,24 +64,24 @@ fn pan_frame(sampler: &mut Sampler) {
             phase: egui::TouchPhase::Move,
         });
         editor.step();
-    });
+    })
 }
 
 /// A frame of zooming in and out of a large graph.
-fn zoom_frame(sampler: &mut Sampler) {
+fn zoom_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     let mut zoom_in = true;
-    sampler.repeat(|| {
+    sampler.measure(|| {
         editor
             .ui()
             .event(Event::Zoom(if zoom_in { 1.1 } else { 1.0 / 1.1 }));
         zoom_in = !zoom_in;
         editor.step();
-    });
+    })
 }
 
 /// A frame of dragging a node of a large graph.
-fn node_drag_frame(sampler: &mut Sampler) {
+fn node_drag_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     let node = editor
         .document()
@@ -88,8 +89,7 @@ fn node_drag_frame(sampler: &mut Sampler) {
         .map(|(id, _)| id)
         .next()
         .expect("the large graph has nodes");
-    let layout = editor.node_graph().canvas.layout();
-    let grab = layout.to_global * layout.nodes[&node].grab_point();
+    let grab = editor.header_on_screen(node);
     let button = |pos, pressed| Event::PointerButton {
         pos,
         button: PointerButton::Primary,
@@ -101,7 +101,7 @@ fn node_drag_frame(sampler: &mut Sampler) {
     editor.ui().event(button(grab, true));
     editor.step();
     let mut frame = 0_u32;
-    sampler.repeat(|| {
+    let measured = sampler.measure(|| {
         frame += 1;
         // Back and forth, so the node stays on screen.
         let offset = (f64::from(frame) * 0.2).sin() as f32 * 100.0;
@@ -112,52 +112,53 @@ fn node_drag_frame(sampler: &mut Sampler) {
     });
     editor.ui().event(button(grab, false));
     editor.settle();
+    measured
 }
 
-/// A slider's value set, until the preview shows it.
-fn slider_value(sampler: &mut Sampler) {
+/// A pin's value set, as a slider sets it, until the preview shows it.
+fn set_pin_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = TestEditor::new();
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: entry_id("float_then_image.fs").into(),
         scene,
         pos: Pos2::ZERO,
     });
     editor.settle();
-    let mut step = 0_u32;
-    sampler.repeat(|| {
-        step += 1;
+    let mut sample = 0_u32;
+    sampler.measure(|| {
+        sample += 1;
         editor
             .run_command(SetPinValue {
                 node,
                 pin: "amount".to_owned(),
-                value: Some(Value::Float(FloatValue(f64::from(step % 100) / 100.0))),
+                value: Some(Value::Float(FloatValue(f64::from(sample % 100) / 100.0))),
             })
             .expect("the amount pin takes a float");
-    });
+    })
 }
 
 /// A frame of typing into the command palette's search.
-fn palette_search_frame(sampler: &mut Sampler) {
+fn palette_search_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     editor
         .run_command(palette::Open)
         .expect("the palette opens");
-    type_and_erase(sampler, &mut editor);
+    type_and_erase(sampler, &mut editor)
 }
 
 /// A frame of typing into the nodes menu's search.
-fn nodes_menu_search_frame(sampler: &mut Sampler) {
+fn nodes_menu_search_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     editor
         .run_command(nodes_menu::Open::default())
         .expect("the nodes menu opens");
-    type_and_erase(sampler, &mut editor);
+    type_and_erase(sampler, &mut editor)
 }
 
 /// A frame with every debug window open: a window no other scenario opens
 /// cannot grow unseen.
-fn every_window_frame(sampler: &mut Sampler) {
+fn every_window_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     for option in all_options().filter(|option| option.kind == DebugOptionKind::Window) {
         editor
@@ -168,23 +169,23 @@ fn every_window_frame(sampler: &mut Sampler) {
             .expect("a debug window opens");
     }
     editor.settle();
-    sampler.repeat(|| editor.step());
+    sampler.measure(|| editor.step())
 }
 
 /// Undoing a paste of a large graph, then redoing it.
-fn undo_redo_of_a_large_paste(sampler: &mut Sampler) {
+fn undo_redo_of_a_large_paste(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
-    sampler.repeat(|| {
+    sampler.measure(|| {
         editor.run_command(history::Undo).expect("the paste undoes");
         editor.run_command(history::Redo).expect("the paste redoes");
-    });
+    })
 }
 
 /// Types a letter, then erases it, a frame each: the search stays short.
-fn type_and_erase(sampler: &mut Sampler, editor: &mut TestEditor) {
+fn type_and_erase(sampler: &Sampler, editor: &mut TestEditor) -> Result<ScenarioMeasurements> {
     editor.settle();
     let mut typed = false;
-    sampler.repeat(|| {
+    sampler.measure(|| {
         let event = if typed {
             Event::Key {
                 key: Key::Backspace,
@@ -199,14 +200,14 @@ fn type_and_erase(sampler: &mut Sampler, editor: &mut TestEditor) {
         typed = !typed;
         editor.ui().event(event);
         editor.step();
-    });
+    })
 }
 
 /// An editor showing [`LARGE_GRAPH_NODES`] nodes, half of them feeding the
 /// other half, settled. Its last edit is a paste of half of them.
 fn large_graph() -> TestEditor {
     let mut editor = TestEditor::new();
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     let place = |editor: &mut TestEditor, name: &str, pos: Pos2| {
         editor.node(AddNode {
             placing: entry_id(name).into(),
@@ -225,12 +226,7 @@ fn large_graph() -> TestEditor {
     let mut row = 1.0;
     while editor.document().nodes().count() < LARGE_GRAPH_NODES {
         let nodes: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
-        let text = match editor.run_command(PortableNodes { nodes }) {
-            Ok(CommandCompletion::Done(CommandOutput::Json(serde_json::Value::String(text)))) => {
-                text
-            }
-            other => panic!("expected the nodes as text, got {other:?}"),
-        };
+        let text = editor.portable_text(nodes);
         editor
             .run_command(Paste {
                 scene,
@@ -243,14 +239,12 @@ fn large_graph() -> TestEditor {
     editor.settle();
     // A paste projects the document again after each node it adds: in a
     // debug build, pasting hundreds of nodes takes long enough to report the
-    // UI frozen. Not what a scenario measures.
-    while editor.take_error().is_some() {}
+    // UI frozen. Not what a scenario measures; any other error is.
+    while let Some(error) = editor.take_error() {
+        assert!(
+            error.find::<UiFroze>().is_some(),
+            "building the large graph failed: {error:?}"
+        );
+    }
     editor
-}
-
-fn shown_scene(editor: &TestEditor) -> SceneId {
-    editor
-        .node_graph()
-        .shown_scene(editor.document())
-        .expect("a new project has a scene")
 }

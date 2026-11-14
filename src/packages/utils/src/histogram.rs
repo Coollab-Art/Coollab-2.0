@@ -1,3 +1,4 @@
+use crate::in_milliseconds;
 use std::time::Duration;
 
 /// Sub-buckets per power of two: each bucket spans about 9% of its value,
@@ -121,20 +122,20 @@ impl DurationHistogram {
 
 impl DurationSummary {
     pub fn new(median: Duration, p95: Duration, max: Duration) -> Self {
-        let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
         Self {
-            median_in_milliseconds: milliseconds(median),
-            p95_in_milliseconds: milliseconds(p95),
-            max_in_milliseconds: milliseconds(max),
+            median_in_milliseconds: in_milliseconds(median),
+            p95_in_milliseconds: in_milliseconds(p95),
+            max_in_milliseconds: in_milliseconds(max),
         }
     }
 
-    /// Of `sorted`, in increasing order. `None` for no duration.
-    pub fn of_sorted(sorted: &[Duration]) -> Option<Self> {
+    /// Of `durations`, in any order. `None` for no duration.
+    pub fn of(mut durations: Vec<Duration>) -> Option<Self> {
+        durations.sort();
         Some(Self::new(
-            quantile_of_sorted(sorted, 0.5)?,
-            quantile_of_sorted(sorted, 0.95)?,
-            *sorted.last()?,
+            quantile_of_sorted(&durations, 0.5)?,
+            quantile_of_sorted(&durations, 0.95)?,
+            *durations.last()?,
         ))
     }
 }

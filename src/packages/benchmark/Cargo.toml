@@ -5,11 +5,15 @@ license = "BSL-1.0"
 publish = false
 
 [dependencies]
+clap = {workspace = true, features = ["derive"]}
 colored = {workspace = true}
 machine-info = {path = "../machine-info"}
 serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
 toml = {workspace = true}
 utils = {path = "../utils"}
+web-time = {workspace = true}
+wgpu = {workspace = true}
 
 [lints]
 workspace = true

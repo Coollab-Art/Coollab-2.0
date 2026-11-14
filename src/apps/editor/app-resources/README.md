@@ -4,5 +4,5 @@ What turns the `editor` binary into an installable Coollab on each platform. `re
 
 Two things must stay in step with code elsewhere:
 
-- **The app id** `com.coollab_art.Coollab` names the `.desktop` file, the icons and the metainfo, and must equal `APP_ID` in `src/main.rs` and in `scripts/generate_icons.py`: Linux desktops find the icon through it. macOS can't use `_`, so `Info.plist` has `com.coollab-art.Coollab`.
+- **The app id** `com.coollab_art.Coollab` names the `.desktop` file, the icons and the metainfo, and must equal `APP_ID` in `src/lib.rs` and in `scripts/generate_icons.py`: Linux desktops find the icon through it. macOS can't use `_`, so `Info.plist` has `com.coollab-art.Coollab`.
 - **The Linux layout** is an install prefix (`bin/Coollab`, `share/coollab/res`), shared by the tarball and the Flatpak, which is where `packaged_resources_folder` in `src/scene_library/mod.rs` looks for the shipped library.

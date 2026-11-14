@@ -16,7 +16,7 @@ use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, O
 use runtime::operations::prelude::DataType;
 use std::collections::BTreeMap;
 use std::time::Duration;
-use utils::DurationSummary;
+use utils::{DurationSummary, in_milliseconds};
 
 /// The payload is read-only here, as `NodeContent` insists; a body that wants
 /// to change something pushes a command, like the canvas does with its
@@ -200,7 +200,7 @@ fn pin_color_for(data_type: &DataType) -> Color32 {
 /// whose slow frames take more than twice its typical one, and noticeably
 /// longer, gets a mark, and says how slow.
 fn show_performance_badge(ui: &mut Ui, timing: DurationSummary, frame_budget: Duration) {
-    let budget_in_milliseconds = frame_budget.as_secs_f64() * 1000.0;
+    let budget_in_milliseconds = in_milliseconds(frame_budget);
     let share = |milliseconds: f64| milliseconds / budget_in_milliseconds * 100.0;
     let typical = timing.median_in_milliseconds;
     let slow = timing.p95_in_milliseconds;

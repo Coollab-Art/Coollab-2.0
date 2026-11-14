@@ -1,9 +1,10 @@
 //! `--ab`: this binary and another, test by test.
 
-use super::{print_changes, read_report};
+use super::print_changes;
 use crate::Result;
 use crate::all_tests_to_run::{Filters, all_tests, tests_to_run};
 use benchmark::BenchmarkReport;
+use benchmark::read_report;
 use colored::Colorize;
 use std::path::Path;
 use std::time::Duration;
@@ -53,7 +54,7 @@ pub(super) fn run_ab(other: &Path, filters: &Filters, phase_time_limit: Duration
                 );
                 continue;
             }
-            let report = read_report(&out)?;
+            let report: BenchmarkReport = read_report(&out)?;
             match merged {
                 Some(merged) => merged.tests.extend(report.tests),
                 None => *merged = Some(report),

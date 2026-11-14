@@ -17,7 +17,7 @@ use tracing::subscriber::Interest;
 use tracing::{Metadata, Subscriber, span};
 use tracing_subscriber::layer::{Context, Filter, Layer};
 use tracing_subscriber::registry::LookupSpan;
-use utils::{DurationHistogram, DurationSummary, lock};
+use utils::{DurationHistogram, DurationSummary, in_milliseconds, lock};
 use web_time::Instant;
 
 /// A trace stops growing past this many slices, so a recording left on
@@ -332,7 +332,7 @@ impl RecordingData {
                     scope: scope.to_string(),
                     thread,
                     count: histogram.count(),
-                    total_in_milliseconds: histogram.total().as_secs_f64() * 1000.0,
+                    total_in_milliseconds: in_milliseconds(histogram.total()),
                     median_in_milliseconds: of(|summary| summary.median_in_milliseconds),
                     p95_in_milliseconds: of(|summary| summary.p95_in_milliseconds),
                     max_in_milliseconds: of(|summary| summary.max_in_milliseconds),

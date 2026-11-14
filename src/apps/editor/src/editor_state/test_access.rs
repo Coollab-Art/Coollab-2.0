@@ -98,8 +98,14 @@ impl EditorState {
         &self.gpu_lane.runtime
     }
 
-    pub fn compiles_started(&self) -> u64 {
-        self.compiles_started
+    /// The preview compiles that ended this session, cancelled ones
+    /// included.
+    pub fn compiles_ended(&self) -> u64 {
+        self.tasks
+            .statistics()
+            .iter()
+            .find(|of_kind| of_kind.kind == "PreviewCompile")
+            .map_or(0, |of_kind| of_kind.count)
     }
 
     pub fn projects(&self) -> &crate::project::Projects {

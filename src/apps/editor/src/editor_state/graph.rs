@@ -171,7 +171,6 @@ impl EditorState {
                 .fix("turn off Fault: Compile error in the Debug menu");
             return self.fail_to_start_compile(error, Some(Location::node(root)));
         }
-        self.compiles_started += 1;
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
             callable_scenes: self.document.callable_scenes().clone(),

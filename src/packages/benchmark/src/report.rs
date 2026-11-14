@@ -7,8 +7,9 @@ use crate::{Comparison, compare, median, median_absolute_deviation, quantile};
 use machine_info::PowerState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
-use utils::{Result, user_error};
+use utils::{OptionExt, Result, ResultExt, user_error};
 
 /// A whole run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -187,7 +188,7 @@ impl Measurement {
 pub fn in_milliseconds(durations: &[Duration]) -> Vec<f64> {
     durations
         .iter()
-        .map(|duration| duration.as_secs_f64() * 1000.0)
+        .map(|duration| utils::in_milliseconds(*duration))
         .collect()
 }
 
@@ -335,17 +336,25 @@ impl MachineInfo {
         format!("{} | {} ({})", self.cpu, self.gpu, self.gpu_backend)
     }
 
-    /// This machine, its GPU described by the caller (wgpu's adapter info).
-    pub fn of_this_machine(gpu: String, gpu_backend: String, gpu_driver: String) -> Result<Self> {
+    /// This machine, with the GPU `adapter` describes.
+    pub fn of_this_machine(adapter: &wgpu::AdapterInfo) -> Result<Self> {
         Ok(Self {
-            gpu,
-            gpu_backend,
-            gpu_driver,
+            gpu: adapter.name.clone(),
+            gpu_backend: adapter.backend.to_string(),
+            gpu_driver: format!("{} {}", adapter.driver, adapter.driver_info),
             cpu: machine_info::cpu_brand()?,
             os: machine_info::os_name_and_version()?,
             ram_bytes: machine_info::total_ram_bytes()?,
         })
     }
+}
+
+/// A report a run wrote with `--out`.
+pub fn read_report<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    let bytes = utils::read_file(path)?
+        .with_context(|| format!("there is no benchmark report at {}", path.display()))?;
+    serde_json::from_slice(&bytes)
+        .with_context(|| format!("{} is no benchmark report of this kind", path.display()))
 }
 
 #[cfg(test)]

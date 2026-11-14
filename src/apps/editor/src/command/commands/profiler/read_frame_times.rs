@@ -15,7 +15,7 @@ pub struct ReadFrameTimes;
 
 impl Command for ReadFrameTimes {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let json = serde_json::to_value(ctx.frame_times.summary())
+        let json = serde_json::to_value(ctx.frame_times.summary(web_time::Instant::now()))
             .internal_context("a frame times summary does not serialize")?;
         Ok(CommandOutput::Json(json).into())
     }

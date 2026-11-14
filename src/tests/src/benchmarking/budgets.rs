@@ -8,19 +8,12 @@ use super::Bench;
 use super::measure::MeasuredRun;
 use crate::Result;
 use benchmark::{
-    Budget, Budgets, BuildProfile, MachineInfo, MetricVerdict, Phase, TestMeasurements, Verdict,
-    memory_budget_section, report_verdicts, spread_tolerance, timing_budget_section,
+    Budget, BudgetKind, GroupBudgets, MEMORY_TOLERANCE, Phase, TestMeasurements, spread_tolerance,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 pub(super) const BUDGETS_FILE: &str = "budgets.toml";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Metrics {
-    Memory,
-    Timings,
-}
 
 /// One budgeted metric: its name in `budgets.toml`, what a test's value of
 /// it is, and how far above its budget a total may land.
@@ -43,187 +36,124 @@ enum MetricValue {
     MeasuredOnce { phase: Phase, tolerance: f64 },
 }
 
-impl Metrics {
-    /// Where its numbers mean something.
-    pub(super) fn section(self, machine: &MachineInfo, build_profile: BuildProfile) -> String {
-        match self {
-            Self::Memory => memory_budget_section(machine, build_profile),
-            Self::Timings => timing_budget_section(machine, build_profile),
-        }
-    }
-
-    fn metrics(self) -> [Metric; 3] {
-        match self {
-            Self::Memory => [
-                Metric {
-                    name: "heap_peak_bytes",
-                    value: MetricValue::Memory {
-                        of_test: |test| test.memory.heap_peak_bytes as f64,
-                        // Background threads allocate a little, whenever.
-                        tolerance: 0.10,
-                    },
+fn metrics(kind: BudgetKind) -> [Metric; 3] {
+    match kind {
+        BudgetKind::Memory => [
+            Metric {
+                name: "heap_peak_bytes",
+                value: MetricValue::Memory {
+                    of_test: |test| test.memory.heap_peak_bytes as f64,
+                    tolerance: MEMORY_TOLERANCE,
                 },
-                Metric {
-                    name: "allocations_per_steady_frame",
-                    value: MetricValue::Memory {
-                        of_test: |test| test.memory.allocations_per_steady_frame,
-                        tolerance: 0.10,
-                    },
+            },
+            Metric {
+                name: "allocations_per_steady_frame",
+                value: MetricValue::Memory {
+                    of_test: |test| test.memory.allocations_per_steady_frame,
+                    tolerance: MEMORY_TOLERANCE,
                 },
-                Metric {
-                    name: "tracked_vram_peak_bytes",
-                    value: MetricValue::Memory {
-                        of_test: |test| test.memory.tracked_vram_peak_bytes as f64,
-                        // From the descriptors of what the store made: exact.
-                        tolerance: 0.0,
-                    },
+            },
+            Metric {
+                name: "tracked_vram_peak_bytes",
+                value: MetricValue::Memory {
+                    of_test: |test| test.memory.tracked_vram_peak_bytes as f64,
+                    // From the descriptors of what the store made: exact.
+                    tolerance: 0.0,
                 },
-            ],
-            Self::Timings => [
-                Metric {
-                    name: "cold_first_frame_in_milliseconds",
-                    value: MetricValue::MeasuredOnce {
-                        phase: Phase::ColdFirstFrame,
-                        tolerance: 0.15,
-                    },
+            },
+        ],
+        BudgetKind::Timings => [
+            Metric {
+                name: "cold_first_frame_in_milliseconds",
+                value: MetricValue::MeasuredOnce {
+                    phase: Phase::ColdFirstFrame,
+                    tolerance: 0.15,
                 },
-                Metric {
-                    name: "warm_first_frame_in_milliseconds",
-                    value: MetricValue::Median(Phase::WarmFirstFrame),
-                },
-                Metric {
-                    name: "steady_frame_in_milliseconds",
-                    value: MetricValue::Median(Phase::SteadyFrame),
-                },
-            ],
-        }
-    }
-
-    /// A group's totals, metric by metric.
-    pub(super) fn totals(self, tests: &[&TestMeasurements]) -> BTreeMap<String, f64> {
-        self.budgets(tests)
-            .into_iter()
-            .map(|(metric, budget)| (metric, budget.value))
-            .collect()
-    }
-
-    /// A group's totals as budgets, each with the tolerance its noise asks
-    /// for.
-    pub(super) fn budgets(self, tests: &[&TestMeasurements]) -> BTreeMap<String, Budget> {
-        self.metrics()
-            .into_iter()
-            .map(|metric| {
-                let median_total = |phase: Phase| -> f64 {
-                    tests
-                        .iter()
-                        .map(|test| test.phase(phase).median_in_milliseconds)
-                        .sum()
-                };
-                let budget = match metric.value {
-                    MetricValue::Memory { of_test, tolerance } => Budget {
-                        value: tests.iter().map(|test| of_test(test)).sum(),
-                        tolerance,
-                    },
-                    MetricValue::MeasuredOnce { phase, tolerance } => Budget {
-                        value: median_total(phase),
-                        tolerance,
-                    },
-                    MetricValue::Median(phase) => {
-                        let value = median_total(phase);
-                        Budget {
-                            value,
-                            tolerance: spread_tolerance(
-                                value,
-                                tests
-                                    .iter()
-                                    .map(|test| test.phase(phase).mad_in_milliseconds),
-                            ),
-                        }
-                    }
-                };
-                (metric.name.to_owned(), budget)
-            })
-            .collect()
+            },
+            Metric {
+                name: "warm_first_frame_in_milliseconds",
+                value: MetricValue::Median(Phase::WarmFirstFrame),
+            },
+            Metric {
+                name: "steady_frame_in_milliseconds",
+                value: MetricValue::Median(Phase::SteadyFrame),
+            },
+        ],
     }
 }
 
-/// Records the totals of `groups` as their budgets in `section`.
-pub(super) fn record_budgets(
-    metrics: Metrics,
-    section: &str,
+/// Each of `groups`' totals as budgets, each with the tolerance its noise
+/// asks for.
+pub(super) fn group_budgets(
+    kind: BudgetKind,
     groups: &[&String],
     run: &MeasuredRun,
-) -> Result<()> {
-    let mut budgets = Budgets::read(Path::new(BUDGETS_FILE))?;
-    for group in groups {
-        budgets.set_group(section, group, metrics.budgets(&run.tests_of(group)));
-    }
-    budgets.write(Path::new(BUDGETS_FILE))?;
-    println!(
-        "Budgets of {} groups recorded in {BUDGETS_FILE}, section '{section}'.",
-        groups.len()
-    );
-    Ok(())
+) -> GroupBudgets {
+    groups
+        .iter()
+        .map(|group| ((*group).clone(), budgets_of(kind, &run.tests_of(group))))
+        .collect()
+}
+
+fn budgets_of(kind: BudgetKind, tests: &[&TestMeasurements]) -> BTreeMap<String, Budget> {
+    metrics(kind)
+        .into_iter()
+        .map(|metric| {
+            let median_total = |phase: Phase| -> f64 {
+                tests
+                    .iter()
+                    .map(|test| test.phase(phase).median_in_milliseconds)
+                    .sum()
+            };
+            let budget = match metric.value {
+                MetricValue::Memory { of_test, tolerance } => Budget {
+                    value: tests.iter().map(|test| of_test(test)).sum(),
+                    tolerance,
+                },
+                MetricValue::MeasuredOnce { phase, tolerance } => Budget {
+                    value: median_total(phase),
+                    tolerance,
+                },
+                MetricValue::Median(phase) => {
+                    let value = median_total(phase);
+                    Budget {
+                        value,
+                        tolerance: spread_tolerance(
+                            value,
+                            tests
+                                .iter()
+                                .map(|test| test.phase(phase).mad_in_milliseconds),
+                        ),
+                    }
+                }
+            };
+            (metric.name.to_owned(), budget)
+        })
+        .collect()
 }
 
 impl Bench {
     /// Verifies the totals of `groups` against their budgets in `section`,
-    /// measuring a group over budget again before failing it: only a
-    /// regression that persists fails.
+    /// measuring a group over budget again before failing it.
     pub(super) fn verify_budgets(
         &mut self,
-        metrics: Metrics,
+        kind: BudgetKind,
         section: &str,
         groups: &[&String],
         run: &MeasuredRun,
     ) -> Result<()> {
-        let budgets = Budgets::read(Path::new(BUDGETS_FILE))?;
-        let verdicts_of = |run: &MeasuredRun, group: &str| {
-            budgets.verdicts(section, group, &metrics.totals(&run.tests_of(group)))
-        };
-        let mut verdicts: Vec<MetricVerdict> = groups
-            .iter()
-            .flat_map(|group| verdicts_of(run, group))
-            .collect();
-        let groups_with = |verdicts: &[MetricVerdict], is_wanted: fn(&Verdict) -> bool| {
-            verdicts
-                .iter()
-                .filter(|verdict| is_wanted(&verdict.verdict))
-                .map(|verdict| verdict.group.clone())
-                .collect::<BTreeSet<String>>()
-        };
-        let over_groups = groups_with(&verdicts, |verdict| matches!(verdict, Verdict::Over(_)));
-        let mut measured_once = BTreeSet::new();
-        if !over_groups.is_empty() {
-            println!(
-                "Measuring the {} groups over budget again...",
-                over_groups.len()
-            );
-            let second =
-                self.measure_again(|identity| over_groups.contains(&identity.group_path))?;
-            for group in &over_groups {
-                if second.failed_groups.contains(group) {
-                    measured_once.insert(group.clone());
-                    continue;
-                }
-                verdicts.retain(|verdict| &verdict.group != group);
-                verdicts.extend(verdicts_of(&second, group));
-            }
-        }
-        let unbudgeted_groups = groups_with(&verdicts, |verdict| *verdict == Verdict::Unbudgeted);
-        let proposed_budgets = (!unbudgeted_groups.is_empty()).then(|| {
-            let mut proposed = Budgets::default();
-            for group in &unbudgeted_groups {
-                proposed.set_group(section, group, metrics.budgets(&run.tests_of(group)));
-            }
-            proposed
-        });
-        report_verdicts(
-            &verdicts,
-            section,
-            proposed_budgets.as_ref(),
-            &measured_once,
+        benchmark::verify_budgets(
             Path::new(BUDGETS_FILE),
+            section,
+            &group_budgets(kind, groups, run),
+            |over| {
+                let second = self.measure_again(|identity| over.contains(&identity.group_path))?;
+                let measured: Vec<&String> = over.iter().collect();
+                Ok((
+                    group_budgets(kind, &measured, &second),
+                    second.failed_groups.clone(),
+                ))
+            },
         )
     }
 }

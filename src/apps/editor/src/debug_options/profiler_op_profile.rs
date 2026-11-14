@@ -6,6 +6,7 @@ use egui_extras::Column;
 use runtime::{OpOutcome, OpStatistics, PullKind};
 use std::cmp::Ordering;
 use std::time::Duration;
+use utils::in_milliseconds;
 
 /// One op of the preview's last frame, with its recent times.
 struct Row {
@@ -82,7 +83,7 @@ pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document:
         ];
         let statistics = row.statistics.map(|statistic| {
             statistic.map_or(String::new(), |time| {
-                format!("{:.3}", time.as_secs_f64() * 1000.0)
+                format!("{:.3}", in_milliseconds(time))
             })
         });
         for cell in leading.into_iter().chain(statistics) {

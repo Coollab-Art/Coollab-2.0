@@ -10,6 +10,11 @@ pub fn number_of_digits(value: u32) -> usize {
     value.checked_ilog10().unwrap_or(0) as usize + 1
 }
 
+/// `duration` in milliseconds, how every timing of ours is shown.
+pub fn in_milliseconds(duration: std::time::Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
 /// `bytes` in mebibytes (2^20 bytes), for showing a size.
 pub fn in_mebibytes(bytes: u64) -> f64 {
     bytes as f64 / f64::from(1 << 20)

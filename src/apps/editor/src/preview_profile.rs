@@ -33,9 +33,11 @@ pub struct PreviewProfile {
 /// The last frame counted.
 #[derive(Debug, Clone, Copy)]
 pub struct CountedFrame {
-    pub counted_at: Instant,
+    /// When it was counted: a frame or two after it ran, once its GPU times
+    /// came back.
+    pub at: Instant,
     /// Every node's time in it, the plumbing between them left out.
-    pub time: Duration,
+    pub nodes_time: Duration,
     /// Whether it ran any op, rather than serving everything from the cache.
     pub executed_any: bool,
 }
@@ -90,8 +92,8 @@ impl PreviewProfile {
                 .flat_map(|pull| &pull.samples)
                 .any(|sample| sample.outcome == OpOutcome::Executed);
             self.last_counted = Some(CountedFrame {
-                counted_at: Instant::now(),
-                time: frame.values().sum(),
+                at: Instant::now(),
+                nodes_time: frame.values().sum(),
                 executed_any,
             });
             self.uncounted_frames.pop_front();
@@ -104,37 +106,30 @@ impl PreviewProfile {
         self.last_counted
     }
 
-    /// The node whose typical time is the longest, with its times.
-    pub fn costliest_node(&self) -> Option<(AuthoredId, DurationSummary)> {
-        self.recent_node_times
+    /// The node of `document` whose typical time is the longest, its name
+    /// and its times.
+    pub fn costliest_node(&self, document: &Document) -> Option<(NodeId, String, DurationSummary)> {
+        let (authored, timing) = self
+            .recent_node_times
             .keys()
             .filter_map(|node| Some((*node, self.node_timing(*node)?)))
             .max_by(|(_, a), (_, b)| {
                 a.median_in_milliseconds
                     .total_cmp(&b.median_in_milliseconds)
-            })
+            })?;
+        let (id, name) = nodes_by_authored_id(document).remove(&authored)?;
+        Some((id, name, timing))
     }
 
     /// Over the last frames counted.
     pub fn node_timing(&self, node: AuthoredId) -> Option<DurationSummary> {
-        let mut sorted: Vec<Duration> =
-            self.recent_node_times.get(&node)?.iter().copied().collect();
-        sorted.sort();
-        DurationSummary::of_sorted(&sorted)
+        DurationSummary::of(self.recent_node_times.get(&node)?.iter().copied().collect())
     }
 
     /// The ops of the last frame, its step's then its render's, each with
     /// the node it serves among `document`'s.
     pub fn last_frame_ops<'a>(&'a self, document: &Document) -> Vec<OpRow<'a>> {
-        let nodes: HashMap<AuthoredId, (NodeId, String)> = document
-            .nodes()
-            .map(|(id, node)| {
-                (
-                    id.authored_id(),
-                    (id, node.payload.name(document.callable_scenes())),
-                )
-            })
-            .collect();
+        let nodes = nodes_by_authored_id(document);
         [PullKind::Step, PullKind::Render]
             .into_iter()
             .filter_map(|pull| Some((pull, self.profiler.latest(pull)?)))
@@ -181,6 +176,19 @@ impl PreviewProfile {
             self.recent_node_times.insert(node, VecDeque::from([time]));
         }
     }
+}
+
+/// Each node of `document`, and its name, by the id its ops carry.
+fn nodes_by_authored_id(document: &Document) -> HashMap<AuthoredId, (NodeId, String)> {
+    document
+        .nodes()
+        .map(|(id, node)| {
+            (
+                id.authored_id(),
+                (id, node.payload.name(document.callable_scenes())),
+            )
+        })
+        .collect()
 }
 
 /// Each node's time in the pulls of one frame: GPU or CPU, as `timed` says.

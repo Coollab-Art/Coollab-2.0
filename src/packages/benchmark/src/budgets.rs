@@ -161,28 +161,87 @@ impl Budgets {
     }
 }
 
-/// Where memory numbers mean something: they depend on the OS, on the GPU
-/// backend (wgpu's own allocations differ) and on the build profile (debug
-/// allocates where optimized code doesn't).
-pub fn memory_budget_section(machine: &MachineInfo, build_profile: BuildProfile) -> String {
-    format!(
-        "memory {} {} {build_profile}",
-        std::env::consts::OS,
-        machine.gpu_backend
-    )
+/// How far above its budget a heap or an allocation count may land,
+/// relative: background threads allocate a little, whenever.
+pub const MEMORY_TOLERANCE: f64 = 0.10;
+
+/// What a bench's flags ask of its budgets.
+#[derive(clap::Args, Debug, Clone, Copy)]
+pub struct BudgetArgs {
+    /// Measure memory only - its minimum of samples, no warm-up - and verify
+    /// it against its budgets: what CI runs, in debug
+    #[arg(long)]
+    pub memory_only: bool,
+
+    /// Verify the timings against their budgets for this machine
+    #[arg(long, conflicts_with = "memory_only")]
+    pub verify_budgets: bool,
+
+    /// Record what ran as its budgets in `budgets.toml`, for this platform
+    /// (memory) or this machine (timings). Say why in the commit message when
+    /// a budget goes up
+    #[arg(long, conflicts_with = "verify_budgets")]
+    pub update_budgets: bool,
 }
 
-/// Where timings mean something: the machine they were measured on.
-pub fn timing_budget_section(machine: &MachineInfo, build_profile: BuildProfile) -> String {
-    format!("timings {} | {build_profile}", machine.identity())
+/// What a run does with the budgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetAction {
+    None,
+    Verify,
+    Record,
+}
+
+/// Which numbers a run budgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetKind {
+    Memory,
+    Timings,
+}
+
+impl BudgetArgs {
+    pub fn action(&self) -> BudgetAction {
+        if self.update_budgets {
+            BudgetAction::Record
+        } else if self.memory_only || self.verify_budgets {
+            BudgetAction::Verify
+        } else {
+            BudgetAction::None
+        }
+    }
+
+    pub fn kind(&self) -> BudgetKind {
+        if self.memory_only {
+            BudgetKind::Memory
+        } else {
+            BudgetKind::Timings
+        }
+    }
+}
+
+impl BudgetKind {
+    /// Where its numbers mean something. Memory depends on the OS, on the GPU
+    /// backend (wgpu's own allocations differ) and on the build profile
+    /// (debug allocates where optimized code doesn't); timings on the
+    /// machine.
+    pub fn section(self, machine: &MachineInfo, build_profile: BuildProfile) -> String {
+        match self {
+            Self::Memory => format!(
+                "memory {} {} {build_profile}",
+                std::env::consts::OS,
+                machine.gpu_backend
+            ),
+            Self::Timings => format!("timings {} | {build_profile}", machine.identity()),
+        }
+    }
 }
 
 /// Warns that timings measured now will be noisy, or refuses to verify or
-/// record timing budgets with them (`with_budgets`).
+/// record timing budgets with them.
 #[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
-pub fn warn_of_unreliable_timings(power: PowerState, with_budgets: bool) -> Result<()> {
+pub fn verify_timings_reliable(power: PowerState, action: BudgetAction) -> Result<()> {
     if let Some(reason) = power.throttling_reason() {
-        if with_budgets {
+        if action != BudgetAction::None {
             return Err(
                 user_error!("timing budgets are neither verified nor recorded: {reason}")
                     .fix("plug the machine in and leave the power-saving mode, then run again"),
@@ -203,11 +262,92 @@ pub fn warn_of_unreliable_timings(power: PowerState, with_budgets: bool) -> Resu
     Ok(())
 }
 
+/// Each group's budgets, as measured: metric by metric, the measure and the
+/// tolerance its noise asks for.
+pub type GroupBudgets = BTreeMap<String, BTreeMap<String, Budget>>;
+
+/// Records `measured` as the budgets of its groups in `section` of `file`.
+#[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
+pub fn record_budgets(file: &Path, section: &str, measured: &GroupBudgets) -> Result<()> {
+    let mut budgets = Budgets::read(file)?;
+    for (group, metrics) in measured {
+        budgets.set_group(section, group, metrics.clone());
+    }
+    budgets.write(file)?;
+    println!(
+        "Budgets of {} groups recorded in {}, section '{section}'.",
+        measured.len(),
+        file.display()
+    );
+    Ok(())
+}
+
+/// Verifies `measured` against the budgets of `section` in `file`. The
+/// groups over budget are measured again by `measure_again`, which answers
+/// what it measured and the groups it could not: only a regression that
+/// persists fails. Prints the budgets to record for the groups that have
+/// none.
+#[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
+pub fn verify_budgets(
+    file: &Path,
+    section: &str,
+    measured: &GroupBudgets,
+    measure_again: impl FnOnce(&BTreeSet<String>) -> Result<(GroupBudgets, BTreeSet<String>)>,
+) -> Result<()> {
+    let budgets = Budgets::read(file)?;
+    let verdicts_of = |group: &str, metrics: &BTreeMap<String, Budget>| {
+        let values = metrics
+            .iter()
+            .map(|(metric, budget)| (metric.clone(), budget.value))
+            .collect();
+        budgets.verdicts(section, group, &values)
+    };
+    let mut verdicts: Vec<MetricVerdict> = measured
+        .iter()
+        .flat_map(|(group, metrics)| verdicts_of(group, metrics))
+        .collect();
+    let groups_with = |verdicts: &[MetricVerdict], is_wanted: fn(&Verdict) -> bool| {
+        verdicts
+            .iter()
+            .filter(|verdict| is_wanted(&verdict.verdict))
+            .map(|verdict| verdict.group.clone())
+            .collect::<BTreeSet<String>>()
+    };
+    let over = groups_with(&verdicts, |verdict| matches!(verdict, Verdict::Over(_)));
+    let mut measured_once = BTreeSet::new();
+    if !over.is_empty() {
+        println!("Measuring the {} groups over budget again...", over.len());
+        let (second, failed) = measure_again(&over)?;
+        for group in &over {
+            match second.get(group) {
+                Some(metrics) if !failed.contains(group) => {
+                    verdicts.retain(|verdict| &verdict.group != group);
+                    verdicts.extend(verdicts_of(group, metrics));
+                }
+                _ => {
+                    measured_once.insert(group.clone());
+                }
+            }
+        }
+    }
+    let unbudgeted = groups_with(&verdicts, |verdict| *verdict == Verdict::Unbudgeted);
+    let proposed = (!unbudgeted.is_empty()).then(|| {
+        let mut proposed = Budgets::default();
+        for group in &unbudgeted {
+            if let Some(metrics) = measured.get(group) {
+                proposed.set_group(section, group, metrics.clone());
+            }
+        }
+        proposed
+    });
+    report_verdicts(&verdicts, section, proposed.as_ref(), &measured_once, file)
+}
+
 /// Prints each budget over or lowerable, and the budgets proposed for the
 /// groups that have none; fails when one is over. `measured_once` are the
 /// groups whose second measure failed.
 #[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
-pub fn report_verdicts(
+fn report_verdicts(
     verdicts: &[MetricVerdict],
     section: &str,
     proposed_budgets: Option<&Budgets>,

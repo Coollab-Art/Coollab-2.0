@@ -17,7 +17,7 @@ use crate::debug_options::{
 };
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
-use crate::frame_times::Phase;
+use crate::frame_times::{Phase, UiFroze};
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -25,7 +25,7 @@ use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
 use crate::settings::Settings;
-use crate::slow_preview::PreviewFrame;
+use crate::slow_preview::{PreviewFrame, SlowPreviewChange};
 use crate::tabs::TabViewerImpl;
 use crate::toasts::show_toasts;
 use crate::whos_here::show_whos_here;
@@ -35,7 +35,7 @@ use runtime::Simulation;
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
-use utils::{Error, user_error};
+use utils::{Error, internal_error, user_error};
 use web_time::Instant;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
@@ -54,30 +54,40 @@ impl EditorState {
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self) {
         let began = Instant::now();
-        if let Some(frozen) = self.frame_times.begin_frame(began) {
-            let error = utils::internal_error!(
-                "the UI froze for {:.1} s, in {}",
-                frozen.work().as_secs_f64(),
-                frozen.culprit()
-            );
-            // What the frames before it did, for the report the error offers
-            // to send with the log.
-            tracing::info!(
-                target: "coollab::freeze",
-                "the editor's frames before the freeze: {}",
-                serde_json::to_string(&self.frame_times.summary()).unwrap_or_default()
-            );
-            self.errors.report(error, None);
-        }
-        let in_task_slices = self.run_before_frame();
-        self.frame_times.add(
+        self.frame_times.begin_frame(began);
+        self.report_a_freeze();
+        let in_task_slices = self.before_frame_untimed();
+        self.frame_times.add_phase_time(
             Phase::BeforeFrame,
             began.elapsed().saturating_sub(in_task_slices),
         );
     }
 
-    /// Returns the time the task slices it ran took.
-    fn run_before_frame(&mut self) -> Duration {
+    /// When the last frame's work froze the UI: an internal error naming
+    /// what took the time, and the frames before it in the log, which the
+    /// error's report sends.
+    fn report_a_freeze(&mut self) {
+        let Some(frozen) = self.frame_times.last_frame_if_frozen() else {
+            return;
+        };
+        let error = internal_error!(
+            "the UI froze for {:.1} s, in {}",
+            frozen.total().as_secs_f64(),
+            frozen.describe_culprit()
+        )
+        .attach(UiFroze);
+        let frames = serde_json::to_string(&self.frame_times.summary(Instant::now()))
+            .unwrap_or_else(|error| format!("<not serialized: {error}>"));
+        tracing::info!(
+            target: "coollab::freeze",
+            "the editor's frames before the freeze: {frames}"
+        );
+        self.errors.report(error, None);
+    }
+
+    /// [`Self::before_frame`]'s work. Returns the time the task slices it ran
+    /// took.
+    fn before_frame_untimed(&mut self) -> Duration {
         // Handed the editor itself: a Main slice applies a task's result
         // (`192-Task System.md`).
         let tasks = self.tasks.clone();
@@ -125,7 +135,7 @@ impl EditorState {
             utils::internal_error!("a pretend render error, from the Debug menu")
         });
         self.errors.set_status_from(StatusKey::Render, rendered);
-        self.show_whether_the_preview_is_slow();
+        self.update_slow_preview_status();
         let warning = Error::merged(
             "the preview renders with warnings",
             self.gpu_lane
@@ -176,13 +186,11 @@ impl EditorState {
     #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let began = Instant::now();
-        self.build_ui(ui);
-        self.frame_times.add(Phase::Ui, began.elapsed());
+        self.ui_untimed(ui);
+        self.frame_times.add_phase_time(Phase::Ui, began.elapsed());
     }
 
-    fn build_ui(&mut self, ui: &mut egui::Ui) {
-        self.update_frames_per_second(ui.ctx());
-
+    fn ui_untimed(&mut self, ui: &mut egui::Ui) {
         let dock_state = &mut self.dock_state;
         let scene_library = &self.scene_library;
         let node_graph = &mut self.node_graph;
@@ -209,7 +217,7 @@ impl EditorState {
         let preview_size = &mut self.preview_size;
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
-        let frames_per_second = self.frames_per_second;
+        let frames_per_second = self.frame_times.frames_per_second(Instant::now()) as f32;
         let busy = spinner(
             ui.ctx(),
             self.compiling.as_ref().map(Compiling::age),
@@ -463,7 +471,8 @@ impl EditorState {
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);
         }
-        self.frame_times.add(Phase::AfterFrame, began.elapsed());
+        self.frame_times
+            .add_phase_time(Phase::AfterFrame, began.elapsed());
     }
 
     /// A task that failed with nobody to read its output: the error would
@@ -514,19 +523,6 @@ impl EditorState {
                 None,
             );
         }
-    }
-
-    fn update_frames_per_second(&mut self, ctx: &egui::Context) {
-        const SMOOTHING: f32 = 0.05;
-
-        // `stable_dt` rather than `unstable_dt`: it ignores the outliers a
-        // window manager throws in, which are not what the user is measuring.
-        let delta_time_in_seconds = ctx.input(|input| input.stable_dt);
-        if delta_time_in_seconds <= 0.0 {
-            return;
-        }
-        let measured = 1.0 / delta_time_in_seconds;
-        self.frames_per_second += (measured - self.frames_per_second) * SMOOTHING;
     }
 }
 
@@ -676,61 +672,51 @@ impl EditorState {
     /// The slow-preview status (`slow_preview.rs`): set as the preview turns
     /// slow, naming its costliest node, and cleared as it turns fast again.
     /// Its text stays as it was set, so it is logged once.
-    fn show_whether_the_preview_is_slow(&mut self) {
+    fn update_slow_preview_status(&mut self) {
         // TODO(Profiling) Never in Perform mode, once it exists: nothing may distract during a show.
-        // Counted a frame or two late: older than this, the preview stopped.
-        const STILL_COUNTING: Duration = Duration::from_millis(200);
+        // The profile counts a frame a frame or two late: a count older than
+        // this means the preview stopped.
+        const PREVIEW_STOPPED_AFTER: Duration = Duration::from_millis(200);
         let now = Instant::now();
         let counted = self.preview_profile.last_counted();
         let frames_per_second = self.frame_times.frames_per_second(now);
-        let was_slow = self.slow_preview.is_slow();
-        let is_slow = self.slow_preview.observe(PreviewFrame {
+        let change = self.slow_preview.observe(PreviewFrame {
             now,
             frames_per_second,
-            preview_time: counted.map_or(Duration::ZERO, |counted| counted.time),
+            preview_time: counted.map_or(Duration::ZERO, |counted| counted.nodes_time),
             is_animating: counted.is_some_and(|counted| {
                 counted.executed_any
-                    && now.saturating_duration_since(counted.counted_at) < STILL_COUNTING
+                    && now.saturating_duration_since(counted.at) < PREVIEW_STOPPED_AFTER
             }),
             compiled_at: self.preview_compiled_at,
         });
-        match (was_slow, is_slow) {
-            (false, true) => {
-                let costliest =
-                    self.preview_profile
-                        .costliest_node()
-                        .and_then(|(authored, timing)| {
-                            let (id, node) = self
-                                .document
-                                .nodes()
-                                .find(|(id, _)| id.authored_id() == authored)?;
-                            Some((
-                                id,
-                                node.payload.name(self.document.callable_scenes()),
-                                timing,
-                            ))
-                        });
-                let fix =
-                    "turn on Show performance, in the Debug menu: each node shows what it costs";
-                let (error, location) = match costliest {
-                    Some((node, name, timing)) => (
-                        user_error!(
-                            "the preview runs at {frames_per_second:.0} fps: '{name}' takes {:.0} ms",
-                            timing.median_in_milliseconds
-                        )
-                        .fix(fix),
-                        Some(Location::node(node)),
-                    ),
-                    None => (
-                        user_error!("the preview runs at {frames_per_second:.0} fps").fix(fix),
-                        None,
-                    ),
-                };
+        match change {
+            SlowPreviewChange::BecameSlow => {
+                let (error, location) = self.slow_preview_error(frames_per_second);
                 self.errors
                     .set_status(StatusKey::SlowPreview, error, location);
             }
-            (true, false) => self.errors.clear_status(&StatusKey::SlowPreview),
-            (false, false) | (true, true) => {}
+            SlowPreviewChange::BecameFast => self.errors.clear_status(&StatusKey::SlowPreview),
+            SlowPreviewChange::Unchanged => {}
+        }
+    }
+
+    /// What the slow-preview status says, and the node it points at.
+    fn slow_preview_error(&self, frames_per_second: f64) -> (Error, Option<Location>) {
+        let fix = "turn on Show performance, in the Debug menu: each node shows what it costs";
+        match self.preview_profile.costliest_node(&self.document) {
+            Some((node, name, timing)) => (
+                user_error!(
+                    "the preview runs at {frames_per_second:.0} fps: '{name}' takes {:.0} ms",
+                    timing.median_in_milliseconds
+                )
+                .fix(fix),
+                Some(Location::node(node)),
+            ),
+            None => (
+                user_error!("the preview runs at {frames_per_second:.0} fps").fix(fix),
+                None,
+            ),
         }
     }
 }

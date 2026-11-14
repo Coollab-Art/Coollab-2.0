@@ -19,7 +19,6 @@
 #[expect(
     clippy::print_stdout,
     clippy::expect_used,
-    clippy::panic,
     reason = "a dev-only bench: it fails loudly, and reports to its terminal"
 )]
 pub mod benchmarking;

@@ -22,6 +22,7 @@ use std::sync::Weak;
 #[cfg(not(target_arch = "wasm32"))]
 use utils::{Result, ResultExt};
 use utils::{internal_error, lock, panic_message};
+use web_time::Instant;
 
 thread_local! {
     /// The task being polled on this thread, so a handle awaited from inside
@@ -72,11 +73,11 @@ impl Inner {
                 break;
             };
             let kind = entry.kind();
-            let began = web_time::Instant::now();
+            let wall_clock_start = Instant::now();
             self.run_entry(entry, resource);
             ran.push(RanEntry {
                 kind,
-                took: began.elapsed(),
+                took: wall_clock_start.elapsed(),
             });
         }
         PollOutcome {

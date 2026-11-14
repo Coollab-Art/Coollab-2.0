@@ -2,10 +2,9 @@
 //! gesture, drawing what is off screen, frames of delay before the preview
 //! shows a change (`guidelines/profiling.md`).
 
-use super::{header_on_screen, node_pos, place, shown_scene};
+use super::{node_pos, place};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph;
-use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::test_harness::TestEditor;
 use egui::{Event, Modifiers, PointerButton, Pos2, Vec2};
@@ -29,12 +28,12 @@ fn dragging_a_node_recompiles_nothing() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
-    let compiles = editor.compiles_started();
+    let compiles = editor.compiles_ended();
     let start = node_pos(&editor, node);
-    let grab = header_on_screen(&editor, node);
+    let grab = editor.header_on_screen(node);
     drag_over_frames(&mut editor, grab, grab + Vec2::new(200.0, 100.0), 100);
     assert_ne!(node_pos(&editor, node), start, "the drag moved the node");
-    assert_eq!(editor.compiles_started(), compiles);
+    assert_eq!(editor.compiles_ended(), compiles);
 }
 
 /// A slider sends a value every frame of its drag.
@@ -43,7 +42,7 @@ fn moving_a_slider_recompiles_nothing() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
-    let compiles = editor.compiles_started();
+    let compiles = editor.compiles_ended();
     for step in 0..100 {
         editor
             .run_command(graph::SetPinValue {
@@ -54,7 +53,7 @@ fn moving_a_slider_recompiles_nothing() {
             .unwrap();
     }
     editor.settle();
-    assert_eq!(editor.compiles_started(), compiles);
+    assert_eq!(editor.compiles_ended(), compiles);
 }
 
 /// A frame of delay is invisible in a frame's time: a slider would lag.
@@ -65,7 +64,7 @@ fn a_pin_value_shows_in_the_preview_the_frame_after_it_is_set() {
     editor.settle();
     editor.step();
     assert!(!preview_ran_ops(&editor), "a still preview runs nothing");
-    editor.queue_command(graph::SetPinValue {
+    let mut answer = editor.queue_command(graph::SetPinValue {
         node,
         pin: "amount".to_owned(),
         value: Some(Value::Float(FloatValue(0.75))),
@@ -73,13 +72,18 @@ fn a_pin_value_shows_in_the_preview_the_frame_after_it_is_set() {
     // Its commands run after the preview rendered: the value is set, not
     // shown yet.
     editor.step();
+    answer
+        .try_recv()
+        .expect("the command ran in that frame")
+        .unwrap();
     assert!(!preview_ran_ops(&editor));
     editor.step();
     assert!(preview_ran_ops(&editor), "the next frame renders with it");
 }
 
 /// Whether the preview's last frame ran any op, rather than serving it all
-/// from the cache.
+/// from the cache: from its pulls, recorded as they ran, not from its
+/// counted frames, which wait for their GPU times.
 fn preview_ran_ops(editor: &TestEditor) -> bool {
     editor
         .preview_profile()
@@ -100,7 +104,7 @@ fn nodes_off_screen_draw_nothing() {
     // the UI frozen.
     let far = Pos2::new(100_000.0, 100_000.0);
     place(&mut editor, "generator.fs", far);
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     for round in 1..=8 {
         let off_screen: BTreeSet<NodeId> = editor
             .document()
@@ -108,14 +112,7 @@ fn nodes_off_screen_draw_nothing() {
             .map(|(id, _)| id)
             .filter(|id| *id != on_screen)
             .collect();
-        let completion = editor
-            .run_command(graph::PortableNodes { nodes: off_screen })
-            .unwrap();
-        let CommandCompletion::Done(CommandOutput::Json(serde_json::Value::String(text))) =
-            completion
-        else {
-            panic!("expected the nodes as text, got {completion:?}");
-        };
+        let text = editor.portable_text(off_screen);
         editor
             .run_command(graph::Paste {
                 scene,

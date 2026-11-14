@@ -411,7 +411,7 @@ pub struct CommandContext<'a> {
     pub resource_monitor: &'a ResourceMonitor,
     /// What the preview's ops and nodes cost, for `profiler.read_preview_costs`.
     pub preview_profile: &'a PreviewProfile,
-    /// What the editor's frames took, for `profiler.read_frame_times`.
+    /// What the editor's frames took.
     pub frame_times: &'a EditorFrameTimes,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,

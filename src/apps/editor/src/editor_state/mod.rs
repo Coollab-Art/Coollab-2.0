@@ -214,7 +214,7 @@ pub struct EditorState {
     nodes_menu_request: Option<NodesMenuRequest>,
     /// Smoothed over several frames, because the raw per-frame rate flickers
     /// too fast to read.
-    frames_per_second: f32,
+
     /// `window.screenshot`s waiting for this frame to be painted, which
     /// submits their readbacks.
     window_captures: Vec<WindowCaptureSender>,
@@ -238,9 +238,6 @@ pub struct EditorState {
     preview_profile: PreviewProfile,
     /// What each frame took on the UI thread, phase by phase.
     frame_times: EditorFrameTimes,
-    /// The preview compiles started this session: what a gesture that
-    /// should never recompile is checked against.
-    compiles_started: u64,
     /// When the compile the preview shows landed.
     preview_compiled_at: Option<Instant>,
     slow_preview: SlowPreviewDetector,
@@ -445,7 +442,6 @@ impl EditorState {
                 ..Feedback::default()
             },
             nodes_menu_request: None,
-            frames_per_second: 0.0,
             window_captures: Vec::new(),
             ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),
@@ -457,7 +453,6 @@ impl EditorState {
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
             frame_times: EditorFrameTimes::default(),
-            compiles_started: 0,
             preview_compiled_at: None,
             slow_preview: SlowPreviewDetector::default(),
             frame_budget: FrameBudget::default(),

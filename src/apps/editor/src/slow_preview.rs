@@ -34,6 +34,14 @@ pub struct PreviewFrame {
     pub compiled_at: Option<Instant>,
 }
 
+/// What a frame changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlowPreviewChange {
+    BecameSlow,
+    BecameFast,
+    Unchanged,
+}
+
 #[derive(Debug, Default)]
 pub struct SlowPreviewDetector {
     is_slow: bool,
@@ -42,36 +50,42 @@ pub struct SlowPreviewDetector {
 }
 
 impl SlowPreviewDetector {
+    #[cfg(test)]
     pub fn is_slow(&self) -> bool {
         self.is_slow
     }
 
-    /// Takes in a frame; returns whether the preview is slow now.
-    pub fn observe(&mut self, frame: PreviewFrame) -> bool {
+    /// Takes in a frame.
+    pub fn observe(&mut self, frame: PreviewFrame) -> SlowPreviewChange {
         let is_warming_up = frame
             .compiled_at
             .is_none_or(|compiled_at| frame.now.saturating_duration_since(compiled_at) < WARM_UP);
         if !frame.is_animating || is_warming_up {
             // Says nothing either way.
             self.contradicted_since = None;
-            return self.is_slow;
+            return SlowPreviewChange::Unchanged;
         }
-        let interval = Duration::from_secs_f64(1.0 / frame.frames_per_second.max(f64::EPSILON));
-        let preview_limits = frame.preview_time.as_secs_f64()
-            >= PREVIEW_SHARE_WHEN_LIMITING * interval.as_secs_f64();
+        // Its share of the interval between frames.
+        let preview_limits = frame.preview_time.as_secs_f64() * frame.frames_per_second
+            >= PREVIEW_SHARE_WHEN_LIMITING;
         let says_slow = frame.frames_per_second < SLOW_BELOW_FRAMES_PER_SECOND && preview_limits;
         let says_fast = frame.frames_per_second > FAST_ABOVE_FRAMES_PER_SECOND || !preview_limits;
         let contradicts = if self.is_slow { says_fast } else { says_slow };
         if !contradicts {
             self.contradicted_since = None;
-            return self.is_slow;
+            return SlowPreviewChange::Unchanged;
         }
         let since = *self.contradicted_since.get_or_insert(frame.now);
-        if frame.now.saturating_duration_since(since) >= HOLD {
-            self.is_slow = !self.is_slow;
-            self.contradicted_since = None;
+        if frame.now.saturating_duration_since(since) < HOLD {
+            return SlowPreviewChange::Unchanged;
         }
-        self.is_slow
+        self.is_slow = !self.is_slow;
+        self.contradicted_since = None;
+        if self.is_slow {
+            SlowPreviewChange::BecameSlow
+        } else {
+            SlowPreviewChange::BecameFast
+        }
     }
 }
 
@@ -83,25 +97,24 @@ mod tests {
     /// preview taking `preview_share` of each frame; returns the last verdict.
     fn feed(
         detector: &mut SlowPreviewDetector,
-        start: &mut Instant,
+        now: &mut Instant,
         compiled_at: Instant,
         frames_per_second: f64,
         preview_share: f64,
         seconds: f64,
     ) -> bool {
-        let mut is_slow = detector.is_slow;
         let steps = (seconds * 10.0) as u32;
         for _ in 0..steps {
-            *start += Duration::from_millis(100);
-            is_slow = detector.observe(PreviewFrame {
-                now: *start,
+            *now += Duration::from_millis(100);
+            detector.observe(PreviewFrame {
+                now: *now,
                 frames_per_second,
                 preview_time: Duration::from_secs_f64(preview_share / frames_per_second),
                 is_animating: true,
                 compiled_at: Some(compiled_at),
             });
         }
-        is_slow
+        detector.is_slow()
     }
 
     #[test]
@@ -118,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn a_low_rate_the_preview_does_not_cause_is_not_the_projects() {
+    fn a_low_rate_the_preview_does_not_cause_is_not_slow() {
         let mut detector = SlowPreviewDetector::default();
         let compiled_at = Instant::now();
         let mut now = compiled_at + WARM_UP;
@@ -143,13 +156,14 @@ mod tests {
         let mut now = compiled_at + WARM_UP;
         for _ in 0..100 {
             now += Duration::from_millis(100);
-            assert!(!detector.observe(PreviewFrame {
+            detector.observe(PreviewFrame {
                 now,
                 frames_per_second: 2.0,
                 preview_time: Duration::from_millis(400),
                 is_animating: false,
                 compiled_at: Some(compiled_at),
-            }));
+            });
+            assert!(!detector.is_slow());
         }
     }
 }

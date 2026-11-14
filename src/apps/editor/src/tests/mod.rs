@@ -28,8 +28,8 @@ mod sync;
 mod ui_costs;
 
 use crate::command::commands::graph::{AddNode, Connect};
+use crate::document::NodeId;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry};
-use crate::document::{NodeId, SceneId};
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
@@ -39,20 +39,12 @@ use std::collections::BTreeSet;
 /// Places a node of the test library, top-left corner at `pos` in graph
 /// space.
 fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
-    let scene = shown_scene(editor);
+    let scene = editor.shown_scene();
     editor.node(AddNode {
         placing: entry_id(name).into(),
         scene,
         pos,
     })
-}
-
-/// The scene the Nodes tab shows.
-fn shown_scene(editor: &TestEditor) -> SceneId {
-    editor
-        .node_graph()
-        .shown_scene(editor.document())
-        .expect("the project has a scene")
 }
 
 /// `from`'s image output into `to`'s input named `input_name`.
@@ -123,12 +115,6 @@ fn node_pos(editor: &TestEditor, node: NodeId) -> Pos2 {
 /// Graph space to where it is on screen, as the canvas last drew it.
 fn on_screen(editor: &TestEditor, graph_pos: Pos2) -> Pos2 {
     editor.node_graph().canvas.layout().to_global * graph_pos
-}
-
-/// Where a node's header is on screen: what grabs it to drag it.
-fn header_on_screen(editor: &TestEditor, node: NodeId) -> Pos2 {
-    let layout = editor.node_graph().canvas.layout();
-    on_screen(editor, layout.nodes[&node].grab_point())
 }
 
 /// A point on a wire, on screen, away from its `+` button.

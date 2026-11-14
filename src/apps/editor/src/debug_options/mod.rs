@@ -7,8 +7,8 @@
 //! `185-Debug Options.md`.
 
 mod dummy_task;
-mod editor_frame_times;
 mod menu;
+mod profiler_frame_times;
 mod profiler_op_profile;
 mod profiler_scope_timings;
 mod runtime_resources;
@@ -59,7 +59,7 @@ utils::debug_options! {
     pub PROFILER_OP_PROFILE: Window = "profiler.op_profile";
     /// What the editor's frames take on the UI thread, phase by phase, the
     /// task slices by kind, and the frames that stood out.
-    pub EDITOR_FRAME_TIMES: Window = "editor.frame_times";
+    pub PROFILER_FRAME_TIMES: Window = "profiler.frame_times";
     /// Show on each node what it costs the preview: its typical time, and its
     /// share of the time a frame has on the display.
     pub SHOW_PERFORMANCE: Toggle = "graph.show_performance";

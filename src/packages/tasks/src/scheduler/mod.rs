@@ -70,7 +70,7 @@ pub struct PollOutcome {
 /// A slice, or a poll of a task's future, that a lane's poll ran.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RanEntry {
-    /// Its task's (`Task::kind`).
+    /// The kind of its task (`Task::kind`).
     pub kind: &'static str,
     /// On the wall clock, whatever clock the scheduler was built with: what
     /// it took from the thread that polled the lane.

@@ -1,7 +1,7 @@
 //! `cargo bench -p tests`: every test timed, phase by phase - its compile, its
 //! instantiation and its cold first frame once, its warm first frame (a store
 //! holding only device objects: everything that computes runs, nothing
-//! compiles) and its steady frames until their median is known to 2% - with
+//! compiles) and its steady frames until their median is known - with
 //! every sample written to `--out` and compared against `--compare`
 //! (`guidelines/profiling.md`). Each group's totals can be checked against
 //! `budgets.toml`. Why these phases: `234-Tests Benchmark.md`.
@@ -16,10 +16,11 @@ use crate::test_definition::TestDef;
 use crate::{Result, exit_code, move_to_crate_root, write_output};
 use ab::run_ab;
 use benchmark::{
-    BenchmarkReport, BuildProfile, Change, CountingAllocator, MachineInfo, SIGNIFICANCE_P_VALUE,
-    SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE, warn_of_unreliable_timings,
+    BenchmarkReport, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, Change, CountingAllocator,
+    MachineInfo, SIGNIFICANCE_P_VALUE, SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
+    read_report, record_budgets, verify_timings_reliable,
 };
-use budgets::{Metrics, record_budgets};
+use budgets::{BUDGETS_FILE, group_budgets};
 use clap::Parser;
 use colored::Colorize;
 use machine_info::PowerState;
@@ -49,11 +50,15 @@ struct BenchCli {
     /// Run this binary and OTHER, test by test, alternating which goes
     /// first, and print what OTHER changed: the fairest A/B, since both see
     /// the same machine state
-    #[arg(long, value_name = "OTHER", conflicts_with = "compare")]
+    #[arg(
+        long,
+        value_name = "OTHER",
+        conflicts_with_all = ["compare", "memory_only", "verify_budgets", "update_budgets"]
+    )]
     ab: Option<PathBuf>,
 
     /// How long one phase of one test may keep sampling, in seconds, when its
-    /// median is not known to 2% yet
+    /// median is not known precisely enough yet
     #[arg(
         long = "phase-time-limit",
         value_name = "SECONDS",
@@ -61,33 +66,14 @@ struct BenchCli {
     )]
     phase_time_limit_in_seconds: f64,
 
-    /// Measure memory only - no timing repetitions, no profiler, no dry run -
-    /// and verify each group's memory against its budget: what CI runs, in
-    /// debug
-    #[arg(long)]
-    memory_only: bool,
-
-    /// Verify each group's timings against its budget for this machine
-    #[arg(long, conflicts_with_all = ["ab", "memory_only"])]
-    verify_budgets: bool,
-
-    /// Record each group that fully ran as its budget in `budgets.toml`, for
-    /// this platform (memory) or this machine (timings). Say why in the
-    /// commit message when a budget goes up
-    #[arg(long, conflicts_with_all = ["ab", "verify_budgets"])]
-    update_budgets: bool,
+    /// Each group's totals against `budgets.toml`, a group that fully ran.
+    /// `--memory-only` also skips the profiler and the dry run
+    #[command(flatten)]
+    budgets: BudgetArgs,
 
     /// Passed by `cargo bench`; nothing to do with it.
     #[arg(long, hide = true)]
     bench: bool,
-}
-
-/// What a run does with the budgets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BudgetAction {
-    None,
-    Verify,
-    Record,
 }
 
 /// `cargo bench -p tests`, its heap counted by `allocator`, which its binary
@@ -103,21 +89,11 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     if let Some(other) = &cli.ab {
         return run_ab(other, &cli.filters, phase_time_limit);
     }
-    let metrics = if cli.memory_only {
-        Metrics::Memory
-    } else {
-        Metrics::Timings
-    };
-    let budget_action = if cli.update_budgets {
-        BudgetAction::Record
-    } else if cli.memory_only || cli.verify_budgets {
-        BudgetAction::Verify
-    } else {
-        BudgetAction::None
-    };
+    let (kind, budget_action) = (cli.budgets.kind(), cli.budgets.action());
+    let memory_only = cli.budgets.memory_only;
     let power = PowerState::of_this_machine();
-    if metrics == Metrics::Timings {
-        warn_of_unreliable_timings(power, budget_action != BudgetAction::None)?;
+    if kind == BudgetKind::Timings {
+        verify_timings_reliable(power, budget_action)?;
     }
 
     let all = all_tests()?;
@@ -134,24 +110,19 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         machine: Machine::new()?,
         allocator,
         phase_time_limit,
-        memory_only: cli.memory_only,
-        driver_warmed_up: cli.memory_only,
+        memory_only,
+        driver_warmed_up: memory_only,
     };
     // Profiled for the GPU's time, where the device has timestamps; memory
     // alone wants no profiler allocating in its frames.
-    bench.is_profiled = !cli.memory_only && bench.machine.runtime.has_gpu_timestamps();
-    let info = bench.machine.runtime.gpu().adapter.get_info();
-    let machine = MachineInfo::of_this_machine(
-        info.name.clone(),
-        info.backend.to_string(),
-        format!("{} {}", info.driver, info.driver_info),
-    )?;
+    bench.is_profiled = !memory_only && bench.machine.runtime.has_gpu_timestamps();
+    let machine = MachineInfo::of_this_machine(&bench.machine.runtime.gpu().adapter.get_info())?;
     println!(
         "GPU: {} ({}), CPU: {}",
         machine.gpu, machine.gpu_backend, machine.cpu
     );
     let build_profile = BuildProfile::of_this_build();
-    let section = metrics.section(&machine, build_profile);
+    let section = kind.section(&machine, build_profile);
 
     let run = bench.measure_all(tests);
     let groups: Vec<&String> = complete_groups
@@ -162,8 +133,12 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     // the report from being written and compared.
     let budgets_outcome = match budget_action {
         BudgetAction::None => Ok(()),
-        BudgetAction::Record => record_budgets(metrics, &section, &groups, &run),
-        BudgetAction::Verify => bench.verify_budgets(metrics, &section, &groups, &run),
+        BudgetAction::Record => record_budgets(
+            Path::new(BUDGETS_FILE),
+            &section,
+            &group_budgets(kind, &groups, &run),
+        ),
+        BudgetAction::Verify => bench.verify_budgets(kind, &section, &groups, &run),
     };
     let report = BenchmarkReport {
         machine,
@@ -182,13 +157,6 @@ fn count_by_group(tests: &[TestDef]) -> BTreeMap<String, usize> {
         *counts.entry(test.group_path()).or_default() += 1;
     }
     counts
-}
-
-fn read_report(path: &Path) -> Result<BenchmarkReport> {
-    let json = std::fs::read_to_string(path)
-        .with_context(|| format!("reading the benchmark report {}", path.display()))?;
-    serde_json::from_str(&json)
-        .with_context(|| format!("{} is no benchmark report", path.display()))
 }
 
 /// What the benchmark runs on.
@@ -223,7 +191,7 @@ impl Bench {
             println!("Samples written to {}", path.display());
         }
         if let Some(path) = &cli.compare {
-            let before = read_report(path)?;
+            let before: BenchmarkReport = read_report(path)?;
             if let Some(reason) = before.power.throttling_reason() {
                 println!(
                     "{}",

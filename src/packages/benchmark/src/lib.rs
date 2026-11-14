@@ -6,9 +6,11 @@
 mod budgets;
 mod counting_allocator;
 mod report;
+mod sampling;
 mod statistics;
 
 pub use budgets::*;
 pub use counting_allocator::*;
 pub use report::*;
+pub use sampling::*;
 pub use statistics::*;

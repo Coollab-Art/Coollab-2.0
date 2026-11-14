@@ -7,9 +7,7 @@ use crate::all_tests_to_run::all_tests;
 use crate::describe_error;
 use crate::run_tests::{advance, build_test_blackboard, compile_source};
 use crate::test_definition::{TestDef, TestOutput, Variant};
-use benchmark::{
-    Measurement, MemoryMeasurements, TestMeasurements, in_milliseconds, median, median_interval,
-};
+use benchmark::{Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise};
 use colored::Colorize;
 use runtime::operations::prelude::Module;
 use runtime::{OpProfiler, PullKind, Simulation};
@@ -19,10 +17,6 @@ use std::time::{Duration, Instant};
 use utils::in_mebibytes;
 use utils::{ImageSize, internal_error};
 use variables::prelude::Blackboard;
-
-/// How precisely a repeated phase's median must be known before it stops:
-/// the half width of its 95% interval, relative.
-const MEDIAN_PRECISION: f64 = 0.02;
 
 /// What one pass over the tests measured.
 pub(super) struct MeasuredRun {
@@ -276,38 +270,19 @@ impl Bench {
         })
     }
 
-    /// Samples `measure` until the median is known to `MEDIAN_PRECISION` -
-    /// from 5 to 200 samples - or the phase's time limit runs out after 5.
+    /// Samples `measure` until the median is known
+    /// (`benchmark::sample_until_precise`).
     fn sample_until_precise(
         &mut self,
         mut measure: impl FnMut(&mut Self) -> Result<FrameSample>,
     ) -> Result<Vec<FrameSample>> {
-        const MIN_SAMPLES: usize = 5;
-        const MAX_SAMPLES: usize = 200;
-        let started = Instant::now();
-        let mut samples: Vec<FrameSample> = Vec::new();
-        // The interval is a bootstrap, costly next to a fast frame: asked
-        // again only once the samples grew by a tenth.
-        let mut next_check = MIN_SAMPLES;
-        while samples.len() < MAX_SAMPLES {
-            samples.push(measure(self)?);
-            if samples.len() < next_check {
-                continue;
-            }
-            if self.memory_only || started.elapsed() >= self.phase_time_limit {
-                break;
-            }
-            next_check = samples.len() + (samples.len() / 10).max(1);
-            let milliseconds =
-                in_milliseconds(&samples.iter().map(|sample| sample.took).collect::<Vec<_>>());
-            let center = median(&milliseconds).unwrap_or(0.0);
-            if median_interval(&milliseconds)
-                .is_some_and(|interval| interval.relative_half_width(center) <= MEDIAN_PRECISION)
-            {
-                break;
-            }
-        }
-        Ok(samples)
+        let (time_limit, memory_only) = (self.phase_time_limit, self.memory_only);
+        sample_until_precise(
+            time_limit,
+            memory_only,
+            |sample: &FrameSample| sample.took,
+            || measure(self),
+        )
     }
 }
 

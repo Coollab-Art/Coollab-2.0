@@ -1,7 +1,7 @@
 //! Several scenes in one project: each keeps its own nodes, and undo knows
 //! which one it changed.
 
-use super::{connect, place, shown_scene, undo, wires};
+use super::{connect, place, undo, wires};
 use crate::command::commands::scene;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::SceneId;
@@ -34,10 +34,10 @@ fn a_new_project_has_one_scene() {
 #[test]
 fn each_scene_keeps_its_nodes_across_a_restart() {
     let mut editor = TestEditor::new();
-    let first = shown_scene(&editor);
+    let first = editor.shown_scene();
     place(&mut editor, "generator.fs", Pos2::ZERO);
     let second = add_scene(&mut editor);
-    assert_eq!(shown_scene(&editor), second, "a new scene is shown");
+    assert_eq!(editor.shown_scene(), second, "a new scene is shown");
     place(&mut editor, "generator.fs", Pos2::ZERO);
     place(&mut editor, "post.fs", Pos2::ZERO);
     editor
@@ -76,7 +76,7 @@ fn undoing_the_deletion_of_a_scene_brings_back_its_nodes_and_wires() {
 #[test]
 fn the_last_scene_cannot_be_deleted() {
     let mut editor = TestEditor::new();
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     let completion = editor.run_command(scene::Delete { scene }).unwrap();
     assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
 }
@@ -85,7 +85,7 @@ fn the_last_scene_cannot_be_deleted() {
 #[test]
 fn undo_shows_the_scene_it_changed() {
     let mut editor = TestEditor::new();
-    let first = shown_scene(&editor);
+    let first = editor.shown_scene();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
     let second = add_scene(&mut editor);
     // A client moving a node of a scene the user is not looking at.
@@ -95,10 +95,10 @@ fn undo_shows_the_scene_it_changed() {
             delta: egui::Vec2::new(10.0, 0.0),
         })
         .unwrap();
-    assert_eq!(shown_scene(&editor), second);
+    assert_eq!(editor.shown_scene(), second);
 
     undo(&mut editor);
-    assert_eq!(shown_scene(&editor), first);
+    assert_eq!(editor.shown_scene(), first);
 }
 
 /// Exported, then added to another project - twice, independently - the
@@ -106,7 +106,7 @@ fn undo_shows_the_scene_it_changed() {
 #[test]
 fn an_exported_scene_is_imported_into_another_project() {
     let mut editor = TestEditor::new();
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
     connect(&mut editor, generator, post, "inputImage");
@@ -144,7 +144,7 @@ fn an_exported_scene_is_imported_into_another_project() {
 #[test]
 fn an_exported_scene_carries_its_files() {
     let mut editor = TestEditor::new();
-    let scene = shown_scene(&editor);
+    let scene = editor.shown_scene();
     let picked = tempfile::tempdir().unwrap();
     let image = picked.path().join("red.png");
     image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]))
