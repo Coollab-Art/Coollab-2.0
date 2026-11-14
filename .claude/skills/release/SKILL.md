@@ -33,11 +33,22 @@ In `CHANGELOG.md`, the `Unreleased` section becomes the version's section:
 - `version` in `src/apps/editor/Cargo.toml` becomes the number, then `cargo metadata --format-version 1 > /dev/null` from `src/` updates `Cargo.lock`.
 - Grep the repo for the previous version number (`AGENTS.md`, `post-mortems/`, `obsidian-vault/`, `communication/`, the website) and update what should follow the current version, leaving history alone.
 
-## 5. Hand over the commit
+## 5. Benchmark it
+
+On the dev machine, plugged in and out of power saving (both benches refuse budgets otherwise), from `src/`:
+
+- `cargo bench -p tests -- --verify-budgets --out <repo>/benchmarks/<number>-tests.json` and `cargo bench -p editor -- --verify-budgets --out <repo>/benchmarks/<number>-editor.json`, with `<repo>` the absolute path of the repository: a bench runs in its crate's folder, so a relative path lands there.
+- A budget over: measure again before anything (the bench already did once); a regression that persists is fixed before the release, or raised with `--update-budgets` and its reason, with the user.
+- A machine with no timing budget yet: `--update-budgets` records them (`guidelines/profiling.md`).
+- Compare against the previous release's files and those of a release about a year back, when they come from this machine (`--compare <file>`, which refuses another machine's): tell the user what changed significantly.
+
+The two JSON files go in the release commit.
+
+## 6. Hand over the commit
 
 Commit it as `🔖 [<number> <name>] Release`.
 
-## 6. Push the tag
+## 7. Push the tag
 
 Once the release commit is pushed: `git tag v<number>` on it, then `git push origin v<number>`.
 
@@ -46,7 +57,7 @@ Follow the run that starts (`gh run list --workflow=release-build.yml --limit 1`
 - **Green**: give the user the draft release's link (`gh release view v<number> --json url`). They review it and publish it themselves.
 - **Red**: nothing was published. Find the cause, fix it with the user, and once the fix is committed and pushed, move the tag onto it and push it again: `git tag -f v<number> && git push -f origin v<number>`. Keep the same number - it was never released. A tag that fails because it doesn't match the version or has no changelog section means step 3 or 4 was skipped.
 
-## 7. After the user publishes
+## 8. After the user publishes
 
 Remind them, as a checklist:
 
