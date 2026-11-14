@@ -9,7 +9,7 @@ use super::measure::MeasuredRun;
 use crate::Result;
 use benchmark::{
     Budget, Budgets, BuildProfile, MachineInfo, MetricVerdict, Phase, TestMeasurements, Verdict,
-    report_verdicts, spread_tolerance,
+    memory_budget_section, report_verdicts, spread_tolerance, timing_budget_section,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -44,17 +44,11 @@ enum MetricValue {
 }
 
 impl Metrics {
-    /// Where its numbers mean something. Memory depends on the OS, on the GPU
-    /// backend (wgpu's own allocations differ) and on the build profile (debug
-    /// allocates where optimized code doesn't); timings on the machine.
+    /// Where its numbers mean something.
     pub(super) fn section(self, machine: &MachineInfo, build_profile: BuildProfile) -> String {
         match self {
-            Self::Memory => format!(
-                "memory {} {} {build_profile}",
-                std::env::consts::OS,
-                machine.gpu_backend
-            ),
-            Self::Timings => format!("timings {} | {build_profile}", machine.identity()),
+            Self::Memory => memory_budget_section(machine, build_profile),
+            Self::Timings => timing_budget_section(machine, build_profile),
         }
     }
 

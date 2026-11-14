@@ -90,6 +90,10 @@ impl EditorState {
                 && self.copies_looked_for_at != Some(self.document.revision()))
     }
 
+    pub fn runtime(&self) -> &runtime::Runtime {
+        &self.gpu_lane.runtime
+    }
+
     pub fn compiles_started(&self) -> u64 {
         self.compiles_started
     }

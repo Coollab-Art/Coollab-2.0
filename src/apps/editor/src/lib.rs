@@ -15,6 +15,14 @@
 // wgpu's types deeper than the default limit of 128.
 #![recursion_limit = "256"]
 
+#[cfg(feature = "test-support")]
+#[expect(
+    clippy::print_stdout,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a dev-only bench: it fails loudly, and reports to its terminal"
+)]
+pub mod benchmarking;
 mod cleanup_prompt;
 mod color_emoji;
 mod command;

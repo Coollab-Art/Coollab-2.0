@@ -2,7 +2,9 @@
 //! a deliberate act - `--update-budgets`, with its reason in the commit
 //! message - never drift nobody noticed.
 
+use crate::{BuildProfile, MachineInfo};
 use colored::Colorize;
+use machine_info::PowerState;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -159,9 +161,52 @@ impl Budgets {
     }
 }
 
+/// Where memory numbers mean something: they depend on the OS, on the GPU
+/// backend (wgpu's own allocations differ) and on the build profile (debug
+/// allocates where optimized code doesn't).
+pub fn memory_budget_section(machine: &MachineInfo, build_profile: BuildProfile) -> String {
+    format!(
+        "memory {} {} {build_profile}",
+        std::env::consts::OS,
+        machine.gpu_backend
+    )
+}
+
+/// Where timings mean something: the machine they were measured on.
+pub fn timing_budget_section(machine: &MachineInfo, build_profile: BuildProfile) -> String {
+    format!("timings {} | {build_profile}", machine.identity())
+}
+
+/// Warns that timings measured now will be noisy, or refuses to verify or
+/// record timing budgets with them (`with_budgets`).
+#[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
+pub fn warn_of_unreliable_timings(power: PowerState, with_budgets: bool) -> Result<()> {
+    if let Some(reason) = power.throttling_reason() {
+        if with_budgets {
+            return Err(
+                user_error!("timing budgets are neither verified nor recorded: {reason}")
+                    .fix("plug the machine in and leave the power-saving mode, then run again"),
+            );
+        }
+        println!(
+            "{}",
+            format!("Timings will be slower and noisier than usual: {reason}.").yellow()
+        );
+    }
+    if BuildProfile::of_this_build() == BuildProfile::Debug {
+        println!(
+            "{}",
+            "This is a debug build: its timings mean little. `cargo bench` builds optimized."
+                .yellow()
+        );
+    }
+    Ok(())
+}
+
 /// Prints each budget over or lowerable, and the budgets proposed for the
 /// groups that have none; fails when one is over. `measured_once` are the
 /// groups whose second measure failed.
+#[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
 pub fn report_verdicts(
     verdicts: &[MetricVerdict],
     section: &str,

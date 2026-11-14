@@ -136,10 +136,16 @@ jobs:
         run: ./target/debug/tests --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
 
       # Each group's memory against its budget for this platform (src/tests/README.md,
-      # "Budgets"). `--workspace` and the same features as Build, to reuse its artifacts.
+      # "Budgets"), and each editor scenario's (guidelines/profiling.md). The same
+      # features as Build, to reuse its artifacts; one package at a time, since each
+      # bench takes its own arguments.
       - name: Memory budgets
         working-directory: src
-        run: cargo bench --workspace ${{ env.FEATURES }} --profile dev --bench benchmark -- --memory-only ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
+        run: cargo bench -p tests ${{ env.FEATURES }} --profile dev --bench benchmark -- --memory-only ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
+
+      - name: Editor memory budgets
+        working-directory: src
+        run: cargo bench -p editor ${{ env.FEATURES }} --profile dev --bench benchmark -- --memory-only
 
       - name: Upload failed snapshot diffs
         if: failure()

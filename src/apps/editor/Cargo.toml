@@ -8,8 +8,11 @@ publish = false
 [features]
 video = ["runtime/video"]
 static-dxc = ["runtime/static-dxc"]
-# `TestEditor`, the whole editor run headless: for the editor bench.
-test-support = ["dep:egui_kittest", "dep:tempfile"]
+# `TestEditor`, the whole editor run headless, and the editor bench it runs.
+test-support = ["dep:benchmark", "dep:clap", "dep:egui_kittest", "dep:tempfile"]
+# The editor bench's heap profiled by call site, into `dhat-heap.json`, in
+# place of its own counts (`guidelines/profiling.md`).
+dhat-heap = ["test-support", "dep:dhat"]
 
 [lib]
 bench = false
@@ -19,9 +22,17 @@ name = "editor"
 test = false
 bench = false
 
+# The editor's own costs, scenario by scenario (`guidelines/profiling.md`).
+[[bench]]
+name = "benchmark"
+harness = false
+
 [dependencies]
 # `test-support`: runs the whole editor UI headless (`test_harness`), each
-# test editor in its own user data folder.
+# test editor in its own user data folder, and times it (`benchmarking`).
+benchmark = {path = "../../packages/benchmark", optional = true}
+clap = {workspace = true, features = ["derive"], optional = true}
+dhat = {workspace = true, optional = true}
 egui_kittest = {workspace = true, optional = true}
 tempfile = {workspace = true, optional = true}
 # Internal
@@ -108,13 +119,10 @@ windows-sys = {workspace = true, features = ["Win32_System_Diagnostics_Debug", "
 winresource = {workspace = true}
 
 [dev-dependencies]
-# What `test-support` brings, for the editor's own tests.
-egui_kittest = {workspace = true}
-tempfile = {workspace = true}
+# Its tests and its bench run on `TestEditor`.
+editor = {path = ".", features = ["test-support"]}
 # Drives the MCP server in-process, as a client would.
 rmcp = {workspace = true, features = ["client"]}
-# Reads the editor's own manifest, to check every crate of ours logs as one.
-toml = {workspace = true}
 tower = {workspace = true, features = ["util"]}
 
 [lints]

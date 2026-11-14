@@ -17,7 +17,7 @@ use crate::{Result, exit_code, move_to_crate_root, write_output};
 use ab::run_ab;
 use benchmark::{
     BenchmarkReport, BuildProfile, Change, CountingAllocator, MachineInfo, SIGNIFICANCE_P_VALUE,
-    SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
+    SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE, warn_of_unreliable_timings,
 };
 use budgets::{Metrics, record_budgets};
 use clap::Parser;
@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
-use utils::{ResultExt, user_error};
+use utils::ResultExt;
 
 /// Every test timed. Filter like the snapshot suite.
 #[derive(Parser)]
@@ -117,7 +117,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     };
     let power = PowerState::of_this_machine();
     if metrics == Metrics::Timings {
-        warn_of_unreliable_timings(power, budget_action)?;
+        warn_of_unreliable_timings(power, budget_action != BudgetAction::None)?;
     }
 
     let all = all_tests()?;
@@ -174,31 +174,6 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let reported = bench.write_and_compare(&report, &run.identities, &cli);
     bench.machine.tasks.shutdown();
     budgets_outcome.and(reported)
-}
-
-/// Warns that timings measured now will be noisy, or refuses to verify or
-/// record timing budgets with them.
-fn warn_of_unreliable_timings(power: PowerState, budget_action: BudgetAction) -> Result<()> {
-    if let Some(reason) = power.throttling_reason() {
-        if budget_action != BudgetAction::None {
-            return Err(
-                user_error!("timing budgets are neither verified nor recorded: {reason}")
-                    .fix("plug the machine in and leave the power-saving mode, then run again"),
-            );
-        }
-        println!(
-            "{}",
-            format!("Timings will be slower and noisier than usual: {reason}.").yellow()
-        );
-    }
-    if BuildProfile::of_this_build() == BuildProfile::Debug {
-        println!(
-            "{}",
-            "This is a debug build: its timings mean little. `cargo bench` builds optimized."
-                .yellow()
-        );
-    }
-    Ok(())
 }
 
 fn count_by_group(tests: &[TestDef]) -> BTreeMap<String, usize> {

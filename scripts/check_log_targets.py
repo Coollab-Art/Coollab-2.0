@@ -21,7 +21,10 @@ NOT_CRATES = {"coollab"}
 
 
 def package_targets() -> set[str]:
-    """The editor and every workspace package it links, through path dependencies."""
+    """The editor and every workspace package it links, through path dependencies.
+
+    An optional dependency is left out: the shipped editor never enables
+    one (the bench's `test-support` crates)."""
     workspace = tomllib.loads((ROOT / "src/Cargo.toml").read_text(encoding="utf-8"))
     members = {(ROOT / "src" / member).resolve() for member in workspace["workspace"]["members"]}
     targets = set()
@@ -42,7 +45,11 @@ def package_targets() -> set[str]:
         tables += [target.get("dependencies", {}) for target in manifest.get("target", {}).values()]
         for dependencies in tables:
             for dependency in dependencies.values():
-                if isinstance(dependency, dict) and "path" in dependency:
+                if (
+                    isinstance(dependency, dict)
+                    and "path" in dependency
+                    and not dependency.get("optional", False)
+                ):
                     pending.append(folder / dependency["path"])
     return targets
 

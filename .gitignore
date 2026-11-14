@@ -25,3 +25,6 @@ __pycache__/
 
 # RenderDoc captures and their exports (`guidelines/profiling.md`).
 *.rdc
+
+# The editor bench's heap profile, `--features dhat-heap` (`guidelines/profiling.md`).
+dhat-heap.json

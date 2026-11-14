@@ -251,7 +251,8 @@ fn filter(verbose: bool) -> EnvFilter {
 }
 
 /// Our crates, and `coollab::*` - the sink's own lines and the native output
-/// capture's: the log's targets that are not a library's.
+/// capture's: the log's targets that are not a library's. Every crate the
+/// editor links is one (`scripts/check_log_targets.py`).
 const OUR_TARGETS: &[&str] = &[
     "coollab",
     "editor",
@@ -366,32 +367,4 @@ where
         marker,
         warnings,
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::OUR_TARGETS;
-
-    /// A crate of ours left out logs its diagnostics at a library's level,
-    /// so `log.verbose` never shows them.
-    #[test]
-    fn every_path_dependency_of_the_editor_is_one_of_our_targets() {
-        let manifest: toml::Table = include_str!("../../Cargo.toml").parse().unwrap();
-        let mut tables = vec![&manifest["dependencies"]];
-        if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
-            tables.extend(
-                targets
-                    .values()
-                    .filter_map(|target| target.get("dependencies")),
-            );
-        }
-        for table in tables {
-            for (name, dependency) in table.as_table().unwrap() {
-                if dependency.get("path").is_some() {
-                    let target = name.replace('-', "_");
-                    assert!(OUR_TARGETS.contains(&target.as_str()), "{target}");
-                }
-            }
-        }
-    }
 }
