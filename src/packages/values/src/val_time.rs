@@ -43,9 +43,7 @@ impl TimeValue {
     }
 
     pub fn reset(&mut self) {
-        self.time_in_nanoseconds = 0;
-        self.delta_time_in_nanoseconds = 0;
-        self.has_been_updated = false;
+        *self = Self::ZERO;
     }
 }
 

@@ -243,13 +243,24 @@ impl CacheStore {
             .internal_context("a memo was stored under another type's id")
     }
 
-    /// Drops everything the store holds, and forgets the keys asked for: for
-    /// a benchmark, which measures cold caches as a fresh store has them
-    /// (`72-Benchmark Cache Reset.md`). Allocations still held elsewhere live
-    /// on, and are dropped rather than returned when they are released.
+    /// Leaves the store as a fresh one, but for the pull and step it is in:
+    /// for a benchmark, which measures cold caches (`72-Benchmark Cache
+    /// Reset.md`, `234-Tests Benchmark.md`). Allocations still held elsewhere
+    /// live on, and are dropped rather than returned when they are released.
     pub fn clear(&self) {
-        self.reset(|_| false);
-        lock(&self.keyed).asked_for.clear();
+        let dropped = {
+            let mut keyed = lock(&self.keyed);
+            // Built from a default one, so a field added later is cleared too:
+            // `asked_for` once survived a field-by-field clear.
+            let fresh = Keyed {
+                current_pull: keyed.current_pull,
+                current_step: keyed.current_step,
+                ..Keyed::default()
+            };
+            std::mem::replace(&mut *keyed, fresh)
+        };
+        drop(dropped);
+        self.reset_pool();
     }
 
     /// Drops every entry but the device objects (`Data::is_device_object`),
@@ -257,14 +268,27 @@ impl CacheStore {
     /// runs every op that computes, and none that compiles - a benchmark's
     /// warm first frame.
     pub fn keep_only_device_objects(&self) {
+        self.drop_entries_but(|entry| entry.outputs.outputs.iter().all(Data::is_device_object));
+    }
+
+    /// Drops what belongs to a lost device: the entries holding a GPU
+    /// object, the memos (a pipeline, mostly; a plan is cheap to make again)
+    /// and the free allocations. What lives on the CPU - a decoded image, a
+    /// file's bytes, a parsed font - is still good.
+    pub fn forget_device(&self) {
+        let memos = std::mem::take(&mut lock(&self.keyed).memos);
+        drop(memos);
+        self.drop_entries_but(|entry| !entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
+        self.reset_pool();
+    }
+
+    fn drop_entries_but(&self, keep_entry: impl Fn(&Entry) -> bool) {
         let dropped = {
             let mut keyed = lock(&self.keyed);
             let (kept, dropped): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
                 std::mem::take(&mut keyed.entries)
                     .into_iter()
-                    .partition(|(_, entry)| {
-                        entry.outputs.outputs.iter().all(Data::is_device_object)
-                    });
+                    .partition(|(_, entry)| keep_entry(entry));
             keyed.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
             keyed.entries = kept;
             dropped
@@ -274,29 +298,9 @@ impl CacheStore {
         drop(dropped);
     }
 
-    /// Drops what belongs to a lost device: the entries holding a GPU
-    /// object, the memos (a pipeline, mostly; a plan is cheap to make again)
-    /// and the free allocations. What lives on the CPU - a decoded image, a
-    /// file's bytes, a parsed font - is still good.
-    pub fn forget_device(&self) {
-        self.reset(|entry| !entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
-    }
-
-    /// Drops the memos, the free allocations and the entries `keep_entry`
-    /// refuses, and moves the generation on: what is lent now is dropped
-    /// when released.
-    fn reset(&self, keep_entry: impl Fn(&Entry) -> bool) {
-        let dropped = {
-            let mut keyed = lock(&self.keyed);
-            let (kept, dropped): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
-                std::mem::take(&mut keyed.entries)
-                    .into_iter()
-                    .partition(|(_, entry)| keep_entry(entry));
-            keyed.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
-            keyed.entries = kept;
-            (dropped, std::mem::take(&mut keyed.memos))
-        };
-        drop(dropped);
+    /// Drops the free allocations and moves the generation on: what is lent
+    /// now is dropped when released.
+    fn reset_pool(&self) {
         let mut pool = lock(&self.pool);
         debug!(
             "Resetting the cache store ({} free textures)",
@@ -305,9 +309,13 @@ impl CacheStore {
                 .map(VecDeque::len)
                 .sum::<usize>()
         );
-        pool.free_textures.clear();
-        pool.free_buffers.clear();
-        pool.generation = Generation(pool.generation.0 + 1);
-        pool.allocated_bytes = 0;
+        let fresh = Pool {
+            current_pull: pool.current_pull,
+            generation: Generation(pool.generation.0 + 1),
+            ..Pool::default()
+        };
+        let freed = std::mem::replace(&mut *pool, fresh);
+        drop(pool);
+        drop(freed);
     }
 }

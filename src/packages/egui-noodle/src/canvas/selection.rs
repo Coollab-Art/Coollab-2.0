@@ -24,8 +24,7 @@ impl<I: NodeIdentifier> Selection<I> {
     }
 
     pub fn clear(&mut self) {
-        self.nodes.clear();
-        self.wires.clear();
+        *self = Self::default();
     }
 
     pub fn contains_node(&self, id: I) -> bool {
