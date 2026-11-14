@@ -18,7 +18,11 @@ use crate::jobs::{JobStatus, ModeKind, Placeholder};
 use crate::prelude::*;
 use std::borrow::Cow;
 use std::collections::HashSet;
+use crate::op_profiler::{OpOutcome, OpSample, SampleId};
+use crate::operations::FunctionId;
+use std::time::Duration;
 use utils::lock;
+use web_time::Instant;
 
 /// One pull of one call: its keys and its transients, which live only as
 /// long as the pull. Every op's key and status is decided before the first
@@ -39,6 +43,9 @@ pub(super) struct CallPull<'a> {
     transients: HashMap<OpIndex, TransientOutputs>,
     /// What the pull decided of each op.
     ops: Vec<OpPull>,
+    /// Which ops this pull needed the output of, run or at hand: what tells
+    /// a cache hit from an op nothing asked for.
+    needed: Vec<bool>,
     /// Something this pull computes from stands in for a pending op.
     loading: bool,
 }
@@ -64,6 +71,8 @@ pub(crate) struct OpPull {
     /// Its outputs under its status's key, as the store held them when
     /// the pull asked it.
     pub(crate) found: Option<Arc<KeyedOutputs>>,
+    /// How long its `execute` took, when it ran in a profiled pull.
+    ran_for: Option<Duration>,
 }
 
 /// What an op's outputs are this pull. Pending is a status the pull keeps,
@@ -120,6 +129,7 @@ impl<'a> CallPull<'a> {
             ops: std::iter::repeat_with(OpPull::default)
                 .take(op_count)
                 .collect(),
+            needed: vec![false; op_count],
             loading: false,
         }
     }
@@ -152,7 +162,7 @@ impl<'a> CallPull<'a> {
             shared,
         )?;
         self.find_published(state, shared);
-        let ops_to_run = self.ops_to_run(|op| plan.publishes[op.0] || plan.is_root[op.0], shared);
+        let (ops_to_run, _) = self.ops_to_run(|op| plan.publishes[op.0] || plan.is_root[op.0], shared);
         for (index, &runs) in ops_to_run.iter().enumerate() {
             let op = OpIndex(index);
             let (Some(key), true) = (self.ops[index].status.key(), runs) else {
@@ -204,7 +214,8 @@ impl<'a> CallPull<'a> {
         let wanted = |op: OpIndex| {
             plan.is_root[op.0] && (pull == PullKind::Step || !operations[op.0].is_sink())
         };
-        let ops_to_run = self.ops_to_run(wanted, shared);
+        let (ops_to_run, needed) = self.ops_to_run(wanted, shared);
+        self.needed = needed;
         let result = (|| {
             for (index, &runs) in ops_to_run.iter().enumerate() {
                 if runs {
@@ -671,12 +682,14 @@ impl<'a> CallPull<'a> {
     /// is not at hand either. A consumer comes after its operands, so one
     /// walk back from the end decides it; an output at hand cuts its whole
     /// upstream, and so does what stands in for a pending op.
+    /// Also returns which ops are needed: wanted, or read by one that runs.
     fn ops_to_run(
         &self,
         wanted: impl Fn(OpIndex) -> bool,
         shared: &SharedContext<'_>,
-    ) -> Vec<bool> {
+    ) -> (Vec<bool>, Vec<bool>) {
         let mut runs = vec![false; self.ops.len()];
+        let mut needed = vec![false; self.ops.len()];
         for index in (0..self.ops.len()).rev() {
             let op = OpIndex(index);
             let pulled = &self.ops[index];
@@ -690,19 +703,52 @@ impl<'a> CallPull<'a> {
                     !self.has_output(op)
                 }
             };
-            if wanted(op) && is_missing {
-                runs[index] = true;
+            if wanted(op) {
+                needed[index] = true;
+                if is_missing {
+                    runs[index] = true;
+                }
             }
             if !runs[index] || !self.reads_operands(op, shared) {
                 continue;
             }
             for &operand in &self.function.plan.operands[index] {
+                needed[operand.0] = true;
                 if self.ops[operand.0].status.key().is_some() && !self.has_output(operand) {
                     runs[operand.0] = true;
                 }
             }
         }
-        runs
+        (runs, needed)
+    }
+
+    /// What became of each op of this pull, for a profiled pull: run after
+    /// [`Self::run`].
+    pub(super) fn samples(&self, function_id: FunctionId) -> impl Iterator<Item = OpSample> + '_ {
+        let operations = &self.function.function.operations;
+        self.ops.iter().enumerate().map(move |(index, pulled)| {
+            let outcome = match (&pulled.status, pulled.ran_for) {
+                (_, Some(_)) => OpOutcome::Executed,
+                (OpStatus::Failed(_), None) => OpOutcome::Failed,
+                (OpStatus::Pending | OpStatus::Previous(_) | OpStatus::Placeholder(_), None) => {
+                    OpOutcome::Pending
+                }
+                (OpStatus::Current(_), None) if self.needed[index] => OpOutcome::CacheHit,
+                (OpStatus::Current(_) | OpStatus::Unkeyed, None) => OpOutcome::NotPulled,
+            };
+            OpSample {
+                id: SampleId {
+                    function: function_id,
+                    op: OpIndex(index),
+                    call_path: self.path.clone(),
+                },
+                kind: operations
+                    .get(index)
+                    .map_or("Unknown", <&'static str>::from),
+                outcome,
+                cpu_time: pulled.ran_for.unwrap_or_default(),
+            }
+        })
     }
 
     /// Whether running `op` reads its operands: to compute its outputs, or
@@ -789,6 +835,7 @@ impl<'a> CallPull<'a> {
         let operation = &function.function.operations[op.0];
         let _scope =
             tracing::info_span!("execute", kind = <&'static str>::from(operation)).entered();
+        let started = shared.profile.is_some().then(Instant::now);
         let label = || failure_context(operation);
         let (outputs, mut warnings) = match operation.runs_as() {
             RunsAs::Inline(inline) => {
@@ -822,6 +869,7 @@ impl<'a> CallPull<'a> {
             }
         }
         lock(&state.read().executed).push((self.path.clone(), op));
+        self.ops[op.0].ran_for = started.map(|started| started.elapsed());
         self.remember_key(op, key);
         Ok(self.keep(
             op,

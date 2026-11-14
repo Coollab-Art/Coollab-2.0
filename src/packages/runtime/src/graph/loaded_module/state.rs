@@ -275,8 +275,8 @@ impl SimulationState {
 
 /// Whether a pull is a step, which may change the simulation's state, or a
 /// render, which only reads it (`223-Step and Render.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PullKind {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PullKind {
     Step,
     Render,
 }

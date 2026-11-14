@@ -119,10 +119,11 @@ fn live_frame(
             blackboard,
             Duration::from_millis(16),
             Some(size()),
+            None,
         )
         .unwrap();
     let rendered = runtime
-        .render::<Live>(simulation, blackboard, size())
+        .render::<Live>(simulation, blackboard, size(), None)
         .unwrap();
     let loading = matches!(rendered, LiveEvaluation::Loading(_));
     assert_eq!(loading, matches!(stepped, LiveEvaluation::Loading(_)));
@@ -133,6 +134,30 @@ fn live_frame(
 fn is_ready(jobs: &mut crate::PendingJobs) -> bool {
     let mut context = Context::from_waker(Waker::noop());
     Pin::new(jobs).poll(&mut context).is_ready()
+}
+
+/// What the user sees is loading, not fast: the profile must say so.
+#[test]
+fn a_profiled_live_frame_of_a_loading_image_says_it_is_pending() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let (mut runtime, _spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
+    let mut blackboard = system_blackboard();
+    set_path(&mut blackboard, &red);
+    let mut profiler = crate::OpProfiler::new();
+    runtime
+        .step_by::<Live>(
+            &mut simulation,
+            &mut blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+            Some(&mut profiler),
+        )
+        .unwrap();
+    let profile = profiler.latest(PullKind::Step).unwrap();
+    let pending = |sample: &&crate::OpSample| sample.outcome == crate::OpOutcome::Pending;
+    assert!(profile.samples.iter().any(|sample| pending(&sample)), "{profile:?}");
 }
 
 #[test]
@@ -264,6 +289,7 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
                 &mut blackboard,
                 Duration::from_millis(16),
                 Some(size()),
+                None,
             )
             .unwrap()
     };
@@ -283,7 +309,7 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     // The step pending twice was finished twice: one step.
     assert_eq!(simulation.state.step_count, 1);
     let image = runtime
-        .render::<Await>(&simulation, &blackboard, size())
+        .render::<Await>(&simulation, &blackboard, size(), None)
         .unwrap()
         .into_done()
         .unwrap()
@@ -403,6 +429,7 @@ fn a_failed_job_is_retried_on_the_next_pull() {
         &mut blackboard,
         Duration::from_millis(16),
         Some(size()),
+        None,
     );
     assert!(failed.is_err());
 
@@ -496,6 +523,7 @@ fn await_with_a_pending_callee_runs_nothing_that_reads_the_call() {
                 &mut blackboard,
                 Duration::from_millis(16),
                 Some(size()),
+                None,
             )
             .unwrap()
     };
@@ -568,11 +596,12 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
                 &mut blackboard,
                 Duration::from_millis(16),
                 Some(size()),
+                None,
             )
             .unwrap();
         assert!(matches!(stepped, LiveEvaluation::Loading(())));
         runtime
-            .render::<Live>(&simulation, &blackboard, size())
+            .render::<Live>(&simulation, &blackboard, size(), None)
             .unwrap();
     }
     // The size, asked for in the two frames before, was published by the

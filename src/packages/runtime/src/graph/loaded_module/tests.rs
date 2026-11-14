@@ -19,6 +19,7 @@ mod carry_over;
 mod compute;
 mod in_place;
 mod jobs;
+mod profiling;
 
 fn shader_module_function(code: &str) -> Function {
     Function {
@@ -307,6 +308,7 @@ fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Bla
             blackboard,
             Duration::from_millis(16),
             Some(size()),
+            None,
         )
         .unwrap()
         .into_done()
@@ -321,7 +323,7 @@ fn render_at(
     render_size: ImageSize,
 ) -> ImageData {
     runtime
-        .render::<Await>(simulation, blackboard, render_size)
+        .render::<Await>(simulation, blackboard, render_size, None)
         .unwrap()
         .into_done()
         .unwrap()
@@ -599,10 +601,10 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
     scene
 }
 
-/// Scene 1 loads a file that does not exist: were it pulled, the render
-/// would fail.
-#[test]
-fn an_unselected_switcher_scene_never_executes() {
+/// A switcher showing scene 0, a flat color; scene 1 loads a file that does
+/// not exist: were it pulled, the render would fail. Scene 1's id comes
+/// with it.
+fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
     let scene_0 = {
         let mut sources = Vec::new();
         let color = constant(&mut sources, red());
@@ -631,6 +633,7 @@ fn an_unselected_switcher_scene_never_executes() {
         }
     };
     let scenes_ids = vec![scenes.add(scene_0).unwrap(), scenes.add(scene_1).unwrap()];
+    let hidden = scenes_ids[1];
     let mut sources = Vec::new();
     let active = constant(&mut sources, Value::Int(IntValue(0)));
     let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
@@ -647,9 +650,14 @@ fn an_unselected_switcher_scene_never_executes() {
         variables: vec![],
         states: BTreeMap::new(),
     };
+    (Arc::new(scenes.finish(function).unwrap()), hidden)
+}
+
+#[test]
+fn an_unselected_switcher_scene_never_executes() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
-        .instantiate(Arc::new(scenes.finish(function).unwrap()))
+        .instantiate(switcher_hiding_a_missing_file().0)
         .unwrap();
     let mut blackboard = system_blackboard();
     frame(&mut runtime, &mut simulation, &mut blackboard);
@@ -797,6 +805,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             audio_capture: None,
             files_root: None,
             jobs: &jobs,
+            profile: None,
         };
         let output = output_of_pull(loaded.pull(
             StateAccess::Step(&mut state),
@@ -856,6 +865,7 @@ fn a_call_with_another_argument_recomputes() {
         audio_capture: None,
         files_root: None,
         jobs: &jobs,
+        profile: None,
     };
     let argument = |samples: Vec<f32>, key: u64| KeyedData {
         key: Key::of(&key),
@@ -1210,6 +1220,7 @@ fn pull_entry(function: Function) -> PulledOutput {
         audio_capture: None,
         files_root: None,
         jobs: &jobs,
+        profile: None,
     };
     state.begin_step();
     output_of_pull(module.pull(

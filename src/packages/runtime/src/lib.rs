@@ -23,6 +23,7 @@ mod graph;
 mod image_data;
 mod index_buffer_data;
 mod jobs;
+mod op_profiler;
 pub mod midi;
 // Native only: loads the NDI runtime as a native library.
 #[cfg(not(target_arch = "wasm32"))]
@@ -44,12 +45,13 @@ pub use gpu::wgpu_context::{GpuDevice, WgpuContext}; // TODO(Runtime) WgpuContex
 pub use gpu::wgpu_context::{
     OutOfGpuMemory, configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
 };
-pub use graph::Key;
+pub use graph::{CallPath, Key, PullKind};
 pub use image_data::{ColorSpace, ImageData, PendingReadback, ReadbackData};
 pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
     Live, LiveEvaluation, PendingJobs, Placeholder, Spawn,
 };
+pub use op_profiler::{EvaluationProfile, OpOutcome, OpProfiler, OpSample, OpStatistics, SampleId};
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};

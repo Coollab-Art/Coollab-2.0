@@ -102,20 +102,20 @@ fn advance(
     render_size: Option<ImageSize>,
 ) -> Result<Frame> {
     runtime
-        .step_by::<Await>(simulation, blackboard, FRAME_DELTA, render_size)
+        .step_by::<Await>(simulation, blackboard, FRAME_DELTA, render_size, None)
         .and_then(|step| step.into_done())
         .context("Failed to step")?;
     Ok(match render_size {
         Some(render_size) => Frame::Image {
             image: runtime
-                .render::<Await>(simulation, blackboard, render_size)
+                .render::<Await>(simulation, blackboard, render_size, None)
                 .and_then(|render| render.into_done())
                 .context("Failed to render")?,
             rendered_size: render_size,
         },
         None => Frame::Value(
             runtime
-                .execute_value::<Await>(simulation, blackboard)
+                .execute_value::<Await>(simulation, blackboard, None)
                 .and_then(|value| value.into_done())
                 .context("Failed to execute")?,
         ),

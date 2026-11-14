@@ -43,7 +43,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                             .fix("wait for the preview to compile")
                     })?;
                     runtime
-                        .render::<Await>(simulation, blackboard, size)?
+                        .render::<Await>(simulation, blackboard, size, None)?
                         .try_map(|image| {
                             let image = image.ok_or_else(|| {
                                 user_error!(

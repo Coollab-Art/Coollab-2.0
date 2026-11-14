@@ -7,7 +7,8 @@ mod tests;
 
 pub(crate) use call_pull::OpPull;
 pub use state::CallPath;
-pub(crate) use state::{PullKind, SimulationState, StateAccess};
+pub use state::PullKind;
+pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::graph::op_inputs::CallArguments;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
@@ -160,6 +161,7 @@ impl LoadedModule {
             audio_capture: None,
             files_root: runtime.files_root(),
             jobs: &jobs,
+            profile: None,
         };
         let mut warmed = Vec::new();
         let result = (|| -> Result<()> {
@@ -228,7 +230,8 @@ impl LoadedModule {
         arguments: &[KeyedData],
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let function = self.function(function)?;
+        let function_id = function;
+        let function = self.function(function_id)?;
         // A render reads the step's, and copies it before writing to it, so
         // that it leaves the call as the step left it.
         let memory = match &mut state {
@@ -244,9 +247,11 @@ impl LoadedModule {
             CallArguments::Passed(arguments),
             memory,
         );
-        let output = pull
-            .run(self, state.reborrow(), shared)
-            .and_then(|()| pull.output(shared));
+        let ran = pull.run(self, state.reborrow(), shared);
+        if let Some(profile) = shared.profile.as_deref_mut() {
+            profile.extend(pull.samples(function_id));
+        }
+        let output = ran.and_then(|()| pull.output(shared));
         // Kept even when the pull failed: what ran is still what the call
         // last made.
         if let StateAccess::Step(state) = state {

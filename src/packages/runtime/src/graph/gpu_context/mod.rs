@@ -6,6 +6,7 @@ mod resolve;
 use crate::audio::AudioCapture;
 use crate::graph::PullKind;
 use crate::jobs::PullJobs;
+use crate::op_profiler::OpSample;
 use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
@@ -97,6 +98,9 @@ pub struct SharedContext<'a> {
     /// What runs the jobs the pull's ops hand off, and how the pull takes
     /// one not done.
     pub(crate) jobs: &'a PullJobs<'a>,
+    /// Where each call's ops say what became of them, when the pull is
+    /// profiled (`OpProfiler`).
+    pub(crate) profile: Option<&'a mut Vec<OpSample>>,
 }
 
 impl SharedContext<'_> {
@@ -111,6 +115,7 @@ impl SharedContext<'_> {
             audio_capture: self.audio_capture,
             files_root: self.files_root,
             jobs: self.jobs,
+            profile: self.profile.as_deref_mut(),
         }
     }
 }

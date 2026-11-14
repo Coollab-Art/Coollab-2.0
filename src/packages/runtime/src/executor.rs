@@ -6,6 +6,7 @@ use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingReadback};
 use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, PullJobs, Spawn};
+use crate::op_profiler::OpProfiler;
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -273,9 +274,10 @@ impl Runtime {
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
         render_size: Option<ImageSize>,
+        profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
         let real_delta = simulation.take_real_delta();
-        self.step_by::<M>(simulation, variables, real_delta, render_size)
+        self.step_by::<M>(simulation, variables, real_delta, render_size, profiler)
     }
 
     /// Advances the clocks (`Simulation::advance_clocks`), then runs what
@@ -284,7 +286,8 @@ impl Runtime {
     /// The one call that changes a simulation: once per frame, before
     /// rendering it. `render_size` is `None` for a graph whose output is a
     /// value. Under [`Await`], a step after one that was pending finishes it
-    /// instead: it advances no clock, and `real_delta` is ignored. See
+    /// instead: it advances no clock, and `real_delta` is ignored. With a
+    /// `profiler`, what became of each op is measured into it. See
     /// `223-Step and Render.md`.
     #[instrument(skip_all)]
     pub fn step_by<M: EvaluationMode>(
@@ -293,6 +296,7 @@ impl Runtime {
         variables: &mut dyn VariableStore,
         real_delta: Duration,
         render_size: Option<ImageSize>,
+        profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
         let begins = !simulation.unfinished_step;
         if begins {
@@ -313,6 +317,7 @@ impl Runtime {
                 generation,
                 &*variables,
                 render_size,
+                (PullKind::Step, profiler),
                 |shared| {
                     if begins {
                         state.begin_step();
@@ -348,6 +353,7 @@ impl Runtime {
         simulation: &Simulation,
         variables: &dyn VariableStore,
         render_size: ImageSize,
+        profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<ImageData>>> {
         // Enforce the invariant that the graph always outputs an image at the
         // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
@@ -359,7 +365,8 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        self.render_entry::<M, _>(simulation, variables, Some(render_size), |output, ctx| {
+        let render_size_and_profiler = (Some(render_size), profiler);
+        self.render_entry::<M, _>(simulation, variables, render_size_and_profiler, |output, ctx| {
             match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
                     render_size,
@@ -380,8 +387,9 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
+        profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<Value>>> {
-        self.render_entry::<M, _>(simulation, variables, None, |output, _| {
+        self.render_entry::<M, _>(simulation, variables, (None, profiler), |output, _| {
             match output.map(|output| output.data.data) {
                 Some(Data::Value(value)) => Ok(Some(value)),
                 Some(_) => Err(internal_error!("Output node should produce a Value")),
@@ -397,13 +405,14 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        render_size: Option<ImageSize>,
+        (render_size, profiler): (Option<ImageSize>, Option<&mut OpProfiler>),
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> Result<M::Outcome<T>> {
         let (evaluation, held) = self.checked_pull::<M, T>(
             simulation.generation,
             variables,
             render_size,
+            (PullKind::Render, profiler),
             |shared| simulation.loaded.render_entry(&simulation.state, shared),
             finish_output,
         );
@@ -432,6 +441,7 @@ impl Runtime {
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
+        profiling: (PullKind, Option<&mut OpProfiler>),
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, Option<HeldJobs>) {
@@ -457,7 +467,7 @@ impl Runtime {
         }
 
         let (result, held) =
-            self.pull_in_frame::<M, T>(variables, render_size, pull, finish_output);
+            self.pull_in_frame::<M, T>(variables, render_size, profiling, pull, finish_output);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return (Err(error), Some(held));
@@ -466,10 +476,12 @@ impl Runtime {
     }
 
     /// Runs `pull` in a frame of its own, then trims the store to its caps.
+    /// What became of each op goes to the profiler, when there is one.
     fn pull_in_frame<M: EvaluationMode, T>(
         &mut self,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
+        (phase, profiler): (PullKind, Option<&mut OpProfiler>),
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, HeldJobs) {
@@ -480,6 +492,9 @@ impl Runtime {
         self.pull_count += 1;
         self.store.begin_pull(PullId(self.pull_count));
         let mut held = HashMap::new();
+        let mut samples = Vec::new();
+        let started = web_time::Instant::now();
+        let profiling = profiler.is_some();
         let result = self.in_frame(|runtime, frame| {
             let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, M::KIND);
             let pulled = pull(&mut SharedContext {
@@ -491,6 +506,7 @@ impl Runtime {
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
                 jobs: &jobs,
+                profile: profiling.then_some(&mut samples),
             });
             let loading = jobs.is_loading();
             held = jobs.into_held();
@@ -502,6 +518,9 @@ impl Runtime {
                 finish_output(output, &mut runtime.frame_context(frame))
             })
         });
+        if let Some(profiler) = profiler {
+            profiler.record(phase, samples, started.elapsed());
+        }
         // A pull that fails still published what it ran.
         let caps = self
             .memory_budget
