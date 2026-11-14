@@ -34,9 +34,9 @@ use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
-use crate::scope_recordings::ScopeRecordings;
 use crate::project::{Origins, Projects};
 use crate::quit::Quit;
+use crate::scope_recordings::ScopeRecordings;
 use crate::settings::Settings;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use coollab_scenes::SceneLibrary;
@@ -274,6 +274,10 @@ impl Task for FrameAnswer {
 
     fn name(&self) -> String {
         self.what.clone()
+    }
+
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
     }
 
     /// A client is waiting on it.

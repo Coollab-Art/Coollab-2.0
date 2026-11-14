@@ -20,7 +20,10 @@ pub struct StartRecording {
 
 impl Command for StartRecording {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let recording = ctx.scope_recordings.recorder.start(Trace::keep_if(self.with_trace));
+        let recording = ctx
+            .scope_recordings
+            .recorder
+            .start(Trace::keep_if(self.with_trace));
         ctx.scope_recordings.command_recording = Some(recording);
         Ok(CommandOutput::Nothing.into())
     }

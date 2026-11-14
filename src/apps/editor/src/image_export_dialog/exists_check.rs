@@ -42,6 +42,10 @@ impl Task for FileExists {
         )
     }
 
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
+    }
+
     /// The dialog shows the answer.
     fn family(&self) -> Family {
         Family::Visible

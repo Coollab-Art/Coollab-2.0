@@ -9,6 +9,7 @@ pub(crate) use run::current_record;
 
 use crate::queue::{Lanes, Reschedule};
 use crate::record::{Interest, Record, Schedule};
+use crate::statistics::{KindStatistics, TaskStatistics};
 use crate::{
     Family, InPerform, Lane, OnQuit, Task, TaskHandle, TaskId, TaskInfo, TaskKey, TaskState,
 };
@@ -109,6 +110,8 @@ pub(crate) struct Inner {
     /// Tasks that failed with nobody to read their output - no handle held,
     /// no task awaiting them - until the app takes them to show.
     unread_failures: Mutex<VecDeque<TaskInfo>>,
+    /// What the tasks of each kind took, folded in as each ends.
+    statistics: Mutex<TaskStatistics>,
     /// Lock order: taken before a record's interests (a joiner becomes one,
     /// and `withdraw` reads them, under it), never after. Never held across
     /// `withdraw` or `cancel`, which take it again.
@@ -147,6 +150,7 @@ impl Tasks {
             live: Mutex::new(HashMap::new()),
             finished: Mutex::new(VecDeque::new()),
             unread_failures: Mutex::new(VecDeque::new()),
+            statistics: Mutex::default(),
             keyed: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             wake_hook: OnceLock::new(),
@@ -267,6 +271,12 @@ impl Tasks {
     /// output: a failure the app has to show, since no one else will.
     pub fn take_unread_failures(&self) -> Vec<TaskInfo> {
         lock(&self.0.unread_failures).drain(..).collect()
+    }
+
+    /// What the tasks of each kind that ended took, the kinds that kept the
+    /// workers busiest first.
+    pub fn statistics(&self) -> Vec<KindStatistics> {
+        lock(&self.0.statistics).summary()
     }
 
     /// Every live task and the last finished ones, by id.
@@ -411,6 +421,7 @@ impl Inner {
         let awaited = record.is_awaited();
         deliver();
         record.finish(state, error, self.now());
+        lock(&self.statistics).fold(record.ended());
         // After the record turned terminal, so the frame it asks for finds
         // `try_end` answering.
         if let Some(hook) = self.wake_hook.get() {

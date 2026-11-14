@@ -10,6 +10,7 @@ use crate::graph::{Data, Key};
 use crate::image_data::ImageData;
 use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
+use crate::operations::prelude::OperationKind;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -27,6 +28,9 @@ use web_time::Instant;
 pub struct Job {
     /// What the job is, for whoever lists it.
     pub name: String,
+    /// The kind of the op it is the work of: what statistics group it by,
+    /// as the op profiler groups the op.
+    pub kind: OperationKind,
     pub lane: JobLane,
     pub run: Box<dyn FnOnce() -> Result<Vec<Data>> + Send>,
 }
@@ -36,6 +40,7 @@ impl std::fmt::Debug for Job {
         formatter
             .debug_struct("Job")
             .field("name", &self.name)
+            .field("kind", &self.kind)
             .field("lane", &self.lane)
             .finish_non_exhaustive()
     }

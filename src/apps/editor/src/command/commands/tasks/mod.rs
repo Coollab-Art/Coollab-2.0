@@ -1,6 +1,6 @@
 //! The `tasks.*` group: the task system as a client sees it - every task
-//! listed with its state and progress, and the actions the debug monitor
-//! has. The scheduling itself is the `tasks` package's.
+//! listed with its state and progress, what each kind took, and the actions
+//! the debug monitor has. The scheduling itself is the `tasks` package's.
 
 pub(in crate::command) mod cancel;
 pub(in crate::command) mod get;
@@ -9,6 +9,7 @@ pub(in crate::command) mod pause;
 pub(in crate::command) mod resume;
 pub(in crate::command) mod set_family;
 pub(in crate::command) mod start_dummy;
+pub(in crate::command) mod statistics;
 
 pub use cancel::Cancel;
 pub use get::Get;
@@ -17,6 +18,7 @@ pub use pause::Pause;
 pub use resume::Resume;
 pub use set_family::SetFamily;
 pub use start_dummy::StartDummy;
+pub use statistics::Statistics;
 
 use crate::command::{Availability, CommandContext};
 use tasks::TaskId;

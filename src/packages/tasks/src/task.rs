@@ -143,6 +143,11 @@ pub trait Task: Debug + Send + 'static {
 
     /// Shown to the user and in the monitor: "Export out.mp4".
     fn name(&self) -> String;
+    /// What statistics and timing scopes group it by: the same for every
+    /// task doing one kind of work, and never what the user named (a path, a
+    /// file). Most tasks are their type, `utils::short_type_name::<Self>()`;
+    /// a task running varied work says which (`RunJob`, the op's kind).
+    fn kind(&self) -> &'static str;
     fn family(&self) -> Family;
     /// Where `run` is polled. Heavy work belongs in slices, not here: a
     /// `Main`-lane body runs on the UI thread.

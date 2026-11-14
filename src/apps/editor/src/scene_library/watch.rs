@@ -49,6 +49,10 @@ impl Task for StartWatchingLibraryFiles {
         "Load the library files".to_owned()
     }
 
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
+    }
+
     /// The node menu is empty until it is done.
     fn family(&self) -> Family {
         Family::Visible
@@ -130,6 +134,10 @@ impl Task for ReloadLibraryFiles {
 
     fn name(&self) -> String {
         "Reload the library files".to_owned()
+    }
+
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
     }
 
     /// The edited node is likely on screen; the trigger's deadline promotes

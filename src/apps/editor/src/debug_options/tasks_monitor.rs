@@ -10,7 +10,7 @@ use egui::{Button, Color32, RichText, Ui};
 use egui_extras::Column;
 use std::cmp::Ordering;
 use std::time::Duration;
-use tasks::{Lane, SliceInfo, SliceState, TaskInfo, TaskState, Tasks};
+use tasks::{DurationSummary, Lane, SliceInfo, SliceState, TaskInfo, TaskState, Tasks};
 
 const ID_COLUMN: usize = 0;
 
@@ -36,6 +36,7 @@ pub fn show_tasks_monitor(ui: &mut Ui, tasks: &Tasks, commands: &mut CommandQueu
         data.insert_temp(show_finished_id, show_finished);
         data.insert_temp(show_slices_id, show_slices);
     });
+    egui::CollapsingHeader::new("Statistics by kind").show(ui, |ui| show_statistics(ui, tasks));
     ui.separator();
 
     let mut infos: Vec<TaskInfo> = if show_finished {
@@ -330,4 +331,49 @@ fn progress_fraction(info: &TaskInfo) -> Option<f64> {
     info.progress
         .total
         .map(|total| (info.progress.done as f64 / total as f64).min(1.0))
+}
+
+/// What each kind of task that ended took, as `tasks.statistics` answers it:
+/// the median and 95th percentile of each, in milliseconds.
+fn show_statistics(ui: &mut Ui, tasks: &Tasks) {
+    let statistics = tasks.statistics();
+    if statistics.is_empty() {
+        ui.label("No task has ended yet.");
+        return;
+    }
+    egui::Grid::new("task_statistics")
+        .striped(true)
+        .show(ui, |ui| {
+            for heading in [
+                "Kind",
+                "Ended",
+                "Cancelled",
+                "Failed",
+                "Waited for a lane (ms)",
+                "Spawn to end (ms)",
+                "Busy (ms)",
+            ] {
+                ui.strong(heading);
+            }
+            ui.end_row();
+            let median_and_p95 = |summary: &DurationSummary| {
+                format!(
+                    "{:.1} / {:.1}",
+                    summary.median_in_milliseconds, summary.p95_in_milliseconds
+                )
+            };
+            for kind in &statistics {
+                ui.label(&kind.kind);
+                ui.label(kind.ended.to_string());
+                ui.label(kind.cancelled.to_string());
+                ui.label(kind.failed.to_string());
+                ui.label(median_and_p95(&kind.waited_for_lane))
+                    .on_hover_text("median / 95th percentile");
+                ui.label(median_and_p95(&kind.latency))
+                    .on_hover_text("median / 95th percentile");
+                ui.label(median_and_p95(&kind.busy))
+                    .on_hover_text("median / 95th percentile");
+                ui.end_row();
+            }
+        });
 }

@@ -44,6 +44,10 @@ fn the_tasks_to_handle_before_quitting_sorts_live_tasks_by_their_policy() {
         fn name(&self) -> String {
             "export".to_owned()
         }
+
+        fn kind(&self) -> &'static str {
+            utils::short_type_name::<Self>()
+        }
         fn family(&self) -> Family {
             Family::Requested
         }
@@ -397,4 +401,38 @@ fn a_failure_whose_awaiter_drops_its_handle_on_wake_is_read() {
     poll_all(&tasks, Lane::Cpu);
     assert!(lock(&awaiter.0).is_none(), "woken");
     assert!(tasks.take_unread_failures().is_empty());
+}
+
+/// What a live task's numbers can't say once it is gone: how long its kind
+/// usually waits for a lane, and takes from spawn to end.
+#[test]
+fn an_ended_task_lands_in_the_statistics_of_its_kind() {
+    let (tasks, clock, log) = tasks();
+    let _handle = tasks.spawn(probe("waits", Family::Visible, &log)).unwrap();
+    clock.advance(Duration::from_millis(30));
+    poll_all(&tasks, Lane::Cpu);
+    let statistics = tasks.statistics();
+    let probes = statistics
+        .iter()
+        .find(|kind| kind.kind == "Probe")
+        .unwrap_or_else(|| panic!("no Probe in {statistics:?}"));
+    assert_eq!((probes.ended, probes.cancelled), (1, 0));
+    assert!(
+        probes.waited_for_lane.median_in_milliseconds >= 29.0,
+        "{probes:?}"
+    );
+    assert!(probes.latency.median_in_milliseconds >= 29.0, "{probes:?}");
+}
+
+#[test]
+fn a_cancelled_task_is_counted_as_cancelled() {
+    let (tasks, _, log) = tasks();
+    let handle = tasks
+        .spawn(probe("cancelled", Family::Visible, &log))
+        .unwrap();
+    tasks.cancel(handle.id());
+    poll_all(&tasks, Lane::Cpu);
+    let statistics = tasks.statistics();
+    let probes = statistics.iter().find(|kind| kind.kind == "Probe").unwrap();
+    assert_eq!((probes.ended, probes.cancelled), (1, 1));
 }

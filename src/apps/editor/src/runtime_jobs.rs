@@ -59,6 +59,11 @@ impl Task for RunJob {
         self.job.name.clone()
     }
 
+    /// Its op's: a file read, a decode, a font parse, each told apart.
+    fn kind(&self) -> &'static str {
+        self.job.kind.into()
+    }
+
     /// The preview shows something stale until it lands, or an export
     /// awaits it.
     fn family(&self) -> Family {

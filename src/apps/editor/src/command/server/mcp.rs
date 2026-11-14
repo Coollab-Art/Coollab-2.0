@@ -325,6 +325,10 @@ mod tests {
         fn name(&self) -> String {
             "late answer".to_owned()
         }
+
+        fn kind(&self) -> &'static str {
+            utils::short_type_name::<Self>()
+        }
         fn family(&self) -> Family {
             Family::Awaited
         }

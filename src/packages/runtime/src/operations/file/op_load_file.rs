@@ -32,6 +32,7 @@ impl ExecuteJob for OpLoadFile {
         let root = ctx.shared.files_root.map(Path::to_owned);
         Ok(Job {
             name: format!("Read {}", path.raw().display()),
+            kind: OperationKind::LoadFile,
             lane: JobLane::Io,
             run: Box::new(move || {
                 // No file picked yet: nothing to read.

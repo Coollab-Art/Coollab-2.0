@@ -65,6 +65,10 @@ impl Task for RunAndWait {
         self.name.clone()
     }
 
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
+    }
+
     /// Its caller is blocked on it.
     fn family(&self) -> Family {
         Family::Awaited

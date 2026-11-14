@@ -61,8 +61,7 @@ impl Inner {
             on_quit: task.on_app_quit(),
             user_cancel: task.user_cancel(),
             key: key.as_ref().map(|(key, _)| key.clone()),
-            // A type's name, never what the user named (`232-Timing Scopes.md`).
-            kind: utils::short_type_name::<T>(),
+            kind: task.kind(),
         };
         if self.is_perform() && policy.in_perform == InPerform::Refuse {
             return Err(user_error!(

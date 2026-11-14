@@ -129,6 +129,10 @@ impl Task for ExportPng {
         format!("Export {}", utils::display_filename(&self.path))
     }
 
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
+    }
+
     /// The user or an agent asked for it.
     fn family(&self) -> Family {
         Family::Requested
@@ -232,6 +236,10 @@ impl Task for GraphPng {
         }
     }
 
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
+    }
+
     /// A client is waiting on it.
     fn family(&self) -> Family {
         Family::Awaited
@@ -322,6 +330,10 @@ impl Task for WindowCapture {
 
     fn name(&self) -> String {
         "Screenshot the window".to_owned()
+    }
+
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
     }
 
     /// A client is waiting on it.

@@ -3,8 +3,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use profiler::{Recording, Trace};
 use derivative::Derivative;
+use profiler::{Recording, Trace};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -75,6 +75,10 @@ impl Task for WriteTrace {
 
     fn name(&self) -> String {
         "Write the timing trace".to_owned()
+    }
+
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
     }
 
     fn family(&self) -> Family {

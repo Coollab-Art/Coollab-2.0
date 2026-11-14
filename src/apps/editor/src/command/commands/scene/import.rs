@@ -75,6 +75,10 @@ impl Task for ReadSceneFile {
         format!("Import the scene {}", utils::display_filename(&self.path))
     }
 
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
+    }
+
     fn family(&self) -> Family {
         Family::Awaited
     }

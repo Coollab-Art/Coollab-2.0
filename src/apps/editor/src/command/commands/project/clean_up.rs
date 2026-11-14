@@ -102,6 +102,10 @@ mod task {
             "Move the unused files to the recycle bin".to_owned()
         }
 
+        fn kind(&self) -> &'static str {
+            utils::short_type_name::<Self>()
+        }
+
         fn family(&self) -> Family {
             Family::Background
         }

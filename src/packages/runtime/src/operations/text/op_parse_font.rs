@@ -14,6 +14,7 @@ impl ExecuteJob for OpParseFont {
         let bytes = ctx.resolve(&self.data)?.0;
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
+            kind: OperationKind::ParseFont,
             lane: JobLane::Cpu,
             run: Box::new(move || {
                 Ok(vec![Data::FontSystem(Arc::new(Mutex::new(font_system(

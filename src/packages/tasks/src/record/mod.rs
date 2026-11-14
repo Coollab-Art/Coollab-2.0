@@ -14,6 +14,7 @@ pub use state::TaskState;
 
 use crate::info::as_ms;
 use crate::slice::Slice;
+use crate::statistics::EndedTask;
 use crate::sync::{AtomicBool, AtomicU64, Mutex, Ordering, lock};
 use crate::{
     Family, InPerform, Lane, OnQuit, Progress, TaskInfo, TaskKey, TimingInfo, UserCancel,
@@ -280,6 +281,23 @@ impl Record {
         lock(&self.timing).finished_at = Some(now);
         self.set_state_if_live(state);
         self.forget_waker();
+    }
+
+    /// What it took, for the statistics of its kind: once it ended.
+    pub(crate) fn ended(&self) -> EndedTask {
+        let timing = lock(&self.timing);
+        EndedTask {
+            kind: self.policy.kind,
+            state: self.state(),
+            waited_for_lane: timing.waited_for_lane,
+            latency: timing
+                .finished_at
+                .unwrap_or(timing.created_at)
+                .saturating_duration_since(timing.created_at),
+            busy: timing.busy,
+            longest_poll: timing.longest_poll,
+            slices: self.slices_started.load(Ordering::Relaxed),
+        }
     }
 
     /// The error a failed task ended with.
