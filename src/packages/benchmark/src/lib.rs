@@ -5,6 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+mod report;
 mod statistics;
 
+pub use report::*;
 pub use statistics::*;

@@ -1,6 +1,5 @@
 use super::outcome::describe;
 use super::outcome::{TestOutcome, TestResult};
-use super::timing::TestTiming;
 use super::variant::run_single_variant;
 use super::{Machine, TestRunConfig};
 use crate::Result;
@@ -16,7 +15,6 @@ use runtime::operations::prelude::{DataType, Module};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use utils::user_error;
 
 pub(super) fn run_test(
@@ -25,7 +23,7 @@ pub(super) fn run_test(
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> (Vec<TestResult>, Vec<TestTiming>) {
+) -> Vec<TestResult> {
     // In write modes, wipe stale refs so removed variants don't linger. Valid
     // refs are kept: UpdateRefs overwrites them anyway, CreateMissingRefs
     // deliberately leaves them. (Stale tmp diffs are handled by the post-run
@@ -48,7 +46,6 @@ pub(super) fn run_test(
     let writer_name = sources.first().and_then(|source| source.name.clone());
 
     let mut results = Vec::new();
-    let mut timings = Vec::new();
     for (source_index, source) in sources.into_iter().enumerate() {
         // Only the first source writes the shared reference; see `ReferenceRole`.
         let role = if source_index == 0 {
@@ -58,7 +55,7 @@ pub(super) fn run_test(
                 writer_name: writer_name.as_deref(),
             }
         };
-        let (source_results, timing) = run_single_source(
+        let source_results = run_single_source(
             machine,
             &test,
             source,
@@ -68,9 +65,8 @@ pub(super) fn run_test(
             tmp_files_created,
         );
         results.extend(source_results);
-        timings.extend(timing);
     }
-    (results, timings)
+    results
 }
 
 /// Which side of the shared reference a source sits on, in the write modes. All
@@ -96,8 +92,8 @@ pub(super) enum ReferenceRole<'a> {
     },
 }
 
-/// Compiles one source and renders every variant with it. Returns its frame
-/// results and what it cost (benchmark mode only, see `run_single_variant`).
+/// Compiles one source and renders every variant with it, and returns its
+/// frame results.
 /// The source is compiled in tasks, as the editor compiles a graph; it is
 /// built and rendered on this thread.
 fn run_single_source(
@@ -108,27 +104,21 @@ fn run_single_source(
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> (Vec<TestResult>, Option<TestTiming>) {
+) -> Vec<TestResult> {
     let source_name = source.name;
     let label = test.label(source_name.as_deref());
-    let fail_early = |message: String| -> (Vec<TestResult>, Option<TestTiming>) {
-        (
-            vec![TestResult {
-                display_name: label.clone(),
-                outcome: TestOutcome::Failed(message),
-            }],
-            None,
-        )
+    let fail_early = |message: String| -> Vec<TestResult> {
+        vec![TestResult {
+            display_name: label.clone(),
+            outcome: TestOutcome::Failed(message),
+        }]
     };
 
     // The source's node is built and compiled once, and the module reused for every
     // variant; variants differ only by the variable overrides applied to the
     // blackboard at render time. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
-    let build_start = config.benchmark.then(Instant::now);
-    let built = (source.build_node)();
-    let build_duration = build_start.map(|start| start.elapsed());
-    let data_node = match built {
+    let data_node = match (source.build_node)() {
         Ok(data_node) => data_node,
         Err(message) => return fail_early(describe(&message)),
     };
@@ -159,11 +149,8 @@ fn run_single_source(
         return fail_early(describe(&message));
     }
 
-    // Timed apart from the build: the graph dump and the checks between them
-    // are not part of what compiling a test costs. Its callees - the scenes it
-    // places, its gated bodies - compile in tasks of their own, as the
-    // editor's do.
-    let compile_start = config.benchmark.then(Instant::now);
+    // Its callees - the scenes it places, its gated bodies - compile in tasks
+    // of their own, as the editor's do.
     let compiled = machine
         .tasks
         .run_and_wait(format!("Compile {label}"), |task| async move {
@@ -173,8 +160,6 @@ fn run_single_source(
         Ok(module) => Arc::new(module),
         Err(message) => return fail_early(describe(&message)),
     };
-    let compile_duration = build_duration
-        .map(|build| build + compile_start.map_or(Duration::ZERO, |start| start.elapsed()));
 
     let source_run = SourceRun {
         test,
@@ -185,9 +170,8 @@ fn run_single_source(
     };
 
     let mut results = Vec::new();
-    let mut variant_timings = Vec::new();
     for variant_index in 0..test.variants.len() {
-        let (variant_results, variant_timing) = run_single_variant(
+        let variant_results = run_single_variant(
             &mut machine.runtime,
             &source_run,
             variant_index,
@@ -196,15 +180,9 @@ fn run_single_source(
             tmp_files_created,
         );
         results.extend(variant_results);
-        variant_timings.push(variant_timing);
     }
 
-    let timing = compile_duration.map(|compile| TestTiming {
-        label,
-        compile,
-        variants: variant_timings,
-    });
-    (results, timing)
+    results
 }
 
 /// One compiled source, mid-run: the things that stay fixed while it works
@@ -222,7 +200,7 @@ pub(super) struct SourceRun<'a> {
 
 /// What a test's graph produces, from the data type of its root node's output
 /// pin. Read before expanding, so nothing is compiled to find out.
-fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
+pub(crate) fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
     let data_types: Vec<DataType> = node
         .output_pin_specs()
         .iter()

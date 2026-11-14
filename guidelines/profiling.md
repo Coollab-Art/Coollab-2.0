@@ -19,6 +19,11 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 - **Tests app**: `cargo run -p tests -- --group <group> --scope-timings-out scope_timings.json --trace-out trace.json`.
 - **The trace** is in the Chrome trace format: ui.perfetto.dev opens it with nothing to install, and it is plain JSON for a script (`"ph": "X"` slices, `"s"`/`"t"`/`"f"` flows per task).
 
+## Benchmark
+
+- **`cargo bench -p tests`** times every test, phase by phase (compile, instantiate, cold first frame, warm first frame, steady frames) in an optimized build; `src/tests/README.md` says what each phase is. `--out FILE` keeps every sample, `--compare FILE` prints what changed significantly. Never compare timings from two machines; the report refuses to.
+- **Benchmarks are built like the shipped binary**: the bench profile and `[profile.profiling]` inherit `release`, and must not differ from it in what affects speed (LTO, codegen units).
+
 ## Op profiler and counters
 
 - **`runtime::OpProfiler`**, passed to `Runtime::step` / `render` / `execute_value`, says what became of every op of the pull - `Executed`, `CacheHit` (needed and at hand), `Pending` (loading, not fast), `Failed`, `NotPulled` (nothing asked for it) - per op of each call (`OpCallId`: function, op, call path), with its own CPU time (its calls left out, so samples sum) and its recent median, p95 and max. `None` costs the pull nothing.

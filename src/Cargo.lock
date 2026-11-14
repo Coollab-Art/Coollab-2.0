@@ -725,6 +725,7 @@ name = "benchmark"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "sysinfo",
 ]
 
 [[package]]
@@ -7134,6 +7135,7 @@ dependencies = [
 name = "tests"
 version = "0.0.0"
 dependencies = [
+ "benchmark",
  "clap",
  "colored",
  "compiler",

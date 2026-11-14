@@ -28,8 +28,9 @@ cargo run -p tests -- --create-refs
 cargo run -p tests -- --preview 1920x1080   # exact size
 cargo run -p tests -- --preview *2.5          # N times its own size (keeps aspect ratio)
 
-# Benchmark: setup (loading + compiling) and render time, reported separately
-cargo run -p tests -- --benchmark
+# Benchmark: every test timed, phase by phase, in an optimized build (see Benchmark)
+cargo bench -p tests -- --group atomic --out before.json
+cargo bench -p tests -- --group atomic --compare before.json
 
 # Time every timing scope (op, task slice, compile phase) while the tests run:
 # statistics per scope and thread, and a Chrome trace (guidelines/profiling.md)
@@ -416,24 +417,17 @@ cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_wit
 - **Orphans in `DIR` are an error too**, exactly as in `refs/` (see *Reference
   Image Naming*), so a rename can't leave one behind unnoticed.
 
-## Benchmark Mode
+## Benchmark
 
-`--benchmark` reports two numbers per test, each sorted slowest-first:
+`cargo bench -p tests` times every test - the same filters as the suite - in an optimized build, phase by phase:
 
-- **Setup**, paid once per test: `compile` (building the node, expanding it and
-  running codegen - for a model test this is where the mesh and its textures are
-  read off disk) plus `instantiate` (the blackboard and `Runtime::instantiate`,
-  summed over the test's variants).
-- **Render**, per frame: the time to step the simulation, render it and read the frame back.
+- **compile**: building the node, expanding it and running codegen, once per source. For a model test, where the mesh and its textures are read off disk.
+- **instantiate**: the simulation made, on an empty store.
+- **cold first frame**: the first frame on an empty store, shaders and pipelines made included - what opening the test costs.
+- **warm first frame**: a fresh simulation and its first frame on a store holding only device objects (`Runtime::keep_only_device_objects_in_cache`): every op that computes runs again, none that compiles. How expensive the graph is.
+- **steady frame**: the frames after, as the app makes them: only what changed runs, so an animated test's time-dependent ops, and next to nothing for a static one.
 
-They are separate because a single total hides which of the two a slow test is
-actually spending its time in - and the answer is not always the obvious one. For
-the model kind we assumed reading hundreds of MB of glTF was the cost; the split
-says otherwise: `flight_helmet` imports 47 MB in **223 ms**, then takes **13 s** to
-render one 128x96 frame. That time is pipeline and shader creation inside
-`render()`, scaling with the model's mesh/material count rather than with pixels.
+A frame's time ends when the GPU has run it (`Runtime::wait_until_idle`), and comes with the GPU's own time where the device has timestamps. No readback: nothing is compared. The warm and steady phases repeat until their median is known to 2% (5 to 200 samples, `--phase-budget` seconds at most). One discarded run first, so "cold" means cold for us, not for the driver.
 
-Note: benchmark mode resets the GPU caches before each variant so tests compare
-fairly, which means every pipeline is rebuilt rather than reused. And for shaders
-that import images, the first render still includes image loading from disk (see
-`29-Snapshot Test Infrastructure.md`).
+`--out FILE` writes every sample as JSON; `--compare FILE` against such a file prints the phases that changed significantly (Mann-Whitney U, p < 0.01) by at least 3% and 0.05 ms - and refuses a file from another machine. They are separate because a single total hides where a slow test spends its time: for the model kind we assumed reading hundreds of MB of glTF was the cost, and the split said otherwise (`152-Model Reference Sets.md`).
+

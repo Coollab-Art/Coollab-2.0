@@ -10,7 +10,7 @@ use runtime::{Await, ImageData, Runtime, Simulation};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use utils::{ImageSize, OptionExt, ResultExt, user_error};
 use values::prelude::*;
 use variables::prelude::*;
@@ -29,13 +29,12 @@ pub(super) enum Produced {
 /// The real time a test's frame stands for: a test steps its simulation by a
 /// fixed delta, the same on every machine, which its real-time Time variables
 /// advance by. 1/60 s, rounded to the nearest nanosecond.
-const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
+pub(crate) const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
 
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame. `render_size` is `Some`
 /// exactly when the test outputs an image; `None` runs the graph for its value
-/// instead. The benchmark timing only covers the target frame - its step, its
-/// render and its readback; intermediates are warm-up.
+/// instead.
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
@@ -43,15 +42,13 @@ pub(super) fn produce_up_to_target_frame(
     render_size: Option<ImageSize>,
     current_frame: &mut u32,
     target_frame: u32,
-    benchmark: bool,
-) -> Result<(Produced, Option<Duration>)> {
+) -> Result<Produced> {
     while *current_frame < target_frame {
         advance(runtime, simulation, blackboard, render_size)
             .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
         *current_frame += 1;
     }
 
-    let start = benchmark.then(Instant::now);
     let produced = match advance(runtime, simulation, blackboard, render_size)? {
         Frame::Image {
             image,
@@ -79,7 +76,7 @@ pub(super) fn produce_up_to_target_frame(
             Produced::Text(text.0)
         }
     };
-    Ok((produced, start.map(|start| start.elapsed())))
+    Ok(produced)
 }
 
 /// What one frame of the graph gave, still on the GPU for an image.

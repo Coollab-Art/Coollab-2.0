@@ -6,7 +6,6 @@ use super::produced::{
     save_preview, save_reference,
 };
 use super::source::{ReferenceRole, SourceRun};
-use super::timing::VariantTiming;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::DEFAULT_SSIM;
 use crate::reference_files::reference_is_usable;
@@ -19,15 +18,12 @@ use runtime::{Runtime, seeded_blackboard};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
-use std::time::{Duration, Instant};
 use utils::ImageSize;
 use utils::ResultExt;
 use values::prelude::*;
 use variables::prelude::*;
 
-/// Returns its frame results and what the variant cost. The timing is only populated
-/// in benchmark mode; outside it every duration stays `ZERO` and the caller drops
-/// the whole `TestTiming`.
+/// Renders every frame of the variant, and returns their results.
 pub(super) fn run_single_variant(
     runtime: &mut Runtime,
     source_run: &SourceRun,
@@ -35,7 +31,7 @@ pub(super) fn run_single_variant(
     config: &TestRunConfig,
     progress_bar: &Option<ProgressBar>,
     tmp_files_created: &mut HashSet<OsString>,
-) -> (Vec<TestResult>, VariantTiming) {
+) -> Vec<TestResult> {
     let SourceRun {
         test,
         module,
@@ -46,11 +42,6 @@ pub(super) fn run_single_variant(
 
     let variant = &test.variants[variant_index];
     let mut results = Vec::new();
-    let mut timing = VariantTiming {
-        label: test.display_name(source, variant_index, None),
-        instantiate: Duration::ZERO,
-        frame_renders: Vec::new(),
-    };
 
     let failed = |frame: Option<u32>, message: String| TestResult {
         display_name: test.display_name(source, variant_index, frame),
@@ -74,19 +65,13 @@ pub(super) fn run_single_variant(
     };
 
     // Each variant instantiates its own simulation, so no state - a feedback
-    // ring, a switcher's scene - carries over from the variant before. In
-    // benchmark mode the caches go too, so each test starts fair.
-    if config.benchmark {
-        runtime.clear_caches();
-    }
-
-    let instantiate_start = config.benchmark.then(Instant::now);
+    // ring, a switcher's scene - carries over from the variant before.
 
     let mut blackboard = match build_test_blackboard(module, variant) {
         Ok(blackboard) => blackboard,
         Err(error) => {
             results.push(failed(None, describe_error(&error)));
-            return (results, timing);
+            return results;
         }
     };
 
@@ -97,11 +82,9 @@ pub(super) fn run_single_variant(
                 None,
                 format!("Failed to instantiate: {}", describe_error(&error)),
             ));
-            return (results, timing);
+            return results;
         }
     };
-
-    timing.instantiate = instantiate_start.map_or(Duration::ZERO, |start| start.elapsed());
 
     // Sort frames so we can render them in order, only advancing forward.
     let mut sorted_frames = variant.frames.clone();
@@ -159,19 +142,18 @@ pub(super) fn run_single_variant(
             TestOutput::Text => None,
         };
 
-        let (produced, render_duration) = match produce_up_to_target_frame(
+        let produced = match produce_up_to_target_frame(
             runtime,
             &mut simulation,
             &mut blackboard,
             render_size,
             &mut current_frame,
             target_frame,
-            config.benchmark,
         ) {
             Ok(out) => out,
             Err(message) => {
                 results.push(failed(Some(target_frame), describe(&message)));
-                return (results, timing);
+                return results;
             }
         };
 
@@ -207,12 +189,11 @@ pub(super) fn run_single_variant(
             display_name,
             outcome,
         });
-        timing.frame_renders.extend(render_duration);
 
         current_frame = target_frame + 1;
     }
 
-    (results, timing)
+    results
 }
 
 /// Size to render one frame at. An override run follows the reference it is about to
@@ -252,7 +233,7 @@ fn render_size(
 
 /// Locks Date/Time to fixed values so renders are deterministic, then applies
 /// the variant's variable overrides.
-fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboard> {
+pub(crate) fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboard> {
     let mut blackboard = seeded_blackboard(module)?;
     blackboard.for_each_mut(&mut |_, named_variable| {
         if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value {

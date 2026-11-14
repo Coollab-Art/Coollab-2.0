@@ -9,11 +9,51 @@ pub struct Args {
     pub run_mode: RunMode,
     pub refs_override: Option<PathBuf>,
     pub verbose: bool,
-    pub benchmark: bool,
     pub scope_timings_out: Option<PathBuf>,
     pub trace_out: Option<PathBuf>,
     pub graph_dump: Option<usize>,
     pub graph_ignore: Vec<String>,
+}
+
+/// Which tests to run, shared by the snapshot suite and the benchmark.
+#[derive(clap::Args)]
+pub struct FilterArgs {
+    /// Run only tests of a given kind: 'isf', 'graph', etc. (repeatable)
+    #[arg(long, value_parser = parse_kind)]
+    pub kind: Vec<Kind>,
+
+    /// Run tests in a specific group (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    pub group: Vec<String>,
+
+    /// Run a specific test by name (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    pub test: Vec<String>,
+
+    /// Exclude a kind from the run (repeatable)
+    #[arg(long, value_name = "KIND", value_parser = parse_kind)]
+    pub ignore_kind: Vec<Kind>,
+
+    /// Exclude a group from the run (repeatable, supports * wildcards)
+    #[arg(long, value_name = "PATTERN")]
+    pub ignore_group: Vec<String>,
+
+    /// Exclude a test by name (repeatable, supports * wildcards).
+    #[arg(long, value_name = "PATTERN")]
+    pub ignore_test: Vec<String>,
+}
+
+impl FilterArgs {
+    pub fn into_filters(self) -> Filters {
+        Filters {
+            kinds: self.kind,
+            groups: self.group,
+            tests: self.test,
+            ignore_kinds: self.ignore_kind,
+            ignore_groups: self.ignore_group,
+            ignore_tests: self.ignore_test,
+        }
+    }
 }
 
 /// Snapshot-test runner. Run every test, or filter down to a kind/group/test.
@@ -23,29 +63,8 @@ pub struct Args {
     group(ArgGroup::new("run_mode").args(["update_refs", "create_refs", "preview"]).multiple(false))
 )]
 struct Cli {
-    /// Run only tests of a given kind: 'isf', 'graph', etc. (repeatable)
-    #[arg(long, value_parser = parse_kind)]
-    kind: Vec<Kind>,
-
-    /// Run tests in a specific group (repeatable, supports * wildcards)
-    #[arg(long, value_name = "PATTERN")]
-    group: Vec<String>,
-
-    /// Run a specific test by name (repeatable, supports * wildcards)
-    #[arg(long, value_name = "PATTERN")]
-    test: Vec<String>,
-
-    /// Exclude a kind from the run (repeatable)
-    #[arg(long, value_name = "KIND", value_parser = parse_kind)]
-    ignore_kind: Vec<Kind>,
-
-    /// Exclude a group from the run (repeatable, supports * wildcards)
-    #[arg(long, value_name = "PATTERN")]
-    ignore_group: Vec<String>,
-
-    /// Exclude a test by name (repeatable, supports * wildcards).
-    #[arg(long, value_name = "PATTERN")]
-    ignore_test: Vec<String>,
+    #[command(flatten)]
+    filters: FilterArgs,
 
     /// Dump the graph with the specified nesting depth
     #[arg(long, value_name = "DEPTH", default_missing_value = "0", num_args = 0..=1)]
@@ -72,10 +91,6 @@ struct Cli {
     /// foreign reference set (e.g. `refs-gltf`); we never write new refs to that folder.
     #[arg(long, value_name = "DIR", conflicts_with = "run_mode")]
     refs_override: Option<PathBuf>,
-
-    /// Measure render time for each test
-    #[arg(long)]
-    benchmark: bool,
 
     /// Time every scope while the tests run (each executed op, task slice,
     /// compile phase), and write their statistics per scope and thread to
@@ -124,18 +139,10 @@ pub fn parse_cli_args() -> Result<Args> {
     }
 
     let args = Args {
-        filters: Filters {
-            kinds: cli.kind,
-            groups: cli.group,
-            tests: cli.test,
-            ignore_kinds: cli.ignore_kind,
-            ignore_groups: cli.ignore_group,
-            ignore_tests: cli.ignore_test,
-        },
+        filters: cli.filters.into_filters(),
         run_mode,
         refs_override,
         verbose: cli.verbose,
-        benchmark: cli.benchmark,
         scope_timings_out: cli.scope_timings_out,
         trace_out: cli.trace_out,
         graph_dump: cli.graph,

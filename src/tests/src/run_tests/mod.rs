@@ -7,10 +7,12 @@
 mod outcome;
 mod produced;
 mod source;
-mod timing;
 mod variant;
 
 pub use outcome::TestsSummary;
+pub(crate) use produced::FRAME_DELTA;
+pub(crate) use source::test_output;
+pub(crate) use variant::build_test_blackboard;
 
 use crate::RunMode;
 use crate::test_definition::TestDef;
@@ -25,7 +27,6 @@ use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::Path;
 use tasks::Tasks;
-use timing::{TestTiming, print_benchmark_results};
 use utils::Result;
 
 /// What a test runs on: the GPU it renders with, on this thread, and the
@@ -49,7 +50,6 @@ pub struct TestRunConfig<'a> {
     pub tmp_dir: &'a Path,
     pub run_mode: RunMode,
     pub verbose: bool,
-    pub benchmark: bool,
     pub graph_dump: Option<usize>,
     pub graph_ignore: &'a [String],
 }
@@ -69,7 +69,6 @@ pub fn run_tests(
     config: &TestRunConfig,
 ) -> Result<(TestsSummary, HashSet<OsString>)> {
     let mut summary = TestsSummary::default();
-    let mut all_timings: Vec<TestTiming> = Vec::new();
     let mut machine = Machine {
         runtime: Runtime::new_headless()?,
         tasks: Tasks::new(tasks::Config {
@@ -116,14 +115,13 @@ pub fn run_tests(
         .then(|| make_progress_bar(total as u64));
 
     for test in tests {
-        let (results, timings) = run_test(
+        let results = run_test(
             &mut machine,
             test,
             config,
             &progress_bar,
             &mut tmp_files_created,
         );
-        all_timings.extend(timings);
 
         for result in &results {
             summary.record(result);
@@ -140,9 +138,6 @@ pub fn run_tests(
     }
 
     machine.tasks.shutdown();
-    if config.benchmark {
-        print_benchmark_results(&all_timings);
-    }
 
     Ok((summary, tmp_files_created))
 }
