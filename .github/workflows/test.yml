@@ -185,6 +185,15 @@ jobs:
       - name: No function named check_
         run: python scripts/check_function_names.py
 
+      # Without it, a recording formats every argument: slower, and a user's
+      # paths in a performance report.
+      - name: Every instrument skips its arguments
+        run: python scripts/check_instrument_skip_all.py
+
+      # A package missing from the editor's list never logs under log.verbose.
+      - name: The editor's log knows every package
+        run: python scripts/check_log_targets.py
+
       # ALSA for cpal. FFmpeg (libav*-dev) for the `video` clippy step, and
       # libblas3, which Ubuntu's libavfilter dlopens.
       - name: Install system libraries

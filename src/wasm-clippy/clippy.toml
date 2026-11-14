@@ -49,3 +49,9 @@ allow-panic-in-tests = true
 allow-print-in-tests = true
 allow-dbg-in-tests = true
 allow-indexing-slicing-in-tests = true
+
+# Repeated from `src/clippy.toml`.
+await-holding-invalid-types = [
+    { path = "tracing::span::Entered", reason = "a timing scope must not span an `.await`: use `#[instrument(skip_all)]` or `.instrument(span)`" },
+    { path = "tracing::span::EnteredSpan", reason = "a timing scope must not span an `.await`: use `#[instrument(skip_all)]` or `.instrument(span)`" },
+]

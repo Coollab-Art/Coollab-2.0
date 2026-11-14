@@ -26,3 +26,9 @@ disallowed-methods = [
     { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
     { path = "std::thread::spawn", reason = "name the thread, for the profiler's statistics and traces: `std::thread::Builder::new().name(..).spawn(..)`" },
 ]
+
+# A timing scope held across an `.await` times the waits too, and enters on the wrong thread (`guidelines/profiling.md`).
+await-holding-invalid-types = [
+    { path = "tracing::span::Entered", reason = "a timing scope must not span an `.await`: use `#[instrument(skip_all)]` or `.instrument(span)`" },
+    { path = "tracing::span::EnteredSpan", reason = "a timing scope must not span an `.await`: use `#[instrument(skip_all)]` or `.instrument(span)`" },
+]
