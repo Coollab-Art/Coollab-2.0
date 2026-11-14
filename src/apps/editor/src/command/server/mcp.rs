@@ -371,41 +371,44 @@ mod tests {
         requests: Receiver<ServerRequest>,
         answer: impl Fn(&str) -> Answer + Send + 'static,
     ) {
-        std::thread::spawn(move || {
-            let tasks = Tasks::new(tasks::Config {
-                cpu_workers: 1,
-                blocking_workers: 1,
-                worker_stack_size: None,
-            })
-            .unwrap();
-            for ServerRequest { call, reply } in requests {
-                match answer(&call.id) {
-                    Answer::Now(completion) => reply.send(completion),
-                    Answer::Later(delay, output) => {
-                        let handle = tasks
-                            .spawn(LateAnswer {
-                                delay,
-                                output: Some(output),
-                                watched: None,
-                            })
-                            .unwrap();
-                        reply.send(Ok(CommandCompletion::Pending(handle)));
-                    }
-                    Answer::Watched(watch) => {
-                        let (sender, receiver) = oneshot::channel();
-                        let handle = tasks
-                            .spawn(LateAnswer {
-                                delay: Duration::ZERO,
-                                output: None,
-                                watched: Some(receiver),
-                            })
-                            .unwrap();
-                        reply.send(Ok(CommandCompletion::Pending(handle)));
-                        let _ = watch.send(sender);
+        std::thread::Builder::new()
+            .name("fake UI".into())
+            .spawn(move || {
+                let tasks = Tasks::new(tasks::Config {
+                    cpu_workers: 1,
+                    blocking_workers: 1,
+                    worker_stack_size: None,
+                })
+                .unwrap();
+                for ServerRequest { call, reply } in requests {
+                    match answer(&call.id) {
+                        Answer::Now(completion) => reply.send(completion),
+                        Answer::Later(delay, output) => {
+                            let handle = tasks
+                                .spawn(LateAnswer {
+                                    delay,
+                                    output: Some(output),
+                                    watched: None,
+                                })
+                                .unwrap();
+                            reply.send(Ok(CommandCompletion::Pending(handle)));
+                        }
+                        Answer::Watched(watch) => {
+                            let (sender, receiver) = oneshot::channel();
+                            let handle = tasks
+                                .spawn(LateAnswer {
+                                    delay: Duration::ZERO,
+                                    output: None,
+                                    watched: Some(receiver),
+                                })
+                                .unwrap();
+                            reply.send(Ok(CommandCompletion::Pending(handle)));
+                            let _ = watch.send(sender);
+                        }
                     }
                 }
-            }
-        });
+            })
+            .unwrap();
     }
 
     /// An in-process client of a server whose UI answers as `answer` says.

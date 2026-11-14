@@ -565,10 +565,13 @@ fn an_awaiter_may_poll_its_handle_again_from_inside_its_wake() {
     // On its own thread with a timeout: the failure mode is the output
     // slot's waker lock taken twice, which hangs rather than panics.
     let (done, finished) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        poll_all(&tasks, Lane::Cpu);
-        let _ = done.send(());
-    });
+    std::thread::Builder::new()
+        .name("poller".into())
+        .spawn(move || {
+            poll_all(&tasks, Lane::Cpu);
+            let _ = done.send(());
+        })
+        .unwrap();
     assert!(
         finished.recv_timeout(Duration::from_secs(5)).is_ok(),
         "waking the awaiter deadlocked"

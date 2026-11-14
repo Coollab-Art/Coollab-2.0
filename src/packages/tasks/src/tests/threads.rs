@@ -158,13 +158,16 @@ fn a_lane_wait_returns_at_once_if_the_queue_changed_since_it_looked() {
         work: Box::new(|_| {}),
     });
     let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn({
-        let queue = queue.clone();
-        move || {
-            queue.wait(idle, now);
-            let _ = sender.send(());
-        }
-    });
+    std::thread::Builder::new()
+        .name("sleeping worker".into())
+        .spawn({
+            let queue = queue.clone();
+            move || {
+                queue.wait(idle, now);
+                let _ = sender.send(());
+            }
+        })
+        .unwrap();
     assert!(
         receiver.recv_timeout(Duration::from_secs(5)).is_ok(),
         "the worker slept through the push"

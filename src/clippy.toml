@@ -24,4 +24,5 @@ disallowed-methods = [
     { path = "wgpu::Queue::write_buffer", reason = "record the upload in the frame: `FrameEncoder::write_buffer`" },
     { path = "wgpu::Queue::write_texture", reason = "record the upload in the frame: `FrameEncoder::write_texture`" },
     { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
+    { path = "std::thread::spawn", reason = "name the thread, for the profiler's statistics and traces: `std::thread::Builder::new().name(..).spawn(..)`" },
 ]

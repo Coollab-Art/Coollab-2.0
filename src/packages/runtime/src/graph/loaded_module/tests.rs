@@ -151,7 +151,10 @@ fn a_shader_the_gpu_rejects_fails_instantiate_on_a_worker_thread() {
     let runtime = Runtime::new_headless().unwrap();
     let handle = runtime.handle();
     let function = shader_module_function("this is not WGSL");
-    let instantiated = std::thread::spawn(move || handle.instantiate(module_of(function)))
+    let instantiated = std::thread::Builder::new()
+        .name("worker".into())
+        .spawn(move || handle.instantiate(module_of(function)))
+        .unwrap()
         .join()
         .unwrap();
     assert!(instantiated.is_err());

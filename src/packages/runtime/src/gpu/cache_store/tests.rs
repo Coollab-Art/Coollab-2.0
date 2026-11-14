@@ -40,15 +40,20 @@ fn a_texture_released_in_an_open_frame_is_kept_from_other_threads_until_it_is_su
         let (store, gpu) = (store.clone(), gpu.clone());
         move || (*store.acquire_texture(&gpu, &spec()).unwrap()).clone()
     };
-    assert_ne!(
-        std::thread::spawn(other_thread.clone()).join().unwrap(),
-        released
-    );
+    let on_another_thread = |acquire| {
+        std::thread::Builder::new()
+            .name("other thread".into())
+            .spawn(acquire)
+            .unwrap()
+            .join()
+            .unwrap()
+    };
+    assert_ne!(on_another_thread(other_thread.clone()), released);
     let reacquired = store.acquire_texture(&gpu, &spec()).unwrap();
     assert_eq!(*reacquired, released);
     drop(reacquired);
     frame.hand_over_releases();
-    assert_eq!(std::thread::spawn(other_thread).join().unwrap(), released);
+    assert_eq!(on_another_thread(other_thread), released);
 }
 
 /// A key is built once per type: another type under the same key is
