@@ -1,7 +1,7 @@
 //! The suite's budgets (`budgets.toml`), group by group: the totals of its
 //! tests' memory, checked by `--memory-only` in a debug build as CI runs it,
 //! and of their timings, checked by an optimized `cargo bench` on the machine
-//! that recorded them (`src/tests/README.md`).
+//! that recorded them (`src/tests/README.md`, `234-Tests Benchmark.md`).
 
 use super::build_profile;
 use benchmark::{Budget, MachineInfo, TestMeasurements};

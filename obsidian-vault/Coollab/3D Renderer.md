@@ -41,7 +41,7 @@
 
 ### Performance
 
-- **Rendering a model costs far more than importing it, and it isn't the pixels.** `cargo run -p tests -- --benchmark` on `flight_helmet`: 223ms to import 47 MB through [[Assimp]], then **13 s** to render a single 128x96 frame. `mosquito_in_amber` 11.5s, `antique_camera` 3.4s, against ~45ms for `triangle`. So the cost tracks the model's mesh/material count, not its file size and not the render size - it's building a pipeline and compiling its shaders per pass.
+- **Rendering a model costs far more than importing it, and it isn't the pixels.** The old `--benchmark` (now `cargo bench -p tests`) on `flight_helmet`: 223ms to import 47 MB through [[Assimp]], then **13 s** to render a single 128x96 frame. `mosquito_in_amber` 11.5s, `antique_camera` 3.4s, against ~45ms for `triangle`. So the cost tracks the model's mesh/material count, not its file size and not the render size - it's building a pipeline and compiling its shaders per pass.
 	- Which suggests the lever is fewer/cheaper pipelines rather than faster import: can passes sharing a material variant share a pipeline? Is anything recompiling WGSL that a [[Caching]] layer could keep? See [[Benchmarking]].
 	- This is what makes `model_tests/_extras*` add ~4 minutes to the test suite, and it will hit any user opening a many-material model, not just tests.
 	- It gets worse than linear at the top end: upstream's `NodePerformanceTest` (a deliberate high-node-count glTF, not kept in the suite - too slow to ever be worth running) burned 13+ minutes of CPU and 1.4 GB resident without producing one 128x96 frame. Re-download it from [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) if a fix needs something to measure against.

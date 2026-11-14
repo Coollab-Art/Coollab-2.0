@@ -4,7 +4,7 @@
 //! its steady frames - each repeated until its median is known to 2%, with
 //! every sample written to `--out` and compared against `--compare`
 //! (`guidelines/profiling.md`). Each group's totals are checked against
-//! `budgets.toml` (`budgets`).
+//! `budgets.toml` (`budgets`). Why these phases: `234-Tests Benchmark.md`.
 
 mod budgets;
 
