@@ -4,8 +4,8 @@ use super::profiler_scope_timings::show_profiler_scope_timings;
 use super::tasks_monitor::show_tasks_monitor;
 use super::{EGUI_INSPECTION, PROFILER_SCOPE_TIMINGS, TASKS_MONITOR, label};
 use crate::command::CommandQueue;
-use crate::profiler::Profiler;
 use crate::command::commands::debug_options::Set;
+use crate::profiler::Profiler;
 use utils::{DebugOption, DebugOptionKind};
 
 /// Applies the options egui reads, and draws the debug windows that are on.

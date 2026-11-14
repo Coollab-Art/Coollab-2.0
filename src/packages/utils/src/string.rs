@@ -103,6 +103,9 @@ mod short_type_name_tests {
         struct Compile;
         assert_eq!(short_type_name::<Compile>(), "Compile");
         // The generic's own path would otherwise be what is left.
-        assert_eq!(short_type_name::<std::collections::HashMap<String, Vec<u8>>>(), "HashMap");
+        assert_eq!(
+            short_type_name::<std::collections::HashMap<String, Vec<u8>>>(),
+            "HashMap"
+        );
     }
 }

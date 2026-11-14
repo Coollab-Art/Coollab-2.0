@@ -98,7 +98,10 @@ fn run() -> Result<ExitCode> {
     let mut args = parse_cli_args()?;
     // The files the run writes are named relative to where it was launched,
     // not to the crate root it moves to below.
-    for path in [&mut args.scope_timings_out, &mut args.trace_out].into_iter().flatten() {
+    for path in [&mut args.scope_timings_out, &mut args.trace_out]
+        .into_iter()
+        .flatten()
+    {
         *path = std::path::absolute(&*path).context("the current directory is unreadable")?;
     }
 

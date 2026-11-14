@@ -55,7 +55,6 @@ use crate::document::{AssetId, Document, NodeIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
-use crate::profiler::Profiler;
 use crate::import_prompt::LargeImport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::logging::LibraryEvents;
@@ -63,6 +62,7 @@ use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview::PreviewTexture;
 use crate::preview_png::WindowCaptureSender;
+use crate::profiler::Profiler;
 use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;

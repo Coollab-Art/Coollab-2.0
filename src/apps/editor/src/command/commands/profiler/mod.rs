@@ -43,6 +43,7 @@ fn take_recording(ctx: &mut CommandContext) -> Result<Recording> {
 }
 
 fn report_json(report: &ScopeReport) -> Result<CommandOutput> {
-    let json = serde_json::to_value(report).internal_context("a scope report does not serialize")?;
+    let json =
+        serde_json::to_value(report).internal_context("a scope report does not serialize")?;
     Ok(CommandOutput::Json(json))
 }

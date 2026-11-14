@@ -136,9 +136,8 @@ impl Task for PreviewCompile {
         // Timed by its scopes, and the compile and the instantiation by theirs
         // (`guidelines/profiling.md`); the whole task by its kind's statistics.
         let (graph, mut warnings) = {
-            let _scope =
-                tracing::info_span!("build_data_graph", nodes = self.ui_graph.nodes.len())
-                    .entered();
+            let _scope = tracing::info_span!("build_data_graph", nodes = self.ui_graph.nodes.len())
+                .entered();
             build_data_graph(&self.ui_graph, &self.callable_scenes)?
         };
         task.checkpoint()?;

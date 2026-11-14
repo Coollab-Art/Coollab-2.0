@@ -47,20 +47,20 @@ pub use line_format::entry_level;
 pub use system_info::system_info;
 pub use tasks::log_task_event;
 
+use benchmark::ScopeRecorder;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
-use benchmark::ScopeRecorder;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+#[cfg(not(target_arch = "wasm32"))]
+use tracing::Metadata;
 use tracing_subscriber::filter::EnvFilter;
+#[cfg(not(target_arch = "wasm32"))]
+use tracing_subscriber::filter::{FilterExt, FilterFn, filter_fn};
 #[cfg(not(target_arch = "wasm32"))]
 use tracing_subscriber::layer::SubscriberExt;
 #[cfg(not(target_arch = "wasm32"))]
 use tracing_subscriber::util::SubscriberInitExt;
-#[cfg(not(target_arch = "wasm32"))]
-use tracing_subscriber::filter::{FilterExt, FilterFn, filter_fn};
-#[cfg(not(target_arch = "wasm32"))]
-use tracing::Metadata;
 #[cfg(not(target_arch = "wasm32"))]
 use tracing_subscriber::{Layer, fmt};
 use tracing_subscriber::{Registry, reload};

@@ -26,8 +26,13 @@ fn a_recording_answers_the_frames_it_timed() {
     editor.step();
     let report = json(editor.run_command(StopRecording).unwrap());
     let scopes = report["scopes"].as_array().unwrap();
-    assert!(scopes.iter().any(|timing| timing["scope"] == "ui"), "{report}");
-    assert!(is_unavailable(editor.run_command(ReadScopeTimings).unwrap()));
+    assert!(
+        scopes.iter().any(|timing| timing["scope"] == "ui"),
+        "{report}"
+    );
+    assert!(is_unavailable(
+        editor.run_command(ReadScopeTimings).unwrap()
+    ));
 }
 
 /// Starting again would drop the client's recording, and its trace with it.
@@ -92,5 +97,7 @@ fn closing_the_window_leaves_the_commands_recording_running() {
         .run_command(StartRecording { with_trace: false })
         .unwrap();
     switch(&mut editor, false);
-    assert!(!is_unavailable(editor.run_command(ReadScopeTimings).unwrap()));
+    assert!(!is_unavailable(
+        editor.run_command(ReadScopeTimings).unwrap()
+    ));
 }

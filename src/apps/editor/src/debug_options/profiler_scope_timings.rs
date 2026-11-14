@@ -18,7 +18,15 @@ fn show_table(ui: &mut egui::Ui, report: &ScopeReport) {
         .striped(true)
         .num_columns(7)
         .show(ui, |ui| {
-            for heading in ["Scope", "Thread", "Count", "Total (ms)", "Median (ms)", "95th percentile (ms)", "Max (ms)"] {
+            for heading in [
+                "Scope",
+                "Thread",
+                "Count",
+                "Total (ms)",
+                "Median (ms)",
+                "95th percentile (ms)",
+                "Max (ms)",
+            ] {
                 ui.strong(heading);
             }
             ui.end_row();

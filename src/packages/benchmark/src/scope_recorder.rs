@@ -173,7 +173,8 @@ impl ScopeRecorder {
         if trace == Trace::Keep {
             self.shared.keeping_trace.fetch_add(1, Ordering::Relaxed);
         }
-        self.shared.change_recordings(|recordings| recordings.push(data.clone()));
+        self.shared
+            .change_recordings(|recordings| recordings.push(data.clone()));
         Recording {
             shared: self.shared.clone(),
             data,
@@ -195,7 +196,10 @@ impl Shared {
     }
 
     /// Runs `callback` on this thread's part of every live recording.
-    fn with_thread_parts(&self, callback: impl FnOnce(&[(Arc<RecordingData>, Arc<Mutex<ThreadPart>>)])) {
+    fn with_thread_parts(
+        &self,
+        callback: impl FnOnce(&[(Arc<RecordingData>, Arc<Mutex<ThreadPart>>)]),
+    ) {
         thread_local! {
             static CACHE: RefCell<Vec<ThreadParts>> = const { RefCell::new(Vec::new()) };
         }
@@ -238,7 +242,10 @@ impl ThreadParts {
         let live = lock(&shared.recordings).clone();
         let mut old = std::mem::take(&mut self.parts);
         for recording in live {
-            let part = match old.iter().position(|(data, _)| Arc::ptr_eq(data, &recording)) {
+            let part = match old
+                .iter()
+                .position(|(data, _)| Arc::ptr_eq(data, &recording))
+            {
                 Some(index) => old.swap_remove(index).1,
                 None => {
                     let (thread, thread_name) = current_thread_id_and_name();
@@ -279,8 +286,9 @@ impl Drop for Recording {
         if self.data.trace == Trace::Keep {
             self.shared.keeping_trace.fetch_sub(1, Ordering::Relaxed);
         }
-        self.shared
-            .change_recordings(|recordings| recordings.retain(|data| !Arc::ptr_eq(data, &self.data)));
+        self.shared.change_recordings(|recordings| {
+            recordings.retain(|data| !Arc::ptr_eq(data, &self.data))
+        });
     }
 }
 
@@ -288,7 +296,8 @@ impl RecordingData {
     /// With `Trace::Keep`, takes the slices out: only [`Recording::finish`]
     /// asks for them, as the recording ends.
     fn report(&self, trace: Trace) -> ScopeReport {
-        let mut by_scope_and_thread: HashMap<(Arc<str>, String), DurationHistogram> = HashMap::new();
+        let mut by_scope_and_thread: HashMap<(Arc<str>, String), DurationHistogram> =
+            HashMap::new();
         let mut slices = (trace == Trace::Keep).then(|| TraceSlices {
             truncated: self.trace_slice_count.load(Ordering::Relaxed) > MAX_TRACE_SLICES,
             ..TraceSlices::default()
@@ -303,11 +312,15 @@ impl RecordingData {
                     .merge(histogram);
             }
             if let Some(slices) = &mut slices {
-                slices.thread_names.insert(part.thread, part.thread_name.clone());
-                let thread = part.thread;
                 slices
-                    .slices
-                    .extend(std::mem::take(&mut part.trace_slices).into_iter().map(|slice| (thread, slice)));
+                    .thread_names
+                    .insert(part.thread, part.thread_name.clone());
+                let thread = part.thread;
+                slices.slices.extend(
+                    std::mem::take(&mut part.trace_slices)
+                        .into_iter()
+                        .map(|slice| (thread, slice)),
+                );
             }
         }
         let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
@@ -362,7 +375,9 @@ impl ScopeReport {
             let _ = write!(out, "{event}");
         };
         for (thread, name) in &trace.thread_names {
-            push(json!({"ph": "M", "name": "thread_name", "pid": 1, "tid": thread, "args": {"name": name}}));
+            push(
+                json!({"ph": "M", "name": "thread_name", "pid": 1, "tid": thread, "args": {"name": name}}),
+            );
         }
         let mut by_task: BTreeMap<u64, Vec<(u64, &TraceSlice)>> = BTreeMap::new();
         for (thread, slice) in &trace.slices {
@@ -383,7 +398,10 @@ impl ScopeReport {
             if slices.len() < 2 {
                 continue;
             }
-            slices.sort_by(|a, b| a.1.start_in_microseconds.total_cmp(&b.1.start_in_microseconds));
+            slices.sort_by(|a, b| {
+                a.1.start_in_microseconds
+                    .total_cmp(&b.1.start_in_microseconds)
+            });
             let last = slices.len() - 1;
             for (index, (thread, slice)) in slices.into_iter().enumerate() {
                 let phase = match index {
@@ -456,7 +474,12 @@ impl<S> Layer<S> for RecorderLayer
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
-    fn on_new_span(&self, attributes: &span::Attributes<'_>, id: &span::Id, context: Context<'_, S>) {
+    fn on_new_span(
+        &self,
+        attributes: &span::Attributes<'_>,
+        id: &span::Id,
+        context: Context<'_, S>,
+    ) {
         let Some(span) = context.span(id) else {
             return;
         };

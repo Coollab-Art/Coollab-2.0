@@ -185,7 +185,10 @@ impl Errors {
     /// Logged when it starts and when it changes, not every frame it is
     /// re-set with the same error, nor when only the nodes it is on change.
     pub fn set_status(&mut self, key: StatusKey, error: Error, location: Option<Location>) {
-        if let Some((_, current)) = self.statuses.iter_mut().find(|(current, _)| *current == key)
+        if let Some((_, current)) = self
+            .statuses
+            .iter_mut()
+            .find(|(current, _)| *current == key)
             && current.error.same_text(&error)
         {
             if current.location != location {

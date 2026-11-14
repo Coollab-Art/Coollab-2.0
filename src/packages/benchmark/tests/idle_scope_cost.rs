@@ -22,6 +22,9 @@ fn a_scope_costs_next_to_nothing_while_nothing_records() {
             let _scope = tracing::info_span!("off", kind = "Test", task = index).entered();
         }
         let per_scope = started.elapsed() / 100_000;
-        assert!(per_scope < Duration::from_nanos(200), "{per_scope:?} per scope");
+        assert!(
+            per_scope < Duration::from_nanos(200),
+            "{per_scope:?} per scope"
+        );
     });
 }
