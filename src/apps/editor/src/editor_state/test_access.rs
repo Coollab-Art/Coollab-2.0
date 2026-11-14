@@ -90,6 +90,10 @@ impl EditorState {
                 && self.copies_looked_for_at != Some(self.document.revision()))
     }
 
+    pub fn preview_profile(&self) -> &crate::preview_profile::PreviewProfile {
+        &self.preview_profile
+    }
+
     pub fn runtime(&self) -> &runtime::Runtime {
         &self.gpu_lane.runtime
     }

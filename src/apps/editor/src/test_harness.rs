@@ -249,6 +249,17 @@ impl TestEditor {
             .is_some_and(|viewport| viewport.repaint_delay.is_zero())
     }
 
+    /// Queues `command` for the next frame's commands, without stepping: for
+    /// a test counting the frames until it shows.
+    pub fn queue_command(&mut self, command: impl Command + 'static) {
+        let _answer = self
+            .harness
+            .state_mut()
+            .as_mut()
+            .unwrap()
+            .request(Box::new(command));
+    }
+
     /// Runs one command as a client would, and waits for its answer, a
     /// pending one included.
     pub fn run_command(&mut self, command: impl Command + 'static) -> Result<CommandCompletion> {

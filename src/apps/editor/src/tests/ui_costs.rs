@@ -1,5 +1,6 @@
 //! What the UI must never cost: frames while idle, recompiles during a
-//! gesture, drawing what is off screen (`guidelines/profiling.md`).
+//! gesture, drawing what is off screen, frames of delay before the preview
+//! shows a change (`guidelines/profiling.md`).
 
 use super::{header_on_screen, node_pos, place, shown_scene};
 use crate::command::commands::canvas::Select;
@@ -8,6 +9,7 @@ use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::test_harness::TestEditor;
 use egui::{Event, Modifiers, PointerButton, Pos2, Vec2};
+use runtime::OpOutcome;
 use std::collections::BTreeSet;
 use values::prelude::{FloatValue, Value};
 
@@ -53,6 +55,37 @@ fn moving_a_slider_recompiles_nothing() {
     }
     editor.settle();
     assert_eq!(editor.compiles_started(), compiles);
+}
+
+/// A frame of delay is invisible in a frame's time: a slider would lag.
+#[test]
+fn a_pin_value_shows_in_the_preview_the_frame_after_it_is_set() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
+    editor.settle();
+    editor.step();
+    assert!(!preview_ran_ops(&editor), "a still preview runs nothing");
+    editor.queue_command(graph::SetPinValue {
+        node,
+        pin: "amount".to_owned(),
+        value: Some(Value::Float(FloatValue(0.75))),
+    });
+    // Its commands run after the preview rendered: the value is set, not
+    // shown yet.
+    editor.step();
+    assert!(!preview_ran_ops(&editor));
+    editor.step();
+    assert!(preview_ran_ops(&editor), "the next frame renders with it");
+}
+
+/// Whether the preview's last frame ran any op, rather than serving it all
+/// from the cache.
+fn preview_ran_ops(editor: &TestEditor) -> bool {
+    editor
+        .preview_profile()
+        .last_frame_ops(editor.document())
+        .iter()
+        .any(|row| row.sample.outcome == OpOutcome::Executed)
 }
 
 #[test]
@@ -131,4 +164,18 @@ fn drag_over_frames(editor: &mut TestEditor, from: Pos2, to: Pos2, frames: usize
     }
     editor.ui().event(button(to, false));
     editor.settle();
+}
+
+/// A line logged every frame buries a long show's log in noise.
+#[test]
+fn idle_frames_log_nothing() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let logged_before = editor.log().len();
+    for _ in 0..300 {
+        editor.step();
+    }
+    let log = editor.log();
+    assert_eq!(&log[logged_before..], "");
 }
