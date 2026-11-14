@@ -1,6 +1,6 @@
 # Profiling
 
-Scopes say which subsystem is slow; a sampling profiler says which function inside it. Instrument at boundaries, sample for detail.
+Scopes say which subsystem is slow; a sampling profiler says which function inside it. Instrument at boundaries, sample for detail (`232-Timing Scopes.md`).
 
 ## Timing scopes
 

@@ -31,4 +31,4 @@ Debug builds, three runs each, noisy. The ISF tests with the most passes, build 
 | time_glitch_rgb | 10 | 774-835 ms | 331-404 ms |
 | bloom | 7 | 582-1118 ms | 224-288 ms |
 
-A chain of 14 shipped library scenes, all compiled for the first time, timed through `build_data_graph` and `compiler::compile`: 2.17-3.26 s before, 0.66-0.78 s after; the graph compile alone stays around 0.6 ms. The scene tasks gain as much as the pass slices. In the editor, `PreviewCompile::run` logs the same split under `log.verbose`.
+A chain of 14 shipped library scenes, all compiled for the first time, timed through `build_data_graph` and `compiler::compile`: 2.17-3.26 s before, 0.66-0.78 s after; the graph compile alone stays around 0.6 ms. The scene tasks gain as much as the pass slices. ~~In the editor, `PreviewCompile::run` logs the same split under `log.verbose`.~~ The editor times the same split with timing scopes (`232-Timing Scopes.md`).

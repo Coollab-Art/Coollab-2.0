@@ -230,7 +230,8 @@ impl Inner {
     }
 }
 
-/// `T`'s name without its module path or generics: `PreviewCompile`.
+/// `T`'s name without its module path or generics: `PreviewCompile`
+/// (`232-Timing Scopes.md`).
 fn kind_of<T>() -> &'static str {
     let name = std::any::type_name::<T>();
     let name = name.split('<').next().unwrap_or(name);

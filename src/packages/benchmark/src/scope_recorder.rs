@@ -2,7 +2,7 @@
 //! layer times each span between its enters and exits, and keeps statistics
 //! per scope and thread, and optionally a trace; while not recording, its
 //! filter disables every span's call site, so a scope costs about a
-//! nanosecond.
+//! nanosecond. See `232-Timing Scopes.md`.
 
 use serde::Serialize;
 use serde_json::{Value, json};

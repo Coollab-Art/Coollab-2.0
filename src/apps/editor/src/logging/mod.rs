@@ -143,6 +143,8 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
         None => (None, None, None, Vec::new()),
     };
     // `Layer::and_then`, not `Option::and_then`: both are optional layers.
+    // Events only: spans are timing scopes, which only the recorder enables
+    // (`232-Timing Scopes.md`).
     let log = Layer::and_then(stdout, file)
         .and_then(forward::ForwardLibraryEvents(library_events.clone()))
         .with_filter(filter.and(filter_fn(|metadata| metadata.is_event())));
