@@ -4,6 +4,7 @@
 mod resolve;
 
 use crate::audio::AudioCapture;
+use crate::gpu::texture_blitter::TextureBlitter;
 use crate::graph::PullKind;
 use crate::jobs::PullJobs;
 use crate::op_profiler::OpSamples;
@@ -55,16 +56,16 @@ impl FrameContext<'_> {
     ) -> Result<()> {
         let blitter = self.store.blitter(self.gpu, destination.format())?;
         let params = self.upload_buffer(wgpu::BufferUsages::UNIFORM, &settings.uniform_bytes())?;
-        let timestamps = self.frame.pass_timestamps();
-        blitter.blit(
-            &self.gpu.device,
-            self.frame.encoder(),
-            source,
-            &mip_view(destination, 0),
-            &settings,
-            &params,
-            timestamps.as_ref(),
+        let destination_view = mip_view(destination, 0);
+        let mut pass = self.frame.begin_render_pass(
+            Some("TextureBlitter"),
+            &[Some(TextureBlitter::color_attachment(
+                &destination_view,
+                &settings,
+            ))],
+            None,
         );
+        blitter.blit(&self.gpu.device, &mut pass, source, &settings, &params);
         Ok(())
     }
 

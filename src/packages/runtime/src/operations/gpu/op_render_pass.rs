@@ -94,23 +94,17 @@ impl OpRenderPass {
                     })
                 })
                 .collect();
-            let mut render_pass = ctx
-                .shared
-                .frame
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: self.label.as_deref(),
-                    color_attachments: &color_attachments,
-                    depth_stencil_attachment: depth.as_ref().map(|(_, view, depth_ops)| {
-                        wgpu::RenderPassDepthStencilAttachment {
-                            view,
-                            depth_ops: Some(*depth_ops),
-                            stencil_ops: None,
-                        }
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
+            let mut render_pass = ctx.shared.frame.begin_render_pass(
+                self.label.as_deref(),
+                &color_attachments,
+                depth.as_ref().map(
+                    |(_, view, depth_ops)| wgpu::RenderPassDepthStencilAttachment {
+                        view,
+                        depth_ops: Some(*depth_ops),
+                        stencil_ops: None,
+                    },
+                ),
+            );
 
             render_pass.set_pipeline(&pipeline_data.pipeline);
             for (group_index, bind_group) in &bind_groups {

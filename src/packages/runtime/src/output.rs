@@ -134,17 +134,33 @@ impl Output for WindowOutput {
                 label: Some("Output"),
             });
 
-        self.output_blitter.blit(
-            &ctx.gpu.device,
-            &mut encoder,
-            &output_texture_view,
-            &frame
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default()),
-            &settings,
-            &self.blit_params,
-            None,
-        );
+        let frame_view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "outside any pull: the window's present, which nothing profiles"
+            )]
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Output"),
+                color_attachments: &[Some(TextureBlitter::color_attachment(
+                    &frame_view,
+                    &settings,
+                ))],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.output_blitter.blit(
+                &ctx.gpu.device,
+                &mut pass,
+                &output_texture_view,
+                &settings,
+                &self.blit_params,
+            );
+        }
 
         ctx.gpu.submit(encoder)?;
         ctx.gpu.queue.present(frame);

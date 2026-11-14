@@ -131,6 +131,9 @@ pub struct OpProfiler {
     render_profiles: VecDeque<PullProfile>,
     history: HashMap<OpCallId, OpHistory>,
     gpu: GpuTimingState,
+    /// Why GPU timing failed, since the caller last took it: a profiling
+    /// failure is no failure of the pull it measured.
+    gpu_failure: Option<Error>,
 }
 
 #[derive(Debug, Default)]
@@ -170,6 +173,12 @@ impl OpProfiler {
             .find(|profile| profile.total_gpu_time.is_some())
     }
 
+    /// Why GPU timing last failed, since this was last called: the pulls
+    /// went on, untimed.
+    pub fn take_gpu_failure(&mut self) -> Option<Error> {
+        self.gpu_failure.take()
+    }
+
     /// The CPU times of the op's recent runs; `None` for an op that did not
     /// run lately.
     pub fn cpu_statistics(&self, id: &OpCallId) -> Option<OpStatistics> {
@@ -197,30 +206,37 @@ impl OpProfiler {
     }
 
     /// What a pull's passes are timed with: `None` on a device without
-    /// timestamps, and while the timestamps of earlier pulls fill every
-    /// slot. Takes in what came back first, so a caller that never polls
-    /// keeps its timing.
+    /// timestamps, while the timestamps of earlier pulls fill every slot, and
+    /// when timing failed (`take_gpu_failure`). Takes in what came back
+    /// first, so a caller that never polls keeps its timing.
     pub(crate) fn start_gpu_timing(
         &mut self,
         gpu: &GpuDevice,
         store: &CacheStore,
-    ) -> Result<Option<FrameTimer>> {
+    ) -> Option<FrameTimer> {
         let is_stale = match &self.gpu {
             GpuTimingState::NotStarted => true,
             GpuTimingState::Unsupported(generation) => *generation != gpu.generation,
             GpuTimingState::Ready(timing) => !timing.is_for(gpu),
         };
         if is_stale {
-            self.gpu = match GpuTiming::new(gpu, store)? {
-                Some(timing) => GpuTimingState::Ready(timing),
-                None => GpuTimingState::Unsupported(gpu.generation),
+            self.gpu = match GpuTiming::new(gpu, store) {
+                Ok(Some(timing)) => GpuTimingState::Ready(timing),
+                Ok(None) => GpuTimingState::Unsupported(gpu.generation),
+                Err(error) => {
+                    self.gpu_failure =
+                        Some(error.context("starting the GPU timing of a profiled pull"));
+                    return None;
+                }
             };
         }
-        self.collect_gpu_times()?;
-        Ok(match &mut self.gpu {
+        if let Err(error) = self.collect_gpu_times() {
+            self.gpu_failure = Some(error);
+        }
+        match &mut self.gpu {
             GpuTimingState::Ready(timing) => timing.start(),
             GpuTimingState::NotStarted | GpuTimingState::Unsupported(_) => None,
-        })
+        }
     }
 
     /// Starts reading back the timestamps of the pull [`Self::record`]
@@ -271,14 +287,21 @@ impl OpProfiler {
         let index = self.profiled_pulls;
         self.profiled_pulls += 1;
         for sample in &samples {
-            let history = self.history.entry(sample.id.clone()).or_default();
+            let history = match self.history.get_mut(&sample.id) {
+                Some(history) => history,
+                None => self.history.entry(sample.id.clone()).or_default(),
+            };
             history.last_seen = index;
             if sample.outcome == OpOutcome::Executed {
                 push_recent(&mut history.recent_cpu_times, sample.self_cpu_time);
             }
         }
-        self.history
-            .retain(|_, history| index - history.last_seen < FORGOTTEN_AFTER_PULLS);
+        // Swept now and then: a walk of every op ever seen is not worth
+        // doing every pull.
+        if index.is_multiple_of(64) {
+            self.history
+                .retain(|_, history| index - history.last_seen < FORGOTTEN_AFTER_PULLS);
+        }
         let profiles = self.profiles_mut(kind);
         if profiles.len() == KEPT_PROFILES {
             profiles.pop_front();
@@ -301,15 +324,12 @@ fn push_recent(recent: &mut VecDeque<Duration>, took: Duration) {
     recent.push_back(took);
 }
 
-/// The q-quantile is the smallest run with at least a q share of the runs at
-/// or below it, the rank `DurationHistogram::quantile` takes, so a p95 means
-/// one thing in every window.
 fn statistics_of(recent: &VecDeque<Duration>) -> Option<OpStatistics> {
     let mut sorted: Vec<Duration> = recent.iter().copied().collect();
     sorted.sort();
     let max = sorted.last().copied()?;
-    let at = |quantile: f64| {
-        let rank = ((quantile * sorted.len() as f64).ceil() as usize).max(1);
+    let at = |fraction: f64| {
+        let rank = utils::quantile_rank(fraction, sorted.len() as u64) as usize;
         sorted.get(rank - 1).copied().unwrap_or(max)
     };
     Some(OpStatistics {

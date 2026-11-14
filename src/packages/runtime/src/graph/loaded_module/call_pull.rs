@@ -45,9 +45,6 @@ pub(super) struct CallPull<'a> {
     transients: HashMap<OpIndex, TransientOutputs>,
     /// What the pull decided of each op.
     ops: Vec<OpPull>,
-    /// Which ops this pull needed, and which of them it ran: what tells a
-    /// cache hit from an op nothing asked for.
-    decided: OpsToRun,
     /// Something this pull computes from stands in for a pending op.
     loading: bool,
 }
@@ -73,20 +70,46 @@ pub(crate) struct OpPull {
     /// Its outputs under its status's key, as the store held them when
     /// the pull asked it.
     pub(crate) found: Option<Arc<KeyedOutputs>>,
+    /// Whether this pull needed it, and ran it: what tells a cache hit from
+    /// an op nothing asked for.
+    decision: OpDecision,
     /// It ran, or took its job's result.
     executed: bool,
-    /// The time in its `execute`, the calls it makes left out, when it ran
-    /// in a profiled pull.
-    self_cpu_time: Option<Duration>,
+    /// The time in its `execute`, the calls it makes left out, in a profiled
+    /// pull; zero unless it ran.
+    self_cpu_time: Duration,
 }
 
-/// What a pull decided to run.
-#[derive(Default)]
-struct OpsToRun {
-    runs: Vec<bool>,
-    /// Wanted, or read by an op that runs: its output, at hand or not, is
-    /// needed.
-    needed: Vec<bool>,
+/// Whether a pull needs an op's output, and runs the op for it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum OpDecision {
+    #[default]
+    NotNeeded,
+    /// Wanted, or read by an op that runs, and at hand.
+    Needed,
+    /// To run: needed and not at hand, or starting a job.
+    Runs,
+}
+
+impl OpPull {
+    /// What became of the op this pull, once it ran: what the counters and
+    /// the profile both go by.
+    fn outcome(&self) -> OpOutcome {
+        match &self.status {
+            _ if self.executed => OpOutcome::Executed,
+            OpStatus::Failed(_) => OpOutcome::Failed,
+            OpStatus::Pending | OpStatus::Previous(_) | OpStatus::Placeholder(_) => {
+                OpOutcome::Pending
+            }
+            OpStatus::Current(_) => match self.decision {
+                // To run, and did not: the pull failed before it.
+                OpDecision::Runs => OpOutcome::Failed,
+                OpDecision::Needed => OpOutcome::CacheHit,
+                OpDecision::NotNeeded => OpOutcome::NotPulled,
+            },
+            OpStatus::Unkeyed => OpOutcome::NotPulled,
+        }
+    }
 }
 
 /// What an op's outputs are this pull. Pending is a status the pull keeps,
@@ -143,7 +166,6 @@ impl<'a> CallPull<'a> {
             ops: std::iter::repeat_with(OpPull::default)
                 .take(op_count)
                 .collect(),
-            decided: OpsToRun::default(),
             loading: false,
         }
     }
@@ -176,10 +198,10 @@ impl<'a> CallPull<'a> {
             shared,
         )?;
         self.find_published(state, shared);
-        let ops_to_run = self.ops_to_run(|op| plan.publishes[op.0] || plan.is_root[op.0], shared);
-        for (index, &runs) in ops_to_run.runs.iter().enumerate() {
+        let decisions = self.decide(|op| plan.publishes[op.0] || plan.is_root[op.0], shared);
+        for (index, decision) in decisions.into_iter().enumerate() {
             let op = OpIndex(index);
-            let (Some(key), true) = (self.ops[index].status.key(), runs) else {
+            let (Some(key), OpDecision::Runs) = (self.ops[index].status.key(), decision) else {
                 continue;
             };
             // An operand whose warm-up failed left this one cold too.
@@ -228,10 +250,13 @@ impl<'a> CallPull<'a> {
         let wanted = |op: OpIndex| {
             plan.is_root[op.0] && (pull == PullKind::Step || !operations[op.0].is_sink())
         };
-        self.decided = self.ops_to_run(wanted, shared);
+        let decisions = self.decide(wanted, shared);
+        for (pulled, decision) in self.ops.iter_mut().zip(decisions) {
+            pulled.decision = decision;
+        }
         let result = (|| {
             for index in 0..self.ops.len() {
-                if self.decided.runs[index] {
+                if self.ops[index].decision == OpDecision::Runs {
                     self.run_op(module, state.reborrow(), OpIndex(index), shared)?;
                 }
             }
@@ -239,8 +264,10 @@ impl<'a> CallPull<'a> {
         })();
         // What a reader that did not run left behind.
         self.transients.clear();
-        let cache_hits = (0..self.ops.len())
-            .filter(|&index| self.outcome(index) == OpOutcome::CacheHit)
+        let cache_hits = self
+            .ops
+            .iter()
+            .filter(|pulled| pulled.outcome() == OpOutcome::CacheHit)
             .count();
         shared
             .store
@@ -702,15 +729,23 @@ impl<'a> CallPull<'a> {
     /// is not at hand either. A consumer comes after its operands, so one
     /// walk back from the end decides it; an output at hand cuts its whole
     /// upstream, and so does what stands in for a pending op.
-    /// Which ops are needed comes with it.
-    fn ops_to_run(&self, wanted: impl Fn(OpIndex) -> bool, shared: &SharedContext<'_>) -> OpsToRun {
-        let mut runs = vec![false; self.ops.len()];
-        let mut needed = vec![false; self.ops.len()];
+    /// Which ops are needed though at hand comes with it.
+    fn decide(
+        &self,
+        wanted: impl Fn(OpIndex) -> bool,
+        shared: &SharedContext<'_>,
+    ) -> Vec<OpDecision> {
+        let mut decisions = vec![OpDecision::NotNeeded; self.ops.len()];
+        let need = |decision: &mut OpDecision| {
+            if *decision == OpDecision::NotNeeded {
+                *decision = OpDecision::Needed;
+            }
+        };
         for index in (0..self.ops.len()).rev() {
             let op = OpIndex(index);
             let pulled = &self.ops[index];
             if pulled.job_to_start.is_some() || pulled.calls_start_jobs {
-                runs[index] = true;
+                decisions[index] = OpDecision::Runs;
             }
             let is_missing = match &pulled.status {
                 OpStatus::Failed(_) => true,
@@ -720,43 +755,24 @@ impl<'a> CallPull<'a> {
                 }
             };
             if wanted(op) {
-                needed[index] = true;
                 if is_missing {
-                    runs[index] = true;
+                    decisions[index] = OpDecision::Runs;
+                } else {
+                    need(&mut decisions[index]);
                 }
             }
-            if !runs[index] || !self.reads_operands(op, shared) {
+            if decisions[index] != OpDecision::Runs || !self.reads_operands(op, shared) {
                 continue;
             }
             for &operand in &self.function.plan.operands[index] {
-                needed[operand.0] = true;
                 if self.ops[operand.0].status.key().is_some() && !self.has_output(operand) {
-                    runs[operand.0] = true;
+                    decisions[operand.0] = OpDecision::Runs;
+                } else {
+                    need(&mut decisions[operand.0]);
                 }
             }
         }
-        OpsToRun { runs, needed }
-    }
-
-    /// What became of the op at `index` this pull, once [`Self::run`] ran:
-    /// what the counters and the profile both go by.
-    fn outcome(&self, index: usize) -> OpOutcome {
-        let Some(pulled) = self.ops.get(index) else {
-            return OpOutcome::NotPulled;
-        };
-        let is_needed = self.decided.needed.get(index).copied().unwrap_or(false);
-        let was_to_run = self.decided.runs.get(index).copied().unwrap_or(false);
-        match &pulled.status {
-            _ if pulled.executed => OpOutcome::Executed,
-            OpStatus::Failed(_) => OpOutcome::Failed,
-            OpStatus::Pending | OpStatus::Previous(_) | OpStatus::Placeholder(_) => {
-                OpOutcome::Pending
-            }
-            // To run, and did not: the pull failed before it.
-            OpStatus::Current(_) if was_to_run => OpOutcome::Failed,
-            OpStatus::Current(_) if is_needed => OpOutcome::CacheHit,
-            OpStatus::Current(_) | OpStatus::Unkeyed => OpOutcome::NotPulled,
-        }
+        decisions
     }
 
     /// What became of each op of this pull, for a profiled pull: once
@@ -769,8 +785,8 @@ impl<'a> CallPull<'a> {
             .map(move |(index, (pulled, operation))| OpSample {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
-                outcome: self.outcome(index),
-                self_cpu_time: pulled.self_cpu_time.unwrap_or_default(),
+                outcome: pulled.outcome(),
+                self_cpu_time: pulled.self_cpu_time,
                 // Back a frame or two later (`Runtime::poll_profiles`).
                 gpu_time: None,
             })
@@ -871,8 +887,10 @@ impl<'a> CallPull<'a> {
         // What it counts and its passes' GPU time are its own; a function it
         // calls enters its own ops.
         let running_before = shared.frame.enter_op(RunningOp {
-            id: self.op_call_id(op),
             kind: OperationKind::from(operation),
+            // Only a timed pass reads it: not worth a call path's clone
+            // otherwise.
+            id: shared.frame.is_timing().then(|| self.op_call_id(op)),
         });
         let timing = shared
             .op_samples
@@ -881,9 +899,9 @@ impl<'a> CallPull<'a> {
         let ran = self.execute_inline_or_job(module, state.reborrow(), op, key, shared);
         let self_cpu_time = match (timing, shared.op_samples.as_deref_mut()) {
             (Some((calls_before, started)), Some(samples)) => {
-                Some(samples.finish_op(calls_before, started.elapsed()))
+                samples.finish_op(calls_before, started.elapsed())
             }
-            _ => None,
+            _ => Duration::ZERO,
         };
         shared.frame.leave_op(running_before);
         let Some((outputs, mut warnings)) = ran? else {

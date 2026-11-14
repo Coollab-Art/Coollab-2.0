@@ -21,7 +21,14 @@ use utils::Result;
 // would count zero.
 #[strum_discriminants(
     name(OperationKind),
-    derive(Hash, PartialOrd, Ord, strum::IntoStaticStr),
+    derive(
+        Hash,
+        PartialOrd,
+        Ord,
+        strum::IntoStaticStr,
+        strum::EnumCount,
+        strum::EnumIter
+    ),
     strum(serialize_all = "title_case")
 )]
 pub enum Operation {

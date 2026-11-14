@@ -7,7 +7,7 @@ use crate::operations::{
     OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
-use crate::{Runtime, Simulation, system_blackboard};
+use crate::{OpProfiler, OpSample, Runtime, Simulation, system_blackboard};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::Path;
@@ -313,6 +313,27 @@ fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Bla
         .unwrap()
         .into_done()
         .unwrap();
+}
+
+/// Steps one frame, measured into `profiler`, and the step's samples.
+fn profiled_step<'a>(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    blackboard: &mut Blackboard,
+    profiler: &'a mut OpProfiler,
+) -> &'a [OpSample] {
+    runtime
+        .step_by::<Await>(
+            simulation,
+            blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+            Some(profiler),
+        )
+        .unwrap()
+        .into_done()
+        .unwrap();
+    &profiler.latest(PullKind::Step).unwrap().samples
 }
 
 /// Renders the simulation as its last step left it, at `render_size`.

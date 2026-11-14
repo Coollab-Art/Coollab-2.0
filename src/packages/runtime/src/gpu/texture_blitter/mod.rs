@@ -3,15 +3,14 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
-use crate::op_profiler::PassTimestamps;
 use utils::{ImageSize, Rect};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, ColorTargetState, ColorWrites,
-    CommandEncoder, Device, FilterMode, FragmentState, FrontFace, LoadOp, MultisampleState,
+    Device, FilterMode, FragmentState, FrontFace, LoadOp, MultisampleState,
     PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology,
-    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp,
-    TextureFormat, TextureSampleType, TextureView, TextureViewDimension, VertexState, include_wgsl,
+    RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat,
+    TextureSampleType, TextureView, TextureViewDimension, VertexState, include_wgsl,
 };
 
 /// Where a blit writes and how it samples.
@@ -177,29 +176,34 @@ impl TextureBlitter {
         }
     }
 
-    /// Copies the data from the source [`TextureView`] to the destination [`TextureView`]
-    ///
-    /// # Arguments
-    /// - `device` - A [`Device`]
-    /// - `encoder` - A [`CommandEncoder`]
-    /// - `source` - A [`TextureView`] that gets copied. The format does not matter.
-    /// - `destination` - A [`TextureView`] that gets the data copied from the `source`. It has to be the same format as the format specified in [`TextureBlitter::new`]
-    /// - `settings` - How it blits; `params` holds their [`BlitSettings::uniform_bytes`].
-    /// - `params` - A `UNIFORM` buffer.
-    /// - `timestamps` - What the pass writes when the frame is timed.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "independent handles into the frame, not a configuration to bundle"
-    )]
+    /// The attachment a blit into `destination` renders to: its caller begins
+    /// the pass on it - on the frame, which times it, or on an encoder of its
+    /// own - and hands the pass to [`Self::blit`].
+    pub fn color_attachment<'a>(
+        destination: &'a TextureView,
+        settings: &BlitSettings,
+    ) -> wgpu::RenderPassColorAttachment<'a> {
+        wgpu::RenderPassColorAttachment {
+            view: destination,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: settings.load,
+                store: StoreOp::Store,
+            },
+        }
+    }
+
+    /// Records into `pass`, begun on [`Self::color_attachment`], the copy of
+    /// `source` - of any format - as `settings` say; `params` is a `UNIFORM`
+    /// buffer holding their [`BlitSettings::uniform_bytes`].
     pub fn blit(
         &self,
         device: &Device,
-        encoder: &mut CommandEncoder,
+        pass: &mut wgpu::RenderPass<'_>,
         source: &TextureView,
-        destination: &TextureView,
         settings: &BlitSettings,
         params: &Buffer,
-        timestamps: Option<&PassTimestamps>,
     ) {
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("TextureBlitter::bind_group"),
@@ -214,27 +218,6 @@ impl TextureBlitter {
                     resource: params.as_entire_binding(),
                 },
             ],
-        });
-
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "its caller hands over the timestamps: a frame's blit `FrameEncoder::pass_timestamps`, the window's present none"
-        )]
-        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("TextureBlitter"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: destination,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: settings.load,
-                    store: StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: timestamps.map(PassTimestamps::render),
-            occlusion_query_set: None,
-            multiview_mask: None,
         });
         let pipeline = if settings.source_is_srgb {
             // Falls back to the normal pipeline if destination is not sRGB (no conversion needed)

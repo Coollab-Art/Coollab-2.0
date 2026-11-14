@@ -1,14 +1,11 @@
-//! What the runtime did, counted, always: a relaxed atomic add each, and for
-//! the events an op does (a copy, an upload) a lock and a map entry more, to
-//! count them per op kind, so that a test asserting an optimization happened
-//! names the op that broke it (`233-Op Profiler.md`).
+//! What the runtime did, counted, always: a relaxed atomic add each, per op
+//! kind too for the events an op does (a copy, an upload), so that a test
+//! asserting an optimization happened names the op that broke it
+//! (`233-Op Profiler.md`).
 
 use crate::operations::prelude::OperationKind;
-use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use strum::{EnumCount, IntoEnumIterator};
-use utils::lock;
 
 #[derive(
     Debug,
@@ -46,23 +43,40 @@ pub enum Counter {
     Evictions,
 }
 
+/// One count per counter, and per counter and op kind: dense, so counting is
+/// an index and an atomic add.
+type Table<T> = (
+    [T; Counter::COUNT],
+    [[T; OperationKind::COUNT]; Counter::COUNT],
+);
+
 /// The counts so far, shared by every clone of the store they live in.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct RuntimeCounters {
-    counts: [AtomicU64; Counter::COUNT],
-    by_op_kind: Mutex<HashMap<(Counter, OperationKind), u64>>,
+    counts: Table<AtomicU64>,
+}
+
+impl Default for RuntimeCounters {
+    fn default() -> Self {
+        let zero = || AtomicU64::new(0);
+        Self {
+            counts: (
+                std::array::from_fn(|_| zero()),
+                std::array::from_fn(|_| std::array::from_fn(|_| zero())),
+            ),
+        }
+    }
 }
 
 /// The counts at one moment.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CounterSnapshot {
-    counts: HashMap<Counter, u64>,
-    by_op_kind: HashMap<(Counter, OperationKind), u64>,
+    counts: Table<u64>,
 }
 
 impl RuntimeCounters {
     pub(crate) fn add(&self, counter: Counter, amount: u64) {
-        if let Some(count) = self.counts.get(counter as usize) {
+        if let Some(count) = self.counts.0.get(counter as usize) {
             count.fetch_add(amount, Ordering::Relaxed);
         }
     }
@@ -70,66 +84,60 @@ impl RuntimeCounters {
     /// One more, which an op of kind `op_kind` did, when one was running.
     pub(crate) fn increment_for_op(&self, counter: Counter, op_kind: Option<OperationKind>) {
         self.add(counter, 1);
-        if let Some(op_kind) = op_kind {
-            *lock(&self.by_op_kind)
-                .entry((counter, op_kind))
-                .or_default() += 1;
+        if let Some(count) = op_kind.and_then(|kind| per_kind(&self.counts.1, counter, kind)) {
+            count.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     pub fn snapshot(&self) -> CounterSnapshot {
+        let load = |count: &AtomicU64| count.load(Ordering::Relaxed);
         CounterSnapshot {
-            counts: Counter::iter()
-                .map(|counter| {
-                    (
-                        counter,
-                        self.counts
-                            .get(counter as usize)
-                            .map_or(0, |count| count.load(Ordering::Relaxed)),
-                    )
-                })
-                .collect(),
-            by_op_kind: lock(&self.by_op_kind).clone(),
+            counts: (
+                self.counts.0.each_ref().map(load),
+                self.counts
+                    .1
+                    .each_ref()
+                    .map(|kinds| kinds.each_ref().map(load)),
+            ),
         }
     }
 }
 
 impl CounterSnapshot {
     pub fn get(&self, counter: Counter) -> u64 {
-        self.counts.get(&counter).copied().unwrap_or(0)
+        self.counts.0.get(counter as usize).copied().unwrap_or(0)
     }
 
     /// The op kinds that did `counter`, and how many times each.
     pub fn by_op_kind(&self, counter: Counter) -> Vec<(OperationKind, u64)> {
-        let mut kinds: Vec<_> = self
-            .by_op_kind
-            .iter()
-            .filter(|((of, _), _)| *of == counter)
-            .map(|((_, kind), count)| (*kind, *count))
-            .collect();
-        kinds.sort();
-        kinds
+        OperationKind::iter()
+            .filter_map(|kind| Some((kind, *per_kind(&self.counts.1, counter, kind)?)))
+            .filter(|(_, count)| *count > 0)
+            .collect()
     }
 
     /// What was counted since `earlier`.
     pub fn since(&self, earlier: &CounterSnapshot) -> CounterSnapshot {
-        CounterSnapshot {
-            counts: self
-                .counts
-                .iter()
-                .map(|(counter, count)| (*counter, count.saturating_sub(earlier.get(*counter))))
-                .collect(),
-            by_op_kind: self
-                .by_op_kind
-                .iter()
-                .map(|(key, count)| {
-                    let before = earlier.by_op_kind.get(key).copied().unwrap_or(0);
-                    (*key, count.saturating_sub(before))
-                })
-                .filter(|(_, count)| *count > 0)
-                .collect(),
+        let minus = |now: &u64, then: &u64| now.saturating_sub(*then);
+        let mut since = self.clone();
+        for (count, then) in since.counts.0.iter_mut().zip(&earlier.counts.0) {
+            *count = minus(count, then);
         }
+        for (kinds, kinds_then) in since.counts.1.iter_mut().zip(&earlier.counts.1) {
+            for (count, then) in kinds.iter_mut().zip(kinds_then) {
+                *count = minus(count, then);
+            }
+        }
+        since
     }
+}
+
+fn per_kind<T>(
+    table: &[[T; OperationKind::COUNT]; Counter::COUNT],
+    counter: Counter,
+    kind: OperationKind,
+) -> Option<&T> {
+    table.get(counter as usize)?.get(kind as usize)
 }
 
 #[cfg(test)]

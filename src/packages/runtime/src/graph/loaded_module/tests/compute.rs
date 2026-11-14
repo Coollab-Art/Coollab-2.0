@@ -163,15 +163,12 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
     let mut blackboard = system_blackboard();
     let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
     let mut profiler = OpProfiler::new();
-    runtime
-        .step_by::<Await>(
-            &mut simulation,
-            &mut blackboard,
-            Duration::from_millis(16),
-            Some(size()),
-            Some(&mut profiler),
-        )
-        .unwrap();
+    profiled_step(
+        &mut runtime,
+        &mut simulation,
+        &mut blackboard,
+        &mut profiler,
+    );
     runtime
         .gpu()
         .device

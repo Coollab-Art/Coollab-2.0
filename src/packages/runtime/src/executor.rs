@@ -264,8 +264,9 @@ impl Runtime {
     }
 
     /// Takes into `profiler` the GPU times of its earlier pulls that came
-    /// back since. Never waits: once per frame, like [`Self::poll_device`],
-    /// which it does.
+    /// back since. Never waits; once per frame, like [`Self::poll_device`],
+    /// which it does. A profiled pull takes them in too: this is for a
+    /// profile read between pulls.
     pub fn poll_profiles(&self, profiler: &mut OpProfiler) -> Result<()> {
         self.poll_device()?;
         profiler.collect_gpu_times()
@@ -520,19 +521,9 @@ impl Runtime {
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, HeldJobs) {
-        let timer = match profiler
+        let timer = profiler
             .as_deref_mut()
-            .map(|profiler| profiler.start_gpu_timing(&self.wgpu.gpu, &self.store))
-            .transpose()
-        {
-            Ok(timer) => timer.flatten(),
-            Err(error) => {
-                return (
-                    Err(error.context("starting the GPU timing of a profiled pull")),
-                    HashMap::new(),
-                );
-            }
-        };
+            .and_then(|profiler| profiler.start_gpu_timing(&self.wgpu.gpu, &self.store));
         let mut finished_timer = None;
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
@@ -541,9 +532,8 @@ impl Runtime {
         self.pull_count += 1;
         self.store.begin_pull(PullId(self.pull_count));
         let mut held = HashMap::new();
-        let mut op_samples = OpSamples::default();
-        let started = web_time::Instant::now();
-        let is_profiled = profiler.is_some();
+        let mut op_samples = profiler.is_some().then(OpSamples::default);
+        let started = profiler.is_some().then(web_time::Instant::now);
         let result = self.in_frame(|runtime, frame| {
             frame.start_timing(timer);
             let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, M::KIND);
@@ -556,7 +546,7 @@ impl Runtime {
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
                 jobs: &jobs,
-                op_samples: is_profiled.then_some(&mut op_samples),
+                op_samples: op_samples.as_mut(),
             });
             let loading = jobs.is_loading();
             held = jobs.into_held();
@@ -570,7 +560,7 @@ impl Runtime {
             finished_timer = frame.finish_timing();
             outcome
         });
-        if let Some(profiler) = profiler {
+        if let (Some(profiler), Some(op_samples), Some(started)) = (profiler, op_samples, started) {
             let index = profiler.record(kind, op_samples.samples, started.elapsed());
             // Not after a failed frame: its timestamps may never have been
             // resolved, and the slot holds an earlier pull's.

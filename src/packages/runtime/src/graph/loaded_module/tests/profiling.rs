@@ -1,27 +1,6 @@
 use super::*;
 use crate::{Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind};
 
-/// Steps one frame, measured into `profiler`, and the step's samples.
-fn profiled_step<'a>(
-    runtime: &mut Runtime,
-    simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
-    profiler: &'a mut OpProfiler,
-) -> &'a [OpSample] {
-    runtime
-        .step_by::<Await>(
-            simulation,
-            blackboard,
-            Duration::from_millis(16),
-            Some(size()),
-            Some(profiler),
-        )
-        .unwrap()
-        .into_done()
-        .unwrap();
-    &profiler.latest(PullKind::Step).unwrap().samples
-}
-
 fn outcome_of(samples: &[OpSample], op: usize) -> OpOutcome {
     samples
         .iter()

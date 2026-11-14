@@ -74,8 +74,7 @@ impl DurationHistogram {
         if self.count == 0 {
             return None;
         }
-        // The rank of the sample sought, 1-based: the median of 3 is the 2nd.
-        let rank = ((fraction.clamp(0.0, 1.0) * self.count as f64).ceil() as u64).max(1);
+        let rank = quantile_rank(fraction, self.count);
         let mut seen = 0;
         for (bucket, count) in self.counts.iter().enumerate() {
             seen += count;
@@ -98,6 +97,14 @@ fn bucket_of(duration: Duration) -> usize {
 fn middle_of(bucket: usize) -> Duration {
     let exponent = (bucket as f64 + 0.5) / f64::from(BUCKETS_PER_OCTAVE);
     Duration::from_nanos(2f64.powf(exponent).round() as u64)
+}
+
+/// The 1-based rank of the `fraction`-quantile among `count` sorted samples:
+/// the smallest sample with at least that share of the samples at or below
+/// it - the median of 3 is the 2nd. Every quantile of ours takes this rank,
+/// so a p95 means one thing wherever it is shown.
+pub fn quantile_rank(fraction: f64, count: u64) -> u64 {
+    ((fraction.clamp(0.0, 1.0) * count as f64).ceil() as u64).max(1)
 }
 
 #[cfg(test)]

@@ -17,6 +17,11 @@ const MAX_TIMED_PASSES_PER_PULL: u32 = 1024;
 const SLOTS: usize = 3;
 const BYTES_PER_TIMESTAMP: u64 = 8;
 
+/// The bytes the begin and end timestamps of `passes` passes take.
+fn timestamp_bytes(passes: usize) -> u64 {
+    passes as u64 * 2 * BYTES_PER_TIMESTAMP
+}
+
 /// Where a slot's readback buffer is, set by its `map_async` callback.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -97,7 +102,7 @@ impl GpuTiming {
         {
             return Ok(None);
         }
-        let bytes = u64::from(MAX_TIMED_PASSES_PER_PULL) * 2 * BYTES_PER_TIMESTAMP;
+        let bytes = timestamp_bytes(MAX_TIMED_PASSES_PER_PULL as usize);
         let buffer = |usage| store.acquire_buffer(gpu, &BufferSpec { size: bytes, usage });
         let slots = (0..SLOTS)
             .map(|_| {
@@ -157,7 +162,7 @@ impl GpuTiming {
             return;
         }
         let map_state = Arc::new(AtomicU8::new(MapState::Waiting as u8));
-        let size = timer.pass_ops.len() as u64 * 2 * BYTES_PER_TIMESTAMP;
+        let size = timestamp_bytes(timer.pass_ops.len());
         slot.readback_buffer
             .slice(..size)
             .map_async(wgpu::MapMode::Read, {
@@ -227,20 +232,17 @@ fn read_times(
     in_flight: &InFlight,
     period_in_nanoseconds: f64,
 ) -> Result<GpuTimes> {
-    let size = in_flight.pass_ops.len() as u64 * 2 * BYTES_PER_TIMESTAMP;
     let bytes = readback_buffer
-        .slice(..size)
+        .slice(..timestamp_bytes(in_flight.pass_ops.len()))
         .get_mapped_range()
         .internal_context("reading a pull's mapped timestamps")?;
-    let timestamps: Vec<u64> = bytes
-        .as_chunks::<{ BYTES_PER_TIMESTAMP as usize }>()
-        .0
-        .iter()
-        .map(|chunk| u64::from_le_bytes(*chunk))
-        .collect();
+    let timestamp = |bytes: &[u8]| bytes.try_into().map_or(0, u64::from_le_bytes);
     let mut by_op: HashMap<OpCallId, Duration> = HashMap::new();
     let mut total = Duration::ZERO;
-    for (op, &[begin, end]) in in_flight.pass_ops.iter().zip(timestamps.as_chunks::<2>().0) {
+    let pairs = bytes.as_chunks::<{ 2 * BYTES_PER_TIMESTAMP as usize }>().0;
+    for (op, pair) in in_flight.pass_ops.iter().zip(pairs) {
+        let (begin, end) = pair.split_at(BYTES_PER_TIMESTAMP as usize);
+        let (begin, end) = (timestamp(begin), timestamp(end));
         let took =
             Duration::from_nanos((end.saturating_sub(begin) as f64 * period_in_nanoseconds) as u64);
         total += took;
@@ -286,7 +288,7 @@ impl FrameTimer {
             0,
             &self.readback_buffer,
             0,
-            u64::from(queries) * BYTES_PER_TIMESTAMP,
+            timestamp_bytes(self.pass_ops.len()),
         );
     }
 }

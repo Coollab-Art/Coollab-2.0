@@ -39,8 +39,9 @@ pub struct FrameEncoder {
 /// An op running in a frame.
 #[derive(Debug, Clone)]
 pub(crate) struct RunningOp {
-    pub id: OpCallId,
     pub kind: OperationKind,
+    /// Only while the pull is timed: what its passes are timed for.
+    pub id: Option<OpCallId>,
 }
 
 impl FrameEncoder {
@@ -95,34 +96,32 @@ impl FrameEncoder {
         Some(timer)
     }
 
-    /// The timestamps the next pass is to write, for its GPU time to go to
-    /// the op running: `None` when the pull is not timed. For a helper
-    /// recording into an encoder it is handed; an op opens its pass with
-    /// [`Self::begin_render_pass`] or [`Self::begin_compute_pass`].
-    pub fn pass_timestamps(&mut self) -> Option<PassTimestamps> {
-        let op = self.running_op.as_ref().map(|op| op.id.clone());
-        self.timer.as_mut()?.next_pass_timestamps(op)
-    }
-
-    /// A render pass in the frame's encoder, timed when the pull is: what
-    /// `descriptor` says of timestamps is replaced.
+    /// A render pass in the frame's encoder, timed for the op running when
+    /// the pull is profiled.
     pub fn begin_render_pass(
         &mut self,
-        descriptor: &wgpu::RenderPassDescriptor<'_>,
+        label: Option<&str>,
+        color_attachments: &[Option<wgpu::RenderPassColorAttachment<'_>>],
+        depth_stencil_attachment: Option<wgpu::RenderPassDepthStencilAttachment<'_>>,
     ) -> wgpu::RenderPass<'_> {
         let timestamps = self.pass_timestamps();
-        let descriptor = wgpu::RenderPassDescriptor {
-            timestamp_writes: timestamps.as_ref().map(PassTimestamps::render),
-            ..descriptor.clone()
-        };
         #[expect(
             clippy::disallowed_methods,
             reason = "the one place a pass begins, with its timestamps"
         )]
-        self.encoder().begin_render_pass(&descriptor)
+        self.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label,
+                color_attachments,
+                depth_stencil_attachment,
+                timestamp_writes: timestamps.as_ref().map(PassTimestamps::render),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            })
     }
 
-    /// A compute pass in the frame's encoder, timed when the pull is.
+    /// A compute pass in the frame's encoder, timed for the op running when
+    /// the pull is profiled.
     pub fn begin_compute_pass(&mut self, label: Option<&str>) -> wgpu::ComputePass<'_> {
         let timestamps = self.pass_timestamps();
         #[expect(
@@ -134,6 +133,17 @@ impl FrameEncoder {
                 label,
                 timestamp_writes: timestamps.as_ref().map(PassTimestamps::compute),
             })
+    }
+
+    pub(crate) fn is_timing(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    /// The timestamps the next pass writes: `None` when the pull is not
+    /// timed.
+    fn pass_timestamps(&mut self) -> Option<PassTimestamps> {
+        let op = self.running_op.as_ref().and_then(|op| op.id.clone());
+        self.timer.as_mut()?.next_pass_timestamps(op)
     }
 
     /// Publishes `outputs` in the store once the commands that wrote them

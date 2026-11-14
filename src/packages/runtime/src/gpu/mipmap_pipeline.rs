@@ -4,9 +4,9 @@ use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device, FragmentState,
     FrontFace, MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor,
-    PrimitiveState, PrimitiveTopology, RenderPassDescriptor, RenderPipeline,
-    RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat, TextureSampleType,
-    TextureViewDescriptor, TextureViewDimension, VertexState, include_wgsl,
+    PrimitiveState, PrimitiveTopology, RenderPipeline, RenderPipelineDescriptor, ShaderStages,
+    StoreOp, TextureFormat, TextureSampleType, TextureViewDescriptor, TextureViewDimension,
+    VertexState, include_wgsl,
 };
 
 /// How many mip levels a texture of `size` has down to 1x1.
@@ -118,9 +118,9 @@ impl MipmapPipeline {
                 }],
             });
 
-            let mut render_pass = frame.begin_render_pass(&RenderPassDescriptor {
-                label: Some("MipmapPipeline"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            let mut render_pass = frame.begin_render_pass(
+                Some("MipmapPipeline"),
+                &[Some(wgpu::RenderPassColorAttachment {
                     view: &destination_view,
                     depth_slice: None,
                     resolve_target: None,
@@ -129,11 +129,8 @@ impl MipmapPipeline {
                         store: StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+                None,
+            );
 
             render_pass.set_pipeline(&self.pipeline);
             render_pass.set_bind_group(0, &bind_group, &[]);
