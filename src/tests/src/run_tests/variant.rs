@@ -170,6 +170,7 @@ pub(super) fn run_single_variant(
             render_size,
             &mut current_frame,
             target_frame,
+            config.capture,
         ) {
             Ok(out) => out,
             Err(message) => {

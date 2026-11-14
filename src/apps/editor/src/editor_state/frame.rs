@@ -186,6 +186,7 @@ impl EditorState {
         let log = self.log.as_ref();
         let scope_recordings = &mut self.scope_recordings;
         let resource_monitor = &self.resource_monitor;
+        let preview_captures = &mut self.preview_captures;
         let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -387,6 +388,7 @@ impl EditorState {
         }
         window_captures.append(&mut ctx.window_captures);
         ui_automation.asked(std::mem::take(&mut ctx.ui_tree_requests));
+        preview_captures.ask(std::mem::take(&mut ctx.capture_requests));
         if ctx.recompile_requested {
             *last_compiled = None;
         }

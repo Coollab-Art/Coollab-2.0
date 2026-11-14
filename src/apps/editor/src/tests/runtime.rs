@@ -1,4 +1,6 @@
+use crate::command::CommandCompletion;
 use crate::command::commands::debug_options::Set;
+use crate::command::commands::gpu::CaptureFrames;
 use crate::command::commands::runtime::{ReadCounters, ReadResources};
 use crate::debug_options::RUNTIME_RESOURCES;
 use crate::test_harness::TestEditor;
@@ -30,4 +32,18 @@ fn the_counters_answer_every_counter_with_its_op_kinds() {
         counters["TextureCopies"]["by_op_kind"].is_object(),
         "{counters}"
     );
+}
+
+/// Without RenderDoc or Xcode attached, a capture would silently hold
+/// nothing: the command says how to get one instead.
+#[test]
+fn capturing_frames_needs_a_graphics_debugger() {
+    let mut editor = TestEditor::new();
+    let completion = editor
+        .run_command(CaptureFrames {
+            frames_from_now: 0,
+            count: 1,
+        })
+        .unwrap();
+    assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
 }

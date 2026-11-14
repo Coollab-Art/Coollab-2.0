@@ -373,9 +373,12 @@ impl EditorState {
             return Ok(()); // Nothing compiled yet.
         };
         // A frame every frame: what is loading shows what stands in for it.
+        // TODO(Profiling) `gpu.capture_frames` of the next export too, which renders on the Gpu lane as a task of its own (`236-GPU Captures.md`).
+        self.preview_captures.before_frame(runtime.gpu());
         let stepped = runtime.step::<Live>(simulation, blackboard, Some(render_size), None);
         let rendered =
             stepped.and_then(|_| runtime.render::<Live>(simulation, blackboard, render_size, None));
+        self.preview_captures.after_frame(runtime.gpu());
         let loading = matches!(rendered, Ok(LiveEvaluation::Loading(_)));
         self.preview_loading_since =
             loading.then(|| self.preview_loading_since.unwrap_or_else(Instant::now));
@@ -521,6 +524,10 @@ impl PreviewSource for RuntimePreview<'_> {
 
     fn counter_snapshot(&self) -> runtime::CounterSnapshot {
         self.runtime.counter_snapshot()
+    }
+
+    fn graphics_debugger(&self) -> Option<&'static str> {
+        self.runtime.gpu().graphics_debugger()
     }
 }
 

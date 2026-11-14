@@ -11,6 +11,7 @@ pub struct Args {
     pub verbose: bool,
     pub isolated: bool,
     pub print_counters: bool,
+    pub capture: bool,
     pub scope_timings_out: Option<PathBuf>,
     pub trace_out: Option<PathBuf>,
     pub graph_dump: Option<usize>,
@@ -79,6 +80,13 @@ struct Cli {
     /// an empty cache store, as one declaring `counters` does
     #[arg(long)]
     print_counters: bool,
+
+    /// Capture each frame the tests compare - not the frames before it, nor
+    /// its readback - in the graphics debugger that launched the run:
+    /// `renderdoccmd capture -w <tests.exe> --test <name> --capture`
+    /// (`guidelines/profiling.md`)
+    #[arg(long)]
+    capture: bool,
 }
 
 pub fn parse_cli_args() -> Result<Args> {
@@ -118,6 +126,7 @@ pub fn parse_cli_args() -> Result<Args> {
         verbose: cli.verbose,
         isolated: cli.isolated,
         print_counters: cli.print_counters,
+        capture: cli.capture,
         scope_timings_out: cli.scope_timings_out,
         trace_out: cli.trace_out,
         graph_dump: cli.graph,

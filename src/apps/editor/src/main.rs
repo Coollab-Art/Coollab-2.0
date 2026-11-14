@@ -41,6 +41,7 @@ mod logging;
 mod node_graph;
 mod nodes_menu;
 mod preview;
+mod preview_capture;
 mod preview_png;
 mod progress_bars;
 mod project;

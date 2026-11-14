@@ -38,6 +38,14 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 - **A soak** (a test variant's `soak`, in an `_extras_soak` group) runs thousands of frames with variables, render sizes and restarts changing on a script, and fails when anything the runtime holds peaks higher in its second half than in its first (`src/tests/README.md`).
 - **A real-time thread never allocates**: the audio callback (`store_samples`) is tested to make no allocation, counted per thread by `benchmark::allocations_on_this_thread`, which the runtime's unit tests install. Code run by a future real-time thread (an output window's) gets the same test.
 
+## GPU captures
+
+- **A capture is RenderDoc's** (or Xcode's, with Metal capture enabled): it holds the API calls, resources and pixels of the frames captured. wgpu takes one only when the debugger launched the process, so launch through it: `renderdoccmd capture -w <exe> <args>`, whose captures land next to the path `-c` gives.
+- **Tests app**: `--capture` captures each frame the run compares, not the frames before it nor its readback: `renderdoccmd capture -c <folder>/name -w target/debug/tests.exe --test <name> --capture`, one capture per frame.
+- **Editor**: `gpu.capture_frames { frames_from_now, count }` captures the preview's next frames - their step and render, not egui's paint - in one capture, and answers once it is done. It is unavailable without a debugger attached.
+- **Read it as text**: `renderdoccmd convert -f <capture>.rdc -o capture.xml -c xml` writes every call of the capture as XML, which a script or an agent can read (`vkCmdDraw`, `vkCmdCopyBuffer`, the debug labels naming each pass).
+- **In code, a capture is `GpuDevice::start_capture`**, a guard that ends it, the GPU waited for, when dropped: the one `unsafe` wgpu's capture API asks for lives in `runtime/src/gpu/capture.rs`.
+
 ## Sampling
 
 - Build with `--profile profiling` (release, with debug symbols, so samples name functions): `cargo build -p tests --profile profiling`.

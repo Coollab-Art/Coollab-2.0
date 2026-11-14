@@ -12,6 +12,7 @@ pub mod debug_options;
 pub mod document;
 pub mod errors;
 pub mod feedback;
+pub mod gpu;
 pub mod graph;
 pub mod help;
 pub mod history;

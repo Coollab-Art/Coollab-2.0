@@ -67,6 +67,9 @@ pub struct TestRunConfig<'a> {
     pub isolated: bool,
     /// Print what the runtime counted making each frame.
     pub print_counters: bool,
+    /// Capture each compared frame in the graphics debugger that launched
+    /// the run.
+    pub capture: bool,
     pub graph_dump: Option<usize>,
     pub graph_ignore: &'a [String],
 }
@@ -92,7 +95,7 @@ pub fn run_tests(
         let info = machine.runtime.gpu().adapter.get_info();
         let (caps, _) = machine.runtime.memory_caps_and_use();
         println!(
-            "GPU: {} ({:?}, {:?}), cache caps: {} MiB on the GPU, {} MiB in RAM",
+            "GPU: {} ({:?}, {:?}), cache caps: {:.0} MiB on the GPU, {:.0} MiB in RAM",
             info.name,
             info.backend,
             info.device_type,

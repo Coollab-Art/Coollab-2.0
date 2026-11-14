@@ -33,9 +33,9 @@ const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
 
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame, with what the runtime
-/// counted making it - its readback left out. `render_size` is `Some` exactly
-/// when the test outputs an image; `None` runs the graph for its value
-/// instead.
+/// counted making it - its readback left out, as from a graphics debugger's
+/// capture of it when `capture`. `render_size` is `Some` exactly when the
+/// test outputs an image; `None` runs the graph for its value instead.
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
@@ -43,6 +43,7 @@ pub(super) fn produce_up_to_target_frame(
     render_size: Option<ImageSize>,
     current_frame: &mut u32,
     target_frame: u32,
+    capture: bool,
 ) -> Result<(Produced, CounterSnapshot)> {
     while *current_frame < target_frame {
         advance(runtime, simulation, blackboard, render_size, None)
@@ -50,9 +51,15 @@ pub(super) fn produce_up_to_target_frame(
         *current_frame += 1;
     }
 
+    let capture = capture
+        .then(|| runtime.gpu().start_capture())
+        .transpose()
+        .context("capturing the frame")?;
     let before = runtime.counter_snapshot();
     let frame = advance(runtime, simulation, blackboard, render_size, None)?;
     let counted = runtime.counter_snapshot().since(&before);
+    // Ended before the readback, which is not the frame's.
+    drop(capture);
     let produced = match frame {
         Frame::Image {
             image,

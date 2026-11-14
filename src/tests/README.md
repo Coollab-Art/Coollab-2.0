@@ -42,6 +42,9 @@ cargo run -p tests -- --refs-override refs-gltf --group core
 # Verbose output (prints each passing test)
 cargo run -p tests -- --verbose
 
+# Each compared frame in a RenderDoc capture, one per frame (guidelines/profiling.md)
+"C:/Program Files/RenderDoc/renderdoccmd.exe" capture -c captures/state -w target/debug/tests.exe --test state_difference --capture
+
 # What the runtime counted making each frame: copies, uploads, ops run (see `counters`)
 cargo run -p tests -- --group atomic --print-counters
 

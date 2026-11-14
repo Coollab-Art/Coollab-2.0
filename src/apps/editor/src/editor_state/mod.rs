@@ -61,6 +61,7 @@ use crate::logging::LibraryEvents;
 use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview::PreviewTexture;
+use crate::preview_capture::PreviewCaptures;
 use crate::preview_png::WindowCaptureSender;
 use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
@@ -225,6 +226,8 @@ pub struct EditorState {
     scope_recordings: ScopeRecordings,
     /// What the GPU, the cache and the process hold, sampled all session.
     resource_monitor: ResourceMonitor,
+    /// `gpu.capture_frames` under way or waiting.
+    preview_captures: PreviewCaptures,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -433,6 +436,7 @@ impl EditorState {
             log,
             scope_recordings: ScopeRecordings::new(scope_recorder),
             resource_monitor: ResourceMonitor::new(),
+            preview_captures: PreviewCaptures::default(),
             command_log: CommandLog::default(),
             device,
             queue,

@@ -159,6 +159,7 @@ fn run() -> Result<ExitCode> {
         verbose: args.verbose,
         isolated: args.isolated,
         print_counters: args.print_counters,
+        capture: args.capture,
         graph_dump: args.graph_dump,
         graph_ignore: &args.graph_ignore,
     };

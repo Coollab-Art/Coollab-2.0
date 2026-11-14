@@ -48,7 +48,7 @@ walkdir = {workspace = true}
 
 # The GPU memory budget, through each backend's own API (`gpu/memory_budget.rs`).
 [target.'cfg(windows)'.dependencies]
-windows = {workspace = true, features = ["Win32_Graphics_Dxgi"]}
+windows = {workspace = true, features = ["Win32_Graphics_Dxgi", "Win32_System_LibraryLoader"]}
 
 # Where wgpu has its Vulkan backend: `memory_budget`'s Vulkan query has the same cfg.
 [target.'cfg(any(windows, all(unix, not(target_vendor = "apple"), not(target_arch = "wasm32"))))'.dependencies]

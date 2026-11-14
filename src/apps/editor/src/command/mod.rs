@@ -33,6 +33,7 @@ use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
+use crate::preview_capture::CaptureRequest;
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
 use crate::project::{Origins, Projects};
 use crate::quit::Quit;
@@ -192,6 +193,8 @@ pub trait PreviewSource {
     fn last_frame(&mut self) -> Result<GraphPng>;
     /// What the preview's runtime counted since launch.
     fn counter_snapshot(&self) -> runtime::CounterSnapshot;
+    /// The graphics debugger attached to the preview's GPU, if one is.
+    fn graphics_debugger(&self) -> Option<&'static str>;
 }
 
 /// How the running server can be reached, for `process.status`. `None` until
@@ -416,6 +419,8 @@ pub struct CommandContext<'a> {
     /// `window.ui_tree`s and `window.click`s waiting for the next frame's
     /// description of the UI.
     pub ui_tree_requests: Vec<UiTreeRequest>,
+    /// `gpu.capture_frames`, waiting for the preview's next frames.
+    pub capture_requests: Vec<CaptureRequest>,
     /// For measuring a node before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
@@ -482,6 +487,7 @@ impl<'a> CommandContext<'a> {
             restart_requested: false,
             window_captures: Vec::new(),
             ui_tree_requests: Vec::new(),
+            capture_requests: Vec::new(),
             ui,
             projects,
             origins,
@@ -540,7 +546,7 @@ impl<'a> CommandContext<'a> {
     /// Starts the task that carries an answer a later frame produces, named
     /// `what` in the monitor, and hands back the sender the frame answers
     /// through.
-    fn frame_answer(&self, what: &str) -> Result<(FrameAnswerSender, CommandCompletion)> {
+    pub fn frame_answer(&self, what: &str) -> Result<(FrameAnswerSender, CommandCompletion)> {
         let (sender, output) = oneshot::channel();
         let handle = self.tasks.spawn(FrameAnswer {
             what: what.to_owned(),

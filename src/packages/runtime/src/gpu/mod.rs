@@ -4,6 +4,7 @@
 //! `131-IrNode and Operation Folders.md`.
 
 pub mod cache_store;
+pub mod capture;
 pub mod frame_encoder;
 pub(crate) mod memory_budget;
 pub mod mipmap_pipeline;
