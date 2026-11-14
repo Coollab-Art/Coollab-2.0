@@ -59,10 +59,28 @@ pub(crate) struct Policy {
     pub on_quit: OnQuit,
     pub user_cancel: UserCancel,
     pub key: Option<TaskKey>,
-    /// Its task's type, short: the same for every task of one kind, and never
-    /// holding what the user named (a path, a file), so what statistics and
-    /// timing scopes group by.
+    /// Its task's type, without module path or generics: what statistics and
+    /// timing scopes group tasks by. Never holds what the user named.
     pub kind: &'static str,
+}
+
+#[cfg(test)]
+impl Policy {
+    /// A visible Cpu task that continues through everything: the tests that
+    /// build a `Record` by hand care about none of it.
+    pub fn for_test() -> Self {
+        Self {
+            family: Family::Visible,
+            lane: Lane::Cpu,
+            when_unwanted: WhenUnwanted::Continue,
+            visibility: Visibility::Invisible,
+            in_perform: InPerform::Continue,
+            on_quit: OnQuit::Cancel,
+            user_cancel: UserCancel::Allowed,
+            key: None,
+            kind: "Test",
+        }
+    }
 }
 
 pub(crate) type FinishHook = Box<dyn FnOnce(&Record) + Send>;

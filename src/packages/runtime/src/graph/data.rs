@@ -143,8 +143,7 @@ impl Data {
 pub struct BytesData(pub Arc<Vec<u8>>);
 
 /// Prints the length rather than the contents: these blobs reach `{:?}` through
-/// pin-mismatch error messages and `#[instrument]` spans, and a whole PNG in a
-/// log line helps nobody.
+/// pin-mismatch error messages, and a whole PNG in one helps nobody.
 impl std::fmt::Debug for BytesData {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "BytesData({} bytes)", self.0.len())

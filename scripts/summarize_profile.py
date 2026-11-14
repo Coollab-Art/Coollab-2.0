@@ -80,36 +80,57 @@ def summarize_thread(profile, thread, strings, symbols, top, min_samples):
     total = sum(weight for stack, weight in zip(stacks, weights) if stack is not None)
     if total < min_samples:
         return
-    strings = thread.get("stringArray", strings) or []
-    stack_table = thread["stackTable"]
+    frame_name = frame_namer(profile, thread, thread.get("stringArray", strings) or [], symbols)
+    self_counts, inclusive_counts = count_samples(thread["stackTable"], stacks, weights, frame_name)
+    print_summary(thread.get("name", "?"), total, self_counts, inclusive_counts, top)
+
+
+def frame_namer(profile, thread, strings, symbols):
+    """A function naming a frame of `thread`: its symbol when samply found
+    one, else its library and address."""
     frame_table = thread["frameTable"]
     func_table = thread["funcTable"]
     resource_table = thread.get("resourceTable", {})
     libraries = profile.get("libs", [])
+    names = {}
 
-    frame_names = {}
+    def library_name(func):
+        resource = column(func_table, "resource", func)
+        if resource is None or resource < 0 or not resource_table:
+            return None
+        library = resource_table["lib"][resource]
+        if library is None or library >= len(libraries):
+            return None
+        return libraries[library].get("debugName") or libraries[library].get("name")
 
     def frame_name(frame):
-        if frame in frame_names:
-            return frame_names[frame]
+        if frame in names:
+            return names[frame]
         func = frame_table["func"][frame]
         name = strings[func_table["name"][func]] if strings else str(func)
-        resource = func_table.get("resource", [None] * (func + 1))[func]
-        library_name = None
-        if resource is not None and resource >= 0 and resource_table:
-            library = resource_table["lib"][resource]
-            if library is not None and library < len(libraries):
-                library_name = libraries[library].get("debugName") or libraries[library].get("name")
-        address = frame_table.get("address", [None] * (frame + 1))[frame]
-        symbol = symbols.name(library_name, address) if address is not None and address >= 0 else None
+        library = library_name(func)
+        address = column(frame_table, "address", frame)
+        symbol = symbols.name(library, address) if address is not None and address >= 0 else None
         if symbol is not None:
             name = without_parameters(symbol)
-        if library_name and (name.startswith("0x") or name.startswith("fun_")):
+        if library and (name.startswith("0x") or name.startswith("fun_")):
             # No symbol, only an address in a library: name the library at least.
-            name = f"{library_name}!{name}"
-        frame_names[frame] = name
+            name = f"{library}!{name}"
+        names[frame] = name
         return name
 
+    return frame_name
+
+
+def column(table, key, index):
+    """`table[key][index]`, or `None` when the profile has no such column."""
+    values = table.get(key)
+    return values[index] if values is not None else None
+
+
+def count_samples(stack_table, stacks, weights, frame_name):
+    """Samples per function: where they were taken (self), and where they
+    were anywhere on the stack (inclusive), a recursive function once."""
     self_counts = Counter()
     inclusive_counts = Counter()
     for stack, weight in zip(stacks, weights):
@@ -123,8 +144,11 @@ def summarize_thread(profile, thread, strings, symbols, top, min_samples):
                 inclusive_counts[name] += weight
                 seen.add(name)
             stack = stack_table["prefix"][stack]
+    return self_counts, inclusive_counts
 
-    print(f"== {thread.get('name', '?')} ({total} samples)")
+
+def print_summary(thread_name, total, self_counts, inclusive_counts, top):
+    print(f"== {thread_name} ({total} samples)")
     print("   self%   incl%  function (by self time)")
     for name, count in self_counts.most_common(top):
         print(f"  {100 * count / total:6.1f}  {100 * inclusive_counts[name] / total:6.1f}  {name[:140]}")

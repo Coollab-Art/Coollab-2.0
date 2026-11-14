@@ -437,17 +437,7 @@ fn a_poll_ending_after_the_next_one_began_leaves_the_task_running() {
         "task".to_owned(),
         String::new(),
         None,
-        Policy {
-            family: Family::Visible,
-            lane: Lane::Cpu,
-            when_unwanted: WhenUnwanted::Continue,
-            visibility: Visibility::Invisible,
-            in_perform: InPerform::Continue,
-            on_quit: OnQuit::Cancel,
-            user_cancel: UserCancel::Allowed,
-            key: None,
-            kind: "Test",
-        },
+        Policy::for_test(),
         Schedule {
             ready_at: now,
             deadline_at: None,
