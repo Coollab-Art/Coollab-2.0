@@ -69,6 +69,20 @@ impl CallPath {
     pub(crate) fn last_link(&self) -> Option<&CallLink> {
         self.last.as_deref()
     }
+
+    /// The node that placed the route's outermost placed call: who a user
+    /// charges the route's work to. `None` for a route no node placed.
+    pub fn outermost_placed_by(&self) -> Option<AuthoredId> {
+        let mut outermost = None;
+        let mut path = self;
+        while let Some(link) = path.last_link() {
+            if let CallSite::Authored(node) = link.site {
+                outermost = Some(node);
+            }
+            path = &link.caller;
+        }
+        outermost
+    }
 }
 
 impl PartialEq for CallPath {

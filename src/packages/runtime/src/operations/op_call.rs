@@ -4,7 +4,7 @@ use crate::prelude::*;
 /// A node the user placed, by an identity that survives every edit: what a
 /// call keeps its state under across a recompile (`CallPath`). Opaque - the
 /// app derives it from its own node identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AuthoredId(pub u64);
 
 /// Calls `function` with its arguments, each read from a pin: a scene placed

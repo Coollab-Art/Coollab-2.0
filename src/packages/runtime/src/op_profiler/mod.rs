@@ -15,9 +15,10 @@ use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{CallPath, PullKind};
 use crate::operations::FunctionId;
 use crate::operations::prelude::OperationKind;
+use crate::operations::{AuthoredId, Module, OpCall};
 use crate::prelude::*;
 use gpu_timing::{GpuTimes, GpuTiming};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 /// How many of an op's latest runs its statistics are over: recent enough
@@ -84,6 +85,50 @@ pub struct PullProfile {
     pub total_cpu_time: Duration,
     /// Every pass of the pull, an op's or not: `None` until they come back.
     pub total_gpu_time: Option<Duration>,
+}
+
+/// What one node placed in a module's entry cost in one pull: its call, and
+/// every op of the functions it calls.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NodeCost {
+    pub cpu_time: Duration,
+    /// `None` when none of its passes' times came back.
+    pub gpu_time: Option<Duration>,
+    pub ops_executed: usize,
+}
+
+impl PullProfile {
+    /// What each node placed in `module`'s entry cost this pull. The ops no
+    /// node placed - the plumbing between the nodes - are left out.
+    pub fn cost_by_node(&self, module: &Module) -> BTreeMap<AuthoredId, NodeCost> {
+        let mut costs: BTreeMap<AuthoredId, NodeCost> = BTreeMap::new();
+        for sample in &self.samples {
+            let node = sample.id.call_path.outermost_placed_by().or_else(|| {
+                // The call op itself, in the entry.
+                match module
+                    .function(sample.id.function)
+                    .ok()?
+                    .operations
+                    .get(sample.id.op.0)
+                {
+                    Some(Operation::Call(OpCall { placed_by, .. })) => *placed_by,
+                    _ => None,
+                }
+            });
+            let Some(node) = node else {
+                continue;
+            };
+            let cost = costs.entry(node).or_default();
+            cost.cpu_time += sample.self_cpu_time;
+            if let Some(gpu_time) = sample.gpu_time {
+                *cost.gpu_time.get_or_insert(Duration::ZERO) += gpu_time;
+            }
+            if sample.outcome == OpOutcome::Executed {
+                cost.ops_executed += 1;
+            }
+        }
+        costs
+    }
 }
 
 /// A profiled pull's samples, as its calls add theirs.

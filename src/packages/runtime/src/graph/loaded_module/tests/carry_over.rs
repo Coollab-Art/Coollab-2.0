@@ -10,7 +10,7 @@ const STATE: StateId = StateId(7);
 /// places `scene_with_a_state` once per node of `placed_by`, and outputs the
 /// first placement through a function reading them all, so every placement
 /// runs.
-fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
+pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();

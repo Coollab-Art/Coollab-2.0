@@ -1,5 +1,6 @@
 use super::*;
-use crate::{Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind};
+use crate::operations::AuthoredId;
+use crate::{Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind, PullProfile};
 
 fn outcome_of(samples: &[OpSample], op: usize) -> OpOutcome {
     samples
@@ -157,5 +158,38 @@ fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
             .loaded
             .warmed_ops()
             .is_empty()
+    );
+}
+
+/// A node's cost is its call and everything its scene runs, charged to the
+/// node that placed it; the flat colors no node placed are nobody's.
+#[test]
+fn each_placed_scene_costs_its_node() {
+    let module = super::carry_over::placing(&[11, 22], 2);
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(module.clone()).unwrap();
+    let mut profiler = OpProfiler::new();
+    let samples = profiled_step(
+        &mut runtime,
+        &mut simulation,
+        &mut system_blackboard(),
+        &mut profiler,
+    )
+    .to_vec();
+    let profile = PullProfile {
+        index: 0,
+        kind: PullKind::Step,
+        samples,
+        total_cpu_time: std::time::Duration::ZERO,
+        total_gpu_time: None,
+    };
+    let costs = profile.cost_by_node(&module);
+    assert_eq!(
+        costs.keys().copied().collect::<Vec<_>>(),
+        [AuthoredId(11), AuthoredId(22)]
+    );
+    assert!(
+        costs.values().all(|cost| cost.ops_executed > 0),
+        "{costs:?}"
     );
 }
