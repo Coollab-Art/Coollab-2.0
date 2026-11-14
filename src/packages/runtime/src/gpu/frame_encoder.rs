@@ -1,4 +1,5 @@
 use crate::gpu::cache_store::OpenFrame;
+use crate::counters::Counter;
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::op_profiler::{FrameTimer, PassTimestamps, SampleId};
 use crate::prelude::*;
@@ -29,6 +30,9 @@ pub struct FrameEncoder {
     open_frame: OpenFrame,
     /// What times the passes of a profiled pull (`OpProfiler`).
     timer: Option<FrameTimer>,
+    /// The kind of the op running, which the counters name for what it
+    /// does (a copy).
+    current_op_kind: Option<&'static str>,
 }
 
 impl FrameEncoder {
@@ -48,7 +52,25 @@ impl FrameEncoder {
             held_for_the_frame: Vec::new(),
             open_frame: OpenFrame::begin(),
             timer: None,
+            current_op_kind: None,
         }
+    }
+
+    /// The kind of the op running from now; returns the one before.
+    pub(crate) fn set_current_op_kind(&mut self, kind: Option<&'static str>) -> Option<&'static str> {
+        std::mem::replace(&mut self.current_op_kind, kind)
+    }
+
+    fn count_upload(&self, bytes: usize) {
+        self.count(Counter::Uploads);
+        self.store
+            .counters()
+            .add(Counter::UploadedBytes, bytes as u64);
+    }
+
+    /// Counts one more `counter`, for the op running.
+    pub(crate) fn count(&self, counter: Counter) {
+        self.store.counters().add_for_op(counter, self.current_op_kind);
     }
 
     pub(crate) fn start_timing(&mut self, timer: Option<FrameTimer>) {
@@ -123,6 +145,7 @@ impl FrameEncoder {
         bytes_per_row: u32,
         size: ImageSize,
     ) -> Result<()> {
+        self.count_upload(rows.len());
         let padded_bytes_per_row = padded_bytes_per_row(bytes_per_row);
         let expected_len = bytes_per_row as usize * size.height() as usize;
         if rows.len() != expected_len {
@@ -170,6 +193,7 @@ impl FrameEncoder {
     /// `padded_buffer_size`), as a copy recorded in the encoder: padded with
     /// zeros to whole 4-byte words, since a copy moves whole words.
     pub fn write_buffer(&mut self, buffer: &wgpu::Buffer, bytes: &[u8]) -> Result<()> {
+        self.count_upload(bytes.len());
         let Some(size) = wgpu::BufferSize::new(
             (bytes.len() as wgpu::BufferAddress).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
         ) else {
@@ -226,6 +250,7 @@ impl FrameEncoder {
         let submitted = match self.encoder.take() {
             Some(encoder) => {
                 self.belt.finish_and_recall_on_submit(&encoder);
+                self.store.counters().add(Counter::Submits, 1);
                 self.gpu.submit(encoder)
             }
             None => Ok(()),

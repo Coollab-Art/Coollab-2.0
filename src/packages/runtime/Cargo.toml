@@ -31,7 +31,7 @@ sys-locale = {workspace = true}
 tracing = {workspace = true}
 web-time = {workspace = true}# `std::time::Instant` panics in a browser
 # TODO(Runtime) Nothing passes a `ShaderSource::Naga` yet: drop `naga-ir`, or keep it for the ISF and Shadertoy TODOs that would?
-wgpu = {workspace = true, features = ["naga-ir"]}
+wgpu = {workspace = true, features = ["naga-ir", "counters"]}
 wmidi = {workspace = true}
 # nokhwa = {workspace = true, features = ["input-native"]}
 
@@ -74,7 +74,7 @@ static-dxc = ["wgpu/static-dxc"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # An `Operation` is `Send + Sync`, which wgpu's WebGPU types only are with this.
 # Sound as long as the wasm build has no threads (no `atomics` target feature).
-wgpu = {workspace = true, features = ["naga-ir", "fragile-send-sync-non-atomic-wasm"]}
+wgpu = {workspace = true, features = ["naga-ir", "counters", "fragile-send-sync-non-atomic-wasm"]}
 
 # `ffmpeg-prebuilt` is a no-API marker crate: its build.rs copies FFmpeg DLLs and
 # sets FFMPEG_DIR. Depended on for that build-time side effect, not a Rust API.

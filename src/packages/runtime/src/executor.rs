@@ -6,6 +6,8 @@ use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingReadback};
 use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, PullJobs, Spawn};
+use crate::counters::CounterSnapshot;
+use crate::gpu::memory_report::GpuMemoryReport;
 use crate::op_profiler::OpProfiler;
 use crate::output::*;
 use crate::prelude::*;
@@ -179,6 +181,17 @@ impl Runtime {
     /// A texture from the store's free list, for use outside any pull.
     pub fn acquire_texture(&self, spec: &TextureSpec) -> Result<PooledTexture> {
         self.store.acquire_texture(&self.wgpu.gpu, spec)
+    }
+
+    /// What the runtime did so far, counted: what a test diffs around a frame
+    /// to assert an optimization happened.
+    pub fn counters(&self) -> CounterSnapshot {
+        self.store.counters().snapshot()
+    }
+
+    /// What the GPU holds, as wgpu counts it.
+    pub fn gpu_memory_report(&self) -> GpuMemoryReport {
+        GpuMemoryReport::of(&self.wgpu.gpu.device)
     }
 
     /// What the cache store may hold now, measured, and what it holds.

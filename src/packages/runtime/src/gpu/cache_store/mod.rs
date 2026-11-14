@@ -9,6 +9,7 @@ pub(crate) use open_frame::OpenFrame;
 pub(crate) use pool::texture_bytes;
 pub use pool::{BufferSpec, PooledBuffer, PooledTexture, TextureSpec, padded_buffer_size};
 
+use crate::counters::RuntimeCounters;
 use pool::FreeLists;
 
 use crate::gpu::mipmap_pipeline::MipmapPipeline;
@@ -39,6 +40,8 @@ pub struct CacheStore {
     keyed: Arc<Mutex<Keyed>>,
     #[derivative(Debug = "ignore")]
     pool: Arc<Mutex<Pool>>,
+    /// What the runtime did, counted by whoever holds the store.
+    counters: Arc<RuntimeCounters>,
 }
 
 /// What the store holds by key: the published outputs, the memos and the
@@ -120,6 +123,10 @@ impl MemoryBytes {
 }
 
 impl CacheStore {
+    pub(crate) fn counters(&self) -> &RuntimeCounters {
+        &self.counters
+    }
+
     /// The published outputs under `key`, marked as used this pull.
     pub fn get(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
         lock(&self.keyed).get_and_mark_used(key)

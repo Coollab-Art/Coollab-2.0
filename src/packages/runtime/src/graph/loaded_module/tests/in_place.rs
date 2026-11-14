@@ -3,6 +3,7 @@
 //! (`225-Ownership and In-Place Writes.md`). The images a chain starts from get textures seeded into the
 //! store's free list, so a test can tell them apart without holding them.
 
+use crate::Counter;
 use super::*;
 use crate::image_data::upload_spec;
 use crate::operations::{
@@ -28,6 +29,8 @@ fn two_passes_chained_through_one_attachment_write_one_texture() {
     let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
     assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
+    assert_eq!(textures.counted.get(Counter::GpuTextureCopies), 0);
+    assert!(textures.counted.get(Counter::InPlaceWrites) > 0);
 }
 
 /// The first pass has two readers, one per output: each output is handed
@@ -191,6 +194,10 @@ fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
     let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
     assert_eq!(textures.state.as_ref(), Some(&textures.seeded[0]));
+    // Exactly the copy the state's reference makes necessary, and the op
+    // that made it named.
+    assert_eq!(textures.counted.get(Counter::GpuTextureCopies), 1);
+    assert!(!textures.counted.by_op_kind(Counter::GpuTextureCopies).is_empty());
 }
 
 /// An output its last reader reads on two pins is not handed over: one pin
@@ -405,6 +412,8 @@ struct ChainTextures {
     /// The bytes of the textures the frame created: none when every write
     /// went in place.
     created_bytes: u64,
+    /// What the frame counted.
+    counted: crate::CounterSnapshot,
 }
 
 /// One frame of `function`, whose images of the `seeds` specs are given
@@ -424,7 +433,9 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
     };
     let bytes_before = runtime.memory_caps_and_use().1.vram;
     let mut blackboard = system_blackboard();
+    let counted_before = runtime.counters();
     let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let counted = runtime.counters().since(&counted_before);
     let state = simulation
         .state
         .states
@@ -450,5 +461,6 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
         state_pixels,
         seeded,
         created_bytes,
+        counted,
     }
 }

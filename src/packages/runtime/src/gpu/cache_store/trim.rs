@@ -1,3 +1,4 @@
+use crate::counters::Counter;
 use super::open_frame::SuspendedFrames;
 use super::pool::{FreeLists, PooledAllocation};
 use super::{CacheStore, Entry, MemoryBytes};
@@ -57,6 +58,9 @@ impl CacheStore {
                 }
                 evicted
             };
+            if evicted.is_some() {
+                self.counters().add(Counter::Evictions, 1);
+            }
             // Outside the lock: the last holder of an allocation returns it
             // to the pool, which the next line drops.
             drop(evicted);

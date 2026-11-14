@@ -1,4 +1,5 @@
 use crate::gpu::cache_store::KeyAsked;
+use crate::counters::Counter;
 use crate::gpu::frame_encoder::padded_bytes_per_row;
 use crate::prelude::*;
 use image::GenericImageView;
@@ -212,6 +213,7 @@ impl ImageData {
             (ImageContent::Gpu(texture), _)
                 if texture.is_uniquely_held() && texture.spec().allows(required) =>
             {
+                ctx.frame.count(Counter::InPlaceWrites);
                 Ok(ImageData { key, ..self })
             }
             (ImageContent::Gpu(texture), WriteMode::Update) => Ok(ImageData::from_gpu(
@@ -226,6 +228,7 @@ impl ImageData {
                     && required.format == self.color_space.default_texture_format()
                     && self.existing_upload(ctx).is_none() =>
             {
+                ctx.frame.count(Counter::InPlaceWrites);
                 self.uploaded_into_writable(cpu, key, required, ctx)
             }
             (ImageContent::Cpu(_), WriteMode::Update) => {
@@ -699,6 +702,7 @@ fn submit_gpu_readback(
     texture: &PooledTexture,
 ) -> Result<PendingReadback> {
     let size = texture.spec().size;
+    ctx.frame.count(Counter::Readbacks);
 
     // Copy to our texture to make sure it's in the right format
     let staging_texture = ctx.acquire_texture(&TextureSpec {
@@ -776,6 +780,7 @@ fn copied(
         verify_blittable(source.format(), required.format, features)?;
     }
     let destination = ctx.acquire_texture(&writable_spec(source.spec(), required, features))?;
+    ctx.frame.count(Counter::GpuTextureCopies);
     if copies_directly {
         ctx.frame.encoder().copy_texture_to_texture(
             source.as_image_copy(),

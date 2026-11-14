@@ -18,6 +18,7 @@ use crate::jobs::{JobStatus, ModeKind, Placeholder};
 use crate::prelude::*;
 use std::borrow::Cow;
 use std::collections::HashSet;
+use crate::counters::Counter;
 use crate::op_profiler::{OpOutcome, OpSample, SampleId};
 use std::time::Duration;
 use utils::lock;
@@ -214,6 +215,15 @@ impl<'a> CallPull<'a> {
             plan.is_root[op.0] && (pull == PullKind::Step || !operations[op.0].is_sink())
         };
         let (ops_to_run, needed) = self.ops_to_run(wanted, shared);
+        let cache_hits = needed
+            .iter()
+            .zip(&ops_to_run)
+            .zip(&self.ops)
+            .filter(|((needed, runs), pulled)| {
+                **needed && !**runs && matches!(pulled.status, OpStatus::Current(_))
+            })
+            .count();
+        shared.store.counters().add(Counter::CacheHits, cache_hits as u64);
         self.needed = needed;
         let result = (|| {
             for (index, &runs) in ops_to_run.iter().enumerate() {
@@ -847,7 +857,11 @@ impl<'a> CallPull<'a> {
             .frame
             .is_timing()
             .then(|| shared.frame.set_timing_owner(Some(self.sample_id(op))));
+        let kind_before = shared
+            .frame
+            .set_current_op_kind(Some(<&'static str>::from(operation)));
         let ran = self.execute_inline_or_job(module, state.reborrow(), op, key, shared);
+        shared.frame.set_current_op_kind(kind_before);
         if let Some(owner_before) = owner_before {
             shared.frame.set_timing_owner(owner_before);
         }
@@ -861,6 +875,7 @@ impl<'a> CallPull<'a> {
             }
         }
         lock(&state.read().executed).push((self.path.clone(), op));
+        shared.store.counters().add(Counter::OpsExecuted, 1);
         self.ops[op.0].ran_for = started.map(|started| started.elapsed());
         self.remember_key(op, key);
         Ok(self.keep(

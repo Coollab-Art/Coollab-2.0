@@ -57,7 +57,11 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
     assert_eq!(outcome_of(first, 1), OpOutcome::CacheHit);
     assert_eq!(outcome_of(first, 0), OpOutcome::NotPulled);
 
+    let counted_before = runtime.counters();
     let second = profiled_step(&mut runtime, &mut simulation, &mut blackboard, &mut profiler);
+    let counted = runtime.counters().since(&counted_before);
+    assert_eq!(counted.get(crate::Counter::OpsExecuted), 0);
+    assert!(counted.get(crate::Counter::CacheHits) > 0);
     assert_eq!(outcome_of(second, 2), OpOutcome::CacheHit);
     assert!(
         second.iter().all(|sample| sample.outcome != OpOutcome::Executed),
@@ -105,4 +109,17 @@ fn two_calls_of_one_function_give_two_samples() {
         .collect();
     assert_eq!(state_writes.len(), 2, "{samples:?}");
     assert_ne!(state_writes[0].id.call_path, state_writes[1].id.call_path);
+}
+
+/// wgpu counts only with its `counters` feature: without it, every number
+/// of the report is zero.
+#[test]
+fn the_memory_report_counts_what_a_frame_holds() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(module_of(color_at_render_size(red()))).unwrap();
+    let image = step_and_render(&mut runtime, &mut simulation, &mut system_blackboard());
+    runtime.to_gpu_texture(&image).unwrap();
+    let report = runtime.gpu_memory_report();
+    // Not `textures`: some backends leave that count at zero.
+    assert!(report.texture_bytes > 0 && report.buffers > 0, "{report:?}");
 }

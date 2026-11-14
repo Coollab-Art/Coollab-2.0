@@ -1,0 +1,46 @@
+//! What the GPU holds, as wgpu counts it: live objects and their memory, and
+//! the allocator's view where the backend sub-allocates.
+
+/// A snapshot of wgpu's own counters (its `counters` feature).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GpuMemoryReport {
+    pub buffers: u64,
+    pub textures: u64,
+    pub texture_views: u64,
+    pub bind_groups: u64,
+    pub render_pipelines: u64,
+    pub compute_pipelines: u64,
+    pub shader_modules: u64,
+    pub samplers: u64,
+    pub buffer_bytes: u64,
+    pub texture_bytes: u64,
+    pub memory_allocations: u64,
+    /// What the allocations use and what the blocks they live in reserve:
+    /// fragmentation shows as the gap. `None` on a backend that does not
+    /// sub-allocate.
+    pub allocated_bytes: Option<u64>,
+    pub reserved_bytes: Option<u64>,
+}
+
+impl GpuMemoryReport {
+    pub(crate) fn of(device: &wgpu::Device) -> Self {
+        let hal = device.get_internal_counters().hal;
+        let count = |counter: &wgpu::wgt::InternalCounter| u64::try_from(counter.read()).unwrap_or(0);
+        let allocator = device.generate_allocator_report();
+        Self {
+            buffers: count(&hal.buffers),
+            textures: count(&hal.textures),
+            texture_views: count(&hal.texture_views),
+            bind_groups: count(&hal.bind_groups),
+            render_pipelines: count(&hal.render_pipelines),
+            compute_pipelines: count(&hal.compute_pipelines),
+            shader_modules: count(&hal.shader_modules),
+            samplers: count(&hal.samplers),
+            buffer_bytes: count(&hal.buffer_memory),
+            texture_bytes: count(&hal.texture_memory),
+            memory_allocations: count(&hal.memory_allocations),
+            allocated_bytes: allocator.as_ref().map(|report| report.total_allocated_bytes),
+            reserved_bytes: allocator.as_ref().map(|report| report.total_reserved_bytes),
+        }
+    }
+}
