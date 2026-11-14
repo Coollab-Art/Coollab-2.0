@@ -99,8 +99,8 @@ pub struct EditorEnvironment {
     #[cfg(not(target_arch = "wasm32"))]
     pub library_events: LibraryEvents,
     /// What records the timing scopes, for the profiler's window and
-    /// commands. `None` without a log.
-    pub scope_recorder: Option<ScopeRecorder>,
+    /// commands: the log's, installed with its subscriber.
+    pub scope_recorder: ScopeRecorder,
     pub scene_library: SceneLibrary,
     /// Whether the library files under `scene_library`'s folders are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with

@@ -22,10 +22,11 @@ pub fn show_debug_views(
     show_window(&TASKS_MONITOR, ctx, commands, |ui, commands| {
         show_tasks_monitor(ui, tasks, commands);
     });
-    let recording = profiler.window_recording(PROFILER_SCOPE_TIMINGS.is_on());
-    show_window(&PROFILER_SCOPE_TIMINGS, ctx, commands, |ui, _| {
-        show_profiler_scope_timings(ui, recording);
-    });
+    if let Some(report) = profiler.window_report(PROFILER_SCOPE_TIMINGS.is_on()) {
+        show_window(&PROFILER_SCOPE_TIMINGS, ctx, commands, |ui, _| {
+            show_profiler_scope_timings(ui, report);
+        });
+    }
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::CollapsingHeader::new("Settings").show(ui, |ui| ctx.settings_ui(ui));

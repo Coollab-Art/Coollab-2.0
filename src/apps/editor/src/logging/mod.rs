@@ -58,7 +58,9 @@ use tracing_subscriber::layer::SubscriberExt;
 #[cfg(not(target_arch = "wasm32"))]
 use tracing_subscriber::util::SubscriberInitExt;
 #[cfg(not(target_arch = "wasm32"))]
-use tracing_subscriber::filter::{FilterExt, filter_fn};
+use tracing_subscriber::filter::{FilterExt, FilterFn, filter_fn};
+#[cfg(not(target_arch = "wasm32"))]
+use tracing::Metadata;
 #[cfg(not(target_arch = "wasm32"))]
 use tracing_subscriber::{Layer, fmt};
 use tracing_subscriber::{Registry, reload};
@@ -137,7 +139,7 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
     // `Layer::and_then`, not `Option::and_then`: both are optional layers.
     let log = Layer::and_then(stdout, file)
         .and_then(forward::ForwardLibraryEvents(library_events.clone()))
-        .with_filter(filter.and(filter_fn(|metadata| metadata.is_event())));
+        .with_filter(filter.and(events_only()));
     let scope_recorder = ScopeRecorder::new();
     tracing_subscriber::registry()
         .with(log)
@@ -207,6 +209,13 @@ pub fn set_verbose(on: bool) {
         // Fails only if the subscriber is gone, at exit.
         let _ = handle.reload(filter(on));
     }
+}
+
+/// What the log's layers add to their filter: events only, since a span is a
+/// timing scope, which only the scope recorder enables (`232-Timing Scopes.md`).
+#[cfg(not(target_arch = "wasm32"))]
+fn events_only() -> FilterFn<impl Fn(&Metadata<'_>) -> bool> {
+    filter_fn(|metadata| metadata.is_event())
 }
 
 fn filter(verbose: bool) -> EnvFilter {

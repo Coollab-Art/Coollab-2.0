@@ -14,25 +14,35 @@ pub use start_recording::StartRecording;
 pub use stop_recording::StopRecording;
 pub use stop_recording_and_write_trace::StopRecordingAndWriteTrace;
 
-use crate::command::{Availability, CommandContext};
-use benchmark::Recording;
+use crate::command::{Availability, CommandContext, CommandOutput};
+use benchmark::{Recording, ScopeReport};
+use utils::{OptionExt, Result, ResultExt};
 
 /// Available while the commands' recording is under way.
-fn recording_availability(ctx: &CommandContext) -> Availability {
-    match recording(ctx) {
-        Ok(_) => Availability::Available,
-        Err(reason) => Availability::Unavailable { reason },
+fn require_recording(ctx: &CommandContext) -> Availability {
+    match ctx.profiler.command_recording {
+        Some(_) => Availability::Available,
+        None => Availability::Unavailable {
+            reason: "no recording under way: start one with `profiler.start_recording`".to_owned(),
+        },
     }
 }
 
-/// The commands' recording, or why there is none.
-fn recording<'a>(ctx: &'a CommandContext) -> Result<&'a Recording, String> {
-    if ctx.profiler.recorder.is_none() {
-        return Err(NO_RECORDER.to_owned());
-    }
-    ctx.profiler.command_recording.as_ref().ok_or_else(|| {
-        "no recording under way: start one with `profiler.start_recording`".to_owned()
-    })
+fn recording<'a>(ctx: &'a CommandContext) -> Result<&'a Recording> {
+    ctx.profiler
+        .command_recording
+        .as_ref()
+        .internal_context("no recording under way, which the command's availability refuses")
 }
 
-const NO_RECORDER: &str = "this editor records no scopes: it has no log";
+fn take_recording(ctx: &mut CommandContext) -> Result<Recording> {
+    ctx.profiler
+        .command_recording
+        .take()
+        .internal_context("no recording under way, which the command's availability refuses")
+}
+
+fn report_json(report: &ScopeReport) -> Result<CommandOutput> {
+    let json = serde_json::to_value(report).internal_context("a scope report does not serialize")?;
+    Ok(CommandOutput::Json(json))
+}

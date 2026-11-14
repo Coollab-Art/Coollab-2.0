@@ -1,4 +1,3 @@
-use super::NO_RECORDER;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -6,7 +5,7 @@ use crate::command::{
 use benchmark::Trace;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{OptionExt, Result};
+use utils::Result;
 
 /// Starts timing every scope - each frame, executed op, task slice and
 /// compile phase - until `profiler.stop_recording`.
@@ -21,33 +20,19 @@ pub struct StartRecording {
 
 impl Command for StartRecording {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let recorder = ctx
-            .profiler
-            .recorder
-            .as_ref()
-            .internal_context("profiler.start_recording ran without a recorder, which its availability refuses")?;
-        let trace = if self.with_trace {
-            Trace::Keep
-        } else {
-            Trace::Skip
-        };
-        ctx.profiler.command_recording = Some(recorder.start(trace));
+        let recording = ctx.profiler.recorder.start(Trace::keep_if(self.with_trace));
+        ctx.profiler.command_recording = Some(recording);
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.profiler.recorder.is_none() {
-            return Availability::Unavailable {
-                reason: NO_RECORDER.to_owned(),
-            };
-        }
-        if ctx.profiler.command_recording.is_some() {
-            return Availability::Unavailable {
+        match ctx.profiler.command_recording {
+            Some(_) => Availability::Unavailable {
                 reason: "a recording is under way: end it with `profiler.stop_recording` first"
                     .to_owned(),
-            };
+            },
+            None => Availability::Available,
         }
-        Availability::Available
     }
 
     fn display_name(&self) -> String {

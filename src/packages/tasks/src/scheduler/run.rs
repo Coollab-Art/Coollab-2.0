@@ -85,16 +85,13 @@ impl Inner {
     pub(super) fn run_entry(&self, entry: Entry, resource: &mut dyn Any) {
         match entry {
             Entry::Future(runnable) => {
-                let record = runnable.metadata();
-                let _scope = tracing::info_span!("task", kind = record.policy.kind, task = record.id.0)
-                    .entered();
+                let _scope = task_scope(runnable.metadata());
                 self.poll_future(runnable);
             }
             // The closure catches what panics in it, the lane's scope
             // included, and answers its handle with it.
             Entry::Slice { task, slice, work } => {
-                let _scope =
-                    tracing::info_span!("task", kind = task.policy.kind, task = task.id.0).entered();
+                let _scope = task_scope(&task);
                 slice.began(self.now());
                 work(SliceRun {
                     cancelled: task.is_slice_cancelled(&slice),
@@ -193,4 +190,10 @@ fn worker_loop(inner: Weak<Inner>, lanes: Arc<Lanes>, lane: Lane) {
             }
         }
     }
+}
+
+/// The timing scope of one poll or slice: by its task's kind in the
+/// statistics, chained by its id in the trace (`guidelines/profiling.md`).
+fn task_scope(record: &Record) -> tracing::span::EnteredSpan {
+    tracing::info_span!("task", kind = record.policy.kind, task = record.id.0).entered()
 }

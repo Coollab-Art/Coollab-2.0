@@ -1,21 +1,16 @@
-use benchmark::{Recording, ScopeReport};
+use benchmark::ScopeReport;
 use std::time::Duration;
 
-/// The window's own recording, as `profiler.read_scope_timings` answers the
-/// commands': a row per scope and thread, the costliest first.
-pub fn show_profiler_scope_timings(ui: &mut egui::Ui, recording: Option<&Recording>) {
-    let Some(recording) = recording else {
-        ui.label("This editor records no scopes: it has no log.");
-        return;
-    };
+/// What the window's own recording measured, as `profiler.read_scope_timings`
+/// answers the commands': a row per scope and thread, the costliest first.
+pub fn show_profiler_scope_timings(ui: &mut egui::Ui, report: &ScopeReport) {
     // A recording moves while nothing else does: read it twice a second.
     ui.ctx().request_repaint_after(Duration::from_millis(500));
-    let report = recording.snapshot();
     ui.label(format!(
         "Recording for {:.1} s, since this window opened. A scope's time includes the scopes nested in it.",
         report.recorded_in_seconds
     ));
-    egui::ScrollArea::both().show(ui, |ui| show_table(ui, &report));
+    egui::ScrollArea::both().show(ui, |ui| show_table(ui, report));
 }
 
 fn show_table(ui: &mut egui::Ui, report: &ScopeReport) {

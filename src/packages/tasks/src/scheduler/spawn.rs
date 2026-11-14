@@ -61,7 +61,8 @@ impl Inner {
             on_quit: task.on_app_quit(),
             user_cancel: task.user_cancel(),
             key: key.as_ref().map(|(key, _)| key.clone()),
-            kind: kind_of::<T>(),
+            // A type's name, never what the user named (`232-Timing Scopes.md`).
+            kind: utils::short_type_name::<T>(),
         };
         if self.is_perform() && policy.in_perform == InPerform::Refuse {
             return Err(user_error!(
@@ -227,25 +228,5 @@ impl Inner {
             work,
         });
         slice
-    }
-}
-
-/// `T`'s name without its module path or generics: `PreviewCompile`
-/// (`232-Timing Scopes.md`).
-fn kind_of<T>() -> &'static str {
-    let name = std::any::type_name::<T>();
-    let name = name.split('<').next().unwrap_or(name);
-    name.rsplit("::").next().unwrap_or(name)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::kind_of;
-
-    #[test]
-    fn a_kind_drops_the_module_path_and_the_generics() {
-        struct Compile;
-        assert_eq!(kind_of::<Compile>(), "Compile");
-        assert_eq!(kind_of::<std::collections::HashMap<String, Vec<u8>>>(), "HashMap");
     }
 }

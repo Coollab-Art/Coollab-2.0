@@ -425,10 +425,7 @@ impl IrGraph {
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {
-        let name = std::any::type_name::<N>()
-            .split("::")
-            .last()
-            .unwrap_or("Unknown");
+        let name = utils::short_type_name::<N>();
         // Do not wrap atomic IrNodes in their own groups.
         let is_atomic = name == "IrNode";
 

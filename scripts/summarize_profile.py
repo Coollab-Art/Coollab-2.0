@@ -32,7 +32,7 @@ def main():
         name = thread.get("name", "?")
         if args.thread and args.thread not in name:
             continue
-        summarize_thread(profile, thread, strings, symbols, args.top, args.min_samples)
+        summarize_thread(profile, thread, name, strings, symbols, args.top, args.min_samples)
 
 
 def read_json(path):
@@ -66,23 +66,23 @@ class Symbols:
 
     def name(self, library_name, address):
         found = self.libraries.get((library_name or "").lower())
-        if found is None or address is None:
+        if found is None or address is None or address < 0:
             return None
         addresses, names = found
         index = bisect.bisect_right(addresses, address) - 1
         return names[index] if index >= 0 else None
 
 
-def summarize_thread(profile, thread, strings, symbols, top, min_samples):
+def summarize_thread(profile, thread, thread_name, strings, symbols, top, min_samples):
     samples = thread["samples"]
     stacks = samples["stack"]
     weights = samples.get("weight") or [1] * len(stacks)
     total = sum(weight for stack, weight in zip(stacks, weights) if stack is not None)
     if total < min_samples:
         return
-    frame_name = frame_namer(profile, thread, thread.get("stringArray", strings) or [], symbols)
+    frame_name = frame_namer(profile, thread, thread.get("stringArray", strings), symbols)
     self_counts, inclusive_counts = count_samples(thread["stackTable"], stacks, weights, frame_name)
-    print_summary(thread.get("name", "?"), total, self_counts, inclusive_counts, top)
+    print_summary(thread_name, total, self_counts, inclusive_counts, top)
 
 
 def frame_namer(profile, thread, strings, symbols):
@@ -107,10 +107,9 @@ def frame_namer(profile, thread, strings, symbols):
         if frame in names:
             return names[frame]
         func = frame_table["func"][frame]
-        name = strings[func_table["name"][func]] if strings else str(func)
+        name = strings[func_table["name"][func]] if strings is not None else str(func)
         library = library_name(func)
-        address = column(frame_table, "address", frame)
-        symbol = symbols.name(library, address) if address is not None and address >= 0 else None
+        symbol = symbols.name(library, column(frame_table, "address", frame))
         if symbol is not None:
             name = without_parameters(symbol)
         if library and (name.startswith("0x") or name.startswith("fun_")):
@@ -131,11 +130,14 @@ def column(table, key, index):
 def count_samples(stack_table, stacks, weights, frame_name):
     """Samples per function: where they were taken (self), and where they
     were anywhere on the stack (inclusive), a recursive function once."""
+    # Stacks repeat a lot: walk each distinct one once.
+    weight_by_stack = Counter()
+    for stack, weight in zip(stacks, weights):
+        if stack is not None:
+            weight_by_stack[stack] += weight
     self_counts = Counter()
     inclusive_counts = Counter()
-    for stack, weight in zip(stacks, weights):
-        if stack is None:
-            continue
+    for stack, weight in weight_by_stack.items():
         self_counts[frame_name(stack_table["frame"][stack])] += weight
         seen = set()
         while stack is not None:

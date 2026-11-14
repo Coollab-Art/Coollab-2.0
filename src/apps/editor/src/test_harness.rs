@@ -90,7 +90,7 @@ impl TestEditor {
             errors: Errors::default(),
             feedback_endpoint: None,
             library_events: LibraryEvents::default(),
-            scope_recorder: Some(log.scope_recorder.clone()),
+            scope_recorder: log.scope_recorder.clone(),
             scene_library: library(),
             load_library_files: false,
             server_port: None,

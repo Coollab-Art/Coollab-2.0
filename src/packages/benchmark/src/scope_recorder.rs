@@ -5,7 +5,7 @@
 //! a few nanoseconds. See `232-Timing Scopes.md`.
 
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -32,14 +32,32 @@ pub struct ScopeRecorder {
     shared: Arc<Shared>,
 }
 
-#[derive(Default)]
 struct Shared {
+    /// Tells this recorder's entries apart in a thread's cache, unlike an
+    /// address, which a later recorder can reuse.
+    id: u64,
     /// Whether any recording lives, read by the filter on every call site.
     is_recording: AtomicBool,
+    /// How many live recordings keep a trace: none, and a span neither
+    /// formats its fields nor reaches the thread parts on exit.
+    keeping_trace: AtomicUsize,
     recordings: Mutex<Vec<Arc<RecordingData>>>,
     /// Bumped whenever a recording starts or ends, so a thread knows its
     /// cached list of recordings is stale without taking the lock.
     generation: AtomicU64,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            is_recording: AtomicBool::new(false),
+            keeping_trace: AtomicUsize::new(0),
+            recordings: Mutex::new(Vec::new()),
+            generation: AtomicU64::new(0),
+        }
+    }
 }
 
 /// Whether a recording keeps every slice, for [`ScopeReport::chrome_trace`],
@@ -48,6 +66,12 @@ struct Shared {
 pub enum Trace {
     Keep,
     Skip,
+}
+
+impl Trace {
+    pub fn keep_if(keep: bool) -> Self {
+        if keep { Self::Keep } else { Self::Skip }
+    }
 }
 
 /// A recording under way, which ends when dropped or finished.
@@ -62,32 +86,33 @@ struct RecordingData {
     /// One part per thread that closed or left a span, each locked by its
     /// own thread only, except while a report reads it.
     threads: Mutex<Vec<Arc<Mutex<ThreadPart>>>>,
+    /// Counts past [`MAX_TRACE_SLICES`] too: beyond it, the trace was cut.
     trace_slice_count: AtomicUsize,
-    trace_truncated: AtomicBool,
 }
 
 /// What one thread measured for one recording.
 struct ThreadPart {
     thread: u64,
     thread_name: String,
-    statistics: HashMap<String, DurationHistogram>,
+    statistics: HashMap<Arc<str>, DurationHistogram>,
     trace_slices: Vec<TraceSlice>,
 }
 
-/// One stretch of a span between an enter and its exit.
+/// One stretch of a span between an enter and its exit, on its part's
+/// thread.
 #[derive(Clone, Debug)]
 struct TraceSlice {
-    scope: String,
-    fields: String,
+    scope: Arc<str>,
+    fields: Arc<str>,
     task: Option<u64>,
-    thread: u64,
     start_in_microseconds: f64,
     duration_in_microseconds: f64,
 }
 
 #[derive(Clone, Debug, Default)]
 struct TraceSlices {
-    slices: Vec<TraceSlice>,
+    /// Each with its thread.
+    slices: Vec<(u64, TraceSlice)>,
     thread_names: BTreeMap<u64, String>,
     truncated: bool,
 }
@@ -144,10 +169,11 @@ impl ScopeRecorder {
             trace,
             threads: Mutex::new(Vec::new()),
             trace_slice_count: AtomicUsize::new(0),
-            trace_truncated: AtomicBool::new(false),
         });
-        lock(&self.shared.recordings).push(data.clone());
-        self.shared.recordings_changed();
+        if trace == Trace::Keep {
+            self.shared.keeping_trace.fetch_add(1, Ordering::Relaxed);
+        }
+        self.shared.change_recordings(|recordings| recordings.push(data.clone()));
         Recording {
             shared: self.shared.clone(),
             data,
@@ -156,8 +182,12 @@ impl ScopeRecorder {
 }
 
 impl Shared {
-    fn recordings_changed(&self) {
-        let is_recording = !lock(&self.recordings).is_empty();
+    fn change_recordings(&self, change: impl FnOnce(&mut Vec<Arc<RecordingData>>)) {
+        let is_recording = {
+            let mut recordings = lock(&self.recordings);
+            change(&mut recordings);
+            !recordings.is_empty()
+        };
         self.generation.fetch_add(1, Ordering::Release);
         if self.is_recording.swap(is_recording, Ordering::Relaxed) != is_recording {
             tracing::callsite::rebuild_interest_cache();
@@ -169,7 +199,6 @@ impl Shared {
         thread_local! {
             static CACHE: RefCell<Vec<ThreadParts>> = const { RefCell::new(Vec::new()) };
         }
-        let key = std::ptr::from_ref(self) as usize;
         let generation = self.generation.load(Ordering::Acquire);
         // A span closed while the thread's locals are torn down, or by a
         // recorder re-entering its own layer, goes unrecorded rather than
@@ -178,18 +207,14 @@ impl Shared {
             let Ok(mut cache) = cache.try_borrow_mut() else {
                 return;
             };
-            let index = match cache.iter().position(|parts| parts.shared == key) {
-                Some(index) => index,
-                None => {
-                    cache.push(ThreadParts {
-                        shared: key,
-                        generation: u64::MAX,
-                        parts: Vec::new(),
-                    });
-                    cache.len() - 1
-                }
-            };
-            let Some(parts) = cache.get_mut(index) else {
+            if !cache.iter().any(|parts| parts.recorder == self.id) {
+                cache.push(ThreadParts {
+                    recorder: self.id,
+                    generation: u64::MAX,
+                    parts: Vec::new(),
+                });
+            }
+            let Some(parts) = cache.iter_mut().find(|parts| parts.recorder == self.id) else {
                 return;
             };
             if parts.generation != generation {
@@ -203,9 +228,7 @@ impl Shared {
 /// A thread's cached view of one recorder's live recordings, and its part
 /// of each.
 struct ThreadParts {
-    /// The recorder's address, telling apart the recorders of tests run on
-    /// one thread.
-    shared: usize,
+    recorder: u64,
     generation: u64,
     parts: Vec<(Arc<RecordingData>, Arc<Mutex<ThreadPart>>)>,
 }
@@ -253,45 +276,51 @@ impl Recording {
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        lock(&self.shared.recordings).retain(|data| !Arc::ptr_eq(data, &self.data));
-        self.shared.recordings_changed();
+        if self.data.trace == Trace::Keep {
+            self.shared.keeping_trace.fetch_sub(1, Ordering::Relaxed);
+        }
+        self.shared
+            .change_recordings(|recordings| recordings.retain(|data| !Arc::ptr_eq(data, &self.data)));
     }
 }
 
 impl RecordingData {
+    /// With `Trace::Keep`, takes the slices out: only [`Recording::finish`]
+    /// asks for them, as the recording ends.
     fn report(&self, trace: Trace) -> ScopeReport {
-        let mut by_scope_and_thread: HashMap<(String, String), DurationHistogram> = HashMap::new();
+        let mut by_scope_and_thread: HashMap<(Arc<str>, String), DurationHistogram> = HashMap::new();
         let mut slices = (trace == Trace::Keep).then(|| TraceSlices {
-            truncated: self.trace_truncated.load(Ordering::Relaxed),
+            truncated: self.trace_slice_count.load(Ordering::Relaxed) > MAX_TRACE_SLICES,
             ..TraceSlices::default()
         });
         for part in lock(&self.threads).iter() {
-            let part = lock(part);
-            let thread = thread_role(&part.thread_name);
+            let mut part = lock(part);
+            let thread = thread_role(&part.thread_name).to_owned();
             for (scope, histogram) in &part.statistics {
                 by_scope_and_thread
-                    .entry((scope.clone(), thread.to_owned()))
+                    .entry((scope.clone(), thread.clone()))
                     .or_default()
                     .merge(histogram);
             }
             if let Some(slices) = &mut slices {
                 slices.thread_names.insert(part.thread, part.thread_name.clone());
-                slices.slices.extend(part.trace_slices.iter().cloned());
+                let thread = part.thread;
+                slices
+                    .slices
+                    .extend(std::mem::take(&mut part.trace_slices).into_iter().map(|slice| (thread, slice)));
             }
         }
-        let milliseconds = |duration: Option<Duration>| {
-            duration.map_or(0.0, |duration| duration.as_secs_f64() * 1000.0)
-        };
+        let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
         let mut scopes: Vec<ScopeTiming> = by_scope_and_thread
             .into_iter()
             .map(|((scope, thread), histogram)| ScopeTiming {
-                scope,
+                scope: scope.to_string(),
                 thread,
                 count: histogram.count(),
-                total_in_milliseconds: milliseconds(Some(histogram.total())),
-                median_in_milliseconds: milliseconds(histogram.median()),
-                p95_in_milliseconds: milliseconds(histogram.quantile(0.95)),
-                max_in_milliseconds: milliseconds(Some(histogram.max())),
+                total_in_milliseconds: milliseconds(histogram.total()),
+                median_in_milliseconds: histogram.median().map_or(0.0, milliseconds),
+                p95_in_milliseconds: histogram.quantile(0.95).map_or(0.0, milliseconds),
+                max_in_milliseconds: milliseconds(histogram.max()),
             })
             .collect();
         scopes.sort_by(|a, b| b.total_in_milliseconds.total_cmp(&a.total_in_milliseconds));
@@ -319,56 +348,63 @@ impl ScopeReport {
     /// The recording's trace in the Chrome trace format, which
     /// ui.perfetto.dev opens: one slice per enter-exit of a span, and each
     /// task's slices chained as a flow, from thread to thread. `None` when the
-    /// recording kept no trace.
+    /// recording kept no trace. Written event by event: a long recording's
+    /// trace is large enough that a JSON tree of it would double its memory.
     pub fn chrome_trace(&self) -> Option<String> {
         let trace = self.trace.as_ref()?;
-        let mut events: Vec<Value> = trace
-            .thread_names
-            .iter()
-            .map(|(thread, name)| {
-                json!({"ph": "M", "name": "thread_name", "pid": 1, "tid": thread, "args": {"name": name}})
-            })
-            .collect();
-        let mut by_task: BTreeMap<u64, Vec<&TraceSlice>> = BTreeMap::new();
-        for slice in &trace.slices {
-            events.push(json!({
+        let mut out = String::from(r#"{"traceEvents":["#);
+        let mut first = true;
+        let mut push = |event: serde_json::Value| {
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            let _ = write!(out, "{event}");
+        };
+        for (thread, name) in &trace.thread_names {
+            push(json!({"ph": "M", "name": "thread_name", "pid": 1, "tid": thread, "args": {"name": name}}));
+        }
+        let mut by_task: BTreeMap<u64, Vec<(u64, &TraceSlice)>> = BTreeMap::new();
+        for (thread, slice) in &trace.slices {
+            push(json!({
                 "ph": "X",
-                "name": slice.scope,
+                "name": &*slice.scope,
                 "pid": 1,
-                "tid": slice.thread,
+                "tid": thread,
                 "ts": slice.start_in_microseconds,
                 "dur": slice.duration_in_microseconds,
-                "args": {"fields": slice.fields},
+                "args": {"fields": &*slice.fields},
             }));
             if let Some(task) = slice.task {
-                by_task.entry(task).or_default().push(slice);
+                by_task.entry(task).or_default().push((*thread, slice));
             }
         }
         for (task, mut slices) in by_task {
             if slices.len() < 2 {
                 continue;
             }
-            slices.sort_by(|a, b| a.start_in_microseconds.total_cmp(&b.start_in_microseconds));
+            slices.sort_by(|a, b| a.1.start_in_microseconds.total_cmp(&b.1.start_in_microseconds));
             let last = slices.len() - 1;
-            for (index, slice) in slices.iter().enumerate() {
+            for (index, (thread, slice)) in slices.into_iter().enumerate() {
                 let phase = match index {
                     0 => "s",
                     index if index == last => "f",
                     _ => "t",
                 };
-                events.push(json!({
+                push(json!({
                     "ph": phase,
                     "bp": "e",
                     "name": "task",
                     "cat": "task",
                     "id": task,
                     "pid": 1,
-                    "tid": slice.thread,
+                    "tid": thread,
                     "ts": slice.start_in_microseconds,
                 }));
             }
         }
-        Some(json!({"traceEvents": events, "truncated": trace.truncated}).to_string())
+        let _ = write!(out, r#"],"truncated":{}}}"#, trace.truncated);
+        Some(out)
     }
 }
 
@@ -402,10 +438,12 @@ struct RecorderLayer {
     shared: Arc<Shared>,
 }
 
-/// What a span keeps while it lives, in its extensions.
+/// What a span keeps while it lives, in its extensions. Shared strings, so
+/// each of its trace slices costs a reference count, not a copy.
 struct SpanTiming {
-    scope: String,
-    fields: String,
+    scope: Arc<str>,
+    /// Its other fields, formatted only while a recording keeps a trace.
+    fields: Arc<str>,
     task: Option<u64>,
     /// A recording started after it would count time from before it began:
     /// only those already under way get it.
@@ -422,18 +460,25 @@ where
         let Some(span) = context.span(id) else {
             return;
         };
-        let mut fields = SpanFields::default();
+        let mut fields = SpanFields {
+            keep_others: self.shared.keeping_trace.load(Ordering::Relaxed) > 0,
+            ..SpanFields::default()
+        };
         attributes.record(&mut fields);
-        let name = fields
-            .function_name
-            .unwrap_or_else(|| attributes.metadata().name().to_owned());
+        let metadata = attributes.metadata();
+        // `profiling`'s function scopes (wgpu's, egui's) are all named
+        // `function_scope`, with the function's name as their message.
+        let name = match fields.message {
+            Some(message) if metadata.name() == "function_scope" => message,
+            _ => metadata.name().to_owned(),
+        };
         let scope = match fields.kind {
             Some(kind) => format!("{name}: {kind}"),
             None => name,
         };
         span.extensions_mut().insert(SpanTiming {
-            scope,
-            fields: fields.others,
+            scope: scope.into(),
+            fields: fields.others.into(),
             task: fields.task,
             created_at: Instant::now(),
             busy: Duration::ZERO,
@@ -462,22 +507,21 @@ where
         };
         let took = entered_at.elapsed();
         timing.busy += took;
+        if self.shared.keeping_trace.load(Ordering::Relaxed) == 0 {
+            return;
+        }
         self.shared.with_thread_parts(|parts| {
             for (recording, part) in parts {
                 if recording.trace == Trace::Skip || entered_at < recording.started_at {
                     continue;
                 }
                 if recording.trace_slice_count.fetch_add(1, Ordering::Relaxed) >= MAX_TRACE_SLICES {
-                    recording.trace_truncated.store(true, Ordering::Relaxed);
                     continue;
                 }
-                let mut part = lock(part);
-                let thread = part.thread;
-                part.trace_slices.push(TraceSlice {
+                lock(part).trace_slices.push(TraceSlice {
                     scope: timing.scope.clone(),
                     fields: timing.fields.clone(),
                     task: timing.task,
-                    thread,
                     start_in_microseconds: (entered_at - recording.started_at).as_secs_f64() * 1e6,
                     duration_in_microseconds: took.as_secs_f64() * 1e6,
                 });
@@ -494,17 +538,12 @@ where
         };
         self.shared.with_thread_parts(|parts| {
             for (recording, part) in parts {
-                if timing.created_at < recording.started_at {
-                    continue;
-                }
-                let mut part = lock(part);
-                match part.statistics.get_mut(&timing.scope) {
-                    Some(histogram) => histogram.record(timing.busy),
-                    None => {
-                        let mut histogram = DurationHistogram::default();
-                        histogram.record(timing.busy);
-                        part.statistics.insert(timing.scope.clone(), histogram);
-                    }
+                if timing.created_at >= recording.started_at {
+                    lock(part)
+                        .statistics
+                        .entry(timing.scope.clone())
+                        .or_default()
+                        .record(timing.busy);
                 }
             }
         });
@@ -534,9 +573,10 @@ fn current_thread_id_and_name() -> (u64, String) {
 /// `task` chains the trace's slices, and the rest goes to the trace.
 #[derive(Default)]
 struct SpanFields {
+    keep_others: bool,
     kind: Option<String>,
     task: Option<u64>,
-    function_name: Option<String>,
+    message: Option<String>,
     others: String,
 }
 
@@ -557,9 +597,7 @@ impl Visit for SpanFields {
 
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
         match field.name() {
-            // `profiling`'s function scopes (wgpu's, egui's) are all named
-            // `function_scope`, with the function's name as their message.
-            "message" => self.function_name = Some(format!("{value:?}")),
+            "message" => self.message = Some(format!("{value:?}")),
             "kind" => self.kind = Some(format!("{value:?}")),
             name => self.push_other(name, format_args!("{value:?}")),
         }
@@ -568,6 +606,9 @@ impl Visit for SpanFields {
 
 impl SpanFields {
     fn push_other(&mut self, name: &str, value: impl std::fmt::Display) {
+        if !self.keep_others {
+            return;
+        }
         if !self.others.is_empty() {
             self.others.push(' ');
         }
@@ -578,6 +619,7 @@ impl SpanFields {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
     use tracing_subscriber::layer::SubscriberExt;
 
     fn with_recorder<T>(recorder: &ScopeRecorder, work: impl FnOnce() -> T) -> T {

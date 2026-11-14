@@ -1,11 +1,10 @@
-use super::{recording, recording_availability};
+use super::{recording, report_json, require_recording};
 use crate::command::{
-    Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
-    StaticRisk,
+    Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{Result, ResultExt, internal_error};
+use utils::Result;
 
 /// The statistics of the recording under way, per scope and thread: count,
 /// total, median, 95th percentile and max, in milliseconds, the scopes that
@@ -16,13 +15,11 @@ pub struct ReadScopeTimings;
 
 impl Command for ReadScopeTimings {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let report = recording(ctx).map_err(internal_error_refused)?.snapshot();
-        let json = serde_json::to_value(report).internal_context("a scope report does not serialize")?;
-        Ok(CommandOutput::Json(json).into())
+        Ok(report_json(&recording(ctx)?.snapshot())?.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        recording_availability(ctx)
+        require_recording(ctx)
     }
 
     fn display_name(&self) -> String {
@@ -36,9 +33,4 @@ impl Command for ReadScopeTimings {
 
 impl StaticRisk for ReadScopeTimings {
     const RISK: Risk = Risk::ReadOnly;
-}
-
-/// What its availability refused, reached anyway: a bug.
-pub(super) fn internal_error_refused(reason: String) -> utils::Error {
-    internal_error!("a profiler command ran although unavailable: {reason}")
 }

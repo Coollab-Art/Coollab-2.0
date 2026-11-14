@@ -1,14 +1,15 @@
 """Verify every `#[instrument]` in the Rust sources has `skip_all`.
 
-A timing scope's fields are formatted whenever a recording is under way
-(`guidelines/profiling.md`): without `skip_all`, `#[instrument]` formats every
-argument with `Debug`, which slows down what the recording measures and can
-put a user's paths in a performance report. Fields a scope needs are named
+A timing scope's fields go to the trace (`guidelines/profiling.md`): without
+`skip_all`, `#[instrument]` formats every argument with `Debug` while a
+recording keeps a trace, which slows down what it measures and can put a
+user's paths in a performance report. Fields a scope needs are named
 with `fields(..)`. `src-external/` and build outputs are not ours.
 
 From the repo root: `python scripts/check_instrument_skip_all.py`
 """
 
+import os
 import pathlib
 import re
 import sys
@@ -30,11 +31,18 @@ def attribute_text(source: str, start: int) -> str:
     return source[start:]
 
 
+def rust_files():
+    """Our Rust sources, without descending into build outputs."""
+    for folder, subfolders, files in os.walk(ROOT / "src"):
+        subfolders[:] = [name for name in subfolders if name != "target"]
+        for name in files:
+            if name.endswith(".rs"):
+                yield pathlib.Path(folder) / name
+
+
 def main() -> int:
     missing = []
-    for path in (ROOT / "src").rglob("*.rs"):
-        if "target" in path.parts:
-            continue
+    for path in rust_files():
         source = path.read_text(encoding="utf-8")
         for match in ATTRIBUTE_START.finditer(source):
             line_start = source.rfind("\n", 0, match.start()) + 1

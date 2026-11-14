@@ -5,7 +5,7 @@ use benchmark::ScopeRecorder;
 use std::sync::{Arc, Mutex};
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::Layer;
-use tracing_subscriber::filter::{FilterExt, filter_fn};
+use tracing_subscriber::filter::FilterExt;
 use tracing_subscriber::layer::SubscriberExt;
 use utils::lock;
 
@@ -52,7 +52,7 @@ impl LogCapture {
                     .event_format(LineFormat)
                     .with_ansi(false)
                     .with_writer(buffer.clone())
-                    .with_filter(super::filter(false).and(filter_fn(|metadata| metadata.is_event()))),
+                    .with_filter(super::filter(false).and(super::events_only())),
             )
             .with(scope_recorder.layer());
         Self {

@@ -53,7 +53,7 @@ use colored::Colorize;
 use fs::remove_files_if;
 use reference_files::verify_no_orphan_references;
 use run_tests::{TestRunConfig, run_tests};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 use utils::{ImageSize, ResultExt, plural_suffix};
@@ -293,24 +293,25 @@ fn start_recording_scopes(args: &Args) -> Option<Recording> {
     let recorder = ScopeRecorder::new();
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(recorder.layer()))
         .expect("the tests app installs no other subscriber");
-    let trace = if args.trace_out.is_some() {
-        Trace::Keep
-    } else {
-        Trace::Skip
-    };
-    Some(recorder.start(trace))
+    Some(recorder.start(Trace::keep_if(args.trace_out.is_some())))
 }
 
 fn write_recorded_scopes(recording: Recording, args: &Args) {
     let report = recording.finish();
     if let Some(path) = &args.scope_timings_out {
         let json = serde_json::to_string_pretty(&report).expect("a scope report serializes");
-        std::fs::write(path, json).expect("--scope-timings-out names a writable file");
+        write_output(path, json.as_bytes());
         println!("Scope timings written to {}", path.display());
     }
     if let Some(path) = &args.trace_out {
         let trace = report.chrome_trace().expect("the recording kept its trace");
-        std::fs::write(path, trace).expect("--trace-out names a writable file");
+        write_output(path, trace.as_bytes());
         println!("Trace written to {}", path.display());
     }
+}
+
+/// Writes a file the run was asked for, creating its folder.
+fn write_output(path: &Path, bytes: &[u8]) {
+    utils::create_parent_folder(path).expect("the output's folder can be created");
+    utils::write_atomically(path, bytes).expect("the output file can be written");
 }

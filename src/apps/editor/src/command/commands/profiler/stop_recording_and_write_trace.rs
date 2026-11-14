@@ -1,10 +1,9 @@
-use super::read_scope_timings::internal_error_refused;
-use super::recording;
+use super::{report_json, take_recording};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use benchmark::{ScopeReport, Trace};
+use benchmark::{Recording, Trace};
 use derivative::Derivative;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -27,26 +26,22 @@ pub struct StopRecordingAndWriteTrace {
 
 impl Command for StopRecordingAndWriteTrace {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let report = ctx
-            .profiler
-            .command_recording
-            .take()
-            .ok_or_else(|| internal_error_refused("no recording under way".to_owned()))?
-            .finish();
         let handle = ctx.tasks.spawn(WriteTrace {
             path: self.trace_out,
-            report,
+            recording: take_recording(ctx)?,
         })?;
         Ok(CommandCompletion::Pending(handle))
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match recording(ctx) {
-            Err(reason) => Availability::Unavailable { reason },
-            Ok(recording) if recording.trace() == Trace::Skip => Availability::Unavailable {
+        match &ctx.profiler.command_recording {
+            None => Availability::Unavailable {
+                reason: "no recording under way: start one with `profiler.start_recording { with_trace: true }`".to_owned(),
+            },
+            Some(recording) if recording.trace() == Trace::Skip => Availability::Unavailable {
                 reason: "this recording keeps no trace: start the next one `with_trace`, or end this one with `profiler.stop_recording`".to_owned(),
             },
-            Ok(_) => Availability::Available,
+            Some(_) => Availability::Available,
         }
     }
 
@@ -64,14 +59,15 @@ impl StaticRisk for StopRecordingAndWriteTrace {
     const RISK: Risk = Risk::Destructive;
 }
 
-/// Builds and writes the trace off the UI thread: it can be tens of
-/// megabytes.
+/// Ends the recording, and builds and writes its trace, off the UI thread:
+/// it can be tens of megabytes. The recording ends when the task runs, a
+/// moment after the command.
 #[derive(Derivative)]
 #[derivative(Debug)]
 struct WriteTrace {
     path: PathBuf,
     #[derivative(Debug = "ignore")]
-    report: ScopeReport,
+    recording: Recording,
 }
 
 impl Task for WriteTrace {
@@ -118,14 +114,12 @@ impl Task for WriteTrace {
     }
 
     async fn run(self, _task: TaskContext) -> Result<CommandOutput> {
-        let trace = self
-            .report
+        let report = self.recording.finish();
+        let trace = report
             .chrome_trace()
             .internal_context("a recording started with a trace finished without one")?;
         crate::files::write_file(&self.path, trace.as_bytes())
             .with_context(|| format!("writing the timing trace to {}", self.path.display()))?;
-        let statistics =
-            serde_json::to_value(&self.report).internal_context("a scope report does not serialize")?;
-        Ok(CommandOutput::Json(statistics))
+        report_json(&report)
     }
 }

@@ -83,3 +83,26 @@ mod tests {
         assert!(contains_keyword("FRAMEINDEX", "FRAMEINDEX"));
     }
 }
+
+/// `T`'s name without its module path or generics: `HashMap` for
+/// `std::collections::HashMap<String, Vec<u8>>`. For grouping by type, as
+/// the task statistics do; `std::any::type_name` is not stable across
+/// compiler versions, so never store it.
+pub fn short_type_name<T: ?Sized>() -> &'static str {
+    let name = std::any::type_name::<T>();
+    let name = name.split('<').next().unwrap_or(name);
+    name.rsplit("::").next().unwrap_or(name)
+}
+
+#[cfg(test)]
+mod short_type_name_tests {
+    use super::short_type_name;
+
+    #[test]
+    fn it_drops_the_module_path_and_the_generics() {
+        struct Compile;
+        assert_eq!(short_type_name::<Compile>(), "Compile");
+        // The generic's own path would otherwise be what is left.
+        assert_eq!(short_type_name::<std::collections::HashMap<String, Vec<u8>>>(), "HashMap");
+    }
+}

@@ -3,39 +3,55 @@
 //! `profiler.*` commands start and stop. Each is a recording of its own, so
 //! neither ends the other's.
 
-use benchmark::{Recording, ScopeRecorder, Trace};
+use benchmark::{Recording, ScopeRecorder, ScopeReport, Trace};
+use std::time::Duration;
+use web_time::Instant;
 
 pub struct Profiler {
-    /// `None` without a log: nothing records.
-    pub recorder: Option<ScopeRecorder>,
+    pub recorder: ScopeRecorder,
     /// The `profiler.*` commands', between `profiler.start_recording` and
     /// its stop.
     pub command_recording: Option<Recording>,
-    window_recording: Option<Recording>,
+    window: Option<WindowRecording>,
+}
+
+/// The window's recording, and what it measured when last read.
+struct WindowRecording {
+    recording: Recording,
+    report: ScopeReport,
+    read_at: Instant,
 }
 
 impl Profiler {
-    pub fn new(recorder: Option<ScopeRecorder>) -> Self {
+    pub fn new(recorder: ScopeRecorder) -> Self {
         Self {
             recorder,
             command_recording: None,
-            window_recording: None,
+            window: None,
         }
     }
 
-    /// The window's recording, started when it opens and ended when it
-    /// closes: called every frame, open or not.
-    pub fn window_recording(&mut self, is_window_open: bool) -> Option<&Recording> {
+    /// What the window's recording measured, read again twice a second: a
+    /// report merges every thread's statistics, too much for every frame.
+    /// The recording starts when the window opens and ends when it closes:
+    /// called every frame, open or not.
+    pub fn window_report(&mut self, is_window_open: bool) -> Option<&ScopeReport> {
         if !is_window_open {
-            self.window_recording = None;
+            self.window = None;
             return None;
         }
-        if self.window_recording.is_none() {
-            self.window_recording = self
-                .recorder
-                .as_ref()
-                .map(|recorder| recorder.start(Trace::Skip));
+        let window = self.window.get_or_insert_with(|| {
+            let recording = self.recorder.start(Trace::Skip);
+            WindowRecording {
+                report: recording.snapshot(),
+                recording,
+                read_at: Instant::now(),
+            }
+        });
+        if window.read_at.elapsed() >= Duration::from_millis(500) {
+            window.report = window.recording.snapshot();
+            window.read_at = Instant::now();
         }
-        self.window_recording.as_ref()
+        Some(&window.report)
     }
 }

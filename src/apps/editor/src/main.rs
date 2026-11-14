@@ -209,7 +209,8 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 scope_recorder: self
                     .logging
                     .as_ref()
-                    .map(|logging| logging.scope_recorder.clone()),
+                    .map(|logging| logging.scope_recorder.clone())
+                    .unwrap_or_default(),
                 scene_library,
                 load_library_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
