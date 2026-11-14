@@ -3,10 +3,10 @@
 //! the budgets checked against them. Dev-only: nothing shipped links it
 //! (`guidelines/profiling.md`).
 
-#![forbid(unsafe_code)]
-
+mod counting_allocator;
 mod report;
 mod statistics;
 
+pub use counting_allocator::*;
 pub use report::*;
 pub use statistics::*;

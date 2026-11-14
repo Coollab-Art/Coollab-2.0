@@ -46,6 +46,28 @@ pub struct TestMeasurements {
     /// A frame after that, as the app makes them: only what changed runs (an
     /// animated graph's time-dependent ops; a static one's next to nothing).
     pub steady_frame: Measurement,
+    pub memory: MemoryMeasurements,
+}
+
+/// What a test held, measured while it ran.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MemoryMeasurements {
+    /// The most heap held at once above what was held when the test began:
+    /// what the test itself needed, whatever earlier tests left.
+    pub heap_peak_bytes: u64,
+    /// Allocations a steady frame made, on average: close to none, and a jump
+    /// says something allocates per op per frame.
+    pub allocations_per_steady_frame: f64,
+    /// The most bytes of the textures and buffers we made, from their
+    /// descriptors: the same on every machine.
+    pub tracked_vram_peak_bytes: u64,
+    /// What the driver says it allocated, and reserved, where it
+    /// sub-allocates.
+    pub gpu_allocated_bytes: Option<u64>,
+    pub gpu_reserved_bytes: Option<u64>,
+    /// The process's resident memory when the test ended: what a user sees in
+    /// their task manager, the allocator and the driver included.
+    pub resident_bytes: u64,
 }
 
 /// One phase's samples, and what they say.
@@ -165,6 +187,21 @@ impl BenchmarkReport {
     }
 }
 
+/// This process's resident memory, in bytes: 0 where it can't be read.
+pub fn resident_bytes() -> u64 {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    let Ok(mut system) = System::new() else {
+        return 0;
+    };
+    let pid = Pid::from_u32(std::process::id());
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    system.process(pid).map_or(0, |process| process.memory())
+}
+
 impl MachineInfo {
     /// This machine, its GPU described by the caller (wgpu's adapter info).
     pub fn of_this_machine(gpu: String, gpu_backend: String, gpu_driver: String) -> Self {
@@ -232,6 +269,7 @@ mod tests {
                     cold_first_frame: one.clone(),
                     warm_first_frame: measurement.clone(),
                     steady_frame: measurement,
+                    memory: MemoryMeasurements::default(),
                 },
             )]),
         }

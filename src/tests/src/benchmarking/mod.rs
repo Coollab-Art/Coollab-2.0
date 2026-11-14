@@ -13,7 +13,8 @@ use crate::run_tests::{FRAME_DELTA, build_test_blackboard, test_output};
 use crate::test_definition::{TestDef, TestOutput, Variant};
 use crate::test_kind::Kind;
 use benchmark::{
-    BenchmarkReport, Change, MachineInfo, Measurement, TestMeasurements, median_interval,
+    BenchmarkReport, Change, MachineInfo, Measurement, MemoryMeasurements, TestMeasurements,
+    median_interval,
 };
 use clap::Parser;
 use colored::Colorize;
@@ -94,6 +95,8 @@ fn run() -> Result<()> {
             ..tasks::Config::default()
         })?,
         phase_budget: Duration::from_secs_f64(cli.phase_budget),
+        tracked_vram_peak_bytes: 0,
+        frame_allocations: 0,
     };
     let info = bench.runtime.gpu().adapter.get_info();
     let machine = MachineInfo::of_this_machine(
@@ -221,6 +224,11 @@ struct Bench {
     runtime: Runtime,
     tasks: Tasks,
     phase_budget: Duration,
+    /// The most VRAM the store held after a frame, since the variant began.
+    tracked_vram_peak_bytes: u64,
+    /// Allocations the frames made, from step to the GPU done - not the
+    /// statistics around them, which allocate plenty.
+    frame_allocations: u64,
 }
 
 impl Bench {
@@ -362,6 +370,9 @@ impl Bench {
         let mut profiler = OpProfiler::new();
 
         self.runtime.clear_caches();
+        self.tracked_vram_peak_bytes = 0;
+        crate::ALLOCATOR.reset_peak();
+        let heap_at_start = crate::ALLOCATOR.counts().live_bytes;
         let started = Instant::now();
         let mut simulation = self.runtime.instantiate(module.clone())?;
         let instantiate = started.elapsed();
@@ -381,9 +392,19 @@ impl Bench {
         })?;
 
         let mut simulation = warm_simulation.unwrap_or(simulation);
+        self.frame_allocations = 0;
         let (steady, steady_gpu) = self.repeat(|bench| {
             bench.timed_frame(&mut simulation, &mut blackboard, render_size, &mut profiler)
         })?;
+        let gpu_report = self.runtime.gpu_resource_report();
+        let memory = MemoryMeasurements {
+            heap_peak_bytes: (crate::ALLOCATOR.counts().peak_bytes - heap_at_start) as u64,
+            allocations_per_steady_frame: self.frame_allocations as f64 / steady.len().max(1) as f64,
+            tracked_vram_peak_bytes: self.tracked_vram_peak_bytes,
+            gpu_allocated_bytes: gpu_report.allocated_bytes,
+            gpu_reserved_bytes: gpu_report.reserved_bytes,
+            resident_bytes: benchmark::resident_bytes(),
+        };
 
         Ok(TestMeasurements {
             compile: Measurement::from_samples(&[compile], &[]),
@@ -394,6 +415,7 @@ impl Bench {
             ),
             warm_first_frame: Measurement::from_samples(&warm, &warm_gpu),
             steady_frame: Measurement::from_samples(&steady, &steady_gpu),
+            memory,
         })
     }
 
@@ -406,6 +428,7 @@ impl Bench {
         render_size: Option<ImageSize>,
         profiler: &mut OpProfiler,
     ) -> Result<(Duration, Option<Duration>)> {
+        let allocations_before = crate::ALLOCATOR.counts().allocations;
         let started = Instant::now();
         self.runtime
             .step_by::<Await>(
@@ -430,6 +453,10 @@ impl Bench {
         }
         self.runtime.wait_until_idle()?;
         let took = started.elapsed();
+        self.frame_allocations += crate::ALLOCATOR.counts().allocations - allocations_before;
+        self.tracked_vram_peak_bytes = self
+            .tracked_vram_peak_bytes
+            .max(self.runtime.memory_in_use().vram);
         self.runtime.poll_profiles(profiler)?;
         let gpu = [PullKind::Step, PullKind::Render]
             .iter()
@@ -481,12 +508,17 @@ fn print_row(label: &str, measurements: &TestMeasurements) {
             measurement.median_in_milliseconds, measurement.mad_in_milliseconds
         )
     };
+    let memory = &measurements.memory;
+    let megabytes = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     println!(
-        "  compile {:>8.2}  cold {:>8.2}  warm {}  steady {}  ms  {label}",
+        "  compile {:>8.2}  cold {:>8.2}  warm {}  steady {}  ms  heap {:>6.1}  vram {:>6.1}  MB  {:>6.1} allocs/frame  {label}",
         measurements.compile.median_in_milliseconds,
         measurements.cold_first_frame.median_in_milliseconds,
         cell(&measurements.warm_first_frame),
         cell(&measurements.steady_frame),
+        megabytes(memory.heap_peak_bytes),
+        megabytes(memory.tracked_vram_peak_bytes),
+        memory.allocations_per_steady_frame,
     );
 }
 

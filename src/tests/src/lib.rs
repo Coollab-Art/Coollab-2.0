@@ -41,6 +41,10 @@ mod test_kind;
 /// is a bug the suite must never let through quietly.
 pub use utils::{Error, Result};
 
+/// Counts the heap the tests hold, for the benchmark's memory numbers.
+#[global_allocator]
+static ALLOCATOR: benchmark::CountingAllocator = benchmark::CountingAllocator::new();
+
 /// What a failure prints: the one line, or everything (the backtrace too)
 /// for a bug in our own code, since a dev is the one reading.
 pub fn describe_error(error: &Error) -> String {

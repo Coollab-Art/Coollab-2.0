@@ -212,9 +212,15 @@ impl Runtime {
         GpuResourceReport::of(&self.wgpu.gpu.device)
     }
 
+    /// What the cache store holds, from the descriptors of what it made: the
+    /// same on every machine.
+    pub fn memory_in_use(&self) -> MemoryBytes {
+        self.store.bytes_in_use()
+    }
+
     /// What the cache store may hold now, measured, and what it holds.
     pub fn memory_caps_and_use(&mut self) -> (MemoryBytes, MemoryBytes) {
-        let in_use = self.store.bytes_in_use();
+        let in_use = self.memory_in_use();
         let caps = self.memory_budget.caps(&self.wgpu.gpu.adapter, in_use);
         (caps, in_use)
     }
