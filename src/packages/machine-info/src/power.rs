@@ -1,8 +1,8 @@
 //! Whether the machine may be throttling: a laptop on battery or in a
 //! power-saving mode runs 20% slower or more, and two runs then differ by
-//! more than any change we would measure. Kept out of `MachineInfo`: a
-//! machine on battery is still the same machine, whose runs compare
-//! (`234-Tests Benchmark.md`).
+//! more than any change we would measure. Kept out of a benchmark's
+//! `MachineInfo`: a machine on battery is still the same machine, whose runs
+//! compare (`234-Tests Benchmark.md`).
 
 use serde::{Deserialize, Serialize};
 use std::process::Command;

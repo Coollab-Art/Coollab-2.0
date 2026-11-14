@@ -724,11 +724,11 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "benchmark"
 version = "0.0.0"
 dependencies = [
+ "machine-info",
  "serde",
  "sysinfo",
  "toml",
  "utils",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1849,6 +1849,7 @@ dependencies = [
  "isf",
  "libc",
  "loro",
+ "machine-info",
  "okhsl",
  "opener",
  "pathdiff",
@@ -1866,7 +1867,6 @@ dependencies = [
  "serde_json",
  "skrifa 0.44.0",
  "sys-locale",
- "sysinfo",
  "tasks",
  "tempfile",
  "tokio",
@@ -4128,6 +4128,16 @@ name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
+
+[[package]]
+name = "machine-info"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "sysinfo",
+ "utils",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "matchers"
@@ -7148,6 +7158,7 @@ dependencies = [
  "indicatif",
  "isf",
  "json5",
+ "machine-info",
  "naga 30.0.1",
  "profiler",
  "profiling",

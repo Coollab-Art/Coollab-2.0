@@ -16,12 +16,13 @@ use crate::test_definition::TestDef;
 use crate::{Result, exit_code, move_to_crate_root, write_output};
 use ab::run_ab;
 use benchmark::{
-    BenchmarkReport, BuildProfile, Change, CountingAllocator, MachineInfo, PowerState,
-    SIGNIFICANCE_P_VALUE, SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
+    BenchmarkReport, BuildProfile, Change, CountingAllocator, MachineInfo, SIGNIFICANCE_P_VALUE,
+    SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
 };
 use budgets::{Metrics, record_budgets};
 use clap::Parser;
 use colored::Colorize;
+use machine_info::PowerState;
 use measure::TestIdentity;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

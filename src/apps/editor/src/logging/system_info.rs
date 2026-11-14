@@ -41,44 +41,35 @@ pub fn system_info() -> String {
     // report from elsewhere up with the release history.
     let _ = writeln!(out, "time zone: UTC{}", chrono::Local::now().format("%:z"));
     {
-        use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
-        let or_unknown = |result: Result<String, sysinfo::Error>| {
+        let or_unknown = |result: utils::Result<String>| {
             result.unwrap_or_else(|error| format!("unknown ({error})"))
         };
         let _ = writeln!(
             out,
-            "os: {} {} (kernel {}), {}",
-            or_unknown(System::name()),
-            or_unknown(System::os_version()),
-            or_unknown(System::kernel_version()),
+            "os: {} (kernel {}), {}",
+            or_unknown(machine_info::os_name_and_version()),
+            or_unknown(machine_info::kernel_version()),
             std::env::consts::ARCH
         );
-        let (cpu_brand, ram) = match System::new_with_specifics(
-            RefreshKind::nothing()
-                .with_cpu(CpuRefreshKind::nothing())
-                .with_memory(MemoryRefreshKind::nothing().with_ram()),
-        ) {
-            Ok(system) => (
-                system
-                    .cpus()
-                    .first()
-                    .map(|cpu| cpu.brand().trim().to_owned())
-                    .unwrap_or_else(|| "unknown".to_owned()),
-                format!(
-                    "{:.1} GiB",
-                    system.total_memory() as f64 / (1024.0 * 1024.0 * 1024.0)
-                ),
-            ),
-            Err(error) => (format!("unknown ({error})"), format!("unknown ({error})")),
-        };
         let _ = writeln!(
             out,
-            "cpu: {cpu_brand}, {} cores",
+            "cpu: {}, {} cores",
+            or_unknown(machine_info::cpu_brand()),
             std::thread::available_parallelism()
                 .map(|cores| cores.get())
                 .unwrap_or(0)
         );
-        let _ = writeln!(out, "ram: {ram}");
+        let ram = machine_info::total_ram_bytes()
+            .map(|bytes| format!("{:.1} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0)));
+        let _ = writeln!(out, "ram: {}", or_unknown(ram));
+        let power = machine_info::PowerState::of_this_machine();
+        let _ = writeln!(
+            out,
+            "power: {}",
+            power
+                .throttling_reason()
+                .unwrap_or("not throttled, as far as the OS tells")
+        );
     }
     let _ = writeln!(
         out,

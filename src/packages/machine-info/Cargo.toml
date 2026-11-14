@@ -1,0 +1,16 @@
+[package]
+edition = "2024"
+name = "machine-info"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+serde = {workspace = true, features = ["derive"]}
+sysinfo = {workspace = true}
+utils = {path = "../utils"}
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = {workspace = true, features = ["Win32_System_Power"]}
+
+[lints]
+workspace = true

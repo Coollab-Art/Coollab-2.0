@@ -3,11 +3,12 @@
 //! sample, and the machine it ran on, since timings from two machines are
 //! never compared.
 
-use crate::{Comparison, PowerState, compare, median, median_absolute_deviation, quantile};
+use crate::{Comparison, compare, median, median_absolute_deviation, quantile};
+use machine_info::PowerState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{Result, user_error};
 
 /// A whole run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -285,31 +286,13 @@ impl MachineInfo {
 
     /// This machine, its GPU described by the caller (wgpu's adapter info).
     pub fn of_this_machine(gpu: String, gpu_backend: String, gpu_driver: String) -> Result<Self> {
-        use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
-        let os = format!(
-            "{} {}",
-            System::name().context("reading the OS's name")?,
-            System::os_version().context("reading the OS's version")?
-        );
-        let system = System::new_with_specifics(
-            RefreshKind::nothing()
-                .with_cpu(CpuRefreshKind::nothing())
-                .with_memory(MemoryRefreshKind::nothing().with_ram()),
-        )
-        .context("reading the CPU and the RAM")?;
         Ok(Self {
             gpu,
             gpu_backend,
             gpu_driver,
-            cpu: system
-                .cpus()
-                .first()
-                .context("reading the CPU's name")?
-                .brand()
-                .trim()
-                .to_owned(),
-            os,
-            ram_bytes: system.total_memory(),
+            cpu: machine_info::cpu_brand()?,
+            os: machine_info::os_name_and_version()?,
+            ram_bytes: machine_info::total_ram_bytes()?,
         })
     }
 }

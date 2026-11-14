@@ -12,6 +12,7 @@ harness = false
 [dependencies]
 # Internal
 benchmark = {path = "../packages/benchmark"}
+machine-info = {path = "../packages/machine-info"}
 profiler = {path = "../packages/profiler"}
 compiler = {path = "../packages/compiler"}
 glsl-utils = {path = "../packages/glsl-utils"}

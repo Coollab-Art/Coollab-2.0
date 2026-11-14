@@ -70,7 +70,7 @@ chrono = {workspace = true}
 libc = {workspace = true}
 opener = {workspace = true, features = ["reveal"]}
 sys-locale = {workspace = true}
-sysinfo = {workspace = true}
+machine-info = {path = "../../packages/machine-info"}
 tracing-appender = {workspace = true}
 dirs = {workspace = true}
 rfd = {workspace = true}
