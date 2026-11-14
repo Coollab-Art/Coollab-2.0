@@ -1,9 +1,10 @@
-"""Verify the editor's log lists every package of the workspace as its own.
+"""Verify the editor's log lists every package of the workspace it links as its own.
 
 `OUR_TARGETS` in `src/apps/editor/src/logging/mod.rs` is what `log.verbose`
 turns on at `debug`: a package missing from it never shows its diagnostics,
 and nothing else notices. Proc-macro crates (`*_derive`) log nothing and are
-left out.
+left out, and so are the packages the editor doesn't link (the dev-only
+`benchmark`), whose lines it never sees.
 
 From the repo root: `python scripts/check_log_targets.py`
 """
@@ -20,15 +21,29 @@ NOT_CRATES = {"coollab"}
 
 
 def package_targets() -> set[str]:
+    """The editor and every workspace package it links, through path dependencies."""
     workspace = tomllib.loads((ROOT / "src/Cargo.toml").read_text(encoding="utf-8"))
+    members = {(ROOT / "src" / member).resolve() for member in workspace["workspace"]["members"]}
     targets = set()
-    for member in workspace["workspace"]["members"]:
-        if not (member.startswith("packages/") or member == "apps/editor"):
+    pending = [ROOT / "src/apps/editor"]
+    seen = set()
+    while pending:
+        folder = pending.pop().resolve()
+        if folder in seen:
             continue
-        manifest = tomllib.loads((ROOT / "src" / member / "Cargo.toml").read_text(encoding="utf-8"))
+        seen.add(folder)
+        if folder not in members:
+            continue
+        manifest = tomllib.loads((folder / "Cargo.toml").read_text(encoding="utf-8"))
         name = manifest["package"]["name"].replace("-", "_")
         if not name.endswith("_derive"):
             targets.add(name)
+        tables = [manifest.get("dependencies", {})]
+        tables += [target.get("dependencies", {}) for target in manifest.get("target", {}).values()]
+        for dependencies in tables:
+            for dependency in dependencies.values():
+                if isinstance(dependency, dict) and "path" in dependency:
+                    pending.append(folder / dependency["path"])
     return targets
 
 

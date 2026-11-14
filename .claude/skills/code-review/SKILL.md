@@ -10,7 +10,7 @@ Read [guidelines/GENERAL.md](../../../guidelines/GENERAL.md) in full, plus the o
 
 ## 1. Lints
 
-Run `cargo clippy --workspace --all-targets` from `src/` and fix every warning. Don't suppress a lint unless it is genuinely wrong for the case - fix it properly.
+Run `cargo clippy --workspace --all-targets` from `src/` and fix every warning. Don't suppress a lint unless it is genuinely wrong for the case - fix it properly. Then run every `scripts/check_*.py` from the repo root but `check_browser_build.py` (a browser build is left to CI): they are CI checks too, and a new package or a rewrapped comment trips them.
 
 Some lints are judgment calls - if the "fix" obscures intent, keep the original and `#[expect(clippy::<lint>, reason = "..")]`. Common offenders: `needless_range_loop`, `too_many_arguments` (don't bundle independent handles into a fake config struct), `derivable_impls` (settings structs keep explicit `Default` - see `guidelines/GENERAL.md`).
 

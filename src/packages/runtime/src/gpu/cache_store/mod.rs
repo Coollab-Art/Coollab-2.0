@@ -244,9 +244,10 @@ impl CacheStore {
     }
 
     /// Leaves the store as a fresh one, but for the pull and step it is in:
-    /// for a benchmark, which measures cold caches (`72-Benchmark Cache
-    /// Reset.md`, `234-Tests Benchmark.md`). Allocations still held elsewhere
-    /// live on, and are dropped rather than returned when they are released.
+    /// for a benchmark, which measures cold caches
+    /// (`72-Benchmark Cache Reset.md`, `234-Tests Benchmark.md`). Allocations
+    /// still held elsewhere live on, and are dropped rather than returned when
+    /// they are released.
     pub fn clear(&self) {
         let dropped = {
             let mut keyed = lock(&self.keyed);
