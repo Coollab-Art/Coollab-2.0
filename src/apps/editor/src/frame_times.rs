@@ -1,6 +1,7 @@
 //! What each frame of the editor took on the UI thread, phase by phase:
 //! always measured, the last seconds kept, for the `editor.frame_times`
-//! window and `profiler.read_frame_times`.
+//! window and `profiler.read_frame_times`
+//! (`238-Editor Frame Times and Bench.md`).
 
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};

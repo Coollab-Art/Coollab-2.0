@@ -3,7 +3,8 @@
 //! gesture - run headless in a `TestEditor`, each action sampled until its
 //! median is known to 2%, with the heap it took. Every sample goes to
 //! `--out` and is compared against `--compare`; each scenario's numbers can
-//! be verified against `budgets.toml` (`guidelines/profiling.md`).
+//! be verified against `budgets.toml` (`guidelines/profiling.md`). Why it is
+//! shaped so: `238-Editor Frame Times and Bench.md`.
 
 mod sampler;
 mod scenarios;

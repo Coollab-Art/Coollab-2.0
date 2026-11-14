@@ -106,3 +106,5 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Packages for every platform: a zip for Windows, a signed and notarized app for macOS (Apple Silicon and Intel in one download), and a Flatpak or a tarball for Linux
 - ✨ App icon on every platform, in the taskbar, the Dock and the Linux app menus
 - 🤏 If Coollab can't start, it says why in a message box instead of closing silently
+- 🤏 When your project is too heavy for your computer and the preview stays slow, a quiet message says which node costs the most; "Show performance", in the Debug menu, shows on every node what it costs the frame
+- 🤏 When Coollab's interface freezes for a moment, it says so and offers to send us what it was doing, so we can fix it

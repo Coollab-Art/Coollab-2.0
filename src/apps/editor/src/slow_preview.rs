@@ -1,6 +1,6 @@
 //! Whether the project is too heavy for this machine: the preview's frame
 //! rate stays low because of the preview itself, not because of our UI
-//! (`237-Node Costs.md`). A quiet status, never a prompt.
+//! (`238-Editor Frame Times and Bench.md`). A quiet status, never a prompt.
 
 use std::time::Duration;
 use web_time::Instant;
