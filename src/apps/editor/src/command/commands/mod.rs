@@ -25,6 +25,7 @@ pub mod process;
 pub mod profiler;
 pub mod project;
 pub mod render;
+pub mod runtime;
 pub mod scene;
 pub mod tasks;
 pub mod user_settings;

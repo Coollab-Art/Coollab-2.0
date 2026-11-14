@@ -43,3 +43,17 @@ pub fn total_ram_bytes() -> Result<u64> {
     .context("reading the RAM")?;
     Ok(system.total_memory())
 }
+
+/// This process's resident memory, in bytes, where the OS tells it: what the
+/// user sees in their task manager.
+pub fn resident_bytes() -> Option<u64> {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate};
+    let mut system = System::new().ok()?;
+    let pid = Pid::from_u32(std::process::id());
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_memory(),
+    );
+    system.process(pid).map(|process| process.memory())
+}

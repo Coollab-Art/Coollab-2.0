@@ -21,6 +21,7 @@ mod preview;
 mod profiler;
 mod project;
 mod quit;
+mod runtime;
 mod scenes;
 mod settings;
 mod sync;

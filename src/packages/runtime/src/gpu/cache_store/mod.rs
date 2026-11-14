@@ -17,7 +17,7 @@ use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
 use derivative::Derivative;
 use std::any::{Any, TypeId};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use tracing::debug;
 use utils::lock;
@@ -112,7 +112,7 @@ pub(crate) enum KeyAsked {
 }
 
 /// Bytes on the GPU and in RAM: what the store may hold, or what it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct MemoryBytes {
     pub vram: u64,
     pub ram: u64,
@@ -120,6 +120,26 @@ pub struct MemoryBytes {
 
 impl MemoryBytes {
     const ZERO: Self = Self { vram: 0, ram: 0 };
+}
+
+/// What the store holds, for whoever watches it grow: the resources window,
+/// `runtime.read_resources`.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct CacheReport {
+    /// The outputs its entries publish, by their kind (`Image`, `Shader`...).
+    pub outputs_by_kind: BTreeMap<&'static str, OutputsOfKind>,
+    pub entries: u64,
+    /// What is expensive to build and cheap to keep: pipelines, plans.
+    pub memos: u64,
+    /// Textures and buffers no one uses, kept for the next of their spec.
+    pub free_textures: u64,
+    pub free_buffers: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
+pub struct OutputsOfKind {
+    pub count: u64,
+    pub ram_bytes: u64,
 }
 
 impl CacheStore {
@@ -168,6 +188,29 @@ impl CacheStore {
             Some(_) | None => KeyAsked::FirstTime,
         };
         (keyed.get_and_mark_used(key), asked)
+    }
+
+    pub fn report(&self) -> CacheReport {
+        let mut report = CacheReport::default();
+        {
+            let keyed = lock(&self.keyed);
+            report.entries = keyed.entries.len() as u64;
+            report.memos = keyed.memos.len() as u64;
+            for data in keyed
+                .entries
+                .values()
+                .flat_map(|entry| &entry.outputs.outputs)
+            {
+                let outputs = report.outputs_by_kind.entry(data.into()).or_default();
+                outputs.count += 1;
+                outputs.ram_bytes += data.cpu_bytes();
+            }
+        }
+        let pool = lock(&self.pool);
+        let count = |lists: usize| lists as u64;
+        report.free_textures = count(pool.free_textures.values().map(VecDeque::len).sum());
+        report.free_buffers = count(pool.free_buffers.values().map(VecDeque::len).sum());
+        report
     }
 
     /// What the store's allocations take on the GPU, and its entries in RAM.

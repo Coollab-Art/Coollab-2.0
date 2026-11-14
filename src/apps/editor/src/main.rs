@@ -47,6 +47,7 @@ mod project;
 mod project_tab;
 mod quit;
 mod random;
+mod resource_monitor;
 mod runtime_jobs;
 mod scene_library;
 mod scope_recordings;

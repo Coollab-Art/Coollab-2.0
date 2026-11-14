@@ -9,9 +9,9 @@ use crate::run_tests::{advance, build_test_blackboard, compile_source};
 use crate::test_definition::{TestDef, TestOutput, Variant};
 use benchmark::{
     Measurement, MemoryMeasurements, TestMeasurements, in_milliseconds, median, median_interval,
-    resident_bytes,
 };
 use colored::Colorize;
+use machine_info::resident_bytes;
 use runtime::operations::prelude::Module;
 use runtime::{OpProfiler, PullKind, Simulation};
 use std::collections::{BTreeMap, BTreeSet};

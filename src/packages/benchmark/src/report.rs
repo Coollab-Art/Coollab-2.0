@@ -263,19 +263,6 @@ impl BenchmarkReport {
     }
 }
 
-/// This process's resident memory, in bytes, where the OS tells it.
-pub fn resident_bytes() -> Option<u64> {
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut system = System::new().ok()?;
-    let pid = Pid::from_u32(std::process::id());
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        true,
-        ProcessRefreshKind::nothing().with_memory(),
-    );
-    system.process(pid).map(|process| process.memory())
-}
-
 impl MachineInfo {
     /// The machine as far as timings go: its CPU, its GPU and the backend it
     /// runs. A driver or an OS update keeps the machine, and moves its timings

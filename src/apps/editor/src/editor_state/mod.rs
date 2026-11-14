@@ -38,8 +38,8 @@ use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
 
-use profiler::ScopeRecorder;
 use coollab_scenes::SceneLibrary;
+use profiler::ScopeRecorder;
 use runtime::{Runtime, Simulation, system_blackboard};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
@@ -62,12 +62,13 @@ use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview::PreviewTexture;
 use crate::preview_png::WindowCaptureSender;
-use crate::scope_recordings::ScopeRecordings;
 use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
+use crate::resource_monitor::ResourceMonitor;
 use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
+use crate::scope_recordings::ScopeRecordings;
 use crate::settings::{SaveSettingsFile, Settings};
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
@@ -222,6 +223,8 @@ pub struct EditorState {
     dialog_parent: Option<Arc<Window>>,
     log: Option<LogSession>,
     scope_recordings: ScopeRecordings,
+    /// What the GPU, the cache and the process hold, sampled all session.
+    resources: ResourceMonitor,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -429,6 +432,7 @@ impl EditorState {
             dialog_parent,
             log,
             scope_recordings: ScopeRecordings::new(scope_recorder),
+            resources: ResourceMonitor::new(),
             command_log: CommandLog::default(),
             device,
             queue,

@@ -65,6 +65,7 @@ impl EditorState {
             );
         }
 
+        self.resources.sample_if_due(&self.gpu_lane.runtime);
         self.refresh_project_watch();
         if self.quit.is_finishing() {
             self.end_session();
@@ -181,6 +182,7 @@ impl EditorState {
         let settings = &mut self.settings;
         let log = self.log.as_ref();
         let scope_recordings = &mut self.scope_recordings;
+        let resources = &self.resources;
         let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -210,7 +212,7 @@ impl EditorState {
                 });
             });
         });
-        debug_options::show_debug_views(ui.ctx(), commands, tasks, scope_recordings);
+        debug_options::show_debug_views(ui.ctx(), commands, tasks, scope_recordings, resources);
         show_progress_bars(ui, tasks, commands);
         show_errors_window(ui.ctx(), errors, commands);
         if let Some(server) = server
@@ -300,6 +302,7 @@ impl EditorState {
                 errors,
                 log,
                 scope_recordings,
+                resources,
                 &mut judging_ui,
                 projects,
                 origins,
@@ -338,6 +341,7 @@ impl EditorState {
             errors,
             log,
             scope_recordings,
+            resources,
             ui,
             projects,
             origins,

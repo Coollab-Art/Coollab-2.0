@@ -16,7 +16,7 @@ use values::prelude::Value;
 /// `Arc`-backed); the exception is `Value::String` / `Value::Path`, whose clone
 /// heap-allocates - acceptable in practice since these are typically small (might need to optimize later if it's a problem).
 /// See `85-IrGraph and OpList.md`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, strum::IntoStaticStr)]
 pub enum Data {
     Value(Value),
     Bytes(BytesData),

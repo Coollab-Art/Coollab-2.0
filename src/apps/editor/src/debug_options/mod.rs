@@ -7,6 +7,7 @@
 //! `185-Debug Options.md`.
 
 mod dummy_task;
+mod gpu_resources;
 mod menu;
 mod profiler_scope_timings;
 // Native only: a browser has no file to keep them in.
@@ -48,6 +49,9 @@ utils::debug_options! {
     /// task slice, each compile phase - while this window is open: count,
     /// median, 95th percentile and max per scope and thread.
     pub PROFILER_SCOPE_TIMINGS: Window = "profiler.scope_timings";
+    /// What the GPU, the cache store and the process hold, now and over the
+    /// session: a leak is a line that keeps rising.
+    pub GPU_RESOURCES: Window = "gpu.resources";
     /// Fail every compile with a pretend user error at the previewed node:
     /// the error over the preview, the node's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";

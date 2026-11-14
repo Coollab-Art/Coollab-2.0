@@ -1,10 +1,12 @@
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
+use super::gpu_resources::show_gpu_resources;
 use super::profiler_scope_timings::show_profiler_scope_timings;
 use super::tasks_monitor::show_tasks_monitor;
-use super::{EGUI_INSPECTION, PROFILER_SCOPE_TIMINGS, TASKS_MONITOR, label};
+use super::{EGUI_INSPECTION, GPU_RESOURCES, PROFILER_SCOPE_TIMINGS, TASKS_MONITOR, label};
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::Set;
+use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
 use utils::{DebugOption, DebugOptionKind};
 
@@ -14,6 +16,7 @@ pub fn show_debug_views(
     commands: &mut CommandQueue,
     tasks: &tasks::Tasks,
     scope_recordings: &mut ScopeRecordings,
+    resources: &ResourceMonitor,
 ) {
     #[cfg(debug_assertions)]
     if ctx.debug_on_hover() != EGUI_DEBUG_ON_HOVER.is_on() {
@@ -27,6 +30,9 @@ pub fn show_debug_views(
             show_profiler_scope_timings(ui, report);
         });
     }
+    show_window(&GPU_RESOURCES, ctx, commands, |ui, _| {
+        show_gpu_resources(ui, resources);
+    });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::CollapsingHeader::new("Settings").show(ui, |ui| ctx.settings_ui(ui));

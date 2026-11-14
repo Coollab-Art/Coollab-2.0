@@ -170,6 +170,8 @@ registry! {
     entry!(profiler::stop_recording::StopRecording),
     entry!(profiler::stop_recording_and_write_trace::StopRecordingAndWriteTrace),
     entry!(profiler::read_scope_timings::ReadScopeTimings),
+    entry!(runtime::read_counters::ReadCounters),
+    entry!(runtime::read_resources::ReadResources),
     entry!(help::about::About),
     entry!(feedback::open::Open),
     entry!(feedback::preview::Preview),

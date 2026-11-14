@@ -1,6 +1,6 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::counters::CounterSnapshot;
-use crate::gpu::cache_store::MemoryBytes;
+use crate::gpu::cache_store::{CacheReport, MemoryBytes};
 use crate::gpu::frame_encoder::new_staging_belt;
 use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::resource_report::GpuResourceReport;
@@ -227,6 +227,11 @@ impl Runtime {
     /// same on every machine.
     pub fn cache_bytes_in_use(&self) -> MemoryBytes {
         self.store.bytes_in_use()
+    }
+
+    /// What the cache store holds, by kind of output.
+    pub fn cache_report(&self) -> CacheReport {
+        self.store.report()
     }
 
     /// What the cache store may hold now, measured, and what it holds.

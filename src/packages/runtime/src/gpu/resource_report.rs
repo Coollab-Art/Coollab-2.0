@@ -2,7 +2,7 @@
 //! the allocator's view where the backend sub-allocates.
 
 /// A snapshot of wgpu's own counters (its `counters` feature).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 pub struct GpuResourceReport {
     pub buffers: u64,
     pub textures: u64,

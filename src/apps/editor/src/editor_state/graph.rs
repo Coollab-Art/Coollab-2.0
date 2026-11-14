@@ -518,6 +518,10 @@ impl PreviewSource for RuntimePreview<'_> {
             self.runtime.submit_image_readback(&preview_texture.image)?,
         ))
     }
+
+    fn counter_snapshot(&self) -> runtime::CounterSnapshot {
+        self.runtime.counter_snapshot()
+    }
 }
 
 /// What the preview's module was compiled from - see `EditorState::compile_key`.
