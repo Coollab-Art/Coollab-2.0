@@ -24,8 +24,8 @@ pub struct CallableScene {
     signature_warnings: Vec<Error>,
     source_hash: u64,
     /// Keyed by the scene's id and source hash, so two scenes of the same
-    /// content share one compile in flight. See `230-Scene Compiles as
-    /// Tasks.md`.
+    /// content share one compile in flight. See
+    /// `230-Scene Compiles as Tasks.md`.
     callee: Callee,
 }
 
