@@ -214,42 +214,18 @@ impl BenchmarkReport {
     /// the thresholds above. An error when the machines or the build profiles
     /// differ: their timings say nothing about the code.
     pub fn changes_since(&self, before: &BenchmarkReport) -> Result<Vec<Change>> {
-        if self.machine.identity() != before.machine.identity() {
-            return Err(user_error!(
-                "the runs come from two machines ({} and {}): their timings don't compare",
-                before.machine.identity(),
-                self.machine.identity()
-            )
-            .fix("compare runs measured on this machine"));
-        }
-        if self.build_profile != before.build_profile {
-            return Err(user_error!(
-                "the runs come from a {} and a {} build: their timings don't compare",
-                before.build_profile,
-                self.build_profile
-            )
-            .fix("compare runs built with the same profile"));
-        }
+        verify_comparable(
+            (&before.machine, before.build_profile),
+            (&self.machine, self.build_profile),
+        )?;
         let mut changes = Vec::new();
         for (test, after_test) in &self.tests {
             let Some(before_test) = before.tests.get(test) else {
                 continue;
             };
             for phase in Phase::REPEATED {
-                let (before_phase, after_phase) =
-                    (before_test.phase(phase), after_test.phase(phase));
-                let Some(comparison) = compare(
-                    &before_phase.samples_in_milliseconds(),
-                    &after_phase.samples_in_milliseconds(),
-                ) else {
-                    continue;
-                };
-                let change_in_milliseconds = (after_phase.median_in_milliseconds
-                    - before_phase.median_in_milliseconds)
-                    .abs();
-                if comparison.p_value < SIGNIFICANCE_P_VALUE
-                    && comparison.relative_change.abs() >= SMALLEST_RELATIVE_CHANGE
-                    && change_in_milliseconds >= SMALLEST_CHANGE_IN_MILLISECONDS
+                if let Some(comparison) =
+                    significant_change(before_test.phase(phase), after_test.phase(phase))
                 {
                     changes.push(Change {
                         test: test.clone(),
@@ -261,6 +237,94 @@ impl BenchmarkReport {
         }
         Ok(changes)
     }
+}
+
+/// A run of scenarios, each a timed action sampled again and again: the
+/// editor bench's (a frame while dragging, a startup).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScenarioReport {
+    pub machine: MachineInfo,
+    pub build_profile: BuildProfile,
+    pub power: PowerState,
+    pub scenarios: BTreeMap<String, ScenarioMeasurements>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScenarioMeasurements {
+    /// Each sample of its action.
+    pub time: Measurement,
+    /// The most heap held at once while it ran, above what was held when it
+    /// began.
+    pub heap_peak_bytes: u64,
+    /// The allocations one sample made, on average.
+    pub allocations_per_sample: f64,
+}
+
+/// A scenario that changed significantly between two runs.
+#[derive(Debug, Clone)]
+pub struct ScenarioChange {
+    pub scenario: String,
+    pub comparison: Comparison,
+}
+
+impl ScenarioReport {
+    /// The scenarios both runs measured that differ, by the thresholds
+    /// above; an error between two machines or build profiles, as
+    /// [`BenchmarkReport::changes_since`].
+    pub fn changes_since(&self, before: &ScenarioReport) -> Result<Vec<ScenarioChange>> {
+        verify_comparable(
+            (&before.machine, before.build_profile),
+            (&self.machine, self.build_profile),
+        )?;
+        Ok(self
+            .scenarios
+            .iter()
+            .filter_map(|(scenario, after)| {
+                let before = before.scenarios.get(scenario)?;
+                Some(ScenarioChange {
+                    scenario: scenario.clone(),
+                    comparison: significant_change(&before.time, &after.time)?,
+                })
+            })
+            .collect())
+    }
+}
+
+/// Timings from two machines, or two build profiles, say nothing about the
+/// code.
+fn verify_comparable(
+    (before_machine, before_profile): (&MachineInfo, BuildProfile),
+    (after_machine, after_profile): (&MachineInfo, BuildProfile),
+) -> Result<()> {
+    if after_machine.identity() != before_machine.identity() {
+        return Err(user_error!(
+            "the runs come from two machines ({} and {}): their timings don't compare",
+            before_machine.identity(),
+            after_machine.identity()
+        )
+        .fix("compare runs measured on this machine"));
+    }
+    if after_profile != before_profile {
+        return Err(user_error!(
+            "the runs come from a {before_profile} and a {after_profile} build: their timings don't compare"
+        )
+        .fix("compare runs built with the same profile"));
+    }
+    Ok(())
+}
+
+/// How `after` differs from `before`, when it does by the thresholds above.
+fn significant_change(before: &Measurement, after: &Measurement) -> Option<Comparison> {
+    let comparison = compare(
+        &before.samples_in_milliseconds(),
+        &after.samples_in_milliseconds(),
+    )?;
+    let change_in_milliseconds =
+        (after.median_in_milliseconds - before.median_in_milliseconds).abs();
+    (comparison.p_value < SIGNIFICANCE_P_VALUE
+        && comparison.relative_change.abs() >= SMALLEST_RELATIVE_CHANGE
+        && change_in_milliseconds >= SMALLEST_CHANGE_IN_MILLISECONDS)
+        .then_some(comparison)
 }
 
 impl MachineInfo {

@@ -2,9 +2,11 @@
 //! a deliberate act - `--update-budgets`, with its reason in the commit
 //! message - never drift nobody noticed.
 
+use colored::Colorize;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use utils::{Result, ResultExt};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use utils::{Result, ResultExt, user_error};
 
 /// A metric more than this far below its budget can lower it: headroom an
 /// optimization freed would otherwise absorb later growth.
@@ -99,6 +101,19 @@ impl Budgets {
         toml::from_str(text).context("the budgets don't parse")
     }
 
+    /// The budgets in `file`, none when it does not exist yet.
+    pub fn read(file: &Path) -> Result<Self> {
+        match utils::read_file(file)? {
+            Some(bytes) => Self::from_toml(&String::from_utf8_lossy(&bytes))
+                .with_context(|| format!("reading {}", file.display())),
+            None => Ok(Self::default()),
+        }
+    }
+
+    pub fn write(&self, file: &Path) -> Result<()> {
+        utils::write_atomically(file, self.to_toml().as_bytes())
+    }
+
     /// One table per group, one line per metric: a raised budget reads as a
     /// one-line diff.
     pub fn to_toml(&self) -> String {
@@ -142,6 +157,64 @@ impl Budgets {
             .or_default()
             .insert(group.to_owned(), budgets);
     }
+}
+
+/// Prints each budget over or lowerable, and the budgets proposed for the
+/// groups that have none; fails when one is over. `measured_once` are the
+/// groups whose second measure failed.
+pub fn report_verdicts(
+    verdicts: &[MetricVerdict],
+    section: &str,
+    proposed_budgets: Option<&Budgets>,
+    measured_once: &BTreeSet<String>,
+    budgets_file: &Path,
+) -> Result<()> {
+    let mut over = 0;
+    for verdict in verdicts {
+        let MetricVerdict {
+            group,
+            metric,
+            measured,
+            verdict,
+        } = verdict;
+        match verdict {
+            Verdict::Over(budget) => {
+                over += 1;
+                let once = if measured_once.contains(group) {
+                    " (measured once: its second measure failed)"
+                } else {
+                    ""
+                };
+                println!(
+                    "  {}  {group}  {metric}: {measured:.2}, its budget {:.2} (+{:.0}% allowed){once}",
+                    "OVER BUDGET".red(),
+                    budget.value,
+                    budget.tolerance * 100.0
+                );
+            }
+            Verdict::Lowerable(budget) => println!(
+                "  {group}  {metric}: {measured:.2}, {:.0}% under its budget {:.2}: `--update-budgets` can lower it",
+                (1.0 - measured / budget.value) * 100.0,
+                budget.value
+            ),
+            Verdict::Within | Verdict::Unbudgeted => {}
+        }
+    }
+    if let Some(proposed_budgets) = proposed_budgets {
+        // On CI, nobody can run `--update-budgets` on its machine: the table
+        // to paste is right here.
+        println!(
+            "No budget yet for some groups in section '{section}': `--update-budgets` records them, or add to {}:\n{}",
+            budgets_file.display(),
+            proposed_budgets.to_toml()
+        );
+    }
+    if over > 0 {
+        return Err(user_error!("{over} budgets exceeded").fix(
+            "if the growth is deliberate, record it with `--update-budgets` and say why in the commit message; if CI's GPU driver changed, record the new numbers it printed",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -9,12 +9,10 @@ use super::measure::MeasuredRun;
 use crate::Result;
 use benchmark::{
     Budget, Budgets, BuildProfile, MachineInfo, MetricVerdict, Phase, TestMeasurements, Verdict,
-    spread_tolerance,
+    report_verdicts, spread_tolerance,
 };
-use colored::Colorize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use utils::{ResultExt, user_error};
 
 pub(super) const BUDGETS_FILE: &str = "budgets.toml";
 
@@ -162,80 +160,16 @@ pub(super) fn record_budgets(
     groups: &[&String],
     run: &MeasuredRun,
 ) -> Result<()> {
-    let mut budgets = read_budgets()?;
+    let mut budgets = Budgets::read(Path::new(BUDGETS_FILE))?;
     for group in groups {
         budgets.set_group(section, group, metrics.budgets(&run.tests_of(group)));
     }
-    utils::write_atomically(Path::new(BUDGETS_FILE), budgets.to_toml().as_bytes())?;
+    budgets.write(Path::new(BUDGETS_FILE))?;
     println!(
         "Budgets of {} groups recorded in {BUDGETS_FILE}, section '{section}'.",
         groups.len()
     );
     Ok(())
-}
-
-/// Prints each budget over or lowerable, and the budgets proposed for the
-/// groups that have none; fails when one is over. `measured_once` are the
-/// groups whose second measure failed.
-fn report_verdicts(
-    verdicts: &[MetricVerdict],
-    section: &str,
-    proposed_budgets: Option<&Budgets>,
-    measured_once: &BTreeSet<String>,
-) -> Result<()> {
-    let mut over = 0;
-    for verdict in verdicts {
-        let MetricVerdict {
-            group,
-            metric,
-            measured,
-            verdict,
-        } = verdict;
-        match verdict {
-            Verdict::Over(budget) => {
-                over += 1;
-                let once = if measured_once.contains(group) {
-                    " (measured once: its second measure failed)"
-                } else {
-                    ""
-                };
-                println!(
-                    "  {}  {group}  {metric}: {measured:.2}, its budget {:.2} (+{:.0}% allowed){once}",
-                    "OVER BUDGET".red(),
-                    budget.value,
-                    budget.tolerance * 100.0
-                );
-            }
-            Verdict::Lowerable(budget) => println!(
-                "  {group}  {metric}: {measured:.2}, {:.0}% under its budget {:.2}: `--update-budgets` can lower it",
-                (1.0 - measured / budget.value) * 100.0,
-                budget.value
-            ),
-            Verdict::Within | Verdict::Unbudgeted => {}
-        }
-    }
-    if let Some(proposed_budgets) = proposed_budgets {
-        // On CI, nobody can run `--update-budgets` on its machine: the table
-        // to paste is right here.
-        println!(
-            "No budget yet for some groups in section '{section}': `--update-budgets` records them, or add to {BUDGETS_FILE}:\n{}",
-            proposed_budgets.to_toml()
-        );
-    }
-    if over > 0 {
-        return Err(user_error!("{over} budgets exceeded").fix(
-            "if the growth is deliberate, record it with `--update-budgets` and say why in the commit message; if CI's GPU driver changed, record the new numbers it printed",
-        ));
-    }
-    Ok(())
-}
-
-fn read_budgets() -> Result<Budgets> {
-    match utils::read_file(Path::new(BUDGETS_FILE))? {
-        Some(bytes) => Budgets::from_toml(&String::from_utf8_lossy(&bytes))
-            .with_context(|| format!("reading {BUDGETS_FILE}")),
-        None => Ok(Budgets::default()),
-    }
 }
 
 impl Bench {
@@ -249,7 +183,7 @@ impl Bench {
         groups: &[&String],
         run: &MeasuredRun,
     ) -> Result<()> {
-        let budgets = read_budgets()?;
+        let budgets = Budgets::read(Path::new(BUDGETS_FILE))?;
         let verdicts_of = |run: &MeasuredRun, group: &str| {
             budgets.verdicts(section, group, &metrics.totals(&run.tests_of(group)))
         };
@@ -295,6 +229,7 @@ impl Bench {
             section,
             proposed_budgets.as_ref(),
             &measured_once,
+            Path::new(BUDGETS_FILE),
         )
     }
 }

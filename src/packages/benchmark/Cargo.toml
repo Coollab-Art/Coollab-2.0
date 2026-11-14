@@ -5,6 +5,7 @@ license = "BSL-1.0"
 publish = false
 
 [dependencies]
+colored = {workspace = true}
 machine-info = {path = "../machine-info"}
 serde = {workspace = true, features = ["derive"]}
 toml = {workspace = true}
