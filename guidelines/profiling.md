@@ -10,14 +10,20 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 - **Off, a scope costs a few nanoseconds**: the log's layers take events only, and the recorder's filter disables every span's call site until a recording starts (`a_scope_costs_next_to_nothing_while_nothing_records`). So the instrumentation ships in release builds.
 - **wgpu's and egui's own scopes** come through the `profiling` crate's `profile-with-tracing` feature, which the editor and the tests app enable.
 - **A scope's time is inclusive**: it counts the scopes nested in it.
+- **Every thread has a name**, which the statistics and the trace show it by: clippy refuses a bare `std::thread::spawn` (`clippy.toml`).
 
 ## Recording
 
-- **Editor**: the `profiler.scopes` debug window records while it is open; `profiler.start_recording { with_trace }`, `profiler.scopes` (the statistics so far) and `profiler.stop_recording { trace_out }` do the same over MCP.
-- **Tests app**: `cargo run -p tests -- --group <group> --profile-scopes scopes.json --trace-out trace.json`.
+- **Editor**: the `profiler.scope_timings` debug window records while it is open; `profiler.start_recording { with_trace }`, `profiler.scope_timings` (the statistics so far) and `profiler.stop_recording { trace_out }` do the same over MCP.
+- **Tests app**: `cargo run -p tests -- --group <group> --scope-timings-out scope_timings.json --trace-out trace.json`.
 - **The trace** is in the Chrome trace format: ui.perfetto.dev opens it with nothing to install, and it is plain JSON for a script (`"ph": "X"` slices, `"s"`/`"t"`/`"f"` flows per task).
 
 ## Sampling
 
 - Build with `--profile profiling` (release, with debug symbols, so samples name functions): `cargo build -p tests --profile profiling`.
-- Record with [samply](https://github.com/mstange/samply). On Windows it records through ETW, which needs an elevated terminal.
+- Record with [samply](https://github.com/mstange/samply) (`cargo install --locked samply`), **from the binary's folder**: the PDB path the linker writes into the binary is only its file name, which samply resolves against its working directory (`--symbol-dir` doesn't find it). On Windows samply drives xperf, from the Windows Performance Toolkit (a feature of the Windows ADK installer), and asks for administrator rights.
+  ```
+  cd src/target/profiling
+  samply record --save-only --unstable-presymbolicate -o <somewhere>/profile.json.gz -- ./tests.exe --group <group>
+  ```
+- **Read it as text**: `python scripts/summarize_profile.py <somewhere>/profile.json.gz` prints each thread's top functions by self and by inclusive time (`--thread`, `--top`, `--min-samples`). `samply load <file>` opens the same file in the Firefox Profiler, as a timeline and flame graph.
