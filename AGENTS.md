@@ -36,7 +36,7 @@ The instructions for first-time setup of the dev environment are in `GETTING_STA
 - `docs/` - long-form documentation (Coollab values, learning material, technology choices, gitmoji reference). Planned to be moved / merged into other files.
 - `communication/` - announcements, open-call submissions, press kits, etc., plus shared communication assets, brand wording, etc. Read `communication/README.md` for the folder layout and reusable templates; use the `/new-submission` skill to start a new submission.
 - `website/` - Docusaurus website (coollab-art.com). ALWAYS read `website/README.md` before editing the website, it contains style guidelines, build commands and gotchas.
-- `scripts/` - repo-wide checks that belong to no crate, runnable locally and from CI; each script's docstring says what it checks. `report_auto_loaded_context.py` is the exception that never fails: it measures `AGENTS.md` and `GENERAL.md` against their budget.
+- `scripts/` - repo-wide scripts that belong to no crate; each one's docstring says what it does. The `check_*` ones are checks, run locally and in CI; the others are tools a dev runs by hand.
 - `.github/workflows/` - GitHub Actions: the 3-OS test suite (`test.yml`), the release packages (`release-build.yml`, run by the tag `/release` pushes, packaging files in `src/apps/editor/app-resources/`) and the website deploy. See `guidelines/build-ci.md`.
 - `CHANGELOG.md` - what each version changed for users: Highlights, then All changes. `/end-session-recap` adds to its `Unreleased` section, `/release` turns that into a version, and a version's section is the description of its GitHub release.
 - `private/` - gitignored. Per-dev personal scraps (your own `wip.md`, etc.). Don't edit other devs' files in here.

@@ -31,6 +31,10 @@ cargo run -p tests -- --preview *2.5          # N times its own size (keeps aspe
 # Benchmark: setup (loading + compiling) and render time, reported separately
 cargo run -p tests -- --benchmark
 
+# Time every timing scope (op, task slice, compile phase) while the tests run:
+# statistics per scope and thread, and a Chrome trace (guidelines/profiling.md)
+cargo run -p tests -- --group atomic --scope-timings-out scope_timings.json --trace-out trace.json
+
 # Compare against a foreign reference set instead of refs/ (see below)
 cargo run -p tests -- --refs-override refs-gltf --group core
 

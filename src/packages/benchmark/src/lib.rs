@@ -1,5 +1,5 @@
 //! Measuring performance, shared by the apps that do: the editor (its
-//! profiler and the performance report) and the tests app (its benchmarks).
+//! profiler) and the tests app.
 //! See `guidelines/profiling.md`.
 
 #![forbid(unsafe_code)]
