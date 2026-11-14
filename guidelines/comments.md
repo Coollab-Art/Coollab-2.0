@@ -18,7 +18,7 @@ Doc comments describe *what* and *why*, not *how*. Implementation details go in 
 
 ## Module docs (`//!`)
 
-- **Each crate's entry point gets a `//!` block** (`lib.rs` for libraries, `main.rs` for apps) with one paragraph of orientation: what the crate or app is for, the main entry point or pattern, optional pointer to a relevant Post-Mortem - and nothing more. Not a usage / how-to-run guide, and not a feature or per-section rundown that duplicates the comments living next to the code.
+- **Each crate's entry point gets a `//!` block** (`lib.rs`, or `main.rs` for an app without a library) with one paragraph of orientation: what the crate or app is for, the main entry point or pattern, optional pointer to a relevant Post-Mortem - and nothing more. Not a usage / how-to-run guide, and not a feature or per-section rundown that duplicates the comments living next to the code.
 - **A non-entry module `//!` is optional and must earn its place** - say what the module is for conceptually, or surface a non-obvious relationship the code doesn't show (e.g. "generic compat lives in `glsl_utils::apply_foreign_glsl_fixes`"), and nothing more. Never list the module's own items or restate what each does - the code is that listing. Post-mortem pointers belong on the relevant function, not duplicated in the module header. If there's nothing to add beyond what the items already show, write no `//!` at all.
 
 ## Regular comments (`//`)

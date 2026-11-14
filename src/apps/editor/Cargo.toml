@@ -8,8 +8,22 @@ publish = false
 [features]
 video = ["runtime/video"]
 static-dxc = ["runtime/static-dxc"]
+# `TestEditor`, the whole editor run headless: for the editor bench.
+test-support = ["dep:egui_kittest", "dep:tempfile"]
+
+[lib]
+bench = false
+
+[[bin]]
+name = "editor"
+test = false
+bench = false
 
 [dependencies]
+# `test-support`: runs the whole editor UI headless (`test_harness`), each
+# test editor in its own user data folder.
+egui_kittest = {workspace = true, optional = true}
+tempfile = {workspace = true, optional = true}
 # Internal
 compiler = {path = "../../packages/compiler"}
 coollab-formats = {path = "../../packages/scene-formats/coollab"}
@@ -94,12 +108,11 @@ windows-sys = {workspace = true, features = ["Win32_System_Diagnostics_Debug", "
 winresource = {workspace = true}
 
 [dev-dependencies]
-# Runs the whole editor UI headless, for `test_harness`.
+# What `test-support` brings, for the editor's own tests.
 egui_kittest = {workspace = true}
+tempfile = {workspace = true}
 # Drives the MCP server in-process, as a client would.
 rmcp = {workspace = true, features = ["client"]}
-# Each test editor's own user data folder.
-tempfile = {workspace = true}
 # Reads the editor's own manifest, to check every crate of ours logs as one.
 toml = {workspace = true}
 tower = {workspace = true, features = ["util"]}

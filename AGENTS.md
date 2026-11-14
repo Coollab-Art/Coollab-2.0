@@ -62,7 +62,7 @@ Only create a new package when the code genuinely needs to be reused across mult
 
 ## Code Architecture
 
-Each crate's `lib.rs` (`main.rs` for an app) says what it is for; this is the map.
+Each crate's `lib.rs` (`main.rs` for an app without a library) says what it is for; this is the map.
 
 ### Three Big Components
 

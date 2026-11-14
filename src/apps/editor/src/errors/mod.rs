@@ -125,7 +125,7 @@ pub struct Errors {
     library_events_seen: std::collections::HashSet<u64>,
     /// Every report since the test harness last took them, so a test fails
     /// on an error it did not expect.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     unclaimed: Vec<Report>,
 }
 
@@ -283,7 +283,7 @@ impl Errors {
     }
 
     /// Every report since the last call, for the test harness.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_unclaimed(&mut self) -> Vec<Report> {
         std::mem::take(&mut self.unclaimed)
     }
@@ -344,7 +344,7 @@ impl Errors {
         while self.history.len() > HISTORY_KEPT {
             self.history.pop_front();
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.unclaimed.push(report.clone());
         report
     }

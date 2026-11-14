@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MASTERS = ROOT / "communication" / "brand" / "assets"
 OUTPUT = ROOT / "src" / "apps" / "editor" / "app-resources" / "icons"
-# Must match `APP_ID` in `src/apps/editor/src/main.rs`: Linux finds the icon by
+# Must match `APP_ID` in `src/apps/editor/src/lib.rs`: Linux finds the icon by
 # this name, through the `.desktop` file of the same name.
 APP_ID = "com.coollab_art.Coollab"
 

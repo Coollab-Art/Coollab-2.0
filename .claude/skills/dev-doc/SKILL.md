@@ -6,7 +6,7 @@ description: Create or edit developer documentation. Routes content to its canon
 
 `dev-doc` writes one of three narrow things:
 
-1. **Crate orientation** - one paragraph in the crate's entry point `//!` (`lib.rs` for libraries, `main.rs` for apps): what the crate or app is for, the main entry point or pattern, optional pointer to a Post-Mortem. Short. No file listings, no struct walks, no per-type descriptions.
+1. **Crate orientation** - one paragraph in the crate's entry point `//!` (`lib.rs`, or `main.rs` for an app without a library): what the crate or app is for, the main entry point or pattern, optional pointer to a Post-Mortem. Short. No file listings, no struct walks, no per-type descriptions.
 2. **Subsystem orientation** - same shape, for non-Rust subsystems: a paragraph at the top of `README.md` at the dir root.
 3. **Type / trait / function contract** - a `///` doc comment describing what callers can rely on.
 
@@ -34,7 +34,7 @@ An invariant our own type owns **does** belong here, on that type, even when it 
 
 Walk down this list; stop at the first match:
 
-1. **Is the content about a single Rust crate** (library or app - purpose, entry points, main pattern, what callers should know)? -> Write or edit the `//!` block at the top of the crate's entry point: `lib.rs` for libraries, `main.rs` for apps. Don't create a `README.md` in a Rust crate - splits the doc home in two.
+1. **Is the content about a single Rust crate** (library or app - purpose, entry points, main pattern, what callers should know)? -> Write or edit the `//!` block at the top of the crate's entry point: `lib.rs`, or `main.rs` for an app without a library. Don't create a `README.md` in a Rust crate - splits the doc home in two.
 2. **Is the content about a non-Rust subsystem** that has its own directory? -> Write or edit `README.md` at the root of that directory.
 3. **Is the content about a specific type, trait, function, or method**? -> Write or edit the `///` doc comment on that item (in the source file). For traits, document each method's contract on the method itself; for enums, document each variant.
 4. **Is the content genuinely cross-cutting** and doesn't belong to any one directory? -> **Stop and ask the user.** Describe what you have and where you considered putting it. The fallback location is intentionally undefined - we'd rather decide case-by-case than let an escape hatch grow into a centralized doc folder.

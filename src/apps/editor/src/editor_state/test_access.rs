@@ -9,7 +9,7 @@ use values::prelude::Value;
 use variables::prelude::VariableStore;
 
 /// What `test_harness` reads and does, which the editor itself never needs.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl EditorState {
     /// Runs `command` with the next frame's commands. The answer arrives once
     /// that frame has run.

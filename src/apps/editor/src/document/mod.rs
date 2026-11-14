@@ -20,7 +20,12 @@ mod projection;
 mod scene;
 mod scene_file;
 mod store;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "`TestEditor` takes a part; the rest serves the unit tests")
+)]
+#[expect(clippy::unwrap_used, reason = "test code, which may panic")]
 pub(crate) mod test_support;
 mod translation;
 

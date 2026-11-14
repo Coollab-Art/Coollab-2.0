@@ -69,7 +69,7 @@ impl ImageExportDialog {
         self.exporting.push((handle, path));
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_exporting(&self) -> bool {
         !self.exporting.is_empty()
     }

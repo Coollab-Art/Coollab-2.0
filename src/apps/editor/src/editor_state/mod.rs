@@ -27,7 +27,7 @@ mod project;
 mod project_files;
 mod sessions;
 mod shared_files;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod test_access;
 mod ui_automation;
 

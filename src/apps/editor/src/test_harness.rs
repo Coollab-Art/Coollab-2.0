@@ -57,6 +57,10 @@ pub struct TestEditor {
 }
 
 impl TestEditor {
+    #[expect(
+        clippy::new_without_default,
+        reason = "it starts a whole editor: no default value"
+    )]
     pub fn new() -> Self {
         Self::with_user_data(tempfile::tempdir().unwrap())
     }

@@ -214,7 +214,7 @@ impl Settings {
     }
 
     /// Whether a change is waiting to be saved.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_saving(&self) -> bool {
         self.user_saver.is_armed()
             || self.machine_saver.is_armed()
