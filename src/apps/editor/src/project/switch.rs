@@ -47,10 +47,6 @@ impl Task for SwitchProject {
         }
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     /// The user waits for the project to show.
     fn family(&self) -> Family {
         Family::Awaited

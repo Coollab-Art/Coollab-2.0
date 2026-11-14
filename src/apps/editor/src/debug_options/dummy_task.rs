@@ -21,10 +21,6 @@ impl Task for DummyTask {
         format!("Dummy task ({}s)", self.seconds)
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     fn family(&self) -> Family {
         Family::Background
     }

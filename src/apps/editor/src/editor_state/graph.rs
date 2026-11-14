@@ -91,10 +91,6 @@ impl Task for PreviewCompile {
         "Compile the preview".to_owned()
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     /// The preview shows a stale frame until it lands.
     fn family(&self) -> Family {
         Family::Awaited

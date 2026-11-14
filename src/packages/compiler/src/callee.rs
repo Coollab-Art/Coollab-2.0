@@ -162,10 +162,6 @@ impl Task for CompileCallee {
         format!("Compile {}", self.callee.name)
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     /// The build that starts it waits for it.
     fn family(&self) -> Family {
         Family::Awaited

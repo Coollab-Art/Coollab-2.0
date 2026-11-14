@@ -53,10 +53,6 @@ impl Task for Probe {
         self.name.to_owned()
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     fn family(&self) -> Family {
         self.family
     }

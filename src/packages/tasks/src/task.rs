@@ -134,6 +134,8 @@ pub struct TaskKey(pub String);
 /// Every policy method is required and has no default, so a new task cannot
 /// forget a property, and the policy is attached to the type rather than
 /// repeated at each spawn. The policy is read once, when the task is spawned.
+/// `kind` is the one default: a label for statistics, which schedules
+/// nothing.
 pub trait Task: Debug + Send + 'static {
     /// Awaiting it, or reading it with `TaskHandle::try_end`, clones it, since
     /// several handles may share one task ([`KeyPolicy::Dedup`]). An output
@@ -145,10 +147,11 @@ pub trait Task: Debug + Send + 'static {
     fn name(&self) -> String;
     /// What statistics and timing scopes group it by: the same for every
     /// task doing one kind of work, and never what the user named (a path, a
-    /// file). Most tasks are their type, `utils::short_type_name::<Self>()`;
-    /// a task running varied work names the work (a runtime job, its op's
-    /// kind).
-    fn kind(&self) -> &'static str;
+    /// file). Its type, unless one type runs varied work, which then names
+    /// the work (a runtime job, its op's kind) - see `guidelines/tasks.md`.
+    fn kind(&self) -> &'static str {
+        utils::short_type_name::<Self>()
+    }
     fn family(&self) -> Family;
     /// Where `run` is polled. Heavy work belongs in slices, not here: a
     /// `Main`-lane body runs on the UI thread.

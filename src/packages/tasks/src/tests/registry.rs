@@ -44,10 +44,6 @@ fn the_tasks_to_handle_before_quitting_sorts_live_tasks_by_their_policy() {
         fn name(&self) -> String {
             "export".to_owned()
         }
-
-        fn kind(&self) -> &'static str {
-            utils::short_type_name::<Self>()
-        }
         fn family(&self) -> Family {
             Family::Requested
         }

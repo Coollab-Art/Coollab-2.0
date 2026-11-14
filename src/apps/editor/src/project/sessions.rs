@@ -117,10 +117,6 @@ impl Task for StartWatchingSessions {
         "Start watching the project's other sessions".to_owned()
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     fn family(&self) -> Family {
         Family::Background
     }
@@ -206,10 +202,6 @@ impl Task for ReadSessions {
 
     fn name(&self) -> String {
         "Bring in the project's changes made elsewhere".to_owned()
-    }
-
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
     }
 
     /// What it brings in likely changes what is on screen.
@@ -333,10 +325,6 @@ impl Task for WriteHeartbeats {
 
     fn name(&self) -> String {
         "Tell the project's other sessions this one is here".to_owned()
-    }
-
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
     }
 
     fn family(&self) -> Family {
@@ -466,10 +454,6 @@ impl Task for SayGoodbye {
         "Tell the project's other sessions this one left".to_owned()
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     fn family(&self) -> Family {
         Family::Background
     }
@@ -534,10 +518,6 @@ impl Task for NoticeGoneSessions {
         "Notice the project's sessions that left".to_owned()
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     fn family(&self) -> Family {
         Family::Background
     }
@@ -599,10 +579,6 @@ impl Task for DeleteCovered {
 
     fn name(&self) -> String {
         "Tidy up the project's history".to_owned()
-    }
-
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
     }
 
     fn family(&self) -> Family {

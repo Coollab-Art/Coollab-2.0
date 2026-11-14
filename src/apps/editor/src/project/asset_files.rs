@@ -65,10 +65,6 @@ impl Task for CopyAssetFiles {
         "Copy the project's files".to_owned()
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     /// Until it is done, the nodes using them show no image.
     fn family(&self) -> Family {
         Family::Visible

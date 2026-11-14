@@ -92,10 +92,6 @@ impl Task for PickPath {
         format!("Pick {}", self.what)
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     /// The user is looking at the picker.
     fn family(&self) -> Family {
         Family::Awaited

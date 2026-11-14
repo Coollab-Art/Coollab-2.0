@@ -276,10 +276,6 @@ impl Task for FrameAnswer {
         self.what.clone()
     }
 
-    fn kind(&self) -> &'static str {
-        utils::short_type_name::<Self>()
-    }
-
     /// A client is waiting on it.
     fn family(&self) -> Family {
         Family::Awaited
