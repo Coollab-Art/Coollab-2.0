@@ -279,7 +279,7 @@ All fields are optional:
   an empty store). When to declare one: `guidelines/testing.md`.
 - `soak`: makes the frames before each of `frames` a soak - `every` frames, a
   cycle begins, setting the next of its `variables` and of its `sizes`
-  (`[width, height]`), and restarting the simulation with `restart: true` - and
+  (`{ width, height }`), and restarting the simulation with `restart: true` - and
   fails when anything the runtime holds (its GPU objects and their bytes, its
   cache store's entries and bytes) peaks higher in the soak's second half than
   in its first. A soak runs on an empty cache store.

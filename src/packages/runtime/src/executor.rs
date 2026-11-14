@@ -4,7 +4,7 @@ use crate::gpu::cache_store::MemoryBytes;
 use crate::gpu::frame_encoder::new_staging_belt;
 use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::resource_report::GpuResourceReport;
-use crate::gpu::resource_report::HeldResources;
+use crate::gpu::resource_report::{GpuAllocatorTotals, HeldResources};
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingReadback};
@@ -222,6 +222,12 @@ impl Runtime {
     /// What the GPU holds, as wgpu counts it.
     pub fn gpu_resource_report(&self) -> GpuResourceReport {
         GpuResourceReport::of(&self.wgpu.gpu.device)
+    }
+
+    /// What the driver's allocator holds, where the backend sub-allocates:
+    /// costlier than the counts, so asked apart.
+    pub fn gpu_allocator_totals(&self) -> Option<GpuAllocatorTotals> {
+        GpuAllocatorTotals::of(&self.wgpu.gpu.device)
     }
 
     /// What the cache store holds, from the descriptors of what it made: the

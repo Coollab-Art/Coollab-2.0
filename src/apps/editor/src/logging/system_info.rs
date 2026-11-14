@@ -60,7 +60,7 @@ pub fn system_info() -> String {
                 .unwrap_or(0)
         );
         let ram = machine_info::total_ram_bytes()
-            .map(|bytes| format!("{:.1} GiB", bytes as f64 / (1024.0 * 1024.0 * 1024.0)));
+            .map(|bytes| format!("{:.1} GiB", utils::in_gibibytes(bytes)));
         let _ = writeln!(out, "ram: {}", or_unknown(ram));
         let power = machine_info::PowerState::of_this_machine();
         let _ = writeln!(

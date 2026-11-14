@@ -66,8 +66,8 @@ fn soak_frames(
                 apply_variable_overrides(blackboard, variables)
                     .with_context(|| format!("applying the soak's variables on frame {frame}"))?;
             }
-            if let (Some(_), Some([width, height])) = (render_size, cycled(&soak.sizes, cycle)) {
-                cycled_size = Some(ImageSize::new(*width, *height)?);
+            if let (Some(_), Some(size)) = (render_size, cycled(&soak.sizes, cycle)) {
+                cycled_size = Some(*size);
             }
             if soak.restart {
                 simulation.restart();
@@ -89,20 +89,21 @@ fn cycled<T>(items: &[T], cycle: usize) -> Option<&T> {
 fn verify_plateau(samples: &[HeldResources]) -> Result<()> {
     let (first, second) = samples.split_at(samples.len() / 2);
     let peaks = |half: &[HeldResources]| {
-        let mut peaks: Vec<(&'static str, u64)> = Vec::new();
-        for gauges in half.iter().map(HeldResources::gauges) {
-            for (index, (name, value)) in gauges.into_iter().enumerate() {
-                match peaks.get_mut(index) {
-                    Some((_, peak)) => *peak = (*peak).max(value),
-                    None => peaks.push((name, value)),
-                }
-            }
-        }
-        peaks
+        half.iter()
+            .map(HeldResources::gauges)
+            .reduce(|peaks, gauges| {
+                std::array::from_fn(|index| {
+                    let ((name, peak), (_, value)) = (peaks[index], gauges[index]);
+                    (name, peak.max(value))
+                })
+            })
     };
-    let grown: Vec<String> = peaks(first)
+    let (Some(first), Some(second)) = (peaks(first), peaks(second)) else {
+        return Ok(());
+    };
+    let grown: Vec<String> = first
         .into_iter()
-        .zip(peaks(second))
+        .zip(second)
         .filter(|((_, first_peak), (_, second_peak))| second_peak > first_peak)
         .map(|((name, first_peak), (_, second_peak))| {
             format!(

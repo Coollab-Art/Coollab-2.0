@@ -65,7 +65,10 @@ impl EditorState {
             );
         }
 
-        self.resource_monitor.sample_if_due(&self.gpu_lane.runtime);
+        self.resource_monitor.sample_if_due(
+            &self.gpu_lane.runtime,
+            debug_options::RUNTIME_RESOURCES.is_on(),
+        );
         self.refresh_project_watch();
         if self.quit.is_finishing() {
             self.end_session();

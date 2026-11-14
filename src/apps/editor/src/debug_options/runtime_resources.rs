@@ -1,9 +1,9 @@
-use crate::resource_monitor::{ResourceMonitor, ResourceSample};
+use crate::resource_monitor::{HistoryPoint, ResourceMonitor, ResourceSample};
 use std::time::Duration;
 use utils::in_mebibytes;
 
-/// One value of a sample, over time; `None` where it is unknown.
-type Series = fn(&ResourceSample) -> Option<f64>;
+/// One value of the history, over time; `None` where it is unknown.
+type Series = fn(&HistoryPoint) -> Option<f64>;
 
 /// What the GPU, the cache store and the process hold now, and how it went
 /// over the last hour: a leak is a line that keeps rising.
@@ -17,20 +17,20 @@ pub fn show_runtime_resources(ui: &mut egui::Ui, monitor: &ResourceMonitor) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Over the last hour");
         let series: [(&str, Series); 5] = [
-            ("Textures (MiB)", |sample| {
-                Some(in_mebibytes(sample.held.gpu.texture_bytes))
+            ("Textures (MiB)", |point| {
+                Some(in_mebibytes(point.texture_bytes))
             }),
-            ("Buffers (MiB)", |sample| {
-                Some(in_mebibytes(sample.held.gpu.buffer_bytes))
+            ("Buffers (MiB)", |point| {
+                Some(in_mebibytes(point.buffer_bytes))
             }),
-            ("Cache store on the GPU (MiB)", |sample| {
-                Some(in_mebibytes(sample.held.cache.bytes.vram))
+            ("Cache store on the GPU (MiB)", |point| {
+                Some(in_mebibytes(point.cache_vram_bytes))
             }),
-            ("Cache store in RAM (MiB)", |sample| {
-                Some(in_mebibytes(sample.held.cache.bytes.ram))
+            ("Cache store in RAM (MiB)", |point| {
+                Some(in_mebibytes(point.cache_ram_bytes))
             }),
-            ("Process (MiB)", |sample| {
-                sample.process_resident_bytes.map(in_mebibytes)
+            ("Process (MiB)", |point| {
+                point.process_resident_bytes.map(in_mebibytes)
             }),
         ];
         for (name, read) in series {
@@ -72,13 +72,13 @@ fn show_now(ui: &mut egui::Ui, sample: &ResourceSample) {
             );
             row("Shader modules", gpu.shader_modules.to_string());
             row("Samplers", gpu.samplers.to_string());
-            if let (Some(allocated), Some(reserved)) = (gpu.allocated_bytes, gpu.reserved_bytes) {
+            if let Some(allocator) = sample.gpu_allocator {
                 row(
                     "Driver memory",
                     format!(
                         "{} used of {} reserved",
-                        format_mebibytes(allocated),
-                        format_mebibytes(reserved)
+                        format_mebibytes(allocator.allocated_bytes),
+                        format_mebibytes(allocator.reserved_bytes)
                     ),
                 );
             }
@@ -118,10 +118,11 @@ fn show_now(ui: &mut egui::Ui, sample: &ResourceSample) {
         });
 }
 
-/// One series over the kept samples, as a line, with its range; the samples
-/// where it is unknown left out.
+/// One series over the kept history, as a line, with its range; the points
+/// where it is unknown left out. A pixel column draws the highest of its
+/// points, so an hour costs what the window is wide.
 fn show_history(ui: &mut egui::Ui, name: &str, monitor: &ResourceMonitor, read: Series) {
-    let values: Vec<f64> = monitor.samples().iter().filter_map(read).collect();
+    let values: Vec<f64> = monitor.history().iter().filter_map(read).collect();
     let Some(&latest) = values.last() else {
         ui.label(format!("{name}: unknown"));
         return;
@@ -143,12 +144,18 @@ fn show_history(ui: &mut egui::Ui, name: &str, monitor: &ResourceMonitor, read: 
         ui.visuals().widgets.noninteractive.bg_stroke,
         egui::StrokeKind::Inside,
     );
-    if values.len() < 2 {
+    let columns = (rect.width() as usize).max(2);
+    let per_column = values.len().div_ceil(columns).max(1);
+    let peaks: Vec<f64> = values
+        .chunks(per_column)
+        .map(|chunk| chunk.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+        .collect();
+    if peaks.len() < 2 {
         return;
     }
     let range = (high - low).max(f64::EPSILON);
-    let step = rect.width() / (values.len() - 1) as f32;
-    let points: Vec<egui::Pos2> = values
+    let step = rect.width() / (peaks.len() - 1) as f32;
+    let points: Vec<egui::Pos2> = peaks
         .iter()
         .enumerate()
         .map(|(index, value)| {

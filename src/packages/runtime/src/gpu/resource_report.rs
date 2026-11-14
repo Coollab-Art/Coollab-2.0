@@ -11,11 +11,12 @@ pub struct HeldResources {
 }
 
 impl HeldResources {
-    /// Every count and byte total, named: what a soak watches for growth.
-    pub fn gauges(&self) -> Vec<(&'static str, u64)> {
+    /// Every count and byte total, named, always in this order: what a soak
+    /// watches for growth.
+    pub fn gauges(&self) -> [(&'static str, u64); 17] {
         let gpu = &self.gpu;
         let cache = &self.cache;
-        vec![
+        [
             ("buffers", gpu.buffers),
             ("textures", gpu.textures),
             ("texture views", gpu.texture_views),
@@ -26,6 +27,7 @@ impl HeldResources {
             ("samplers", gpu.samplers),
             ("buffer bytes", gpu.buffer_bytes),
             ("texture bytes", gpu.texture_bytes),
+            ("memory allocations", gpu.memory_allocations),
             ("cache entries", cache.entries),
             ("cache memos", cache.memos),
             ("cache bytes on the GPU", cache.bytes.vram),
@@ -50,12 +52,26 @@ pub struct GpuResourceReport {
     pub buffer_bytes: u64,
     pub texture_bytes: u64,
     pub memory_allocations: u64,
-    /// What the allocations use. `None`, as `reserved_bytes`, on a backend
-    /// that does not sub-allocate.
-    pub allocated_bytes: Option<u64>,
+}
+
+/// What the driver's allocator says, where the backend sub-allocates.
+/// Costlier than the counts: wgpu lists every allocation to sum them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct GpuAllocatorTotals {
+    /// What the allocations use.
+    pub allocated_bytes: u64,
     /// What the blocks the allocations live in reserve: fragmentation shows
     /// as the gap with `allocated_bytes`.
-    pub reserved_bytes: Option<u64>,
+    pub reserved_bytes: u64,
+}
+
+impl GpuAllocatorTotals {
+    pub(crate) fn of(device: &wgpu::Device) -> Option<Self> {
+        device.generate_allocator_report().map(|report| Self {
+            allocated_bytes: report.total_allocated_bytes,
+            reserved_bytes: report.total_reserved_bytes,
+        })
+    }
 }
 
 impl GpuResourceReport {
@@ -65,7 +81,6 @@ impl GpuResourceReport {
         // there is nothing truer to show for it than none.
         let count =
             |counter: &wgpu::wgt::InternalCounter| u64::try_from(counter.read()).unwrap_or(0);
-        let allocator = device.generate_allocator_report();
         Self {
             buffers: count(&hal.buffers),
             textures: count(&hal.textures),
@@ -78,10 +93,6 @@ impl GpuResourceReport {
             buffer_bytes: count(&hal.buffer_memory),
             texture_bytes: count(&hal.texture_memory),
             memory_allocations: count(&hal.memory_allocations),
-            allocated_bytes: allocator
-                .as_ref()
-                .map(|report| report.total_allocated_bytes),
-            reserved_bytes: allocator.as_ref().map(|report| report.total_reserved_bytes),
         }
     }
 }

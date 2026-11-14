@@ -250,16 +250,13 @@ impl TestEditor {
         self.run_boxed_command(Box::new(command))
     }
 
-    /// The same, with the command spelled as JSON - exactly what an agent
-    /// sends over MCP.
     /// Runs `command` and returns its JSON answer; panics on any other.
     pub fn run_command_json(&mut self, command: impl Command + 'static) -> serde_json::Value {
-        match self.run_command(command) {
-            Ok(CommandCompletion::Done(CommandOutput::Json(json))) => json,
-            _ => panic!("expected a JSON answer"),
-        }
+        json_answer(self.run_command(command))
     }
 
+    /// The same, with the command spelled as JSON - exactly what an agent
+    /// sends over MCP.
     pub fn run_command_from_json(
         &mut self,
         id: &str,
@@ -373,5 +370,13 @@ struct DeltaCollector(Arc<Mutex<egui::TexturesDelta>>);
 impl egui_kittest::TestRenderer for DeltaCollector {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
         lock(&self.0).append(std::mem::take(delta));
+    }
+}
+
+/// The JSON a command answered; panics on any other answer, saying which.
+pub fn json_answer(completion: Result<CommandCompletion>) -> serde_json::Value {
+    match completion {
+        Ok(CommandCompletion::Done(CommandOutput::Json(json))) => json,
+        other => panic!("expected a JSON answer, got {other:?}"),
     }
 }

@@ -4,20 +4,13 @@
 //! a report fails as unsent, which is the path the user can save it from.
 
 use super::{click_label, is_shown, place};
-use crate::command::{CommandCompletion, CommandOutput};
+use crate::command::CommandCompletion;
 use crate::feedback::{FeedbackKind, UnsentReport};
-use crate::test_harness::TestEditor;
+use crate::test_harness::{TestEditor, json_answer};
 use egui::Pos2;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 use utils::{ErrorKind, internal_error, unsupported_error};
-
-fn json_of(completion: CommandCompletion) -> serde_json::Value {
-    match completion {
-        CommandCompletion::Done(CommandOutput::Json(json)) => json,
-        other => panic!("expected JSON, got {other:?}"),
-    }
-}
 
 /// What an agent shows its user before asking: a bug report carries the
 /// project unless left out, feedback carries neither it nor a log.
@@ -26,10 +19,8 @@ fn a_preview_holds_what_would_be_sent() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
 
-    let bug = json_of(
-        editor
-            .run_command_from_json("feedback.preview", json!({ "message": "it broke" }))
-            .unwrap(),
+    let bug = json_answer(
+        editor.run_command_from_json("feedback.preview", json!({ "message": "it broke" })),
     );
     assert_eq!(bug["kind"], "bug");
     assert_eq!(
@@ -44,24 +35,16 @@ fn a_preview_holds_what_would_be_sent() {
             .is_some_and(|version| !version.is_empty())
     );
 
-    let without_project = json_of(
-        editor
-            .run_command_from_json(
-                "feedback.preview",
-                json!({ "message": "it broke", "attach_project": false }),
-            )
-            .unwrap(),
-    );
+    let without_project = json_answer(editor.run_command_from_json(
+        "feedback.preview",
+        json!({ "message": "it broke", "attach_project": false }),
+    ));
     assert!(without_project["project"].is_null());
 
-    let feedback = json_of(
-        editor
-            .run_command_from_json(
-                "feedback.preview",
-                json!({ "kind": "feedback", "message": "more nodes please" }),
-            )
-            .unwrap(),
-    );
+    let feedback = json_answer(editor.run_command_from_json(
+        "feedback.preview",
+        json!({ "kind": "feedback", "message": "more nodes please" }),
+    ));
     assert!(feedback["project"].is_null() && feedback["log"].is_null());
 }
 

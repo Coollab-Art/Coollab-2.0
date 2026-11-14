@@ -54,6 +54,10 @@ fn watch_git_path(path: &str) {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a build script, run by cargo: no window to open a console over"
+)]
 fn git(arguments: &[&str]) -> Option<String> {
     Command::new("git")
         .args(arguments)

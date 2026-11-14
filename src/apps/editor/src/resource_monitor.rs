@@ -4,7 +4,7 @@
 //! `log.verbose` the log gets a sample a minute, so a leak in a long show
 //! reads as a rising line.
 
-use runtime::{HeldResources, Runtime};
+use runtime::{GpuAllocatorTotals, HeldResources, Runtime};
 use std::collections::VecDeque;
 use std::time::Duration;
 use utils::in_mebibytes;
@@ -19,13 +19,27 @@ const LOG_INTERVAL: Duration = Duration::from_secs(60);
 pub struct ResourceSample {
     pub since_start_in_seconds: f64,
     pub held: HeldResources,
+    /// Asked only while someone looks: wgpu lists every allocation to sum
+    /// them.
+    pub gpu_allocator: Option<GpuAllocatorTotals>,
     /// The process's resident memory, `None` where the OS would not tell.
+    pub process_resident_bytes: Option<u64>,
+}
+
+/// What the history keeps of a sample: the few numbers drawn over time.
+#[derive(Debug, Clone, Copy)]
+pub struct HistoryPoint {
+    pub texture_bytes: u64,
+    pub buffer_bytes: u64,
+    pub cache_vram_bytes: u64,
+    pub cache_ram_bytes: u64,
     pub process_resident_bytes: Option<u64>,
 }
 
 pub struct ResourceMonitor {
     started: Instant,
-    samples: VecDeque<ResourceSample>,
+    latest: Option<ResourceSample>,
+    history: VecDeque<HistoryPoint>,
     last_sampled: Option<Instant>,
     last_logged: Option<Instant>,
 }
@@ -34,14 +48,16 @@ impl ResourceMonitor {
     pub fn new() -> Self {
         Self {
             started: Instant::now(),
-            samples: VecDeque::new(),
+            latest: None,
+            history: VecDeque::new(),
             last_sampled: None,
             last_logged: None,
         }
     }
 
-    /// Takes a sample when a second has passed since the last.
-    pub fn sample_if_due(&mut self, runtime: &Runtime) {
+    /// Takes a sample when a second has passed since the last, with the
+    /// driver's allocator totals when `with_allocator` (someone looks).
+    pub fn sample_if_due(&mut self, runtime: &Runtime, with_allocator: bool) {
         let now = Instant::now();
         if self
             .last_sampled
@@ -53,6 +69,9 @@ impl ResourceMonitor {
         let sample = ResourceSample {
             since_start_in_seconds: (now - self.started).as_secs_f64(),
             held: runtime.held_resources(),
+            gpu_allocator: with_allocator
+                .then(|| runtime.gpu_allocator_totals())
+                .flatten(),
             process_resident_bytes: process_resident_bytes(),
         };
         if self
@@ -62,18 +81,26 @@ impl ResourceMonitor {
             self.last_logged = Some(now);
             log_sample(&sample);
         }
-        if self.samples.len() == KEPT_SAMPLES {
-            self.samples.pop_front();
+        if self.history.len() == KEPT_SAMPLES {
+            self.history.pop_front();
         }
-        self.samples.push_back(sample);
+        self.history.push_back(HistoryPoint {
+            texture_bytes: sample.held.gpu.texture_bytes,
+            buffer_bytes: sample.held.gpu.buffer_bytes,
+            cache_vram_bytes: sample.held.cache.bytes.vram,
+            cache_ram_bytes: sample.held.cache.bytes.ram,
+            process_resident_bytes: sample.process_resident_bytes,
+        });
+        self.latest = Some(sample);
     }
 
     pub fn latest(&self) -> Option<&ResourceSample> {
-        self.samples.back()
+        self.latest.as_ref()
     }
 
-    pub fn samples(&self) -> &VecDeque<ResourceSample> {
-        &self.samples
+    /// A point a second, the oldest first.
+    pub fn history(&self) -> &VecDeque<HistoryPoint> {
+        &self.history
     }
 }
 
@@ -89,6 +116,9 @@ fn process_resident_bytes() -> Option<u64> {
 }
 
 fn log_sample(sample: &ResourceSample) {
+    if !tracing::enabled!(tracing::Level::DEBUG) {
+        return;
+    }
     let (gpu, cache) = (&sample.held.gpu, &sample.held.cache);
     let process = sample
         .process_resident_bytes

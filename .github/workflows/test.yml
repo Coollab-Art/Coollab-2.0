@@ -200,6 +200,10 @@ jobs:
       - name: The editor's log knows every package
         run: python scripts/check_log_targets.py
 
+      # Clippy reads only the nearest config: the editor's must repeat the workspace's rules.
+      - name: The editor's clippy config repeats the workspace's
+        run: python scripts/check_clippy_configs.py
+
       # ALSA for cpal. FFmpeg (libav*-dev) for the `video` clippy step, and
       # libblas3, which Ubuntu's libavfilter dlopens.
       - name: Install system libraries

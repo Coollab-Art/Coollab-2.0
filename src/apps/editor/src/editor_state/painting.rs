@@ -125,6 +125,11 @@ impl EditorState {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("egui render"),
             });
+        // TODO(Profiling) Time egui's paint on the GPU, with timestamps of its own (the editor's frame times).
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "egui's paint, not an op: no frame encoder to begin it on"
+        )]
         let render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("egui render pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

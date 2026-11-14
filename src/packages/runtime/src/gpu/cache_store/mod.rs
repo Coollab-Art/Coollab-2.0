@@ -112,7 +112,7 @@ pub(crate) enum KeyAsked {
 }
 
 /// Bytes on the GPU and in RAM: what the store may hold, or what it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 pub struct MemoryBytes {
     pub vram: u64,
     pub ram: u64,
@@ -120,12 +120,6 @@ pub struct MemoryBytes {
 
 impl MemoryBytes {
     const ZERO: Self = Self { vram: 0, ram: 0 };
-}
-
-impl Default for MemoryBytes {
-    fn default() -> Self {
-        Self::ZERO
-    }
 }
 
 /// What the store holds, by kind of output.
@@ -198,12 +192,10 @@ impl CacheStore {
     }
 
     pub fn report(&self) -> CacheReport {
-        let mut report = CacheReport {
-            bytes: self.bytes_in_use(),
-            ..CacheReport::default()
-        };
+        let mut report = CacheReport::default();
         {
             let keyed = lock(&self.keyed);
+            report.bytes.ram = keyed.cpu_bytes;
             report.entries = keyed.entries.len() as u64;
             report.memos = keyed.memos.len() as u64;
             for data in keyed
@@ -220,7 +212,9 @@ impl CacheStore {
                 outputs.ram_bytes += data.cpu_bytes();
             }
         }
+        // After `keyed` is released: never hold `pool` while locking `keyed`.
         let pool = lock(&self.pool);
+        report.bytes.vram = pool.allocated_bytes;
         report.free_textures = pool
             .free_textures
             .values()

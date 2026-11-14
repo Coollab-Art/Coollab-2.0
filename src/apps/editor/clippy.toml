@@ -14,6 +14,8 @@ disallowed-methods = [
     { path = "egui::CollapsingHeader::enabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::TextEdit::hint_text", reason = "egui's hint reads as text already typed in: use `widgets::text_field`" },
     # Repeated from `src/clippy.toml`.
+    { path = "wgpu::CommandEncoder::begin_render_pass", reason = "begin it on the frame, `FrameEncoder::begin_render_pass`, which times it for the op profiler" },
+    { path = "wgpu::CommandEncoder::begin_compute_pass", reason = "begin it on the frame, `FrameEncoder::begin_compute_pass`, which times it for the op profiler" },
     { path = "wgpu::Device::create_texture", reason = "get a texture from `CacheStore::acquire_texture` (`FrameContext::acquire_texture`)" },
     { path = "wgpu::Device::create_buffer", reason = "get a buffer from `FrameContext::upload_buffer` or `CacheStore::acquire_buffer`" },
     { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "upload through `FrameContext::upload_buffer`; this one panics after a device loss" },
@@ -21,6 +23,7 @@ disallowed-methods = [
     { path = "wgpu::Queue::write_texture", reason = "record the upload in the frame: `FrameEncoder::write_texture`" },
     { path = "std::sync::Mutex::lock", reason = "use `utils::lock`: a poisoned lock only means another thread panicked, its data stays usable" },
     { path = "std::thread::spawn", reason = "name the thread, for the profiler's statistics and traces: `std::thread::Builder::new().name(..).spawn(..)`" },
+    { path = "std::process::Command::new", reason = "on Windows, it opens a console window over the GUI editor: use `utils::command`" },
 ]
 
 # Test code may panic: a failing test is the point (`guidelines/GENERAL.md`). Repeated from

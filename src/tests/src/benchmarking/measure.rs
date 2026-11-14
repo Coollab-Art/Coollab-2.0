@@ -206,7 +206,7 @@ impl Bench {
         for sample in warm.iter().chain(&steady) {
             tracked_vram_peak_bytes = tracked_vram_peak_bytes.max(sample.tracked_vram_bytes);
         }
-        let gpu_report = self.machine.runtime.gpu_resource_report();
+        let allocator = self.machine.runtime.gpu_allocator_totals();
         let memory = MemoryMeasurements {
             heap_peak_bytes: self
                 .allocator
@@ -219,8 +219,8 @@ impl Bench {
                 .sum::<u64>() as f64
                 / steady.len().max(1) as f64,
             tracked_vram_peak_bytes,
-            gpu_allocated_bytes: gpu_report.allocated_bytes,
-            gpu_reserved_bytes: gpu_report.reserved_bytes,
+            gpu_allocated_bytes: allocator.map(|totals| totals.allocated_bytes),
+            gpu_reserved_bytes: allocator.map(|totals| totals.reserved_bytes),
             resident_bytes: machine_info::process_resident_bytes().ok(),
         };
 

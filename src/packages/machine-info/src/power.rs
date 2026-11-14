@@ -33,7 +33,7 @@ impl PowerState {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn command_output(program: &str, arguments: &[&str]) -> Option<String> {
     let output = utils::command(program).args(arguments).output().ok()?;
     output
@@ -79,12 +79,7 @@ fn power_saving() -> Option<bool> {
     use windows_sys::Win32::System::Power::PowerGetActiveScheme;
     use windows_sys::core::GUID;
     // The "Power saver" plan's well-known id.
-    const POWER_SAVER: GUID = GUID {
-        data1: 0xa184_1308,
-        data2: 0x3541,
-        data3: 0x4fab,
-        data4: [0xbc, 0x81, 0xf7, 0x15, 0x56, 0xf2, 0x0b, 0x4a],
-    };
+    const POWER_SAVER: GUID = GUID::from_u128(0xa1841308_3541_4fab_bc81_f71556f20b4a);
     let mut scheme: *mut GUID = std::ptr::null_mut();
     // SAFETY: a null root key asks for the current user's plan; on success
     // `scheme` points at a GUID the call allocated, which we free below.
@@ -96,12 +91,9 @@ fn power_saving() -> Option<bool> {
     let active = unsafe { *scheme };
     // SAFETY: the call allocated `scheme` with `LocalAlloc`, freed once here.
     unsafe { LocalFree(scheme.cast()) };
-    Some(
-        active.data1 == POWER_SAVER.data1
-            && active.data2 == POWER_SAVER.data2
-            && active.data3 == POWER_SAVER.data3
-            && active.data4 == POWER_SAVER.data4,
-    )
+    // `GUID` has no `PartialEq`.
+    let fields = |guid: GUID| (guid.data1, guid.data2, guid.data3, guid.data4);
+    Some(fields(active) == fields(POWER_SAVER))
 }
 
 #[cfg(target_os = "macos")]
@@ -135,9 +127,12 @@ fn on_battery() -> Option<bool> {
     Some(mains_online == Some(false))
 }
 
+/// The ACPI platform profile that power-profiles-daemon sets, read rather
+/// than asked of its client, a script whose start would block ours.
 #[cfg(target_os = "linux")]
 fn power_saving() -> Option<bool> {
-    command_output("powerprofilesctl", &["get"]).map(|output| output.trim() == "power-saver")
+    let profile = std::fs::read_to_string("/sys/firmware/acpi/platform_profile").ok()?;
+    Some(matches!(profile.trim(), "low-power" | "quiet"))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]

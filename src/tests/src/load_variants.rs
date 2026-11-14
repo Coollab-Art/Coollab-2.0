@@ -2,7 +2,7 @@
 
 use crate::test_definition::Variant;
 use std::path::Path;
-use utils::{ImageSize, Result, is_snake_case};
+use utils::{Result, is_snake_case};
 use utils::{ResultExt, user_error};
 
 /// Returns a single default variant when the file doesn't exist.
@@ -36,12 +36,6 @@ pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
                 variant.frames
             )
             .fix("add the frame to its `frames`, or move the expectation to one of them"));
-        }
-        if let Some(soak) = &variant.soak {
-            for [width, height] in &soak.sizes {
-                ImageSize::new(*width, *height)
-                    .with_context(|| format!("a soak's size in '{}'", json_path.display()))?;
-            }
         }
         // Variant names land in reference image filenames, so hold them to the
         // same snake_case rule as test names (enforced in `discovery`).

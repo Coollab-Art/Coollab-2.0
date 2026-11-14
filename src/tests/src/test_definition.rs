@@ -149,9 +149,9 @@ pub struct Soak {
     /// The variables each cycle sets, in turn.
     #[serde(default)]
     pub variables: Vec<HashMap<VariableId, serde_json::Value>>,
-    /// The render sizes of an image test's cycles, in turn: `[width, height]`.
+    /// The render sizes of an image test's cycles, in turn.
     #[serde(default)]
-    pub sizes: Vec<[u32; 2]>,
+    pub sizes: Vec<ImageSize>,
     /// Whether each cycle restarts the simulation, its states reset.
     #[serde(default)]
     pub restart: bool,

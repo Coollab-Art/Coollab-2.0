@@ -235,14 +235,7 @@ fn verify_counts(expected: &BTreeMap<Counter, u64>, counted: &CounterSnapshot) -
     let differences: Vec<String> = expected
         .iter()
         .filter(|(counter, count)| counted.get(**counter) != **count)
-        .map(|(counter, count)| {
-            format!(
-                "{} counted {}, expected {count}{}",
-                <&str>::from(counter),
-                counted.get(*counter),
-                describe_op_kinds(counted, *counter)
-            )
-        })
+        .map(|(counter, count)| format!("{}, expected {count}", describe_count(counted, *counter)))
         .collect();
     if differences.is_empty() {
         return Ok(());
@@ -256,20 +249,23 @@ fn verify_counts(expected: &BTreeMap<Counter, u64>, counted: &CounterSnapshot) -
 fn describe_counts(counted: &CounterSnapshot) -> String {
     let counts: Vec<String> = Counter::iter()
         .filter(|counter| counted.get(*counter) > 0)
-        .map(|counter| {
-            format!(
-                "{} {}{}",
-                <&str>::from(counter),
-                counted.get(counter),
-                describe_op_kinds(counted, counter)
-            )
-        })
+        .map(|counter| describe_count(counted, counter))
         .collect();
     if counts.is_empty() {
         "nothing counted".to_owned()
     } else {
         counts.join(", ")
     }
+}
+
+/// `TextureCopies 2 (Render Pass 2)`.
+fn describe_count(counted: &CounterSnapshot, counter: Counter) -> String {
+    format!(
+        "{} {}{}",
+        <&str>::from(counter),
+        counted.get(counter),
+        describe_op_kinds(counted, counter)
+    )
 }
 
 /// ` (Render Pass 2, Compute Pass 1)`, or nothing when no op kind counted it.
