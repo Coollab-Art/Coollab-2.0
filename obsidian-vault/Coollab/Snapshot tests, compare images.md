@@ -11,3 +11,10 @@ Store screenshots and ensure shaders still compile and render the same as on the
 	- [[MIDI]] - queue injection
 
 - Tests in a run share one wgpu device, so one test's GPU error can be reported as another test's failure - see [[Test Isolation]]
+
+## Speed of the tests app itself
+
+- The harness, not the runtime, dominates a short group: samply on `--group atomic` (profiling build, RTX 2060) put 25% of the main thread in `Runtime::new_headless`, about 14% in decoding the PNG references (`fdeflate`, `png::filter::unfilter`) and about 13% in the SSIM comparison. Look at it in the profiling pass ([[Benchmarking]]):
+	- Decode the references on Cpu tasks while the GPU renders, instead of inline?
+	- An exact byte comparison before SSIM, which a passing test almost always satisfies?
+	- Is device creation a fixed cost we can't avoid, or does something in `new_headless` (adapter enumeration, the memory budget query) take longer than it should?

@@ -174,7 +174,6 @@ during Play you must keep the screen on
 	- Needs the importer to expose the scene's bounds, which is also what [[Decimate]]-style "the user loaded too big a mesh" heuristics would want.
 
 - the benchmark reveals that rendering is very slow : is it shader creation ? Copying mesh data ? Maybe we were wrong to create one shader per mesh and should instead have a more centralized renderer and every mesh goes through it ? Maybe in release it's much better and were are just seeing slow reflection / compilation in debug mode ? Maybe needs the CSE optimizer ?
-  - maybe it to setup proper profiling / benchmarking setup?
 
 ### Text
 
