@@ -374,11 +374,12 @@ impl EditorState {
             return Ok(()); // Nothing compiled yet.
         };
         // A frame every frame: what is loading shows what stands in for it.
-        self.preview_captures.before_frame(runtime); // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own (`236-GPU Captures.md`).
+        // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own (`236-GPU Captures.md`).
+        let frame_capture = self.preview_captures.before_frame(runtime);
         let stepped = runtime.step::<Live>(simulation, blackboard, Some(render_size), None);
         let rendered =
             stepped.and_then(|_| runtime.render::<Live>(simulation, blackboard, render_size, None));
-        self.preview_captures.after_frame(runtime);
+        self.preview_captures.after_frame(runtime, frame_capture);
         let loading = matches!(rendered, Ok(LiveEvaluation::Loading(_)));
         self.preview_loading_since =
             loading.then(|| self.preview_loading_since.unwrap_or_else(Instant::now));

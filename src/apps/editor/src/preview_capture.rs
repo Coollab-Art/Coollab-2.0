@@ -3,7 +3,7 @@
 use crate::command::{CommandOutput, FrameAnswerSender};
 use runtime::{Counter, CounterSnapshot, GpuCapture, Runtime};
 use std::collections::VecDeque;
-use utils::{Error, internal_error, user_error};
+use utils::{Error, user_error};
 
 /// A capture a command asked for.
 pub struct CaptureRequest {
@@ -24,8 +24,6 @@ struct RunningCapture {
     request: CaptureRequest,
     frames_waited: u32,
     frames_captured: u32,
-    /// The capture of the frame under way, between its step and its render.
-    frame_capture: Option<GpuCapture>,
     /// What the runtime had counted before the first captured frame.
     counted_before: Option<CounterSnapshot>,
 }
@@ -36,64 +34,59 @@ impl PreviewCaptures {
     }
 
     /// Call before the preview's step: starts the next queued request, and
-    /// captures this frame once its `frames_from_now` have passed.
-    pub fn before_frame(&mut self, runtime: &Runtime) {
+    /// the capture of this frame once its `frames_from_now` have passed,
+    /// for [`Self::after_frame`] to end.
+    pub fn before_frame(&mut self, runtime: &Runtime) -> Option<GpuCapture> {
         if self.running.is_none() {
             self.running = self.queued.pop_front().map(|request| RunningCapture {
                 request,
                 frames_waited: 0,
                 frames_captured: 0,
-                frame_capture: None,
                 counted_before: None,
             });
         }
-        let Some(running) = &mut self.running else {
-            return;
-        };
+        let running = self.running.as_mut()?;
         if running.request.reply.is_abandoned() {
             self.running = None;
-            return;
+            return None;
         }
         if running.frames_waited < running.request.frames_from_now {
-            return;
+            return None;
         }
         match runtime.gpu().start_capture() {
             Ok(capture) => {
                 running
                     .counted_before
                     .get_or_insert_with(|| runtime.counter_snapshot());
-                running.frame_capture = Some(capture);
+                Some(capture)
             }
-            Err(error) => self.fail(error),
+            Err(error) => {
+                self.fail(error);
+                None
+            }
         }
     }
 
-    /// Call after the preview's render: ends this frame's capture, and
-    /// answers once all the frames asked for are captured.
-    pub fn after_frame(&mut self, runtime: &Runtime) {
-        let Some(running) = &mut self.running else {
+    /// Call after the preview's render, with what [`Self::before_frame`]
+    /// returned: ends this frame's capture, and answers once all the frames
+    /// asked for are captured.
+    pub fn after_frame(&mut self, runtime: &Runtime, capture: Option<GpuCapture>) {
+        let Some(mut running) = self.running.take() else {
             return;
         };
-        let Some(capture) = running.frame_capture.take() else {
+        let Some(capture) = capture else {
             running.frames_waited += 1;
+            self.running = Some(running);
             return;
         };
-        let debugger = capture.debugger();
-        if capture.generation() != runtime.gpu().generation {
-            return self.fail(internal_error!(
-                "the GPU device was recreated during the capture, which holds the lost one's work"
-            ));
-        }
-        if let Err(error) = capture.end() {
-            return self.fail(error);
+        if let Err(error) = capture.end(runtime.gpu()) {
+            return running.request.reply.send(Err(error));
         }
         running.frames_captured += 1;
         if running.frames_captured < running.request.count {
+            self.running = Some(running);
             return;
         }
-        let Some(running) = self.running.take() else {
-            return;
-        };
         let counted = running
             .counted_before
             .map(|before| runtime.counter_snapshot().since(&before));
@@ -102,7 +95,7 @@ impl PreviewCaptures {
             .request
             .reply
             .send(Ok(CommandOutput::Json(serde_json::json!({
-                "debugger": debugger.to_string(),
+                "debugger": runtime::graphics_debugger().map(|debugger| debugger.to_string()),
                 "captures": running.frames_captured,
                 // A frame whose outputs were all at hand submits nothing: an
                 // empty capture explains itself.
@@ -111,13 +104,13 @@ impl PreviewCaptures {
             }))));
     }
 
-    /// The preview made no frame - nothing compiled, a device lost: a
-    /// capture under way would hold whatever runs instead.
+    /// The preview made no frame - nothing compiled, a device lost: the
+    /// frames asked for would not follow each other.
     pub fn no_frame(&mut self) {
         if self
             .running
             .as_ref()
-            .is_some_and(|running| running.frame_capture.is_some() || running.frames_captured > 0)
+            .is_some_and(|running| running.frames_captured > 0)
         {
             self.fail(user_error!(
                 "the preview stopped making frames during the capture"

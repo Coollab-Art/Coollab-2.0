@@ -161,12 +161,7 @@ impl Runtime {
     /// a browser cannot wait on the GPU.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_until_idle(&self) -> Result<()> {
-        self.wgpu
-            .gpu
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map(|_| ())
-            .context("waiting for the GPU")
+        self.wgpu.gpu.wait_until_idle()
     }
 
     fn renew_staging_belt(&mut self) {

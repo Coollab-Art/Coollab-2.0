@@ -412,10 +412,10 @@ pub struct CommandContext<'a> {
     /// Restart the preview once this frame's commands have run.
     pub restart_requested: bool,
     /// `window.screenshot`s waiting for this frame to be painted.
-    pub window_captures: Vec<WindowCaptureSender>,
+    window_captures: Vec<WindowCaptureSender>,
     /// `window.ui_tree`s and `window.click`s waiting for the next frame's
     /// description of the UI.
-    pub ui_tree_requests: Vec<UiTreeRequest>,
+    ui_tree_requests: Vec<UiTreeRequest>,
     /// `gpu.capture_frames`, waiting for the preview's next frames.
     capture_requests: Vec<CaptureRequest>,
     /// For measuring a node before it exists (`Canvas::measure_node`) and
@@ -550,6 +550,17 @@ impl<'a> CommandContext<'a> {
     /// What the frame's commands asked to capture, for the preview to do.
     pub fn take_capture_requests(&mut self) -> Vec<CaptureRequest> {
         std::mem::take(&mut self.capture_requests)
+    }
+
+    /// The `window.screenshot`s the frame's commands asked for, for its
+    /// paint to answer.
+    pub fn take_window_captures(&mut self) -> Vec<WindowCaptureSender> {
+        std::mem::take(&mut self.window_captures)
+    }
+
+    /// The UI descriptions and clicks the frame's commands asked for.
+    pub fn take_ui_tree_requests(&mut self) -> Vec<UiTreeRequest> {
+        std::mem::take(&mut self.ui_tree_requests)
     }
 
     /// Found in the next frame's tree, clicked in the frame after it, and

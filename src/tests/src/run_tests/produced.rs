@@ -60,7 +60,7 @@ pub(super) fn produce_up_to_target_frame(
     let counted = runtime.counter_snapshot().since(&before);
     // Ended before the readback, which is not the frame's.
     if let Some(frame_capture) = frame_capture {
-        frame_capture.end()?;
+        frame_capture.end(runtime.gpu())?;
     }
     let produced = match frame {
         Frame::Image {

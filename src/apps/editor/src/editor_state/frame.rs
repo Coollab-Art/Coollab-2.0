@@ -386,8 +386,8 @@ impl EditorState {
         if commands.judge_shown(&ctx) {
             ctx.ui.ctx().request_repaint();
         }
-        window_captures.append(&mut ctx.window_captures);
-        ui_automation.asked(std::mem::take(&mut ctx.ui_tree_requests));
+        window_captures.append(&mut ctx.take_window_captures());
+        ui_automation.asked(ctx.take_ui_tree_requests());
         preview_captures.queue(ctx.take_capture_requests());
         if ctx.recompile_requested {
             *last_compiled = None;

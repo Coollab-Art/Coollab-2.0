@@ -33,9 +33,9 @@ impl Command for CaptureFrames {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if runtime::graphics_debugger().is_none() {
+        if let Err(error) = runtime::verify_graphics_debugger() {
             return Availability::Unavailable {
-                reason: "no graphics debugger can capture: launch a debug build of Coollab from RenderDoc (on macOS, from Xcode with Metal capture enabled)".to_owned(),
+                reason: error.to_string(),
             };
         }
         if !ctx.preview.has_simulation() {

@@ -30,6 +30,16 @@ pub struct GpuDevice {
 }
 
 impl GpuDevice {
+    /// Waits until the GPU has run everything submitted. Blocks; never in a
+    /// frame of an app. Native only: a browser cannot wait on the GPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait_until_idle(&self) -> Result<()> {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(|_| ())
+            .context("waiting for the GPU")
+    }
+
     /// Turns the async wgpu errors `callback` provokes into an `Err`, phrased as
     /// "GPU failed to {what_failed}". wgpu reports most GPU failures out-of-band
     /// rather than returning them, so any call that can fail asynchronously

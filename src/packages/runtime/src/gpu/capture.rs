@@ -8,22 +8,13 @@
 use super::wgpu_context::{DeviceGeneration, GpuDevice};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, ResultExt, internal_error, user_error};
 
 /// A debugger that can take a capture of this process's GPU work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
 pub enum GraphicsDebugger {
     RenderDoc,
     Xcode,
-}
-
-impl std::fmt::Display for GraphicsDebugger {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::RenderDoc => "RenderDoc",
-            Self::Xcode => "Xcode",
-        })
-    }
 }
 
 /// Whether a capture runs, process-wide: wgpu forbids a second.
@@ -34,9 +25,8 @@ static CAPTURING: AtomicBool = AtomicBool::new(false);
 /// ends it too, a failed wait unreported.
 #[must_use = "the capture ends when this is dropped"]
 pub struct GpuCapture {
-    device: wgpu::Device,
+    device: GpuDevice,
     generation: DeviceGeneration,
-    debugger: GraphicsDebugger,
     ended: bool,
 }
 
@@ -44,7 +34,7 @@ impl GpuDevice {
     /// Starts capturing what the GPU is asked to do. Errs without a debugger
     /// able to capture, and while another capture runs.
     pub fn start_capture(&self) -> Result<GpuCapture> {
-        let debugger = graphics_debugger().ok_or_else(no_debugger)?;
+        let debugger = verify_graphics_debugger()?;
         if CAPTURING.swap(true, Ordering::AcqRel) {
             return Err(
                 user_error!("a {debugger} capture is already under way").fix("wait for it to end")
@@ -60,39 +50,34 @@ impl GpuDevice {
             self.device.start_graphics_debugger_capture();
         }
         Ok(GpuCapture {
-            device: self.device.clone(),
+            device: self.clone(),
             generation: self.generation,
-            debugger,
             ended: false,
         })
     }
 }
 
 impl GpuCapture {
-    pub fn debugger(&self) -> GraphicsDebugger {
-        self.debugger
-    }
-
-    /// The device it captures: after a device loss, the new device's work is
-    /// not in it.
-    pub fn generation(&self) -> DeviceGeneration {
-        self.generation
-    }
-
     /// Waits for the GPU to finish the captured work, which the debugger
-    /// wants, then ends the capture. Blocks: a debugging tool, never in a
-    /// user's frame.
-    pub fn end(mut self) -> Result<()> {
+    /// wants, then ends the capture. Errs when `device`, the one the work
+    /// went to, was recreated since: the capture holds the lost one's work.
+    /// Blocks, which only a debugging session asks for.
+    pub fn end(mut self, device: &GpuDevice) -> Result<()> {
         let waited = self.wait_for_the_gpu();
         self.stop();
+        if device.generation != self.generation {
+            return Err(internal_error!(
+                "the GPU device was recreated during the capture, which holds the lost one's work"
+            ));
+        }
         waited
     }
 
     fn wait_for_the_gpu(&self) -> Result<()> {
         #[cfg(not(target_arch = "wasm32"))]
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .context("waiting for the GPU to finish the captured work")?;
+            .wait_until_idle()
+            .context("finishing the captured work")?;
         Ok(())
     }
 
@@ -107,7 +92,7 @@ impl GpuCapture {
         // SAFETY: this guard's capture is the active one, started once by
         // `start_capture`, and `ended` stops it only once.
         unsafe {
-            self.device.stop_graphics_debugger_capture();
+            self.device.device.stop_graphics_debugger_capture();
         }
         CAPTURING.store(false, Ordering::Release);
     }
@@ -129,6 +114,11 @@ impl Drop for GpuCapture {
 pub fn graphics_debugger() -> Option<GraphicsDebugger> {
     static ATTACHED: OnceLock<Option<GraphicsDebugger>> = OnceLock::new();
     *ATTACHED.get_or_init(attached_debugger)
+}
+
+/// The attached debugger, or why there is none and how to get one.
+pub fn verify_graphics_debugger() -> Result<GraphicsDebugger> {
+    graphics_debugger().ok_or_else(no_debugger)
 }
 
 fn no_debugger() -> utils::Error {
