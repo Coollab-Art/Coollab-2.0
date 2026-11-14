@@ -8,6 +8,7 @@ exclude = [
 members = [
   "apps/editor",
   "apps/editor-mcp",
+  "packages/benchmark",
   "packages/compiler",
   "packages/coollab-scenes",
   "packages/editor-session",
