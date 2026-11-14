@@ -3,7 +3,7 @@
 
 /// A snapshot of wgpu's own counters (its `counters` feature).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct GpuMemoryReport {
+pub struct GpuResourceReport {
     pub buffers: u64,
     pub textures: u64,
     pub texture_views: u64,
@@ -15,17 +15,21 @@ pub struct GpuMemoryReport {
     pub buffer_bytes: u64,
     pub texture_bytes: u64,
     pub memory_allocations: u64,
-    /// What the allocations use and what the blocks they live in reserve:
-    /// fragmentation shows as the gap. `None` on a backend that does not
-    /// sub-allocate.
+    /// What the allocations use. `None`, as `reserved_bytes`, on a backend
+    /// that does not sub-allocate.
     pub allocated_bytes: Option<u64>,
+    /// What the blocks the allocations live in reserve: fragmentation shows
+    /// as the gap with `allocated_bytes`.
     pub reserved_bytes: Option<u64>,
 }
 
-impl GpuMemoryReport {
+impl GpuResourceReport {
     pub(crate) fn of(device: &wgpu::Device) -> Self {
         let hal = device.get_internal_counters().hal;
-        let count = |counter: &wgpu::wgt::InternalCounter| u64::try_from(counter.read()).unwrap_or(0);
+        // A count below zero would be wgpu's own bookkeeping gone wrong:
+        // there is nothing truer to show for it than none.
+        let count =
+            |counter: &wgpu::wgt::InternalCounter| u64::try_from(counter.read()).unwrap_or(0);
         let allocator = device.generate_allocator_report();
         Self {
             buffers: count(&hal.buffers),
@@ -39,7 +43,9 @@ impl GpuMemoryReport {
             buffer_bytes: count(&hal.buffer_memory),
             texture_bytes: count(&hal.texture_memory),
             memory_allocations: count(&hal.memory_allocations),
-            allocated_bytes: allocator.as_ref().map(|report| report.total_allocated_bytes),
+            allocated_bytes: allocator
+                .as_ref()
+                .map(|report| report.total_allocated_bytes),
             reserved_bytes: allocator.as_ref().map(|report| report.total_reserved_bytes),
         }
     }

@@ -161,7 +161,7 @@ impl LoadedModule {
             audio_capture: None,
             files_root: runtime.files_root(),
             jobs: &jobs,
-            profile: None,
+            op_samples: None,
         };
         let mut warmed = Vec::new();
         let result = (|| -> Result<()> {
@@ -247,8 +247,8 @@ impl LoadedModule {
             memory,
         );
         let ran = pull.run(self, state.reborrow(), shared);
-        if let Some(profile) = shared.profile.as_deref_mut() {
-            profile.extend(pull.samples());
+        if let Some(op_samples) = shared.op_samples.as_deref_mut() {
+            op_samples.samples.extend(pull.samples());
         }
         let output = ran.and_then(|()| pull.output(shared));
         // Kept even when the pull failed: what ran is still what the call

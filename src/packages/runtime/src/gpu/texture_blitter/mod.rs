@@ -216,6 +216,10 @@ impl TextureBlitter {
             ],
         });
 
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "its caller hands over the timestamps: a frame's blit `FrameEncoder::pass_timestamps`, the window's present none"
+        )]
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("TextureBlitter"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

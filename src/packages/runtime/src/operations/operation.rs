@@ -14,8 +14,16 @@ use utils::Result;
 /// here); subgraphs are inlined away by `codegen` (no variant), and a gated
 /// body is a function an op calls. Each variant holds one `Op*` struct, run
 /// through `Execute`.
-#[derive(Debug, Clone, Hash, strum::IntoStaticStr)]
+#[derive(Debug, Clone, Hash, strum::IntoStaticStr, strum::EnumDiscriminants)]
 #[strum(serialize_all = "title_case")]
+// Its kind, for what is counted and profiled by kind: a typo in a test's
+// `OperationKind::RenderPass` fails to compile, where one in "Render Pass"
+// would count zero.
+#[strum_discriminants(
+    name(OperationKind),
+    derive(Hash, PartialOrd, Ord, strum::IntoStaticStr),
+    strum(serialize_all = "title_case")
+)]
 pub enum Operation {
     // Boxed because OpRenderPass is much larger than the other variants.
     RenderPass(Box<OpRenderPass>),

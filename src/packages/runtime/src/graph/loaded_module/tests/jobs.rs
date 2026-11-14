@@ -6,6 +6,7 @@ use super::*;
 use crate::jobs::{
     Await, AwaitedEvaluation, Job, JobCompleter, JobHandle, Live, LiveEvaluation, Spawn,
 };
+use crate::{OpOutcome, OpProfiler};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -145,7 +146,7 @@ fn a_profiled_live_frame_of_a_loading_image_says_it_is_pending() {
     let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
     let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
-    let mut profiler = crate::OpProfiler::new();
+    let mut profiler = OpProfiler::new();
     runtime
         .step_by::<Live>(
             &mut simulation,
@@ -156,8 +157,13 @@ fn a_profiled_live_frame_of_a_loading_image_says_it_is_pending() {
         )
         .unwrap();
     let profile = profiler.latest(PullKind::Step).unwrap();
-    let pending = |sample: &&crate::OpSample| sample.outcome == crate::OpOutcome::Pending;
-    assert!(profile.samples.iter().any(|sample| pending(&sample)), "{profile:?}");
+    assert!(
+        profile
+            .samples
+            .iter()
+            .any(|sample| sample.outcome == OpOutcome::Pending),
+        "{profile:?}"
+    );
 }
 
 #[test]

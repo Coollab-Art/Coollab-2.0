@@ -1,5 +1,5 @@
-use crate::gpu::cache_store::KeyAsked;
 use crate::counters::Counter;
+use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::padded_bytes_per_row;
 use crate::prelude::*;
 use image::GenericImageView;
@@ -780,7 +780,7 @@ fn copied(
         verify_blittable(source.format(), required.format, features)?;
     }
     let destination = ctx.acquire_texture(&writable_spec(source.spec(), required, features))?;
-    ctx.frame.count(Counter::GpuTextureCopies);
+    ctx.frame.count(Counter::TextureCopies);
     if copies_directly {
         ctx.frame.encoder().copy_texture_to_texture(
             source.as_image_copy(),

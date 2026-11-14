@@ -1,7 +1,8 @@
-use crate::gpu::cache_store::OpenFrame;
 use crate::counters::Counter;
+use crate::gpu::cache_store::OpenFrame;
 use crate::gpu::wgpu_context::GpuDevice;
-use crate::op_profiler::{FrameTimer, PassTimestamps, SampleId};
+use crate::op_profiler::{FrameTimer, OpCallId, PassTimestamps};
+use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
 use wgpu::util::StagingBelt;
 
@@ -30,9 +31,16 @@ pub struct FrameEncoder {
     open_frame: OpenFrame,
     /// What times the passes of a profiled pull (`OpProfiler`).
     timer: Option<FrameTimer>,
-    /// The kind of the op running, which the counters name for what it
-    /// does (a copy).
-    current_op_kind: Option<&'static str>,
+    /// The op running: what a pass opened now is timed for, and what a copy
+    /// is counted for.
+    running_op: Option<RunningOp>,
+}
+
+/// An op running in a frame.
+#[derive(Debug, Clone)]
+pub(crate) struct RunningOp {
+    pub id: OpCallId,
+    pub kind: OperationKind,
 }
 
 impl FrameEncoder {
@@ -52,25 +60,25 @@ impl FrameEncoder {
             held_for_the_frame: Vec::new(),
             open_frame: OpenFrame::begin(),
             timer: None,
-            current_op_kind: None,
+            running_op: None,
         }
     }
 
-    /// The kind of the op running from now; returns the one before.
-    pub(crate) fn set_current_op_kind(&mut self, kind: Option<&'static str>) -> Option<&'static str> {
-        std::mem::replace(&mut self.current_op_kind, kind)
+    /// `op` runs from now, until [`Self::leave_op`] with what this returns:
+    /// a function it calls enters its own ops in between.
+    pub(crate) fn enter_op(&mut self, op: RunningOp) -> Option<RunningOp> {
+        self.running_op.replace(op)
     }
 
-    fn count_upload(&self, bytes: usize) {
-        self.count(Counter::Uploads);
-        self.store
-            .counters()
-            .add(Counter::UploadedBytes, bytes as u64);
+    pub(crate) fn leave_op(&mut self, before: Option<RunningOp>) {
+        self.running_op = before;
     }
 
     /// Counts one more `counter`, for the op running.
     pub(crate) fn count(&self, counter: Counter) {
-        self.store.counters().add_for_op(counter, self.current_op_kind);
+        self.store
+            .counters()
+            .increment_for_op(counter, self.running_op.as_ref().map(|op| op.kind));
     }
 
     pub(crate) fn start_timing(&mut self, timer: Option<FrameTimer>) {
@@ -88,18 +96,44 @@ impl FrameEncoder {
     }
 
     /// The timestamps the next pass is to write, for its GPU time to go to
-    /// the op running it: `None` when the pull is not timed.
+    /// the op running: `None` when the pull is not timed. For a helper
+    /// recording into an encoder it is handed; an op opens its pass with
+    /// [`Self::begin_render_pass`] or [`Self::begin_compute_pass`].
     pub fn pass_timestamps(&mut self) -> Option<PassTimestamps> {
-        self.timer.as_mut()?.next_pass()
+        let op = self.running_op.as_ref().map(|op| op.id.clone());
+        self.timer.as_mut()?.next_pass_timestamps(op)
     }
 
-    pub(crate) fn is_timing(&self) -> bool {
-        self.timer.is_some()
+    /// A render pass in the frame's encoder, timed when the pull is: what
+    /// `descriptor` says of timestamps is replaced.
+    pub fn begin_render_pass(
+        &mut self,
+        descriptor: &wgpu::RenderPassDescriptor<'_>,
+    ) -> wgpu::RenderPass<'_> {
+        let timestamps = self.pass_timestamps();
+        let descriptor = wgpu::RenderPassDescriptor {
+            timestamp_writes: timestamps.as_ref().map(PassTimestamps::render),
+            ..descriptor.clone()
+        };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the one place a pass begins, with its timestamps"
+        )]
+        self.encoder().begin_render_pass(&descriptor)
     }
 
-    /// The op whose passes are timed from now; returns the one before.
-    pub(crate) fn set_timing_owner(&mut self, owner: Option<SampleId>) -> Option<SampleId> {
-        self.timer.as_mut()?.set_owner(owner)
+    /// A compute pass in the frame's encoder, timed when the pull is.
+    pub fn begin_compute_pass(&mut self, label: Option<&str>) -> wgpu::ComputePass<'_> {
+        let timestamps = self.pass_timestamps();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the one place a pass begins, with its timestamps"
+        )]
+        self.encoder()
+            .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label,
+                timestamp_writes: timestamps.as_ref().map(PassTimestamps::compute),
+            })
     }
 
     /// Publishes `outputs` in the store once the commands that wrote them
@@ -236,6 +270,13 @@ impl FrameEncoder {
         fill(&mut buffer.slice(..).get_mapped_range_mut()?);
         buffer.unmap();
         Ok((buffer, 0))
+    }
+
+    fn count_upload(&self, bytes: usize) {
+        self.count(Counter::Uploads);
+        self.store
+            .counters()
+            .add(Counter::UploadedBytes, bytes as u64);
     }
 
     /// Submits what was recorded, nothing when nothing was, and hands the

@@ -17,6 +17,7 @@ impl StorageBufferData {
     /// (`GpuContext::take`). See `225-Ownership and In-Place Writes.md`.
     pub fn into_writable(self, ctx: &mut FrameContext<'_>) -> Result<StorageBufferData> {
         if self.buffer.is_uniquely_held() {
+            ctx.frame.count(Counter::InPlaceWrites);
             return Ok(self);
         }
         if !self.buffer.usage().contains(wgpu::BufferUsages::COPY_SRC) {

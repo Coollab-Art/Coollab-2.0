@@ -9,6 +9,7 @@ use crate::operations::{
     OpBindGroupLayout, OpComputePass, OpComputePipeline, OpUninitializedImage, OpZeroedBuffer,
     uninitialized_image_spec,
 };
+use crate::{OpOutcome, OpProfiler, OperationKind};
 use std::num::NonZeroUsize;
 
 const VALUE_COUNT: i64 = 4;
@@ -161,7 +162,7 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
     }
     let mut blackboard = system_blackboard();
     let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
-    let mut profiler = crate::OpProfiler::new();
+    let mut profiler = OpProfiler::new();
     runtime
         .step_by::<Await>(
             &mut simulation,
@@ -181,7 +182,9 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
     let dispatch = profile
         .samples
         .iter()
-        .find(|sample| sample.kind == "Compute Pass" && sample.outcome == crate::OpOutcome::Executed)
+        .find(|sample| {
+            sample.kind == OperationKind::ComputePass && sample.outcome == OpOutcome::Executed
+        })
         .unwrap_or_else(|| panic!("no dispatch ran: {profile:?}"));
     assert!(dispatch.gpu_time.is_some(), "{dispatch:?}");
     assert!(profile.total_gpu_time.is_some());

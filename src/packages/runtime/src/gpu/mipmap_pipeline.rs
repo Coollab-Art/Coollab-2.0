@@ -1,13 +1,12 @@
-use crate::op_profiler::PassTimestamps;
 use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device,
-    FragmentState, FrontFace, MultisampleState, PipelineCompilationOptions,
-    PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat,
-    TextureSampleType, TextureViewDescriptor, TextureViewDimension, VertexState, include_wgsl,
+    BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device, FragmentState,
+    FrontFace, MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor,
+    PrimitiveState, PrimitiveTopology, RenderPassDescriptor, RenderPipeline,
+    RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat, TextureSampleType,
+    TextureViewDescriptor, TextureViewDimension, VertexState, include_wgsl,
 };
 
 /// How many mip levels a texture of `size` has down to 1x1.
@@ -119,8 +118,7 @@ impl MipmapPipeline {
                 }],
             });
 
-            let timestamps = frame.pass_timestamps();
-            let mut render_pass = frame.encoder().begin_render_pass(&RenderPassDescriptor {
+            let mut render_pass = frame.begin_render_pass(&RenderPassDescriptor {
                 label: Some("MipmapPipeline"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &destination_view,
@@ -132,7 +130,7 @@ impl MipmapPipeline {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: timestamps.as_ref().map(PassTimestamps::render),
+                timestamp_writes: None,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

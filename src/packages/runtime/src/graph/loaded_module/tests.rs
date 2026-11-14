@@ -805,7 +805,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             audio_capture: None,
             files_root: None,
             jobs: &jobs,
-            profile: None,
+            op_samples: None,
         };
         let output = output_of_pull(loaded.pull(
             StateAccess::Step(&mut state),
@@ -865,7 +865,7 @@ fn a_call_with_another_argument_recomputes() {
         audio_capture: None,
         files_root: None,
         jobs: &jobs,
-        profile: None,
+        op_samples: None,
     };
     let argument = |samples: Vec<f32>, key: u64| KeyedData {
         key: Key::of(&key),
@@ -1220,7 +1220,7 @@ fn pull_entry(function: Function) -> PulledOutput {
         audio_capture: None,
         files_root: None,
         jobs: &jobs,
-        profile: None,
+        op_samples: None,
     };
     state.begin_step();
     output_of_pull(module.pull(

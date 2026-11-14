@@ -6,6 +6,8 @@
 # needs no `#[allow]`. See `189-Browser Build Check.md`.
 
 disallowed-methods = [
+    { path = "wgpu::CommandEncoder::begin_render_pass", reason = "begin it on the frame, `FrameEncoder::begin_render_pass`, which times it for the op profiler" },
+    { path = "wgpu::CommandEncoder::begin_compute_pass", reason = "begin it on the frame, `FrameEncoder::begin_compute_pass`, which times it for the op profiler" },
     { path = "std::fs::read", reason = "a browser has no filesystem" },
     { path = "std::fs::read_to_string", reason = "a browser has no filesystem" },
     { path = "std::fs::read_dir", reason = "a browser has no filesystem" },

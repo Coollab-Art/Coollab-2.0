@@ -1,7 +1,6 @@
 use crate::operations::gpu::{
     BoundResource, create_bind_groups, regenerate_mipmaps, writable_texture,
 };
-use crate::op_profiler::PassTimestamps;
 use crate::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
@@ -60,12 +59,7 @@ impl Execute for OpComputePass {
             .unwrap_or(1);
 
         {
-            let timestamps = ctx.shared.frame.pass_timestamps();
-            let encoder = ctx.shared.frame.encoder();
-            let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: self.label.as_deref(),
-                timestamp_writes: timestamps.as_ref().map(PassTimestamps::compute),
-            });
+            let mut compute_pass = ctx.shared.frame.begin_compute_pass(self.label.as_deref());
             compute_pass.set_pipeline(&pipeline_data.pipeline);
             for (group_index, bind_group) in &bind_groups {
                 compute_pass.set_bind_group(*group_index, bind_group, &[]);

@@ -1,14 +1,14 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
+use crate::counters::CounterSnapshot;
 use crate::gpu::cache_store::MemoryBytes;
 use crate::gpu::frame_encoder::new_staging_belt;
 use crate::gpu::memory_budget::MemoryBudget;
+use crate::gpu::resource_report::GpuResourceReport;
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingReadback};
 use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, PullJobs, Spawn};
-use crate::counters::CounterSnapshot;
-use crate::gpu::memory_report::GpuMemoryReport;
-use crate::op_profiler::OpProfiler;
+use crate::op_profiler::{OpProfiler, OpSamples};
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -185,13 +185,13 @@ impl Runtime {
 
     /// What the runtime did so far, counted: what a test diffs around a frame
     /// to assert an optimization happened.
-    pub fn counters(&self) -> CounterSnapshot {
+    pub fn counter_snapshot(&self) -> CounterSnapshot {
         self.store.counters().snapshot()
     }
 
     /// What the GPU holds, as wgpu counts it.
-    pub fn gpu_memory_report(&self) -> GpuMemoryReport {
-        GpuMemoryReport::of(&self.wgpu.gpu.device)
+    pub fn gpu_resource_report(&self) -> GpuResourceReport {
+        GpuResourceReport::of(&self.wgpu.gpu.device)
     }
 
     /// What the cache store may hold now, measured, and what it holds.
@@ -338,7 +338,10 @@ impl Runtime {
                 generation,
                 &*variables,
                 render_size,
-                (PullKind::Step, profiler),
+                PullProfiling {
+                    kind: PullKind::Step,
+                    profiler,
+                },
                 |shared| {
                     if begins {
                         state.begin_step();
@@ -386,9 +389,12 @@ impl Runtime {
             placement: ResizePlacement::Fit,
             filter: InterpolationFilter::Linear,
         };
-        let render_size_and_profiler = (Some(render_size), profiler);
-        self.render_entry::<M, _>(simulation, variables, render_size_and_profiler, |output, ctx| {
-            match output.map(|output| output.data.data) {
+        self.render_entry::<M, _>(
+            simulation,
+            variables,
+            Some(render_size),
+            profiler,
+            |output, ctx| match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
                     render_size,
                     fit_to_render_size,
@@ -396,8 +402,8 @@ impl Runtime {
                 )?)),
                 Some(_) => Err(internal_error!("Output node should produce an Image")),
                 None => Ok(None),
-            }
-        })
+            },
+        )
     }
 
     /// Runs a graph whose output is a CPU value rather than an image, and so has
@@ -410,13 +416,17 @@ impl Runtime {
         variables: &dyn VariableStore,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<Value>>> {
-        self.render_entry::<M, _>(simulation, variables, (None, profiler), |output, _| {
-            match output.map(|output| output.data.data) {
+        self.render_entry::<M, _>(
+            simulation,
+            variables,
+            None,
+            profiler,
+            |output, _| match output.map(|output| output.data.data) {
                 Some(Data::Value(value)) => Ok(Some(value)),
                 Some(_) => Err(internal_error!("Output node should produce a Value")),
                 None => Ok(None),
-            }
-        })
+            },
+        )
     }
 
     /// A render of `simulation`'s entry, its output through `finish_output`
@@ -426,14 +436,18 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        (render_size, profiler): (Option<ImageSize>, Option<&mut OpProfiler>),
+        render_size: Option<ImageSize>,
+        profiler: Option<&mut OpProfiler>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> Result<M::Outcome<T>> {
         let (evaluation, held) = self.checked_pull::<M, T>(
             simulation.generation,
             variables,
             render_size,
-            (PullKind::Render, profiler),
+            PullProfiling {
+                kind: PullKind::Render,
+                profiler,
+            },
             |shared| simulation.loaded.render_entry(&simulation.state, shared),
             finish_output,
         );
@@ -462,7 +476,7 @@ impl Runtime {
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        profiling: (PullKind, Option<&mut OpProfiler>),
+        profiling: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, Option<HeldJobs>) {
@@ -502,7 +516,7 @@ impl Runtime {
         &mut self,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        (phase, mut profiler): (PullKind, Option<&mut OpProfiler>),
+        PullProfiling { kind, mut profiler }: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, HeldJobs) {
@@ -519,7 +533,7 @@ impl Runtime {
                 );
             }
         };
-        let mut timer_back = None;
+        let mut finished_timer = None;
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
         self.audio.poll();
@@ -527,9 +541,9 @@ impl Runtime {
         self.pull_count += 1;
         self.store.begin_pull(PullId(self.pull_count));
         let mut held = HashMap::new();
-        let mut samples = Vec::new();
+        let mut op_samples = OpSamples::default();
         let started = web_time::Instant::now();
-        let profiling = profiler.is_some();
+        let is_profiled = profiler.is_some();
         let result = self.in_frame(|runtime, frame| {
             frame.start_timing(timer);
             let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, M::KIND);
@@ -542,7 +556,7 @@ impl Runtime {
                 audio_capture: runtime.audio.capture(),
                 files_root: runtime.files_root.as_deref(),
                 jobs: &jobs,
-                profile: profiling.then_some(&mut samples),
+                op_samples: is_profiled.then_some(&mut op_samples),
             });
             let loading = jobs.is_loading();
             held = jobs.into_held();
@@ -553,13 +567,17 @@ impl Runtime {
             let outcome = M::outcome(pending, loading, &held, || {
                 finish_output(output, &mut runtime.frame_context(frame))
             });
-            timer_back = frame.finish_timing();
+            finished_timer = frame.finish_timing();
             outcome
         });
         if let Some(profiler) = profiler {
-            let pull_index = profiler.record(phase, samples, started.elapsed());
-            if let Some(timer) = timer_back {
-                profiler.gpu_submitted(timer, pull_index, phase);
+            let index = profiler.record(kind, op_samples.samples, started.elapsed());
+            // Not after a failed frame: its timestamps may never have been
+            // resolved, and the slot holds an earlier pull's.
+            if let Some(timer) = finished_timer
+                && result.is_ok()
+            {
+                profiler.read_back_timestamps(timer, index, kind);
             }
         }
         // A pull that fails still published what it ran.
@@ -569,4 +587,11 @@ impl Runtime {
         self.store.trim(caps);
         (result, held)
     }
+}
+
+/// Whether a pull is measured, and as which kind: what goes with it to the
+/// frame that runs it.
+struct PullProfiling<'a> {
+    kind: PullKind,
+    profiler: Option<&'a mut OpProfiler>,
 }

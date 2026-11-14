@@ -1,5 +1,4 @@
 use crate::index_buffer_data::IndexBufferData;
-use crate::op_profiler::PassTimestamps;
 use crate::operations::gpu::{create_bind_groups, regenerate_mipmaps, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
@@ -95,22 +94,23 @@ impl OpRenderPass {
                     })
                 })
                 .collect();
-            let timestamps = ctx.shared.frame.pass_timestamps();
-            let encoder = ctx.shared.frame.encoder();
-            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: self.label.as_deref(),
-                color_attachments: &color_attachments,
-                depth_stencil_attachment: depth.as_ref().map(|(_, view, depth_ops)| {
-                    wgpu::RenderPassDepthStencilAttachment {
-                        view,
-                        depth_ops: Some(*depth_ops),
-                        stencil_ops: None,
-                    }
-                }),
-                timestamp_writes: timestamps.as_ref().map(PassTimestamps::render),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut render_pass = ctx
+                .shared
+                .frame
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: self.label.as_deref(),
+                    color_attachments: &color_attachments,
+                    depth_stencil_attachment: depth.as_ref().map(|(_, view, depth_ops)| {
+                        wgpu::RenderPassDepthStencilAttachment {
+                            view,
+                            depth_ops: Some(*depth_ops),
+                            stencil_ops: None,
+                        }
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
 
             render_pass.set_pipeline(&pipeline_data.pipeline);
             for (group_index, bind_group) in &bind_groups {

@@ -1,17 +1,20 @@
 //! What each op of a simulation cost, pull after pull: whether it ran or its
 //! output was at hand, and how long it took on the CPU and on the GPU. The
-//! caller passes an [`OpProfiler`] to `Runtime::step` and `Runtime::render`
-//! to have them measured; without one, a pull does no extra work. GPU times
-//! come back a few frames later, through `Runtime::poll_profiles`
-//! (`guidelines/profiling.md`).
+//! caller passes an [`OpProfiler`] to `Runtime::step`, `render` or
+//! `execute_value` to have the pull measured; without one, a pull does no
+//! extra work. GPU times come back a frame or two later, through
+//! `Runtime::poll_profiles` or the next profiled pull
+//! (`guidelines/profiling.md`, `233-Op Profiler.md`).
 
 mod gpu_timing;
 
-pub use gpu_timing::PassTimestamps;
 pub(crate) use gpu_timing::FrameTimer;
+pub use gpu_timing::PassTimestamps;
 
+use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{CallPath, PullKind};
 use crate::operations::FunctionId;
+use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
 use gpu_timing::{GpuTimes, GpuTiming};
 use std::collections::VecDeque;
@@ -21,13 +24,18 @@ use std::time::Duration;
 /// to follow an edit, enough for a 95th percentile to mean something.
 const RECENT_RUNS: usize = 128;
 
-/// An op whose function no pull ran for this many pulls is forgotten: a
-/// recompile leaves the old functions' ops behind.
+/// An op no profiled pull saw for this many pulls is forgotten: a recompile
+/// leaves the old functions' ops behind.
 const FORGOTTEN_AFTER_PULLS: u64 = 600;
 
-/// One op of one call: the same op called from two places is two.
+/// The profiles kept per kind of pull: enough for the GPU times of one to
+/// come back while the next ones run.
+const KEPT_PROFILES: usize = 8;
+
+/// One op of one call, the same pull after pull: the same op called from two
+/// places is two.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SampleId {
+pub struct OpCallId {
     pub function: FunctionId,
     pub op: OpIndex,
     pub call_path: CallPath,
@@ -36,7 +44,7 @@ pub struct SampleId {
 /// What became of an op in one pull.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpOutcome {
-    /// It ran.
+    /// It ran, or took its job's result.
     Executed,
     /// Its output was needed and at hand, from the store or an earlier
     /// pull: it did not run.
@@ -50,31 +58,57 @@ pub enum OpOutcome {
     NotPulled,
 }
 
-/// One op in one pull.
+/// One op in one pull. Its times are its own, without those of the functions
+/// it calls, so that summing samples never counts anything twice.
 #[derive(Debug, Clone)]
 pub struct OpSample {
-    pub id: SampleId,
-    /// The op's kind: `Render Pass`.
-    pub kind: &'static str,
+    pub id: OpCallId,
+    pub kind: OperationKind,
     pub outcome: OpOutcome,
-    /// Its `execute`, the functions it calls included; zero unless it ran.
-    pub cpu_time: Duration,
-    /// Its passes', the functions it calls included: `None` until they come
-    /// back, and on a GPU without timestamps.
+    /// The time in its `execute`, the calls it makes left out; zero unless it
+    /// ran.
+    pub self_cpu_time: Duration,
+    /// The time its own passes took: `None` until they come back, and on a
+    /// GPU without timestamps.
     pub gpu_time: Option<Duration>,
 }
 
 /// Every op of one pull.
 #[derive(Debug, Clone)]
-pub struct EvaluationProfile {
-    /// How many pulls the profiler had seen before this one.
-    pub pull_index: u64,
-    pub phase: PullKind,
+pub struct PullProfile {
+    /// How many pulls this profiler measured before this one.
+    pub index: u64,
+    pub kind: PullKind,
     pub samples: Vec<OpSample>,
     /// The whole pull, what runs between the ops included.
     pub total_cpu_time: Duration,
     /// Every pass of the pull, an op's or not: `None` until they come back.
     pub total_gpu_time: Option<Duration>,
+}
+
+/// A profiled pull's samples, as its calls add theirs.
+#[derive(Debug, Default)]
+pub(crate) struct OpSamples {
+    pub samples: Vec<OpSample>,
+    /// The time the ops the running one called spent in their `execute`:
+    /// what its own time leaves out.
+    calls_cpu_time: Duration,
+}
+
+impl OpSamples {
+    /// An op starts: returns what the op running before it had counted of
+    /// its calls, for [`Self::finish_op`].
+    pub(crate) fn start_op(&mut self) -> Duration {
+        std::mem::take(&mut self.calls_cpu_time)
+    }
+
+    /// An op that started with `calls_before` ran for `elapsed`, its calls
+    /// included: returns its own time, and counts all of it as a call of
+    /// the op running before it.
+    pub(crate) fn finish_op(&mut self, calls_before: Duration, elapsed: Duration) -> Duration {
+        let in_calls = std::mem::replace(&mut self.calls_cpu_time, calls_before + elapsed);
+        elapsed.saturating_sub(in_calls)
+    }
 }
 
 /// An op's recent runs, in plain numbers.
@@ -91,19 +125,21 @@ pub struct OpStatistics {
 /// recent runs.
 #[derive(Debug, Default)]
 pub struct OpProfiler {
-    pull_count: u64,
-    latest: HashMap<PullKind, EvaluationProfile>,
-    history: HashMap<SampleId, OpHistory>,
+    profiled_pulls: u64,
+    /// The latest last, per kind of pull.
+    step_profiles: VecDeque<PullProfile>,
+    render_profiles: VecDeque<PullProfile>,
+    history: HashMap<OpCallId, OpHistory>,
     gpu: GpuTimingState,
 }
 
 #[derive(Debug, Default)]
 enum GpuTimingState {
-    /// Not asked for yet: made by the first profiled pull.
+    /// Made by the first profiled pull.
     #[default]
-    Unknown,
-    /// The device has no timestamp queries.
-    Unsupported,
+    NotStarted,
+    /// That device has no timestamp queries.
+    Unsupported(DeviceGeneration),
     Ready(GpuTiming),
 }
 
@@ -111,7 +147,8 @@ enum GpuTimingState {
 struct OpHistory {
     recent_cpu_times: VecDeque<Duration>,
     recent_gpu_times: VecDeque<Duration>,
-    last_pulled: u64,
+    /// The index of the last profiled pull that had a sample of it.
+    last_seen: u64,
 }
 
 impl OpProfiler {
@@ -119,51 +156,78 @@ impl OpProfiler {
         Self::default()
     }
 
-    /// The last pull of `phase` it measured.
-    pub fn latest(&self, phase: PullKind) -> Option<&EvaluationProfile> {
-        self.latest.get(&phase)
+    /// The last pull of `kind` it measured, whose GPU times may not be back
+    /// yet: see [`Self::latest_timed`].
+    pub fn latest(&self, kind: PullKind) -> Option<&PullProfile> {
+        self.profiles(kind).back()
     }
 
-    /// Its recent runs' CPU times; `None` for an op that did not run lately.
-    pub fn cpu_statistics(&self, id: &SampleId) -> Option<OpStatistics> {
+    /// The last pull of `kind` whose GPU times came back.
+    pub fn latest_timed(&self, kind: PullKind) -> Option<&PullProfile> {
+        self.profiles(kind)
+            .iter()
+            .rev()
+            .find(|profile| profile.total_gpu_time.is_some())
+    }
+
+    /// The CPU times of the op's recent runs; `None` for an op that did not
+    /// run lately.
+    pub fn cpu_statistics(&self, id: &OpCallId) -> Option<OpStatistics> {
         statistics_of(&self.history.get(id)?.recent_cpu_times)
     }
 
-    /// Its recent runs' GPU times; `None` for an op that opened no pass
-    /// lately, or before they came back.
-    pub fn gpu_statistics(&self, id: &SampleId) -> Option<OpStatistics> {
+    /// The GPU times of the op's recent runs; `None` for an op that opened
+    /// no pass lately, or before they came back.
+    pub fn gpu_statistics(&self, id: &OpCallId) -> Option<OpStatistics> {
         statistics_of(&self.history.get(id)?.recent_gpu_times)
     }
 
+    fn profiles(&self, kind: PullKind) -> &VecDeque<PullProfile> {
+        match kind {
+            PullKind::Step => &self.step_profiles,
+            PullKind::Render => &self.render_profiles,
+        }
+    }
+
+    fn profiles_mut(&mut self, kind: PullKind) -> &mut VecDeque<PullProfile> {
+        match kind {
+            PullKind::Step => &mut self.step_profiles,
+            PullKind::Render => &mut self.render_profiles,
+        }
+    }
+
     /// What a pull's passes are timed with: `None` on a device without
-    /// timestamps, and while the timestamps of earlier pulls fill every slot.
+    /// timestamps, and while the timestamps of earlier pulls fill every
+    /// slot. Takes in what came back first, so a caller that never polls
+    /// keeps its timing.
     pub(crate) fn start_gpu_timing(
         &mut self,
         gpu: &GpuDevice,
         store: &CacheStore,
     ) -> Result<Option<FrameTimer>> {
-        let stale = match &self.gpu {
-            GpuTimingState::Unknown => true,
-            GpuTimingState::Unsupported => false,
+        let is_stale = match &self.gpu {
+            GpuTimingState::NotStarted => true,
+            GpuTimingState::Unsupported(generation) => *generation != gpu.generation,
             GpuTimingState::Ready(timing) => !timing.is_for(gpu),
         };
-        if stale {
+        if is_stale {
             self.gpu = match GpuTiming::new(gpu, store)? {
                 Some(timing) => GpuTimingState::Ready(timing),
-                None => GpuTimingState::Unsupported,
+                None => GpuTimingState::Unsupported(gpu.generation),
             };
         }
+        self.collect_gpu_times()?;
         Ok(match &mut self.gpu {
             GpuTimingState::Ready(timing) => timing.start(),
-            GpuTimingState::Unknown | GpuTimingState::Unsupported => None,
+            GpuTimingState::NotStarted | GpuTimingState::Unsupported(_) => None,
         })
     }
 
-    /// Asks for the timestamps of the pull `record` numbered `pull_index`,
-    /// once its frame was submitted.
-    pub(crate) fn gpu_submitted(&mut self, timer: FrameTimer, pull_index: u64, phase: PullKind) {
+    /// Starts reading back the timestamps of the pull [`Self::record`]
+    /// numbered `index`: call once its frame is submitted.
+    pub(crate) fn read_back_timestamps(&mut self, timer: FrameTimer, index: u64, kind: PullKind) {
         if let GpuTimingState::Ready(timing) = &mut self.gpu {
-            timing.submitted(timer, pull_index, phase);
+            timing.read_back(timer, index, kind);
         }
     }
 
@@ -172,10 +236,11 @@ impl OpProfiler {
         let GpuTimingState::Ready(timing) = &mut self.gpu else {
             return Ok(());
         };
-        for times in timing.take_finished()? {
+        let (finished, failure) = timing.take_finished();
+        for times in finished {
             self.apply_gpu_times(times);
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     fn apply_gpu_times(&mut self, times: GpuTimes) {
@@ -184,8 +249,10 @@ impl OpProfiler {
                 push_recent(&mut history.recent_gpu_times, *took);
             }
         }
-        if let Some(profile) = self.latest.get_mut(&times.phase)
-            && profile.pull_index == times.pull_index
+        if let Some(profile) = self
+            .profiles_mut(times.kind)
+            .iter_mut()
+            .find(|profile| profile.index == times.pull_index)
         {
             profile.total_gpu_time = Some(times.total);
             for sample in &mut profile.samples {
@@ -194,30 +261,36 @@ impl OpProfiler {
         }
     }
 
-    /// Its pull's number.
-    pub(crate) fn record(&mut self, phase: PullKind, samples: Vec<OpSample>, total_cpu_time: Duration) -> u64 {
-        let pull_index = self.pull_count;
-        self.pull_count += 1;
+    /// Keeps a pull's samples, and returns the index it numbered the pull.
+    pub(crate) fn record(
+        &mut self,
+        kind: PullKind,
+        samples: Vec<OpSample>,
+        total_cpu_time: Duration,
+    ) -> u64 {
+        let index = self.profiled_pulls;
+        self.profiled_pulls += 1;
         for sample in &samples {
             let history = self.history.entry(sample.id.clone()).or_default();
-            history.last_pulled = pull_index;
+            history.last_seen = index;
             if sample.outcome == OpOutcome::Executed {
-                push_recent(&mut history.recent_cpu_times, sample.cpu_time);
+                push_recent(&mut history.recent_cpu_times, sample.self_cpu_time);
             }
         }
         self.history
-            .retain(|_, history| pull_index - history.last_pulled < FORGOTTEN_AFTER_PULLS);
-        self.latest.insert(
-            phase,
-            EvaluationProfile {
-                pull_index,
-                phase,
-                samples,
-                total_cpu_time,
-                total_gpu_time: None,
-            },
-        );
-        pull_index
+            .retain(|_, history| index - history.last_seen < FORGOTTEN_AFTER_PULLS);
+        let profiles = self.profiles_mut(kind);
+        if profiles.len() == KEPT_PROFILES {
+            profiles.pop_front();
+        }
+        profiles.push_back(PullProfile {
+            index,
+            kind,
+            samples,
+            total_cpu_time,
+            total_gpu_time: None,
+        });
+        index
     }
 }
 
@@ -228,13 +301,16 @@ fn push_recent(recent: &mut VecDeque<Duration>, took: Duration) {
     recent.push_back(took);
 }
 
+/// The q-quantile is the smallest run with at least a q share of the runs at
+/// or below it, the rank `DurationHistogram::quantile` takes, so a p95 means
+/// one thing in every window.
 fn statistics_of(recent: &VecDeque<Duration>) -> Option<OpStatistics> {
     let mut sorted: Vec<Duration> = recent.iter().copied().collect();
     sorted.sort();
     let max = sorted.last().copied()?;
-    let at = |fraction: f64| {
-        let index = ((sorted.len() - 1) as f64 * fraction).round() as usize;
-        sorted.get(index).copied().unwrap_or_default()
+    let at = |quantile: f64| {
+        let rank = ((quantile * sorted.len() as f64).ceil() as usize).max(1);
+        sorted.get(rank - 1).copied().unwrap_or(max)
     };
     Some(OpStatistics {
         runs: sorted.len(),
@@ -242,4 +318,36 @@ fn statistics_of(recent: &VecDeque<Duration>) -> Option<OpStatistics> {
         p95: at(0.95),
         max,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn milliseconds(values: impl IntoIterator<Item = u64>) -> VecDeque<Duration> {
+        values.into_iter().map(Duration::from_millis).collect()
+    }
+
+    #[test]
+    fn the_statistics_of_one_run_are_that_run() {
+        let statistics = statistics_of(&milliseconds([7])).unwrap();
+        let seven = Duration::from_millis(7);
+        assert_eq!(
+            (statistics.median, statistics.p95, statistics.max),
+            (seven, seven, seven)
+        );
+    }
+
+    #[test]
+    fn a_p95_over_a_hundred_runs_leaves_out_the_five_slowest() {
+        let statistics = statistics_of(&milliseconds(1..=100)).unwrap();
+        assert_eq!(statistics.median, Duration::from_millis(50));
+        assert_eq!(statistics.p95, Duration::from_millis(95));
+        assert_eq!(statistics.max, Duration::from_millis(100));
+    }
+
+    #[test]
+    fn no_run_has_no_statistics() {
+        assert!(statistics_of(&VecDeque::new()).is_none());
+    }
 }

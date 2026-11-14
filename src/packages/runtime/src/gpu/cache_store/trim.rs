@@ -1,7 +1,7 @@
-use crate::counters::Counter;
 use super::open_frame::SuspendedFrames;
 use super::pool::{FreeLists, PooledAllocation};
 use super::{CacheStore, Entry, MemoryBytes};
+use crate::counters::Counter;
 use crate::prelude::*;
 use tracing::trace;
 use utils::lock;

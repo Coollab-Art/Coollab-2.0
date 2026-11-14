@@ -24,8 +24,8 @@ mod graph;
 mod image_data;
 mod index_buffer_data;
 mod jobs;
-mod op_profiler;
 pub mod midi;
+mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ndi;
@@ -42,8 +42,8 @@ mod vertex_buffer_data;
 
 pub use audio::AudioDeviceInfo;
 pub use counters::{Counter, CounterSnapshot};
-pub use gpu::memory_report::GpuMemoryReport;
 pub use executor::Runtime;
+pub use gpu::resource_report::GpuResourceReport;
 pub use gpu::wgpu_context::{GpuDevice, WgpuContext}; // TODO(Runtime) WgpuContext should be private, owned by the Runtime? The editor's image export (`preview_png.rs`) goes through the Runtime today, so nothing else needs it
 pub use gpu::wgpu_context::{
     OutOfGpuMemory, configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
@@ -54,7 +54,8 @@ pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
     Live, LiveEvaluation, PendingJobs, Placeholder, Spawn,
 };
-pub use op_profiler::{EvaluationProfile, OpOutcome, OpProfiler, OpSample, OpStatistics, SampleId};
+pub use op_profiler::{OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullProfile};
+pub use operations::prelude::OperationKind;
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};

@@ -19,6 +19,13 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 - **Tests app**: `cargo run -p tests -- --group <group> --scope-timings-out scope_timings.json --trace-out trace.json`.
 - **The trace** is in the Chrome trace format: ui.perfetto.dev opens it with nothing to install, and it is plain JSON for a script (`"ph": "X"` slices, `"s"`/`"t"`/`"f"` flows per task).
 
+## Op profiler and counters
+
+- **`runtime::OpProfiler`**, passed to `Runtime::step` / `render` / `execute_value`, says what became of every op of the pull - `Executed`, `CacheHit` (needed and at hand), `Pending` (loading, not fast), `Failed`, `NotPulled` (nothing asked for it) - per op of each call (`OpCallId`: function, op, call path), with its own CPU time (its calls left out, so samples sum) and its recent median, p95 and max. `None` costs the pull nothing.
+- **GPU time**: a pass begun on the frame (`FrameEncoder::begin_*_pass`) is timed for the op running; a pass outside any op (the fit to the render size) counts in the pull's total only. The times come back a frame or two later, taken in by `Runtime::poll_profiles` or the next profiled pull, never waiting: `OpProfiler::latest_timed` is the last pull they reached. A device without `TIMESTAMP_QUERY` gives CPU times only. A job's work (a decode on a worker) is not in its op's time.
+- **`Runtime::counter_snapshot()`** is always on: ops executed, cache hits, texture copies, buffer copies, in-place writes, uploads, readbacks, submits, evictions. Diff two snapshots around a frame (`CounterSnapshot::since`) to assert an optimization happened; `by_op_kind` names the `OperationKind` behind a copy. A new event worth asserting on gets a `Counter` variant and a `FrameEncoder::count` where it happens.
+- **`Runtime::gpu_resource_report()`**: wgpu's own counts (its `counters` feature) of live objects and their bytes, and the allocator's allocated vs reserved bytes where the backend sub-allocates.
+
 ## Sampling
 
 - Build with `--profile profiling` (release, with debug symbols, so samples name functions): `cargo build -p tests --profile profiling`.

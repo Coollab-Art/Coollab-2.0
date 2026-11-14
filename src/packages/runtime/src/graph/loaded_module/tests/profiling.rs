@@ -1,5 +1,5 @@
 use super::*;
-use crate::{OpOutcome, OpProfiler, OpSample, SampleId};
+use crate::{Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind};
 
 /// Steps one frame, measured into `profiler`, and the step's samples.
 fn profiled_step<'a>(
@@ -35,7 +35,9 @@ fn outcome_of(samples: &[OpSample], op: usize) -> OpOutcome {
 #[test]
 fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(constant_size_variable_color())).unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(constant_size_variable_color()))
+        .unwrap();
     let mut blackboard = system_blackboard();
     set(
         &mut blackboard,
@@ -51,23 +53,35 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
         ),
     );
     let mut profiler = OpProfiler::new();
-    let first = profiled_step(&mut runtime, &mut simulation, &mut blackboard, &mut profiler);
+    let first = profiled_step(
+        &mut runtime,
+        &mut simulation,
+        &mut blackboard,
+        &mut profiler,
+    );
     // The output ran, on the size the warm-up published.
     assert_eq!(outcome_of(first, 2), OpOutcome::Executed);
     assert_eq!(outcome_of(first, 1), OpOutcome::CacheHit);
     assert_eq!(outcome_of(first, 0), OpOutcome::NotPulled);
 
-    let counted_before = runtime.counters();
-    let second = profiled_step(&mut runtime, &mut simulation, &mut blackboard, &mut profiler);
-    let counted = runtime.counters().since(&counted_before);
-    assert_eq!(counted.get(crate::Counter::OpsExecuted), 0);
-    assert!(counted.get(crate::Counter::CacheHits) > 0);
+    let counted_before = runtime.counter_snapshot();
+    let second = profiled_step(
+        &mut runtime,
+        &mut simulation,
+        &mut blackboard,
+        &mut profiler,
+    );
+    let counted = runtime.counter_snapshot().since(&counted_before);
+    assert_eq!(counted.get(Counter::OpsExecuted), 0);
+    assert!(counted.get(Counter::CacheHits) > 0);
     assert_eq!(outcome_of(second, 2), OpOutcome::CacheHit);
     assert!(
-        second.iter().all(|sample| sample.outcome != OpOutcome::Executed),
+        second
+            .iter()
+            .all(|sample| sample.outcome != OpOutcome::Executed),
         "{second:?}"
     );
-    let output = SampleId {
+    let output = OpCallId {
         function: simulation.loaded.module().entry(),
         op: OpIndex(2),
         call_path: CallPath::entry(),
@@ -87,7 +101,10 @@ fn a_scene_the_switcher_does_not_show_has_no_sample() {
         &mut system_blackboard(),
         &mut profiler,
     );
-    assert!(samples.iter().all(|sample| sample.id.function != hidden), "{samples:?}");
+    assert!(
+        samples.iter().all(|sample| sample.id.function != hidden),
+        "{samples:?}"
+    );
 }
 
 /// One function called from two places is two rows: each call's cost is its
@@ -105,7 +122,7 @@ fn two_calls_of_one_function_give_two_samples() {
     );
     let state_writes: Vec<&OpSample> = samples
         .iter()
-        .filter(|sample| sample.kind == "State Write")
+        .filter(|sample| sample.kind == OperationKind::StateWrite)
         .collect();
     assert_eq!(state_writes.len(), 2, "{samples:?}");
     assert_ne!(state_writes[0].id.call_path, state_writes[1].id.call_path);
@@ -114,12 +131,14 @@ fn two_calls_of_one_function_give_two_samples() {
 /// wgpu counts only with its `counters` feature: without it, every number
 /// of the report is zero.
 #[test]
-fn the_memory_report_counts_what_a_frame_holds() {
+fn the_resource_report_counts_what_a_frame_holds() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module_of(color_at_render_size(red()))).unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(color_at_render_size(red())))
+        .unwrap();
     let image = step_and_render(&mut runtime, &mut simulation, &mut system_blackboard());
     runtime.to_gpu_texture(&image).unwrap();
-    let report = runtime.gpu_memory_report();
+    let report = runtime.gpu_resource_report();
     // Not `textures`: some backends leave that count at zero.
     assert!(report.texture_bytes > 0 && report.buffers > 0, "{report:?}");
 }
