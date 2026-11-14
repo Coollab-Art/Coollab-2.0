@@ -10,12 +10,13 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{
     Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, input_id, output_id,
 };
-use crate::preview_profile::{NodeTiming, PreviewProfile};
+use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
 use std::collections::BTreeMap;
 use std::time::Duration;
+use utils::DurationSummary;
 
 /// The payload is read-only here, as `NodeContent` insists; a body that wants
 /// to change something pushes a command, like the canvas does with its
@@ -198,14 +199,14 @@ fn pin_color_for(data_type: &DataType) -> Color32 {
 /// "4.0 ms - 25%": the node's typical time, and its share of a frame. A node
 /// whose slow frames take more than twice its typical one, and noticeably
 /// longer, gets a mark, and says how slow.
-fn show_performance_badge(ui: &mut Ui, timing: NodeTiming, frame_budget: Duration) {
+fn show_performance_badge(ui: &mut Ui, timing: DurationSummary, frame_budget: Duration) {
     let budget_in_milliseconds = frame_budget.as_secs_f64() * 1000.0;
     let share = |milliseconds: f64| milliseconds / budget_in_milliseconds * 100.0;
-    let typical = timing.typical_in_milliseconds;
+    let typical = timing.median_in_milliseconds;
+    let slow = timing.p95_in_milliseconds;
     // A node served from the cache takes next to nothing: its jitter is no
     // irregularity worth a mark.
-    let is_irregular =
-        timing.slow_in_milliseconds > 2.0 * typical && timing.slow_in_milliseconds - typical > 0.1;
+    let is_irregular = slow > 2.0 * typical && slow - typical > 0.1;
     let text = format!(
         "{typical:.1} ms - {:.0}%{}",
         share(typical),
@@ -218,15 +219,13 @@ fn show_performance_badge(ui: &mut Ui, timing: NodeTiming, frame_budget: Duratio
     };
     let badge =
         ui.add(egui::Label::new(RichText::new(text).small().color(color)).selectable(false));
-    let mut hover = format!(
-        "Typically {typical:.1} ms of the {budget_in_milliseconds:.1} ms a frame has on this display."
-    );
-    if is_irregular {
-        hover += &format!(
-            " Sometimes up to {:.1} ms - {:.0}%.",
-            timing.slow_in_milliseconds,
-            share(timing.slow_in_milliseconds)
+    badge.on_hover_ui(|ui| {
+        let mut hover = format!(
+            "Typically {typical:.1} ms of the {budget_in_milliseconds:.1} ms a frame has on this display."
         );
-    }
-    badge.on_hover_text(hover);
+        if is_irregular {
+            hover += &format!(" Sometimes up to {slow:.1} ms - {:.0}%.", share(slow));
+        }
+        ui.label(hover);
+    });
 }

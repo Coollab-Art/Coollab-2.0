@@ -156,7 +156,7 @@ impl EditorState {
         let node_ids = &mut self.node_ids;
         let palette = &mut self.palette;
         let image_export_dialog = &mut self.image_export_dialog;
-        let dialog_parent = self.dialog_parent.as_deref();
+        let dialog_parent = self.window.as_deref();
         let debug_menu = &mut self.debug_menu;
         let last_compiled = &mut self.last_compiled;
         let server = self.server.as_ref();
@@ -192,7 +192,7 @@ impl EditorState {
         let preview_profile = &self.preview_profile;
         let performance_badges = SHOW_PERFORMANCE.is_on().then_some(PerformanceBadges {
             profile: preview_profile,
-            frame_budget: self.frame_budget.0,
+            frame_budget: self.frame_budget.per_frame,
         });
         let preview_captures = &mut self.preview_captures;
         let command_log = &mut self.command_log;
@@ -628,27 +628,51 @@ fn show_clipboard_menu(
     command_button::<commands::graph::Duplicate>(ui, commands, Button::new("Duplicate"));
 }
 
+/// One refresh of the display the window is on.
+pub(super) struct FrameBudget {
+    pub per_frame: Duration,
+    /// When the display was last asked. `None` before it ever was.
+    measured_at: Option<Instant>,
+}
+
+impl FrameBudget {
+    /// Until a display says otherwise: 60 Hz.
+    const DEFAULT_REFRESH_RATE_IN_MILLIHERTZ: u32 = 60_000;
+
+    fn new(refresh_rate_in_millihertz: u32, measured_at: Option<Instant>) -> Self {
+        Self {
+            per_frame: Duration::from_secs_f64(1000.0 / f64::from(refresh_rate_in_millihertz)),
+            measured_at,
+        }
+    }
+}
+
+impl Default for FrameBudget {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_REFRESH_RATE_IN_MILLIHERTZ, None)
+    }
+}
+
 impl EditorState {
     /// Asks the display its refresh rate at most once a second, and only
     /// while the badges show: a query of the OS each time.
     fn refresh_frame_budget(&mut self) {
         const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
-        let (_, measured) = self.frame_budget;
         if !SHOW_PERFORMANCE.is_on()
-            || measured.is_some_and(|measured| measured.elapsed() < REFRESH_INTERVAL)
+            || self
+                .frame_budget
+                .measured_at
+                .is_some_and(|measured_at| measured_at.elapsed() < REFRESH_INTERVAL)
         {
             return;
         }
-        let millihertz = self
-            .dialog_parent
+        let refresh_rate_in_millihertz = self
+            .window
             .as_deref()
             .and_then(winit::window::Window::current_monitor)
             .and_then(|monitor| monitor.refresh_rate_millihertz())
             .filter(|millihertz| *millihertz > 0)
-            .unwrap_or(60_000);
-        self.frame_budget = (
-            Duration::from_secs_f64(1000.0 / f64::from(millihertz)),
-            Some(Instant::now()),
-        );
+            .unwrap_or(FrameBudget::DEFAULT_REFRESH_RATE_IN_MILLIHERTZ);
+        self.frame_budget = FrameBudget::new(refresh_rate_in_millihertz, Some(Instant::now()));
     }
 }

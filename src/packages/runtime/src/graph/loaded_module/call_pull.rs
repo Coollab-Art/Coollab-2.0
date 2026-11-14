@@ -778,6 +778,7 @@ impl<'a> CallPull<'a> {
     /// What became of each op of this pull, for a profiled pull: once
     /// [`Self::run`] ran.
     pub(super) fn samples(&self) -> impl Iterator<Item = OpSample> + '_ {
+        let path_placed_by = self.path.outermost_placed_by();
         self.ops
             .iter()
             .zip(&self.function.function.operations)
@@ -786,7 +787,7 @@ impl<'a> CallPull<'a> {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
                 outcome: pulled.outcome(),
-                placed_by: self.path.outermost_placed_by().or(match operation {
+                placed_by: path_placed_by.or(match operation {
                     Operation::Call(OpCall { placed_by, .. }) => *placed_by,
                     _ => None,
                 }),

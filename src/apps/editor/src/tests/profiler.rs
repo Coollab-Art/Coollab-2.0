@@ -126,7 +126,7 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
     );
 }
 
-/// The module inspector and the graph's badges draw from the same profile.
+/// The op profile window and the graph's badges draw from the same profile.
 #[test]
 fn the_op_profile_window_and_the_performance_badges_draw() {
     let mut editor = TestEditor::new();

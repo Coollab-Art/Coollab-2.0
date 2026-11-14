@@ -111,12 +111,31 @@ pub struct DurationSummary {
 impl DurationHistogram {
     /// `None` with nothing recorded: no number is truer than a made-up zero.
     pub fn summary(&self) -> Option<DurationSummary> {
+        Some(DurationSummary::new(
+            self.median()?,
+            self.quantile(0.95)?,
+            self.max(),
+        ))
+    }
+}
+
+impl DurationSummary {
+    pub fn new(median: Duration, p95: Duration, max: Duration) -> Self {
         let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
-        Some(DurationSummary {
-            median_in_milliseconds: milliseconds(self.median()?),
-            p95_in_milliseconds: milliseconds(self.quantile(0.95)?),
-            max_in_milliseconds: milliseconds(self.max()),
-        })
+        Self {
+            median_in_milliseconds: milliseconds(median),
+            p95_in_milliseconds: milliseconds(p95),
+            max_in_milliseconds: milliseconds(max),
+        }
+    }
+
+    /// Of `sorted`, in increasing order. `None` for no duration.
+    pub fn of_sorted(sorted: &[Duration]) -> Option<Self> {
+        Some(Self::new(
+            quantile_of_sorted(sorted, 0.5)?,
+            quantile_of_sorted(sorted, 0.95)?,
+            *sorted.last()?,
+        ))
     }
 }
 
@@ -130,7 +149,7 @@ pub fn quantile_rank(fraction: f64, count: u64) -> u64 {
 
 /// The `fraction`-quantile of `sorted`, which is in increasing order, by
 /// [`quantile_rank`]'s rule. `None` for no value.
-pub fn quantile_of_sorted(sorted: &[f64], fraction: f64) -> Option<f64> {
+pub fn quantile_of_sorted<T: Copy>(sorted: &[T], fraction: f64) -> Option<T> {
     let rank = usize::try_from(quantile_rank(fraction, sorted.len() as u64)).ok()?;
     sorted.get(rank.checked_sub(1)?).copied()
 }

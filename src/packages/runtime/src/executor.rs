@@ -605,14 +605,21 @@ impl Runtime {
             finished_timer = frame.finish_timing();
             outcome
         });
-        if let (Some(profiler), Some(op_samples), Some(started)) = (profiler, op_samples, started) {
+        if let (Some(profiler), Some(mut op_samples), Some(started)) =
+            (profiler, op_samples, started)
+        {
             // Not after a failed frame: its timestamps may never have been
             // resolved, and the slot holds an earlier pull's.
-            let timer = finished_timer.filter(|_| result.is_ok());
-            let gpu_time = if timer.is_some() {
-                PullGpuTime::Awaiting
-            } else {
-                PullGpuTime::Untimed
+            let (gpu_time, timer) = match finished_timer.filter(|_| result.is_ok()) {
+                Some(timer) if timer.timed_any_pass() => (PullGpuTime::Awaiting, Some(timer)),
+                // No pass, no GPU time: known at once.
+                Some(_) => {
+                    for sample in &mut op_samples.samples {
+                        sample.gpu_time = Some(Duration::ZERO);
+                    }
+                    (PullGpuTime::Timed(Duration::ZERO), None)
+                }
+                None => (PullGpuTime::Untimed, None),
             };
             let index = profiler.record(kind, op_samples.samples, started.elapsed(), gpu_time);
             if let Some(timer) = timer {

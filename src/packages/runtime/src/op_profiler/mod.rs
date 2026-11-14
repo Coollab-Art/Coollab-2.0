@@ -20,6 +20,7 @@ use crate::prelude::*;
 use gpu_timing::{GpuTimes, GpuTiming};
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
+use utils::{DurationSummary, quantile_of_sorted};
 
 /// How many of an op's latest runs its statistics are over: recent enough
 /// to follow an edit, enough for a 95th percentile to mean something.
@@ -177,6 +178,12 @@ pub struct OpStatistics {
     pub max: Duration,
 }
 
+impl OpStatistics {
+    pub fn summary(&self) -> DurationSummary {
+        DurationSummary::new(self.median, self.p95, self.max)
+    }
+}
+
 /// Collects what each pull it is passed to measured, and keeps each op's
 /// recent runs.
 #[derive(Debug, Default)]
@@ -314,7 +321,7 @@ impl OpProfiler {
     /// numbered `index`: call once its frame is submitted.
     pub(crate) fn read_back_timestamps(&mut self, timer: FrameTimer, index: u64, kind: PullKind) {
         if let GpuTimingState::Ready(timing) = &mut self.gpu {
-            timing.finish_pull(timer, index, kind);
+            timing.read_back(timer, index, kind);
         }
     }
 
@@ -400,16 +407,11 @@ fn push_recent(recent: &mut VecDeque<Duration>, took: Duration) {
 fn statistics_of(recent: &VecDeque<Duration>) -> Option<OpStatistics> {
     let mut sorted: Vec<Duration> = recent.iter().copied().collect();
     sorted.sort();
-    let max = sorted.last().copied()?;
-    let at = |fraction: f64| {
-        let rank = utils::quantile_rank(fraction, sorted.len() as u64) as usize;
-        sorted.get(rank - 1).copied().unwrap_or(max)
-    };
     Some(OpStatistics {
         runs: sorted.len(),
-        median: at(0.5),
-        p95: at(0.95),
-        max,
+        median: quantile_of_sorted(&sorted, 0.5)?,
+        p95: quantile_of_sorted(&sorted, 0.95)?,
+        max: *sorted.last()?,
     })
 }
 

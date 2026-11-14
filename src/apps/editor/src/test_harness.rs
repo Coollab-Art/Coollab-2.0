@@ -94,7 +94,7 @@ impl TestEditor {
             scene_library: library(),
             load_library_files: false,
             server_port: None,
-            dialog_parent: None,
+            window: None,
             clock: Some({
                 let clock_offset = clock_offset.clone();
                 Arc::new(move || Instant::now() + *lock(&clock_offset))

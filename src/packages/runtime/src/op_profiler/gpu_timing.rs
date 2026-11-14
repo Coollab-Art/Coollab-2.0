@@ -50,8 +50,6 @@ pub(crate) struct GpuTiming {
     period_in_nanoseconds: f64,
     #[derivative(Debug = "ignore")]
     slots: Vec<Slot>,
-    /// The pulls that opened no pass: they took no GPU time, known at once.
-    passless_pulls: Vec<(u64, PullKind)>,
 }
 
 struct Slot {
@@ -131,7 +129,6 @@ impl GpuTiming {
             generation: gpu.generation,
             period_in_nanoseconds: f64::from(gpu.queue.get_timestamp_period()),
             slots,
-            passless_pulls: Vec::new(),
         }))
     }
 
@@ -156,17 +153,12 @@ impl GpuTiming {
         })
     }
 
-    /// Ends the timing of a pull: starts reading back `timer`'s timestamps,
-    /// or, for a pull that opened no pass, notes it took no GPU time. Call
-    /// once the frame that resolved them was submitted.
-    pub(crate) fn finish_pull(&mut self, timer: FrameTimer, pull_index: u64, kind: PullKind) {
+    /// Starts reading back `timer`'s timestamps, of a pull that timed a
+    /// pass: call once the frame that resolved them was submitted.
+    pub(crate) fn read_back(&mut self, timer: FrameTimer, pull_index: u64, kind: PullKind) {
         let Some(slot) = self.slots.get_mut(timer.slot) else {
             return;
         };
-        if timer.pass_ops.is_empty() {
-            self.passless_pulls.push((pull_index, kind));
-            return;
-        }
         let map_state = Arc::new(AtomicU8::new(MapState::Waiting as u8));
         let size = timestamp_bytes(timer.pass_ops.len());
         slot.readback_buffer
@@ -190,21 +182,11 @@ impl GpuTiming {
         });
     }
 
-    /// What the finished pulls took - those whose timestamps came back, and
-    /// those that opened no pass - and the first failure to read one back.
-    /// Never waits.
+    /// What the pulls whose timestamps came back took, and the first failure
+    /// to read one back. Never waits.
     pub(crate) fn take_finished(&mut self) -> (Vec<GpuTimes>, Option<Error>) {
         let period = self.period_in_nanoseconds;
-        let mut finished: Vec<GpuTimes> = self
-            .passless_pulls
-            .drain(..)
-            .map(|(pull_index, kind)| GpuTimes {
-                pull_index,
-                kind,
-                by_op: HashMap::new(),
-                total: Duration::ZERO,
-            })
-            .collect();
+        let mut finished = Vec::new();
         let mut failure = None;
         for slot in &mut self.slots {
             let Some(in_flight) = &slot.in_flight else {

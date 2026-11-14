@@ -217,7 +217,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 scene_library,
                 load_library_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
-                dialog_parent: Some(window.clone()),
+                window: Some(window.clone()),
                 clock: None,
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)

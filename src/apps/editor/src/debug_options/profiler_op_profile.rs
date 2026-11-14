@@ -3,10 +3,8 @@ use crate::preview_profile::PreviewProfile;
 use crate::sortable_table::{Sort, SortableColumn, SortableTable};
 use egui::Ui;
 use egui_extras::Column;
-use runtime::operations::AuthoredId;
 use runtime::{OpOutcome, OpStatistics, PullKind};
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::time::Duration;
 
 /// One op of the preview's last frame, with its recent times.
@@ -15,9 +13,45 @@ struct Row {
     kind: &'static str,
     outcome: OpOutcome,
     node: String,
-    cpu: Option<OpStatistics>,
-    gpu: Option<OpStatistics>,
+    /// In [`STATISTIC_COLUMNS`]' order.
+    statistics: [Option<Duration>; STATISTIC_COLUMNS.len()],
 }
+
+/// A time shown: which run (CPU or GPU), and which statistic of them.
+struct StatisticColumn {
+    title: &'static str,
+    run: Run,
+    pick: fn(&OpStatistics) -> Duration,
+}
+
+const STATISTIC_COLUMNS: [StatisticColumn; 6] = {
+    const fn column(
+        title: &'static str,
+        run: Run,
+        pick: fn(&OpStatistics) -> Duration,
+    ) -> StatisticColumn {
+        StatisticColumn { title, run, pick }
+    }
+    [
+        column("CPU median (ms)", Run::Cpu, |statistics| statistics.median),
+        column("CPU p95 (ms)", Run::Cpu, |statistics| statistics.p95),
+        column("CPU max (ms)", Run::Cpu, |statistics| statistics.max),
+        column("GPU median (ms)", Run::Gpu, |statistics| statistics.median),
+        column("GPU p95 (ms)", Run::Gpu, |statistics| statistics.p95),
+        column("GPU max (ms)", Run::Gpu, |statistics| statistics.max),
+    ]
+};
+
+#[derive(Clone, Copy)]
+enum Run {
+    Cpu,
+    Gpu,
+}
+
+/// The columns before the statistics.
+const LEADING_COLUMNS: usize = 4;
+/// The CPU median: what an op costs the frame, wherever it runs.
+const DEFAULT_SORT_COLUMN: usize = LEADING_COLUMNS;
 
 /// Its step's ops, then its render's.
 pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document: &Document) {
@@ -28,41 +62,30 @@ pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document:
         return;
     }
     let columns = columns();
-    let cpu_median = columns
-        .iter()
-        .position(|column| column.title == CPU_MEDIAN)
-        .unwrap_or(0);
     let table = SortableTable::new(
         ui,
         "profiler_op_profile",
         &columns,
         Sort {
-            column: cpu_median,
+            column: DEFAULT_SORT_COLUMN,
             descending: true,
         },
     );
     rows.sort_by(|a, b| table.compare(a, b));
     ui.set_min_width(900.0);
     table.show(ui, &rows, 18.0, |table_row, row| {
-        let format_milliseconds =
-            |statistics: Option<OpStatistics>, pick: fn(&OpStatistics) -> Duration| {
-                statistics.map_or(String::new(), |statistics| {
-                    format!("{:.3}", pick(&statistics).as_secs_f64() * 1000.0)
-                })
-            };
-        let cells = [
+        let leading = [
             <&str>::from(row.pull).to_owned(),
             row.node.clone(),
             row.kind.to_owned(),
             <&str>::from(row.outcome).to_owned(),
-            format_milliseconds(row.cpu, |statistics| statistics.median),
-            format_milliseconds(row.cpu, |statistics| statistics.p95),
-            format_milliseconds(row.cpu, |statistics| statistics.max),
-            format_milliseconds(row.gpu, |statistics| statistics.median),
-            format_milliseconds(row.gpu, |statistics| statistics.p95),
-            format_milliseconds(row.gpu, |statistics| statistics.max),
         ];
-        for cell in cells {
+        let statistics = row.statistics.map(|statistic| {
+            statistic.map_or(String::new(), |time| {
+                format!("{:.3}", time.as_secs_f64() * 1000.0)
+            })
+        });
+        for cell in leading.into_iter().chain(statistics) {
             table_row.col(|ui| {
                 ui.label(cell);
             });
@@ -71,35 +94,24 @@ pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document:
 }
 
 fn rows(profile: &PreviewProfile, document: &Document) -> Vec<Row> {
-    let profiler = profile.profiler();
-    let names: HashMap<AuthoredId, String> = document
-        .nodes()
-        .map(|(id, node)| {
-            (
-                id.authored_id(),
-                node.payload.name(document.callable_scenes()),
-            )
-        })
-        .collect();
-    [PullKind::Step, PullKind::Render]
+    profile
+        .last_frame_ops(document)
         .into_iter()
-        .filter_map(|pull| Some((pull, profiler.latest(pull)?)))
-        .flat_map(|(pull, frame)| frame.samples.iter().map(move |sample| (pull, sample)))
-        .map(|(pull, sample)| Row {
-            pull,
-            kind: sample.kind.into(),
-            outcome: sample.outcome,
-            node: sample
-                .placed_by
-                .and_then(|node| names.get(&node).cloned())
-                .unwrap_or_default(),
-            cpu: profiler.cpu_statistics(&sample.id),
-            gpu: profiler.gpu_statistics(&sample.id),
+        .map(|row| Row {
+            pull: row.pull,
+            kind: row.sample.kind.into(),
+            outcome: row.sample.outcome,
+            node: row.node.map(|(_, name)| name).unwrap_or_default(),
+            statistics: STATISTIC_COLUMNS.map(|column| {
+                match column.run {
+                    Run::Cpu => row.cpu,
+                    Run::Gpu => row.gpu,
+                }
+                .map(|statistics| (column.pick)(&statistics))
+            }),
         })
         .collect()
 }
-
-const CPU_MEDIAN: &str = "CPU median (ms)";
 
 fn columns() -> Vec<SortableColumn<Row>> {
     let column = |title, compare: fn(&Row, &Row) -> Ordering| SortableColumn {
@@ -107,41 +119,37 @@ fn columns() -> Vec<SortableColumn<Row>> {
         width: Column::auto().at_least(60.0),
         compare: Some(compare),
     };
-    vec![
+    let leading = [
         column("Pull", |a, b| a.pull.cmp(&b.pull)),
         column("Node", |a, b| a.node.cmp(&b.node)),
         column("Kind", |a, b| a.kind.cmp(b.kind)),
         column("Outcome", |a, b| {
             <&str>::from(a.outcome).cmp(<&str>::from(b.outcome))
         }),
-        column(CPU_MEDIAN, |a, b| {
-            statistic(a.cpu, |statistics| statistics.median)
-                .cmp(&statistic(b.cpu, |statistics| statistics.median))
-        }),
-        column("CPU p95 (ms)", |a, b| {
-            statistic(a.cpu, |statistics| statistics.p95)
-                .cmp(&statistic(b.cpu, |statistics| statistics.p95))
-        }),
-        column("CPU max (ms)", |a, b| {
-            statistic(a.cpu, |statistics| statistics.max)
-                .cmp(&statistic(b.cpu, |statistics| statistics.max))
-        }),
-        column("GPU median (ms)", |a, b| {
-            statistic(a.gpu, |statistics| statistics.median)
-                .cmp(&statistic(b.gpu, |statistics| statistics.median))
-        }),
-        column("GPU p95 (ms)", |a, b| {
-            statistic(a.gpu, |statistics| statistics.p95)
-                .cmp(&statistic(b.gpu, |statistics| statistics.p95))
-        }),
-        column("GPU max (ms)", |a, b| {
-            statistic(a.gpu, |statistics| statistics.max)
-                .cmp(&statistic(b.gpu, |statistics| statistics.max))
-        }),
-    ]
+    ];
+    debug_assert_eq!(leading.len(), LEADING_COLUMNS);
+    // An op without times sorts as zero.
+    let statistic_comparers: [fn(&Row, &Row) -> Ordering; STATISTIC_COLUMNS.len()] = [
+        by_statistic::<0>,
+        by_statistic::<1>,
+        by_statistic::<2>,
+        by_statistic::<3>,
+        by_statistic::<4>,
+        by_statistic::<5>,
+    ];
+    leading
+        .into_iter()
+        .chain(
+            STATISTIC_COLUMNS
+                .iter()
+                .zip(statistic_comparers)
+                .map(|(statistic, compare)| column(statistic.title, compare)),
+        )
+        .collect()
 }
 
-/// The statistic `pick` takes, zero for an op without times.
-fn statistic(statistics: Option<OpStatistics>, pick: fn(&OpStatistics) -> Duration) -> Duration {
-    statistics.map_or(Duration::ZERO, |statistics| pick(&statistics))
+fn by_statistic<const INDEX: usize>(a: &Row, b: &Row) -> Ordering {
+    a.statistics[INDEX]
+        .unwrap_or_default()
+        .cmp(&b.statistics[INDEX].unwrap_or_default())
 }

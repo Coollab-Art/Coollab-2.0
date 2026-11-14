@@ -39,9 +39,9 @@ use std::sync::Arc;
 use winit::window::Window;
 
 use coollab_scenes::SceneLibrary;
+use frame::FrameBudget;
 use profiler::ScopeRecorder;
 use runtime::{Runtime, Simulation, system_blackboard};
-use std::time::Duration;
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 use web_time::Instant;
@@ -113,8 +113,9 @@ pub struct EditorEnvironment {
     /// The first port the HTTP server tries. `None` serves nothing, and
     /// writes no session file.
     pub server_port: Option<u16>,
-    /// What the OS file picker is modal to. `None` without a window.
-    pub dialog_parent: Option<Arc<Window>>,
+    /// The window the editor shows in: what the OS file picker is modal to,
+    /// and whose display a frame's budget comes from. `None` without one.
+    pub window: Option<Arc<Window>>,
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
     pub clock: Option<tasks::Clock>,
@@ -222,8 +223,9 @@ pub struct EditorState {
     ui_automation: UiAutomation,
     /// Where closing the editor stands.
     quit: Quit,
-    /// What the OS file picker is modal to. `None` without a window.
-    dialog_parent: Option<Arc<Window>>,
+    /// The window the editor shows in: what the OS file picker is modal to,
+    /// and whose display a frame's budget comes from. `None` without one.
+    window: Option<Arc<Window>>,
     log: Option<LogSession>,
     scope_recordings: ScopeRecordings,
     /// What the GPU, the cache and the process hold, sampled all session.
@@ -232,9 +234,8 @@ pub struct EditorState {
     preview_captures: PreviewCaptures,
     /// What the preview's ops and nodes cost, every frame.
     preview_profile: PreviewProfile,
-    /// One refresh of the display the window is on, and when it was asked:
-    /// what a node's badge is a share of.
-    frame_budget: (Duration, Option<Instant>),
+    /// What a node's badge is a share of.
+    frame_budget: FrameBudget,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -274,7 +275,7 @@ impl EditorState {
             scene_library,
             load_library_files,
             server_port,
-            dialog_parent,
+            window,
             clock,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
@@ -439,13 +440,13 @@ impl EditorState {
             ui_answers: Vec::new(),
             ui_automation: UiAutomation::installed_on(egui_ctx),
             quit: Quit::Running,
-            dialog_parent,
+            window,
             log,
             scope_recordings: ScopeRecordings::new(scope_recorder),
             resource_monitor: ResourceMonitor::new(),
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
-            frame_budget: (Duration::from_secs_f64(1.0 / 60.0), None),
+            frame_budget: FrameBudget::default(),
             command_log: CommandLog::default(),
             device,
             queue,
