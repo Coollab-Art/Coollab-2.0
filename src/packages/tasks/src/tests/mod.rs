@@ -156,14 +156,15 @@ pub(super) fn tasks() -> (Tasks, TestClock, Log) {
 /// fails the test instead of hanging it.
 pub(super) fn poll_all(tasks: &Tasks, lane: Lane) -> PollOutcome {
     let mut total = PollOutcome {
-        ran: 0,
+        ran: Vec::new(),
         remaining: 0,
     };
     for _ in 0..100 {
         let outcome = tasks.poll(lane, &mut (), Budget::All);
-        total.ran += outcome.ran;
+        let ran_nothing = outcome.ran.is_empty();
+        total.ran.extend(outcome.ran);
         total.remaining = outcome.remaining;
-        if outcome.ran == 0 {
+        if ran_nothing {
             return total;
         }
     }

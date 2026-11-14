@@ -2,7 +2,8 @@ use super::place;
 use crate::command::CommandCompletion;
 use crate::command::commands::debug_options::Set;
 use crate::command::commands::profiler::{
-    ReadPreviewCosts, ReadScopeTimings, StartRecording, StopRecording, StopRecordingAndWriteTrace,
+    ReadFrameTimes, ReadPreviewCosts, ReadScopeTimings, StartRecording, StopRecording,
+    StopRecordingAndWriteTrace,
 };
 use crate::debug_options::{PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS, SHOW_PERFORMANCE};
 use crate::test_harness::TestEditor;
@@ -149,5 +150,32 @@ fn the_op_profile_window_and_the_performance_badges_draw() {
     assert!(
         editor.ui().query_by_label_contains(" ms - ").is_some(),
         "the node's badge reads its time"
+    );
+}
+
+#[test]
+fn the_frame_times_cover_every_phase_of_the_frames_done() {
+    let mut editor = TestEditor::new();
+    for _ in 0..5 {
+        editor.step();
+    }
+    let frame_times = editor.run_command_json(ReadFrameTimes);
+    assert!(
+        frame_times["frames"]
+            .as_u64()
+            .is_some_and(|frames| frames >= 4),
+        "{frame_times}"
+    );
+    let ui = frame_times["phases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|phase| phase["phase"] == "ui")
+        .unwrap();
+    assert!(
+        ui["times"]["median_in_milliseconds"]
+            .as_f64()
+            .is_some_and(|median| median > 0.0),
+        "{frame_times}"
     );
 }

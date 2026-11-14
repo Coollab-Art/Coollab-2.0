@@ -152,10 +152,10 @@ fn budget_time_always_runs_one_entry_then_stops_once_spent() {
     three_slow_tasks(&tasks, &clock, &log);
     // Spent by the first entry alone, which still runs.
     let outcome = tasks.poll(Lane::Cpu, &mut (), Budget::Time(Duration::from_millis(5)));
-    assert_eq!((outcome.ran, outcome.remaining), (1, 2));
+    assert_eq!((outcome.ran.len(), outcome.remaining), (1, 2));
     // 10 ms in, under 25: a second one runs, which spends it.
     let outcome = tasks.poll(Lane::Cpu, &mut (), Budget::Time(Duration::from_millis(25)));
-    assert_eq!((outcome.ran, outcome.remaining), (2, 0));
+    assert_eq!((outcome.ran.len(), outcome.remaining), (2, 0));
     assert_eq!(logged(&log), ["first", "second", "third"]);
 }
 
@@ -164,9 +164,9 @@ fn budget_count_runs_at_most_that_many() {
     let (tasks, clock, log) = tasks();
     three_slow_tasks(&tasks, &Arc::new(clock), &log);
     let outcome = tasks.poll(Lane::Cpu, &mut (), Budget::Count(2));
-    assert_eq!((outcome.ran, outcome.remaining), (2, 1));
+    assert_eq!((outcome.ran.len(), outcome.remaining), (2, 1));
     let outcome = tasks.poll(Lane::Cpu, &mut (), Budget::Count(0));
-    assert_eq!((outcome.ran, outcome.remaining), (0, 1));
+    assert_eq!((outcome.ran.len(), outcome.remaining), (0, 1));
 }
 
 #[test]
@@ -181,14 +181,14 @@ fn budget_all_runs_what_was_queued_when_the_poll_began_not_what_it_queued() {
     let handle = tasks.spawn(yielder).unwrap();
     let outcome = tasks.poll(Lane::Cpu, &mut (), Budget::All);
     // Re-queued by its yield, and left for the next poll.
-    assert_eq!((outcome.ran, outcome.remaining), (1, 1));
+    assert_eq!((outcome.ran.len(), outcome.remaining), (1, 1));
     assert_eq!(handle.state(), TaskState::Queued);
     let mut slicing = probe("slicing", Family::Visible, &log);
     slicing.body = body(|task| async move { task.cpu(|| 1).await });
     tasks.spawn(slicing).unwrap();
     let outcome = tasks.poll(Lane::Cpu, &mut (), Budget::All);
     // The yielder and `slicing` ran; the yielder's re-queue and the slice wait.
-    assert_eq!((outcome.ran, outcome.remaining), (2, 2));
+    assert_eq!((outcome.ran.len(), outcome.remaining), (2, 2));
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn a_sleeping_task_holds_no_lane_and_wakes_on_time() {
     assert_eq!(logged(&log), ["sleeper", "other"]);
     assert_eq!(sleeper.state(), TaskState::Queued);
     clock.advance(Duration::from_millis(99));
-    assert_eq!(poll_all(&tasks, Lane::Cpu).ran, 0);
+    assert!(poll_all(&tasks, Lane::Cpu).ran.is_empty());
     clock.advance(Duration::from_millis(1));
     poll_all(&tasks, Lane::Cpu);
     assert_eq!(sleeper.try_output().unwrap().unwrap(), 1);

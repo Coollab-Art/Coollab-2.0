@@ -2,7 +2,7 @@
 //! one poll of an entry, and the worker threads that poll the Cpu and
 //! Blocking lanes.
 
-use super::{Budget, Inner, PollOutcome, Wake};
+use super::{Budget, Inner, PollOutcome, RanEntry, Wake};
 use crate::queue::Entry;
 use crate::record::Record;
 use crate::slice::SliceRun;
@@ -56,14 +56,14 @@ impl Inner {
         let queue = self.lanes.get(lane);
         let started = self.now();
         let present = queue.len();
-        let mut ran = 0;
+        let mut ran = Vec::new();
         loop {
             let exhausted = match budget {
-                Budget::Count(count) => ran >= count,
+                Budget::Count(count) => ran.len() >= count,
                 Budget::Time(time) => {
-                    ran > 0 && self.now().saturating_duration_since(started) >= time
+                    !ran.is_empty() && self.now().saturating_duration_since(started) >= time
                 }
-                Budget::All => ran >= present,
+                Budget::All => ran.len() >= present,
             };
             if exhausted {
                 break;
@@ -71,8 +71,13 @@ impl Inner {
             let Ok(entry) = queue.pop_ready(self.now(), self.is_perform()) else {
                 break;
             };
+            let kind = entry.kind();
+            let began = web_time::Instant::now();
             self.run_entry(entry, resource);
-            ran += 1;
+            ran.push(RanEntry {
+                kind,
+                took: began.elapsed(),
+            });
         }
         PollOutcome {
             ran,

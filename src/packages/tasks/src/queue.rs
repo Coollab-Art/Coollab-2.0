@@ -31,6 +31,16 @@ pub(crate) enum Entry {
 }
 
 impl Entry {
+    /// Its task's kind.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Future(runnable) => runnable.metadata().policy.kind,
+            Self::Slice { task, .. } => task.policy.kind,
+        }
+    }
+}
+
+impl Entry {
     pub fn lane(&self) -> Lane {
         match self {
             Entry::Future(runnable) => runnable.metadata().lane(),

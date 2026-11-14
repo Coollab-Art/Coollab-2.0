@@ -40,7 +40,9 @@ pub use info::{ProgressInfo, TaskInfo, TimingInfo};
 pub use pollster::block_on;
 pub use progress::Progress;
 pub use record::{TaskId, TaskState};
-pub use scheduler::{Budget, Clock, Config, PollOutcome, Tasks, TasksToHandleBeforeQuitting, Wake};
+pub use scheduler::{
+    Budget, Clock, Config, PollOutcome, RanEntry, Tasks, TasksToHandleBeforeQuitting, Wake,
+};
 pub use slice::{SliceInfo, SliceState};
 pub use statistics::KindStatistics;
 pub use task::{

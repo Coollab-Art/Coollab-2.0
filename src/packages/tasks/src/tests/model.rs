@@ -261,7 +261,7 @@ impl Model {
             self.seed
         );
         if let Budget::Count(1) = budget
-            && outcome.ran == 1
+            && outcome.ran.len() == 1
         {
             let after = self.tasks.snapshot();
             // A task polled, or a slice gone from its task: one has run.
@@ -567,7 +567,7 @@ ops:
         for _ in 0..20 {
             let ran: usize = Lane::ALL
                 .iter()
-                .map(|lane| poll_all(&self.tasks, *lane).ran)
+                .map(|lane| poll_all(&self.tasks, *lane).ran.len())
                 .sum();
             if ran == 0 {
                 break;

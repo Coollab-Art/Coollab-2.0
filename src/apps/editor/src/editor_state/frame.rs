@@ -17,6 +17,7 @@ use crate::debug_options::{
 };
 use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
+use crate::frame_times::Phase;
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -51,10 +52,22 @@ impl EditorState {
     /// preview's size is a frame old (see `show_preview`).
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self) {
+        let began = Instant::now();
+        self.frame_times.begin_frame(began);
+        let in_task_slices = self.run_before_frame();
+        self.frame_times.add(
+            Phase::BeforeFrame,
+            began.elapsed().saturating_sub(in_task_slices),
+        );
+    }
+
+    /// Returns the time the task slices it ran took.
+    fn run_before_frame(&mut self) -> Duration {
         // Handed the editor itself: a Main slice applies a task's result
         // (`192-Task System.md`).
         let tasks = self.tasks.clone();
-        tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
+        let main_lane = tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
+        let mut in_task_slices = self.frame_times.add_task_slices(main_lane.ran);
         self.surface_failed_ui_answers();
         self.surface_unread_task_failures();
         #[cfg(not(target_arch = "wasm32"))]
@@ -115,8 +128,10 @@ impl EditorState {
             .set_status_from(StatusKey::RenderWarning, warning);
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
-        self.tasks
+        let gpu_lane = self
+            .tasks
             .poll(Lane::Gpu, &mut self.gpu_lane, Budget::Count(1));
+        in_task_slices += self.frame_times.add_task_slices(gpu_lane.ran);
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
         let polled = debug_options::or_pretend(
@@ -137,12 +152,19 @@ impl EditorState {
             },
         );
         self.errors.set_status_from(StatusKey::AudioDevice, audio);
+        in_task_slices
     }
 
     /// Builds the whole UI for one frame, then runs every command the frame
     /// asked for.
     #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        let began = Instant::now();
+        self.build_ui(ui);
+        self.frame_times.add(Phase::Ui, began.elapsed());
+    }
+
+    fn build_ui(&mut self, ui: &mut egui::Ui) {
         self.update_frames_per_second(ui.ctx());
 
         let dock_state = &mut self.dock_state;
@@ -190,6 +212,7 @@ impl EditorState {
         let scope_recordings = &mut self.scope_recordings;
         let resource_monitor = &self.resource_monitor;
         let preview_profile = &self.preview_profile;
+        let frame_times = &self.frame_times;
         let performance_badges = SHOW_PERFORMANCE.is_on().then_some(PerformanceBadges {
             profile: preview_profile,
             frame_budget: self.frame_budget.per_frame,
@@ -231,6 +254,7 @@ impl EditorState {
             scope_recordings,
             resource_monitor,
             preview_profile,
+            frame_times,
             document,
         );
         show_progress_bars(ui, tasks, commands);
@@ -325,6 +349,7 @@ impl EditorState {
                 scope_recordings,
                 resource_monitor,
                 preview_profile,
+                frame_times,
                 &mut judging_ui,
                 projects,
                 origins,
@@ -365,6 +390,7 @@ impl EditorState {
             scope_recordings,
             resource_monitor,
             preview_profile,
+            frame_times,
             ui,
             projects,
             origins,
@@ -415,11 +441,13 @@ impl EditorState {
     /// Once the frame has run.
     #[tracing::instrument(skip_all)]
     pub fn after_frame(&mut self) {
+        let began = Instant::now();
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
         if let Err(error) = self.projects.save_soon(&self.document) {
             self.errors.report(error, None);
         }
+        self.frame_times.add(Phase::AfterFrame, began.elapsed());
     }
 
     /// A task that failed with nobody to read its output: the error would

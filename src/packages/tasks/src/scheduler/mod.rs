@@ -59,11 +59,22 @@ pub enum Budget {
     All,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PollOutcome {
-    pub ran: usize,
+    /// Each entry the poll ran, in order.
+    pub ran: Vec<RanEntry>,
     /// Entries still queued, ready or not.
     pub remaining: usize,
+}
+
+/// A slice, or a poll of a task's future, that a lane's poll ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RanEntry {
+    /// Its task's (`Task::kind`).
+    pub kind: &'static str,
+    /// On the wall clock, whatever clock the scheduler was built with: what
+    /// it took from the thread that polled the lane.
+    pub took: Duration,
 }
 
 /// What closing the app has to do, from every live task's `OnQuit`.

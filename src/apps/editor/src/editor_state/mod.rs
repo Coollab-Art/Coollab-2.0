@@ -55,6 +55,7 @@ use crate::directories::Directories;
 use crate::document::{AssetId, Document, NodeIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
+use crate::frame_times::EditorFrameTimes;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::import_prompt::LargeImport;
 #[cfg(not(target_arch = "wasm32"))]
@@ -234,6 +235,8 @@ pub struct EditorState {
     preview_captures: PreviewCaptures,
     /// What the preview's ops and nodes cost, every frame.
     preview_profile: PreviewProfile,
+    /// What each frame took on the UI thread, phase by phase.
+    frame_times: EditorFrameTimes,
     /// What a node's badge is a share of.
     frame_budget: FrameBudget,
     /// Writes every command run to the log, one line per gesture.
@@ -446,6 +449,7 @@ impl EditorState {
             resource_monitor: ResourceMonitor::new(),
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
+            frame_times: EditorFrameTimes::default(),
             frame_budget: FrameBudget::default(),
             command_log: CommandLog::default(),
             device,

@@ -30,6 +30,7 @@ pub use palette::{Palette, PaletteRow};
 use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
+use crate::frame_times::EditorFrameTimes;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
@@ -410,6 +411,8 @@ pub struct CommandContext<'a> {
     pub resource_monitor: &'a ResourceMonitor,
     /// What the preview's ops and nodes cost, for `profiler.read_preview_costs`.
     pub preview_profile: &'a PreviewProfile,
+    /// What the editor's frames took, for `profiler.read_frame_times`.
+    pub frame_times: &'a EditorFrameTimes,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
     /// Restart the preview once this frame's commands have run.
@@ -460,6 +463,7 @@ impl<'a> CommandContext<'a> {
         scope_recordings: &'a mut ScopeRecordings,
         resource_monitor: &'a ResourceMonitor,
         preview_profile: &'a PreviewProfile,
+        frame_times: &'a EditorFrameTimes,
         ui: &'a mut egui::Ui,
         projects: &'a mut Projects,
         origins: &'a Origins,
@@ -485,6 +489,7 @@ impl<'a> CommandContext<'a> {
             scope_recordings,
             resource_monitor,
             preview_profile,
+            frame_times,
             recompile_requested: false,
             restart_requested: false,
             window_captures: Vec::new(),

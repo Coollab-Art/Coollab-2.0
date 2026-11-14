@@ -1,22 +1,28 @@
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
+use super::editor_frame_times::show_editor_frame_times;
 use super::profiler_op_profile::show_profiler_op_profile;
 use super::profiler_scope_timings::show_profiler_scope_timings;
 use super::runtime_resources::show_runtime_resources;
 use super::tasks_monitor::show_tasks_monitor;
 use super::{
-    EGUI_INSPECTION, PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS, RUNTIME_RESOURCES, TASKS_MONITOR,
-    label,
+    EDITOR_FRAME_TIMES, EGUI_INSPECTION, PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS,
+    RUNTIME_RESOURCES, TASKS_MONITOR, label,
 };
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::Set;
 use crate::document::Document;
+use crate::frame_times::EditorFrameTimes;
 use crate::preview_profile::PreviewProfile;
 use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
 use utils::{DebugOption, DebugOptionKind};
 
 /// Applies the options egui reads, and draws the debug windows that are on.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what each window shows, independent handles into the app"
+)]
 pub fn show_debug_views(
     ctx: &egui::Context,
     commands: &mut CommandQueue,
@@ -24,6 +30,7 @@ pub fn show_debug_views(
     scope_recordings: &mut ScopeRecordings,
     resource_monitor: &ResourceMonitor,
     preview_profile: &PreviewProfile,
+    frame_times: &EditorFrameTimes,
     document: &Document,
 ) {
     #[cfg(debug_assertions)]
@@ -45,6 +52,9 @@ pub fn show_debug_views(
         egui::ScrollArea::both().show(ui, |ui| {
             show_profiler_op_profile(ui, preview_profile, document)
         });
+    });
+    show_window(&EDITOR_FRAME_TIMES, ctx, commands, |ui, _| {
+        show_editor_frame_times(ui, frame_times);
     });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {

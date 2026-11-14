@@ -2,10 +2,12 @@
 //! read back for `window.screenshot`.
 
 use super::EditorState;
+use crate::frame_times::Phase;
 use crate::theme;
 use runtime::gpu::cache_store::{PooledTexture, TextureSpec};
 use runtime::{ColorSpace, ImageData, Key};
 use utils::{ImageSize, Result};
+use web_time::Instant;
 
 /// What a host paints a frame onto.
 pub struct PaintTarget {
@@ -29,6 +31,7 @@ impl EditorState {
         pixels_per_point: f32,
         target: PaintTarget,
     ) {
+        let began = Instant::now();
         let shapes = self
             .color_emoji
             .paint_over(ctx, shapes, &mut textures_delta);
@@ -36,6 +39,9 @@ impl EditorState {
             let _scope = tracing::info_span!("tessellate").entered();
             ctx.tessellate(shapes, pixels_per_point)
         };
+        let tessellated = Instant::now();
+        self.frame_times
+            .add(Phase::Tessellate, tessellated.duration_since(began));
 
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
             size_in_pixels: target.size_in_pixels,
@@ -112,6 +118,7 @@ impl EditorState {
         for id in textures_delta.free.drain() {
             self.egui_renderer.free_texture(&id);
         }
+        self.frame_times.add(Phase::Paint, tessellated.elapsed());
     }
 
     fn encode_egui_pass(

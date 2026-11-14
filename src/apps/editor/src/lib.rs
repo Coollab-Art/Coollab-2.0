@@ -31,6 +31,7 @@ mod feedback;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_picker;
 mod files;
+mod frame_times;
 #[expect(
     dead_code,
     reason = "no tab hosts it any more: it belongs in the Inspector, as the widget for a gradient parameter, which the Inspector does not show yet"
