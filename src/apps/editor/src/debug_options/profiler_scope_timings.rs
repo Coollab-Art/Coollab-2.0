@@ -1,9 +1,9 @@
 use benchmark::ScopeReport;
 use std::time::Duration;
 
-/// The recording under way, as `profiler.scopes` answers it: a row per
+/// The recording under way, as `profiler.scope_timings` answers it: a row per
 /// scope and thread, the costliest first.
-pub fn show_profiler_scopes(ui: &mut egui::Ui) {
+pub fn show_profiler_scope_timings(ui: &mut egui::Ui) {
     // A recording moves while nothing else does: read it twice a second.
     ui.ctx().request_repaint_after(Duration::from_millis(500));
     let Some(report) = crate::logging::scope_recorder().and_then(|recorder| recorder.snapshot())
@@ -19,7 +19,7 @@ pub fn show_profiler_scopes(ui: &mut egui::Ui) {
 }
 
 fn show_table(ui: &mut egui::Ui, report: &ScopeReport) {
-    egui::Grid::new("profiler_scopes")
+    egui::Grid::new("profiler_scope_timings")
         .striped(true)
         .num_columns(7)
         .show(ui, |ui| {

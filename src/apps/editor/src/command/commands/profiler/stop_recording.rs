@@ -14,7 +14,7 @@ use tasks::{
 };
 use utils::{Result, ResultExt, user_error};
 
-/// Ends the recording and answers its statistics, as `profiler.scopes`
+/// Ends the recording and answers its statistics, as `profiler.scope_timings`
 /// does. With `trace_out`, also writes its trace there, in the Chrome trace
 /// format that ui.perfetto.dev opens: the recording must have been started
 /// `with_trace`.

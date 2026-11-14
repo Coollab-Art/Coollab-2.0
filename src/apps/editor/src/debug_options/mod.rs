@@ -8,7 +8,7 @@
 
 mod dummy_task;
 mod menu;
-mod profiler_scopes;
+mod profiler_scope_timings;
 // Native only: a browser has no file to keep them in.
 #[cfg(not(target_arch = "wasm32"))]
 mod saved;
@@ -47,7 +47,7 @@ utils::debug_options! {
     /// Time every scope - each frame and its phases, each executed op, each
     /// task slice, each compile phase - while this window is open: count,
     /// median, 95th percentile and max per scope and thread.
-    pub PROFILER_SCOPES: Window = "profiler.scopes";
+    pub PROFILER_SCOPE_TIMINGS: Window = "profiler.scope_timings";
     /// Fail every compile with a pretend user error at the previewed node:
     /// the error over the preview, the node's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";
@@ -139,7 +139,7 @@ pub fn apply_effects() {
     if let Some(recorder) = crate::logging::scope_recorder() {
         use std::sync::atomic::{AtomicBool, Ordering};
         static STARTED_BY_THE_WINDOW: AtomicBool = AtomicBool::new(false);
-        if PROFILER_SCOPES.is_on() {
+        if PROFILER_SCOPE_TIMINGS.is_on() {
             if !recorder.is_recording() {
                 recorder.start(false);
                 STARTED_BY_THE_WINDOW.store(true, Ordering::Relaxed);

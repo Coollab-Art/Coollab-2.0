@@ -9,7 +9,7 @@ use utils::Result;
 
 /// Starts timing every scope - each frame, executed op, task slice and
 /// compile phase - until `profiler.stop_recording`, replacing a recording
-/// under way. `profiler.scopes` reads the statistics so far.
+/// under way. `profiler.scope_timings` reads the statistics so far.
 #[derive(Deserialize, JsonSchema)]
 pub struct StartRecording {
     /// Also keep every slice, for the trace `profiler.stop_recording` can

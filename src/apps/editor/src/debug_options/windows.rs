@@ -1,8 +1,8 @@
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
-use super::profiler_scopes::show_profiler_scopes;
+use super::profiler_scope_timings::show_profiler_scope_timings;
 use super::tasks_monitor::show_tasks_monitor;
-use super::{EGUI_INSPECTION, PROFILER_SCOPES, TASKS_MONITOR, label};
+use super::{EGUI_INSPECTION, PROFILER_SCOPE_TIMINGS, TASKS_MONITOR, label};
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::Set;
 use utils::{DebugOption, DebugOptionKind};
@@ -16,7 +16,7 @@ pub fn show_debug_views(ctx: &egui::Context, commands: &mut CommandQueue, tasks:
     show_window(&TASKS_MONITOR, ctx, commands, |ui, commands| {
         show_tasks_monitor(ui, tasks, commands);
     });
-    show_window(&PROFILER_SCOPES, ctx, commands, |ui, _| show_profiler_scopes(ui));
+    show_window(&PROFILER_SCOPE_TIMINGS, ctx, commands, |ui, _| show_profiler_scope_timings(ui));
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::CollapsingHeader::new("Settings").show(ui, |ui| ctx.settings_ui(ui));

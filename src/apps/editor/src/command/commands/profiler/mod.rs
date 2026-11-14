@@ -2,11 +2,11 @@
 //! executed op, task slice and compile phase, with their statistics per scope
 //! and thread, and a trace. See `guidelines/profiling.md`.
 
-pub(in crate::command) mod scopes;
+pub(in crate::command) mod scope_timings;
 pub(in crate::command) mod start_recording;
 pub(in crate::command) mod stop_recording;
 
-pub use scopes::Scopes;
+pub use scope_timings::ScopeTimings;
 pub use start_recording::StartRecording;
 pub use stop_recording::StopRecording;
 

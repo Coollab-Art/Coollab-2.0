@@ -275,11 +275,11 @@ fn run() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// With `--profile-scopes` or `--trace-out`, the recorder timing every scope
+/// With `--scope-timings-out` or `--trace-out`, the recorder timing every scope
 /// from now on, installed as the global subscriber: the tests app has no
 /// other.
 fn start_recording_scopes(args: &parse_cli_args::Args) -> Option<benchmark::ScopeRecorder> {
-    if args.profile_scopes.is_none() && args.trace_out.is_none() {
+    if args.scope_timings_out.is_none() && args.trace_out.is_none() {
         return None;
     }
     use tracing_subscriber::layer::SubscriberExt;
@@ -292,9 +292,9 @@ fn start_recording_scopes(args: &parse_cli_args::Args) -> Option<benchmark::Scop
 
 fn write_recorded_scopes(recorder: &benchmark::ScopeRecorder, args: &parse_cli_args::Args) {
     let report = recorder.stop().expect("the recording started with the run");
-    if let Some(path) = &args.profile_scopes {
+    if let Some(path) = &args.scope_timings_out {
         let json = serde_json::to_string_pretty(&report).expect("a scope report serializes");
-        std::fs::write(path, json).expect("--profile-scopes names a writable file");
+        std::fs::write(path, json).expect("--scope-timings-out names a writable file");
         println!("Scope statistics written to {}", path.display());
     }
     if let Some(path) = &args.trace_out {

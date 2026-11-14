@@ -12,9 +12,9 @@ use utils::{Result, ResultExt, user_error};
 /// took the most time first. A scope's time includes the scopes nested in
 /// it.
 #[derive(Deserialize, JsonSchema)]
-pub struct Scopes;
+pub struct ScopeTimings;
 
-impl Command for Scopes {
+impl Command for ScopeTimings {
     fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let report = recorder()?.snapshot().ok_or_else(|| {
             user_error!("no recording under way")
@@ -37,6 +37,6 @@ impl Command for Scopes {
     }
 }
 
-impl StaticRisk for Scopes {
+impl StaticRisk for ScopeTimings {
     const RISK: Risk = Risk::ReadOnly;
 }

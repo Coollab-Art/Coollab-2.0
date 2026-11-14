@@ -168,7 +168,7 @@ registry! {
     entry!(log::reveal::Reveal),
     entry!(profiler::start_recording::StartRecording),
     entry!(profiler::stop_recording::StopRecording),
-    entry!(profiler::scopes::Scopes),
+    entry!(profiler::scope_timings::ScopeTimings),
     entry!(help::about::About),
     entry!(feedback::open::Open),
     entry!(feedback::preview::Preview),
