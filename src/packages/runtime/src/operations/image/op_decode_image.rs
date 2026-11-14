@@ -28,7 +28,6 @@ impl ExecuteJob for OpDecodeImage {
         let key = ctx.output_key(0);
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
-            kind: OperationKind::DecodeImage,
             lane: JobLane::Cpu,
             run: Box::new(move || Ok(vec![Data::Image(decode(&bytes, key)?)])),
         })

@@ -2,7 +2,7 @@
 //! tasks: one per job, on the lane its kind waits on
 //! (`228-Async Ops as Jobs.md`, `guidelines/tasks.md`).
 
-use runtime::{Job, JobCompleter, JobHandle, JobLane, Spawn};
+use runtime::{Job, JobCompleter, JobHandle, JobLane, OperationKind, Spawn};
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, Tasks, UserCancel,
@@ -23,9 +23,13 @@ impl std::fmt::Debug for TaskSpawn {
 }
 
 impl Spawn for TaskSpawn {
-    fn spawn(&self, job: Job) -> JobHandle {
+    fn spawn(&self, kind: OperationKind, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
-        let run = RunJob { job, completer };
+        let run = RunJob {
+            job,
+            kind,
+            completer,
+        };
         // A spawn refused - the app is quitting - drops the completer, which
         // cancels the job.
         if let Ok(task) = self.tasks.spawn(run) {
@@ -43,6 +47,8 @@ impl Spawn for TaskSpawn {
 /// its completer: the task itself always ends `Ok`.
 pub struct RunJob {
     job: Job,
+    /// The kind of the op whose work it is.
+    kind: OperationKind,
     completer: JobCompleter,
 }
 
@@ -59,9 +65,10 @@ impl Task for RunJob {
         self.job.name.clone()
     }
 
-    /// Its op's: a file read, a decode, a font parse, each told apart.
+    /// The kind of the op whose job it runs, so that each job op has
+    /// statistics of its own.
     fn kind(&self) -> &'static str {
-        self.job.kind.into()
+        self.kind.into()
     }
 
     /// The preview shows something stale until it lands, or an export
@@ -115,7 +122,7 @@ impl Task for RunJob {
     }
 
     async fn run(self, _task: TaskContext) -> Result<()> {
-        let Self { job, completer } = self;
+        let Self { job, completer, .. } = self;
         completer.complete((job.run)());
         Ok(())
     }

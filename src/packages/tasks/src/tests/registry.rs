@@ -411,28 +411,50 @@ fn an_ended_task_lands_in_the_statistics_of_its_kind() {
     let _handle = tasks.spawn(probe("waits", Family::Visible, &log)).unwrap();
     clock.advance(Duration::from_millis(30));
     poll_all(&tasks, Lane::Cpu);
-    let statistics = tasks.statistics();
-    let probes = statistics
-        .iter()
-        .find(|kind| kind.kind == "Probe")
-        .unwrap_or_else(|| panic!("no Probe in {statistics:?}"));
-    assert_eq!((probes.ended, probes.cancelled), (1, 0));
+    let probes = probe_statistics(&tasks);
+    assert_eq!((probes.count, probes.cancelled), (1, 0));
+    let waited = probes.waited_for_lane.unwrap();
+    assert!(waited.median_in_milliseconds >= 29.0, "{probes:?}");
     assert!(
-        probes.waited_for_lane.median_in_milliseconds >= 29.0,
+        probes.spawn_to_end.unwrap().median_in_milliseconds >= 29.0,
         "{probes:?}"
     );
-    assert!(probes.latency.median_in_milliseconds >= 29.0, "{probes:?}");
 }
 
+/// A cancelled task is counted, but its half-run would drag down the
+/// durations of a kind cancelled often: they are of the tasks done.
 #[test]
-fn a_cancelled_task_is_counted_as_cancelled() {
+fn a_cancelled_task_is_counted_but_not_timed() {
     let (tasks, _, log) = tasks();
     let handle = tasks
         .spawn(probe("cancelled", Family::Visible, &log))
         .unwrap();
     tasks.cancel(handle.id());
     poll_all(&tasks, Lane::Cpu);
+    let probes = probe_statistics(&tasks);
+    assert_eq!((probes.count, probes.cancelled), (1, 1));
+    assert!(
+        probes.spawn_to_end.is_none() && probes.busy.is_none(),
+        "{probes:?}"
+    );
+}
+
+#[test]
+fn a_failed_task_is_counted_as_failed() {
+    let (tasks, _, log) = tasks();
+    let mut failing = probe("failing", Family::Visible, &log);
+    failing.body = body(|_| async { Err(user_error!("no")) });
+    let _handle = tasks.spawn(failing).unwrap();
+    poll_all(&tasks, Lane::Cpu);
+    let probes = probe_statistics(&tasks);
+    assert_eq!((probes.count, probes.failed), (1, 1));
+}
+
+fn probe_statistics(tasks: &Tasks) -> KindStatistics {
     let statistics = tasks.statistics();
-    let probes = statistics.iter().find(|kind| kind.kind == "Probe").unwrap();
-    assert_eq!((probes.ended, probes.cancelled), (1, 1));
+    statistics
+        .iter()
+        .find(|of_kind| of_kind.kind == "Probe")
+        .unwrap_or_else(|| panic!("no Probe in {statistics:?}"))
+        .clone()
 }

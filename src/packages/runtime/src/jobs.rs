@@ -28,9 +28,6 @@ use web_time::Instant;
 pub struct Job {
     /// What the job is, for whoever lists it.
     pub name: String,
-    /// The kind of the op it is the work of: what statistics group it by,
-    /// as the op profiler groups the op.
-    pub kind: OperationKind,
     pub lane: JobLane,
     pub run: Box<dyn FnOnce() -> Result<Vec<Data>> + Send>,
 }
@@ -40,7 +37,6 @@ impl std::fmt::Debug for Job {
         formatter
             .debug_struct("Job")
             .field("name", &self.name)
-            .field("kind", &self.kind)
             .field("lane", &self.lane)
             .finish_non_exhaustive()
     }
@@ -58,9 +54,10 @@ pub enum JobLane {
 /// Runs the jobs a runtime's ops hand off. The runtime never depends on a
 /// scheduler: its app implements this with its own (`192-Task System.md`).
 pub trait Spawn: Send + Sync + std::fmt::Debug {
-    /// Starts `job`, and returns what its result arrives through. Dropping
-    /// every clone of the handle says nobody wants the job any more.
-    fn spawn(&self, job: Job) -> JobHandle;
+    /// Starts `job`, the work of an op of `kind`, and returns what its
+    /// result arrives through. Dropping every clone of the handle says
+    /// nobody wants the job any more.
+    fn spawn(&self, kind: OperationKind, job: Job) -> JobHandle;
 
     /// Whether `spawn` runs the job on the spot and returns its handle done:
     /// a pull then counts on a job's result in the pull that starts it, and
@@ -74,7 +71,7 @@ pub trait Spawn: Send + Sync + std::fmt::Debug {
 pub struct InlineSpawn;
 
 impl Spawn for InlineSpawn {
-    fn spawn(&self, job: Job) -> JobHandle {
+    fn spawn(&self, _kind: OperationKind, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
         completer.complete((job.run)());
         handle
@@ -498,9 +495,9 @@ impl JobTable {
     }
 
     /// `job`, computing `key`'s outputs, started by `spawner`.
-    fn start(&self, key: Key, job: Job, spawner: &dyn Spawn) -> JobHandle {
+    fn start(&self, key: Key, kind: OperationKind, job: Job, spawner: &dyn Spawn) -> JobHandle {
         // Outside the lock: an inline spawner runs the job here.
-        let started = spawner.spawn(job);
+        let started = spawner.spawn(kind, job);
         lock(&self.0).insert_started(key, &started, Instant::now());
         started
     }
@@ -619,9 +616,10 @@ impl<'a> PullJobs<'a> {
     /// this one under an inline spawner, which has run it by then. Its
     /// status, from now on, is the started job's, a failure recorded as one
     /// found by a later pull would be.
-    pub fn start(&self, key: Key, job: Job) {
+    /// Starts `job`, the work of an op of `kind`.
+    pub fn start(&self, key: Key, kind: OperationKind, job: Job) {
         // Held until looked up: the table holds a job weakly.
-        let _started = self.table.start(key, job, self.spawner);
+        let _started = self.table.start(key, kind, job, self.spawner);
         self.statuses.borrow_mut().remove(&key);
         self.status(key);
     }

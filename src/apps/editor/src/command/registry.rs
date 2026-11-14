@@ -177,7 +177,7 @@ registry! {
     entry!(feedback::dismiss_crash::DismissCrash),
     entry!(tasks::list::List),
     entry!(tasks::get::Get),
-    entry!(tasks::statistics::Statistics),
+    entry!(tasks::read_statistics::ReadStatistics),
     entry!(tasks::cancel::Cancel),
     entry!(tasks::pause::Pause),
     entry!(tasks::resume::Resume),

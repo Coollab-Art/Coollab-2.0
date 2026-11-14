@@ -273,10 +273,10 @@ impl Tasks {
         lock(&self.0.unread_failures).drain(..).collect()
     }
 
-    /// What the tasks of each kind that ended took, the kinds that kept the
-    /// workers busiest first.
+    /// What the tasks of each kind that ended took, the kinds with the most
+    /// busy time first.
     pub fn statistics(&self) -> Vec<KindStatistics> {
-        lock(&self.0.statistics).summary()
+        lock(&self.0.statistics).by_kind()
     }
 
     /// Every live task and the last finished ones, by id.
@@ -420,8 +420,8 @@ impl Inner {
         // reading it must not make it unread.
         let awaited = record.is_awaited();
         deliver();
-        record.finish(state, error, self.now());
-        lock(&self.statistics).fold(record.ended());
+        let ended = record.finish(state, error, self.now());
+        lock(&self.statistics).record(ended);
         // After the record turned terminal, so the frame it asks for finds
         // `try_end` answering.
         if let Some(hook) = self.wake_hook.get() {

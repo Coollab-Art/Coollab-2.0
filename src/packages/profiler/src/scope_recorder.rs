@@ -17,7 +17,7 @@ use tracing::subscriber::Interest;
 use tracing::{Metadata, Subscriber, span};
 use tracing_subscriber::layer::{Context, Filter, Layer};
 use tracing_subscriber::registry::LookupSpan;
-use utils::{DurationHistogram, lock};
+use utils::{DurationHistogram, DurationSummary, lock};
 use web_time::Instant;
 
 /// A trace stops growing past this many slices, so a recording left on
@@ -323,17 +323,20 @@ impl RecordingData {
                 );
             }
         }
-        let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
         let mut scopes: Vec<ScopeTiming> = by_scope_and_thread
             .into_iter()
-            .map(|((scope, thread), histogram)| ScopeTiming {
-                scope: scope.to_string(),
-                thread,
-                count: histogram.count(),
-                total_in_milliseconds: milliseconds(histogram.total()),
-                median_in_milliseconds: histogram.median().map_or(0.0, milliseconds),
-                p95_in_milliseconds: histogram.quantile(0.95).map_or(0.0, milliseconds),
-                max_in_milliseconds: milliseconds(histogram.max()),
+            .map(|((scope, thread), histogram)| {
+                let summary = histogram.summary();
+                let of = |pick: fn(&DurationSummary) -> f64| summary.as_ref().map_or(0.0, pick);
+                ScopeTiming {
+                    scope: scope.to_string(),
+                    thread,
+                    count: histogram.count(),
+                    total_in_milliseconds: histogram.total().as_secs_f64() * 1000.0,
+                    median_in_milliseconds: of(|summary| summary.median_in_milliseconds),
+                    p95_in_milliseconds: of(|summary| summary.p95_in_milliseconds),
+                    max_in_milliseconds: of(|summary| summary.max_in_milliseconds),
+                }
             })
             .collect();
         scopes.sort_by(|a, b| b.total_in_milliseconds.total_cmp(&a.total_in_milliseconds));

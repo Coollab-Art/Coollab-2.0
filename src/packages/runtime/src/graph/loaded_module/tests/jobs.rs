@@ -30,7 +30,7 @@ impl std::fmt::Debug for HeldJob {
 }
 
 impl Spawn for HeldSpawn {
-    fn spawn(&self, job: Job) -> JobHandle {
+    fn spawn(&self, _kind: OperationKind, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
         lock(&self.held).push(HeldJob(job, completer));
         *lock(&self.spawned) += 1;

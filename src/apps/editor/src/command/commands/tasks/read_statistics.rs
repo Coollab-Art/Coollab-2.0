@@ -6,15 +6,18 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{Result, ResultExt};
 
-/// What the background tasks of each kind that ended took, the kinds that
-/// kept the workers busiest first: how many, how many were cancelled or
-/// failed, and the median, 95th percentile and max of how long they waited
-/// for a lane (high: the lane is saturated), took from spawn to end, and
-/// were busy. What `tasks.list` can't say once a task is gone.
+/// What the background tasks of each kind that ended took, the kinds with
+/// the most busy time first: how many, how many were cancelled or failed,
+/// how many slices they started, and the median, 95th percentile and max of
+/// how long they waited for a lane (high: the lane is saturated), and - of
+/// those done - their spawn to end, busy time and longest poll (high: it held
+/// its thread), in milliseconds. A runtime job reports its failures to the
+/// runtime, not as a failed task. What `tasks.list` can't say once a task is
+/// gone.
 #[derive(Deserialize, JsonSchema)]
-pub struct Statistics;
+pub struct ReadStatistics;
 
-impl Command for Statistics {
+impl Command for ReadStatistics {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let json = serde_json::to_value(ctx.tasks.statistics())
             .internal_context("the tasks' statistics do not serialize")?;
@@ -26,7 +29,7 @@ impl Command for Statistics {
     }
 
     fn display_name(&self) -> String {
-        "Show what each kind of background task took".to_owned()
+        "Read the timing statistics of each kind of background task".to_owned()
     }
 
     fn coalesce(&self) -> Option<Coalesce> {
@@ -34,6 +37,6 @@ impl Command for Statistics {
     }
 }
 
-impl StaticRisk for Statistics {
+impl StaticRisk for ReadStatistics {
     const RISK: Risk = Risk::ReadOnly;
 }

@@ -85,9 +85,8 @@ mod tests {
 }
 
 /// `T`'s name without its module path or generics: `HashMap` for
-/// `std::collections::HashMap<String, Vec<u8>>`. For grouping by type, as
-/// the task statistics do; `std::any::type_name` is not stable across
-/// compiler versions, so never store it.
+/// `std::collections::HashMap<String, Vec<u8>>`. `std::any::type_name` is
+/// not stable across compiler versions, so never store it.
 pub fn short_type_name<T: ?Sized>() -> &'static str {
     let name = std::any::type_name::<T>();
     let name = name.split('<').next().unwrap_or(name);

@@ -99,6 +99,27 @@ fn middle_of(bucket: usize) -> Duration {
     Duration::from_nanos(2f64.powf(exponent).round() as u64)
 }
 
+/// A histogram's median, 95th percentile and max, in milliseconds: how
+/// every timing of ours is shown, so a p95 means one thing everywhere.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct DurationSummary {
+    pub median_in_milliseconds: f64,
+    pub p95_in_milliseconds: f64,
+    pub max_in_milliseconds: f64,
+}
+
+impl DurationHistogram {
+    /// `None` with nothing recorded: no number is truer than a made-up zero.
+    pub fn summary(&self) -> Option<DurationSummary> {
+        let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
+        Some(DurationSummary {
+            median_in_milliseconds: milliseconds(self.median()?),
+            p95_in_milliseconds: milliseconds(self.quantile(0.95)?),
+            max_in_milliseconds: milliseconds(self.max()),
+        })
+    }
+}
+
 /// The 1-based rank of the `fraction`-quantile among `count` sorted samples:
 /// the smallest sample with at least that share of the samples at or below
 /// it - the median of 3 is the 2nd. Every quantile of ours takes this rank,

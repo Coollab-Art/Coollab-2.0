@@ -127,8 +127,8 @@ pub enum KeyPolicy {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TaskKey(pub String);
 
-/// One kind of background work: its policy in required methods, its work in
-/// [`Task::run`]. One type per kind, like a command: its arguments are its
+/// One type of background work: its policy in required methods, its work in
+/// [`Task::run`]. One type per task, like a command: its arguments are its
 /// fields, and its `Debug` is what the monitor shows about an instance.
 ///
 /// Every policy method is required and has no default, so a new task cannot
@@ -146,7 +146,8 @@ pub trait Task: Debug + Send + 'static {
     /// What statistics and timing scopes group it by: the same for every
     /// task doing one kind of work, and never what the user named (a path, a
     /// file). Most tasks are their type, `utils::short_type_name::<Self>()`;
-    /// a task running varied work says which (`RunJob`, the op's kind).
+    /// a task running varied work names the work (a runtime job, its op's
+    /// kind).
     fn kind(&self) -> &'static str;
     fn family(&self) -> Family;
     /// Where `run` is polled. Heavy work belongs in slices, not here: a

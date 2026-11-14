@@ -42,7 +42,7 @@ pub use progress::Progress;
 pub use record::{TaskId, TaskState};
 pub use scheduler::{Budget, Clock, Config, PollOutcome, Tasks, TasksToHandleBeforeQuitting, Wake};
 pub use slice::{SliceInfo, SliceState};
-pub use statistics::{DurationSummary, KindStatistics};
+pub use statistics::KindStatistics;
 pub use task::{
     InPerform, KeyPolicy, Lane, OnQuit, Task, TaskKey, UserCancel, Visibility, WhenUnwanted,
 };

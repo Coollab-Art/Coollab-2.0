@@ -984,7 +984,7 @@ impl<'a> CallPull<'a> {
         let (job, _) = self.run_in_context(module, state, op, key, shared, |ctx| {
             job_op.job(ctx).with_context(|| failure_context(operation))
         })?;
-        shared.jobs.start(key, job);
+        shared.jobs.start(key, OperationKind::from(operation), job);
         Ok(())
     }
 

@@ -1,14 +1,12 @@
-//! What the tasks of each kind took, folded in as each ends: how long they
-//! waited for a lane, how long from spawn to end, how busy, and how many were
-//! cancelled or failed. What tells "compiles take 40 ms, sometimes 300" and
-//! "the Cpu lane is saturated" apart, which a live task's numbers can't say
+//! What tells a slow kind of task from a saturated lane once its tasks are
+//! gone: what the tasks of each kind took, recorded as each ends
 //! (`guidelines/profiling.md`).
 
 use crate::TaskState;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::time::Duration;
-use utils::DurationHistogram;
+use utils::{DurationHistogram, DurationSummary};
 
 /// What one task took, as it ended.
 pub(crate) struct EndedTask {
@@ -16,27 +14,28 @@ pub(crate) struct EndedTask {
     pub state: TaskState,
     /// From ready to its first run; `None` for a task cancelled before it.
     pub waited_for_lane: Option<Duration>,
-    /// From spawn to end.
-    pub latency: Duration,
+    pub spawn_to_end: Duration,
     pub busy: Duration,
     pub longest_poll: Duration,
-    pub slices: u64,
+    pub slices_started: u64,
 }
 
 /// Every kind's numbers so far.
 #[derive(Debug, Default)]
 pub(crate) struct TaskStatistics {
-    by_kind: BTreeMap<&'static str, KindTotals>,
+    by_kind: BTreeMap<&'static str, KindHistograms>,
 }
 
 #[derive(Debug, Default)]
-struct KindTotals {
-    ended: u64,
+struct KindHistograms {
+    count: u64,
     cancelled: u64,
     failed: u64,
-    slices: u64,
+    slices_started: u64,
     waited_for_lane: DurationHistogram,
-    latency: DurationHistogram,
+    /// Of the tasks that were done: a cancelled one's half-run would drag
+    /// the median down for the kinds cancelled most.
+    spawn_to_end: DurationHistogram,
     busy: DurationHistogram,
     longest_poll: DurationHistogram,
 }
@@ -44,72 +43,61 @@ struct KindTotals {
 /// The tasks of one kind that ended, in plain numbers.
 #[derive(Clone, Debug, Serialize)]
 pub struct KindStatistics {
-    pub kind: String,
-    pub ended: u64,
+    pub kind: &'static str,
+    /// Every one, cancelled and failed included.
+    pub count: u64,
     pub cancelled: u64,
     pub failed: u64,
-    pub slices: u64,
-    /// From ready to the first run: high, and the lane is saturated.
-    pub waited_for_lane: DurationSummary,
-    /// From spawn to end.
-    pub latency: DurationSummary,
+    /// Over every task of the kind.
+    pub slices_started: u64,
+    /// From ready to the first run: high, and the lane is saturated. `None`
+    /// when none ran.
+    pub waited_for_lane: Option<DurationSummary>,
+    /// The durations of the tasks that were done; `None` when none was.
+    pub spawn_to_end: Option<DurationSummary>,
     /// The time inside its polls.
-    pub busy: DurationSummary,
-    /// The longest single poll: high, and it held a worker.
-    pub longest_poll: DurationSummary,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct DurationSummary {
-    pub median_in_milliseconds: f64,
-    pub p95_in_milliseconds: f64,
-    pub max_in_milliseconds: f64,
+    pub busy: Option<DurationSummary>,
+    /// The longest single poll: high, and it held its thread.
+    pub longest_poll: Option<DurationSummary>,
 }
 
 impl TaskStatistics {
-    pub(crate) fn fold(&mut self, task: EndedTask) {
-        let totals = self.by_kind.entry(task.kind).or_default();
-        totals.ended += 1;
-        match task.state {
-            TaskState::Cancelled => totals.cancelled += 1,
-            TaskState::Failed => totals.failed += 1,
-            TaskState::Done | TaskState::Queued | TaskState::Running | TaskState::Waiting => {}
-        }
-        totals.slices += task.slices;
+    pub(crate) fn record(&mut self, task: EndedTask) {
+        let histograms = self.by_kind.entry(task.kind).or_default();
+        histograms.count += 1;
+        histograms.slices_started += task.slices_started;
         if let Some(waited) = task.waited_for_lane {
-            totals.waited_for_lane.record(waited);
+            histograms.waited_for_lane.record(waited);
         }
-        totals.latency.record(task.latency);
-        totals.busy.record(task.busy);
-        totals.longest_poll.record(task.longest_poll);
+        match task.state {
+            TaskState::Done => {
+                histograms.spawn_to_end.record(task.spawn_to_end);
+                histograms.busy.record(task.busy);
+                histograms.longest_poll.record(task.longest_poll);
+            }
+            TaskState::Cancelled => histograms.cancelled += 1,
+            TaskState::Failed => histograms.failed += 1,
+            TaskState::Queued | TaskState::Running | TaskState::Waiting => {}
+        }
     }
 
-    /// The kinds that kept the workers busiest first.
-    pub(crate) fn summary(&self) -> Vec<KindStatistics> {
+    /// The kinds with the most busy time first.
+    pub(crate) fn by_kind(&self) -> Vec<KindStatistics> {
         let mut by_kind: Vec<_> = self.by_kind.iter().collect();
-        by_kind.sort_by_key(|(_, totals)| std::cmp::Reverse(totals.busy.total()));
+        by_kind.sort_by_key(|(_, histograms)| std::cmp::Reverse(histograms.busy.total()));
         by_kind
             .into_iter()
-            .map(|(kind, totals)| KindStatistics {
-                kind: (*kind).to_owned(),
-                ended: totals.ended,
-                cancelled: totals.cancelled,
-                failed: totals.failed,
-                slices: totals.slices,
-                waited_for_lane: summary_of(&totals.waited_for_lane),
-                latency: summary_of(&totals.latency),
-                busy: summary_of(&totals.busy),
-                longest_poll: summary_of(&totals.longest_poll),
+            .map(|(kind, histograms)| KindStatistics {
+                kind,
+                count: histograms.count,
+                cancelled: histograms.cancelled,
+                failed: histograms.failed,
+                slices_started: histograms.slices_started,
+                waited_for_lane: histograms.waited_for_lane.summary(),
+                spawn_to_end: histograms.spawn_to_end.summary(),
+                busy: histograms.busy.summary(),
+                longest_poll: histograms.longest_poll.summary(),
             })
             .collect()
-    }
-}
-
-fn summary_of(histogram: &DurationHistogram) -> DurationSummary {
-    let milliseconds = |duration: Duration| duration.as_secs_f64() * 1000.0;
-    DurationSummary {
-        median_in_milliseconds: histogram.median().map_or(0.0, milliseconds),
-        p95_in_milliseconds: histogram.quantile(0.95).map_or(0.0, milliseconds),
-        max_in_milliseconds: milliseconds(histogram.max()),
     }
 }

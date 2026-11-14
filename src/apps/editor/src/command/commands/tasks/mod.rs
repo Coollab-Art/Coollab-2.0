@@ -6,19 +6,19 @@ pub(in crate::command) mod cancel;
 pub(in crate::command) mod get;
 pub(in crate::command) mod list;
 pub(in crate::command) mod pause;
+pub(in crate::command) mod read_statistics;
 pub(in crate::command) mod resume;
 pub(in crate::command) mod set_family;
 pub(in crate::command) mod start_dummy;
-pub(in crate::command) mod statistics;
 
 pub use cancel::Cancel;
 pub use get::Get;
 pub use list::List;
 pub use pause::Pause;
+pub use read_statistics::ReadStatistics;
 pub use resume::Resume;
 pub use set_family::SetFamily;
 pub use start_dummy::StartDummy;
-pub use statistics::Statistics;
 
 use crate::command::{Availability, CommandContext};
 use tasks::TaskId;
