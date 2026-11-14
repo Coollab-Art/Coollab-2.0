@@ -251,6 +251,28 @@ impl CacheStore {
         self.reset(|_| false);
     }
 
+    /// Drops every entry but the device objects (`Data::is_device_object`),
+    /// keeping the memos and the free allocations: a fresh simulation then
+    /// runs every op that computes, and none that compiles - a benchmark's
+    /// warm first frame.
+    pub fn keep_only_device_objects(&self) {
+        let dropped = {
+            let mut keyed = lock(&self.keyed);
+            let (kept, dropped): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
+                std::mem::take(&mut keyed.entries)
+                    .into_iter()
+                    .partition(|(_, entry)| {
+                        entry.outputs.outputs.iter().all(Data::is_device_object)
+                    });
+            keyed.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
+            keyed.entries = kept;
+            dropped
+        };
+        // Outside the lock: the last holder of an allocation returns it to
+        // the pool.
+        drop(dropped);
+    }
+
     /// Drops what belongs to a lost device: the entries holding a GPU
     /// object, the memos (a pipeline, mostly; a plan is cheap to make again)
     /// and the free allocations. What lives on the CPU - a decoded image, a

@@ -148,6 +148,24 @@ impl Runtime {
         self.renew_staging_belt();
     }
 
+    /// Drops every cached output but the device objects (shaders,
+    /// pipelines, layouts), for a benchmark's warm first frame: a fresh
+    /// simulation then runs every op that computes, none that compiles.
+    pub fn keep_only_device_objects_in_cache(&mut self) {
+        self.store.keep_only_device_objects();
+    }
+
+    /// Waits until the GPU has run everything submitted: what ends a timed
+    /// frame in a benchmark. Blocks; never in a frame of an app.
+    pub fn wait_until_idle(&self) -> Result<()> {
+        self.wgpu
+            .gpu
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(|_| ())
+            .context("waiting for the GPU")
+    }
+
     fn renew_staging_belt(&mut self) {
         self.staging_belt = Some(new_staging_belt(&self.wgpu.gpu));
     }

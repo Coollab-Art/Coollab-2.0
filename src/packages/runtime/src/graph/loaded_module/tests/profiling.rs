@@ -121,3 +121,41 @@ fn the_resource_report_counts_what_a_frame_holds() {
     // Not `textures`: some backends leave that count at zero.
     assert!(report.texture_bytes > 0 && report.buffers > 0, "{report:?}");
 }
+
+/// A benchmark's warm first frame: the shader is found, the image made again.
+#[test]
+fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let shader = module_of(shader_module_function(
+        "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }",
+    ));
+    let image = module_of(constant_size_variable_color());
+    let _first = runtime.instantiate(shader.clone()).unwrap();
+    let mut blackboard = system_blackboard();
+    set(
+        &mut blackboard,
+        "tint",
+        ValueWithMetadata::Color(
+            ColorValue {
+                r: 1.0,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            },
+            ColorMetadata::default(),
+        ),
+    );
+    let mut with_image = runtime.instantiate(image.clone()).unwrap();
+    step_and_render(&mut runtime, &mut with_image, &mut blackboard);
+
+    runtime.keep_only_device_objects_in_cache();
+    assert_eq!(runtime.instantiate(shader).unwrap().loaded.warmed_ops(), []);
+    assert!(
+        !runtime
+            .instantiate(image)
+            .unwrap()
+            .loaded
+            .warmed_ops()
+            .is_empty()
+    );
+}

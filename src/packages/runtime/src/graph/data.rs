@@ -110,6 +110,33 @@ impl Data {
 
     /// Whether it holds an object of the GPU device, which a device loss
     /// takes with it.
+    /// What the device made from code once - a shader, a pipeline, a layout,
+    /// a sampler - which a frame never makes again.
+    pub(crate) fn is_device_object(&self) -> bool {
+        match self {
+            Data::Shader(_)
+            | Data::RenderPipeline(_)
+            | Data::ComputePipeline(_)
+            | Data::BindGroupLayout(_)
+            | Data::Sampler(_) => true,
+            Data::Value(_)
+            | Data::Bytes(_)
+            | Data::Image(_)
+            | Data::UniformBuffer(_)
+            | Data::StorageBuffer(_)
+            | Data::Buffer(_)
+            | Data::MultiChannelBuffer(_)
+            | Data::VertexBuffer(_)
+            | Data::IndexBuffer(_)
+            | Data::ColorAttachment(_)
+            | Data::DepthStencilAttachment(_)
+            | Data::FontSystem(_)
+            | Data::TextLayout(_)
+            | Data::GlyphInfoMap(_)
+            | Data::Option(_) => false,
+        }
+    }
+
     pub(crate) fn holds_gpu_objects(&self) -> bool {
         match self {
             Data::Image(image) => image.is_made_on_gpu(),
