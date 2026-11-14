@@ -21,7 +21,7 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 
 ## Benchmark
 
-- **`cargo bench -p tests`** times every test, phase by phase (compile, instantiate, cold first frame, warm first frame, steady frames) in an optimized build; `src/tests/README.md` says what each phase is. `--out FILE` keeps every sample, `--compare FILE` prints what changed significantly. Never compare timings from two machines; the report refuses to.
+- **`cargo bench -p tests`** times every test, phase by phase (compile, instantiate, cold first frame, warm first frame, steady frames) in an optimized build; `src/tests/README.md` says what each phase is. `--out FILE` keeps every sample, `--compare FILE` prints what changed significantly. Never compare timings from two machines; the report refuses to. Each group's totals are checked against `src/tests/budgets.toml`: memory by `--memory-only` (in CI), timings by a full run on the machine that recorded them; `--update-budgets` raises one, and the commit message says why.
 - **Benchmarks are built like the shipped binary**: the bench profile and `[profile.profiling]` inherit `release`, and must not differ from it in what affects speed (LTO, codegen units).
 
 ## Op profiler and counters

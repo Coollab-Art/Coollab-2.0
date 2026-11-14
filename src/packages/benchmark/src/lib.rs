@@ -3,10 +3,12 @@
 //! the budgets checked against them. Dev-only: nothing shipped links it
 //! (`guidelines/profiling.md`).
 
+mod budgets;
 mod counting_allocator;
 mod report;
 mod statistics;
 
+pub use budgets::*;
 pub use counting_allocator::*;
 pub use report::*;
 pub use statistics::*;

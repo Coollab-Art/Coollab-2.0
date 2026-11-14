@@ -3,7 +3,10 @@
 //! only device objects: everything that computes runs, nothing compiles), and
 //! its steady frames - each repeated until its median is known to 2%, with
 //! every sample written to `--out` and compared against `--compare`
-//! (`guidelines/profiling.md`).
+//! (`guidelines/profiling.md`). Each group's totals are checked against
+//! `budgets.toml` (`budgets`).
+
+mod budgets;
 
 use crate::Result;
 use crate::all_tests_to_run::{all_tests, tests_to_run};
@@ -13,9 +16,10 @@ use crate::run_tests::{FRAME_DELTA, build_test_blackboard, test_output};
 use crate::test_definition::{TestDef, TestOutput, Variant};
 use crate::test_kind::Kind;
 use benchmark::{
-    BenchmarkReport, Change, MachineInfo, Measurement, MemoryMeasurements, TestMeasurements,
-    median_interval,
+    BenchmarkReport, Budgets, Change, MachineInfo, Measurement, MemoryMeasurements, MetricCheck,
+    TestMeasurements, Verdict, median_interval,
 };
+use budgets::{BUDGETS_FILE, Metrics};
 use clap::Parser;
 use colored::Colorize;
 use compiler::expand;
@@ -23,7 +27,7 @@ use compiler::ir::codegen;
 use glsl_utils::NAGA_STACK_SIZE;
 use runtime::operations::prelude::Module;
 use runtime::{Await, OpProfiler, PullKind, Runtime, Simulation};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -58,6 +62,17 @@ struct BenchCli {
     #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
     phase_budget: f64,
 
+    /// Measure memory only - no timing repetitions, no dry run - and check
+    /// the memory budgets instead of the timing ones: what CI runs, in debug
+    #[arg(long)]
+    memory_only: bool,
+
+    /// Record each group that fully ran as its budget in `budgets.toml`, for
+    /// this platform (memory) or this machine (timings). Say why in the
+    /// commit message when a budget goes up
+    #[arg(long, conflicts_with = "ab")]
+    update_budgets: bool,
+
     /// Passed by `cargo bench`; nothing to do with it.
     #[arg(long, hide = true)]
     bench: bool,
@@ -87,7 +102,16 @@ fn run() -> Result<()> {
     if let Some(other) = &other {
         return run_ab(other, &filters, cli.phase_budget);
     }
-    let tests = tests_to_run(all_tests()?, &filters)?;
+    let all = all_tests()?;
+    let tests_by_group = count_by_group(&all);
+    let tests = tests_to_run(all, &filters)?;
+    // A group's total is only comparable when all of its tests ran.
+    let selected_by_group = count_by_group(&tests);
+    let complete_groups: BTreeSet<String> = selected_by_group
+        .into_iter()
+        .filter(|(group, count)| tests_by_group.get(group) == Some(count))
+        .map(|(group, _)| group)
+        .collect();
     let mut bench = Bench {
         runtime: Runtime::new_headless()?,
         tasks: Tasks::new(tasks::Config {
@@ -95,6 +119,7 @@ fn run() -> Result<()> {
             ..tasks::Config::default()
         })?,
         phase_budget: Duration::from_secs_f64(cli.phase_budget),
+        memory_only: cli.memory_only,
         tracked_vram_peak_bytes: 0,
         frame_allocations: 0,
     };
@@ -108,7 +133,7 @@ fn run() -> Result<()> {
         "GPU: {} ({:?}), CPU: {}",
         machine.gpu, info.backend, machine.cpu
     );
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) && !cli.memory_only {
         println!(
             "{}",
             "This is a debug build: its timings mean little. `cargo bench` builds optimized."
@@ -116,11 +141,11 @@ fn run() -> Result<()> {
         );
     }
 
-    let (measured, identities) = bench.measure_all(tests);
+    let run = bench.measure_all(tests);
     let report = BenchmarkReport {
         machine,
         build_profile: build_profile(),
-        tests: measured,
+        tests: run.tests.clone(),
     };
     if let Some(path) = &out {
         let json = serde_json::to_string_pretty(&report)
@@ -131,10 +156,117 @@ fn run() -> Result<()> {
     }
     if let Some(path) = &compare_with {
         let before = read_report(path)?;
-        let changes = bench.persistent_changes(&report, &before, &identities)?;
+        let changes = bench.persistent_changes(&report, &before, &run.identities)?;
         print_changes(&changes, &path.display().to_string());
     }
+    let metrics = if cli.memory_only {
+        Metrics::Memory
+    } else {
+        Metrics::Timings
+    };
+    let checked = bench.check_budgets(
+        metrics,
+        &metrics.section(&report.machine),
+        &complete_groups,
+        &run,
+        cli.update_budgets,
+    );
     bench.tasks.shutdown();
+    checked
+}
+
+/// What one pass over the tests measured.
+struct MeasuredRun {
+    tests: BTreeMap<String, TestMeasurements>,
+    /// Which test each label belongs to.
+    identities: BTreeMap<String, TestIdentity>,
+    /// The groups one of whose tests failed: their totals would come short.
+    failed_groups: BTreeSet<String>,
+}
+
+impl MeasuredRun {
+    fn tests_of(&self, group: &str) -> Vec<&TestMeasurements> {
+        self.tests
+            .iter()
+            .filter(|(label, _)| {
+                self.identities
+                    .get(*label)
+                    .is_some_and(|identity| group_key(identity.kind, &identity.group) == group)
+            })
+            .map(|(_, measurements)| measurements)
+            .collect()
+    }
+}
+
+/// `<kind>/<group>`, as a budget names a group.
+fn group_key(kind: Kind, group: &str) -> String {
+    format!("{kind}/{group}")
+}
+
+fn count_by_group(tests: &[TestDef]) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for test in tests {
+        *counts.entry(group_key(test.kind, &test.group)).or_default() += 1;
+    }
+    counts
+}
+
+fn read_budgets() -> Result<Budgets> {
+    match std::fs::read_to_string(BUDGETS_FILE) {
+        Ok(text) => Budgets::from_toml(&text)
+            .map_err(|reason| utils::user_error!("{BUDGETS_FILE} does not parse: {reason}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Budgets::default()),
+        Err(error) => Err(error).with_context(|| format!("reading {BUDGETS_FILE}")),
+    }
+}
+
+/// Prints each budget over, lowerable or missing, and fails when one is over.
+fn report_budget_checks(checks: &[MetricCheck], section: &str, unbudgeted: &Budgets) -> Result<()> {
+    let mut over = 0;
+    for check in checks {
+        let MetricCheck {
+            group,
+            metric,
+            measured,
+            verdict,
+        } = check;
+        match verdict {
+            Verdict::Over(budget) => {
+                over += 1;
+                println!(
+                    "  {}  {group}  {metric}: {measured:.2}, its budget {:.2} (+{:.0}% allowed)",
+                    "OVER BUDGET".red(),
+                    budget.value,
+                    budget.tolerance * 100.0
+                );
+            }
+            Verdict::Lowerable(budget) => println!(
+                "  {group}  {metric}: {measured:.2}, {:.0}% under its budget {:.2}: `--update-budgets` can lower it",
+                (1.0 - measured / budget.value) * 100.0,
+                budget.value
+            ),
+            Verdict::Within | Verdict::Unbudgeted => {}
+        }
+    }
+    let unbudgeted_groups: BTreeSet<&str> = checks
+        .iter()
+        .filter(|check| check.verdict == Verdict::Unbudgeted)
+        .map(|check| check.group.as_str())
+        .collect();
+    if !unbudgeted_groups.is_empty() {
+        // On CI, nobody can run `--update-budgets` on its machine: the table
+        // to paste is right here.
+        println!(
+            "No budget yet for {} groups in section '{section}': `--update-budgets` records them, or add to {BUDGETS_FILE}:\n{}",
+            unbudgeted_groups.len(),
+            unbudgeted.to_toml()
+        );
+    }
+    if over > 0 {
+        return Err(utils::user_error!("{over} budgets exceeded, measured twice").fix(
+            "if the growth is deliberate, record it with `--update-budgets` and say why in the commit message; if CI's GPU driver changed, record the new numbers it printed",
+        ));
+    }
     Ok(())
 }
 
@@ -224,6 +356,9 @@ struct Bench {
     runtime: Runtime,
     tasks: Tasks,
     phase_budget: Duration,
+    /// Every repeated phase takes its minimum of samples, and there is no
+    /// dry run: only the memory numbers matter.
+    memory_only: bool,
     /// The most VRAM the store held after a frame, since the variant began.
     tracked_vram_peak_bytes: u64,
     /// Allocations the frames made, from step to the GPU done - not the
@@ -232,16 +367,14 @@ struct Bench {
 }
 
 impl Bench {
-    /// Every test measured, by label, and which test each label belongs to.
-    fn measure_all(
-        &mut self,
-        tests: Vec<TestDef>,
-    ) -> (
-        BTreeMap<String, TestMeasurements>,
-        BTreeMap<String, TestIdentity>,
-    ) {
-        let (mut measured, mut identities) = (BTreeMap::new(), BTreeMap::new());
-        let mut dry_run_done = false;
+    /// Every test measured, by label.
+    fn measure_all(&mut self, tests: Vec<TestDef>) -> MeasuredRun {
+        let mut run = MeasuredRun {
+            tests: BTreeMap::new(),
+            identities: BTreeMap::new(),
+            failed_groups: BTreeSet::new(),
+        };
+        let mut dry_run_done = self.memory_only;
         for test in tests {
             let identity = TestIdentity {
                 kind: test.kind,
@@ -252,16 +385,78 @@ impl Bench {
                 match measurements {
                     Ok(measurements) => {
                         print_row(&label, &measurements);
-                        identities.insert(label.clone(), identity.clone());
-                        measured.insert(label, measurements);
+                        run.identities.insert(label.clone(), identity.clone());
+                        run.tests.insert(label, measurements);
                     }
                     Err(error) => {
-                        println!("  {}: {label}: {}", "FAILED".red(), describe_error(&error))
+                        println!("  {}: {label}: {}", "FAILED".red(), describe_error(&error));
+                        run.failed_groups
+                            .insert(group_key(identity.kind, &identity.group));
                     }
                 }
             }
         }
-        (measured, identities)
+        run
+    }
+
+    /// Checks the totals of each group that fully ran against `budgets.toml`,
+    /// measuring a group over budget again before failing it: only a
+    /// regression that persists fails. With `update`, records them instead.
+    fn check_budgets(
+        &mut self,
+        metrics: Metrics,
+        section: &str,
+        complete_groups: &BTreeSet<String>,
+        run: &MeasuredRun,
+        update: bool,
+    ) -> Result<()> {
+        let mut budgets = read_budgets()?;
+        let groups: Vec<&String> = complete_groups
+            .iter()
+            .filter(|group| !run.failed_groups.contains(*group))
+            .collect();
+        if update {
+            for group in &groups {
+                budgets.set_group(section, group, metrics.budgets(&run.tests_of(group)));
+            }
+            utils::write_atomically(Path::new(BUDGETS_FILE), budgets.to_toml().as_bytes())?;
+            println!(
+                "Budgets of {} groups recorded in {BUDGETS_FILE}, section '{section}'.",
+                groups.len()
+            );
+            return Ok(());
+        }
+        let check_group = |run: &MeasuredRun, group: &str| {
+            budgets.check(section, group, &metrics.totals(&run.tests_of(group)))
+        };
+        let mut checks: Vec<MetricCheck> = groups
+            .iter()
+            .flat_map(|group| check_group(run, group))
+            .collect();
+        let over_groups: BTreeSet<String> = checks
+            .iter()
+            .filter(|check| matches!(check.verdict, Verdict::Over(_)))
+            .map(|check| check.group.clone())
+            .collect();
+        if !over_groups.is_empty() {
+            println!("Measuring the {} groups over budget again...", over_groups.len());
+            let again = all_tests()?
+                .into_iter()
+                .filter(|test| over_groups.contains(&group_key(test.kind, &test.group)))
+                .collect();
+            let second = self.measure_all(again);
+            for group in over_groups.difference(&second.failed_groups) {
+                checks.retain(|check| &check.group != group);
+                checks.extend(check_group(&second, group));
+            }
+        }
+        let mut unbudgeted = Budgets::default();
+        for check in &checks {
+            if check.verdict == Verdict::Unbudgeted {
+                unbudgeted.set_group(section, &check.group, metrics.budgets(&run.tests_of(&check.group)));
+            }
+        }
+        report_budget_checks(&checks, section, &unbudgeted)
     }
 
     /// The changes since `before` that a second measure of their tests
@@ -294,9 +489,8 @@ impl Bench {
                 })
             })
             .collect();
-        let (remeasured, _) = self.measure_all(again);
         let second = BenchmarkReport {
-            tests: remeasured,
+            tests: self.measure_all(again).tests,
             ..report.clone()
         }
         .changes_since(before)
@@ -493,7 +687,7 @@ impl Bench {
             let center = benchmark::median(&milliseconds).unwrap_or(0.0);
             let is_precise = median_interval(&milliseconds)
                 .is_some_and(|interval| interval.relative_half_width(center) <= 0.02);
-            if is_precise || started.elapsed() >= self.phase_budget {
+            if is_precise || self.memory_only || started.elapsed() >= self.phase_budget {
                 break;
             }
         }

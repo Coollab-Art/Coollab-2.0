@@ -433,3 +433,12 @@ Each test also reports its memory: the heap it needed at most (above what it sta
 
 `--out FILE` writes every sample as JSON; `--compare FILE` against such a file prints the phases that changed significantly (Mann-Whitney U, p < 0.01) by at least 3% and 0.05 ms - and refuses a file from another machine. A flagged phase is measured again, and only a change the second measure confirms, in the same direction, is printed: comparing hundreds of phases flags a few by chance. `--ab OTHER_BENCH_EXE` is the fairest A/B: this binary and the other run test by test, one process each, alternating which goes first, so both see the same machine state. They are separate because a single total hides where a slow test spends its time: for the model kind we assumed reading hundreds of MB of glTF was the cost, and the split said otherwise (`152-Model Reference Sets.md`).
 
+### Budgets
+
+`budgets.toml` holds, per group, a budget for the totals of its tests: a value and a tolerance above it. Growth over versions must be a deliberate act, never drift nobody noticed. A group is checked only when all of its tests ran and none failed; a group over budget is measured again, and only one still over fails the run. A total more than 10% under its budget prints that `--update-budgets` can lower it - lower it in the same session, so the headroom an optimization freed never absorbs later growth.
+
+- **Memory** (heap peak, allocations per steady frame, tracked VRAM), per platform (OS, GPU backend, build profile): `--memory-only` measures memory alone - no timing repetitions, no dry run - and checks these. CI runs it in debug after the snapshot tests, and prints the table to paste for a group it has no budget for.
+- **Timings** (cold, warm and steady frames), per machine and build profile: a full `cargo bench` checks these, on the machine that recorded them.
+
+`--update-budgets` records every group that fully ran as its budget, for this platform or machine. When one goes up, the commit message says why ("+8 MB: the conflicts window keeps both versions"), so every increase is a decision someone can find in `git log`. When CI's GPU driver changes, its heap numbers can move with no change of ours: record the new ones it printed.
+
