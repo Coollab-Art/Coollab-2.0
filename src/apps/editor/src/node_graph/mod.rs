@@ -12,7 +12,7 @@ mod content;
 mod scene_bar;
 mod style;
 
-pub use content::GraphContent;
+pub use content::{GraphContent, NodePerformance};
 
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
@@ -124,6 +124,7 @@ impl NodeGraphState {
         origins: &Origins,
         commands: &mut CommandQueue,
         errors: &Errors,
+        node_performance: Option<NodePerformance>,
     ) {
         let Some(scene) = self.shown_scene(document) else {
             return;
@@ -142,6 +143,7 @@ impl NodeGraphState {
                 commands,
                 errors.node_errors(),
                 take_highlighted_node(ui.ctx()),
+                node_performance,
             ),
             &self.style,
         );

@@ -1,9 +1,10 @@
+use super::place;
 use crate::command::CommandCompletion;
 use crate::command::commands::debug_options::Set;
 use crate::command::commands::profiler::{
-    ReadScopeTimings, StartRecording, StopRecording, StopRecordingAndWriteTrace,
+    ReadOpProfile, ReadScopeTimings, StartRecording, StopRecording, StopRecordingAndWriteTrace,
 };
-use crate::debug_options::PROFILER_SCOPE_TIMINGS;
+use crate::debug_options::{PROFILER_SCOPE_TIMINGS, RUNTIME_MODULE, SHOW_PERFORMANCE};
 use crate::test_harness::TestEditor;
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
@@ -93,4 +94,43 @@ fn closing_the_window_leaves_the_commands_recording_running() {
     assert!(!is_unavailable(
         editor.run_command(ReadScopeTimings).unwrap()
     ));
+}
+
+/// The preview is profiled every frame: its ops, and each node's time.
+#[test]
+fn the_op_profile_answers_the_previews_ops_and_nodes() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", egui::Pos2::ZERO);
+    for _ in 0..10 {
+        editor.step();
+    }
+    let profile = editor.run_command_json(ReadOpProfile);
+    assert!(
+        profile["ops"].as_array().is_some_and(|ops| !ops.is_empty()),
+        "{profile}"
+    );
+    assert!(
+        profile["nodes"]
+            .as_array()
+            .is_some_and(|nodes| nodes.len() == 1),
+        "{profile}"
+    );
+}
+
+/// The module inspector and the graph's badges draw from the same profile.
+#[test]
+fn the_module_inspector_and_the_performance_badges_draw() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", egui::Pos2::ZERO);
+    for id in [RUNTIME_MODULE.id, SHOW_PERFORMANCE.id] {
+        editor
+            .run_command(Set {
+                id: id.to_owned(),
+                value: true,
+            })
+            .unwrap();
+    }
+    for _ in 0..10 {
+        editor.step();
+    }
 }

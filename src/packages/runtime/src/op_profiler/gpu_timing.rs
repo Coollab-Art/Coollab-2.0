@@ -49,6 +49,8 @@ pub(crate) struct GpuTiming {
     period_in_nanoseconds: f64,
     #[derivative(Debug = "ignore")]
     slots: Vec<Slot>,
+    /// The pulls that opened no pass: they took no GPU time, known at once.
+    passless: Vec<(u64, PullKind)>,
 }
 
 struct Slot {
@@ -128,6 +130,7 @@ impl GpuTiming {
             generation: gpu.generation,
             period_in_nanoseconds: f64::from(gpu.queue.get_timestamp_period()),
             slots,
+            passless: Vec::new(),
         }))
     }
 
@@ -159,6 +162,7 @@ impl GpuTiming {
             return;
         };
         if timer.pass_ops.is_empty() {
+            self.passless.push((pull_index, kind));
             return;
         }
         let map_state = Arc::new(AtomicU8::new(MapState::Waiting as u8));
@@ -188,7 +192,16 @@ impl GpuTiming {
     /// to read one back. Never waits.
     pub(crate) fn take_finished(&mut self) -> (Vec<GpuTimes>, Option<Error>) {
         let period = self.period_in_nanoseconds;
-        let mut finished = Vec::new();
+        let mut finished: Vec<GpuTimes> = self
+            .passless
+            .drain(..)
+            .map(|(pull_index, kind)| GpuTimes {
+                pull_index,
+                kind,
+                by_op: HashMap::new(),
+                total: Duration::ZERO,
+            })
+            .collect();
         let mut failure = None;
         for slot in &mut self.slots {
             let Some(in_flight) = &slot.in_flight else {

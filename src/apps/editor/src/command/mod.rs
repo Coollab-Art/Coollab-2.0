@@ -35,6 +35,7 @@ use crate::logging::LogSession;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview_capture::CaptureRequest;
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
+use crate::preview_profile::PreviewProfile;
 use crate::project::{Origins, Projects};
 use crate::quit::Quit;
 use crate::resource_monitor::ResourceMonitor;
@@ -407,6 +408,8 @@ pub struct CommandContext<'a> {
     /// What the GPU, the cache and the process hold, sampled, for
     /// `runtime.read_resources`.
     pub resource_monitor: &'a ResourceMonitor,
+    /// What the preview's ops and nodes cost, for `profiler.read_op_profile`.
+    pub preview_profile: &'a PreviewProfile,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
     /// Restart the preview once this frame's commands have run.
@@ -456,6 +459,7 @@ impl<'a> CommandContext<'a> {
         log: Option<&'a LogSession>,
         scope_recordings: &'a mut ScopeRecordings,
         resource_monitor: &'a ResourceMonitor,
+        preview_profile: &'a PreviewProfile,
         ui: &'a mut egui::Ui,
         projects: &'a mut Projects,
         origins: &'a Origins,
@@ -480,6 +484,7 @@ impl<'a> CommandContext<'a> {
             log,
             scope_recordings,
             resource_monitor,
+            preview_profile,
             recompile_requested: false,
             restart_requested: false,
             window_captures: Vec::new(),

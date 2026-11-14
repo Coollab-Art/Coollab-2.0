@@ -13,11 +13,12 @@ use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
+    SHOW_PERFORMANCE,
 };
 use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::import_prompt::show_large_import_prompt;
-use crate::node_graph::NodeGraphState;
+use crate::node_graph::{NodeGraphState, NodePerformance};
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
@@ -186,6 +187,11 @@ impl EditorState {
         let log = self.log.as_ref();
         let scope_recordings = &mut self.scope_recordings;
         let resource_monitor = &self.resource_monitor;
+        let preview_profile = &self.preview_profile;
+        let node_performance = SHOW_PERFORMANCE.is_on().then(|| NodePerformance {
+            profile: preview_profile,
+            frame_budget: frame_budget(self.dialog_parent.as_deref()),
+        });
         let preview_captures = &mut self.preview_captures;
         let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
@@ -222,6 +228,8 @@ impl EditorState {
             tasks,
             scope_recordings,
             resource_monitor,
+            preview_profile,
+            document,
         );
         show_progress_bars(ui, tasks, commands);
         show_errors_window(ui.ctx(), errors, commands);
@@ -246,6 +254,7 @@ impl EditorState {
             origins,
             frames_per_second,
             busy,
+            node_performance,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)
@@ -313,6 +322,7 @@ impl EditorState {
                 log,
                 scope_recordings,
                 resource_monitor,
+                preview_profile,
                 &mut judging_ui,
                 projects,
                 origins,
@@ -352,6 +362,7 @@ impl EditorState {
             log,
             scope_recordings,
             resource_monitor,
+            preview_profile,
             ui,
             projects,
             origins,
@@ -613,4 +624,15 @@ fn show_clipboard_menu(
         }
     }
     command_button::<commands::graph::Duplicate>(ui, commands, Button::new("Duplicate"));
+}
+
+/// The time a frame has on the display the editor shows on: what a node's
+/// time is a share of. 60 Hz when the display does not say.
+fn frame_budget(window: Option<&winit::window::Window>) -> std::time::Duration {
+    let millihertz = window
+        .and_then(winit::window::Window::current_monitor)
+        .and_then(|monitor| monitor.refresh_rate_millihertz())
+        .filter(|millihertz| *millihertz > 0)
+        .unwrap_or(60_000);
+    std::time::Duration::from_secs_f64(1000.0 / f64::from(millihertz))
 }

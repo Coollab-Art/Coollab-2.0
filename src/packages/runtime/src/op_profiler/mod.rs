@@ -210,6 +210,11 @@ impl OpProfiler {
         self.profiles(kind).back()
     }
 
+    /// The kept profiles of `kind`, the oldest first.
+    pub fn recent(&self, kind: PullKind) -> impl Iterator<Item = &PullProfile> {
+        self.profiles(kind).iter()
+    }
+
     /// The last pull of `kind` whose GPU times came back.
     pub fn latest_timed(&self, kind: PullKind) -> Option<&PullProfile> {
         self.profiles(kind)

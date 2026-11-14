@@ -4,11 +4,13 @@
 //! own, which the `profiler.scope_timings` window's never ends. See
 //! `guidelines/profiling.md`.
 
+pub(in crate::command) mod read_op_profile;
 pub(in crate::command) mod read_scope_timings;
 pub(in crate::command) mod start_recording;
 pub(in crate::command) mod stop_recording;
 pub(in crate::command) mod stop_recording_and_write_trace;
 
+pub use read_op_profile::ReadOpProfile;
 pub use read_scope_timings::ReadScopeTimings;
 pub use start_recording::StartRecording;
 pub use stop_recording::StopRecording;

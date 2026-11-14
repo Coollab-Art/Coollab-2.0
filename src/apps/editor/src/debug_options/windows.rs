@@ -1,11 +1,17 @@
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
 use super::profiler_scope_timings::show_profiler_scope_timings;
+use super::runtime_module::show_runtime_module;
 use super::runtime_resources::show_runtime_resources;
 use super::tasks_monitor::show_tasks_monitor;
-use super::{EGUI_INSPECTION, PROFILER_SCOPE_TIMINGS, RUNTIME_RESOURCES, TASKS_MONITOR, label};
+use super::{
+    EGUI_INSPECTION, PROFILER_SCOPE_TIMINGS, RUNTIME_MODULE, RUNTIME_RESOURCES, TASKS_MONITOR,
+    label,
+};
 use crate::command::CommandQueue;
 use crate::command::commands::debug_options::Set;
+use crate::document::Document;
+use crate::preview_profile::PreviewProfile;
 use crate::resource_monitor::ResourceMonitor;
 use crate::scope_recordings::ScopeRecordings;
 use utils::{DebugOption, DebugOptionKind};
@@ -17,6 +23,8 @@ pub fn show_debug_views(
     tasks: &tasks::Tasks,
     scope_recordings: &mut ScopeRecordings,
     resource_monitor: &ResourceMonitor,
+    preview_profile: &PreviewProfile,
+    document: &Document,
 ) {
     #[cfg(debug_assertions)]
     if ctx.debug_on_hover() != EGUI_DEBUG_ON_HOVER.is_on() {
@@ -32,6 +40,9 @@ pub fn show_debug_views(
     }
     show_window(&RUNTIME_RESOURCES, ctx, commands, |ui, _| {
         show_runtime_resources(ui, resource_monitor);
+    });
+    show_window(&RUNTIME_MODULE, ctx, commands, |ui, _| {
+        egui::ScrollArea::both().show(ui, |ui| show_runtime_module(ui, preview_profile, document));
     });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {

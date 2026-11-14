@@ -5,7 +5,7 @@ use utils::ImageSize;
 use crate::command::CommandQueue;
 use crate::document::Document;
 use crate::errors::Errors;
-use crate::node_graph::NodeGraphState;
+use crate::node_graph::{NodeGraphState, NodePerformance};
 use crate::preview::{Busy, PreviewTexture, show_preview};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
@@ -31,6 +31,8 @@ pub struct TabViewerImpl<'a> {
     pub frames_per_second: f32,
     /// Why the preview shows a spinner, once it has been busy long enough.
     pub busy: Option<Busy>,
+    /// Each node's time, while `graph.show_performance` is on.
+    pub node_performance: Option<NodePerformance<'a>>,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -59,8 +61,14 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 );
             }
             Tab::NodeGraph => {
-                self.node_graph
-                    .show(ui, self.document, self.origins, self.commands, self.errors);
+                self.node_graph.show(
+                    ui,
+                    self.document,
+                    self.origins,
+                    self.commands,
+                    self.errors,
+                    self.node_performance,
+                );
             }
             Tab::Inspector => {
                 ui.label("Select a node to see its properties.");

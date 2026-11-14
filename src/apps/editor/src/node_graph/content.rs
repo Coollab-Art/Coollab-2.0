@@ -10,10 +10,12 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{
     Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, input_id, output_id,
 };
+use crate::preview_profile::{NodeTiming, PreviewProfile};
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
 use runtime::operations::prelude::DataType;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// The payload is read-only here, as `NodeContent` insists; a body that wants
 /// to change something pushes a command, like the canvas does with its
@@ -28,6 +30,16 @@ pub struct GraphContent<'a> {
     node_errors: BTreeMap<NodeId, String>,
     /// The node an error toast points at while the pointer is on it.
     highlighted: Option<NodeId>,
+    /// Each node's time, for its badge, while `graph.show_performance` is on.
+    performance: Option<NodePerformance<'a>>,
+}
+
+/// What a node's performance badge reads.
+#[derive(Clone, Copy)]
+pub struct NodePerformance<'a> {
+    pub profile: &'a PreviewProfile,
+    /// The time a frame has on the display: what the badge is a share of.
+    pub frame_budget: Duration,
 }
 
 impl<'a> GraphContent<'a> {
@@ -37,6 +49,7 @@ impl<'a> GraphContent<'a> {
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
         highlighted: Option<NodeId>,
+        performance: Option<NodePerformance<'a>>,
     ) -> Self {
         Self {
             document,
@@ -44,6 +57,7 @@ impl<'a> GraphContent<'a> {
             commands,
             node_errors,
             highlighted,
+            performance,
         }
     }
 }
@@ -123,6 +137,11 @@ impl NodeContent for GraphContent<'_> {
                 )
                 .on_hover_text(what.as_str());
             }
+            if let Some(performance) = &self.performance
+                && let Some(timing) = performance.profile.node_timing(id.authored_id())
+            {
+                show_performance_badge(ui, timing, performance.frame_budget);
+            }
             if !outdated.is_empty()
                 && ui
                     .small_button("Update")
@@ -174,4 +193,37 @@ fn pin_color_for(data_type: &DataType) -> Color32 {
         DataType::Color => COLOR_PIN_COLOR,
         _ => OTHER_PIN_COLOR,
     }
+}
+
+/// "4.0 ms · 25%": the node's typical time, and its share of a frame. A node
+/// whose slow frames take more than twice its typical one gets a mark, and
+/// says how slow.
+fn show_performance_badge(ui: &mut Ui, timing: NodeTiming, frame_budget: Duration) {
+    let budget_in_milliseconds = frame_budget.as_secs_f64() * 1000.0;
+    let share = |milliseconds: f64| milliseconds / budget_in_milliseconds * 100.0;
+    let typical = timing.typical_in_milliseconds;
+    let is_irregular = timing.slow_in_milliseconds > 2.0 * typical;
+    let text = format!(
+        "{typical:.1} ms · {:.0}%{}",
+        share(typical),
+        if is_irregular { " !" } else { "" }
+    );
+    let color = if share(typical) >= 100.0 {
+        ui.visuals().error_fg_color
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let badge =
+        ui.add(egui::Label::new(RichText::new(text).small().color(color)).selectable(false));
+    let mut hover = format!(
+        "Typically {typical:.1} ms of the {budget_in_milliseconds:.1} ms a frame has on this display."
+    );
+    if is_irregular {
+        hover += &format!(
+            " Sometimes up to {:.1} ms · {:.0}%.",
+            timing.slow_in_milliseconds,
+            share(timing.slow_in_milliseconds)
+        );
+    }
+    badge.on_hover_text(hover);
 }

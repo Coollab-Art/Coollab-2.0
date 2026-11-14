@@ -63,6 +63,7 @@ use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview::PreviewTexture;
 use crate::preview_capture::PreviewCaptures;
 use crate::preview_png::WindowCaptureSender;
+use crate::preview_profile::PreviewProfile;
 use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
@@ -228,6 +229,8 @@ pub struct EditorState {
     resource_monitor: ResourceMonitor,
     /// `gpu.capture_frames` under way or waiting.
     preview_captures: PreviewCaptures,
+    /// What the preview's ops and nodes cost, every frame.
+    preview_profile: PreviewProfile,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -437,6 +440,7 @@ impl EditorState {
             scope_recordings: ScopeRecordings::new(scope_recorder),
             resource_monitor: ResourceMonitor::new(),
             preview_captures: PreviewCaptures::default(),
+            preview_profile: PreviewProfile::default(),
             command_log: CommandLog::default(),
             device,
             queue,

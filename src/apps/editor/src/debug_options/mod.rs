@@ -9,6 +9,7 @@
 mod dummy_task;
 mod menu;
 mod profiler_scope_timings;
+mod runtime_module;
 mod runtime_resources;
 // Native only: a browser has no file to keep them in.
 #[cfg(not(target_arch = "wasm32"))]
@@ -52,6 +53,12 @@ utils::debug_options! {
     /// What the GPU, the cache store and the process hold, now and over the
     /// last hour: a leak is a line that keeps rising.
     pub RUNTIME_RESOURCES: Window = "runtime.resources";
+    /// Every op of the preview's last frame - the node it serves, executed
+    /// or served from the cache - with its recent CPU and GPU times.
+    pub RUNTIME_MODULE: Window = "runtime.module";
+    /// Show on each node what it costs the preview: its typical time, and its
+    /// share of the time a frame has on the display.
+    pub SHOW_PERFORMANCE: Toggle = "graph.show_performance";
     /// Fail every compile with a pretend user error at the previewed node:
     /// the error over the preview, the node's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";
