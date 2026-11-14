@@ -43,7 +43,10 @@ fn command_output(program: &str, arguments: &[&str]) -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-#[expect(unsafe_code, reason = "Windows reports the power source through FFI only")]
+#[expect(
+    unsafe_code,
+    reason = "Windows reports the power source through FFI only"
+)]
 fn on_battery() -> Option<bool> {
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
     let mut status = SYSTEM_POWER_STATUS {
@@ -94,7 +97,8 @@ fn on_battery() -> Option<bool> {
     let mut mains_online = None;
     for supply in supplies.flatten() {
         if read(supply.path().join("type")).is_some_and(|kind| kind.trim() == "Mains") {
-            let online = read(supply.path().join("online")).is_some_and(|online| online.trim() == "1");
+            let online =
+                read(supply.path().join("online")).is_some_and(|online| online.trim() == "1");
             mains_online = Some(mains_online.unwrap_or(false) || online);
         }
     }

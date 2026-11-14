@@ -50,7 +50,8 @@ impl std::fmt::Display for BuildProfile {
     }
 }
 
-/// What a run's timings depend on, besides the code.
+/// What a run's timings depend on, besides the code: `identity` says which
+/// of it makes two runs comparable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MachineInfo {
     pub gpu: String,
@@ -212,11 +213,11 @@ impl BenchmarkReport {
     /// the thresholds above. An error when the machines or the build profiles
     /// differ: their timings say nothing about the code.
     pub fn changes_since(&self, before: &BenchmarkReport) -> Result<Vec<Change>> {
-        if self.machine != before.machine {
+        if self.machine.identity() != before.machine.identity() {
             return Err(user_error!(
-                "the runs come from two machines ({:?} and {:?}): their timings don't compare",
-                before.machine,
-                self.machine
+                "the runs come from two machines ({} and {}): their timings don't compare",
+                before.machine.identity(),
+                self.machine.identity()
             )
             .fix("compare runs measured on this machine"));
         }
@@ -234,15 +235,17 @@ impl BenchmarkReport {
                 continue;
             };
             for phase in Phase::REPEATED {
-                let (before_phase, after_phase) = (before_test.phase(phase), after_test.phase(phase));
+                let (before_phase, after_phase) =
+                    (before_test.phase(phase), after_test.phase(phase));
                 let Some(comparison) = compare(
                     &before_phase.samples_in_milliseconds(),
                     &after_phase.samples_in_milliseconds(),
                 ) else {
                     continue;
                 };
-                let change_in_milliseconds =
-                    (after_phase.median_in_milliseconds - before_phase.median_in_milliseconds).abs();
+                let change_in_milliseconds = (after_phase.median_in_milliseconds
+                    - before_phase.median_in_milliseconds)
+                    .abs();
                 if comparison.p_value < SIGNIFICANCE_P_VALUE
                     && comparison.relative_change.abs() >= SMALLEST_RELATIVE_CHANGE
                     && change_in_milliseconds >= SMALLEST_CHANGE_IN_MILLISECONDS
@@ -273,6 +276,13 @@ pub fn resident_bytes() -> Option<u64> {
 }
 
 impl MachineInfo {
+    /// The machine as far as timings go: its CPU, its GPU and the backend it
+    /// runs. A driver or an OS update keeps the machine, and moves its timings
+    /// as a change of ours would.
+    pub fn identity(&self) -> String {
+        format!("{} | {} ({})", self.cpu, self.gpu, self.gpu_backend)
+    }
+
     /// This machine, its GPU described by the caller (wgpu's adapter info).
     pub fn of_this_machine(gpu: String, gpu_backend: String, gpu_driver: String) -> Result<Self> {
         use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
@@ -361,7 +371,11 @@ mod tests {
     #[test]
     fn two_machines_or_two_build_profiles_do_not_compare() {
         let before = report("one gpu", |_| 10.0);
-        assert!(report("another gpu", |_| 10.0).changes_since(&before).is_err());
+        assert!(
+            report("another gpu", |_| 10.0)
+                .changes_since(&before)
+                .is_err()
+        );
         let debug = BenchmarkReport {
             build_profile: BuildProfile::Debug,
             ..report("one gpu", |_| 10.0)

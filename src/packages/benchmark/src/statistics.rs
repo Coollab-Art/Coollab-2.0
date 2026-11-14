@@ -7,9 +7,13 @@
 use serde::{Deserialize, Serialize};
 
 /// The middle of `samples`; the mean of the two middle ones for an even
-/// count. `None` for no sample.
+/// count, unlike `utils::quantile_rank`'s rank, made for histogram buckets
+/// with nothing between them. `None` for no sample.
 pub fn median(samples: &[f64]) -> Option<f64> {
-    let sorted = sorted(samples);
+    median_of_sorted(&sorted(samples))
+}
+
+fn median_of_sorted(sorted: &[f64]) -> Option<f64> {
     let middle = sorted.len() / 2;
     match sorted.len() {
         0 => None,
@@ -64,15 +68,15 @@ pub fn median_interval(samples: &[f64]) -> Option<Interval> {
         return None;
     }
     let mut random = XorShift(0x9E37_79B9_7F4A_7C15);
-    let mut medians: Vec<f64> = (0..RESAMPLES)
-        .filter_map(|_| {
-            let resample: Vec<f64> = (0..samples.len())
-                .filter_map(|_| samples.get(random.below(samples.len())).copied())
-                .collect();
-            median(&resample)
-        })
-        .collect();
-    medians.sort_by(f64::total_cmp);
+    let mut resample = samples.to_vec();
+    let mut medians = Vec::with_capacity(RESAMPLES);
+    for _ in 0..RESAMPLES {
+        for slot in &mut resample {
+            *slot = samples.get(random.below(samples.len())).copied()?;
+        }
+        resample.sort_by(f64::total_cmp);
+        medians.extend(median_of_sorted(&resample));
+    }
     Some(Interval {
         low: quantile(&medians, 0.025)?,
         high: quantile(&medians, 0.975)?,
@@ -95,10 +99,10 @@ pub struct Comparison {
 /// p-value is the normal approximation, with the correction for ties, fine
 /// from about ten samples a side.
 pub fn compare(before: &[f64], after: &[f64]) -> Option<Comparison> {
-    let (count_before, count_after) = (before.len() as f64, after.len() as f64);
     if before.is_empty() || after.is_empty() {
         return None;
     }
+    let (count_before, count_after) = (before.len() as f64, after.len() as f64);
     let mut all: Vec<(f64, bool)> = before
         .iter()
         .map(|&sample| (sample, false))
@@ -109,21 +113,12 @@ pub fn compare(before: &[f64], after: &[f64]) -> Option<Comparison> {
     let mut rank_sum_after = 0.0;
     let mut ties_correction = 0.0;
     let mut start = 0;
-    while start < all.len() {
-        let value = all.get(start).map_or(0.0, |entry| entry.0);
-        let end = all
-            .iter()
-            .skip(start)
-            .position(|entry| entry.0 != value)
-            .map_or(all.len(), |offset| start + offset);
-        let tied = (end - start) as f64;
-        let rank = (start + end + 1) as f64 / 2.0;
-        rank_sum_after += rank
-            * all
-                .get(start..end)
-                .map_or(0, |run| run.iter().filter(|entry| entry.1).count()) as f64;
+    for run in all.chunk_by(|left, right| left.0 == right.0) {
+        let tied = run.len() as f64;
+        let rank = (2 * start + run.len() + 1) as f64 / 2.0;
+        rank_sum_after += rank * run.iter().filter(|entry| entry.1).count() as f64;
         ties_correction += tied * tied * tied - tied;
-        start = end;
+        start += run.len();
     }
     let u_after = rank_sum_after - count_after * (count_after + 1.0) / 2.0;
     let total = count_before + count_after;

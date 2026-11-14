@@ -4,13 +4,6 @@ name = "tests"
 license = "BSL-1.0"
 publish = false
 
-[lib]
-path = "src/lib.rs"
-
-[[bin]]
-name = "tests"
-path = "src/main.rs"
-
 # Every test timed (`guidelines/profiling.md`), its own harness.
 [[bench]]
 name = "benchmark"

@@ -29,7 +29,7 @@ pub(super) enum Produced {
 /// The real time a test's frame stands for: a test steps its simulation by a
 /// fixed delta, the same on every machine, which its real-time Time variables
 /// advance by. 1/60 s, rounded to the nearest nanosecond.
-pub(crate) const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
+const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
 
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame. `render_size` is `Some`

@@ -41,11 +41,6 @@ mod test_kind;
 /// is a bug the suite must never let through quietly.
 pub use utils::{Error, Result};
 
-/// Counts the heap, in the snapshot suite as in the benchmark: only the
-/// benchmark reads the counts, for its memory numbers.
-#[global_allocator]
-static ALLOCATOR: benchmark::CountingAllocator = benchmark::CountingAllocator::new();
-
 /// What a failure prints: the one line, or everything (the backtrace too)
 /// for a bug in our own code, since a dev is the one reading.
 pub fn describe_error(error: &Error) -> String {
@@ -60,10 +55,11 @@ use colored::Colorize;
 use fs::remove_files_if;
 use profiler::{Recording, ScopeRecorder, Trace};
 use reference_files::verify_no_orphan_references;
-use run_tests::{TestRunConfig, run_tests};
+use run_tests::{TestRunConfig, TestsSummary, run_tests};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
+use test_definition::TestDef;
 use utils::{ImageSize, ResultExt, plural_suffix};
 
 use crate::parse_cli_args::{Args, parse_cli_args};
@@ -94,39 +90,38 @@ pub use benchmarking::run_benchmark;
 
 /// The snapshot suite: `cargo run -p tests`.
 pub fn run_snapshot_suite() -> ExitCode {
-    match run() {
-        Ok(code) => code,
-        Err(error) => {
-            eprintln!("{}", format!("ERROR: {}", describe_error(&error)).red());
-            ExitCode::FAILURE
-        }
+    exit_code(run())
+}
+
+/// What a run's binary exits with, its error printed.
+pub(crate) fn exit_code(result: Result<ExitCode>) -> ExitCode {
+    result.unwrap_or_else(|error| {
+        eprintln!("{}", format!("ERROR: {}", describe_error(&error)).red());
+        ExitCode::FAILURE
+    })
+}
+
+/// Makes `paths` absolute, as named from where the run was launched, then
+/// moves to the crate root, so test data referenced by a relative path (e.g.
+/// a LoadImage `source` variable like "test-images/foo.png") resolves the same
+/// way no matter how the binary was launched - from `src/`, the repo root, or
+/// CI. The runner's own paths are already crate-root-relative.
+// TODO(Tests) resolve test data against the crate root where it is read
+// instead, so a path flag needs no fix-up and the process keeps the directory
+// it was launched from.
+pub(crate) fn move_to_crate_root(paths: &mut [&mut Option<PathBuf>]) -> Result<()> {
+    for path in paths.iter_mut().filter_map(|path| path.as_mut()) {
+        *path = std::path::absolute(&*path).context("the current directory is unreadable")?;
     }
+    std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"))
+        .context("Failed to set the working directory to the crate root")
 }
 
 fn run() -> Result<ExitCode> {
     let total_start = Instant::now();
 
     let mut args = parse_cli_args()?;
-    // The files the run writes are named relative to where it was launched,
-    // not to the crate root it moves to below.
-    for path in [&mut args.scope_timings_out, &mut args.trace_out]
-        .into_iter()
-        .flatten()
-    {
-        *path = std::path::absolute(&*path).context("the current directory is unreadable")?;
-    }
-
-    // Pin the working directory to the crate root so test data referenced by a
-    // relative path (e.g. a LoadImage `source` variable like
-    // "test-images/foo.png") resolves the same way no matter how the binary was
-    // launched - from `src/`, the repo root, or CI. The runner's own paths are
-    // already crate-root-relative (see `reference_dir`/`tmp_dir` below), so this
-    // only fixes up CWD-relative paths that flow in through test data.
-    // TODO(Tests) resolve test data against the crate root where it is read
-    // instead, so a path flag needs no fix-up above and the process keeps the
-    // directory it was launched from.
-    std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"))
-        .context("Failed to set the working directory to the crate root")?;
+    move_to_crate_root(&mut [&mut args.scope_timings_out, &mut args.trace_out])?;
 
     let scope_recording = start_recording_scopes(&args);
 
@@ -154,29 +149,7 @@ fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let plural = plural_suffix(tests.len());
-    let preview_count = 5;
-    let names: Vec<&str> = tests
-        .iter()
-        .take(preview_count)
-        .map(|test| test.name.as_str())
-        .collect();
-    let preview = names.join(", ");
-    if tests.len() <= preview_count {
-        println!("Running {} test{plural}: {preview}", tests.len());
-    } else {
-        let remaining = tests.len() - preview_count;
-        println!(
-            "Running {} test{plural}: {preview} (and {remaining} more)",
-            tests.len()
-        );
-    }
-    match args.run_mode {
-        RunMode::Compare => {}
-        RunMode::UpdateRefs => println!("Mode: updating all reference images"),
-        RunMode::CreateMissingRefs => println!("Mode: creating missing reference images"),
-        RunMode::Preview(_) => println!("Mode: rendering previews into tmp/ (no comparison)"),
-    }
+    print_run_preview(&tests, args.run_mode);
 
     let config = TestRunConfig {
         reference_dir: &reference_dir,
@@ -196,7 +169,53 @@ fn run() -> Result<ExitCode> {
     // See `123-Test Runner Tmp Cleanup.md`.
     remove_files_if(&tmp_dir, |file_name| !tmp_files_created.contains(file_name));
 
-    // Print summary
+    print_summary(&summary, args.run_mode);
+
+    println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
+    if let Some(recording) = scope_recording {
+        write_recorded_scopes(recording, &args);
+    }
+
+    if let Some(message) = tmp_message(args.run_mode, &tmp_dir) {
+        println!("{message}");
+    }
+
+    if summary.failed > 0 || summary.missing_references > 0 {
+        return Ok(ExitCode::FAILURE);
+    }
+
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What the run is about to do: how many tests, the first few names, the mode.
+fn print_run_preview(tests: &[TestDef], run_mode: RunMode) {
+    let plural = plural_suffix(tests.len());
+    let preview_count = 5;
+    let names: Vec<&str> = tests
+        .iter()
+        .take(preview_count)
+        .map(|test| test.name.as_str())
+        .collect();
+    let preview = names.join(", ");
+    if tests.len() <= preview_count {
+        println!("Running {} test{plural}: {preview}", tests.len());
+    } else {
+        let remaining = tests.len() - preview_count;
+        println!(
+            "Running {} test{plural}: {preview} (and {remaining} more)",
+            tests.len()
+        );
+    }
+    match run_mode {
+        RunMode::Compare => {}
+        RunMode::UpdateRefs => println!("Mode: updating all reference images"),
+        RunMode::CreateMissingRefs => println!("Mode: creating missing reference images"),
+        RunMode::Preview(_) => println!("Mode: rendering previews into tmp/ (no comparison)"),
+    }
+}
+
+/// The results line of the mode the run was in.
+fn print_summary(summary: &TestsSummary, run_mode: RunMode) {
     // Missing references force a FAILURE exit in every mode, so every mode's
     // summary has to be able to say so.
     let missing_references = || {
@@ -210,7 +229,7 @@ fn run() -> Result<ExitCode> {
             .to_string()
         })
     };
-    match args.run_mode {
+    match run_mode {
         RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
             let references = format!(
                 "{} reference{} created",
@@ -260,20 +279,18 @@ fn run() -> Result<ExitCode> {
             println!();
         }
     }
+}
 
-    println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
-    if let Some(recording) = scope_recording {
-        write_recorded_scopes(recording, &args);
-    }
-
-    let tmp_dir_link = utils::file_link_in_terminal(&tmp_dir);
-    let tmp_message = match args.run_mode {
+/// Where to look in `tmp/` after the run, when there is anything to see.
+fn tmp_message(run_mode: RunMode, tmp_dir: &Path) -> Option<String> {
+    let tmp_dir_link = utils::file_link_in_terminal(tmp_dir);
+    match run_mode {
         // The write modes reach here too: only a test's first source writes its
         // reference, the rest are compared against it, so a disagreement between
         // sources lands in `tmp/` during an `--update-refs` run just as it would
         // during a comparison.
         RunMode::Compare | RunMode::UpdateRefs | RunMode::CreateMissingRefs => {
-            utils::dir_has_entries(&tmp_dir)
+            utils::dir_has_entries(tmp_dir)
                 .expect("tmp/ was created at startup")
                 .then(|| {
                     format!("Check differences in {tmp_dir_link}")
@@ -288,16 +305,7 @@ fn run() -> Result<ExitCode> {
                 .bold()
                 .to_string()
         }),
-    };
-    if let Some(message) = tmp_message {
-        println!("{message}");
     }
-
-    if summary.failed > 0 || summary.missing_references > 0 {
-        return Ok(ExitCode::FAILURE);
-    }
-
-    Ok(ExitCode::SUCCESS)
 }
 
 /// With `--scope-timings-out` or `--trace-out`, a recording of every scope
@@ -317,18 +325,17 @@ fn write_recorded_scopes(recording: Recording, args: &Args) {
     let report = recording.finish();
     if let Some(path) = &args.scope_timings_out {
         let json = serde_json::to_string_pretty(&report).expect("a scope report serializes");
-        write_output(path, json.as_bytes());
+        write_output(path, json.as_bytes()).expect("the scope timings can be written");
         println!("Scope timings written to {}", path.display());
     }
     if let Some(path) = &args.trace_out {
         let trace = report.chrome_trace().expect("the recording kept its trace");
-        write_output(path, trace.as_bytes());
+        write_output(path, trace.as_bytes()).expect("the trace can be written");
         println!("Trace written to {}", path.display());
     }
 }
 
 /// Writes a file the run was asked for, creating its folder.
-fn write_output(path: &Path, bytes: &[u8]) {
-    utils::create_parent_folder(path).expect("the output's folder can be created");
-    utils::write_atomically(path, bytes).expect("the output file can be written");
+pub(crate) fn write_output(path: &Path, bytes: &[u8]) -> Result<()> {
+    utils::write_atomically(path, bytes)
 }

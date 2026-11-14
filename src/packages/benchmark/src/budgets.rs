@@ -45,6 +45,21 @@ pub enum Verdict {
     Unbudgeted,
 }
 
+/// A tolerance from the noise the measures showed: three times their
+/// deviations combined in quadrature, relative to `total`, never under 5%.
+pub fn spread_tolerance(total: f64, deviations: impl Iterator<Item = f64>) -> f64 {
+    let spread = deviations
+        .map(|deviation| deviation.powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let tolerance = if total > 0.0 {
+        3.0 * spread / total
+    } else {
+        0.0
+    };
+    tolerance.max(0.05)
+}
+
 impl Budgets {
     /// Each metric of `group` measured against this section's budget.
     pub fn verdicts(
@@ -140,13 +155,28 @@ mod tests {
             "windows",
             "graph/atomic",
             BTreeMap::from([
-                ("exact".to_owned(), Budget { value: 100.0, tolerance: 0.0 }),
-                ("noisy".to_owned(), Budget { value: 100.0, tolerance: 0.1 }),
+                (
+                    "exact".to_owned(),
+                    Budget {
+                        value: 100.0,
+                        tolerance: 0.0,
+                    },
+                ),
+                (
+                    "noisy".to_owned(),
+                    Budget {
+                        value: 100.0,
+                        tolerance: 0.1,
+                    },
+                ),
             ]),
         );
         let verdict = |metric: &str, measured: f64| {
-            budgets.verdicts("windows", "graph/atomic", &BTreeMap::from([(metric.to_owned(), measured)]))
-                [0]
+            budgets.verdicts(
+                "windows",
+                "graph/atomic",
+                &BTreeMap::from([(metric.to_owned(), measured)]),
+            )[0]
             .verdict
         };
         assert!(matches!(verdict("exact", 101.0), Verdict::Over(_)));
@@ -160,8 +190,12 @@ mod tests {
             budgets.sections
         );
         assert_eq!(
-            budgets.verdicts("linux", "graph/atomic", &BTreeMap::from([("exact".to_owned(), 1.0)]))[0]
-                .verdict,
+            budgets.verdicts(
+                "linux",
+                "graph/atomic",
+                &BTreeMap::from([("exact".to_owned(), 1.0)])
+            )[0]
+            .verdict,
             Verdict::Unbudgeted
         );
     }

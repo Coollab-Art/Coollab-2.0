@@ -31,9 +31,21 @@ use utils::Result;
 
 /// What a test runs on: the GPU it renders with, on this thread, and the
 /// workers it compiles on, which naga's GLSL frontend needs the stack of.
-pub(super) struct Machine {
-    pub(super) runtime: Runtime,
-    pub(super) tasks: Tasks,
+pub(crate) struct Machine {
+    pub(crate) runtime: Runtime,
+    pub(crate) tasks: Tasks,
+}
+
+impl Machine {
+    pub(crate) fn new() -> Result<Self> {
+        Ok(Self {
+            runtime: Runtime::new_headless()?,
+            tasks: Tasks::new(tasks::Config {
+                worker_stack_size: Some(NAGA_STACK_SIZE),
+                ..tasks::Config::default()
+            })?,
+        })
+    }
 }
 
 /// Configuration shared by every layer of a test run. Built once in `main` and
@@ -71,13 +83,7 @@ pub fn run_tests(
     config: &TestRunConfig,
 ) -> Result<(TestsSummary, HashSet<OsString>)> {
     let mut summary = TestsSummary::default();
-    let mut machine = Machine {
-        runtime: Runtime::new_headless()?,
-        tasks: Tasks::new(tasks::Config {
-            worker_stack_size: Some(NAGA_STACK_SIZE),
-            ..tasks::Config::default()
-        })?,
-    };
+    let mut machine = Machine::new()?;
     {
         // What a failure on another machine's GPU needs first.
         let info = machine.runtime.gpu().adapter.get_info();

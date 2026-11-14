@@ -203,7 +203,7 @@ pub(crate) fn compile_source(
 
 /// What a test's graph produces, from the data type of its root node's output
 /// pin. Read before expanding, so nothing is compiled to find out.
-pub(crate) fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
+fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
     let data_types: Vec<DataType> = node
         .output_pin_specs()
         .iter()

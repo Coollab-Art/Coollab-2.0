@@ -209,6 +209,15 @@ impl Runtime {
         self.store.counters().snapshot()
     }
 
+    /// Whether the device times passes, so an `OpProfiler` gets GPU times.
+    pub fn has_gpu_timestamps(&self) -> bool {
+        self.wgpu
+            .gpu
+            .device
+            .features()
+            .contains(wgpu::Features::TIMESTAMP_QUERY)
+    }
+
     /// What the GPU holds, as wgpu counts it.
     pub fn gpu_resource_report(&self) -> GpuResourceReport {
         GpuResourceReport::of(&self.wgpu.gpu.device)

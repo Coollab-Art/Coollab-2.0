@@ -285,14 +285,11 @@ impl CacheStore {
 
     /// Keeps only the entries `keep` accepts, as `HashMap::retain`.
     fn retain_entries(&self, keep: impl Fn(&Entry) -> bool) {
-        let dropped = {
+        let dropped: Vec<(Key, Entry)> = {
             let mut keyed = lock(&self.keyed);
-            let (kept, dropped): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
-                std::mem::take(&mut keyed.entries)
-                    .into_iter()
-                    .partition(|(_, entry)| keep(entry));
-            keyed.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
-            keyed.entries = kept;
+            let dropped: Vec<(Key, Entry)> =
+                keyed.entries.extract_if(|_, entry| !keep(entry)).collect();
+            keyed.cpu_bytes = keyed.entries.values().map(|entry| entry.cpu_bytes).sum();
             dropped
         };
         // Outside the lock: the last holder of an allocation returns it to

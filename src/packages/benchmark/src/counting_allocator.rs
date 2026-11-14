@@ -56,7 +56,11 @@ impl CountingAllocator {
     fn record_allocation(&self, bytes: usize) {
         self.allocations.fetch_add(1, Ordering::Relaxed);
         let live = self.live_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
-        self.peak_bytes.fetch_max(live, Ordering::Relaxed);
+        // A load first: below the peak, which is most of the time, no
+        // read-modify-write contends for the line.
+        if live > self.peak_bytes.load(Ordering::Relaxed) {
+            self.peak_bytes.fetch_max(live, Ordering::Relaxed);
+        }
     }
 
     fn record_deallocation(&self, bytes: usize) {
@@ -126,7 +130,11 @@ mod tests {
             let grown = allocator.realloc(second, small, 300);
             assert_eq!(
                 allocator.counts(),
-                HeapCounts { live_bytes: 300, peak_bytes: 300, allocations: 3 }
+                HeapCounts {
+                    live_bytes: 300,
+                    peak_bytes: 300,
+                    allocations: 3
+                }
             );
             allocator.dealloc(grown, Layout::from_size_align(300, 8).unwrap());
         }

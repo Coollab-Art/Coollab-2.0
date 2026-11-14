@@ -169,11 +169,7 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
         &mut blackboard,
         &mut profiler,
     );
-    runtime
-        .gpu()
-        .device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .unwrap();
+    runtime.wait_until_idle().unwrap();
     runtime.poll_profiles(&mut profiler).unwrap();
     let profile = profiler.latest(PullKind::Step).unwrap();
     let dispatch = profile

@@ -187,7 +187,13 @@ impl TestDef {
 
     /// The one spelling of the path-name rule: `<kind>/<group>/<stem>`.
     fn path_name(&self, stem: &str) -> String {
-        format!("{}/{}/{stem}", self.kind, self.group)
+        format!("{}/{stem}", self.group_path())
+    }
+
+    /// `<kind>/<group>`: the group, told apart from another kind's group of
+    /// the same name.
+    pub fn group_path(&self) -> String {
+        format!("{}/{}", self.kind, self.group)
     }
 
     /// Flat name for this test's files in `tmp/`: `<kind>-<group>-<test>`. tmp is
