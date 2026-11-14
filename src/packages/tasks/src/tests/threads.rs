@@ -133,7 +133,6 @@ fn a_lane_wait_returns_at_once_if_the_queue_changed_since_it_looked() {
     let record = Arc::new(Record::new(
         TaskId(1),
         "task".to_owned(),
-        "Test",
         String::new(),
         None,
         Policy {
@@ -145,6 +144,7 @@ fn a_lane_wait_returns_at_once_if_the_queue_changed_since_it_looked() {
             on_quit: OnQuit::Cancel,
             user_cancel: UserCancel::Allowed,
             key: None,
+            kind: "Test",
         },
         Schedule {
             ready_at: now,

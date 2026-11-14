@@ -86,7 +86,7 @@ impl Inner {
         match entry {
             Entry::Future(runnable) => {
                 let record = runnable.metadata();
-                let _scope = tracing::info_span!("task", kind = record.kind, task = record.id.0)
+                let _scope = tracing::info_span!("task", kind = record.policy.kind, task = record.id.0)
                     .entered();
                 self.poll_future(runnable);
             }
@@ -94,7 +94,7 @@ impl Inner {
             // included, and answers its handle with it.
             Entry::Slice { task, slice, work } => {
                 let _scope =
-                    tracing::info_span!("task", kind = task.kind, task = task.id.0).entered();
+                    tracing::info_span!("task", kind = task.policy.kind, task = task.id.0).entered();
                 slice.began(self.now());
                 work(SliceRun {
                     cancelled: task.is_slice_cancelled(&slice),

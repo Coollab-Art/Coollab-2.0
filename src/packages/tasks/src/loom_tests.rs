@@ -17,7 +17,6 @@ fn record(now: Instant) -> Arc<Record> {
     Arc::new(Record::new(
         TaskId(1),
         "task".to_owned(),
-        "Test",
         String::new(),
         None,
         Policy {
@@ -29,6 +28,7 @@ fn record(now: Instant) -> Arc<Record> {
             on_quit: OnQuit::Cancel,
             user_cancel: UserCancel::Allowed,
             key: None,
+            kind: "Test",
         },
         Schedule {
             ready_at: now,

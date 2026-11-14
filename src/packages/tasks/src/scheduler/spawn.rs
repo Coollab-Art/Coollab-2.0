@@ -61,6 +61,7 @@ impl Inner {
             on_quit: task.on_app_quit(),
             user_cancel: task.user_cancel(),
             key: key.as_ref().map(|(key, _)| key.clone()),
+            kind: kind_of::<T>(),
         };
         if self.is_perform() && policy.in_perform == InPerform::Refuse {
             return Err(user_error!(
@@ -108,7 +109,6 @@ impl Inner {
         let record = Arc::new(Record::new(
             self.next_id(),
             task.name(),
-            kind_of::<T>(),
             format!("{task:?}"),
             parent.cloned(),
             policy,
