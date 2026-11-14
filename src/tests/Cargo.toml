@@ -4,6 +4,15 @@ name = "tests"
 license = "BSL-1.0"
 publish = false
 
+# `cargo bench -p tests -- <flags>` passes its flags to every target it benches:
+# only the benchmark takes them.
+[lib]
+bench = false
+
+[[bin]]
+name = "tests"
+bench = false
+
 # Every test timed (`guidelines/profiling.md`), its own harness.
 [[bench]]
 name = "benchmark"
