@@ -6,7 +6,7 @@ use crate::test_definition::TestOutput;
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
-use runtime::{Await, ImageData, Runtime, Simulation};
+use runtime::{Await, ImageData, OpProfiler, Runtime, Simulation};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
@@ -44,12 +44,12 @@ pub(super) fn produce_up_to_target_frame(
     target_frame: u32,
 ) -> Result<Produced> {
     while *current_frame < target_frame {
-        advance(runtime, simulation, blackboard, render_size)
+        advance(runtime, simulation, blackboard, render_size, None)
             .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
         *current_frame += 1;
     }
 
-    let produced = match advance(runtime, simulation, blackboard, render_size)? {
+    let produced = match advance(runtime, simulation, blackboard, render_size, None)? {
         Frame::Image {
             image,
             rendered_size,
@@ -80,7 +80,7 @@ pub(super) fn produce_up_to_target_frame(
 }
 
 /// What one frame of the graph gave, still on the GPU for an image.
-enum Frame {
+pub(crate) enum Frame {
     Image {
         image: Option<ImageData>,
         rendered_size: ImageSize,
@@ -92,27 +92,34 @@ enum Frame {
 /// runs it for its value without one. A test shows only what is current, so
 /// it evaluates in `Await`; its runtime keeps the inline spawner, which runs
 /// a job at once: nothing is ever left pending (`into_done`).
-fn advance(
+pub(crate) fn advance(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
     render_size: Option<ImageSize>,
+    mut profiler: Option<&mut OpProfiler>,
 ) -> Result<Frame> {
     runtime
-        .step_by::<Await>(simulation, blackboard, FRAME_DELTA, render_size, None)
+        .step_by::<Await>(
+            simulation,
+            blackboard,
+            FRAME_DELTA,
+            render_size,
+            profiler.as_deref_mut(),
+        )
         .and_then(|step| step.into_done())
         .context("Failed to step")?;
     Ok(match render_size {
         Some(render_size) => Frame::Image {
             image: runtime
-                .render::<Await>(simulation, blackboard, render_size, None)
+                .render::<Await>(simulation, blackboard, render_size, profiler)
                 .and_then(|render| render.into_done())
                 .context("Failed to render")?,
             rendered_size: render_size,
         },
         None => Frame::Value(
             runtime
-                .execute_value::<Await>(simulation, blackboard, None)
+                .execute_value::<Await>(simulation, blackboard, profiler)
                 .and_then(|value| value.into_done())
                 .context("Failed to execute")?,
         ),

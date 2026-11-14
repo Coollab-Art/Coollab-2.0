@@ -1,4 +1,4 @@
-use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters, test_kind::Kind};
+use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters};
 use clap::{ArgGroup, Parser};
 use std::path::{Path, PathBuf};
 use utils::ImageSize;
@@ -16,47 +16,6 @@ pub struct Args {
     pub graph_ignore: Vec<String>,
 }
 
-/// Which tests to run, shared by the snapshot suite and the benchmark.
-#[derive(clap::Args)]
-pub struct FilterArgs {
-    /// Run only tests of a given kind: 'isf', 'graph', etc. (repeatable)
-    #[arg(long, value_parser = parse_kind)]
-    pub kind: Vec<Kind>,
-
-    /// Run tests in a specific group (repeatable, supports * wildcards)
-    #[arg(long, value_name = "PATTERN")]
-    pub group: Vec<String>,
-
-    /// Run a specific test by name (repeatable, supports * wildcards)
-    #[arg(long, value_name = "PATTERN")]
-    pub test: Vec<String>,
-
-    /// Exclude a kind from the run (repeatable)
-    #[arg(long, value_name = "KIND", value_parser = parse_kind)]
-    pub ignore_kind: Vec<Kind>,
-
-    /// Exclude a group from the run (repeatable, supports * wildcards)
-    #[arg(long, value_name = "PATTERN")]
-    pub ignore_group: Vec<String>,
-
-    /// Exclude a test by name (repeatable, supports * wildcards).
-    #[arg(long, value_name = "PATTERN")]
-    pub ignore_test: Vec<String>,
-}
-
-impl FilterArgs {
-    pub fn into_filters(self) -> Filters {
-        Filters {
-            kinds: self.kind,
-            groups: self.group,
-            tests: self.test,
-            ignore_kinds: self.ignore_kind,
-            ignore_groups: self.ignore_group,
-            ignore_tests: self.ignore_test,
-        }
-    }
-}
-
 /// Snapshot-test runner. Run every test, or filter down to a kind/group/test.
 #[derive(Parser)]
 #[command(
@@ -65,7 +24,7 @@ impl FilterArgs {
 )]
 struct Cli {
     #[command(flatten)]
-    filters: FilterArgs,
+    filters: Filters,
 
     /// Dump the graph with the specified nesting depth
     #[arg(long, value_name = "DEPTH", default_missing_value = "0", num_args = 0..=1)]
@@ -145,7 +104,7 @@ pub fn parse_cli_args() -> Result<Args> {
     }
 
     let args = Args {
-        filters: cli.filters.into_filters(),
+        filters: cli.filters,
         run_mode,
         refs_override,
         verbose: cli.verbose,
@@ -161,10 +120,6 @@ pub fn parse_cli_args() -> Result<Args> {
     };
 
     Ok(args)
-}
-
-fn parse_kind(value: &str) -> std::result::Result<Kind, String> {
-    Kind::from_arg(value).map_err(|e| e.to_string())
 }
 
 /// `--preview`'s optional value: empty (the flag alone) means unspecified size,

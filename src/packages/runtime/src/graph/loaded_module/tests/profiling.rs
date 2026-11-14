@@ -130,7 +130,7 @@ fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
         "@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }",
     ));
     let image = module_of(constant_size_variable_color());
-    let _first = runtime.instantiate(shader.clone()).unwrap();
+    let _caches_the_shader = runtime.instantiate(shader.clone()).unwrap();
     let mut blackboard = system_blackboard();
     set(
         &mut blackboard,

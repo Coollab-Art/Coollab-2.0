@@ -156,7 +156,9 @@ impl Runtime {
     }
 
     /// Waits until the GPU has run everything submitted: what ends a timed
-    /// frame in a benchmark. Blocks; never in a frame of an app.
+    /// frame in a benchmark. Blocks; never in a frame of an app. Native only:
+    /// a browser cannot wait on the GPU.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_until_idle(&self) -> Result<()> {
         self.wgpu
             .gpu
@@ -214,13 +216,13 @@ impl Runtime {
 
     /// What the cache store holds, from the descriptors of what it made: the
     /// same on every machine.
-    pub fn memory_in_use(&self) -> MemoryBytes {
+    pub fn cache_bytes_in_use(&self) -> MemoryBytes {
         self.store.bytes_in_use()
     }
 
     /// What the cache store may hold now, measured, and what it holds.
     pub fn memory_caps_and_use(&mut self) -> (MemoryBytes, MemoryBytes) {
-        let in_use = self.memory_in_use();
+        let in_use = self.cache_bytes_in_use();
         let caps = self.memory_budget.caps(&self.wgpu.gpu.adapter, in_use);
         (caps, in_use)
     }

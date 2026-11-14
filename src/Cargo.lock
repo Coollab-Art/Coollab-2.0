@@ -727,6 +727,7 @@ dependencies = [
  "serde",
  "sysinfo",
  "toml",
+ "utils",
  "windows-sys 0.61.2",
 ]
 
@@ -7157,6 +7158,7 @@ dependencies = [
  "shadertoy",
  "strum",
  "tasks",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
  "utils",

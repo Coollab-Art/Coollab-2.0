@@ -15,6 +15,7 @@ use runtime::operations::prelude::{DataType, Module};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::Arc;
+use tasks::Tasks;
 use utils::user_error;
 
 pub(super) fn run_test(
@@ -141,23 +142,8 @@ fn run_single_source(
         }
     }
 
-    let output = match test_output(data_node.as_ref()) {
-        Ok(output) => output,
-        Err(message) => return fail_early(describe(&message)),
-    };
-    if let Err(message) = verify_variants_suit_the_output(test, output) {
-        return fail_early(describe(&message));
-    }
-
-    // Its callees - the scenes it places, its gated bodies - compile in tasks
-    // of their own, as the editor's do.
-    let compiled = machine
-        .tasks
-        .run_and_wait(format!("Compile {label}"), |task| async move {
-            Ok(codegen(&expand(data_node)?, &task).await?.0)
-        });
-    let module = match compiled {
-        Ok(module) => Arc::new(module),
+    let (module, output) = match compile_source(&machine.tasks, test, data_node, &label) {
+        Ok(compiled) => compiled,
         Err(message) => return fail_early(describe(&message)),
     };
 
@@ -196,6 +182,23 @@ pub(super) struct SourceRun<'a> {
     pub(super) name: Option<&'a str>,
     pub(super) role: ReferenceRole<'a>,
     pub(super) output: TestOutput,
+}
+
+/// Compiles a source's built node, after checking what it outputs suits the
+/// test's variants. Its callees - the scenes it places, its gated bodies -
+/// compile in tasks of their own, as the editor's do.
+pub(crate) fn compile_source(
+    tasks: &Tasks,
+    test: &TestDef,
+    data_node: Box<dyn ErasedDataNode>,
+    label: &str,
+) -> Result<(Arc<Module>, TestOutput)> {
+    let output = test_output(data_node.as_ref())?;
+    verify_variants_suit_the_output(test, output)?;
+    let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
+        Ok(codegen(&expand(data_node)?, &task).await?.0)
+    })?;
+    Ok((Arc::new(module), output))
 }
 
 /// What a test's graph produces, from the data type of its root node's output

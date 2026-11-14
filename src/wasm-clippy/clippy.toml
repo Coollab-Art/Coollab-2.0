@@ -34,6 +34,7 @@ disallowed-methods = [
     { path = "std::time::Instant::now", reason = "panics in a browser - use `web_time::Instant`" },
     { path = "std::time::SystemTime::now", reason = "panics in a browser - use `web_time::SystemTime`" },
     { path = "pollster::block_on", reason = "a browser can't block on a future - it has to be awaited", allow-invalid = true },
+    { path = "wgpu::wgt::PollType::wait_indefinitely", reason = "a browser cannot wait on the GPU: gate the waiting function behind cfg(not(target_arch = \"wasm32\"))" },
     # Repeated from `src/clippy.toml`, so an `#[expect]` for them holds on both targets.
     { path = "wgpu::Device::create_texture", reason = "get a texture from `CacheStore::acquire_texture` (`FrameContext::acquire_texture`)" },
     { path = "wgpu::Device::create_buffer", reason = "get a buffer from `FrameContext::upload_buffer` or `CacheStore::acquire_buffer`" },

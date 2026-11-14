@@ -1,6 +1,7 @@
 //! Whether the machine may be throttling: a laptop on battery or in a
 //! power-saving mode runs 20% slower or more, and two runs then differ by
-//! more than any change we would measure. Kept out of `MachineInfo`
+//! more than any change we would measure. Kept out of `MachineInfo`: a
+//! machine on battery is still the same machine, whose runs compare
 //! (`234-Tests Benchmark.md`).
 
 use serde::{Deserialize, Serialize};
@@ -86,7 +87,8 @@ fn power_saving() -> Option<bool> {
 
 #[cfg(target_os = "linux")]
 fn on_battery() -> Option<bool> {
-    // A mains supply that is offline: a desktop has none, so it is on mains.
+    // On battery when a mains supply exists and none is online; a desktop,
+    // without one, counts as on mains.
     let supplies = std::fs::read_dir("/sys/class/power_supply").ok()?;
     let read = |path: std::path::PathBuf| std::fs::read_to_string(path).ok();
     let mut mains_online = None;

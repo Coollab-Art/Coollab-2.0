@@ -1,7 +1,7 @@
 //! A global allocator that counts: the heap our code holds, its peak, and how
 //! many allocations it made - what a benchmark reports per test, and what
-//! says a steady frame allocates next to nothing. Installed by the tests app
-//! and the editor's bench only, never by the shipped editor.
+//! says a steady frame allocates next to nothing. Never installed by a
+//! shipped app.
 #![expect(
     unsafe_code,
     reason = "a global allocator is an unsafe trait: this one forwards to the system's"
@@ -23,6 +23,7 @@ pub struct HeapCounts {
     pub live_bytes: usize,
     /// The most held at once since the last [`CountingAllocator::reset_peak`].
     pub peak_bytes: usize,
+    /// Allocations and reallocations.
     pub allocations: u64,
 }
 
@@ -43,19 +44,22 @@ impl CountingAllocator {
         }
     }
 
-    /// The peak starts again from what is held now.
-    pub fn reset_peak(&self) {
-        self.peak_bytes
-            .store(self.live_bytes.load(Ordering::Relaxed), Ordering::Relaxed);
+    /// The peak starts again from what is held now, which it returns: the
+    /// baseline to measure the peak from, as another thread may allocate
+    /// meanwhile.
+    pub fn reset_peak(&self) -> usize {
+        let live = self.live_bytes.load(Ordering::Relaxed);
+        self.peak_bytes.store(live, Ordering::Relaxed);
+        live
     }
 
-    fn grew(&self, bytes: usize) {
+    fn record_allocation(&self, bytes: usize) {
         self.allocations.fetch_add(1, Ordering::Relaxed);
         let live = self.live_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
         self.peak_bytes.fetch_max(live, Ordering::Relaxed);
     }
 
-    fn shrank(&self, bytes: usize) {
+    fn record_deallocation(&self, bytes: usize) {
         self.live_bytes.fetch_sub(bytes, Ordering::Relaxed);
     }
 }
@@ -74,7 +78,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
         // SAFETY: the caller's layout, as `GlobalAlloc::alloc` requires.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
-            self.grew(layout.size());
+            self.record_allocation(layout.size());
         }
         pointer
     }
@@ -83,7 +87,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
         // SAFETY: the caller's layout, as `GlobalAlloc::alloc_zeroed` requires.
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
-            self.grew(layout.size());
+            self.record_allocation(layout.size());
         }
         pointer
     }
@@ -91,7 +95,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         // SAFETY: a pointer this allocator gave, with its layout.
         unsafe { System.dealloc(pointer, layout) };
-        self.shrank(layout.size());
+        self.record_deallocation(layout.size());
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
@@ -99,8 +103,8 @@ unsafe impl GlobalAlloc for CountingAllocator {
         // the caller vouches for, as `GlobalAlloc::realloc` requires.
         let moved = unsafe { System.realloc(pointer, layout, new_size) };
         if !moved.is_null() {
-            self.shrank(layout.size());
-            self.grew(new_size);
+            self.record_deallocation(layout.size());
+            self.record_allocation(new_size);
         }
         moved
     }

@@ -10,8 +10,8 @@ mod source;
 mod variant;
 
 pub use outcome::TestsSummary;
-pub(crate) use produced::FRAME_DELTA;
-pub(crate) use source::test_output;
+pub(crate) use produced::advance;
+pub(crate) use source::compile_source;
 pub(crate) use variant::build_test_blackboard;
 
 use crate::RunMode;
@@ -50,10 +50,7 @@ pub struct TestRunConfig<'a> {
     pub tmp_dir: &'a Path,
     pub run_mode: RunMode,
     pub verbose: bool,
-    /// Each test on an empty cache store. By default every test shares one:
-    /// a cache hit must never change a pixel, so 150 modules on one store
-    /// check on every run that what one simulation published never serves
-    /// another wrongly, and exercise eviction.
+    /// Each test on an empty cache store, instead of the one every test shares.
     pub isolated: bool,
     pub graph_dump: Option<usize>,
     pub graph_ignore: &'a [String],

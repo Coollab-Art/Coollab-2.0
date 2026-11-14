@@ -18,7 +18,7 @@ Some features aren't one graph, though - they're a whole pile of input files you
 Adding a new kind (Lua, Python, ...) is a few small, local steps:
 
 1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Result<Vec<TestDef>>`. For a file-based kind, hand `test_discovery::discover_tests` a `KindLayout` and map the results - it does the walk and enforces the layout. `graph_tests` instead hand-registers Rust builders.
-2. Add `mod <kind>_tests;` in `main.rs`.
+2. Add `mod <kind>_tests;` in `lib.rs`.
 3. Add a `Kind` variant in `test_kind.rs`
 
 Everything else - filtering, the `failing/` convention, config JSON5 variants, reference handling - is shared by the runner and comes for free. `80-Runtime Graph Snapshot Tests.md` covers the design.

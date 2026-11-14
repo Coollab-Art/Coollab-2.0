@@ -64,9 +64,6 @@ pub(super) fn run_single_variant(
         },
     };
 
-    // Each variant instantiates its own simulation, so no state - a feedback
-    // ring, a switcher's scene - carries over from the variant before.
-
     let mut blackboard = match build_test_blackboard(module, variant) {
         Ok(blackboard) => blackboard,
         Err(error) => {
@@ -75,6 +72,8 @@ pub(super) fn run_single_variant(
         }
     };
 
+    // Each variant instantiates its own simulation, so no state - a feedback
+    // ring, a switcher's scene - carries over from the variant before.
     let mut simulation = match runtime.instantiate(module.clone()) {
         Ok(simulation) => simulation,
         Err(error) => {

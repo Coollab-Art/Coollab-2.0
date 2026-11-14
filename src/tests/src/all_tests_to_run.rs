@@ -9,15 +9,36 @@ use utils::{is_snake_case, similarity, sorted_by_similarity, user_error};
 /// test.
 const WORD_SIMILARITY_THRESHOLD: f64 = 0.7;
 
-#[derive(Default)]
+/// Which tests to run, shared by the snapshot suite and the benchmark.
+#[derive(Default, clap::Args)]
 pub struct Filters {
+    /// Run only tests of a given kind: 'isf', 'graph', etc. (repeatable)
+    #[arg(long = "kind", value_name = "KIND", value_parser = parse_kind)]
     pub kinds: Vec<Kind>,
+
+    /// Run tests in a specific group (repeatable, supports * wildcards)
+    #[arg(long = "group", value_name = "PATTERN")]
     pub groups: Vec<String>,
+
+    /// Run a specific test by name (repeatable, supports * wildcards)
+    #[arg(long = "test", value_name = "PATTERN")]
     pub tests: Vec<String>,
 
+    /// Exclude a kind from the run (repeatable)
+    #[arg(long = "ignore-kind", value_name = "KIND", value_parser = parse_kind)]
     pub ignore_kinds: Vec<Kind>,
+
+    /// Exclude a group from the run (repeatable, supports * wildcards)
+    #[arg(long = "ignore-group", value_name = "PATTERN")]
     pub ignore_groups: Vec<String>,
+
+    /// Exclude a test by name (repeatable, supports * wildcards)
+    #[arg(long = "ignore-test", value_name = "PATTERN")]
     pub ignore_tests: Vec<String>,
+}
+
+fn parse_kind(value: &str) -> std::result::Result<Kind, String> {
+    Kind::from_arg(value).map_err(|error| error.to_string())
 }
 
 impl Filters {

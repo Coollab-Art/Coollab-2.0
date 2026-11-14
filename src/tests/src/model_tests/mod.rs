@@ -10,7 +10,7 @@
 //! same thing whichever it read (`core/unit_cube`, and `core/unit_cube_material`
 //! one rung up for the formats that carry a material).
 //!
-//! What makes them slow is *not* reading the assets: the benchmark put
+//! What makes them slow is *not* reading the assets: the former `--benchmark` put
 //! `flight_helmet` at 223ms to import 47 MB and 13s to render one 128x96 frame.
 //! The cost is inside `render()` and scales with the model's mesh/material count
 //! (a pipeline and its shaders per pass), not with the number of pixels - which

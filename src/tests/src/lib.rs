@@ -41,7 +41,8 @@ mod test_kind;
 /// is a bug the suite must never let through quietly.
 pub use utils::{Error, Result};
 
-/// Counts the heap the tests hold, for the benchmark's memory numbers.
+/// Counts the heap, in the snapshot suite as in the benchmark: only the
+/// benchmark reads the counts, for its memory numbers.
 #[global_allocator]
 static ALLOCATOR: benchmark::CountingAllocator = benchmark::CountingAllocator::new();
 
@@ -95,8 +96,8 @@ pub use benchmarking::run_benchmark;
 pub fn run_snapshot_suite() -> ExitCode {
     match run() {
         Ok(code) => code,
-        Err(e) => {
-            eprintln!("{}", format!("ERROR: {}", describe_error(&e)).red());
+        Err(error) => {
+            eprintln!("{}", format!("ERROR: {}", describe_error(&error)).red());
             ExitCode::FAILURE
         }
     }

@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use utils::{Result, ResultExt};
 
 /// A metric more than this far below its budget can lower it: headroom an
 /// optimization freed would otherwise absorb later growth.
@@ -27,7 +28,7 @@ pub struct Budget {
 
 /// One metric of one group, measured against its budget.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MetricCheck {
+pub struct MetricVerdict {
     pub group: String,
     pub metric: String,
     pub measured: f64,
@@ -46,12 +47,12 @@ pub enum Verdict {
 
 impl Budgets {
     /// Each metric of `group` measured against this section's budget.
-    pub fn check(
+    pub fn verdicts(
         &self,
         section: &str,
         group: &str,
         measured: &BTreeMap<String, f64>,
-    ) -> Vec<MetricCheck> {
+    ) -> Vec<MetricVerdict> {
         let budgets = self
             .sections
             .get(section)
@@ -69,7 +70,7 @@ impl Budgets {
                     }
                     Some(_) => Verdict::Within,
                 };
-                MetricCheck {
+                MetricVerdict {
                     group: group.to_owned(),
                     metric: metric.clone(),
                     measured,
@@ -79,8 +80,8 @@ impl Budgets {
             .collect()
     }
 
-    pub fn from_toml(text: &str) -> Result<Self, String> {
-        toml::from_str(text).map_err(|error| error.to_string())
+    pub fn from_toml(text: &str) -> Result<Self> {
+        toml::from_str(text).context("the budgets don't parse")
     }
 
     /// One table per group, one line per metric: a raised budget reads as a
@@ -104,11 +105,13 @@ impl Budgets {
                 }
                 text += &format!("[{}.{}]\n", quoted(section), quoted(group));
                 for (metric, budget) in metrics {
+                    // As TOML spells them, a NaN or an infinity included.
+                    let float = |value: f64| toml::Value::Float(value).to_string();
                     text += &format!(
-                        "{} = {{ value = {:?}, tolerance = {:?} }}\n",
+                        "{} = {{ value = {}, tolerance = {} }}\n",
                         quoted(metric),
-                        budget.value,
-                        budget.tolerance
+                        float(budget.value),
+                        float(budget.tolerance)
                     );
                 }
             }
@@ -142,7 +145,7 @@ mod tests {
             ]),
         );
         let verdict = |metric: &str, measured: f64| {
-            budgets.check("windows", "graph/atomic", &BTreeMap::from([(metric.to_owned(), measured)]))
+            budgets.verdicts("windows", "graph/atomic", &BTreeMap::from([(metric.to_owned(), measured)]))
                 [0]
             .verdict
         };
@@ -157,7 +160,7 @@ mod tests {
             budgets.sections
         );
         assert_eq!(
-            budgets.check("linux", "graph/atomic", &BTreeMap::from([("exact".to_owned(), 1.0)]))[0]
+            budgets.verdicts("linux", "graph/atomic", &BTreeMap::from([("exact".to_owned(), 1.0)]))[0]
                 .verdict,
             Verdict::Unbudgeted
         );

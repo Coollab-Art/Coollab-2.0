@@ -250,8 +250,7 @@ impl CacheStore {
     pub fn clear(&self) {
         let dropped = {
             let mut keyed = lock(&self.keyed);
-            // Built from a default one, so a field added later is cleared too:
-            // `asked_for` once survived a field-by-field clear.
+            // Built from a default one, so a field added later is cleared too.
             let fresh = Keyed {
                 current_pull: keyed.current_pull,
                 current_step: keyed.current_step,
@@ -264,11 +263,13 @@ impl CacheStore {
     }
 
     /// Drops every entry but the device objects (`Data::is_device_object`),
-    /// keeping the memos and the free allocations: a fresh simulation then
-    /// runs every op that computes, and none that compiles - a benchmark's
-    /// warm first frame.
+    /// keeping the memos and the free allocations, and forgets the keys asked
+    /// for: a fresh simulation then runs every op that computes, and none
+    /// that compiles, keeping what a first frame keeps - a benchmark's warm
+    /// first frame.
     pub fn keep_only_device_objects(&self) {
-        self.drop_entries_but(|entry| entry.outputs.outputs.iter().all(Data::is_device_object));
+        self.retain_entries(|entry| entry.outputs.outputs.iter().all(Data::is_device_object));
+        lock(&self.keyed).asked_for.clear();
     }
 
     /// Drops what belongs to a lost device: the entries holding a GPU
@@ -278,17 +279,18 @@ impl CacheStore {
     pub fn forget_device(&self) {
         let memos = std::mem::take(&mut lock(&self.keyed).memos);
         drop(memos);
-        self.drop_entries_but(|entry| !entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
+        self.retain_entries(|entry| !entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
         self.reset_pool();
     }
 
-    fn drop_entries_but(&self, keep_entry: impl Fn(&Entry) -> bool) {
+    /// Keeps only the entries `keep` accepts, as `HashMap::retain`.
+    fn retain_entries(&self, keep: impl Fn(&Entry) -> bool) {
         let dropped = {
             let mut keyed = lock(&self.keyed);
             let (kept, dropped): (HashMap<Key, Entry>, HashMap<Key, Entry>) =
                 std::mem::take(&mut keyed.entries)
                     .into_iter()
-                    .partition(|(_, entry)| keep_entry(entry));
+                    .partition(|(_, entry)| keep(entry));
             keyed.cpu_bytes = kept.values().map(|entry| entry.cpu_bytes).sum();
             keyed.entries = kept;
             dropped

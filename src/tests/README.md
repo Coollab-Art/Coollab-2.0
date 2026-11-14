@@ -47,7 +47,7 @@ cargo run -p tests -- --verbose
 # depends on which tests ran before
 cargo run -p tests -- --group atomic --isolated
 
-# Each group's memory, checked against budgets.toml as CI does (see Budgets)
+# Each group's memory, verified against budgets.toml as CI does (see Budgets)
 cargo bench -p tests --profile dev -- --memory-only --group atomic
 
 # Dump the graph as mermaid, into tmp/<ref name>.mermaid. It expands the node into
@@ -435,20 +435,20 @@ cargo run -p tests -- --refs-override refs-gltf --group core --group _extras_wit
 - **warm first frame**: a fresh simulation and its first frame on a store holding only device objects (`Runtime::keep_only_device_objects_in_cache`): every op that computes runs again, none that compiles. How expensive the graph is.
 - **steady frame**: the frames after, as the app makes them: only what changed runs, so an animated test's time-dependent ops, and next to nothing for a static one.
 
-A frame's time ends when the GPU has run it (`Runtime::wait_until_idle`), and comes with the GPU's own time where the device has timestamps. No readback: nothing is compared. The warm and steady phases repeat until their median is known to 2% (5 to 200 samples, `--phase-budget` seconds at most). One discarded run first, so "cold" means cold for us, not for the driver.
+A frame's time ends when the GPU has run it (`Runtime::wait_until_idle`), and comes with the GPU's own time where the device has timestamps. No readback: nothing is compared. The warm and steady phases repeat until their median is known to 2% (5 to 200 samples, `--phase-time-limit` seconds at most); compile, instantiate and the cold first frame are measured once. The warm first frame includes instantiating the simulation, which warms its constant ops. One discarded run first, so "cold" means cold for us, not for the driver.
 
 Each test also reports its memory: the heap it needed at most (above what it started with, counted by the tests app's global allocator, `benchmark::CountingAllocator`), the allocations a steady frame makes (close to none - a jump says something allocates per op per frame), the most VRAM the store held (from the descriptors of what it made, so the same on every machine), what the driver says it allocated and reserved, and the process's resident memory.
 
-`--out FILE` writes every sample as JSON; `--compare FILE` against such a file prints the phases that changed significantly (Mann-Whitney U, p < 0.01) by at least 3% and 0.05 ms - and refuses a file from another machine. A flagged phase is measured again, and only a change the second measure confirms, in the same direction, is printed: comparing hundreds of phases flags a few by chance. `--ab OTHER_BENCH_EXE` is the fairest A/B: this binary and the other run test by test, one process each, alternating which goes first, so both see the same machine state. They are separate because a single total hides where a slow test spends its time: for the model kind we assumed reading hundreds of MB of glTF was the cost, and the split said otherwise (`152-Model Reference Sets.md`).
+`--out FILE` writes every sample as JSON; `--compare FILE` against such a file prints the warm and steady frames that changed significantly (Mann-Whitney U, p < 0.01) by at least 3% and 0.05 ms - the phases measured once have one sample, which no test can tell apart - and refuses a file from another machine or build profile. A flagged phase is measured again, and only a change the second measure confirms, in the same direction, is printed: comparing hundreds of phases flags a few by chance. `--ab OTHER_BENCH_EXE` is the fairest A/B: this binary and the other run test by test, one process each, alternating which goes first, so both see the same machine state. They are separate because a single total hides where a slow test spends its time: for the model kind we assumed reading hundreds of MB of glTF was the cost, and the split said otherwise (`152-Model Reference Sets.md`).
 
 A laptop on battery or in a power-saving mode runs 20% slower or more: the benchmark warns, records the power state in its JSON, and refuses to check or record timing budgets there.
 
 ### Budgets
 
-`budgets.toml` holds, per group, a budget for the totals of its tests: a value and a tolerance above it. Growth over versions must be a deliberate act, never drift nobody noticed. A group is checked only when all of its tests ran and none failed; a group over budget is measured again, and only one still over fails the run. A total more than 10% under its budget prints that `--update-budgets` can lower it - lower it in the same session, so the headroom an optimization freed never absorbs later growth.
+`budgets.toml` holds, per group, a budget for the totals of its tests: a value and a tolerance above it. Growth over versions must be a deliberate act, never drift nobody noticed. A group is verified only when all of its tests ran and none failed; a group over budget is measured again, and only one still over fails the run. A total more than 10% under its budget prints that `--update-budgets` can lower it - lower it in the same session, so the headroom an optimization freed never absorbs later growth.
 
-- **Memory** (heap peak, allocations per steady frame, tracked VRAM), per platform (OS, GPU backend, build profile): `--memory-only` measures memory alone - no timing repetitions, no dry run - and checks these. CI runs it in debug after the snapshot tests, and prints the table to paste for a group it has no budget for.
-- **Timings** (cold, warm and steady frames), per machine and build profile: a full `cargo bench` checks these, on the machine that recorded them.
+- **Memory** (heap peak, allocations per steady frame, tracked VRAM), per platform (OS, GPU backend, build profile): `--memory-only` measures memory alone - no timing repetitions, no dry run - and verifies these. CI runs it in debug after the snapshot tests, and prints the table to paste for a group it has no budget for.
+- **Timings** (cold, warm and steady frames), per machine and build profile: `cargo bench -p tests -- --verify-budgets` verifies these, on the machine that recorded them.
 
-`--update-budgets` records every group that fully ran as its budget, for this platform or machine. When one goes up, the commit message says why ("+8 MB: the conflicts window keeps both versions"), so every increase is a decision someone can find in `git log`. When CI's GPU driver changes, its heap numbers can move with no change of ours: record the new ones it printed.
+No budget is recorded yet: until the profiling pass records them, every group prints the table it would record, and nothing fails. `--update-budgets` records every group that fully ran as its budget, for this platform or machine. When one goes up, the commit message says why ("+8 MB: the conflicts window keeps both versions"), so every increase is a decision someone can find in `git log`. When CI's GPU driver changes, its heap numbers can move with no change of ours: record the new ones it printed.
 

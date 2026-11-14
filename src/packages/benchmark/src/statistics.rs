@@ -30,11 +30,11 @@ pub fn median_absolute_deviation(samples: &[f64]) -> Option<f64> {
 }
 
 /// The smallest sample with at least a `fraction` share of the samples at or
-/// below it (`utils::quantile_rank`'s rank).
+/// below it.
 pub fn quantile(samples: &[f64], fraction: f64) -> Option<f64> {
     let sorted = sorted(samples);
-    let rank = ((fraction.clamp(0.0, 1.0) * sorted.len() as f64).ceil() as usize).max(1);
-    sorted.get(rank - 1).copied()
+    let rank = utils::quantile_rank(fraction, sorted.len() as u64);
+    sorted.get(usize::try_from(rank).ok()? - 1).copied()
 }
 
 /// A confidence interval: where the true value lies, at the level it was
@@ -104,7 +104,7 @@ pub fn compare(before: &[f64], after: &[f64]) -> Option<Comparison> {
         .map(|&sample| (sample, false))
         .chain(after.iter().map(|&sample| (sample, true)))
         .collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.sort_by(|left, right| left.0.total_cmp(&right.0));
     // Ranks from 1, ties sharing the mean of the ranks they span.
     let mut rank_sum_after = 0.0;
     let mut ties_correction = 0.0;
