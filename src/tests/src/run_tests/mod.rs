@@ -50,6 +50,11 @@ pub struct TestRunConfig<'a> {
     pub tmp_dir: &'a Path,
     pub run_mode: RunMode,
     pub verbose: bool,
+    /// Each test on an empty cache store. By default every test shares one:
+    /// a cache hit must never change a pixel, so 150 modules on one store
+    /// check on every run that what one simulation published never serves
+    /// another wrongly, and exercise eviction.
+    pub isolated: bool,
     pub graph_dump: Option<usize>,
     pub graph_ignore: &'a [String],
 }
@@ -115,6 +120,9 @@ pub fn run_tests(
         .then(|| make_progress_bar(total as u64));
 
     for test in tests {
+        if config.isolated {
+            machine.runtime.clear_caches();
+        }
         let results = run_test(
             &mut machine,
             test,

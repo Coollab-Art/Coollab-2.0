@@ -9,6 +9,7 @@ pub struct Args {
     pub run_mode: RunMode,
     pub refs_override: Option<PathBuf>,
     pub verbose: bool,
+    pub isolated: bool,
     pub scope_timings_out: Option<PathBuf>,
     pub trace_out: Option<PathBuf>,
     pub graph_dump: Option<usize>,
@@ -106,6 +107,11 @@ struct Cli {
     /// Print each test name as it runs
     #[arg(long, short)]
     verbose: bool,
+
+    /// Give each test an empty cache store instead of the one every test
+    /// shares: to bisect a failure that depends on which tests ran before
+    #[arg(long)]
+    isolated: bool,
 }
 
 pub fn parse_cli_args() -> Result<Args> {
@@ -143,6 +149,7 @@ pub fn parse_cli_args() -> Result<Args> {
         run_mode,
         refs_override,
         verbose: cli.verbose,
+        isolated: cli.isolated,
         scope_timings_out: cli.scope_timings_out,
         trace_out: cli.trace_out,
         graph_dump: cli.graph,

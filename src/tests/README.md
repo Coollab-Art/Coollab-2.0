@@ -42,6 +42,14 @@ cargo run -p tests -- --refs-override refs-gltf --group core
 # Verbose output (prints each passing test)
 cargo run -p tests -- --verbose
 
+# Each test on an empty cache store. By default all tests share one, which checks on
+# every run that a cache hit never changes a pixel: --isolated bisects a failure that
+# depends on which tests ran before
+cargo run -p tests -- --group atomic --isolated
+
+# Each group's memory, checked against budgets.toml as CI does (see Budgets)
+cargo bench -p tests --profile dev -- --memory-only --group atomic
+
 # Dump the graph as mermaid, into tmp/<ref name>.mermaid. It expands the node into
 # IR and boxes the IrNodes by the composite they came from; the optional depth
 # limits how deep those boxes nest (no value = unlimited). --graph-ignore drops

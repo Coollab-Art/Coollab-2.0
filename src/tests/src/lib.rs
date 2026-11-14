@@ -183,6 +183,7 @@ fn run() -> Result<ExitCode> {
         tmp_dir: &tmp_dir,
         run_mode: args.run_mode,
         verbose: args.verbose,
+        isolated: args.isolated,
         graph_dump: args.graph_dump,
         graph_ignore: &args.graph_ignore,
     };
