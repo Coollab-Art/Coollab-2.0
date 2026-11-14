@@ -1,7 +1,7 @@
 //! Capturing what the log writes, for the tests that check it.
 
 use super::line_format::LineFormat;
-use benchmark::ScopeRecorder;
+use profiler::ScopeRecorder;
 use std::sync::{Arc, Mutex};
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::Layer;

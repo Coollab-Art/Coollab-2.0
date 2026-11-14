@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use benchmark::{Recording, Trace};
+use profiler::{Recording, Trace};
 use derivative::Derivative;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -34,7 +34,7 @@ impl Command for StopRecordingAndWriteTrace {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match &ctx.profiler.command_recording {
+        match &ctx.scope_recordings.command_recording {
             None => Availability::Unavailable {
                 reason: "no recording under way: start one with `profiler.start_recording { with_trace: true }`".to_owned(),
             },

@@ -180,7 +180,7 @@ impl EditorState {
         let cleanup = &mut self.cleanup;
         let settings = &mut self.settings;
         let log = self.log.as_ref();
-        let profiler = &mut self.profiler;
+        let scope_recordings = &mut self.scope_recordings;
         let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -210,7 +210,7 @@ impl EditorState {
                 });
             });
         });
-        debug_options::show_debug_views(ui.ctx(), commands, tasks, profiler);
+        debug_options::show_debug_views(ui.ctx(), commands, tasks, scope_recordings);
         show_progress_bars(ui, tasks, commands);
         show_errors_window(ui.ctx(), errors, commands);
         if let Some(server) = server
@@ -299,7 +299,7 @@ impl EditorState {
                 tasks,
                 errors,
                 log,
-                profiler,
+                scope_recordings,
                 &mut judging_ui,
                 projects,
                 origins,
@@ -337,7 +337,7 @@ impl EditorState {
             tasks,
             errors,
             log,
-            profiler,
+            scope_recordings,
             ui,
             projects,
             origins,

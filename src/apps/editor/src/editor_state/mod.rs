@@ -38,7 +38,7 @@ use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
 
-use benchmark::ScopeRecorder;
+use profiler::ScopeRecorder;
 use coollab_scenes::SceneLibrary;
 use runtime::{Runtime, Simulation, system_blackboard};
 use utils::{ImageSize, Result, foldwatch};
@@ -62,7 +62,7 @@ use crate::logging::{CommandLog, LogSession, log_task_event};
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview::PreviewTexture;
 use crate::preview_png::WindowCaptureSender;
-use crate::profiler::Profiler;
+use crate::scope_recordings::ScopeRecordings;
 use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
@@ -221,7 +221,7 @@ pub struct EditorState {
     /// What the OS file picker is modal to. `None` without a window.
     dialog_parent: Option<Arc<Window>>,
     log: Option<LogSession>,
-    profiler: Profiler,
+    scope_recordings: ScopeRecordings,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -428,7 +428,7 @@ impl EditorState {
             quit: Quit::Running,
             dialog_parent,
             log,
-            profiler: Profiler::new(scope_recorder),
+            scope_recordings: ScopeRecordings::new(scope_recorder),
             command_log: CommandLog::default(),
             device,
             queue,

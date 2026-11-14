@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 # Internal
-benchmark = {path = "../packages/benchmark"}
+profiler = {path = "../packages/profiler"}
 compiler = {path = "../packages/compiler"}
 glsl-utils = {path = "../packages/glsl-utils"}
 isf = {path = "../packages/scene-formats/isf"}

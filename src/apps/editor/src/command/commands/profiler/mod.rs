@@ -15,12 +15,12 @@ pub use stop_recording::StopRecording;
 pub use stop_recording_and_write_trace::StopRecordingAndWriteTrace;
 
 use crate::command::{Availability, CommandContext, CommandOutput};
-use benchmark::{Recording, ScopeReport};
+use profiler::{Recording, ScopeReport};
 use utils::{OptionExt, Result, ResultExt};
 
 /// Available while the commands' recording is under way.
 fn require_recording(ctx: &CommandContext) -> Availability {
-    match ctx.profiler.command_recording {
+    match ctx.scope_recordings.command_recording {
         Some(_) => Availability::Available,
         None => Availability::Unavailable {
             reason: "no recording under way: start one with `profiler.start_recording`".to_owned(),
@@ -29,14 +29,14 @@ fn require_recording(ctx: &CommandContext) -> Availability {
 }
 
 fn recording<'a>(ctx: &'a CommandContext) -> Result<&'a Recording> {
-    ctx.profiler
+    ctx.scope_recordings
         .command_recording
         .as_ref()
         .internal_context("no recording under way, which the command's availability refuses")
 }
 
 fn take_recording(ctx: &mut CommandContext) -> Result<Recording> {
-    ctx.profiler
+    ctx.scope_recordings
         .command_recording
         .take()
         .internal_context("no recording under way, which the command's availability refuses")

@@ -48,7 +48,7 @@ pub fn describe_error(error: &Error) -> String {
 }
 
 use all_tests_to_run::{all_tests, tests_to_run};
-use benchmark::{Recording, ScopeRecorder, Trace};
+use profiler::{Recording, ScopeRecorder, Trace};
 use colored::Colorize;
 use fs::remove_files_if;
 use reference_files::verify_no_orphan_references;

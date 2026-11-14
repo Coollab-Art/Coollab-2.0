@@ -2,7 +2,7 @@
 //! test's recording, on another thread, would enable the call sites this one
 //! measures disabled.
 
-use benchmark::{ScopeRecorder, Trace};
+use profiler::{ScopeRecorder, Trace};
 use std::time::{Duration, Instant};
 use tracing_subscriber::layer::SubscriberExt;
 

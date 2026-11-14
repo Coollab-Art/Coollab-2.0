@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use benchmark::Trace;
+use profiler::Trace;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -20,13 +20,13 @@ pub struct StartRecording {
 
 impl Command for StartRecording {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let recording = ctx.profiler.recorder.start(Trace::keep_if(self.with_trace));
-        ctx.profiler.command_recording = Some(recording);
+        let recording = ctx.scope_recordings.recorder.start(Trace::keep_if(self.with_trace));
+        ctx.scope_recordings.command_recording = Some(recording);
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match ctx.profiler.command_recording {
+        match ctx.scope_recordings.command_recording {
             Some(_) => Availability::Unavailable {
                 reason: "a recording is under way: end it with `profiler.stop_recording` first"
                     .to_owned(),

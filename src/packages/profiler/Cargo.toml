@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "benchmark"
+name = "profiler"
 license = "BSL-1.0"
 publish = false
 

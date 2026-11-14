@@ -721,18 +721,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "benchmark"
-version = "0.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "tracing",
- "tracing-subscriber",
- "utils",
- "web-time",
-]
-
-[[package]]
 name = "bimap"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1827,7 +1815,6 @@ version = "2.0.0-alpha.1"
 dependencies = [
  "axum",
  "base64",
- "benchmark",
  "chrono",
  "compiler",
  "coollab-formats",
@@ -1856,6 +1843,7 @@ dependencies = [
  "pathdiff",
  "persistence",
  "pollster",
+ "profiler",
  "profiling",
  "rfd",
  "rmcp",
@@ -5637,6 +5625,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "profiler"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "utils",
+ "web-time",
+]
+
+[[package]]
 name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7127,7 +7127,6 @@ dependencies = [
 name = "tests"
 version = "0.0.0"
 dependencies = [
- "benchmark",
  "clap",
  "colored",
  "compiler",
@@ -7138,6 +7137,7 @@ dependencies = [
  "isf",
  "json5",
  "naga 30.0.1",
+ "profiler",
  "profiling",
  "runtime",
  "scene-format",

@@ -3,11 +3,11 @@
 //! `profiler.*` commands start and stop. Each is a recording of its own, so
 //! neither ends the other's.
 
-use benchmark::{Recording, ScopeRecorder, ScopeReport, Trace};
+use profiler::{Recording, ScopeRecorder, ScopeReport, Trace};
 use std::time::Duration;
 use web_time::Instant;
 
-pub struct Profiler {
+pub struct ScopeRecordings {
     pub recorder: ScopeRecorder,
     /// The `profiler.*` commands', between `profiler.start_recording` and
     /// its stop.
@@ -22,7 +22,7 @@ struct WindowRecording {
     read_at: Instant,
 }
 
-impl Profiler {
+impl ScopeRecordings {
     pub fn new(recorder: ScopeRecorder) -> Self {
         Self {
             recorder,

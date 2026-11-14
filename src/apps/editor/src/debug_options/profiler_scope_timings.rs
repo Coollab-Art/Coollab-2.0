@@ -1,4 +1,4 @@
-use benchmark::ScopeReport;
+use profiler::ScopeReport;
 use std::time::Duration;
 
 /// What the window's own recording measured, as `profiler.read_scope_timings`

@@ -47,7 +47,7 @@ pub use line_format::entry_level;
 pub use system_info::system_info;
 pub use tasks::log_task_event;
 
-use benchmark::ScopeRecorder;
+use profiler::ScopeRecorder;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::path::PathBuf;
@@ -246,7 +246,6 @@ fn filter(verbose: bool) -> EnvFilter {
 /// capture's: the log's targets that are not a library's.
 const OUR_TARGETS: &[&str] = &[
     "coollab",
-    "benchmark",
     "editor",
     "runtime",
     "compiler",
@@ -260,6 +259,7 @@ const OUR_TARGETS: &[&str] = &[
     "egui_noodle",
     "editor_session",
     "persistence",
+    "profiler",
     "tasks",
     "utils",
     "values",
