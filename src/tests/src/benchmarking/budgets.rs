@@ -4,8 +4,17 @@
 //! --verify-budgets` on the machine that recorded them (`src/tests/README.md`,
 //! `234-Tests Benchmark.md`).
 
-use benchmark::{Budget, BuildProfile, MachineInfo, Phase, TestMeasurements, spread_tolerance};
-use std::collections::BTreeMap;
+use super::Bench;
+use super::measure::MeasuredRun;
+use crate::Result;
+use benchmark::{
+    Budget, Budgets, BuildProfile, MachineInfo, MetricVerdict, Phase, TestMeasurements, Verdict,
+    spread_tolerance,
+};
+use colored::Colorize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use utils::{ResultExt, user_error};
 
 pub(super) const BUDGETS_FILE: &str = "budgets.toml";
 
@@ -143,5 +152,149 @@ impl Metrics {
                 (metric.name.to_owned(), budget)
             })
             .collect()
+    }
+}
+
+/// Records the totals of `groups` as their budgets in `section`.
+pub(super) fn record_budgets(
+    metrics: Metrics,
+    section: &str,
+    groups: &[&String],
+    run: &MeasuredRun,
+) -> Result<()> {
+    let mut budgets = read_budgets()?;
+    for group in groups {
+        budgets.set_group(section, group, metrics.budgets(&run.tests_of(group)));
+    }
+    utils::write_atomically(Path::new(BUDGETS_FILE), budgets.to_toml().as_bytes())?;
+    println!(
+        "Budgets of {} groups recorded in {BUDGETS_FILE}, section '{section}'.",
+        groups.len()
+    );
+    Ok(())
+}
+
+/// Prints each budget over or lowerable, and the budgets proposed for the
+/// groups that have none; fails when one is over. `measured_once` are the
+/// groups whose second measure failed.
+fn report_verdicts(
+    verdicts: &[MetricVerdict],
+    section: &str,
+    proposed_budgets: Option<&Budgets>,
+    measured_once: &BTreeSet<String>,
+) -> Result<()> {
+    let mut over = 0;
+    for verdict in verdicts {
+        let MetricVerdict {
+            group,
+            metric,
+            measured,
+            verdict,
+        } = verdict;
+        match verdict {
+            Verdict::Over(budget) => {
+                over += 1;
+                let once = if measured_once.contains(group) {
+                    " (measured once: its second measure failed)"
+                } else {
+                    ""
+                };
+                println!(
+                    "  {}  {group}  {metric}: {measured:.2}, its budget {:.2} (+{:.0}% allowed){once}",
+                    "OVER BUDGET".red(),
+                    budget.value,
+                    budget.tolerance * 100.0
+                );
+            }
+            Verdict::Lowerable(budget) => println!(
+                "  {group}  {metric}: {measured:.2}, {:.0}% under its budget {:.2}: `--update-budgets` can lower it",
+                (1.0 - measured / budget.value) * 100.0,
+                budget.value
+            ),
+            Verdict::Within | Verdict::Unbudgeted => {}
+        }
+    }
+    if let Some(proposed_budgets) = proposed_budgets {
+        // On CI, nobody can run `--update-budgets` on its machine: the table
+        // to paste is right here.
+        println!(
+            "No budget yet for some groups in section '{section}': `--update-budgets` records them, or add to {BUDGETS_FILE}:\n{}",
+            proposed_budgets.to_toml()
+        );
+    }
+    if over > 0 {
+        return Err(user_error!("{over} budgets exceeded").fix(
+            "if the growth is deliberate, record it with `--update-budgets` and say why in the commit message; if CI's GPU driver changed, record the new numbers it printed",
+        ));
+    }
+    Ok(())
+}
+
+fn read_budgets() -> Result<Budgets> {
+    match utils::read_file(Path::new(BUDGETS_FILE))? {
+        Some(bytes) => Budgets::from_toml(&String::from_utf8_lossy(&bytes))
+            .with_context(|| format!("reading {BUDGETS_FILE}")),
+        None => Ok(Budgets::default()),
+    }
+}
+
+impl Bench {
+    /// Verifies the totals of `groups` against their budgets in `section`,
+    /// measuring a group over budget again before failing it: only a
+    /// regression that persists fails.
+    pub(super) fn verify_budgets(
+        &mut self,
+        metrics: Metrics,
+        section: &str,
+        groups: &[&String],
+        run: &MeasuredRun,
+    ) -> Result<()> {
+        let budgets = read_budgets()?;
+        let verdicts_of = |run: &MeasuredRun, group: &str| {
+            budgets.verdicts(section, group, &metrics.totals(&run.tests_of(group)))
+        };
+        let mut verdicts: Vec<MetricVerdict> = groups
+            .iter()
+            .flat_map(|group| verdicts_of(run, group))
+            .collect();
+        let groups_with = |verdicts: &[MetricVerdict], is_wanted: fn(&Verdict) -> bool| {
+            verdicts
+                .iter()
+                .filter(|verdict| is_wanted(&verdict.verdict))
+                .map(|verdict| verdict.group.clone())
+                .collect::<BTreeSet<String>>()
+        };
+        let over_groups = groups_with(&verdicts, |verdict| matches!(verdict, Verdict::Over(_)));
+        let mut measured_once = BTreeSet::new();
+        if !over_groups.is_empty() {
+            println!(
+                "Measuring the {} groups over budget again...",
+                over_groups.len()
+            );
+            let second =
+                self.measure_again(|identity| over_groups.contains(&identity.group_path))?;
+            for group in &over_groups {
+                if second.failed_groups.contains(group) {
+                    measured_once.insert(group.clone());
+                    continue;
+                }
+                verdicts.retain(|verdict| &verdict.group != group);
+                verdicts.extend(verdicts_of(&second, group));
+            }
+        }
+        let unbudgeted_groups = groups_with(&verdicts, |verdict| *verdict == Verdict::Unbudgeted);
+        let proposed_budgets = (!unbudgeted_groups.is_empty()).then(|| {
+            let mut proposed = Budgets::default();
+            for group in &unbudgeted_groups {
+                proposed.set_group(section, group, metrics.budgets(&run.tests_of(group)));
+            }
+            proposed
+        });
+        report_verdicts(
+            &verdicts,
+            section,
+            proposed_budgets.as_ref(),
+            &measured_once,
+        )
     }
 }
