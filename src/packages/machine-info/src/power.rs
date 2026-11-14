@@ -5,7 +5,6 @@
 //! compare (`234-Tests Benchmark.md`).
 
 use serde::{Deserialize, Serialize};
-use std::process::Command;
 
 /// `None` where it can't be told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -34,8 +33,9 @@ impl PowerState {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn command_output(program: &str, arguments: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(arguments).output().ok()?;
+    let output = utils::command(program).args(arguments).output().ok()?;
     output
         .status
         .success()
@@ -67,11 +67,41 @@ fn on_battery() -> Option<bool> {
     }
 }
 
+/// Asked of the API rather than `powercfg`, which would flash a console
+/// window over a GUI app, and block its start.
 #[cfg(target_os = "windows")]
+#[expect(
+    unsafe_code,
+    reason = "Windows reports the power plan through FFI only"
+)]
 fn power_saving() -> Option<bool> {
-    const POWER_SAVER_SCHEME: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
-    command_output("powercfg", &["/getactivescheme"])
-        .map(|output| output.to_lowercase().contains(POWER_SAVER_SCHEME))
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::System::Power::PowerGetActiveScheme;
+    use windows_sys::core::GUID;
+    // The "Power saver" plan's well-known id.
+    const POWER_SAVER: GUID = GUID {
+        data1: 0xa184_1308,
+        data2: 0x3541,
+        data3: 0x4fab,
+        data4: [0xbc, 0x81, 0xf7, 0x15, 0x56, 0xf2, 0x0b, 0x4a],
+    };
+    let mut scheme: *mut GUID = std::ptr::null_mut();
+    // SAFETY: a null root key asks for the current user's plan; on success
+    // `scheme` points at a GUID the call allocated, which we free below.
+    let failed = unsafe { PowerGetActiveScheme(std::ptr::null_mut(), &mut scheme) } != 0;
+    if failed || scheme.is_null() {
+        return None;
+    }
+    // SAFETY: `scheme` is the valid GUID the call returned.
+    let active = unsafe { *scheme };
+    // SAFETY: the call allocated `scheme` with `LocalAlloc`, freed once here.
+    unsafe { LocalFree(scheme.cast()) };
+    Some(
+        active.data1 == POWER_SAVER.data1
+            && active.data2 == POWER_SAVER.data2
+            && active.data3 == POWER_SAVER.data3
+            && active.data4 == POWER_SAVER.data4,
+    )
 }
 
 #[cfg(target_os = "macos")]

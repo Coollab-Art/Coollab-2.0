@@ -10,6 +10,11 @@ pub fn number_of_digits(value: u32) -> usize {
     value.checked_ilog10().unwrap_or(0) as usize + 1
 }
 
+/// `bytes` in mebibytes (2^20 bytes), for showing a size.
+pub fn in_mebibytes(bytes: u64) -> f64 {
+    bytes as f64 / f64::from(1 << 20)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

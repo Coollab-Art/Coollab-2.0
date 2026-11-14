@@ -104,6 +104,36 @@ impl RuntimeCounters {
     }
 }
 
+/// Each counter by name, as `Counter` deserializes it: its total, and the op
+/// kinds that counted it.
+impl serde::Serialize for CounterSnapshot {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(Counter::COUNT))?;
+        for counter in Counter::iter() {
+            let by_op_kind: std::collections::BTreeMap<&'static str, u64> = self
+                .by_op_kind(counter)
+                .into_iter()
+                .map(|(kind, count)| (kind.into(), count))
+                .collect();
+            map.serialize_entry(
+                <&'static str>::from(counter),
+                &CounterEntry {
+                    total: self.get(counter),
+                    by_op_kind,
+                },
+            )?;
+        }
+        map.end()
+    }
+}
+
+#[derive(serde::Serialize)]
+struct CounterEntry {
+    total: u64,
+    by_op_kind: std::collections::BTreeMap<&'static str, u64>,
+}
+
 impl CounterSnapshot {
     pub fn get(&self, counter: Counter) -> u64 {
         self.counts.0.get(counter as usize).copied().unwrap_or(0)

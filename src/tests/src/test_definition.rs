@@ -132,8 +132,8 @@ pub struct Variant {
     pub ssim: Option<f64>,
     /// What the runtime must count while it makes a frame, by frame: the
     /// contract of an optimization (`guidelines/testing.md`). A variant
-    /// declaring any runs on an empty cache store, so its counts never depend
-    /// on the tests before it.
+    /// declaring any, or a soak, runs on an empty cache store, so what it
+    /// measures never depends on the tests before it.
     #[serde(default)]
     pub counters: BTreeMap<u32, BTreeMap<Counter, u64>>,
     /// Makes the frames before each of `frames` a soak (`run_tests/soak.rs`).
@@ -176,6 +176,10 @@ impl Variant {
             self.width.map(|_| "width"),
             self.height.map(|_| "height"),
             self.ssim.map(|_| "ssim"),
+            self.soak
+                .as_ref()
+                .filter(|soak| !soak.sizes.is_empty())
+                .map(|_| "soak.sizes"),
         ]
         .into_iter()
         .flatten()

@@ -28,7 +28,7 @@ use std::ffi::OsString;
 use std::io::IsTerminal;
 use std::path::Path;
 use tasks::Tasks;
-use utils::Result;
+use utils::{Result, in_mebibytes};
 
 /// What a test runs on: the GPU it renders with, on this thread, and the
 /// workers it compiles on, which naga's GLSL frontend needs the stack of.
@@ -96,8 +96,8 @@ pub fn run_tests(
             info.name,
             info.backend,
             info.device_type,
-            caps.vram >> 20,
-            caps.ram >> 20
+            in_mebibytes(caps.vram),
+            in_mebibytes(caps.ram)
         );
     }
     let mut tmp_files_created: HashSet<OsString> = HashSet::new();

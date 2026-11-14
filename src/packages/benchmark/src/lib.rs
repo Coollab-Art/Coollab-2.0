@@ -1,7 +1,7 @@
 //! Benchmarking: the statistics that say whether two runs differ, the
-//! results' format, the budgets checked against them, and the heap a run
-//! counts. Dev-only: nothing
-//! shipped links it (`guidelines/profiling.md`).
+//! results' format, the budgets checked against them, and the allocator that
+//! counts a run's heap. Dev-only: nothing shipped links it
+//! (`guidelines/profiling.md`).
 
 mod budgets;
 mod counting_allocator;

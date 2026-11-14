@@ -75,7 +75,8 @@ struct Cli {
 
     /// Print what the runtime counted making each frame - its copies, its
     /// uploads, the ops it ran - with the op kinds that did: what a variant's
-    /// `counters` expect (`guidelines/testing.md`)
+    /// `counters` expect (`guidelines/testing.md`). Each variant then runs on
+    /// an empty cache store, as one declaring `counters` does
     #[arg(long)]
     print_counters: bool,
 }

@@ -1,20 +1,13 @@
+use crate::command::CommandCompletion;
 use crate::command::commands::debug_options::Set;
 use crate::command::commands::profiler::{
     ReadScopeTimings, StartRecording, StopRecording, StopRecordingAndWriteTrace,
 };
-use crate::command::{CommandCompletion, CommandOutput};
 use crate::debug_options::PROFILER_SCOPE_TIMINGS;
 use crate::test_harness::TestEditor;
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })
-}
-
-fn json(completion: CommandCompletion) -> serde_json::Value {
-    match completion {
-        CommandCompletion::Done(CommandOutput::Json(json)) => json,
-        _ => panic!("expected a JSON answer"),
-    }
 }
 
 #[test]
@@ -24,7 +17,7 @@ fn a_recording_answers_the_frames_it_timed() {
         .run_command(StartRecording { with_trace: false })
         .unwrap();
     editor.step();
-    let report = json(editor.run_command(StopRecording).unwrap());
+    let report = editor.run_command_json(StopRecording);
     let scopes = report["scopes"].as_array().unwrap();
     assert!(
         scopes.iter().any(|timing| timing["scope"] == "ui"),

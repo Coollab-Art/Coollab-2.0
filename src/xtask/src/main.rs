@@ -31,6 +31,10 @@ fn main() -> ExitCode {
 
     let target_is_windows = target_is_windows(&args);
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a console tool: no window to open a console over"
+    )]
     let mut cmd = Command::new("cargo");
     cmd.args(&args);
 

@@ -75,8 +75,9 @@ pub(super) fn run_single_variant(
         }
     };
 
-    // A count must not depend on what the tests before left in the store.
-    if !variant.counters.is_empty() || config.print_counters {
+    // A count, or what a soak watches grow, must not depend on what the
+    // tests before left in the store.
+    if !variant.counters.is_empty() || variant.soak.is_some() || config.print_counters {
         runtime.clear_caches();
     }
     // Each variant instantiates its own simulation, so no state - a feedback
@@ -208,6 +209,7 @@ pub(super) fn run_single_variant(
         if config.print_counters {
             println!("  {display_name}: {}", describe_counts(&counted));
         }
+        // A preview is not checked; a failure keeps its own message.
         let outcome = match (&outcome, variant.counters.get(&target_frame)) {
             (TestOutcome::Preview(_) | TestOutcome::Failed(_), _) | (_, None) => outcome,
             (_, Some(expected)) => match verify_counts(expected, &counted) {
@@ -235,9 +237,10 @@ fn verify_counts(expected: &BTreeMap<Counter, u64>, counted: &CounterSnapshot) -
         .filter(|(counter, count)| counted.get(**counter) != **count)
         .map(|(counter, count)| {
             format!(
-                "{counter:?} counted {}, expected {count}{}",
+                "{} counted {}, expected {count}{}",
+                <&str>::from(counter),
                 counted.get(*counter),
-                by_op_kind(counted, *counter)
+                describe_op_kinds(counted, *counter)
             )
         })
         .collect();
@@ -255,9 +258,10 @@ fn describe_counts(counted: &CounterSnapshot) -> String {
         .filter(|counter| counted.get(*counter) > 0)
         .map(|counter| {
             format!(
-                "{counter:?} {}{}",
+                "{} {}{}",
+                <&str>::from(counter),
                 counted.get(counter),
-                by_op_kind(counted, counter)
+                describe_op_kinds(counted, counter)
             )
         })
         .collect();
@@ -268,12 +272,12 @@ fn describe_counts(counted: &CounterSnapshot) -> String {
     }
 }
 
-/// ` (BlendImages 2, Copy 1)`, or nothing when no op kind counted it.
-fn by_op_kind(counted: &CounterSnapshot, counter: Counter) -> String {
+/// ` (Render Pass 2, Compute Pass 1)`, or nothing when no op kind counted it.
+fn describe_op_kinds(counted: &CounterSnapshot, counter: Counter) -> String {
     let kinds: Vec<String> = counted
         .by_op_kind(counter)
         .iter()
-        .map(|(kind, count)| format!("{kind:?} {count}"))
+        .map(|(kind, count)| format!("{} {count}", <&str>::from(kind)))
         .collect();
     if kinds.is_empty() {
         String::new()

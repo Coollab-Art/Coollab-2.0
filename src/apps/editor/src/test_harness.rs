@@ -252,6 +252,14 @@ impl TestEditor {
 
     /// The same, with the command spelled as JSON - exactly what an agent
     /// sends over MCP.
+    /// Runs `command` and returns its JSON answer; panics on any other.
+    pub fn run_command_json(&mut self, command: impl Command + 'static) -> serde_json::Value {
+        match self.run_command(command) {
+            Ok(CommandCompletion::Done(CommandOutput::Json(json))) => json,
+            _ => panic!("expected a JSON answer"),
+        }
+    }
+
     pub fn run_command_from_json(
         &mut self,
         id: &str,

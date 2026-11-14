@@ -66,9 +66,15 @@ pub fn system_info() -> String {
         let _ = writeln!(
             out,
             "power: {}",
-            power
-                .throttling_reason()
-                .unwrap_or("not throttled, as far as the OS tells")
+            match (
+                power.throttling_reason(),
+                power.on_battery,
+                power.power_saving
+            ) {
+                (Some(reason), _, _) => reason,
+                (None, None, None) => "unknown",
+                (None, _, _) => "not throttled, as far as the OS tells",
+            }
         );
     }
     let _ = writeln!(

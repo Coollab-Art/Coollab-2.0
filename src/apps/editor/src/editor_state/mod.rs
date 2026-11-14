@@ -224,7 +224,7 @@ pub struct EditorState {
     log: Option<LogSession>,
     scope_recordings: ScopeRecordings,
     /// What the GPU, the cache and the process hold, sampled all session.
-    resources: ResourceMonitor,
+    resource_monitor: ResourceMonitor,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -432,7 +432,7 @@ impl EditorState {
             dialog_parent,
             log,
             scope_recordings: ScopeRecordings::new(scope_recorder),
-            resources: ResourceMonitor::new(),
+            resource_monitor: ResourceMonitor::new(),
             command_log: CommandLog::default(),
             device,
             queue,

@@ -1,6 +1,41 @@
 //! What the GPU holds, as wgpu counts it: live objects and their memory, and
 //! the allocator's view where the backend sub-allocates.
 
+use crate::gpu::cache_store::CacheReport;
+
+/// What the runtime holds: the GPU's objects and its cache store.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct HeldResources {
+    pub gpu: GpuResourceReport,
+    pub cache: CacheReport,
+}
+
+impl HeldResources {
+    /// Every count and byte total, named: what a soak watches for growth.
+    pub fn gauges(&self) -> Vec<(&'static str, u64)> {
+        let gpu = &self.gpu;
+        let cache = &self.cache;
+        vec![
+            ("buffers", gpu.buffers),
+            ("textures", gpu.textures),
+            ("texture views", gpu.texture_views),
+            ("bind groups", gpu.bind_groups),
+            ("render pipelines", gpu.render_pipelines),
+            ("compute pipelines", gpu.compute_pipelines),
+            ("shader modules", gpu.shader_modules),
+            ("samplers", gpu.samplers),
+            ("buffer bytes", gpu.buffer_bytes),
+            ("texture bytes", gpu.texture_bytes),
+            ("cache entries", cache.entries),
+            ("cache memos", cache.memos),
+            ("cache bytes on the GPU", cache.bytes.vram),
+            ("cache bytes in RAM", cache.bytes.ram),
+            ("free textures", cache.free_textures),
+            ("free buffers", cache.free_buffers),
+        ]
+    }
+}
+
 /// A snapshot of wgpu's own counters (its `counters` feature).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 pub struct GpuResourceReport {

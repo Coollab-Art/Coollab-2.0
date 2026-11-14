@@ -1,9 +1,13 @@
 use crate::resource_monitor::{ResourceMonitor, ResourceSample};
 use std::time::Duration;
+use utils::in_mebibytes;
+
+/// One value of a sample, over time; `None` where it is unknown.
+type Series = fn(&ResourceSample) -> Option<f64>;
 
 /// What the GPU, the cache store and the process hold now, and how it went
-/// over the session: a leak is a line that keeps rising.
-pub fn show_gpu_resources(ui: &mut egui::Ui, monitor: &ResourceMonitor) {
+/// over the last hour: a leak is a line that keeps rising.
+pub fn show_runtime_resources(ui: &mut egui::Ui, monitor: &ResourceMonitor) {
     // Sampled once a second.
     ui.ctx().request_repaint_after(Duration::from_secs(1));
     let Some(latest) = monitor.latest() else {
@@ -11,28 +15,26 @@ pub fn show_gpu_resources(ui: &mut egui::Ui, monitor: &ResourceMonitor) {
         return;
     };
     egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.heading("Over the session");
-        fn mebibytes(bytes: u64) -> f64 {
-            bytes as f64 / f64::from(1 << 20)
-        }
-        for (name, value) in [
-            (
-                "Textures (MiB)",
-                (|sample: &ResourceSample| mebibytes(sample.gpu.texture_bytes))
-                    as fn(&ResourceSample) -> f64,
-            ),
-            ("Buffers (MiB)", |sample| mebibytes(sample.gpu.buffer_bytes)),
+        ui.heading("Over the last hour");
+        let series: [(&str, Series); 5] = [
+            ("Textures (MiB)", |sample| {
+                Some(in_mebibytes(sample.held.gpu.texture_bytes))
+            }),
+            ("Buffers (MiB)", |sample| {
+                Some(in_mebibytes(sample.held.gpu.buffer_bytes))
+            }),
             ("Cache store on the GPU (MiB)", |sample| {
-                mebibytes(sample.cache_bytes.vram)
+                Some(in_mebibytes(sample.held.cache.bytes.vram))
             }),
             ("Cache store in RAM (MiB)", |sample| {
-                mebibytes(sample.cache_bytes.ram)
+                Some(in_mebibytes(sample.held.cache.bytes.ram))
             }),
             ("Process (MiB)", |sample| {
-                mebibytes(sample.resident_bytes.unwrap_or(0))
+                sample.process_resident_bytes.map(in_mebibytes)
             }),
-        ] {
-            show_history(ui, name, monitor, value);
+        ];
+        for (name, read) in series {
+            show_history(ui, name, monitor, read);
         }
         ui.heading("Now");
         show_now(ui, latest);
@@ -40,8 +42,9 @@ pub fn show_gpu_resources(ui: &mut egui::Ui, monitor: &ResourceMonitor) {
 }
 
 fn show_now(ui: &mut egui::Ui, sample: &ResourceSample) {
-    let gpu = &sample.gpu;
-    egui::Grid::new("gpu_resources_now")
+    let (gpu, cache) = (&sample.held.gpu, &sample.held.cache);
+    let format_mebibytes = |bytes: u64| format!("{:.1} MiB", in_mebibytes(bytes));
+    egui::Grid::new("runtime_resources_now")
         .striped(true)
         .num_columns(2)
         .show(ui, |ui| {
@@ -50,14 +53,13 @@ fn show_now(ui: &mut egui::Ui, sample: &ResourceSample) {
                 ui.label(value);
                 ui.end_row();
             };
-            let mebibytes = |bytes: u64| format!("{:.1} MiB", bytes as f64 / f64::from(1 << 20));
             row(
                 "Textures",
-                format!("{} ({})", gpu.textures, mebibytes(gpu.texture_bytes)),
+                format!("{} ({})", gpu.textures, format_mebibytes(gpu.texture_bytes)),
             );
             row(
                 "Buffers",
-                format!("{} ({})", gpu.buffers, mebibytes(gpu.buffer_bytes)),
+                format!("{} ({})", gpu.buffers, format_mebibytes(gpu.buffer_bytes)),
             );
             row("Texture views", gpu.texture_views.to_string());
             row("Bind groups", gpu.bind_groups.to_string());
@@ -75,8 +77,8 @@ fn show_now(ui: &mut egui::Ui, sample: &ResourceSample) {
                     "Driver memory",
                     format!(
                         "{} used of {} reserved",
-                        mebibytes(allocated),
-                        mebibytes(reserved)
+                        format_mebibytes(allocated),
+                        format_mebibytes(reserved)
                     ),
                 );
             }
@@ -84,55 +86,52 @@ fn show_now(ui: &mut egui::Ui, sample: &ResourceSample) {
                 "Cache store",
                 format!(
                     "{} entries, {} on the GPU, {} in RAM, {} memos",
-                    sample.cache.entries,
-                    mebibytes(sample.cache_bytes.vram),
-                    mebibytes(sample.cache_bytes.ram),
-                    sample.cache.memos
+                    cache.entries,
+                    format_mebibytes(cache.bytes.vram),
+                    format_mebibytes(cache.bytes.ram),
+                    cache.memos
                 ),
             );
             row(
                 "Free for reuse",
                 format!(
                     "{} textures, {} buffers",
-                    sample.cache.free_textures, sample.cache.free_buffers
+                    cache.free_textures, cache.free_buffers
                 ),
             );
-            for (kind, outputs) in &sample.cache.outputs_by_kind {
+            for (kind, outputs) in &cache.outputs_by_kind {
                 row(
                     &format!("  {kind} outputs"),
                     format!(
                         "{} ({} in RAM)",
                         outputs.count,
-                        mebibytes(outputs.ram_bytes)
+                        format_mebibytes(outputs.ram_bytes)
                     ),
                 );
             }
             row(
                 "Process",
                 sample
-                    .resident_bytes
-                    .map_or("unknown".to_owned(), mebibytes),
+                    .process_resident_bytes
+                    .map_or("unknown".to_owned(), format_mebibytes),
             );
         });
 }
 
-/// One value over the kept samples, as a line, with its range.
-fn show_history(
-    ui: &mut egui::Ui,
-    name: &str,
-    monitor: &ResourceMonitor,
-    value: fn(&ResourceSample) -> f64,
-) {
-    let values: Vec<f64> = monitor.samples().iter().map(value).collect();
+/// One series over the kept samples, as a line, with its range; the samples
+/// where it is unknown left out.
+fn show_history(ui: &mut egui::Ui, name: &str, monitor: &ResourceMonitor, read: Series) {
+    let values: Vec<f64> = monitor.samples().iter().filter_map(read).collect();
+    let Some(&latest) = values.last() else {
+        ui.label(format!("{name}: unknown"));
+        return;
+    };
     let (low, high) = values
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
             (low.min(*value), high.max(*value))
         });
-    ui.label(format!(
-        "{name}: {:.1} now, {low:.1} to {high:.1}",
-        values.last().copied().unwrap_or(0.0)
-    ));
+    ui.label(format!("{name}: {latest:.1} now, {low:.1} to {high:.1}"));
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width().max(200.0), 40.0),
         egui::Sense::hover(),

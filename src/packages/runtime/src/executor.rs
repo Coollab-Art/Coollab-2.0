@@ -1,9 +1,10 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::counters::CounterSnapshot;
-use crate::gpu::cache_store::{CacheReport, MemoryBytes};
+use crate::gpu::cache_store::MemoryBytes;
 use crate::gpu::frame_encoder::new_staging_belt;
 use crate::gpu::memory_budget::MemoryBudget;
 use crate::gpu::resource_report::GpuResourceReport;
+use crate::gpu::resource_report::HeldResources;
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingReadback};
@@ -229,9 +230,12 @@ impl Runtime {
         self.store.bytes_in_use()
     }
 
-    /// What the cache store holds, by kind of output.
-    pub fn cache_report(&self) -> CacheReport {
-        self.store.report()
+    /// What the GPU and the cache store hold.
+    pub fn held_resources(&self) -> HeldResources {
+        HeldResources {
+            gpu: self.gpu_resource_report(),
+            cache: self.store.report(),
+        }
     }
 
     /// What the cache store may hold now, measured, and what it holds.

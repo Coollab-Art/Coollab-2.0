@@ -51,13 +51,6 @@ impl CountingAllocator {
         }
     }
 
-    /// The allocations and reallocations this thread made, through whichever
-    /// counting allocator is installed: what says a real-time thread (the
-    /// audio callback) allocates nothing.
-    pub fn allocations_on_this_thread() -> u64 {
-        ALLOCATIONS_ON_THIS_THREAD.try_with(Cell::get).unwrap_or(0)
-    }
-
     /// The peak starts again from what is held now, which it returns: the
     /// baseline to measure the peak from, as another thread may allocate
     /// meanwhile.
@@ -82,6 +75,12 @@ impl CountingAllocator {
     fn record_deallocation(&self, bytes: usize) {
         self.live_bytes.fetch_sub(bytes, Ordering::Relaxed);
     }
+}
+
+/// The allocations and reallocations this thread made, through whichever
+/// counting allocator is installed; 0 when none is.
+pub fn allocations_on_this_thread() -> u64 {
+    ALLOCATIONS_ON_THIS_THREAD.try_with(Cell::get).unwrap_or(0)
 }
 
 impl Default for CountingAllocator {

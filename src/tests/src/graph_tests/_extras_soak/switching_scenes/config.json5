@@ -1,7 +1,8 @@
 [
   {
     // 400 cycles of 25 frames: every scene at every size, over and over. The
-    // reference is the last frame, scene 1 at the default size.
+    // reference is the last frame, at the default size, with the variables of
+    // the last cycle begun, on frame 9975: cycle 399, so scene 399 % 3 = 0.
     frames: [10000],
     soak: {
       every: 25,

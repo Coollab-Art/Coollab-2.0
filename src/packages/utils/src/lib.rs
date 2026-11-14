@@ -15,6 +15,8 @@ mod histogram;
 mod image_size;
 mod math;
 mod path;
+#[cfg(not(target_arch = "wasm32"))]
+mod process;
 mod rect;
 #[cfg(not(target_arch = "wasm32"))]
 mod running_lock;
@@ -33,6 +35,8 @@ pub use histogram::*;
 pub use image_size::*;
 pub use math::*;
 pub use path::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub use process::*;
 pub use rect::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use running_lock::*;

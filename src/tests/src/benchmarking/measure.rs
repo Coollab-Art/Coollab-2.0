@@ -11,12 +11,12 @@ use benchmark::{
     Measurement, MemoryMeasurements, TestMeasurements, in_milliseconds, median, median_interval,
 };
 use colored::Colorize;
-use machine_info::resident_bytes;
 use runtime::operations::prelude::Module;
 use runtime::{OpProfiler, PullKind, Simulation};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use utils::in_mebibytes;
 use utils::{ImageSize, internal_error};
 use variables::prelude::Blackboard;
 
@@ -221,7 +221,7 @@ impl Bench {
             tracked_vram_peak_bytes,
             gpu_allocated_bytes: gpu_report.allocated_bytes,
             gpu_reserved_bytes: gpu_report.reserved_bytes,
-            resident_bytes: resident_bytes(),
+            resident_bytes: machine_info::process_resident_bytes().ok(),
         };
 
         Ok(TestMeasurements {
@@ -325,15 +325,14 @@ fn print_row(label: &str, measurements: &TestMeasurements) {
         )
     };
     let memory = &measurements.memory;
-    let mebibytes = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     println!(
         "  compile {:>8.2}  cold {:>8.2}  warm {}  steady {}  ms  heap {:>6.1}  vram {:>6.1}  MiB  {:>6.1} allocs/frame  {label}",
         measurements.compile.median_in_milliseconds,
         measurements.cold_first_frame.median_in_milliseconds,
         cell(&measurements.warm_first_frame),
         cell(&measurements.steady_frame),
-        mebibytes(memory.heap_peak_bytes),
-        mebibytes(memory.tracked_vram_peak_bytes),
+        in_mebibytes(memory.heap_peak_bytes),
+        in_mebibytes(memory.tracked_vram_peak_bytes),
         memory.allocations_per_steady_frame,
     );
 }

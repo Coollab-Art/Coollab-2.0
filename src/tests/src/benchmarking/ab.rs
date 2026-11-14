@@ -27,7 +27,7 @@ pub(super) fn run_ab(other: &Path, filters: &Filters, phase_time_limit: Duration
         }
         for (exe, merged, side) in sides {
             let out = folder.path().join(format!("{side}.json"));
-            let status = std::process::Command::new(exe)
+            let status = utils::command(exe)
                 .args([
                     "--kind",
                     &test.kind.to_string(),

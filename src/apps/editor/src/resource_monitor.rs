@@ -1,11 +1,13 @@
 //! What the GPU, the cache store and the process hold, sampled once a second
-//! all session long: the `gpu.resources` window draws it now and over time,
-//! `runtime.read_resources` answers with it, and the log gets a sample a
-//! minute, so a leak in a long show reads as a rising line.
+//! all session long, the last hour kept: the `runtime.resources` window draws
+//! it now and over time, `runtime.read_resources` answers with it, and with
+//! `log.verbose` the log gets a sample a minute, so a leak in a long show
+//! reads as a rising line.
 
-use runtime::{CacheReport, GpuResourceReport, MemoryBytes, Runtime};
+use runtime::{HeldResources, Runtime};
 use std::collections::VecDeque;
 use std::time::Duration;
+use utils::in_mebibytes;
 use web_time::Instant;
 
 /// An hour of samples, one a second.
@@ -15,13 +17,10 @@ const LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ResourceSample {
-    /// Since the session began.
-    pub at_in_seconds: f64,
-    pub gpu: GpuResourceReport,
-    pub cache: CacheReport,
-    pub cache_bytes: MemoryBytes,
-    /// The process's resident memory, where the OS tells it.
-    pub resident_bytes: Option<u64>,
+    pub since_start_in_seconds: f64,
+    pub held: HeldResources,
+    /// The process's resident memory, `None` where the OS would not tell.
+    pub process_resident_bytes: Option<u64>,
 }
 
 pub struct ResourceMonitor {
@@ -52,28 +51,16 @@ impl ResourceMonitor {
         }
         self.last_sampled = Some(now);
         let sample = ResourceSample {
-            at_in_seconds: (now - self.started).as_secs_f64(),
-            gpu: runtime.gpu_resource_report(),
-            cache: runtime.cache_report(),
-            cache_bytes: runtime.cache_bytes_in_use(),
-            resident_bytes: machine_info::resident_bytes(),
+            since_start_in_seconds: (now - self.started).as_secs_f64(),
+            held: runtime.held_resources(),
+            process_resident_bytes: process_resident_bytes(),
         };
         if self
             .last_logged
             .is_none_or(|last| now - last >= LOG_INTERVAL)
         {
             self.last_logged = Some(now);
-            tracing::debug!(
-                "resources: {} textures ({} MiB), {} buffers ({} MiB), cache store {} MiB on the GPU and {} MiB in RAM in {} entries, process {} MiB",
-                sample.gpu.textures,
-                sample.gpu.texture_bytes >> 20,
-                sample.gpu.buffers,
-                sample.gpu.buffer_bytes >> 20,
-                sample.cache_bytes.vram >> 20,
-                sample.cache_bytes.ram >> 20,
-                sample.cache.entries,
-                sample.resident_bytes.unwrap_or(0) >> 20,
-            );
+            log_sample(&sample);
         }
         if self.samples.len() == KEPT_SAMPLES {
             self.samples.pop_front();
@@ -88,4 +75,34 @@ impl ResourceMonitor {
     pub fn samples(&self) -> &VecDeque<ResourceSample> {
         &self.samples
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn process_resident_bytes() -> Option<u64> {
+    machine_info::process_resident_bytes().ok()
+}
+
+/// A browser tells a page nothing of its process.
+#[cfg(target_arch = "wasm32")]
+fn process_resident_bytes() -> Option<u64> {
+    None
+}
+
+fn log_sample(sample: &ResourceSample) {
+    let (gpu, cache) = (&sample.held.gpu, &sample.held.cache);
+    let process = sample
+        .process_resident_bytes
+        .map_or("unknown".to_owned(), |bytes| {
+            format!("{:.0} MiB", in_mebibytes(bytes))
+        });
+    tracing::debug!(
+        "resources: {} textures ({:.0} MiB), {} buffers ({:.0} MiB), cache store {:.0} MiB on the GPU and {:.0} MiB in RAM in {} entries, process {process}",
+        gpu.textures,
+        in_mebibytes(gpu.texture_bytes),
+        gpu.buffers,
+        in_mebibytes(gpu.buffer_bytes),
+        in_mebibytes(cache.bytes.vram),
+        in_mebibytes(cache.bytes.ram),
+        cache.entries,
+    );
 }

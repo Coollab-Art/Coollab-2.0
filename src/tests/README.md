@@ -42,6 +42,9 @@ cargo run -p tests -- --refs-override refs-gltf --group core
 # Verbose output (prints each passing test)
 cargo run -p tests -- --verbose
 
+# What the runtime counted making each frame: copies, uploads, ops run (see `counters`)
+cargo run -p tests -- --group atomic --print-counters
+
 # Each test on an empty cache store. By default all tests share one, which checks on
 # every run that a cache hit never changes a pixel: --isolated bisects a failure that
 # depends on which tests ran before
@@ -272,13 +275,14 @@ All fields are optional:
   `Evictions` - and a counter left out is not checked. A variant declaring any
   runs on an empty cache store, so its counts never depend on the tests before
   it; a count that differs fails the frame, naming the op kinds that counted.
-  `--print-counters` prints what every frame counted. When to declare one:
-  `guidelines/testing.md`.
+  `--print-counters` prints what every frame counted (each variant then runs on
+  an empty store). When to declare one: `guidelines/testing.md`.
 - `soak`: makes the frames before each of `frames` a soak - `every` frames, a
   cycle begins, setting the next of its `variables` and of its `sizes`
   (`[width, height]`), and restarting the simulation with `restart: true` - and
-  fails when what the runtime holds (live textures and buffers, their bytes, the
-  cache store's VRAM) peaks higher in the soak's second half than in its first.
+  fails when anything the runtime holds (its GPU objects and their bytes, its
+  cache store's entries and bytes) peaks higher in the soak's second half than
+  in its first. A soak runs on an empty cache store.
   Soaks live in the `_extras_soak` groups: minutes each, so out of the everyday
   run.
 
@@ -379,7 +383,7 @@ A green line there is a strong hint, not the whole rule - a test can pass while 
 
 Tests that are correct but **too slow to run every time** - today the model
 kind's `_extras_with_refs` / `_extras_with_no_refs`, which add about 4 minutes to a
-run (see *Benchmark* for where that time actually goes - it isn't the
+run, and the graph kind's `_extras_soak` (see *Benchmark* for where that time actually goes - it isn't the
 assets). This is a **naming convention only**: they run like any other group, and
 you keep them out of the everyday loop yourself:
 

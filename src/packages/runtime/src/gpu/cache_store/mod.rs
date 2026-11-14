@@ -122,13 +122,20 @@ impl MemoryBytes {
     const ZERO: Self = Self { vram: 0, ram: 0 };
 }
 
-/// What the store holds, for whoever watches it grow: the resources window,
-/// `runtime.read_resources`.
+impl Default for MemoryBytes {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+/// What the store holds, by kind of output.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct CacheReport {
     /// The outputs its entries publish, by their kind (`Image`, `Shader`...).
     pub outputs_by_kind: BTreeMap<&'static str, OutputsOfKind>,
     pub entries: u64,
+    /// What its allocations take on the GPU, and its entries in RAM.
+    pub bytes: MemoryBytes,
     /// What is expensive to build and cheap to keep: pipelines, plans.
     pub memos: u64,
     /// Textures and buffers no one uses, kept for the next of their spec.
@@ -191,7 +198,10 @@ impl CacheStore {
     }
 
     pub fn report(&self) -> CacheReport {
-        let mut report = CacheReport::default();
+        let mut report = CacheReport {
+            bytes: self.bytes_in_use(),
+            ..CacheReport::default()
+        };
         {
             let keyed = lock(&self.keyed);
             report.entries = keyed.entries.len() as u64;
@@ -201,15 +211,22 @@ impl CacheStore {
                 .values()
                 .flat_map(|entry| &entry.outputs.outputs)
             {
-                let outputs = report.outputs_by_kind.entry(data.into()).or_default();
+                // The variant's name (`strum::IntoStaticStr`).
+                let outputs = report
+                    .outputs_by_kind
+                    .entry(<&'static str>::from(data))
+                    .or_default();
                 outputs.count += 1;
                 outputs.ram_bytes += data.cpu_bytes();
             }
         }
         let pool = lock(&self.pool);
-        let count = |lists: usize| lists as u64;
-        report.free_textures = count(pool.free_textures.values().map(VecDeque::len).sum());
-        report.free_buffers = count(pool.free_buffers.values().map(VecDeque::len).sum());
+        report.free_textures = pool
+            .free_textures
+            .values()
+            .map(VecDeque::len)
+            .sum::<usize>() as u64;
+        report.free_buffers = pool.free_buffers.values().map(VecDeque::len).sum::<usize>() as u64;
         report
     }
 

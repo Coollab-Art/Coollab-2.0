@@ -3,8 +3,9 @@
 //! of thousands of frames, in which nothing may pile up.
 
 use crate::Result;
+use crate::graph_tests::switcher::selects_scene;
 use compiler::data_graph::ErasedDataNode;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    super::super::switcher::selects_scene::test()
+    selects_scene::test()
 }

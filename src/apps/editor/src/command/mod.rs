@@ -406,7 +406,7 @@ pub struct CommandContext<'a> {
     pub scope_recordings: &'a mut ScopeRecordings,
     /// What the GPU, the cache and the process hold, sampled, for
     /// `runtime.read_resources`.
-    pub resources: &'a ResourceMonitor,
+    pub resource_monitor: &'a ResourceMonitor,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
     /// Restart the preview once this frame's commands have run.
@@ -453,7 +453,7 @@ impl<'a> CommandContext<'a> {
         errors: &'a mut Errors,
         log: Option<&'a LogSession>,
         scope_recordings: &'a mut ScopeRecordings,
-        resources: &'a ResourceMonitor,
+        resource_monitor: &'a ResourceMonitor,
         ui: &'a mut egui::Ui,
         projects: &'a mut Projects,
         origins: &'a Origins,
@@ -477,7 +477,7 @@ impl<'a> CommandContext<'a> {
             errors,
             log,
             scope_recordings,
-            resources,
+            resource_monitor,
             recompile_requested: false,
             restart_requested: false,
             window_captures: Vec::new(),
