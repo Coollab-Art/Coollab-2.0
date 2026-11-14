@@ -36,9 +36,7 @@ pub fn median_absolute_deviation(samples: &[f64]) -> Option<f64> {
 /// The smallest sample with at least a `fraction` share of the samples at or
 /// below it.
 pub fn quantile(samples: &[f64], fraction: f64) -> Option<f64> {
-    let sorted = sorted(samples);
-    let rank = utils::quantile_rank(fraction, sorted.len() as u64);
-    sorted.get(usize::try_from(rank).ok()? - 1).copied()
+    utils::quantile_of_sorted(&sorted(samples), fraction)
 }
 
 /// A confidence interval: where the true value lies, at the level it was

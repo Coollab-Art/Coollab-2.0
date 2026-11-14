@@ -70,8 +70,9 @@ impl CallPath {
         self.last.as_deref()
     }
 
-    /// The node that placed the route's outermost placed call: who a user
-    /// charges the route's work to. `None` for a route no node placed.
+    /// The node that placed the outermost placed call on this route: the
+    /// node the route's work counts against. `None` when no node placed any
+    /// call on it.
     pub fn outermost_placed_by(&self) -> Option<AuthoredId> {
         let mut outermost = None;
         let mut path = self;
@@ -289,7 +290,8 @@ impl SimulationState {
 
 /// Whether a pull is a step, which may change the simulation's state, or a
 /// render, which only reads it (`223-Step and Render.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum PullKind {
     Step,
     Render,

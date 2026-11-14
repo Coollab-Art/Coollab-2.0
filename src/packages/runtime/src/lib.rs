@@ -57,7 +57,7 @@ pub use jobs::{
     Live, LiveEvaluation, PendingJobs, Placeholder, Spawn,
 };
 pub use op_profiler::{
-    NodeCost, OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullProfile,
+    NodeCost, OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullProfile,
 };
 pub use operations::prelude::OperationKind;
 pub use output::{Output, PresentOutcome, PreviewRect};

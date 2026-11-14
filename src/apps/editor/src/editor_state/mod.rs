@@ -41,6 +41,7 @@ use winit::window::Window;
 use coollab_scenes::SceneLibrary;
 use profiler::ScopeRecorder;
 use runtime::{Runtime, Simulation, system_blackboard};
+use std::time::Duration;
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 use web_time::Instant;
@@ -231,6 +232,9 @@ pub struct EditorState {
     preview_captures: PreviewCaptures,
     /// What the preview's ops and nodes cost, every frame.
     preview_profile: PreviewProfile,
+    /// One refresh of the display the window is on, and when it was asked:
+    /// what a node's badge is a share of.
+    frame_budget: (Duration, Option<Instant>),
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -441,6 +445,7 @@ impl EditorState {
             resource_monitor: ResourceMonitor::new(),
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
+            frame_budget: (Duration::from_secs_f64(1.0 / 60.0), None),
             command_log: CommandLog::default(),
             device,
             queue,

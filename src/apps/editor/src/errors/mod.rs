@@ -71,8 +71,6 @@ pub enum StatusKey {
     /// offered: on every node running it.
     Origin(SceneId),
     HttpServer,
-    /// The preview's GPU timing failed: its frames go on, untimed.
-    Profiling,
 }
 
 /// An error as the sink keeps it.

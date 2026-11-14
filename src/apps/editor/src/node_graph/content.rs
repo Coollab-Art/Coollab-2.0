@@ -30,13 +30,13 @@ pub struct GraphContent<'a> {
     node_errors: BTreeMap<NodeId, String>,
     /// The node an error toast points at while the pointer is on it.
     highlighted: Option<NodeId>,
-    /// Each node's time, for its badge, while `graph.show_performance` is on.
-    performance: Option<NodePerformance<'a>>,
+    /// What each node's badge reads, while `graph.show_performance` is on.
+    performance_badges: Option<PerformanceBadges<'a>>,
 }
 
-/// What a node's performance badge reads.
+/// What the nodes' performance badges read.
 #[derive(Clone, Copy)]
-pub struct NodePerformance<'a> {
+pub struct PerformanceBadges<'a> {
     pub profile: &'a PreviewProfile,
     /// The time a frame has on the display: what the badge is a share of.
     pub frame_budget: Duration,
@@ -49,7 +49,7 @@ impl<'a> GraphContent<'a> {
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
         highlighted: Option<NodeId>,
-        performance: Option<NodePerformance<'a>>,
+        performance_badges: Option<PerformanceBadges<'a>>,
     ) -> Self {
         Self {
             document,
@@ -57,7 +57,7 @@ impl<'a> GraphContent<'a> {
             commands,
             node_errors,
             highlighted,
-            performance,
+            performance_badges,
         }
     }
 }
@@ -137,10 +137,10 @@ impl NodeContent for GraphContent<'_> {
                 )
                 .on_hover_text(what.as_str());
             }
-            if let Some(performance) = &self.performance
-                && let Some(timing) = performance.profile.node_timing(id.authored_id())
+            if let Some(badges) = &self.performance_badges
+                && let Some(timing) = badges.profile.node_timing(id.authored_id())
             {
-                show_performance_badge(ui, timing, performance.frame_budget);
+                show_performance_badge(ui, timing, badges.frame_budget);
             }
             if !outdated.is_empty()
                 && ui
@@ -195,16 +195,19 @@ fn pin_color_for(data_type: &DataType) -> Color32 {
     }
 }
 
-/// "4.0 ms · 25%": the node's typical time, and its share of a frame. A node
-/// whose slow frames take more than twice its typical one gets a mark, and
-/// says how slow.
+/// "4.0 ms - 25%": the node's typical time, and its share of a frame. A node
+/// whose slow frames take more than twice its typical one, and noticeably
+/// longer, gets a mark, and says how slow.
 fn show_performance_badge(ui: &mut Ui, timing: NodeTiming, frame_budget: Duration) {
     let budget_in_milliseconds = frame_budget.as_secs_f64() * 1000.0;
     let share = |milliseconds: f64| milliseconds / budget_in_milliseconds * 100.0;
     let typical = timing.typical_in_milliseconds;
-    let is_irregular = timing.slow_in_milliseconds > 2.0 * typical;
+    // A node served from the cache takes next to nothing: its jitter is no
+    // irregularity worth a mark.
+    let is_irregular =
+        timing.slow_in_milliseconds > 2.0 * typical && timing.slow_in_milliseconds - typical > 0.1;
     let text = format!(
-        "{typical:.1} ms · {:.0}%{}",
+        "{typical:.1} ms - {:.0}%{}",
         share(typical),
         if is_irregular { " !" } else { "" }
     );
@@ -220,7 +223,7 @@ fn show_performance_badge(ui: &mut Ui, timing: NodeTiming, frame_budget: Duratio
     );
     if is_irregular {
         hover += &format!(
-            " Sometimes up to {:.1} ms · {:.0}%.",
+            " Sometimes up to {:.1} ms - {:.0}%.",
             timing.slow_in_milliseconds,
             share(timing.slow_in_milliseconds)
         );

@@ -262,7 +262,7 @@ impl Bench {
                     .map(|kind| {
                         profiler
                             .latest(*kind)
-                            .and_then(|profile| profile.total_gpu_time)
+                            .and_then(|profile| profile.gpu_time.timed())
                     })
                     .sum::<Option<Duration>>()
             }

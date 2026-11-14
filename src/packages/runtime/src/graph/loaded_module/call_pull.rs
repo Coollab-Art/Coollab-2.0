@@ -786,6 +786,10 @@ impl<'a> CallPull<'a> {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
                 outcome: pulled.outcome(),
+                placed_by: self.path.outermost_placed_by().or(match operation {
+                    Operation::Call(OpCall { placed_by, .. }) => *placed_by,
+                    _ => None,
+                }),
                 self_cpu_time: pulled.self_cpu_time,
                 // Back a frame or two later (`Runtime::poll_profiles`).
                 gpu_time: None,

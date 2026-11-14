@@ -408,7 +408,7 @@ pub struct CommandContext<'a> {
     /// What the GPU, the cache and the process hold, sampled, for
     /// `runtime.read_resources`.
     pub resource_monitor: &'a ResourceMonitor,
-    /// What the preview's ops and nodes cost, for `profiler.read_op_profile`.
+    /// What the preview's ops and nodes cost, for `profiler.read_preview_costs`.
     pub preview_profile: &'a PreviewProfile,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,

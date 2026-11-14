@@ -2,10 +2,11 @@ use super::place;
 use crate::command::CommandCompletion;
 use crate::command::commands::debug_options::Set;
 use crate::command::commands::profiler::{
-    ReadOpProfile, ReadScopeTimings, StartRecording, StopRecording, StopRecordingAndWriteTrace,
+    ReadPreviewCosts, ReadScopeTimings, StartRecording, StopRecording, StopRecordingAndWriteTrace,
 };
-use crate::debug_options::{PROFILER_SCOPE_TIMINGS, RUNTIME_MODULE, SHOW_PERFORMANCE};
+use crate::debug_options::{PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS, SHOW_PERFORMANCE};
 use crate::test_harness::TestEditor;
+use egui_kittest::kittest::Queryable;
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })
@@ -101,10 +102,18 @@ fn closing_the_window_leaves_the_commands_recording_running() {
 fn the_op_profile_answers_the_previews_ops_and_nodes() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", egui::Pos2::ZERO);
-    for _ in 0..10 {
+    // The GPU times come back a few frames late.
+    let mut profile = serde_json::Value::Null;
+    for _ in 0..100 {
         editor.step();
+        profile = editor.run_command_json(ReadPreviewCosts);
+        if profile["nodes"]
+            .as_array()
+            .is_some_and(|nodes| !nodes.is_empty())
+        {
+            break;
+        }
     }
-    let profile = editor.run_command_json(ReadOpProfile);
     assert!(
         profile["ops"].as_array().is_some_and(|ops| !ops.is_empty()),
         "{profile}"
@@ -119,10 +128,10 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
 
 /// The module inspector and the graph's badges draw from the same profile.
 #[test]
-fn the_module_inspector_and_the_performance_badges_draw() {
+fn the_op_profile_window_and_the_performance_badges_draw() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", egui::Pos2::ZERO);
-    for id in [RUNTIME_MODULE.id, SHOW_PERFORMANCE.id] {
+    for id in [PROFILER_OP_PROFILE.id, SHOW_PERFORMANCE.id] {
         editor
             .run_command(Set {
                 id: id.to_owned(),
@@ -130,7 +139,15 @@ fn the_module_inspector_and_the_performance_badges_draw() {
             })
             .unwrap();
     }
-    for _ in 0..10 {
+    // The GPU times come back a few frames late.
+    for _ in 0..100 {
         editor.step();
+        if editor.ui().query_by_label_contains(" ms - ").is_some() {
+            break;
+        }
     }
+    assert!(
+        editor.ui().query_by_label_contains(" ms - ").is_some(),
+        "the node's badge reads its time"
+    );
 }

@@ -128,6 +128,13 @@ pub fn quantile_rank(fraction: f64, count: u64) -> u64 {
     ((fraction.clamp(0.0, 1.0) * count as f64).ceil() as u64).max(1)
 }
 
+/// The `fraction`-quantile of `sorted`, which is in increasing order, by
+/// [`quantile_rank`]'s rule. `None` for no value.
+pub fn quantile_of_sorted(sorted: &[f64], fraction: f64) -> Option<f64> {
+    let rank = usize::try_from(quantile_rank(fraction, sorted.len() as u64)).ok()?;
+    sorted.get(rank.checked_sub(1)?).copied()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

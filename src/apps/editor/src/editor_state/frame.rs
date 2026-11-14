@@ -18,7 +18,7 @@ use crate::debug_options::{
 use crate::errors::{StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::import_prompt::show_large_import_prompt;
-use crate::node_graph::{NodeGraphState, NodePerformance};
+use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::nodes_menu::show_nodes_menu_modal;
 use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
@@ -34,6 +34,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
 use utils::Error;
+use web_time::Instant;
 
 /// How much of a frame the Main lane may take. Arbitrary: enough to apply a
 /// few results, too little to be felt.
@@ -66,6 +67,7 @@ impl EditorState {
             );
         }
 
+        self.refresh_frame_budget();
         self.resource_monitor.sample_if_due(
             &self.gpu_lane.runtime,
             debug_options::RUNTIME_RESOURCES.is_on(),
@@ -188,9 +190,9 @@ impl EditorState {
         let scope_recordings = &mut self.scope_recordings;
         let resource_monitor = &self.resource_monitor;
         let preview_profile = &self.preview_profile;
-        let node_performance = SHOW_PERFORMANCE.is_on().then(|| NodePerformance {
+        let performance_badges = SHOW_PERFORMANCE.is_on().then_some(PerformanceBadges {
             profile: preview_profile,
-            frame_budget: frame_budget(self.dialog_parent.as_deref()),
+            frame_budget: self.frame_budget.0,
         });
         let preview_captures = &mut self.preview_captures;
         let command_log = &mut self.command_log;
@@ -254,7 +256,7 @@ impl EditorState {
             origins,
             frames_per_second,
             busy,
-            node_performance,
+            performance_badges,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)
@@ -626,13 +628,27 @@ fn show_clipboard_menu(
     command_button::<commands::graph::Duplicate>(ui, commands, Button::new("Duplicate"));
 }
 
-/// The time a frame has on the display the editor shows on: what a node's
-/// time is a share of. 60 Hz when the display does not say.
-fn frame_budget(window: Option<&winit::window::Window>) -> std::time::Duration {
-    let millihertz = window
-        .and_then(winit::window::Window::current_monitor)
-        .and_then(|monitor| monitor.refresh_rate_millihertz())
-        .filter(|millihertz| *millihertz > 0)
-        .unwrap_or(60_000);
-    std::time::Duration::from_secs_f64(1000.0 / f64::from(millihertz))
+impl EditorState {
+    /// Asks the display its refresh rate at most once a second, and only
+    /// while the badges show: a query of the OS each time.
+    fn refresh_frame_budget(&mut self) {
+        const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+        let (_, measured) = self.frame_budget;
+        if !SHOW_PERFORMANCE.is_on()
+            || measured.is_some_and(|measured| measured.elapsed() < REFRESH_INTERVAL)
+        {
+            return;
+        }
+        let millihertz = self
+            .dialog_parent
+            .as_deref()
+            .and_then(winit::window::Window::current_monitor)
+            .and_then(|monitor| monitor.refresh_rate_millihertz())
+            .filter(|millihertz| *millihertz > 0)
+            .unwrap_or(60_000);
+        self.frame_budget = (
+            Duration::from_secs_f64(1000.0 / f64::from(millihertz)),
+            Some(Instant::now()),
+        );
+    }
 }

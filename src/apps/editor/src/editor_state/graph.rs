@@ -29,7 +29,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, Result, ResultExt, internal_error, user_error};
+use utils::{Error, Result, internal_error, user_error};
 use variables::prelude::VariableStore;
 use web_time::Instant;
 
@@ -377,7 +377,7 @@ impl EditorState {
         // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own (`236-GPU Captures.md`).
         let frame_capture = self.preview_captures.before_frame(runtime);
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
-        let profiler = self.preview_profile.profiler();
+        let profiler = self.preview_profile.profiler_mut();
         let stepped = runtime.step::<Live>(
             simulation,
             blackboard,
@@ -388,11 +388,11 @@ impl EditorState {
             runtime.render::<Live>(simulation, blackboard, render_size, Some(profiler))
         });
         self.preview_captures.after_frame(runtime, frame_capture);
-        let profiled = self
-            .preview_profile
-            .after_frame(runtime, simulation.module())
-            .context("timing the preview");
-        self.errors.set_status_from(StatusKey::Profiling, profiled);
+        // A one-off: the frames go on, untimed.
+        if let Err(error) = self.preview_profile.after_frame(runtime) {
+            self.errors
+                .report(error.context("timing the preview"), None);
+        }
         let loading = matches!(rendered, Ok(LiveEvaluation::Loading(_)));
         self.preview_loading_since =
             loading.then(|| self.preview_loading_since.unwrap_or_else(Instant::now));

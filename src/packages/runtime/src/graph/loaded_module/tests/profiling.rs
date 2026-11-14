@@ -1,6 +1,8 @@
 use super::*;
 use crate::operations::AuthoredId;
-use crate::{Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind, PullProfile};
+use crate::{
+    Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind, PullGpuTime, PullProfile,
+};
 
 fn outcome_of(samples: &[OpSample], op: usize) -> OpOutcome {
     samples
@@ -167,7 +169,7 @@ fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
 fn each_placed_scene_costs_its_node() {
     let module = super::carry_over::placing(&[11, 22], 2);
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(module.clone()).unwrap();
+    let mut simulation = runtime.instantiate(module).unwrap();
     let mut profiler = OpProfiler::new();
     let samples = profiled_step(
         &mut runtime,
@@ -181,15 +183,31 @@ fn each_placed_scene_costs_its_node() {
         kind: PullKind::Step,
         samples,
         total_cpu_time: std::time::Duration::ZERO,
-        total_gpu_time: None,
+        gpu_time: PullGpuTime::Untimed,
     };
-    let costs = profile.cost_by_node(&module);
+    let costs = profile.cost_by_node();
     assert_eq!(
         costs.keys().copied().collect::<Vec<_>>(),
         [AuthoredId(11), AuthoredId(22)]
     );
-    assert!(
-        costs.values().all(|cost| cost.ops_executed > 0),
-        "{costs:?}"
-    );
+    // Each node's own call op, in the entry, is its, as are its scene's ops.
+    for node in [AuthoredId(11), AuthoredId(22)] {
+        let placed: Vec<&OpSample> = profile
+            .samples
+            .iter()
+            .filter(|sample| sample.placed_by == Some(node))
+            .collect();
+        assert!(
+            placed
+                .iter()
+                .any(|sample| sample.kind == OperationKind::Call),
+            "{placed:?}"
+        );
+        assert!(
+            placed
+                .iter()
+                .any(|sample| sample.kind != OperationKind::Call),
+            "{placed:?}"
+        );
+    }
 }

@@ -9,7 +9,7 @@ use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
 use crate::image_data::{ImageData, PendingReadback};
 use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, PullJobs, Spawn};
-use crate::op_profiler::{OpProfiler, OpSamples};
+use crate::op_profiler::{OpProfiler, OpSamples, PullGpuTime};
 use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
@@ -606,12 +606,16 @@ impl Runtime {
             outcome
         });
         if let (Some(profiler), Some(op_samples), Some(started)) = (profiler, op_samples, started) {
-            let index = profiler.record(kind, op_samples.samples, started.elapsed());
             // Not after a failed frame: its timestamps may never have been
             // resolved, and the slot holds an earlier pull's.
-            if let Some(timer) = finished_timer
-                && result.is_ok()
-            {
+            let timer = finished_timer.filter(|_| result.is_ok());
+            let gpu_time = if timer.is_some() {
+                PullGpuTime::Awaiting
+            } else {
+                PullGpuTime::Untimed
+            };
+            let index = profiler.record(kind, op_samples.samples, started.elapsed(), gpu_time);
+            if let Some(timer) = timer {
                 profiler.read_back_timestamps(timer, index, kind);
             }
         }

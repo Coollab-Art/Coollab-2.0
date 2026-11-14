@@ -12,9 +12,10 @@ use std::time::Duration;
 
 /// The passes a pull can time; the passes past it go untimed.
 const MAX_TIMED_PASSES_PER_PULL: u32 = 1024;
-/// Pulls whose timestamps can be on their way back at once: one being read
-/// back while the next ones run.
-const SLOTS: usize = 3;
+/// Pulls whose timestamps can be on their way back at once: a frame is two
+/// pulls, a step and its render, whose times come back two or three frames
+/// later. A pull finding no free slot goes untimed.
+const SLOTS: usize = 8;
 const BYTES_PER_TIMESTAMP: u64 = 8;
 
 /// The bytes the begin and end timestamps of `passes` passes take.
@@ -50,7 +51,7 @@ pub(crate) struct GpuTiming {
     #[derivative(Debug = "ignore")]
     slots: Vec<Slot>,
     /// The pulls that opened no pass: they took no GPU time, known at once.
-    passless: Vec<(u64, PullKind)>,
+    passless_pulls: Vec<(u64, PullKind)>,
 }
 
 struct Slot {
@@ -130,7 +131,7 @@ impl GpuTiming {
             generation: gpu.generation,
             period_in_nanoseconds: f64::from(gpu.queue.get_timestamp_period()),
             slots,
-            passless: Vec::new(),
+            passless_pulls: Vec::new(),
         }))
     }
 
@@ -155,14 +156,15 @@ impl GpuTiming {
         })
     }
 
-    /// Starts reading back `timer`'s timestamps: once the frame that
-    /// resolved them was submitted.
-    pub(crate) fn read_back(&mut self, timer: FrameTimer, pull_index: u64, kind: PullKind) {
+    /// Ends the timing of a pull: starts reading back `timer`'s timestamps,
+    /// or, for a pull that opened no pass, notes it took no GPU time. Call
+    /// once the frame that resolved them was submitted.
+    pub(crate) fn finish_pull(&mut self, timer: FrameTimer, pull_index: u64, kind: PullKind) {
         let Some(slot) = self.slots.get_mut(timer.slot) else {
             return;
         };
         if timer.pass_ops.is_empty() {
-            self.passless.push((pull_index, kind));
+            self.passless_pulls.push((pull_index, kind));
             return;
         }
         let map_state = Arc::new(AtomicU8::new(MapState::Waiting as u8));
@@ -188,12 +190,13 @@ impl GpuTiming {
         });
     }
 
-    /// What the pulls whose timestamps came back took, and the first failure
-    /// to read one back. Never waits.
+    /// What the finished pulls took - those whose timestamps came back, and
+    /// those that opened no pass - and the first failure to read one back.
+    /// Never waits.
     pub(crate) fn take_finished(&mut self) -> (Vec<GpuTimes>, Option<Error>) {
         let period = self.period_in_nanoseconds;
         let mut finished: Vec<GpuTimes> = self
-            .passless
+            .passless_pulls
             .drain(..)
             .map(|(pull_index, kind)| GpuTimes {
                 pull_index,

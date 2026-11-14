@@ -1,11 +1,11 @@
 #[cfg(debug_assertions)]
 use super::EGUI_DEBUG_ON_HOVER;
+use super::profiler_op_profile::show_profiler_op_profile;
 use super::profiler_scope_timings::show_profiler_scope_timings;
-use super::runtime_module::show_runtime_module;
 use super::runtime_resources::show_runtime_resources;
 use super::tasks_monitor::show_tasks_monitor;
 use super::{
-    EGUI_INSPECTION, PROFILER_SCOPE_TIMINGS, RUNTIME_MODULE, RUNTIME_RESOURCES, TASKS_MONITOR,
+    EGUI_INSPECTION, PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS, RUNTIME_RESOURCES, TASKS_MONITOR,
     label,
 };
 use crate::command::CommandQueue;
@@ -41,8 +41,10 @@ pub fn show_debug_views(
     show_window(&RUNTIME_RESOURCES, ctx, commands, |ui, _| {
         show_runtime_resources(ui, resource_monitor);
     });
-    show_window(&RUNTIME_MODULE, ctx, commands, |ui, _| {
-        egui::ScrollArea::both().show(ui, |ui| show_runtime_module(ui, preview_profile, document));
+    show_window(&PROFILER_OP_PROFILE, ctx, commands, |ui, _| {
+        egui::ScrollArea::both().show(ui, |ui| {
+            show_profiler_op_profile(ui, preview_profile, document)
+        });
     });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {

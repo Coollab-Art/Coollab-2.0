@@ -13,9 +13,9 @@ pub use gpu_timing::PassTimestamps;
 
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{CallPath, PullKind};
+use crate::operations::AuthoredId;
 use crate::operations::FunctionId;
 use crate::operations::prelude::OperationKind;
-use crate::operations::{AuthoredId, Module, OpCall};
 use crate::prelude::*;
 use gpu_timing::{GpuTimes, GpuTiming};
 use std::collections::{BTreeMap, VecDeque};
@@ -43,15 +43,18 @@ pub struct OpCallId {
 }
 
 /// What became of an op in one pull.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum OpOutcome {
     /// It ran, or took its job's result.
     Executed,
     /// Its output was needed and at hand, from the store or an earlier
     /// pull: it did not run.
+    #[strum(serialize = "cache hit")]
     CacheHit,
     /// Its job, or one it depends on, is not done: what the user sees is
     /// still loading, not fast.
+    #[strum(serialize = "loading")]
     Pending,
     /// It failed, or something it reads did.
     Failed,
@@ -66,11 +69,15 @@ pub struct OpSample {
     pub id: OpCallId,
     pub kind: OperationKind,
     pub outcome: OpOutcome,
+    /// The node it serves: the node that placed the outermost placed call
+    /// on its path, or that placed it, for a call op no call holds. `None`
+    /// for the plumbing between the nodes.
+    pub placed_by: Option<AuthoredId>,
     /// The time in its `execute`, the calls it makes left out; zero unless it
     /// ran.
     pub self_cpu_time: Duration,
-    /// The time its own passes took: `None` until they come back, and on a
-    /// GPU without timestamps.
+    /// The time its own passes took, zero for an op that opened none: `None`
+    /// until they come back, and in a pull that is not timed.
     pub gpu_time: Option<Duration>,
 }
 
@@ -83,48 +90,52 @@ pub struct PullProfile {
     pub samples: Vec<OpSample>,
     /// The whole pull, what runs between the ops included.
     pub total_cpu_time: Duration,
-    /// Every pass of the pull, an op's or not: `None` until they come back.
-    pub total_gpu_time: Option<Duration>,
+    /// Every pass of the pull, an op's or not.
+    pub gpu_time: PullGpuTime,
 }
 
-/// What one node placed in a module's entry cost in one pull: its call, and
-/// every op of the functions it calls.
+/// A pull's GPU time, which comes back a frame or two after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PullGpuTime {
+    /// On its way back.
+    Awaiting,
+    Timed(Duration),
+    /// It never comes: a device without timestamps, no free slot to time
+    /// the pull with, a failed pull or a lost device.
+    Untimed,
+}
+
+impl PullGpuTime {
+    pub fn timed(self) -> Option<Duration> {
+        match self {
+            Self::Timed(time) => Some(time),
+            Self::Awaiting | Self::Untimed => None,
+        }
+    }
+}
+
+/// What one node cost in one pull: its call, and every op of the functions
+/// it calls.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct NodeCost {
     pub cpu_time: Duration,
-    /// `None` when none of its passes' times came back.
+    /// `None` until the pull's GPU times come back, and in a pull not timed.
     pub gpu_time: Option<Duration>,
-    pub ops_executed: usize,
 }
 
 impl PullProfile {
-    /// What each node placed in `module`'s entry cost this pull. The ops no
-    /// node placed - the plumbing between the nodes - are left out.
-    pub fn cost_by_node(&self, module: &Module) -> BTreeMap<AuthoredId, NodeCost> {
+    /// What each node cost this pull (`OpSample::placed_by`); the plumbing
+    /// between the nodes is left out.
+    pub fn cost_by_node(&self) -> BTreeMap<AuthoredId, NodeCost> {
         let mut costs: BTreeMap<AuthoredId, NodeCost> = BTreeMap::new();
         for sample in &self.samples {
-            let node = sample.id.call_path.outermost_placed_by().or_else(|| {
-                // The call op itself, in the entry.
-                match module
-                    .function(sample.id.function)
-                    .ok()?
-                    .operations
-                    .get(sample.id.op.0)
-                {
-                    Some(Operation::Call(OpCall { placed_by, .. })) => *placed_by,
-                    _ => None,
-                }
-            });
-            let Some(node) = node else {
+            let Some(node) = sample.placed_by else {
                 continue;
             };
             let cost = costs.entry(node).or_default();
             cost.cpu_time += sample.self_cpu_time;
             if let Some(gpu_time) = sample.gpu_time {
                 *cost.gpu_time.get_or_insert(Duration::ZERO) += gpu_time;
-            }
-            if sample.outcome == OpOutcome::Executed {
-                cost.ops_executed += 1;
             }
         }
         costs
@@ -220,7 +231,7 @@ impl OpProfiler {
         self.profiles(kind)
             .iter()
             .rev()
-            .find(|profile| profile.total_gpu_time.is_some())
+            .find(|profile| profile.gpu_time.timed().is_some())
     }
 
     /// Why GPU timing last failed, since this was last called: the pulls
@@ -270,6 +281,16 @@ impl OpProfiler {
             GpuTimingState::Ready(timing) => !timing.is_for(gpu),
         };
         if is_stale {
+            // What the replaced timing had on its way back never comes.
+            for profile in self
+                .step_profiles
+                .iter_mut()
+                .chain(&mut self.render_profiles)
+            {
+                if profile.gpu_time == PullGpuTime::Awaiting {
+                    profile.gpu_time = PullGpuTime::Untimed;
+                }
+            }
             self.gpu = match GpuTiming::new(gpu, store) {
                 Ok(Some(timing)) => GpuTimingState::Ready(timing),
                 Ok(None) => GpuTimingState::Unsupported(gpu.generation),
@@ -293,7 +314,7 @@ impl OpProfiler {
     /// numbered `index`: call once its frame is submitted.
     pub(crate) fn read_back_timestamps(&mut self, timer: FrameTimer, index: u64, kind: PullKind) {
         if let GpuTimingState::Ready(timing) = &mut self.gpu {
-            timing.read_back(timer, index, kind);
+            timing.finish_pull(timer, index, kind);
         }
     }
 
@@ -320,19 +341,21 @@ impl OpProfiler {
             .iter_mut()
             .find(|profile| profile.index == times.pull_index)
         {
-            profile.total_gpu_time = Some(times.total);
+            profile.gpu_time = PullGpuTime::Timed(times.total);
             for sample in &mut profile.samples {
-                sample.gpu_time = times.by_op.get(&sample.id).copied();
+                sample.gpu_time = Some(times.by_op.get(&sample.id).copied().unwrap_or_default());
             }
         }
     }
 
     /// Keeps a pull's samples, and returns the index it numbered the pull.
+    /// `gpu_time` is `Awaiting` when its timestamps will be read back.
     pub(crate) fn record(
         &mut self,
         kind: PullKind,
         samples: Vec<OpSample>,
         total_cpu_time: Duration,
+        gpu_time: PullGpuTime,
     ) -> u64 {
         let index = self.profiled_pulls;
         self.profiled_pulls += 1;
@@ -361,7 +384,7 @@ impl OpProfiler {
             kind,
             samples,
             total_cpu_time,
-            total_gpu_time: None,
+            gpu_time,
         });
         index
     }

@@ -180,7 +180,7 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
         })
         .unwrap_or_else(|| panic!("no dispatch ran: {profile:?}"));
     assert!(dispatch.gpu_time.is_some(), "{dispatch:?}");
-    assert!(profile.total_gpu_time.is_some());
+    assert!(profile.gpu_time.timed().is_some());
 }
 
 /// An export rendering a buffer state's simulation at another size between
