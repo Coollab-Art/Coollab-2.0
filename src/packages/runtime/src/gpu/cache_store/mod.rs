@@ -243,12 +243,13 @@ impl CacheStore {
             .internal_context("a memo was stored under another type's id")
     }
 
-    /// Drops everything the store holds: for a benchmark, which measures
-    /// cold caches (`72-Benchmark Cache Reset.md`). Allocations still held
-    /// elsewhere live on, and are dropped rather than returned when they are
-    /// released.
+    /// Drops everything the store holds, and forgets the keys asked for: for
+    /// a benchmark, which measures cold caches as a fresh store has them
+    /// (`72-Benchmark Cache Reset.md`). Allocations still held elsewhere live
+    /// on, and are dropped rather than returned when they are released.
     pub fn clear(&self) {
         self.reset(|_| false);
+        lock(&self.keyed).asked_for.clear();
     }
 
     /// Drops every entry but the device objects (`Data::is_device_object`),

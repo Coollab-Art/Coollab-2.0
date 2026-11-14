@@ -235,3 +235,16 @@ fn an_allocation_made_across_a_clear_is_not_counted() {
     assert_eq!(store.bytes_in_use().vram, 0);
     drop(texture);
 }
+
+/// A fresh store keeps nothing asked for once; a cleared one must not
+/// remember the asks of before, or a benchmark's cold frame keeps outputs a
+/// real first frame would not.
+#[test]
+fn a_cleared_store_forgets_the_keys_asked_for() {
+    let store = CacheStore::default();
+    let key = Key::of(&1u64);
+    store.get_and_record_ask(key);
+    store.begin_step();
+    store.clear();
+    assert_eq!(store.get_and_record_ask(key).1, KeyAsked::FirstTime);
+}
