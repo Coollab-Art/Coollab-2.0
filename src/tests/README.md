@@ -441,6 +441,8 @@ Each test also reports its memory: the heap it needed at most (above what it sta
 
 `--out FILE` writes every sample as JSON; `--compare FILE` against such a file prints the phases that changed significantly (Mann-Whitney U, p < 0.01) by at least 3% and 0.05 ms - and refuses a file from another machine. A flagged phase is measured again, and only a change the second measure confirms, in the same direction, is printed: comparing hundreds of phases flags a few by chance. `--ab OTHER_BENCH_EXE` is the fairest A/B: this binary and the other run test by test, one process each, alternating which goes first, so both see the same machine state. They are separate because a single total hides where a slow test spends its time: for the model kind we assumed reading hundreds of MB of glTF was the cost, and the split said otherwise (`152-Model Reference Sets.md`).
 
+A laptop on battery or in a power-saving mode runs 20% slower or more: the benchmark warns, records the power state in its JSON, and refuses to check or record timing budgets there.
+
 ### Budgets
 
 `budgets.toml` holds, per group, a budget for the totals of its tests: a value and a tolerance above it. Growth over versions must be a deliberate act, never drift nobody noticed. A group is checked only when all of its tests ran and none failed; a group over budget is measured again, and only one still over fails the run. A total more than 10% under its budget prints that `--update-budgets` can lower it - lower it in the same session, so the headroom an optimization freed never absorbs later growth.

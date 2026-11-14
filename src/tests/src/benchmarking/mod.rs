@@ -17,7 +17,7 @@ use crate::test_definition::{TestDef, TestOutput, Variant};
 use crate::test_kind::Kind;
 use benchmark::{
     BenchmarkReport, Budgets, Change, MachineInfo, Measurement, MemoryMeasurements, MetricCheck,
-    TestMeasurements, Verdict, median_interval,
+    PowerState, TestMeasurements, Verdict, median_interval,
 };
 use budgets::{BUDGETS_FILE, Metrics};
 use clap::Parser;
@@ -133,6 +133,15 @@ fn run() -> Result<()> {
         "GPU: {} ({:?}), CPU: {}",
         machine.gpu, info.backend, machine.cpu
     );
+    let power = PowerState::of_this_machine();
+    if let Some(reason) = power.throttling_reason()
+        && !cli.memory_only
+    {
+        println!(
+            "{}",
+            format!("Timings will be slower and noisier than usual: {reason}.").yellow()
+        );
+    }
     if cfg!(debug_assertions) && !cli.memory_only {
         println!(
             "{}",
@@ -145,6 +154,7 @@ fn run() -> Result<()> {
     let report = BenchmarkReport {
         machine,
         build_profile: build_profile(),
+        power,
         tests: run.tests.clone(),
     };
     if let Some(path) = &out {
@@ -156,6 +166,12 @@ fn run() -> Result<()> {
     }
     if let Some(path) = &compare_with {
         let before = read_report(path)?;
+        if let Some(reason) = before.power.throttling_reason() {
+            println!(
+                "{}",
+                format!("The baseline may have been throttled: {reason}.").yellow()
+            );
+        }
         let changes = bench.persistent_changes(&report, &before, &run.identities)?;
         print_changes(&changes, &path.display().to_string());
     }
@@ -410,6 +426,12 @@ impl Bench {
         run: &MeasuredRun,
         update: bool,
     ) -> Result<()> {
+        if metrics == Metrics::Timings
+            && let Some(reason) = PowerState::of_this_machine().throttling_reason()
+        {
+            return Err(utils::user_error!("timing budgets are neither checked nor recorded: {reason}")
+                .fix("plug the machine in and leave the power-saving mode, then run again"));
+        }
         let mut budgets = read_budgets()?;
         let groups: Vec<&String> = complete_groups
             .iter()

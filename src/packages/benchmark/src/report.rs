@@ -2,7 +2,7 @@
 //! can be compared against it with the test that needs them, and the machine
 //! it ran on, since timings from two machines are never compared.
 
-use crate::{Comparison, compare, median, median_absolute_deviation, quantile};
+use crate::{Comparison, PowerState, compare, median, median_absolute_deviation, quantile};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -14,6 +14,9 @@ pub struct BenchmarkReport {
     /// The cargo profile the run was built with: timings of a debug build mean
     /// nothing next to a release one's.
     pub build_profile: String,
+    /// Whether the machine may have been throttling.
+    #[serde(default)]
+    pub power: PowerState,
     /// By test.
     pub tests: BTreeMap<String, TestMeasurements>,
 }
@@ -259,6 +262,7 @@ mod tests {
         let measurement = Measurement::from_samples(&samples, &[]);
         let one = Measurement::from_samples(&[Duration::from_millis(1)], &[]);
         BenchmarkReport {
+            power: PowerState::default(),
             machine: machine(gpu),
             build_profile: "optimized".to_owned(),
             tests: BTreeMap::from([(

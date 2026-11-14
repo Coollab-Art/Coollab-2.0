@@ -5,10 +5,12 @@
 
 mod budgets;
 mod counting_allocator;
+mod power;
 mod report;
 mod statistics;
 
 pub use budgets::*;
 pub use counting_allocator::*;
+pub use power::*;
 pub use report::*;
 pub use statistics::*;
