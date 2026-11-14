@@ -495,6 +495,8 @@ where
             Some(message) if metadata.name() == "function_scope" => message,
             _ => metadata.name().to_owned(),
         };
+        // TODO(Profiling) intern the scope per call site and kind if stage B's
+        // cost gate shows these allocations, one or two per recorded span.
         let scope = match fields.kind {
             Some(kind) => format!("{name}: {kind}"),
             None => name,

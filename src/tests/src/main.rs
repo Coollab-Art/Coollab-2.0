@@ -111,6 +111,9 @@ fn run() -> Result<ExitCode> {
     // launched - from `src/`, the repo root, or CI. The runner's own paths are
     // already crate-root-relative (see `reference_dir`/`tmp_dir` below), so this
     // only fixes up CWD-relative paths that flow in through test data.
+    // TODO(Tests) resolve test data against the crate root where it is read
+    // instead, so a path flag needs no fix-up above and the process keeps the
+    // directory it was launched from.
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"))
         .context("Failed to set the working directory to the crate root")?;
 
