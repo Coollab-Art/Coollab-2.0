@@ -363,7 +363,7 @@ A green line there is a strong hint, not the whole rule - a test can pass while 
 
 Tests that are correct but **too slow to run every time** - today the model
 kind's `_extras_with_refs` / `_extras_with_no_refs`, which add about 4 minutes to a
-run (see *Benchmark Mode* for where that time actually goes - it isn't the
+run (see *Benchmark* for where that time actually goes - it isn't the
 assets). This is a **naming convention only**: they run like any other group, and
 you keep them out of the everyday loop yourself:
 
