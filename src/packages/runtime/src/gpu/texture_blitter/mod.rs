@@ -3,6 +3,7 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
+use crate::op_profiler::PassTimestamps;
 use utils::{ImageSize, Rect};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
@@ -185,6 +186,11 @@ impl TextureBlitter {
     /// - `destination` - A [`TextureView`] that gets the data copied from the `source`. It has to be the same format as the format specified in [`TextureBlitter::new`]
     /// - `settings` - How it blits; `params` holds their [`BlitSettings::uniform_bytes`].
     /// - `params` - A `UNIFORM` buffer.
+    /// - `timestamps` - What the pass writes when the frame is timed.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent handles into the frame, not a configuration to bundle"
+    )]
     pub fn blit(
         &self,
         device: &Device,
@@ -193,6 +199,7 @@ impl TextureBlitter {
         destination: &TextureView,
         settings: &BlitSettings,
         params: &Buffer,
+        timestamps: Option<&PassTimestamps>,
     ) {
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("TextureBlitter::bind_group"),
@@ -221,7 +228,7 @@ impl TextureBlitter {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: timestamps.map(PassTimestamps::render),
             occlusion_query_set: None,
             multiview_mask: None,
         });

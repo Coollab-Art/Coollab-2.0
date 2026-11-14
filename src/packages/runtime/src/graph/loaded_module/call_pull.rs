@@ -19,7 +19,6 @@ use crate::prelude::*;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use crate::op_profiler::{OpOutcome, OpSample, SampleId};
-use crate::operations::FunctionId;
 use std::time::Duration;
 use utils::lock;
 use web_time::Instant;
@@ -724,7 +723,7 @@ impl<'a> CallPull<'a> {
 
     /// What became of each op of this pull, for a profiled pull: run after
     /// [`Self::run`].
-    pub(super) fn samples(&self, function_id: FunctionId) -> impl Iterator<Item = OpSample> + '_ {
+    pub(super) fn samples(&self) -> impl Iterator<Item = OpSample> + '_ {
         let operations = &self.function.function.operations;
         self.ops.iter().enumerate().map(move |(index, pulled)| {
             let outcome = match (&pulled.status, pulled.ran_for) {
@@ -737,18 +736,24 @@ impl<'a> CallPull<'a> {
                 (OpStatus::Current(_) | OpStatus::Unkeyed, None) => OpOutcome::NotPulled,
             };
             OpSample {
-                id: SampleId {
-                    function: function_id,
-                    op: OpIndex(index),
-                    call_path: self.path.clone(),
-                },
+                id: self.sample_id(OpIndex(index)),
                 kind: operations
                     .get(index)
                     .map_or("Unknown", <&'static str>::from),
                 outcome,
                 cpu_time: pulled.ran_for.unwrap_or_default(),
+                // Back a few frames later (`Runtime::poll_profiles`).
+                gpu_time: None,
             }
         })
+    }
+
+    fn sample_id(&self, op: OpIndex) -> SampleId {
+        SampleId {
+            function: self.function.id,
+            op,
+            call_path: self.path.clone(),
+        }
     }
 
     /// Whether running `op` reads its operands: to compute its outputs, or
@@ -836,31 +841,18 @@ impl<'a> CallPull<'a> {
         let _scope =
             tracing::info_span!("execute", kind = <&'static str>::from(operation)).entered();
         let started = shared.profile.is_some().then(Instant::now);
-        let label = || failure_context(operation);
-        let (outputs, mut warnings) = match operation.runs_as() {
-            RunsAs::Inline(inline) => {
-                let (output, warnings) =
-                    self.run_in_context(module, state.reborrow(), op, key, shared, |ctx| {
-                        inline.execute(ctx).with_context(label)
-                    })?;
-                match output {
-                    OpOutput::Ready(outputs) => (outputs, warnings),
-                    OpOutput::Pending => {
-                        self.ops[op.0].status = OpStatus::Pending;
-                        return Ok(None);
-                    }
-                }
-            }
-            // Started before, by this run when it is under an inline spawner.
-            RunsAs::Job(_) => match shared.jobs.status(key) {
-                JobStatus::Done(outputs) => (outputs.to_vec(), Vec::new()),
-                JobStatus::Failed(error) => return Err(error.context(label())),
-                JobStatus::Running | JobStatus::NotStarted => {
-                    return Err(internal_error!(
-                        "operation {op:?} ran before its job was done"
-                    ));
-                }
-            },
+        // Its passes' GPU time is its own; a function it calls times its own
+        // ops'.
+        let owner_before = shared
+            .frame
+            .is_timing()
+            .then(|| shared.frame.set_timing_owner(Some(self.sample_id(op))));
+        let ran = self.execute_inline_or_job(module, state.reborrow(), op, key, shared);
+        if let Some(owner_before) = owner_before {
+            shared.frame.set_timing_owner(owner_before);
+        }
+        let Some((outputs, mut warnings)) = ran? else {
+            return Ok(None);
         };
         {
             let inputs = self.inputs(shared);
@@ -879,6 +871,44 @@ impl<'a> CallPull<'a> {
                 warnings: deduplicated(warnings),
             }),
         ))
+    }
+
+    /// Runs `op`'s `execute`, or takes its job's result: its outputs and
+    /// warnings, or `None` when a function it calls is pending, which makes
+    /// it pending too.
+    fn execute_inline_or_job(
+        &mut self,
+        module: &LoadedModule,
+        mut state: StateAccess<'_>,
+        op: OpIndex,
+        key: Key,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Option<(Vec<Data>, Vec<Error>)>> {
+        let operation = &self.function.function.operations[op.0];
+        let label = || failure_context(operation);
+        match operation.runs_as() {
+            RunsAs::Inline(inline) => {
+                let (output, warnings) =
+                    self.run_in_context(module, state.reborrow(), op, key, shared, |ctx| {
+                        inline.execute(ctx).with_context(label)
+                    })?;
+                match output {
+                    OpOutput::Ready(outputs) => Ok(Some((outputs, warnings))),
+                    OpOutput::Pending => {
+                        self.ops[op.0].status = OpStatus::Pending;
+                        Ok(None)
+                    }
+                }
+            }
+            // Started before, by this run when it is under an inline spawner.
+            RunsAs::Job(_) => match shared.jobs.status(key) {
+                JobStatus::Done(outputs) => Ok(Some((outputs.to_vec(), Vec::new()))),
+                JobStatus::Failed(error) => Err(error.context(label())),
+                JobStatus::Running | JobStatus::NotStarted => Err(internal_error!(
+                    "operation {op:?} ran before its job was done"
+                )),
+            },
+        }
     }
 
     /// Runs `op` for its job, keyed `key`, and starts it.

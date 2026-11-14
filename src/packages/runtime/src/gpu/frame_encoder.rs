@@ -1,5 +1,6 @@
 use crate::gpu::cache_store::OpenFrame;
 use crate::gpu::wgpu_context::GpuDevice;
+use crate::op_profiler::{FrameTimer, PassTimestamps, SampleId};
 use crate::prelude::*;
 use wgpu::util::StagingBelt;
 
@@ -26,6 +27,8 @@ pub struct FrameEncoder {
     /// Outputs this frame may read again, not worth publishing.
     held_for_the_frame: Vec<Arc<KeyedOutputs>>,
     open_frame: OpenFrame,
+    /// What times the passes of a profiled pull (`OpProfiler`).
+    timer: Option<FrameTimer>,
 }
 
 impl FrameEncoder {
@@ -44,7 +47,37 @@ impl FrameEncoder {
             to_publish: Vec::new(),
             held_for_the_frame: Vec::new(),
             open_frame: OpenFrame::begin(),
+            timer: None,
         }
+    }
+
+    pub(crate) fn start_timing(&mut self, timer: Option<FrameTimer>) {
+        self.timer = timer;
+    }
+
+    /// Ends the timing, recording the copy of the timestamps to where they
+    /// are read back from: after every pass of the frame.
+    pub(crate) fn finish_timing(&mut self) -> Option<FrameTimer> {
+        let timer = self.timer.take()?;
+        if timer.timed_any_pass() {
+            timer.resolve(self.encoder());
+        }
+        Some(timer)
+    }
+
+    /// The timestamps the next pass is to write, for its GPU time to go to
+    /// the op running it: `None` when the pull is not timed.
+    pub fn pass_timestamps(&mut self) -> Option<PassTimestamps> {
+        self.timer.as_mut()?.next_pass()
+    }
+
+    pub(crate) fn is_timing(&self) -> bool {
+        self.timer.is_some()
+    }
+
+    /// The op whose passes are timed from now; returns the one before.
+    pub(crate) fn set_timing_owner(&mut self, owner: Option<SampleId>) -> Option<SampleId> {
+        self.timer.as_mut()?.set_owner(owner)
     }
 
     /// Publishes `outputs` in the store once the commands that wrote them

@@ -1,4 +1,5 @@
 use crate::index_buffer_data::IndexBufferData;
+use crate::op_profiler::PassTimestamps;
 use crate::operations::gpu::{create_bind_groups, regenerate_mipmaps, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
@@ -94,6 +95,7 @@ impl OpRenderPass {
                     })
                 })
                 .collect();
+            let timestamps = ctx.shared.frame.pass_timestamps();
             let encoder = ctx.shared.frame.encoder();
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: self.label.as_deref(),
@@ -105,7 +107,7 @@ impl OpRenderPass {
                         stencil_ops: None,
                     }
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timestamps.as_ref().map(PassTimestamps::render),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

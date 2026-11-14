@@ -146,6 +146,47 @@ fn a_buffer_state_accumulates_across_steps() {
     assert!(reds[2].abs_diff(191) <= 1, "{reds:?}");
 }
 
+/// A dispatch's GPU time goes to the op that ran it, back a frame or two
+/// later.
+#[test]
+fn a_profiled_dispatch_gets_its_gpu_time() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    if !runtime
+        .gpu()
+        .device
+        .features()
+        .contains(wgpu::Features::TIMESTAMP_QUERY)
+    {
+        return; // Profiles have CPU times only on such a device.
+    }
+    let mut blackboard = system_blackboard();
+    let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
+    let mut profiler = crate::OpProfiler::new();
+    runtime
+        .step_by::<Await>(
+            &mut simulation,
+            &mut blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+            Some(&mut profiler),
+        )
+        .unwrap();
+    runtime
+        .gpu()
+        .device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .unwrap();
+    runtime.poll_profiles(&mut profiler).unwrap();
+    let profile = profiler.latest(PullKind::Step).unwrap();
+    let dispatch = profile
+        .samples
+        .iter()
+        .find(|sample| sample.kind == "Compute Pass" && sample.outcome == crate::OpOutcome::Executed)
+        .unwrap_or_else(|| panic!("no dispatch ran: {profile:?}"));
+    assert!(dispatch.gpu_time.is_some(), "{dispatch:?}");
+    assert!(profile.total_gpu_time.is_some());
+}
+
 /// An export rendering a buffer state's simulation at another size between
 /// two steps runs the update again, into a copy of what the state holds: the
 /// next step adds to what the last step wrote, exactly as without it.

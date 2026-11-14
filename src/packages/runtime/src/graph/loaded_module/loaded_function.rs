@@ -13,6 +13,7 @@ use std::collections::{BTreeSet, HashSet};
 
 #[derive(Debug)]
 pub(super) struct LoadedFunction {
+    pub(super) id: FunctionId,
     pub(super) function: Arc<Function>,
     /// Each op's configuration key, computed once.
     pub(super) config_keys: Vec<Key>,
@@ -96,6 +97,7 @@ pub(super) struct ExecutionPlan {
 impl LoadedFunction {
     /// `function` planned, against each function it calls, loaded.
     pub(super) fn new<'a>(
+        id: FunctionId,
         function: Arc<Function>,
         callee: impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
     ) -> Result<Self> {
@@ -146,6 +148,7 @@ impl LoadedFunction {
                     operation.is_warmable() && plan.calls_at_load[index] != CallsAtLoad::NeedAFrame
                 });
         Ok(Self {
+            id,
             plan,
             leaves,
             may_run_jobs,

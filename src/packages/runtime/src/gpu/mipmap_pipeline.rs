@@ -1,7 +1,9 @@
+use crate::op_profiler::PassTimestamps;
+use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
-    BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, CommandEncoder, Device,
+    BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device,
     FragmentState, FrontFace, MultisampleState, PipelineCompilationOptions,
     PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology, RenderPassDescriptor,
     RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat,
@@ -101,8 +103,9 @@ impl MipmapPipeline {
         }
     }
 
-    /// No-op for textures with a single mip level.
-    pub fn generate(&self, device: &Device, encoder: &mut CommandEncoder, texture: &wgpu::Texture) {
+    /// No-op for textures with a single mip level. Each level's pass is
+    /// timed when the frame is.
+    pub fn generate(&self, device: &Device, frame: &mut FrameEncoder, texture: &wgpu::Texture) {
         for level in 1..texture.mip_level_count() {
             let source_view = mip_view(texture, level - 1);
             let destination_view = mip_view(texture, level);
@@ -116,7 +119,8 @@ impl MipmapPipeline {
                 }],
             });
 
-            let mut render_pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            let timestamps = frame.pass_timestamps();
+            let mut render_pass = frame.encoder().begin_render_pass(&RenderPassDescriptor {
                 label: Some("MipmapPipeline"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &destination_view,
@@ -128,7 +132,7 @@ impl MipmapPipeline {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: timestamps.as_ref().map(PassTimestamps::render),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });

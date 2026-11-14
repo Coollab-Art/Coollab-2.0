@@ -143,6 +143,7 @@ impl Output for WindowOutput {
                 .create_view(&wgpu::TextureViewDescriptor::default()),
             &settings,
             &self.blit_params,
+            None,
         );
 
         ctx.gpu.submit(encoder)?;

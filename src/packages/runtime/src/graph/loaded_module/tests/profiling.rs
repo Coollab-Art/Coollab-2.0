@@ -68,7 +68,7 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
         op: OpIndex(2),
         call_path: CallPath::entry(),
     };
-    assert_eq!(profiler.statistics(&output).unwrap().runs, 1);
+    assert_eq!(profiler.cpu_statistics(&output).unwrap().runs, 1);
 }
 
 #[test]

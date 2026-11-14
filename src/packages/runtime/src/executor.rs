@@ -250,6 +250,14 @@ impl Runtime {
             .context("GPU poll failed")
     }
 
+    /// Takes into `profiler` the GPU times of its earlier pulls that came
+    /// back since. Never waits: once per frame, like [`Self::poll_device`],
+    /// which it does.
+    pub fn poll_profiles(&self, profiler: &mut OpProfiler) -> Result<()> {
+        self.poll_device()?;
+        profiler.collect_gpu_times()
+    }
+
     /// Non-blocking: the returned `PendingReadback` is awaited later, or
     /// waited for with `wait_and_read`.
     pub fn submit_image_readback(&mut self, image_data: &ImageData) -> Result<PendingReadback> {
@@ -481,10 +489,24 @@ impl Runtime {
         &mut self,
         variables: &dyn VariableStore,
         render_size: Option<ImageSize>,
-        (phase, profiler): (PullKind, Option<&mut OpProfiler>),
+        (phase, mut profiler): (PullKind, Option<&mut OpProfiler>),
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, HeldJobs) {
+        let timer = match profiler
+            .as_deref_mut()
+            .map(|profiler| profiler.start_gpu_timing(&self.wgpu.gpu, &self.store))
+            .transpose()
+        {
+            Ok(timer) => timer.flatten(),
+            Err(error) => {
+                return (
+                    Err(error.context("starting the GPU timing of a profiled pull")),
+                    HashMap::new(),
+                );
+            }
+        };
+        let mut timer_back = None;
         // Opens or closes the audio input as the leases say; what an open
         // one went through, logged; reconnected if lost.
         self.audio.poll();
@@ -496,6 +518,7 @@ impl Runtime {
         let started = web_time::Instant::now();
         let profiling = profiler.is_some();
         let result = self.in_frame(|runtime, frame| {
+            frame.start_timing(timer);
             let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, M::KIND);
             let pulled = pull(&mut SharedContext {
                 gpu: &runtime.wgpu.gpu,
@@ -514,12 +537,17 @@ impl Runtime {
                 Pulled::Ready(output) => (output, false),
                 Pulled::Pending => (None, true),
             };
-            M::outcome(pending, loading, &held, || {
+            let outcome = M::outcome(pending, loading, &held, || {
                 finish_output(output, &mut runtime.frame_context(frame))
-            })
+            });
+            timer_back = frame.finish_timing();
+            outcome
         });
         if let Some(profiler) = profiler {
-            profiler.record(phase, samples, started.elapsed());
+            let pull_index = profiler.record(phase, samples, started.elapsed());
+            if let Some(timer) = timer_back {
+                profiler.gpu_submitted(timer, pull_index, phase);
+            }
         }
         // A pull that fails still published what it ran.
         let caps = self

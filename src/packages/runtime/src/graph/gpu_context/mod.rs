@@ -55,6 +55,7 @@ impl FrameContext<'_> {
     ) -> Result<()> {
         let blitter = self.store.blitter(self.gpu, destination.format())?;
         let params = self.upload_buffer(wgpu::BufferUsages::UNIFORM, &settings.uniform_bytes())?;
+        let timestamps = self.frame.pass_timestamps();
         blitter.blit(
             &self.gpu.device,
             self.frame.encoder(),
@@ -62,6 +63,7 @@ impl FrameContext<'_> {
             &mip_view(destination, 0),
             &settings,
             &params,
+            timestamps.as_ref(),
         );
         Ok(())
     }
@@ -73,7 +75,7 @@ impl FrameContext<'_> {
         }
         self.store
             .mipmap_pipeline(self.gpu, texture.format())?
-            .generate(&self.gpu.device, self.frame.encoder(), texture);
+            .generate(&self.gpu.device, self.frame, texture);
         Ok(())
     }
 }

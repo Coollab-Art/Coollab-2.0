@@ -230,8 +230,7 @@ impl LoadedModule {
         arguments: &[KeyedData],
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let function_id = function;
-        let function = self.function(function_id)?;
+        let function = self.function(function)?;
         // A render reads the step's, and copies it before writing to it, so
         // that it leaves the call as the step left it.
         let memory = match &mut state {
@@ -249,7 +248,7 @@ impl LoadedModule {
         );
         let ran = pull.run(self, state.reborrow(), shared);
         if let Some(profile) = shared.profile.as_deref_mut() {
-            profile.extend(pull.samples(function_id));
+            profile.extend(pull.samples());
         }
         let output = ran.and_then(|()| pull.output(shared));
         // Kept even when the pull failed: what ran is still what the call
@@ -306,7 +305,7 @@ fn load_function(
     for callee in function.callees()? {
         load_function(module, callee, loaded)?;
     }
-    let function = LoadedFunction::new(function, |callee| {
+    let function = LoadedFunction::new(id, function, |callee| {
         loaded
             .get(&callee)
             .internal_context("a callee was loaded after its caller")
