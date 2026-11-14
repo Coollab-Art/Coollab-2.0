@@ -22,6 +22,7 @@ persistence = {path = "../../packages/persistence"}
 runtime = {path = "../../packages/runtime"}
 scene-format = {path = "../../packages/scene-format"}
 benchmark = {path = "../../packages/benchmark"}
+derivative = {workspace = true}
 # wgpu's and egui's own scopes, as tracing spans the scope recorder times.
 profiling = {workspace = true, features = ["profile-with-tracing"]}
 tasks = {path = "../../packages/tasks"}

@@ -180,6 +180,7 @@ impl EditorState {
         let cleanup = &mut self.cleanup;
         let settings = &mut self.settings;
         let log = self.log.as_ref();
+        let profiler = &mut self.profiler;
         let command_log = &mut self.command_log;
         egui::Panel::top("menu_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -209,7 +210,7 @@ impl EditorState {
                 });
             });
         });
-        debug_options::show_debug_views(ui.ctx(), commands, tasks);
+        debug_options::show_debug_views(ui.ctx(), commands, tasks, profiler);
         show_progress_bars(ui, tasks, commands);
         show_errors_window(ui.ctx(), errors, commands);
         if let Some(server) = server
@@ -298,6 +299,7 @@ impl EditorState {
                 tasks,
                 errors,
                 log,
+                profiler,
                 &mut judging_ui,
                 projects,
                 origins,
@@ -335,6 +337,7 @@ impl EditorState {
             tasks,
             errors,
             log,
+            profiler,
             ui,
             projects,
             origins,

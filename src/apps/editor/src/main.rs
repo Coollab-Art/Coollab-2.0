@@ -42,6 +42,7 @@ mod node_graph;
 mod nodes_menu;
 mod preview;
 mod preview_png;
+mod profiler;
 mod progress_bars;
 mod project;
 mod project_tab;
@@ -205,6 +206,10 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                     .as_ref()
                     .map(|logging| logging.library_events.clone())
                     .unwrap_or_default(),
+                scope_recorder: self
+                    .logging
+                    .as_ref()
+                    .map(|logging| logging.scope_recorder.clone()),
                 scene_library,
                 load_library_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),

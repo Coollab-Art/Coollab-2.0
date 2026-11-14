@@ -4,17 +4,18 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 
 ## Timing scopes
 
-- **A scope is a `tracing` span**: `#[tracing::instrument(skip_all)]` on a function (async ones included: the span is entered once per poll, so it times the polls, not the waits), `let _scope = tracing::info_span!("name").entered();` around a block. Never hold an `.entered()` guard across an `.await`.
+- **A scope is a `tracing` span**: `#[tracing::instrument(skip_all)]` on a function (async ones included: the span is entered once per poll, so it times the polls, not the waits), `let _scope = tracing::info_span!("name").entered();` around a block. Never hold an `.entered()` guard across an `.await` (clippy's `await_holding_invalid_type` refuses it), and always `skip_all`: a scope's fields are formatted while recording, so it names the ones it needs with `fields(..)` (`scripts/check_instrument_skip_all.py`).
 - **Two field names mean something to the recorder** (`benchmark::ScopeRecorder`): `kind` refines the scope's statistics (`execute: Render Pass`), so it must be a small, stable set of values, never a path or a user's name; `task` (a `u64`) chains the slices of one task in the trace. Every other field only goes to the trace, and is evaluated only while recording.
 - **Where scopes go**: the editor's frame and its phases, `step` / `render` / `execute_value`, each executed op (one scope in `execute_op`, its `kind` the op's), compile phases, instantiation, each task poll and slice (`tasks`' `run_entry`, `kind` the task's type). Add one only where sampling is blind: GPU work, a wait on async work, a handoff between threads, attribution to an op or a node. A scope added during an investigation stays if it names a real unit of work.
-- **Off, a scope costs a few nanoseconds**: the log's layers take events only, and the recorder's filter disables every span's call site until a recording starts (`a_scope_costs_next_to_nothing_while_nothing_records`). So the instrumentation ships in release builds.
+- **Off, a scope costs a few nanoseconds**: the log's layers take events only, and the recorder's filter disables every span's call site while no recording lives (`benchmark/tests/idle_scope_cost.rs`, a test binary of its own: interest is process-wide, so another test's recording would enable what it measures). So the instrumentation ships in release builds.
 - **wgpu's and egui's own scopes** come through the `profiling` crate's `profile-with-tracing` feature, which the editor and the tests app enable.
-- **A scope's time is inclusive**: it counts the scopes nested in it.
+- **A scope's time is inclusive**: it counts the scopes nested in it. Its statistics are filed under the thread that closed it, by role: a trailing index is dropped, so `tasks-cpu-0` to `tasks-cpu-7` share a row; the trace keeps each thread.
 - **Every thread has a name**, which the statistics and the trace show it by: clippy refuses a bare `std::thread::spawn` (`clippy.toml`).
 
 ## Recording
 
-- **Editor**: the `profiler.scope_timings` debug window records while it is open; `profiler.start_recording { with_trace }`, `profiler.scope_timings` (the statistics so far) and `profiler.stop_recording { trace_out }` do the same over MCP.
+- **Each `ScopeRecorder::start` is a recording of its own**, ended by dropping or finishing it, so recordings never end each other's.
+- **Editor**: the `profiler.scope_timings` debug window records while it is open. Over MCP, `profiler.start_recording { with_trace }`, then `profiler.read_scope_timings` for the statistics so far, and `profiler.stop_recording` or `profiler.stop_recording_and_write_trace { trace_out }` to end it.
 - **Tests app**: `cargo run -p tests -- --group <group> --scope-timings-out scope_timings.json --trace-out trace.json`.
 - **The trace** is in the Chrome trace format: ui.perfetto.dev opens it with nothing to install, and it is plain JSON for a script (`"ph": "X"` slices, `"s"`/`"t"`/`"f"` flows per task).
 

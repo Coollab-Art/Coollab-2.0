@@ -133,19 +133,4 @@ pub fn or_pretend(
 pub fn apply_effects() {
     #[cfg(not(target_arch = "wasm32"))]
     crate::logging::set_verbose(LOG_VERBOSE.is_on());
-    // The window shows a recording, so opening it starts one unless a
-    // `profiler.*` command already did, and closing it ends the one it
-    // started.
-    if let Some(recorder) = crate::logging::scope_recorder() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        static STARTED_BY_THE_WINDOW: AtomicBool = AtomicBool::new(false);
-        if PROFILER_SCOPE_TIMINGS.is_on() {
-            if !recorder.is_recording() {
-                recorder.start(false);
-                STARTED_BY_THE_WINDOW.store(true, Ordering::Relaxed);
-            }
-        } else if STARTED_BY_THE_WINDOW.swap(false, Ordering::Relaxed) {
-            recorder.stop();
-        }
-    }
 }

@@ -1,9 +1,11 @@
 //! Capturing what the log writes, for the tests that check it.
 
 use super::line_format::LineFormat;
+use benchmark::ScopeRecorder;
 use std::sync::{Arc, Mutex};
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::Layer;
+use tracing_subscriber::filter::{FilterExt, filter_fn};
 use tracing_subscriber::layer::SubscriberExt;
 use utils::lock;
 
@@ -35,21 +37,27 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Buffer {
 /// worker lane's task - are not in it.
 pub struct LogCapture {
     buffer: Buffer,
+    /// Timing this thread's scopes, as the editor's own subscriber does.
+    pub scope_recorder: ScopeRecorder,
     _guard: DefaultGuard,
 }
 
 impl LogCapture {
     pub fn start() -> Self {
         let buffer = Buffer::default();
-        let subscriber = tracing_subscriber::registry().with(
-            tracing_subscriber::fmt::layer()
-                .event_format(LineFormat)
-                .with_ansi(false)
-                .with_writer(buffer.clone())
-                .with_filter(super::filter(false)),
-        );
+        let scope_recorder = ScopeRecorder::new();
+        let subscriber = tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::fmt::layer()
+                    .event_format(LineFormat)
+                    .with_ansi(false)
+                    .with_writer(buffer.clone())
+                    .with_filter(super::filter(false).and(filter_fn(|metadata| metadata.is_event()))),
+            )
+            .with(scope_recorder.layer());
         Self {
             buffer,
+            scope_recorder,
             _guard: tracing::subscriber::set_default(subscriber),
         }
     }

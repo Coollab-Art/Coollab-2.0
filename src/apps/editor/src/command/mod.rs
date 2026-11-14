@@ -32,6 +32,7 @@ use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::logging::LogSession;
+use crate::profiler::Profiler;
 use crate::node_graph::{NodeGraphState, NodesMenuRequest};
 use crate::preview_png::{GraphPng, WindowCapture, WindowCaptureSender};
 use crate::project::{Origins, Projects};
@@ -398,6 +399,8 @@ pub struct CommandContext<'a> {
     /// Where this session logs, for the `log.*` commands. `None` when it
     /// only logs to the console.
     pub log: Option<&'a LogSession>,
+    /// The timing scopes' recordings, for the `profiler.*` commands.
+    pub profiler: &'a mut Profiler,
     /// Recompile the preview once this frame's commands have run.
     pub recompile_requested: bool,
     /// Restart the preview once this frame's commands have run.
@@ -443,6 +446,7 @@ impl<'a> CommandContext<'a> {
         tasks: &'a tasks::Tasks,
         errors: &'a mut Errors,
         log: Option<&'a LogSession>,
+        profiler: &'a mut Profiler,
         ui: &'a mut egui::Ui,
         projects: &'a mut Projects,
         origins: &'a Origins,
@@ -465,6 +469,7 @@ impl<'a> CommandContext<'a> {
             tasks,
             errors,
             log,
+            profiler,
             recompile_requested: false,
             restart_requested: false,
             window_captures: Vec::new(),

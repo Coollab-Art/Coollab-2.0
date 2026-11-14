@@ -1,0 +1,27 @@
+//! A test binary of its own: call-site interest is process-wide, so another
+//! test's recording, on another thread, would enable the call sites this one
+//! measures disabled.
+
+use benchmark::{ScopeRecorder, Trace};
+use std::time::{Duration, Instant};
+use tracing_subscriber::layer::SubscriberExt;
+
+/// The instrumentation ships in release builds, always installed: off, a
+/// scope must cost next to nothing. Generous bound, for a debug build on a
+/// busy CI machine; it is a few nanoseconds in practice.
+#[test]
+fn a_scope_costs_next_to_nothing_while_nothing_records() {
+    let recorder = ScopeRecorder::new();
+    let subscriber = tracing_subscriber::registry().with(recorder.layer());
+    tracing::subscriber::with_default(subscriber, || {
+        // Off again after a recording: its end must disable the call sites
+        // its start enabled.
+        drop(recorder.start(Trace::Skip));
+        let started = Instant::now();
+        for index in 0..100_000_u64 {
+            let _scope = tracing::info_span!("off", kind = "Test", task = index).entered();
+        }
+        let per_scope = started.elapsed() / 100_000;
+        assert!(per_scope < Duration::from_nanos(200), "{per_scope:?} per scope");
+    });
+}

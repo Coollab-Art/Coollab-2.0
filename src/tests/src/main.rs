@@ -48,6 +48,7 @@ pub fn describe_error(error: &Error) -> String {
 }
 
 use all_tests_to_run::{all_tests, tests_to_run};
+use benchmark::{Recording, ScopeRecorder, Trace};
 use colored::Colorize;
 use fs::remove_files_if;
 use reference_files::verify_no_orphan_references;
@@ -57,7 +58,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 use utils::{ImageSize, ResultExt, plural_suffix};
 
-use crate::parse_cli_args::parse_cli_args;
+use crate::parse_cli_args::{Args, parse_cli_args};
+use tracing_subscriber::layer::SubscriberExt;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum RunMode {
@@ -93,6 +95,13 @@ fn main() -> ExitCode {
 fn run() -> Result<ExitCode> {
     let total_start = Instant::now();
 
+    let mut args = parse_cli_args()?;
+    // The files the run writes are named relative to where it was launched,
+    // not to the crate root it moves to below.
+    for path in [&mut args.scope_timings_out, &mut args.trace_out].into_iter().flatten() {
+        *path = std::path::absolute(&*path).context("the current directory is unreadable")?;
+    }
+
     // Pin the working directory to the crate root so test data referenced by a
     // relative path (e.g. a LoadImage `source` variable like
     // "test-images/foo.png") resolves the same way no matter how the binary was
@@ -102,8 +111,7 @@ fn run() -> Result<ExitCode> {
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"))
         .context("Failed to set the working directory to the crate root")?;
 
-    let args = parse_cli_args()?;
-    let scope_recorder = start_recording_scopes(&args);
+    let scope_recording = start_recording_scopes(&args);
 
     // Resolve paths relative to the crate root (where Cargo.toml is).
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -237,8 +245,8 @@ fn run() -> Result<ExitCode> {
     }
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
-    if let Some(recorder) = scope_recorder {
-        write_recorded_scopes(&recorder, &args);
+    if let Some(recording) = scope_recording {
+        write_recorded_scopes(recording, &args);
     }
 
     let tmp_dir_link = utils::file_link_in_terminal(&tmp_dir);
@@ -275,27 +283,30 @@ fn run() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// With `--scope-timings-out` or `--trace-out`, the recorder timing every scope
-/// from now on, installed as the global subscriber: the tests app has no
-/// other.
-fn start_recording_scopes(args: &parse_cli_args::Args) -> Option<benchmark::ScopeRecorder> {
+/// With `--scope-timings-out` or `--trace-out`, a recording of every scope
+/// from now on, its recorder installed as the global subscriber: the tests
+/// app has no other.
+fn start_recording_scopes(args: &Args) -> Option<Recording> {
     if args.scope_timings_out.is_none() && args.trace_out.is_none() {
         return None;
     }
-    use tracing_subscriber::layer::SubscriberExt;
-    let recorder = benchmark::ScopeRecorder::new();
+    let recorder = ScopeRecorder::new();
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(recorder.layer()))
         .expect("the tests app installs no other subscriber");
-    recorder.start(args.trace_out.is_some());
-    Some(recorder)
+    let trace = if args.trace_out.is_some() {
+        Trace::Keep
+    } else {
+        Trace::Skip
+    };
+    Some(recorder.start(trace))
 }
 
-fn write_recorded_scopes(recorder: &benchmark::ScopeRecorder, args: &parse_cli_args::Args) {
-    let report = recorder.stop().expect("the recording started with the run");
+fn write_recorded_scopes(recording: Recording, args: &Args) {
+    let report = recording.finish();
     if let Some(path) = &args.scope_timings_out {
         let json = serde_json::to_string_pretty(&report).expect("a scope report serializes");
         std::fs::write(path, json).expect("--scope-timings-out names a writable file");
-        println!("Scope statistics written to {}", path.display());
+        println!("Scope timings written to {}", path.display());
     }
     if let Some(path) = &args.trace_out {
         let trace = report.chrome_trace().expect("the recording kept its trace");

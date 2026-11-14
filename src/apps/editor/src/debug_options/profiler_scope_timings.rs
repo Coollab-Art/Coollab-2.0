@@ -1,19 +1,19 @@
-use benchmark::ScopeReport;
+use benchmark::{Recording, ScopeReport};
 use std::time::Duration;
 
-/// The recording under way, as `profiler.scope_timings` answers it: a row per
-/// scope and thread, the costliest first.
-pub fn show_profiler_scope_timings(ui: &mut egui::Ui) {
-    // A recording moves while nothing else does: read it twice a second.
-    ui.ctx().request_repaint_after(Duration::from_millis(500));
-    let Some(report) = crate::logging::scope_recorder().and_then(|recorder| recorder.snapshot())
-    else {
-        ui.label("No recording under way: this editor records no scopes (a test).");
+/// The window's own recording, as `profiler.read_scope_timings` answers the
+/// commands': a row per scope and thread, the costliest first.
+pub fn show_profiler_scope_timings(ui: &mut egui::Ui, recording: Option<&Recording>) {
+    let Some(recording) = recording else {
+        ui.label("This editor records no scopes: it has no log.");
         return;
     };
+    // A recording moves while nothing else does: read it twice a second.
+    ui.ctx().request_repaint_after(Duration::from_millis(500));
+    let report = recording.snapshot();
     ui.label(format!(
-        "Recording for {:.1} s. A scope's time includes the scopes nested in it.",
-        report.recorded_seconds
+        "Recording for {:.1} s, since this window opened. A scope's time includes the scopes nested in it.",
+        report.recorded_in_seconds
     ));
     egui::ScrollArea::both().show(ui, |ui| show_table(ui, &report));
 }
@@ -27,11 +27,16 @@ fn show_table(ui: &mut egui::Ui, report: &ScopeReport) {
                 ui.strong(heading);
             }
             ui.end_row();
-            for scope in &report.scopes {
-                ui.label(&scope.scope);
-                ui.label(&scope.thread);
-                ui.label(scope.count.to_string());
-                for milliseconds in [scope.total_ms, scope.median_ms, scope.p95_ms, scope.max_ms] {
+            for timing in &report.scopes {
+                ui.label(&timing.scope);
+                ui.label(&timing.thread);
+                ui.label(timing.count.to_string());
+                for milliseconds in [
+                    timing.total_in_milliseconds,
+                    timing.median_in_milliseconds,
+                    timing.p95_in_milliseconds,
+                    timing.max_in_milliseconds,
+                ] {
                     ui.label(format!("{milliseconds:.3}"));
                 }
                 ui.end_row();

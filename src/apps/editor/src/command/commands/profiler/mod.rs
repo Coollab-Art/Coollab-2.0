@@ -1,32 +1,38 @@
 //! The `profiler.*` group: timing scopes recorded on demand - every frame,
-//! executed op, task slice and compile phase, with their statistics per scope
-//! and thread, and a trace. See `guidelines/profiling.md`.
+//! executed op, task slice and compile phase - with their statistics per
+//! scope and thread, and a trace. One recording at a time, the commands'
+//! own, which the `profiler.scope_timings` window's never ends. See
+//! `guidelines/profiling.md`.
 
-pub(in crate::command) mod scope_timings;
+pub(in crate::command) mod read_scope_timings;
 pub(in crate::command) mod start_recording;
 pub(in crate::command) mod stop_recording;
+pub(in crate::command) mod stop_recording_and_write_trace;
 
-pub use scope_timings::ScopeTimings;
+pub use read_scope_timings::ReadScopeTimings;
 pub use start_recording::StartRecording;
 pub use stop_recording::StopRecording;
+pub use stop_recording_and_write_trace::StopRecordingAndWriteTrace;
 
-use crate::command::Availability;
-use benchmark::ScopeRecorder;
-use utils::{OptionExt, Result};
+use crate::command::{Availability, CommandContext};
+use benchmark::Recording;
 
-/// Available only where the editor installed its scope recorder: not in a
-/// test, which logs through a subscriber of its own.
-fn require_recorder() -> Availability {
-    match crate::logging::scope_recorder() {
-        Some(_) => Availability::Available,
-        None => Availability::Unavailable {
-            reason: "this editor records no scopes (a test)".to_owned(),
-        },
+/// Available while the commands' recording is under way.
+fn recording_availability(ctx: &CommandContext) -> Availability {
+    match recording(ctx) {
+        Ok(_) => Availability::Available,
+        Err(reason) => Availability::Unavailable { reason },
     }
 }
 
-/// The recorder, which `require_recorder` already vouched for.
-fn recorder() -> Result<&'static ScopeRecorder> {
-    crate::logging::scope_recorder()
-        .internal_context("a profiler command ran without a scope recorder, which its availability refuses")
+/// The commands' recording, or why there is none.
+fn recording<'a>(ctx: &'a CommandContext) -> Result<&'a Recording, String> {
+    if ctx.profiler.recorder.is_none() {
+        return Err(NO_RECORDER.to_owned());
+    }
+    ctx.profiler.command_recording.as_ref().ok_or_else(|| {
+        "no recording under way: start one with `profiler.start_recording`".to_owned()
+    })
 }
+
+const NO_RECORDER: &str = "this editor records no scopes: it has no log";

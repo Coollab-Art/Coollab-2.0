@@ -1,4 +1,5 @@
-//! Files the editor writes on the user's behalf - an exported image. Native
+//! Files the editor writes on the user's behalf - an exported image, a
+//! timing trace. Native
 //! only: in a browser a path names nothing, and the web Editor's storage is
 //! still to be designed (`188-Web Editor.md`), so there every write is
 //! unsupported.
@@ -7,9 +8,11 @@ use std::path::Path;
 use utils::Result;
 
 /// Writes `bytes` to `path`, replacing whatever file is there - atomically,
-/// so a failed write never leaves a truncated file behind.
+/// so a failed write never leaves a truncated file behind - and creating
+/// the folders it needs.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    utils::create_parent_folder(path)?;
     utils::write_atomically(path, bytes)
 }
 

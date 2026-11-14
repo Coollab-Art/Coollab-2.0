@@ -1832,6 +1832,7 @@ dependencies = [
  "compiler",
  "coollab-formats",
  "coollab-scenes",
+ "derivative",
  "dirs",
  "editor-session",
  "egui",

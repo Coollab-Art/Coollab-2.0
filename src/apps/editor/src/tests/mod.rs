@@ -18,6 +18,7 @@ mod library_copies;
 mod palette;
 mod pin_values;
 mod preview;
+mod profiler;
 mod project;
 mod quit;
 mod scenes;

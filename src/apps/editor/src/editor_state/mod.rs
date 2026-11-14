@@ -38,6 +38,7 @@ use std::path::Path;
 use std::sync::Arc;
 use winit::window::Window;
 
+use benchmark::ScopeRecorder;
 use coollab_scenes::SceneLibrary;
 use runtime::{Runtime, Simulation, system_blackboard};
 use utils::{ImageSize, Result, foldwatch};
@@ -54,6 +55,7 @@ use crate::document::{AssetId, Document, NodeIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::image_export_dialog::ImageExportDialog;
+use crate::profiler::Profiler;
 use crate::import_prompt::LargeImport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::logging::LibraryEvents;
@@ -96,6 +98,9 @@ pub struct EditorEnvironment {
     /// filled without a log (a test).
     #[cfg(not(target_arch = "wasm32"))]
     pub library_events: LibraryEvents,
+    /// What records the timing scopes, for the profiler's window and
+    /// commands. `None` without a log.
+    pub scope_recorder: Option<ScopeRecorder>,
     pub scene_library: SceneLibrary,
     /// Whether the library files under `scene_library`'s folders are loaded, off
     /// the UI thread once the editor runs, and the library kept in step with
@@ -216,6 +221,7 @@ pub struct EditorState {
     /// What the OS file picker is modal to. `None` without a window.
     dialog_parent: Option<Arc<Window>>,
     log: Option<LogSession>,
+    profiler: Profiler,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,
     device: wgpu::Device,
@@ -251,6 +257,7 @@ impl EditorState {
             feedback_endpoint,
             #[cfg(not(target_arch = "wasm32"))]
             library_events,
+            scope_recorder,
             scene_library,
             load_library_files,
             server_port,
@@ -421,6 +428,7 @@ impl EditorState {
             quit: Quit::Running,
             dialog_parent,
             log,
+            profiler: Profiler::new(scope_recorder),
             command_log: CommandLog::default(),
             device,
             queue,

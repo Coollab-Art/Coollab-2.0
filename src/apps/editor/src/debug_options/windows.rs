@@ -4,11 +4,17 @@ use super::profiler_scope_timings::show_profiler_scope_timings;
 use super::tasks_monitor::show_tasks_monitor;
 use super::{EGUI_INSPECTION, PROFILER_SCOPE_TIMINGS, TASKS_MONITOR, label};
 use crate::command::CommandQueue;
+use crate::profiler::Profiler;
 use crate::command::commands::debug_options::Set;
 use utils::{DebugOption, DebugOptionKind};
 
 /// Applies the options egui reads, and draws the debug windows that are on.
-pub fn show_debug_views(ctx: &egui::Context, commands: &mut CommandQueue, tasks: &tasks::Tasks) {
+pub fn show_debug_views(
+    ctx: &egui::Context,
+    commands: &mut CommandQueue,
+    tasks: &tasks::Tasks,
+    profiler: &mut Profiler,
+) {
     #[cfg(debug_assertions)]
     if ctx.debug_on_hover() != EGUI_DEBUG_ON_HOVER.is_on() {
         ctx.set_debug_on_hover(EGUI_DEBUG_ON_HOVER.is_on());
@@ -16,7 +22,10 @@ pub fn show_debug_views(ctx: &egui::Context, commands: &mut CommandQueue, tasks:
     show_window(&TASKS_MONITOR, ctx, commands, |ui, commands| {
         show_tasks_monitor(ui, tasks, commands);
     });
-    show_window(&PROFILER_SCOPE_TIMINGS, ctx, commands, |ui, _| show_profiler_scope_timings(ui));
+    let recording = profiler.window_recording(PROFILER_SCOPE_TIMINGS.is_on());
+    show_window(&PROFILER_SCOPE_TIMINGS, ctx, commands, |ui, _| {
+        show_profiler_scope_timings(ui, recording);
+    });
     show_window(&EGUI_INSPECTION, ctx, commands, |ui, _| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::CollapsingHeader::new("Settings").show(ui, |ui| ctx.settings_ui(ui));

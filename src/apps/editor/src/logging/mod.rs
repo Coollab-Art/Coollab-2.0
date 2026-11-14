@@ -84,6 +84,8 @@ pub struct Logging {
     /// What libraries log as warnings and errors, for the error sink.
     pub library_events: LibraryEvents,
     pub session: Option<LogSession>,
+    /// What records the timing scopes, installed with the subscriber.
+    pub scope_recorder: ScopeRecorder,
     /// Held while the session runs: what tells the next launch whether it
     /// crashed.
     marker: Option<utils::RunningLock>,
@@ -94,16 +96,6 @@ pub struct Logging {
 
 /// The filter, kept to switch the verbose option on and off.
 static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
-
-/// The recorder of timing scopes, installed with the global subscriber.
-static SCOPE_RECORDER: OnceLock<ScopeRecorder> = OnceLock::new();
-
-/// What records the timing scopes, for the `profiler.*` commands; `None`
-/// before the log is set up, and in a test, which logs through a subscriber
-/// of its own.
-pub fn scope_recorder() -> Option<&'static ScopeRecorder> {
-    SCOPE_RECORDER.get()
-}
 
 /// Installs the global subscriber. `log_directory` is where this session's
 /// file goes, along with what native libraries print (`stdio`); `None` logs
@@ -143,18 +135,15 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
         None => (None, None, None, Vec::new()),
     };
     // `Layer::and_then`, not `Option::and_then`: both are optional layers.
-    // Events only: spans are timing scopes, which only the recorder enables
-    // (`232-Timing Scopes.md`).
     let log = Layer::and_then(stdout, file)
         .and_then(forward::ForwardLibraryEvents(library_events.clone()))
         .with_filter(filter.and(filter_fn(|metadata| metadata.is_event())));
-    let recorder = ScopeRecorder::new();
+    let scope_recorder = ScopeRecorder::new();
     tracing_subscriber::registry()
         .with(log)
-        .with(recorder.layer())
+        .with(scope_recorder.layer())
         .try_init()
         .internal_context("a global tracing subscriber was already installed")?;
-    let _ = SCOPE_RECORDER.set(recorder);
     warnings.extend(capture_failure);
     // Only the installed filter's handle: one kept from an init that failed
     // would switch a filter nothing reads.
@@ -163,6 +152,7 @@ pub fn init(log_directory: Option<&Path>) -> Result<Logging> {
     Ok(Logging {
         library_events,
         session,
+        scope_recorder,
         marker,
         warnings,
     })
