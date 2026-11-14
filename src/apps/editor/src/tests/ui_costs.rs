@@ -1,0 +1,131 @@
+//! What the UI must never cost: frames while idle, recompiles during a
+//! gesture, drawing what is off screen (`guidelines/profiling.md`).
+
+use super::{header_on_screen, node_pos, place, shown_scene};
+use crate::command::commands::canvas::Select;
+use crate::command::commands::graph;
+use crate::command::{CommandCompletion, CommandOutput};
+use crate::document::NodeId;
+use crate::test_harness::TestEditor;
+use egui::{Event, Modifiers, PointerButton, Pos2, Vec2};
+use std::collections::BTreeSet;
+use values::prelude::{FloatValue, Value};
+
+#[test]
+fn an_idle_editor_asks_for_no_frame() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    for _ in 0..30 {
+        editor.step();
+        assert!(!editor.wants_another_frame());
+    }
+}
+
+#[test]
+fn dragging_a_node_recompiles_nothing() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let compiles = editor.compiles_started();
+    let start = node_pos(&editor, node);
+    let grab = header_on_screen(&editor, node);
+    drag_over_frames(&mut editor, grab, grab + Vec2::new(200.0, 100.0), 100);
+    assert_ne!(node_pos(&editor, node), start, "the drag moved the node");
+    assert_eq!(editor.compiles_started(), compiles);
+}
+
+/// A slider sends a value every frame of its drag.
+#[test]
+fn moving_a_slider_recompiles_nothing() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
+    editor.settle();
+    let compiles = editor.compiles_started();
+    for step in 0..100 {
+        editor
+            .run_command(graph::SetPinValue {
+                node,
+                pin: "amount".to_owned(),
+                value: Some(Value::Float(FloatValue(f64::from(step) / 100.0))),
+            })
+            .unwrap();
+    }
+    editor.settle();
+    assert_eq!(editor.compiles_started(), compiles);
+}
+
+#[test]
+fn nodes_off_screen_draw_nothing() {
+    let mut editor = TestEditor::new();
+    let on_screen = place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.settle();
+    let shapes_before = shape_count(&editor);
+    // Doubled ten times: 1024, each paste one command.
+    let far = Pos2::new(100_000.0, 100_000.0);
+    place(&mut editor, "generator.fs", far);
+    let scene = shown_scene(&editor);
+    for round in 1..=10 {
+        let off_screen: BTreeSet<NodeId> = editor
+            .document()
+            .nodes()
+            .map(|(id, _)| id)
+            .filter(|id| *id != on_screen)
+            .collect();
+        let completion = editor
+            .run_command(graph::PortableNodes { nodes: off_screen })
+            .unwrap();
+        let CommandCompletion::Done(CommandOutput::Json(serde_json::Value::String(text))) =
+            completion
+        else {
+            panic!("expected the nodes as text, got {completion:?}");
+        };
+        editor
+            .run_command(graph::Paste {
+                scene,
+                at: far + Vec2::new(0.0, 5_000.0 * round as f32),
+                text,
+            })
+            .unwrap();
+    }
+    // Pasting selects what it pasted: the selection is not what is measured.
+    editor
+        .run_command(Select {
+            nodes: BTreeSet::new(),
+        })
+        .unwrap();
+    editor.settle();
+    let off_screen_nodes = editor.document().nodes().count() - 1;
+    assert_eq!(off_screen_nodes, 1024);
+    let shapes_after = shape_count(&editor);
+    assert!(
+        shapes_after < shapes_before + off_screen_nodes / 100,
+        "{shapes_before} shapes, then {shapes_after} with {off_screen_nodes} nodes off screen"
+    );
+}
+
+fn shape_count(editor: &TestEditor) -> usize {
+    editor.ui().output().shapes.len()
+}
+
+/// A primary-button drag from `from` to `to`, a move a frame for `frames`
+/// frames, as a hand drags.
+fn drag_over_frames(editor: &mut TestEditor, from: Pos2, to: Pos2, frames: usize) {
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    editor.ui().event(Event::PointerMoved(from));
+    editor.step();
+    editor.ui().event(button(from, true));
+    editor.step();
+    for frame in 1..=frames {
+        let pos = from.lerp(to, frame as f32 / frames as f32);
+        editor.ui().event(Event::PointerMoved(pos));
+        editor.step();
+    }
+    editor.ui().event(button(to, false));
+    editor.settle();
+}

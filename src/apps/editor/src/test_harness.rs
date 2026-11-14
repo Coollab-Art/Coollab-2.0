@@ -240,7 +240,8 @@ impl TestEditor {
         }
     }
 
-    fn wants_another_frame(&self) -> bool {
+    /// Whether egui asked for a frame right away: an idle editor never does.
+    pub fn wants_another_frame(&self) -> bool {
         self.harness
             .output()
             .viewport_output
