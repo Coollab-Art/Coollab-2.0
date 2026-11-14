@@ -1,13 +1,27 @@
 use crate::frame_times::{EditorFrameTimes, FrameTimesSummary};
 use egui::Ui;
+use std::sync::Arc;
 use std::time::Duration;
 use utils::DurationSummary;
 
 /// Each phase's times, the task slices by kind, and the latest frames whose
 /// work stood out.
 pub fn show_profiler_frame_times(ui: &mut Ui, frame_times: &EditorFrameTimes) {
-    ui.ctx().request_repaint_after(Duration::from_millis(500));
-    let summary = frame_times.summary(web_time::Instant::now());
+    const REFRESH_INTERVAL: Duration = Duration::from_millis(500);
+    ui.ctx().request_repaint_after(REFRESH_INTERVAL);
+    // Thousands of frames sorted per phase: not every repaint.
+    let id = ui.id().with("profiler_frame_times_summary");
+    let now = web_time::Instant::now();
+    let cached: Option<(web_time::Instant, Arc<FrameTimesSummary>)> =
+        ui.data(|data| data.get_temp(id));
+    let summary = match cached {
+        Some((at, summary)) if now.saturating_duration_since(at) < REFRESH_INTERVAL => summary,
+        _ => {
+            let summary = Arc::new(frame_times.summary(now));
+            ui.data_mut(|data| data.insert_temp(id, (now, summary.clone())));
+            summary
+        }
+    };
     let Some(work) = summary.work else {
         ui.label("No frame done yet.");
         return;

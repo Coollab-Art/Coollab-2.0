@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{OptionExt, Result, ResultExt, in_milliseconds, user_error};
 
 /// A whole run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,7 +162,7 @@ pub struct Measurement {
 
 impl Measurement {
     pub fn from_samples(samples: &[Duration], gpu_samples: &[Duration]) -> Self {
-        let milliseconds = in_milliseconds(samples);
+        let milliseconds: Vec<f64> = samples.iter().copied().map(in_milliseconds).collect();
         Self {
             samples_in_nanoseconds: samples
                 .iter()
@@ -172,7 +172,13 @@ impl Measurement {
             mad_in_milliseconds: median_absolute_deviation(&milliseconds).unwrap_or(0.0),
             p95_in_milliseconds: quantile(&milliseconds, 0.95).unwrap_or(0.0),
             min_in_milliseconds: quantile(&milliseconds, 0.0).unwrap_or(0.0),
-            gpu_median_in_milliseconds: median(&in_milliseconds(gpu_samples)),
+            gpu_median_in_milliseconds: median(
+                &gpu_samples
+                    .iter()
+                    .copied()
+                    .map(in_milliseconds)
+                    .collect::<Vec<f64>>(),
+            ),
         }
     }
 
@@ -182,14 +188,6 @@ impl Measurement {
             .map(|nanoseconds| *nanoseconds as f64 / 1e6)
             .collect()
     }
-}
-
-/// Durations as the milliseconds the statistics take.
-pub fn in_milliseconds(durations: &[Duration]) -> Vec<f64> {
-    durations
-        .iter()
-        .map(|duration| utils::in_milliseconds(*duration))
-        .collect()
 }
 
 /// A phase of a test that changed significantly between two runs.

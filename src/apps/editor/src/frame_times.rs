@@ -97,6 +97,8 @@ pub struct EditorFrameTimes {
     /// The frames done, oldest first.
     frames: VecDeque<FrameWork>,
     current: Option<FrameWork>,
+    /// Counted as a frame begins.
+    frames_per_second: f64,
 }
 
 impl EditorFrameTimes {
@@ -118,6 +120,14 @@ impl EditorFrameTimes {
         {
             self.frames.pop_front();
         }
+        self.frames_per_second = self
+            .frames
+            .iter()
+            .rev()
+            .take_while(|frame| {
+                now.saturating_duration_since(frame.started) <= Duration::from_secs(1)
+            })
+            .count() as f64;
     }
 
     /// The last frame done, when its work froze the UI.
@@ -127,15 +137,9 @@ impl EditorFrameTimes {
             .filter(|frame| frame.total() > FROZEN_AFTER)
     }
 
-    /// The frames started over the last second.
-    pub fn frames_per_second(&self, now: Instant) -> f64 {
-        self.frames
-            .iter()
-            .rev()
-            .take_while(|frame| {
-                now.saturating_duration_since(frame.started) <= Duration::from_secs(1)
-            })
-            .count() as f64
+    /// The frames started over the second before this one began.
+    pub fn frames_per_second(&self) -> f64 {
+        self.frames_per_second
     }
 
     pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {

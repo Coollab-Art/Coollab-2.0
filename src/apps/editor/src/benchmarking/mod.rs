@@ -9,7 +9,7 @@
 mod sampler;
 mod scenarios;
 
-use crate::test_harness::TestEditor;
+use crate::test_harness::shared_gpu;
 use benchmark::{
     Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator, GroupBudgets,
     MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, read_report,
@@ -89,8 +89,8 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     if kind == BudgetKind::Timings {
         verify_timings_reliable(power, action)?;
     }
-    let machine =
-        MachineInfo::of_this_machine(&TestEditor::new().runtime().gpu().adapter.get_info())?;
+    let (adapter, _, _) = shared_gpu();
+    let machine = MachineInfo::of_this_machine(&adapter.get_info())?;
     let build_profile = BuildProfile::of_this_build();
     let scenarios: Vec<&Scenario> = SCENARIOS
         .iter()

@@ -7,7 +7,7 @@
 //! editor surfaced that it did not take with `take_error`. Why it is shaped
 //! this way: `194-Editor UI Tests.md`.
 
-use crate::command::commands::graph::PortableNodes;
+use crate::command::commands::graph::{Paste, PortableNodes};
 use crate::command::registry::{self, CommandCall};
 use crate::command::{Answer, Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::library;
@@ -35,6 +35,11 @@ static ONE_EDITOR_AT_A_TIME: Mutex<()> = Mutex::new(());
 /// second. Each editor still gets its own `Runtime`, so no GPU state is
 /// shared but the device's.
 static GPU: OnceLock<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> = OnceLock::new();
+
+/// The GPU every test editor runs on, requested on first use.
+pub fn shared_gpu() -> &'static (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
+    GPU.get_or_init(|| pollster::block_on(request_gpu(&wgpu::Instance::default(), None)).unwrap())
+}
 
 /// How long a test waits for the editor to settle - a compile on a worker,
 /// a command answered after a later frame - before it fails.
@@ -106,11 +111,7 @@ impl TestEditor {
                 Arc::new(move || Instant::now() + *lock(&clock_offset))
             }),
         };
-        let (adapter, device, queue) = GPU
-            .get_or_init(|| {
-                pollster::block_on(request_gpu(&wgpu::Instance::default(), None)).unwrap()
-            })
-            .clone();
+        let (adapter, device, queue) = shared_gpu().clone();
         let editor = EditorState::new(
             &harness.ctx,
             Runtime::new_from_existing(adapter, device, queue),
@@ -276,6 +277,29 @@ impl TestEditor {
         layout.to_global * layout.nodes[&node].grab_point()
     }
 
+    /// Pastes a copy of `nodes` into the shown scene, its top-left corner at
+    /// `at`.
+    pub fn paste_copy_of(&mut self, nodes: BTreeSet<NodeId>, at: egui::Pos2) {
+        let text = self.portable_text(nodes);
+        let scene = self.shown_scene();
+        self.run_command(Paste { scene, at, text }).unwrap();
+    }
+
+    /// Presses the primary button at `pos`, a frame to move there and one
+    /// to press.
+    pub fn press(&mut self, pos: egui::Pos2) {
+        self.harness.event(egui::Event::PointerMoved(pos));
+        self.step();
+        self.harness.event(primary_button(pos, true));
+        self.step();
+    }
+
+    /// Releases the primary button at `pos`, and settles.
+    pub fn release(&mut self, pos: egui::Pos2) {
+        self.harness.event(primary_button(pos, false));
+        self.settle();
+    }
+
     /// `nodes` as `graph.copy` puts them on the clipboard.
     pub fn portable_text(&mut self, nodes: BTreeSet<NodeId>) -> String {
         let answer = self.run_command_json(PortableNodes { nodes });
@@ -411,6 +435,15 @@ struct DeltaCollector(Arc<Mutex<egui::TexturesDelta>>);
 impl egui_kittest::TestRenderer for DeltaCollector {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
         lock(&self.0).append(std::mem::take(delta));
+    }
+}
+
+fn primary_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
     }
 }
 

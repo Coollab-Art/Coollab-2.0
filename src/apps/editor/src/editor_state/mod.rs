@@ -212,9 +212,6 @@ pub struct EditorState {
     library_events: LibraryEvents,
     /// What the nodes menu is open for. `None` while it is closed.
     nodes_menu_request: Option<NodesMenuRequest>,
-    /// Smoothed over several frames, because the raw per-frame rate flickers
-    /// too fast to read.
-
     /// `window.screenshot`s waiting for this frame to be painted, which
     /// submits their readbacks.
     window_captures: Vec<WindowCaptureSender>,

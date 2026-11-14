@@ -32,14 +32,14 @@ pub struct PreviewProfile {
 
 /// The last frame counted.
 #[derive(Debug, Clone, Copy)]
-pub struct CountedFrame {
+struct CountedFrame {
     /// When it was counted: a frame or two after it ran, once its GPU times
     /// came back.
-    pub at: Instant,
+    at: Instant,
     /// Every node's time in it, the plumbing between them left out.
-    pub nodes_time: Duration,
+    nodes_time: Duration,
     /// Whether it ran any op, rather than serving everything from the cache.
-    pub executed_any: bool,
+    executed_any: bool,
 }
 
 /// One op of the preview's last frame, with its recent times.
@@ -102,8 +102,23 @@ impl PreviewProfile {
         self.profiler.take_gpu_failure().map_or(Ok(()), Err)
     }
 
-    pub fn last_counted(&self) -> Option<CountedFrame> {
+    /// Whether the preview changes from frame to frame: its frames keep being
+    /// counted, and they run ops rather than serving everything from the
+    /// cache.
+    pub fn is_animating(&self, now: Instant) -> bool {
+        // A frame is counted a frame or two late: a count older than this
+        // means the preview stopped.
+        const STOPPED_AFTER: Duration = Duration::from_millis(200);
+        self.last_counted.is_some_and(|counted| {
+            counted.executed_any && now.saturating_duration_since(counted.at) < STOPPED_AFTER
+        })
+    }
+
+    /// Every node's time in the last frame counted, the plumbing between them
+    /// left out.
+    pub fn last_frame_time(&self) -> Duration {
         self.last_counted
+            .map_or(Duration::ZERO, |counted| counted.nodes_time)
     }
 
     /// The node of `document` whose typical time is the longest, its name

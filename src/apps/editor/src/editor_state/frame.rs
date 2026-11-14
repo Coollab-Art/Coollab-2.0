@@ -217,7 +217,7 @@ impl EditorState {
         let preview_size = &mut self.preview_size;
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
-        let frames_per_second = self.frame_times.frames_per_second(Instant::now()) as f32;
+        let frames_per_second = self.frame_times.frames_per_second() as f32;
         let busy = spinner(
             ui.ctx(),
             self.compiling.as_ref().map(Compiling::age),
@@ -674,20 +674,13 @@ impl EditorState {
     /// Its text stays as it was set, so it is logged once.
     fn update_slow_preview_status(&mut self) {
         // TODO(Profiling) Never in Perform mode, once it exists: nothing may distract during a show.
-        // The profile counts a frame a frame or two late: a count older than
-        // this means the preview stopped.
-        const PREVIEW_STOPPED_AFTER: Duration = Duration::from_millis(200);
         let now = Instant::now();
-        let counted = self.preview_profile.last_counted();
-        let frames_per_second = self.frame_times.frames_per_second(now);
+        let frames_per_second = self.frame_times.frames_per_second();
         let change = self.slow_preview.observe(PreviewFrame {
             now,
             frames_per_second,
-            preview_time: counted.map_or(Duration::ZERO, |counted| counted.nodes_time),
-            is_animating: counted.is_some_and(|counted| {
-                counted.executed_any
-                    && now.saturating_duration_since(counted.at) < PREVIEW_STOPPED_AFTER
-            }),
+            preview_time: self.preview_profile.last_frame_time(),
+            is_animating: self.preview_profile.is_animating(now),
             compiled_at: self.preview_compiled_at,
         });
         match change {

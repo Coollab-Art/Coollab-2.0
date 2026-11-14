@@ -7,7 +7,8 @@ use crate::command::commands::canvas::Select;
 use crate::command::commands::graph;
 use crate::document::NodeId;
 use crate::test_harness::TestEditor;
-use egui::{Event, Modifiers, PointerButton, Pos2, Vec2};
+use egui::{Modifiers, PointerButton, Pos2, Vec2};
+use egui_noodle::testing;
 use runtime::OpOutcome;
 use std::collections::BTreeSet;
 use values::prelude::{FloatValue, Value};
@@ -104,7 +105,6 @@ fn nodes_off_screen_draw_nothing() {
     // the UI frozen.
     let far = Pos2::new(100_000.0, 100_000.0);
     place(&mut editor, "generator.fs", far);
-    let scene = editor.shown_scene();
     for round in 1..=8 {
         let off_screen: BTreeSet<NodeId> = editor
             .document()
@@ -112,14 +112,7 @@ fn nodes_off_screen_draw_nothing() {
             .map(|(id, _)| id)
             .filter(|id| *id != on_screen)
             .collect();
-        let text = editor.portable_text(off_screen);
-        editor
-            .run_command(graph::Paste {
-                scene,
-                at: far + Vec2::new(0.0, 5_000.0 * round as f32),
-                text,
-            })
-            .unwrap();
+        editor.paste_copy_of(off_screen, far + Vec2::new(0.0, 5_000.0 * round as f32));
     }
     // Pasting selects what it pasted: the selection is not what is measured.
     editor
@@ -144,22 +137,10 @@ fn shape_count(editor: &TestEditor) -> usize {
 /// A primary-button drag from `from` to `to`, a move a frame for `frames`
 /// frames, as a hand drags.
 fn drag_over_frames(editor: &mut TestEditor, from: Pos2, to: Pos2, frames: usize) {
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
-    editor.ui().event(Event::PointerMoved(from));
-    editor.step();
-    editor.ui().event(button(from, true));
-    editor.step();
-    for frame in 1..=frames {
-        let pos = from.lerp(to, frame as f32 / frames as f32);
-        editor.ui().event(Event::PointerMoved(pos));
+    for event in testing::drag_in_steps(from, to, PointerButton::Primary, Modifiers::NONE, frames) {
+        editor.ui().event(event);
         editor.step();
     }
-    editor.ui().event(button(to, false));
     editor.settle();
 }
 

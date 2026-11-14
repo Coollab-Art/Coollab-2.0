@@ -1,6 +1,6 @@
-use crate::{in_milliseconds, median, median_interval};
+use crate::{median, median_interval};
 use std::time::Duration;
-use utils::Result;
+use utils::{Result, in_milliseconds};
 use web_time::Instant;
 
 /// How precisely, relative to the median, sampling must know the median
@@ -33,8 +33,10 @@ pub fn sample_until_precise<T>(
             break;
         }
         next_check = samples.len() + (samples.len() / 10).max(1);
-        let durations: Vec<Duration> = samples.iter().map(&took).collect();
-        let milliseconds = in_milliseconds(&durations);
+        let milliseconds: Vec<f64> = samples
+            .iter()
+            .map(|sample| in_milliseconds(took(sample)))
+            .collect();
         let center = median(&milliseconds).unwrap_or(0.0);
         if median_interval(&milliseconds)
             .is_some_and(|interval| interval.relative_half_width(center) <= MEDIAN_PRECISION)

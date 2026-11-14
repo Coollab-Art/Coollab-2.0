@@ -3,7 +3,7 @@
 //! again.
 
 use super::sampler::Sampler;
-use crate::command::commands::graph::{AddNode, Connect, Paste, SetPinValue};
+use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
 use crate::command::commands::{debug_options, history, nodes_menu, palette};
 use crate::debug_options::all_options;
 use crate::document::NodeId;
@@ -11,7 +11,7 @@ use crate::document::test_support::{entry_id, image_output, input};
 use crate::frame_times::UiFroze;
 use crate::test_harness::TestEditor;
 use benchmark::ScenarioMeasurements;
-use egui::{Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Vec2};
+use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
 use std::collections::BTreeSet;
 use utils::{DebugOptionKind, Result};
 use values::prelude::{FloatValue, Value};
@@ -90,16 +90,7 @@ fn node_drag_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
         .next()
         .expect("the large graph has nodes");
     let grab = editor.header_on_screen(node);
-    let button = |pos, pressed| Event::PointerButton {
-        pos,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
-    editor.ui().event(Event::PointerMoved(grab));
-    editor.step();
-    editor.ui().event(button(grab, true));
-    editor.step();
+    editor.press(grab);
     let mut frame = 0_u32;
     let measured = sampler.measure(|| {
         frame += 1;
@@ -110,8 +101,7 @@ fn node_drag_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
             .event(Event::PointerMoved(grab + Vec2::new(offset, 0.0)));
         editor.step();
     });
-    editor.ui().event(button(grab, false));
-    editor.settle();
+    editor.release(grab);
     measured
 }
 
@@ -226,14 +216,7 @@ fn large_graph() -> TestEditor {
     let mut row = 1.0;
     while editor.document().nodes().count() < LARGE_GRAPH_NODES {
         let nodes: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
-        let text = editor.portable_text(nodes);
-        editor
-            .run_command(Paste {
-                scene,
-                at: Pos2::new(-300.0, 150.0 * row),
-                text,
-            })
-            .expect("the nodes paste");
+        editor.paste_copy_of(nodes, Pos2::new(-300.0, 150.0 * row));
         row *= 2.0;
     }
     editor.settle();

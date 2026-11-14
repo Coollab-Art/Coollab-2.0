@@ -67,7 +67,7 @@ impl Compiling {
 /// compile still running, since its result would be stale on arrival. Its
 /// output also holds the warnings of the scenes it placed, each pointing at
 /// its node.
-struct PreviewCompile {
+pub(super) struct PreviewCompile {
     ui_graph: UiGraph,
     /// A clone of the document's: each scene's compile is shared with it.
     callable_scenes: CallableScenes,

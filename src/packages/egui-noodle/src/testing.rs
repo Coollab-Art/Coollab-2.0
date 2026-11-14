@@ -7,7 +7,18 @@ use egui::{Event, Modifiers, PointerButton, Pos2};
 /// Press at `from`, move to `to` over a few frames, release there, holding
 /// `modifiers` throughout.
 pub fn drag(from: Pos2, to: Pos2, button: PointerButton, modifiers: Modifiers) -> Vec<Event> {
-    const STEPS: usize = 5;
+    drag_in_steps(from, to, button, modifiers, 5)
+}
+
+/// [`drag`], moving to `to` in `steps` moves: a test sending one event a
+/// frame drags over that many frames.
+pub fn drag_in_steps(
+    from: Pos2,
+    to: Pos2,
+    button: PointerButton,
+    modifiers: Modifiers,
+    steps: usize,
+) -> Vec<Event> {
     let mut events = vec![
         Event::ModifiersChanged(modifiers),
         Event::PointerMoved(from),
@@ -19,7 +30,7 @@ pub fn drag(from: Pos2, to: Pos2, button: PointerButton, modifiers: Modifiers) -
         },
     ];
     events.extend(
-        (1..=STEPS).map(|step| Event::PointerMoved(from.lerp(to, step as f32 / STEPS as f32))),
+        (1..=steps).map(|step| Event::PointerMoved(from.lerp(to, step as f32 / steps as f32))),
     );
     events.extend([
         Event::PointerButton {
