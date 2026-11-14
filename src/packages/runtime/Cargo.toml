@@ -82,6 +82,7 @@ wgpu = {workspace = true, features = ["naga-ir", "counters", "fragile-send-sync-
 ignored = ["ffmpeg-prebuilt"]
 
 [dev-dependencies]
+benchmark = {path = "../benchmark"}
 tempfile = {workspace = true}
 
 [lints]

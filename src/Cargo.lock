@@ -1866,6 +1866,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skrifa 0.44.0",
+ "strum",
  "sys-locale",
  "tasks",
  "tempfile",
@@ -6203,6 +6204,7 @@ name = "runtime"
 version = "0.0.0"
 dependencies = [
  "ash",
+ "benchmark",
  "bytemuck",
  "chrono",
  "cosmic-text",

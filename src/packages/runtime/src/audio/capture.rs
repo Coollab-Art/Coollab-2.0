@@ -138,6 +138,14 @@ pub struct AudioDeviceInfo {
     id: cpal::DeviceId,
 }
 
+/// The audio callback's work, on the device's real-time thread: it must never
+/// allocate (`the_audio_callback_allocates_nothing`), and holds the buffer's
+/// lock only to copy the samples in.
+fn take_samples(buffer: &Mutex<AudioBuffer>, version: &AtomicU64, data: &[f32]) {
+    lock(buffer).write_interleaved(data);
+    version.fetch_add(1, Ordering::Relaxed);
+}
+
 impl AudioCapture {
     /// A device whose id can't be read is left out: it couldn't be found
     /// again to open it.
@@ -233,8 +241,7 @@ impl AudioCapture {
             cpal::SampleFormat::F32 => device.build_input_stream(
                 config.config(),
                 move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    lock(&buffer).write_interleaved(data);
-                    version.fetch_add(1, Ordering::Relaxed);
+                    take_samples(&buffer, &version, data);
                 },
                 move |error: cpal::Error| events.record(error),
                 None,
@@ -451,6 +458,29 @@ mod tests {
         assert_eq!(buffer.latest_samples(6), [vec![0., 0., 3., 4., 5., 6.]]);
         buffer.grow_if_necessary(8);
         assert_eq!(buffer.latest_samples(4), [vec![3., 4., 5., 6.]]);
+    }
+
+    /// A real-time thread must never allocate: the allocator can take a lock
+    /// or ask the OS for memory, and the device drops the samples meanwhile.
+    #[test]
+    fn the_audio_callback_allocates_nothing() {
+        let buffer = Mutex::new(AudioBuffer::new(2, 64));
+        let version = AtomicU64::new(0);
+        let samples = vec![0.5_f32; 2 * 100];
+        let before = benchmark::CountingAllocator::allocations_on_this_thread();
+        drop(std::hint::black_box(Box::new(1)));
+        assert!(
+            benchmark::CountingAllocator::allocations_on_this_thread() > before,
+            "the counting allocator is installed, so a pass is not for nothing"
+        );
+        let before = benchmark::CountingAllocator::allocations_on_this_thread();
+        for _ in 0..10 {
+            take_samples(&buffer, &version, &samples);
+        }
+        assert_eq!(
+            benchmark::CountingAllocator::allocations_on_this_thread(),
+            before
+        );
     }
 
     /// What the user can't act on is counted or flagged, never shown; what

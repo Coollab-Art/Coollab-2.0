@@ -24,6 +24,12 @@ mod graph;
 mod image_data;
 mod index_buffer_data;
 mod jobs;
+/// Counts the unit tests' allocations, per thread too: what says the audio
+/// callback allocates nothing.
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: benchmark::CountingAllocator = benchmark::CountingAllocator::new();
+
 pub mod midi;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
@@ -43,6 +49,7 @@ mod vertex_buffer_data;
 pub use audio::AudioDeviceInfo;
 pub use counters::{Counter, CounterSnapshot};
 pub use executor::Runtime;
+pub use gpu::cache_store::{CacheReport, MemoryBytes, OutputsOfKind};
 pub use gpu::resource_report::GpuResourceReport;
 pub use gpu::wgpu_context::{GpuDevice, WgpuContext}; // TODO(Runtime) WgpuContext should be private, owned by the Runtime? The editor's image export (`preview_png.rs`) goes through the Runtime today, so nothing else needs it
 pub use gpu::wgpu_context::{

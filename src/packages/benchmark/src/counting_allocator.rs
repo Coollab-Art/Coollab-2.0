@@ -8,7 +8,14 @@
 )]
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+thread_local! {
+    /// Const-initialized, with nothing to drop: reading it never allocates,
+    /// which an allocator must not.
+    static ALLOCATIONS_ON_THIS_THREAD: Cell<u64> = const { Cell::new(0) };
+}
 
 /// `#[global_allocator] static ALLOCATOR: CountingAllocator = CountingAllocator::new();`
 pub struct CountingAllocator {
@@ -44,6 +51,13 @@ impl CountingAllocator {
         }
     }
 
+    /// The allocations and reallocations this thread made, through whichever
+    /// counting allocator is installed: what says a real-time thread (the
+    /// audio callback) allocates nothing.
+    pub fn allocations_on_this_thread() -> u64 {
+        ALLOCATIONS_ON_THIS_THREAD.try_with(Cell::get).unwrap_or(0)
+    }
+
     /// The peak starts again from what is held now, which it returns: the
     /// baseline to measure the peak from, as another thread may allocate
     /// meanwhile.
@@ -55,6 +69,8 @@ impl CountingAllocator {
 
     fn record_allocation(&self, bytes: usize) {
         self.allocations.fetch_add(1, Ordering::Relaxed);
+        // Gone while the thread tears down: nothing left to count for.
+        let _ = ALLOCATIONS_ON_THIS_THREAD.try_with(|count| count.set(count.get() + 1));
         let live = self.live_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
         // A load first: below the peak, which is most of the time, no
         // read-modify-write contends for the line.
