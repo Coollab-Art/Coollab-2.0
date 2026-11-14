@@ -10,6 +10,7 @@ pub struct Args {
     pub refs_override: Option<PathBuf>,
     pub verbose: bool,
     pub isolated: bool,
+    pub print_counters: bool,
     pub scope_timings_out: Option<PathBuf>,
     pub trace_out: Option<PathBuf>,
     pub graph_dump: Option<usize>,
@@ -71,6 +72,12 @@ struct Cli {
     /// shares: to bisect a failure that depends on which tests ran before
     #[arg(long)]
     isolated: bool,
+
+    /// Print what the runtime counted making each frame - its copies, its
+    /// uploads, the ops it ran - with the op kinds that did: what a variant's
+    /// `counters` expect (`guidelines/testing.md`)
+    #[arg(long)]
+    print_counters: bool,
 }
 
 pub fn parse_cli_args() -> Result<Args> {
@@ -109,6 +116,7 @@ pub fn parse_cli_args() -> Result<Args> {
         refs_override,
         verbose: cli.verbose,
         isolated: cli.isolated,
+        print_counters: cli.print_counters,
         scope_timings_out: cli.scope_timings_out,
         trace_out: cli.trace_out,
         graph_dump: cli.graph,

@@ -6,7 +6,7 @@ use crate::test_definition::TestOutput;
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
-use runtime::{Await, ImageData, OpProfiler, Runtime, Simulation};
+use runtime::{Await, CounterSnapshot, ImageData, OpProfiler, Runtime, Simulation};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
@@ -32,8 +32,9 @@ pub(super) enum Produced {
 const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
 
 /// Advance the simulation up to `target_frame` (producing and discarding
-/// intermediate frames), then produce the target frame. `render_size` is `Some`
-/// exactly when the test outputs an image; `None` runs the graph for its value
+/// intermediate frames), then produce the target frame, with what the runtime
+/// counted making it - its readback left out. `render_size` is `Some` exactly
+/// when the test outputs an image; `None` runs the graph for its value
 /// instead.
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
@@ -42,14 +43,17 @@ pub(super) fn produce_up_to_target_frame(
     render_size: Option<ImageSize>,
     current_frame: &mut u32,
     target_frame: u32,
-) -> Result<Produced> {
+) -> Result<(Produced, CounterSnapshot)> {
     while *current_frame < target_frame {
         advance(runtime, simulation, blackboard, render_size, None)
             .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
         *current_frame += 1;
     }
 
-    let produced = match advance(runtime, simulation, blackboard, render_size, None)? {
+    let before = runtime.counter_snapshot();
+    let frame = advance(runtime, simulation, blackboard, render_size, None)?;
+    let counted = runtime.counter_snapshot().since(&before);
+    let produced = match frame {
         Frame::Image {
             image,
             rendered_size,
@@ -76,7 +80,7 @@ pub(super) fn produce_up_to_target_frame(
             Produced::Text(text.0)
         }
     };
-    Ok(produced)
+    Ok((produced, counted))
 }
 
 /// What one frame of the graph gave, still on the GPU for an image.

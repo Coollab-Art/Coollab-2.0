@@ -4,5 +4,10 @@
     // fallback (shows the full producer colour). Frames 1 and 5: the ring has
     // last frame, so the output is the constant per-frame step (identical).
     frames: [0, 1, 5],
+    // Last frame's image is read where it is, never copied to keep it.
+    counters: {
+      "1": { TextureCopies: 0, BufferCopies: 0 },
+      "5": { TextureCopies: 0, BufferCopies: 0 },
+    },
   },
 ]

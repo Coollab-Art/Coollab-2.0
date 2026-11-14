@@ -5,6 +5,7 @@ use super::produced::{
     ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
     save_preview, save_reference,
 };
+use super::soak::run_soak;
 use super::source::{ReferenceRole, SourceRun};
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::DEFAULT_SSIM;
@@ -14,12 +15,14 @@ use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Module;
-use runtime::{Runtime, seeded_blackboard};
-use std::collections::HashSet;
+use runtime::{Counter, CounterSnapshot, Runtime, seeded_blackboard};
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
+use strum::IntoEnumIterator;
 use utils::ImageSize;
 use utils::ResultExt;
+use utils::user_error;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -72,6 +75,10 @@ pub(super) fn run_single_variant(
         }
     };
 
+    // A count must not depend on what the tests before left in the store.
+    if !variant.counters.is_empty() || config.print_counters {
+        runtime.clear_caches();
+    }
     // Each variant instantiates its own simulation, so no state - a feedback
     // ring, a switcher's scene - carries over from the variant before.
     let mut simulation = match runtime.instantiate(module.clone()) {
@@ -141,7 +148,21 @@ pub(super) fn run_single_variant(
             TestOutput::Text => None,
         };
 
-        let produced = match produce_up_to_target_frame(
+        if let Some(soak) = &variant.soak
+            && let Err(message) = run_soak(
+                runtime,
+                &mut simulation,
+                &mut blackboard,
+                render_size,
+                soak,
+                &mut current_frame,
+                target_frame,
+            )
+        {
+            results.push(failed(Some(target_frame), describe(&message)));
+            return results;
+        }
+        let (produced, counted) = match produce_up_to_target_frame(
             runtime,
             &mut simulation,
             &mut blackboard,
@@ -184,6 +205,17 @@ pub(super) fn run_single_variant(
             }
         };
 
+        if config.print_counters {
+            println!("  {display_name}: {}", describe_counts(&counted));
+        }
+        let outcome = match (&outcome, variant.counters.get(&target_frame)) {
+            (TestOutcome::Preview(_) | TestOutcome::Failed(_), _) | (_, None) => outcome,
+            (_, Some(expected)) => match verify_counts(expected, &counted) {
+                Ok(()) => outcome,
+                Err(message) => TestOutcome::Failed(describe(&message)),
+            },
+        };
+
         results.push(TestResult {
             display_name,
             outcome,
@@ -193,6 +225,61 @@ pub(super) fn run_single_variant(
     }
 
     results
+}
+
+/// Errs naming each counter that differs from what the variant expects, and
+/// the op kinds that counted it.
+fn verify_counts(expected: &BTreeMap<Counter, u64>, counted: &CounterSnapshot) -> Result<()> {
+    let differences: Vec<String> = expected
+        .iter()
+        .filter(|(counter, count)| counted.get(**counter) != **count)
+        .map(|(counter, count)| {
+            format!(
+                "{counter:?} counted {}, expected {count}{}",
+                counted.get(*counter),
+                by_op_kind(counted, *counter)
+            )
+        })
+        .collect();
+    if differences.is_empty() {
+        return Ok(());
+    }
+    Err(user_error!("{}", differences.join("; ")).fix(
+        "if the change is deliberate, update the variant's `counters` in its config.json5 (`--print-counters` shows them)",
+    ))
+}
+
+/// Every counter the frame counted, with the op kinds that did.
+fn describe_counts(counted: &CounterSnapshot) -> String {
+    let counts: Vec<String> = Counter::iter()
+        .filter(|counter| counted.get(*counter) > 0)
+        .map(|counter| {
+            format!(
+                "{counter:?} {}{}",
+                counted.get(counter),
+                by_op_kind(counted, counter)
+            )
+        })
+        .collect();
+    if counts.is_empty() {
+        "nothing counted".to_owned()
+    } else {
+        counts.join(", ")
+    }
+}
+
+/// ` (BlendImages 2, Copy 1)`, or nothing when no op kind counted it.
+fn by_op_kind(counted: &CounterSnapshot, counter: Counter) -> String {
+    let kinds: Vec<String> = counted
+        .by_op_kind(counter)
+        .iter()
+        .map(|(kind, count)| format!("{kind:?} {count}"))
+        .collect();
+    if kinds.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", kinds.join(", "))
+    }
 }
 
 /// Size to render one frame at. An override run follows the reference it is about to

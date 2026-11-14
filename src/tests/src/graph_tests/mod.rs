@@ -8,6 +8,7 @@
 //! build must all render the same image - see `graph_tests!`'s braced form and
 //! `test_definition::Source`.
 
+mod _extras_soak;
 mod atomic;
 mod compute;
 mod failing;
@@ -35,6 +36,7 @@ use values::prelude::*;
 /// verifies every `.rs` file on disk is actually registered.
 pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
+    all.extend(_extras_soak::tests());
     all.extend(atomic::tests());
     all.extend(compute::tests());
     all.extend(failing::tests());
@@ -98,7 +100,8 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 macro_rules! graph_tests {
     ($($module:ident $({ $($source:ident),* $(,)? })?),* $(,)?) => {
         $(
-            mod $module;
+            // Seen by the other groups, so a soak reuses a test's graph.
+            pub(super) mod $module;
         )*
         pub fn tests() -> Vec<$crate::test_definition::TestDef> {
             vec![

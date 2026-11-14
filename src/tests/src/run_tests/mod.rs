@@ -6,6 +6,7 @@
 
 mod outcome;
 mod produced;
+mod soak;
 mod source;
 mod variant;
 
@@ -64,6 +65,8 @@ pub struct TestRunConfig<'a> {
     pub verbose: bool,
     /// Each test on an empty cache store, instead of the one every test shares.
     pub isolated: bool,
+    /// Print what the runtime counted making each frame.
+    pub print_counters: bool,
     pub graph_dump: Option<usize>,
     pub graph_ignore: &'a [String],
 }

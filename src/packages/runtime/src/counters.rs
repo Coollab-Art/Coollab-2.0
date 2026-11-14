@@ -19,6 +19,7 @@ use strum::{EnumCount, IntoEnumIterator};
     strum::EnumCount,
     strum::EnumIter,
     strum::IntoStaticStr,
+    serde::Deserialize,
 )]
 pub enum Counter {
     /// An op ran, or took its job's result.

@@ -3,8 +3,9 @@
 use crate::Result;
 use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
+use runtime::Counter;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use utils::{ImageSize, number_of_digits};
 use variables::prelude::VariableId;
@@ -129,6 +130,31 @@ pub struct Variant {
     /// across platforms in a way SSIM over-penalizes while the visual difference is still imperceptible (e.g. gaussian blur).
     #[serde(default)]
     pub ssim: Option<f64>,
+    /// What the runtime must count while it makes a frame, by frame: the
+    /// contract of an optimization (`guidelines/testing.md`). A variant
+    /// declaring any runs on an empty cache store, so its counts never depend
+    /// on the tests before it.
+    #[serde(default)]
+    pub counters: BTreeMap<u32, BTreeMap<Counter, u64>>,
+    /// Makes the frames before each of `frames` a soak (`run_tests/soak.rs`).
+    #[serde(default)]
+    pub soak: Option<Soak>,
+}
+
+/// What changes during a soak, cycle after cycle.
+#[derive(Deserialize, Debug, Clone)]
+pub struct Soak {
+    /// A cycle's length, in frames.
+    pub every: u32,
+    /// The variables each cycle sets, in turn.
+    #[serde(default)]
+    pub variables: Vec<HashMap<VariableId, serde_json::Value>>,
+    /// The render sizes of an image test's cycles, in turn: `[width, height]`.
+    #[serde(default)]
+    pub sizes: Vec<[u32; 2]>,
+    /// Whether each cycle restarts the simulation, its states reset.
+    #[serde(default)]
+    pub restart: bool,
 }
 
 fn default_frames() -> Vec<u32> {
@@ -166,6 +192,8 @@ impl Default for Variant {
             frames: default_frames(),
             variables: HashMap::new(),
             ssim: None,
+            counters: BTreeMap::new(),
+            soak: None,
         }
     }
 }

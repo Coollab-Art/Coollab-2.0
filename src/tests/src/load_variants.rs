@@ -21,6 +21,24 @@ pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
     // Variant names land in reference image filenames, so hold them to the same
     // snake_case rule as test names (enforced in `discovery`).
     for variant in &variants {
+        if variant.soak.as_ref().is_some_and(|soak| soak.every == 0) {
+            return Err(
+                user_error!("a soak in '{}' cycles every 0 frames", json_path.display())
+                    .fix("give its `every` a number of frames"),
+            );
+        }
+        if let Some(frame) = variant
+            .counters
+            .keys()
+            .find(|frame| !variant.frames.contains(frame))
+        {
+            return Err(user_error!(
+                "a variant in '{}' expects counters on frame {frame}, which it doesn't make (its frames: {:?})",
+                json_path.display(),
+                variant.frames
+            )
+            .fix("add the frame to its `frames`, or move the expectation to one of them"));
+        }
         if let Some(name) = &variant.name
             && (name.is_empty() || !is_snake_case(name))
         {

@@ -265,6 +265,22 @@ All fields are optional:
   for a variant whose render legitimately drifts across platforms in a way SSIM
   over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).
   Rejected on a text test, which is compared exactly.
+- `counters`: what the runtime must count while it makes a frame (its readback
+  left out), by frame: `{ "5": { OpsExecuted: 0 } }`. The names are
+  `runtime::Counter`'s - `OpsExecuted`, `CacheHits`, `Submits`, `Readbacks`,
+  `Uploads`, `UploadedBytes`, `TextureCopies`, `BufferCopies`, `InPlaceWrites`,
+  `Evictions` - and a counter left out is not checked. A variant declaring any
+  runs on an empty cache store, so its counts never depend on the tests before
+  it; a count that differs fails the frame, naming the op kinds that counted.
+  `--print-counters` prints what every frame counted. When to declare one:
+  `guidelines/testing.md`.
+- `soak`: makes the frames before each of `frames` a soak - `every` frames, a
+  cycle begins, setting the next of its `variables` and of its `sizes`
+  (`[width, height]`), and restarting the simulation with `restart: true` - and
+  fails when what the runtime holds (live textures and buffers, their bytes, the
+  cache store's VRAM) peaks higher in the soak's second half than in its first.
+  Soaks live in the `_extras_soak` groups: minutes each, so out of the everyday
+  run.
 
 ## What a Test Produces
 

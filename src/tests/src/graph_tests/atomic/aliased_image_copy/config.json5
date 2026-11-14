@@ -9,5 +9,13 @@
     // pixel-identical to frame 0. Accumulation/ghosting or a stale cache
     // would show here.
     frames: [0, 5],
+    counters: {
+      // Two readers of one image, one of which writes it: exactly the copy
+      // that keeps the other's input intact, and no more.
+      "0": { TextureCopies: 1 },
+      // A static graph: its next frames run nothing, upload and submit
+      // nothing.
+      "5": { OpsExecuted: 0, Uploads: 0, Submits: 0, Readbacks: 0 },
+    },
   },
 ]
