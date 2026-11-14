@@ -74,6 +74,7 @@ use crate::runtime_jobs::TaskSpawn;
 use crate::scene_library::{StartWatchingLibraryFiles, keep_watching_library_files};
 use crate::scope_recordings::ScopeRecordings;
 use crate::settings::{SaveSettingsFile, Settings};
+use crate::slow_preview::SlowPreviewDetector;
 use crate::tabs::{Tab, create_dock_state};
 use crate::theme;
 use crate::toasts::Toasts;
@@ -240,6 +241,9 @@ pub struct EditorState {
     /// The preview compiles started this session: what a gesture that
     /// should never recompile is checked against.
     compiles_started: u64,
+    /// When the compile the preview shows landed.
+    preview_compiled_at: Option<Instant>,
+    slow_preview: SlowPreviewDetector,
     /// What a node's badge is a share of.
     frame_budget: FrameBudget,
     /// Writes every command run to the log, one line per gesture.
@@ -454,6 +458,8 @@ impl EditorState {
             preview_profile: PreviewProfile::default(),
             frame_times: EditorFrameTimes::default(),
             compiles_started: 0,
+            preview_compiled_at: None,
+            slow_preview: SlowPreviewDetector::default(),
             frame_budget: FrameBudget::default(),
             command_log: CommandLog::default(),
             device,

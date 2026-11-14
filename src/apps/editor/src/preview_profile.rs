@@ -4,10 +4,13 @@
 
 use crate::document::{Document, NodeId};
 use runtime::operations::AuthoredId;
-use runtime::{OpProfiler, OpSample, OpStatistics, PullGpuTime, PullKind, PullProfile, Runtime};
+use runtime::{
+    OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullKind, PullProfile, Runtime,
+};
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 use utils::{DurationSummary, Result};
+use web_time::Instant;
 
 /// The frames a node's timing is taken over.
 const KEPT_FRAMES: usize = 120;
@@ -24,6 +27,17 @@ pub struct PreviewProfile {
     /// Each frame not counted yet, oldest first: its render pull's index,
     /// and its step's when it stepped.
     uncounted_frames: VecDeque<(u64, Option<u64>)>,
+    last_counted: Option<CountedFrame>,
+}
+
+/// The last frame counted.
+#[derive(Debug, Clone, Copy)]
+pub struct CountedFrame {
+    pub counted_at: Instant,
+    /// Every node's time in it, the plumbing between them left out.
+    pub time: Duration,
+    /// Whether it ran any op, rather than serving everything from the cache.
+    pub executed_any: bool,
 }
 
 /// One op of the preview's last frame, with its recent times.
@@ -70,11 +84,35 @@ impl PreviewProfile {
                 PullGpuTime::Timed(_) | PullGpuTime::Untimed => {}
             }
             let step = step_index.and_then(|index| find(PullKind::Step, index));
-            let frame = node_times(std::iter::once(render).chain(step), timed);
+            let pulls = || std::iter::once(render).chain(step);
+            let frame = node_times(pulls(), timed);
+            let executed_any = pulls()
+                .flat_map(|pull| &pull.samples)
+                .any(|sample| sample.outcome == OpOutcome::Executed);
+            self.last_counted = Some(CountedFrame {
+                counted_at: Instant::now(),
+                time: frame.values().sum(),
+                executed_any,
+            });
             self.uncounted_frames.pop_front();
             self.count_frame(frame);
         }
         self.profiler.take_gpu_failure().map_or(Ok(()), Err)
+    }
+
+    pub fn last_counted(&self) -> Option<CountedFrame> {
+        self.last_counted
+    }
+
+    /// The node whose typical time is the longest, with its times.
+    pub fn costliest_node(&self) -> Option<(AuthoredId, DurationSummary)> {
+        self.recent_node_times
+            .keys()
+            .filter_map(|node| Some((*node, self.node_timing(*node)?)))
+            .max_by(|(_, a), (_, b)| {
+                a.median_in_milliseconds
+                    .total_cmp(&b.median_in_milliseconds)
+            })
     }
 
     /// Over the last frames counted.

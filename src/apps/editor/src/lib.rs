@@ -64,6 +64,7 @@ mod runtime_jobs;
 mod scene_library;
 mod scope_recordings;
 mod settings;
+mod slow_preview;
 mod sortable_table;
 mod tabs;
 #[cfg(any(test, feature = "test-support"))]

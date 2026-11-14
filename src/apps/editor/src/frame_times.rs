@@ -67,6 +67,21 @@ impl FrameTimes {
         self.phases.iter().sum()
     }
 
+    /// What took its time: its longest phase, and its longest task slice's
+    /// kind when that phase is the slices.
+    pub fn culprit(&self) -> String {
+        let longest = Phase::ALL
+            .into_iter()
+            .max_by_key(|phase| self.phase(*phase))
+            .unwrap_or(Phase::Ui);
+        match self.task_slices.iter().max_by_key(|entry| entry.took) {
+            Some(slice) if longest == Phase::TaskSlices => {
+                format!("a task slice of `{}`", slice.kind)
+            }
+            _ => format!("its `{}` phase", longest.name()),
+        }
+    }
+
     fn phase(&self, phase: Phase) -> Duration {
         self.phases[phase as usize]
     }
@@ -80,10 +95,20 @@ pub struct EditorFrameTimes {
     current: Option<FrameTimes>,
 }
 
+/// Our own work in one frame past this froze the UI: a bug, since slow work
+/// belongs on a task (`guidelines/GENERAL.md`). A debug build runs about ten
+/// times slower.
+const FROZEN_AFTER: Duration = if cfg!(debug_assertions) {
+    Duration::from_millis(2500)
+} else {
+    Duration::from_millis(250)
+};
+
 impl EditorFrameTimes {
     /// Ends the frame before - a frame lasts until the next one starts, so
-    /// one that painted nothing still ends - and starts one.
-    pub fn begin_frame(&mut self, now: Instant) {
+    /// one that painted nothing still ends - and starts one. Returns the
+    /// frame before when its work froze the UI.
+    pub fn begin_frame(&mut self, now: Instant) -> Option<&FrameTimes> {
         let started = FrameTimes {
             started: now,
             phases: [Duration::ZERO; Phase::ALL.len()],
@@ -99,6 +124,20 @@ impl EditorFrameTimes {
         {
             self.frames.pop_front();
         }
+        self.frames
+            .back()
+            .filter(|frame| frame.work() > FROZEN_AFTER)
+    }
+
+    /// The frames started over the last second.
+    pub fn frames_per_second(&self, now: Instant) -> f64 {
+        self.frames
+            .iter()
+            .rev()
+            .take_while(|frame| {
+                now.saturating_duration_since(frame.started) <= Duration::from_secs(1)
+            })
+            .count() as f64
     }
 
     pub fn add(&mut self, phase: Phase, took: Duration) {
@@ -288,6 +327,24 @@ mod tests {
         // The first is now older than that, the second not.
         frame_times.begin_frame(start + KEPT_FOR + milliseconds(1));
         assert_eq!(frame_times.summary().frames, 1);
+    }
+
+    #[test]
+    fn a_frame_whose_work_froze_the_ui_is_returned_with_its_culprit() {
+        let mut frame_times = EditorFrameTimes::default();
+        let start = Instant::now();
+        frame_times.begin_frame(start);
+        frame_times.add(Phase::Ui, milliseconds(4));
+        frame_times.add_task_slices(vec![RanEntry {
+            kind: "Import",
+            took: FROZEN_AFTER,
+        }]);
+        let frozen = frame_times
+            .begin_frame(start + FROZEN_AFTER * 2)
+            .expect("the frame froze");
+        assert!(frozen.culprit().contains("Import"));
+        frame_times.add(Phase::Ui, milliseconds(4));
+        assert!(frame_times.begin_frame(start + FROZEN_AFTER * 3).is_none());
     }
 
     #[test]

@@ -71,6 +71,9 @@ pub enum StatusKey {
     /// offered: on every node running it.
     Origin(SceneId),
     HttpServer,
+    /// The preview runs slowly, and the preview's own work is why: the
+    /// project is heavy for this machine.
+    SlowPreview,
 }
 
 /// An error as the sink keeps it.

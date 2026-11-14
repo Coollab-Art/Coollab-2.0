@@ -288,6 +288,7 @@ impl Edit {
                 store::set_pin_value(loro, scene, id, input, value.as_ref())?;
             }
         }
+        // TODO(Document) A whole projection per edit makes a command of n edits quadratic: pasting 512 nodes takes 10 s in a debug build. Project once per command, or from Loro's events (`Benchmarking.md`).
         document.project()?;
         Ok(())
     }

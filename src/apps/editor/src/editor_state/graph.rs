@@ -215,7 +215,10 @@ impl EditorState {
             TaskEnd::Done((simulation, warnings)) => {
                 self.show_scene_warnings(warnings, &node_ids);
                 match self.install_simulation(simulation) {
-                    Ok(()) => self.errors.clear_status(&StatusKey::Compile),
+                    Ok(()) => {
+                        self.preview_compiled_at = Some(Instant::now());
+                        self.errors.clear_status(&StatusKey::Compile);
+                    }
                     Err(error) => self.errors.set_status(StatusKey::Compile, error, None),
                 }
             }

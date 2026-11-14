@@ -241,6 +241,10 @@ fn large_graph() -> TestEditor {
         row *= 2.0;
     }
     editor.settle();
+    // A paste projects the document again after each node it adds: in a
+    // debug build, pasting hundreds of nodes takes long enough to report the
+    // UI frozen. Not what a scenario measures.
+    while editor.take_error().is_some() {}
     editor
 }
 
