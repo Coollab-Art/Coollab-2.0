@@ -113,11 +113,6 @@ impl Task for SendReport {
 /// Posts the report as one JSON body, the log gzipped. Returns the report's
 /// id, which the endpoint answers with.
 fn post(endpoint: &str, report: &Report) -> Result<String> {
-    // The log gives up what the performance report takes.
-    let performance_bytes = report
-        .performance_bundle
-        .as_ref()
-        .map_or(0, |bundle| bundle.gzipped.len());
     let body = serde_json::json!({
         "kind": report.kind,
         "message": report.message,
@@ -127,7 +122,7 @@ fn post(endpoint: &str, report: &Report) -> Result<String> {
         "log_gzip_base64": report
             .log
             .as_deref()
-            .map(|log| gzip_log(log, MAX_COMPRESSED_LOG_BYTES - performance_bytes))
+            .map(|log| gzip_log(log, MAX_COMPRESSED_LOG_BYTES))
             .transpose()?,
         "project": report.project,
         "performance_gzip_base64": report
@@ -144,7 +139,8 @@ fn post(endpoint: &str, report: &Report) -> Result<String> {
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build(),
         )
-        .timeout_global(Some(Duration::from_secs(60)))
+        // Up to 25 MB on a slow connection.
+        .timeout_global(Some(Duration::from_secs(300)))
         .build()
         .into();
     let mut response = agent

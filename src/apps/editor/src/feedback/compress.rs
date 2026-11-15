@@ -5,9 +5,9 @@ use base64::Engine;
 use std::io::Write;
 use utils::{Result, ResultExt};
 
-/// The most a report's compressed log may weigh, a performance report
-/// included (`MAX_COMPRESSED_BUNDLE_BYTES`): the endpoint takes 5 MB in all,
-/// base64 adds a third, and the project and the message need some.
+/// The most a report's compressed log may weigh: with a performance
+/// report's (`MAX_COMPRESSED_BUNDLE_BYTES`), base64's third and room for the
+/// project, it fits the endpoint's 25 MB.
 pub(super) const MAX_COMPRESSED_LOG_BYTES: usize = 3 * 1024 * 1024;
 /// A log over this, uncompressed, keeps its beginning (the header, the
 /// startup) and its end, the middle cut. Text compresses about tenfold.

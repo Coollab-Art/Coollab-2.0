@@ -17,10 +17,10 @@ use web_time::Instant;
 /// A recording stops by itself after this: enough to reproduce a slowness,
 /// little enough to send.
 pub const LONGEST_RECORDING: Duration = Duration::from_secs(30);
-/// The most a bundle may weigh compressed, its trace dropped past it: what
-/// the endpoint's 5 MB leave beside the log (`MAX_COMPRESSED_LOG_BYTES`),
-/// whose budget shrinks by what the bundle takes.
-pub const MAX_COMPRESSED_BUNDLE_BYTES: usize = 512 * 1024;
+/// The most a bundle may weigh compressed, its trace dropped past it: with
+/// the log's (`MAX_COMPRESSED_LOG_BYTES`), base64's third and room for the
+/// project, it fits the endpoint's 25 MB.
+pub const MAX_COMPRESSED_BUNDLE_BYTES: usize = 14 * 1024 * 1024;
 
 /// A performance report being recorded: every scope, kept with its trace
 /// (`239-Performance Report.md`).
