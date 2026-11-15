@@ -18,7 +18,7 @@ use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{Document, GraphNode, NodeId, SceneId};
-use crate::errors::{Errors, take_highlighted_node};
+use crate::errors::{Errors, take_highlighted_nodes};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
@@ -130,7 +130,14 @@ impl NodeGraphState {
             return;
         };
         self.show_scene(scene);
-        scene_bar::show(ui, document, scene, &mut self.renaming, commands);
+        scene_bar::show(
+            ui,
+            document,
+            scene,
+            &mut self.renaming,
+            performance_badges.is_some(),
+            commands,
+        );
         let Some(graph) = document.scene_graph(scene) else {
             return;
         };
@@ -142,7 +149,7 @@ impl NodeGraphState {
                 &origins.updates,
                 commands,
                 errors.node_errors(),
-                take_highlighted_node(ui.ctx()),
+                take_highlighted_nodes(ui.ctx()),
                 performance_badges,
             ),
             &self.style,

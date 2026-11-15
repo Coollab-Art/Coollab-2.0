@@ -8,7 +8,7 @@
 //! apart from the sink: `204-Error Reporting.md`.
 
 use crate::command::{CommandQueue, commands};
-use crate::errors::{Report, highlight_node, show_error_body, show_location_link};
+use crate::errors::{Report, highlight_nodes, show_error_body, show_location_link};
 use crate::feedback::{Draft, FeedbackKind, UnsentReport, spawn_save_unsent};
 use crate::widgets;
 use egui::{Align2, RichText, Ui};
@@ -236,10 +236,8 @@ fn show_toast(
     let closed = close_button(ui, response.rect).clicked();
     match toast {
         Toast::Error { report, .. } => {
-            if let Some(node) = report.nodes().first()
-                && response.contains_pointer()
-            {
-                highlight_node(ui.ctx(), *node);
+            if response.contains_pointer() {
+                highlight_nodes(ui.ctx(), report.nodes());
             }
             closed || sent
         }

@@ -110,10 +110,15 @@ fn show_fields(
                     .recording_started_at
                     .get(..16)
                     .unwrap_or(&bundle.recording_started_at);
-                ui.checkbox(
-                    &mut draft.attach_performance,
-                    format!("Attach the performance report recorded at {started_at}"),
-                );
+                ui.horizontal(|ui| {
+                    ui.checkbox(
+                        &mut draft.attach_performance,
+                        format!("Attach the performance report recorded at {started_at}"),
+                    );
+                    if ui.small_button("Open it").clicked() {
+                        commands.push(commands::feedback::OpenPerformanceReport);
+                    }
+                });
             }
             let sent = if has_log {
                 "Sent with it: this session's log, which starts with your system info (OS, CPU, GPU, RAM)."

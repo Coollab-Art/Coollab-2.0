@@ -1,5 +1,6 @@
 //! The row of scene tabs above the canvas: click to show one, double-click to
-//! rename it, `x` to delete it, `+` to add one.
+//! rename it, `x` to delete it, `+` to add one. At its end, the toggle of
+//! the nodes' performance badges.
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{Document, SceneId};
@@ -10,6 +11,7 @@ pub(super) fn show(
     document: &Document,
     shown: SceneId,
     renaming: &mut Option<(SceneId, String)>,
+    show_performance: bool,
     commands: &mut CommandQueue,
 ) {
     let can_delete = document.graph_scene_count() > 1;
@@ -52,5 +54,15 @@ pub(super) fn show(
         if ui.button("+").on_hover_text("Add a scene").clicked() {
             commands.push(commands::scene::Add);
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let toggle = ui
+                .selectable_label(show_performance, "Performance")
+                .on_hover_text("Show on each node what it costs the preview");
+            if toggle.clicked() {
+                commands.push(commands::canvas::ShowPerformance {
+                    shown: Some(!show_performance),
+                });
+            }
+        });
     });
 }

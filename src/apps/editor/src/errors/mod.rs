@@ -20,7 +20,7 @@
 mod widget;
 mod window;
 
-pub use widget::{highlight_node, show_error_body, show_location_link, take_highlighted_node};
+pub use widget::{highlight_nodes, show_error_body, show_location_link, take_highlighted_nodes};
 pub use window::{show_errors_menu, show_errors_window};
 
 use crate::document::{AssetId, NodeId, SceneId};
@@ -34,6 +34,9 @@ pub enum Location {
     /// Those using what is wrong: the image file missing.
     Nodes(Vec<NodeId>),
     ExportDialog,
+    /// The few nodes that cost the preview the most: its link turns the
+    /// performance badges on, and shows them.
+    CostliestNodes(Vec<NodeId>),
 }
 
 impl Location {
@@ -89,7 +92,8 @@ impl Report {
     pub fn nodes(&self) -> &[NodeId] {
         match &self.location {
             Some(Location::Nodes(nodes)) => nodes,
-            Some(Location::ExportDialog) | None => &[],
+            // Slow is no fault of the node's: no badge on it.
+            Some(Location::ExportDialog | Location::CostliestNodes(_)) | None => &[],
         }
     }
 }
@@ -309,6 +313,7 @@ impl Errors {
             // Before the details, which run over several lines.
             Some(Location::Nodes(nodes)) => format!("at nodes {nodes:?}: "),
             Some(Location::ExportDialog) => "in the export dialog: ".to_owned(),
+            Some(Location::CostliestNodes(nodes)) => format!("costliest nodes {nodes:?}: "),
             None => String::new(),
         };
         // Two macros rather than one `event!`: tracing needs the level at

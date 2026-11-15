@@ -58,7 +58,7 @@ impl Command for InsertNodeIntoWire {
                 &no_updates,
                 &mut scratch,
                 Default::default(),
-                None,
+                Vec::new(),
                 None,
             );
             ctx.node_graph.canvas.measure_node(

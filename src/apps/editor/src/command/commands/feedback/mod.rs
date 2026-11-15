@@ -4,11 +4,13 @@
 
 pub(in crate::command) mod dismiss_crash;
 pub(in crate::command) mod open;
+pub(in crate::command) mod open_performance_report;
 pub(in crate::command) mod preview;
 pub(in crate::command) mod send;
 
 pub use dismiss_crash::DismissCrash;
 pub use open::Open;
+pub use open_performance_report::OpenPerformanceReport;
 pub use preview::Preview;
 pub use send::Send;
 

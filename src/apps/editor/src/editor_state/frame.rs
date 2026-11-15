@@ -13,7 +13,6 @@ use crate::command_button::command_button;
 use crate::conflicts_window::show_conflicts_window;
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
-    SHOW_PERFORMANCE,
 };
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
@@ -259,7 +258,8 @@ impl EditorState {
         let resource_monitor = &self.resource_monitor;
         let preview_profile = &self.preview_profile;
         let frame_times = &self.frame_times;
-        let performance_badges = SHOW_PERFORMANCE.is_on().then_some(PerformanceBadges {
+        let show_performance = settings.show_performance();
+        let performance_badges = show_performance.then_some(PerformanceBadges {
             profile: preview_profile,
             frame_budget: self.frame_budget.per_frame,
         });
@@ -296,6 +296,19 @@ impl EditorState {
                     // Always in sight, for whatever the user wants to tell us.
                     if ui.button("💬 Feedback").clicked() {
                         commands.push(open_feedback(FeedbackKind::Feedback));
+                    }
+                    // In sight while it records: the user may forget it, or
+                    // want it to stop sooner.
+                    if let Some(recording) = &scope_recordings.performance_recording {
+                        let stop = ui
+                            .button(format!(
+                                "⏺ Recording a performance report ({} s) - Stop",
+                                recording.seconds_left(tasks.now())
+                            ))
+                            .on_hover_text("Stops it, and opens the bug report to send it with");
+                        if stop.clicked() {
+                            commands.push(commands::profiler::StopPerformanceReport);
+                        }
                     }
                 });
             });
@@ -776,23 +789,32 @@ impl EditorState {
         }
     }
 
-    /// What the slow-preview status says, and the node it points at.
+    /// What the slow-preview status says, and the nodes it points at.
     fn slow_preview_error(&self, frames_per_second: f64) -> (Error, Option<Location>) {
-        let fix = "turn on Show performance, in the Debug menu: each node shows what it costs";
-        match self.preview_profile.costliest_node(&self.document) {
-            Some((node, name, timing)) => (
-                user_error!(
-                    "the preview runs at {frames_per_second:.0} fps: '{name}' takes {:.0} ms",
-                    timing.median_in_milliseconds
-                )
-                .fix(fix),
-                Some(Location::node(node)),
-            ),
-            None => (
+        let fix = "turn on Performance, above the graph: each node shows what it costs";
+        let costliest = self.preview_profile.costliest_nodes(&self.document);
+        if costliest.is_empty() {
+            return (
                 user_error!("the preview runs at {frames_per_second:.0} fps").fix(fix),
                 None,
-            ),
+            );
         }
+        let costs: Vec<String> = costliest
+            .iter()
+            .map(|(_, name, timing)| {
+                format!("'{name}' takes {:.0} ms", timing.median_in_milliseconds)
+            })
+            .collect();
+        (
+            user_error!(
+                "the preview runs at {frames_per_second:.0} fps: {}",
+                costs.join(", ")
+            )
+            .fix(fix),
+            Some(Location::CostliestNodes(
+                costliest.into_iter().map(|(node, _, _)| node).collect(),
+            )),
+        )
     }
 }
 
@@ -826,7 +848,7 @@ impl EditorState {
     /// while the badges show: a query of the OS each time.
     fn refresh_frame_budget(&mut self) {
         const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
-        if !SHOW_PERFORMANCE.is_on()
+        if !self.settings.show_performance()
             || self
                 .frame_budget
                 .measured_at

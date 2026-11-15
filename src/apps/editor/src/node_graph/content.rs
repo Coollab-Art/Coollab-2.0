@@ -29,9 +29,9 @@ pub struct GraphContent<'a> {
     commands: &'a mut CommandQueue,
     /// What is wrong on each node that has an error, for its badge.
     node_errors: BTreeMap<NodeId, String>,
-    /// The node an error toast points at while the pointer is on it.
-    highlighted: Option<NodeId>,
-    /// What each node's badge reads, while `graph.show_performance` is on.
+    /// The nodes an error points at while the pointer is on it.
+    highlighted: Vec<NodeId>,
+    /// What each node's badge reads, while the performance setting is on.
     performance_badges: Option<PerformanceBadges<'a>>,
 }
 
@@ -49,7 +49,7 @@ impl<'a> GraphContent<'a> {
         outdated: &'a BTreeMap<SceneId, NewVersion>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
-        highlighted: Option<NodeId>,
+        highlighted: Vec<NodeId>,
         performance_badges: Option<PerformanceBadges<'a>>,
     ) -> Self {
         Self {
@@ -155,7 +155,7 @@ impl NodeContent for GraphContent<'_> {
                 }
             }
         });
-        if self.highlighted == Some(id) {
+        if self.highlighted.contains(&id) {
             ui.painter().rect_stroke(
                 ui.max_rect().expand(6.0),
                 4.0,

@@ -60,9 +60,6 @@ utils::debug_options! {
     /// What the editor's frames take on the UI thread, phase by phase, the
     /// task slices by kind, and the frames that stood out.
     pub PROFILER_FRAME_TIMES: Window = "profiler.frame_times";
-    /// Show on each node what it costs the preview: its typical time, and its
-    /// share of the time a frame has on the display.
-    pub SHOW_PERFORMANCE: Toggle = "graph.show_performance";
     /// Fail every compile with a pretend user error at the previewed node:
     /// the error over the preview, the node's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";

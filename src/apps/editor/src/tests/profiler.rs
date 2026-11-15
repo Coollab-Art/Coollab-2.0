@@ -5,7 +5,7 @@ use crate::command::commands::profiler::{
     ReadFrameTimes, ReadPreviewCosts, ReadScopeTimings, StartRecording, StopRecording,
     StopRecordingAndWriteTrace,
 };
-use crate::debug_options::{PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS, SHOW_PERFORMANCE};
+use crate::debug_options::{PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS};
 use crate::test_harness::TestEditor;
 use egui_kittest::kittest::Queryable;
 
@@ -132,14 +132,14 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
 fn the_op_profile_window_and_the_performance_badges_draw() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", egui::Pos2::ZERO);
-    for id in [PROFILER_OP_PROFILE.id, SHOW_PERFORMANCE.id] {
-        editor
-            .run_command(Set {
-                id: id.to_owned(),
-                value: true,
-            })
-            .unwrap();
-    }
+    editor
+        .run_command(Set {
+            id: PROFILER_OP_PROFILE.id.to_owned(),
+            value: true,
+        })
+        .unwrap();
+    editor.ui().get_by_label("Performance").click();
+    editor.settle();
     // The GPU times come back a few frames late.
     for _ in 0..100 {
         editor.step();

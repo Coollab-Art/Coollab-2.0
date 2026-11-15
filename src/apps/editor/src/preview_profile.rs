@@ -121,19 +121,22 @@ impl PreviewProfile {
             .map_or(Duration::ZERO, |counted| counted.nodes_time)
     }
 
-    /// The node of `document` whose typical time is the longest, its name
-    /// and its times.
-    pub fn costliest_node(&self, document: &Document) -> Option<(NodeId, String, DurationSummary)> {
-        let (authored, timing) = self
+    /// The few nodes of `document` that cost the preview the most
+    /// (`costliest`), the costliest first, with their names and times.
+    pub fn costliest_nodes(&self, document: &Document) -> Vec<(NodeId, String, DurationSummary)> {
+        let timings: Vec<(AuthoredId, DurationSummary)> = self
             .recent_node_times
             .keys()
             .filter_map(|node| Some((*node, self.node_timing(*node)?)))
-            .max_by(|(_, a), (_, b)| {
-                a.median_in_milliseconds
-                    .total_cmp(&b.median_in_milliseconds)
-            })?;
-        let (id, name) = nodes_by_authored_id(document).remove(&authored)?;
-        Some((id, name, timing))
+            .collect();
+        let mut nodes = nodes_by_authored_id(document);
+        costliest(&timings)
+            .into_iter()
+            .filter_map(|(authored, timing)| {
+                let (id, name) = nodes.remove(&authored)?;
+                Some((id, name, timing))
+            })
+            .collect()
     }
 
     /// Over the last frames counted.
@@ -222,6 +225,35 @@ impl PreviewProfile {
     }
 }
 
+/// The nodes that make up most of the preview's time, the costliest first:
+/// each takes a tenth of it at least, they stop once they make up four
+/// fifths of it, and there are three at most - the few worth looking at.
+fn costliest<T: Copy>(timings: &[(T, DurationSummary)]) -> Vec<(T, DurationSummary)> {
+    const LEAST_SHARE: f64 = 0.1;
+    const ENOUGH_SHARE: f64 = 0.8;
+    const MOST: usize = 3;
+    let total: f64 = timings
+        .iter()
+        .map(|(_, timing)| timing.median_in_milliseconds)
+        .sum();
+    let mut sorted = timings.to_vec();
+    sorted.sort_by(|(_, a), (_, b)| {
+        b.median_in_milliseconds
+            .total_cmp(&a.median_in_milliseconds)
+    });
+    let mut kept = Vec::new();
+    let mut share = 0.0;
+    for (node, timing) in sorted {
+        let own = timing.median_in_milliseconds / total.max(f64::EPSILON);
+        if kept.len() == MOST || share >= ENOUGH_SHARE || own < LEAST_SHARE {
+            break;
+        }
+        share += own;
+        kept.push((node, timing));
+    }
+    kept
+}
+
 /// Each node of `document`, and its name, by the id its ops carry.
 fn nodes_by_authored_id(document: &Document) -> HashMap<AuthoredId, (NodeId, String)> {
     document
@@ -252,4 +284,49 @@ fn node_times<'a>(
         }
     }
     times
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timing(median_in_milliseconds: f64) -> DurationSummary {
+        DurationSummary {
+            median_in_milliseconds,
+            p95_in_milliseconds: median_in_milliseconds,
+            max_in_milliseconds: median_in_milliseconds,
+        }
+    }
+
+    fn costliest_of(medians: &[f64]) -> Vec<usize> {
+        let timings: Vec<(usize, DurationSummary)> = medians
+            .iter()
+            .enumerate()
+            .map(|(index, median)| (index, timing(*median)))
+            .collect();
+        costliest(&timings)
+            .into_iter()
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    #[test]
+    fn one_node_that_takes_it_all_is_the_only_one() {
+        assert_eq!(costliest_of(&[1.0, 40.0, 1.0, 0.5]), [1]);
+    }
+
+    #[test]
+    fn a_few_nodes_that_share_it_are_all_named() {
+        assert_eq!(costliest_of(&[20.0, 1.0, 18.0, 15.0]), [0, 2, 3]);
+    }
+
+    #[test]
+    fn small_nodes_are_left_out_however_many_there_are() {
+        assert_eq!(costliest_of(&[30.0, 5.0, 5.0, 5.0, 5.0, 5.0]), [0]);
+    }
+
+    #[test]
+    fn no_time_names_no_node() {
+        assert!(costliest_of(&[]).is_empty());
+    }
 }

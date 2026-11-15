@@ -43,16 +43,14 @@ pub fn show_error_body(ui: &mut Ui, error: &Error) -> egui::Response {
 
 /// The link to where the user fixes it, when the report knows: a node is
 /// selected and brought into view, the export dialog reopened. Hovering it
-/// outlines the node.
+/// outlines the nodes.
 pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQueue) {
     match &report.location {
         None => {}
         Some(Location::Nodes(nodes)) => {
             let go = ui.link("Show me where");
-            if go.contains_pointer()
-                && let Some(node) = nodes.first()
-            {
-                highlight_node(ui.ctx(), *node);
+            if go.contains_pointer() {
+                highlight_nodes(ui.ctx(), nodes);
             }
             if go.clicked() {
                 commands.push(commands::canvas::Select {
@@ -69,20 +67,36 @@ pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQu
                 commands.push(commands::image_export_dialog::Open);
             }
         }
+        Some(Location::CostliestNodes(nodes)) => {
+            let show = ui.link("Show what each node costs");
+            if show.contains_pointer() {
+                highlight_nodes(ui.ctx(), nodes);
+            }
+            if show.clicked() {
+                commands.push(commands::canvas::ShowPerformance { shown: Some(true) });
+                commands.push(commands::canvas::Select {
+                    nodes: nodes.iter().copied().collect(),
+                });
+                commands.push(commands::canvas::Focus {
+                    target: commands::canvas::FocusTarget::Nodes(nodes.clone()),
+                });
+            }
+        }
     }
 }
 
-/// Where the node an error points at waits for the canvas to outline it.
-const HIGHLIGHTED_NODE: &str = "error_highlighted_node";
+/// Where the nodes an error points at wait for the canvas to outline them.
+const HIGHLIGHTED_NODES: &str = "error_highlighted_nodes";
 
-/// The pointer is on an error that points at `node`: the canvas outlines it.
-pub fn highlight_node(ctx: &egui::Context, node: NodeId) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new(HIGHLIGHTED_NODE), Some(node)));
+/// The pointer is on an error that points at `nodes`: the canvas outlines
+/// them.
+pub fn highlight_nodes(ctx: &egui::Context, nodes: &[NodeId]) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new(HIGHLIGHTED_NODES), nodes.to_vec()));
 }
 
-/// The node to outline, if the pointer was on an error pointing at one
-/// since the last call, which clears it.
-pub fn take_highlighted_node(ctx: &egui::Context) -> Option<NodeId> {
-    ctx.data_mut(|data| data.remove_temp::<Option<NodeId>>(egui::Id::new(HIGHLIGHTED_NODE)))
-        .flatten()
+/// The nodes to outline, if the pointer was on an error pointing at some
+/// since the last call, which clears them.
+pub fn take_highlighted_nodes(ctx: &egui::Context) -> Vec<NodeId> {
+    ctx.data_mut(|data| data.remove_temp::<Vec<NodeId>>(egui::Id::new(HIGHLIGHTED_NODES)))
+        .unwrap_or_default()
 }
