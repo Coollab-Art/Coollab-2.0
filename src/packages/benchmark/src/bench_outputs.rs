@@ -1,4 +1,4 @@
-use crate::ScopeOutputs;
+use crate::{ScopeOutputs, read_report};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, Result, ResultExt};
 
@@ -34,9 +34,17 @@ pub struct BenchOutputs {
 
 /// The files of one bench, resolved from [`BenchOutputs`].
 pub struct BenchFiles {
-    pub report: Option<PathBuf>,
-    pub baseline: Option<PathBuf>,
+    pub report_path: Option<PathBuf>,
+    pub baseline_path: Option<PathBuf>,
     pub scopes: ScopeOutputs,
+}
+
+impl BenchFiles {
+    /// The `--compare` report, read before measuring so a wrong path fails
+    /// at once rather than minutes later.
+    pub fn read_baseline<Report: serde::de::DeserializeOwned>(&self) -> Result<Option<Report>> {
+        self.baseline_path.as_deref().map(read_report).transpose()
+    }
 }
 
 impl BenchOutputs {
@@ -44,21 +52,20 @@ impl BenchOutputs {
     /// workspace root.
     pub fn files_of(&self, bench: &str) -> Result<BenchFiles> {
         let out = self.out.as_deref().map(from_workspace_root).transpose()?;
-        let in_out = |wanted: bool, suffix: &str| {
+        let out_file = |suffix: &str| {
             out.as_ref()
-                .filter(|_| wanted)
                 .map(|folder| folder.join(format!("{bench}{suffix}.json")))
         };
-        let baseline = match &self.compare {
+        let baseline_path = match &self.compare {
             Some(folder) => Some(from_workspace_root(folder)?.join(format!("{bench}.json"))),
             None => None,
         };
         Ok(BenchFiles {
-            report: in_out(true, ""),
-            baseline,
+            report_path: out_file(""),
+            baseline_path,
             scopes: ScopeOutputs {
-                scope_timings_out: in_out(self.scope_timings, "-scope-timings"),
-                trace_out: in_out(self.trace, "-trace"),
+                scope_timings_out: out_file("-scope-timings").filter(|_| self.scope_timings),
+                trace_out: out_file("-trace").filter(|_| self.trace),
             },
         })
     }
@@ -73,5 +80,6 @@ pub fn from_workspace_root(path: &Path) -> Result<PathBuf> {
         .nth(2)
         .internal_context("the benchmark crate is two folders under the workspace root")?;
     // `absolute` also folds a `..` away on Windows, for the paths it prints.
-    std::path::absolute(workspace_root.join(path)).context("the path can't be made absolute")
+    std::path::absolute(workspace_root.join(path))
+        .with_context(|| format!("making {} absolute", path.display()))
 }

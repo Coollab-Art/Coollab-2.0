@@ -273,9 +273,8 @@ All fields are optional:
   Rejected on a text test, which is compared exactly.
 - `counters`: what the runtime must count while it makes a frame (its readback
   left out), by frame: `{ "5": { OpsExecuted: 0 } }`. The names are
-  `runtime::Counter`'s - `OpsExecuted`, `CacheHits`, `Submits`, `Readbacks`,
-  `Uploads`, `UploadedBytes`, `TextureCopies`, `BufferCopies`, `InPlaceWrites`,
-  `Evictions` - and a counter left out is not checked. A variant declaring any
+  `runtime::Counter`'s variants (`counters.rs`), and a counter left out is not
+  checked. A variant declaring any
   runs on an empty cache store, so its counts never depend on the tests before
   it; a count that differs fails the frame, naming the op kinds that counted.
   `--print-counters` prints what every frame counted (each variant then runs on

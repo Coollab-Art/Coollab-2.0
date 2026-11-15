@@ -329,7 +329,6 @@ fn uninitialized_image(size: OutputPinRef) -> Operation {
     })
 }
 
-/// The texture `uninitialized_image` acquires at the test's render size.
 /// The texture a pass writing a CPU image acquires: its upload's, which a
 /// pass can render into.
 fn cpu_image_target_spec() -> TextureSpec {
@@ -340,6 +339,7 @@ fn cpu_image_target_spec() -> TextureSpec {
     }
 }
 
+/// The texture `uninitialized_image` acquires at the test's render size.
 fn color_spec() -> TextureSpec {
     uninitialized_image_spec(
         size(),

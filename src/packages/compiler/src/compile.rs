@@ -2,7 +2,7 @@
 //! body goes through.
 
 use crate::data_graph::{DataNode, ErasedDataNode};
-use crate::ir::{IrGraph, codegen, place_mip_chains};
+use crate::ir::{IrGraph, codegen};
 use runtime::operations::prelude::{DataType, Module};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error};
@@ -16,7 +16,7 @@ pub async fn compile(
     node: Box<dyn ErasedDataNode>,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
-    codegen(&expand(node)?, task).await
+    codegen(expand(node)?, task).await
 }
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its output wired to
@@ -26,7 +26,6 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
     graph.set_output(outputs.output_pin()?);
-    place_mip_chains(&mut graph);
     Ok(graph)
 }
 

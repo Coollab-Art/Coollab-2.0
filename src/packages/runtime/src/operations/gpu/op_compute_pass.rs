@@ -1,6 +1,4 @@
-use crate::operations::gpu::{
-    BoundResource, create_bind_groups, writable_texture,
-};
+use crate::operations::gpu::{BoundResource, create_bind_groups, writable_texture};
 use crate::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,

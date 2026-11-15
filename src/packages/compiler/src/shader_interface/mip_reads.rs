@@ -2,81 +2,161 @@
 //! samplers: only those need a mip chain (`240-Mipmaps Where Read.md`).
 
 use naga::Handle;
-use naga::ir::{Expression, Function, Literal, SampleLevel, Statement};
+use naga::ir::{Expression, Function, ImageQuery, Literal, SampleLevel, Statement, TypeInner};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Global variables of a module, a texture or a sampler.
+/// A set of a module's texture globals, or of its sampler globals.
 type Globals = BTreeSet<Handle<naga::GlobalVariable>>;
 
-/// For each texture global, the sampler globals it is sampled with at a level
-/// that may be above 0 - automatic, biased, by gradient, or explicit unless
-/// the literal 0. Follows textures and samplers passed down to the functions
-/// an entry point calls; one it can't trace to a global stands for every
-/// texture or sampler of the module, so a texture never gets too few levels.
-pub(crate) fn textures_sampled_above_level_zero(
-    module: &naga::Module,
-) -> BTreeMap<Handle<naga::GlobalVariable>, Globals> {
-    let mut sampled = BTreeMap::new();
-    for entry_point in &module.entry_points {
-        visit_function(module, &entry_point.function, &[], &mut sampled);
-    }
-    sampled
+/// How a shader may read a texture's levels above 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LevelReads {
+    /// Sampled through these samplers: the levels are read when a sampler's
+    /// mode lets them through.
+    Through(Globals),
+    /// Read whatever the sampler: by a load or a query naming a level, or
+    /// sampled through a sampler the reflection can't name.
+    Always,
 }
 
-/// `arguments[i]` is what the caller passed as the function's argument `i`,
-/// traced to globals.
-fn visit_function(
+impl LevelReads {
+    fn merge(&mut self, other: LevelReads) {
+        match (&mut *self, other) {
+            (LevelReads::Always, _) => {}
+            (_, LevelReads::Always) => *self = LevelReads::Always,
+            (LevelReads::Through(samplers), LevelReads::Through(more)) => samplers.extend(more),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GlobalKind {
+    Texture,
+    Sampler,
+}
+
+/// For each texture global a shader may read above level 0, how: sampled at
+/// an automatic, biased, gradient or explicit level other than the literal 0,
+/// loaded at a level other than the literal 0, or queried for its levels.
+/// Follows textures and samplers passed down to the functions an entry point
+/// calls; one it can't trace to a global stands for every texture or sampler
+/// of the module, so a texture never gets too few levels.
+pub(crate) fn textures_read_above_level_zero(
+    module: &naga::Module,
+) -> BTreeMap<Handle<naga::GlobalVariable>, LevelReads> {
+    let mut walk = Walk {
+        module,
+        read: BTreeMap::new(),
+        visited: Vec::new(),
+    };
+    for entry_point in &module.entry_points {
+        walk.collect_level_reads(&entry_point.function, &[]);
+    }
+    walk.read
+}
+
+struct Walk<'a> {
+    module: &'a naga::Module,
+    read: BTreeMap<Handle<naga::GlobalVariable>, LevelReads>,
+    /// Each function already walked with these arguments: a helper called
+    /// from many places is walked once, not once per call path.
+    visited: Vec<(Handle<Function>, Vec<Globals>)>,
+}
+
+impl Walk<'_> {
+    /// `arguments[i]` is what the caller passed as the function's argument
+    /// `i`, traced to globals.
+    fn collect_level_reads(&mut self, function: &Function, arguments: &[Globals]) {
+        let module = self.module;
+        let trace = |expression, kind| trace(module, function, arguments, expression, kind);
+        for (_, expression) in function.expressions.iter() {
+            let (image, reads) = match expression {
+                Expression::ImageSample {
+                    image,
+                    sampler,
+                    level,
+                    ..
+                } if may_sample_above_level_zero(function, level) => (
+                    image,
+                    LevelReads::Through(trace(*sampler, GlobalKind::Sampler)),
+                ),
+                Expression::ImageLoad {
+                    image,
+                    level: Some(level),
+                    ..
+                }
+                | Expression::ImageQuery {
+                    image,
+                    query: ImageQuery::Size { level: Some(level) },
+                } if !is_literal_zero(function, *level) => (image, LevelReads::Always),
+                Expression::ImageQuery {
+                    image,
+                    query: ImageQuery::NumLevels,
+                } => (image, LevelReads::Always),
+                _ => continue,
+            };
+            for texture in trace(*image, GlobalKind::Texture) {
+                self.read
+                    .entry(texture)
+                    .or_insert(LevelReads::Through(BTreeSet::new()))
+                    .merge(reads.clone());
+            }
+        }
+        let mut calls = Vec::new();
+        for_each_call(&function.body, &mut |callee, call_arguments| {
+            calls.push((callee, call_arguments.to_vec()));
+        });
+        for (callee_handle, call_arguments) in calls {
+            let callee = &module.functions[callee_handle];
+            // A texture or sampler argument traced like an operand; any other
+            // traces to nothing a read reaches.
+            let traced: Vec<Globals> = call_arguments
+                .iter()
+                .zip(&callee.arguments)
+                .map(
+                    |(argument, parameter)| match kind_of(module, parameter.ty) {
+                        Some(kind) => trace(*argument, kind),
+                        None => BTreeSet::new(),
+                    },
+                )
+                .collect();
+            if self.visited.contains(&(callee_handle, traced.clone())) {
+                continue;
+            }
+            self.visited.push((callee_handle, traced.clone()));
+            self.collect_level_reads(callee, &traced);
+        }
+    }
+}
+
+/// The globals `expression` reads, of `kind`: every one of the module's when
+/// it can't tell.
+fn trace(
     module: &naga::Module,
     function: &Function,
     arguments: &[Globals],
-    sampled: &mut BTreeMap<Handle<naga::GlobalVariable>, Globals>,
-) {
-    let trace = |expression: Handle<Expression>, wants_sampler: bool| -> Globals {
-        match function.expressions[expression] {
-            Expression::GlobalVariable(global) => BTreeSet::from([global]),
-            Expression::FunctionArgument(index) => arguments
-                .get(index as usize)
-                .cloned()
-                .unwrap_or_else(|| every_global(module, wants_sampler)),
-            _ => every_global(module, wants_sampler),
-        }
-    };
-    for (_, expression) in function.expressions.iter() {
-        if let Expression::ImageSample {
-            image,
-            sampler,
-            level,
-            ..
-        } = expression
-            && may_read_above_level_zero(function, level)
-        {
-            let samplers = trace(*sampler, true);
-            for texture in trace(*image, false) {
-                sampled
-                    .entry(texture)
-                    .or_default()
-                    .extend(samplers.iter().copied());
-            }
-        }
+    expression: Handle<Expression>,
+    kind: GlobalKind,
+) -> Globals {
+    match function.expressions[expression] {
+        Expression::GlobalVariable(global) => BTreeSet::from([global]),
+        Expression::FunctionArgument(index) => arguments
+            .get(index as usize)
+            .cloned()
+            .unwrap_or_else(|| every_global(module, kind)),
+        _ => every_global(module, kind),
     }
-    for_each_call(&function.body, &mut |callee, call_arguments| {
-        // Only textures and samplers matter; any other argument traces to
-        // nothing a sample reads.
-        let traced: Vec<Globals> = call_arguments
-            .iter()
-            .map(|argument| match function.expressions[*argument] {
-                Expression::GlobalVariable(global) => BTreeSet::from([global]),
-                Expression::FunctionArgument(index) => {
-                    arguments.get(index as usize).cloned().unwrap_or_default()
-                }
-                _ => BTreeSet::new(),
-            })
-            .collect();
-        visit_function(module, &module.functions[callee], &traced, sampled);
-    });
 }
 
-fn may_read_above_level_zero(function: &Function, level: &SampleLevel) -> bool {
+fn kind_of(module: &naga::Module, ty: Handle<naga::Type>) -> Option<GlobalKind> {
+    match module.types[ty].inner {
+        TypeInner::Image { .. } => Some(GlobalKind::Texture),
+        TypeInner::Sampler { .. } => Some(GlobalKind::Sampler),
+        _ => None,
+    }
+}
+
+fn may_sample_above_level_zero(function: &Function, level: &SampleLevel) -> bool {
     match level {
         SampleLevel::Zero => false,
         SampleLevel::Exact(level) => !is_literal_zero(function, *level),
@@ -98,16 +178,11 @@ fn is_literal_zero(function: &Function, expression: Handle<Expression>) -> bool 
     }
 }
 
-/// Every sampler global of `module`, or every texture one.
-fn every_global(module: &naga::Module, samplers: bool) -> Globals {
+fn every_global(module: &naga::Module, kind: GlobalKind) -> Globals {
     module
         .global_variables
         .iter()
-        .filter(|(_, global)| match module.types[global.ty].inner {
-            naga::ir::TypeInner::Sampler { .. } => samplers,
-            naga::ir::TypeInner::Image { .. } => !samplers,
-            _ => false,
-        })
+        .filter(|(_, global)| kind_of(module, global.ty) == Some(kind))
         .map(|(handle, _)| handle)
         .collect()
 }
@@ -148,18 +223,24 @@ fn for_each_call(
 mod tests {
     use super::*;
 
-    /// Each texture's name with the names of the samplers it reads mips
-    /// through.
-    fn sampled_above_level_zero(module: &naga::Module) -> Vec<(String, Vec<String>)> {
+    /// Each texture's name with the names of the samplers it reads its levels
+    /// through, or `["always"]`.
+    fn read_above_level_zero(module: &naga::Module) -> Vec<(String, Vec<String>)> {
         let name = |global: Handle<naga::GlobalVariable>| {
             module.global_variables[global]
                 .name
                 .clone()
                 .expect("test globals are named")
         };
-        textures_sampled_above_level_zero(module)
+        textures_read_above_level_zero(module)
             .into_iter()
-            .map(|(texture, samplers)| (name(texture), samplers.into_iter().map(name).collect()))
+            .map(|(texture, reads)| {
+                let samplers = match reads {
+                    LevelReads::Through(samplers) => samplers.into_iter().map(name).collect(),
+                    LevelReads::Always => vec!["always".to_owned()],
+                };
+                (name(texture), samplers)
+            })
             .collect()
     }
 
@@ -184,7 +265,7 @@ mod tests {
 }",
         );
         assert_eq!(
-            sampled_above_level_zero(&module),
+            read_above_level_zero(&module),
             vec![("t_a".to_owned(), vec!["s_a".to_owned()])]
         );
     }
@@ -201,7 +282,7 @@ mod tests {
 }",
         );
         assert_eq!(
-            sampled_above_level_zero(&module),
+            read_above_level_zero(&module),
             vec![
                 ("t_a".to_owned(), vec!["s_a".to_owned()]),
                 ("t_b".to_owned(), vec!["s_a".to_owned(), "s_b".to_owned()]),
@@ -221,8 +302,29 @@ fn sample_it(t: texture_2d<f32>, s: sampler, uv: vec2f) -> vec4f {
 }",
         );
         assert_eq!(
-            sampled_above_level_zero(&module),
+            read_above_level_zero(&module),
             vec![("t_b".to_owned(), vec!["s_a".to_owned()])]
+        );
+    }
+
+    /// A load or a query naming a level reads the levels whatever the
+    /// sampler; at level 0, it doesn't.
+    #[test]
+    fn a_load_or_a_query_of_a_level_reads_the_levels_without_a_sampler() {
+        let module = wgsl(
+            r"
+@fragment fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+    let lod = i32(uv.x * 4.0);
+    let levels = f32(textureNumLevels(t_b));
+    return textureLoad(t_a, vec2i(0), lod) + textureLoad(t_b, vec2i(0), 0) + vec4f(levels);
+}",
+        );
+        assert_eq!(
+            read_above_level_zero(&module),
+            vec![
+                ("t_a".to_owned(), vec!["always".to_owned()]),
+                ("t_b".to_owned(), vec!["always".to_owned()]),
+            ]
         );
     }
 
@@ -242,7 +344,7 @@ void main() {
         )
         .expect("test fixture should compile");
         assert_eq!(
-            sampled_above_level_zero(&module),
+            read_above_level_zero(&module),
             vec![("t_a".to_owned(), vec!["s_a".to_owned()])]
         );
     }

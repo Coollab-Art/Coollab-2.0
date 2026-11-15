@@ -13,12 +13,12 @@ mod measure;
 use crate::all_tests_to_run::{Filters, all_tests, tests_to_run};
 use crate::run_tests::Machine;
 use crate::test_definition::TestDef;
-use crate::{Result, exit_code, move_to_crate_root, write_output};
+use crate::{Result, enter_crate_root, exit_code, write_output};
 use ab::run_ab;
 use benchmark::{
-    BenchmarkReport, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, Change, CountingAllocator,
-    BenchFiles, BenchOutputs, MachineInfo, SIGNIFICANCE_P_VALUE, from_workspace_root, SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
-    read_report, record_budgets, verify_timings_reliable,
+    BenchFiles, BenchOutputs, BenchmarkReport, BudgetAction, BudgetArgs, BudgetKind, BuildProfile,
+    Change, CountingAllocator, MachineInfo, SIGNIFICANCE_P_VALUE, SMALLEST_CHANGE_IN_MILLISECONDS,
+    SMALLEST_RELATIVE_CHANGE, from_workspace_root, record_budgets, verify_timings_reliable,
 };
 use budgets::{BUDGETS_FILE, group_budgets};
 use clap::Parser;
@@ -82,9 +82,8 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let cli = BenchCli::parse();
     let files = cli.outputs.files_of(BENCH_NAME)?;
     let other = cli.ab.as_deref().map(from_workspace_root).transpose()?;
-    move_to_crate_root(&mut [])?;
-    // Read before measuring, so a wrong path fails at once, not minutes later.
-    let baseline: Option<BenchmarkReport> = files.baseline.as_deref().map(read_report).transpose()?;
+    enter_crate_root()?;
+    let baseline: Option<BenchmarkReport> = files.read_baseline()?;
     let phase_time_limit = Duration::from_secs_f64(cli.phase_time_limit_in_seconds);
     if let Some(other) = &other {
         return run_ab(other, &cli.filters, phase_time_limit);
@@ -124,11 +123,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let build_profile = BuildProfile::of_this_build();
     let section = kind.section(&machine, build_profile);
 
-    let scope_recording = files.scopes.start_recording()?;
-    let run = bench.measure_all(tests);
-    if let Some(recording) = scope_recording {
-        files.scopes.write(recording)?;
-    }
+    let run = files.scopes.record(|| Ok(bench.measure_all(tests)))?;
     let groups: Vec<&String> = complete_groups
         .iter()
         .filter(|group| !run.failed_groups.contains(*group))
@@ -189,13 +184,13 @@ impl Bench {
         files: &BenchFiles,
         baseline: Option<&BenchmarkReport>,
     ) -> Result<()> {
-        if let Some(path) = &files.report {
+        if let Some(path) = &files.report_path {
             let json = serde_json::to_string_pretty(report)
                 .internal_context("a benchmark report serializes")?;
             write_output(path, json.as_bytes())?;
             println!("Samples written to {}", path.display());
         }
-        if let (Some(path), Some(before)) = (&files.baseline, baseline) {
+        if let (Some(path), Some(before)) = (&files.baseline_path, baseline) {
             if let Some(reason) = before.power.throttling_reason() {
                 println!(
                     "{}",

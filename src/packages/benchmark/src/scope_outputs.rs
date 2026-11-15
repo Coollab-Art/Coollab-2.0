@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use tracing_subscriber::layer::SubscriberExt;
 use utils::{OptionExt, Result, ResultExt};
 
-/// Where a run writes what its scopes measured: the same two flags on the
-/// tests app's run and on both benches.
+/// Where a run writes what its scopes measured: the tests app's run takes
+/// these as flags, a bench resolves them from its `BenchOutputs`.
 #[derive(clap::Args, Default)]
 pub struct ScopeOutputs {
     /// Time every scope while the run goes (each executed op, task slice,
@@ -32,10 +32,24 @@ impl ScopeOutputs {
             tracing_subscriber::registry().with(recorder.layer()),
         )
         .internal_context("no subscriber is installed before the scope recorder")?;
-        Ok(Some(recorder.start(Trace::keep_if(self.trace_out.is_some()))))
+        Ok(Some(
+            recorder.start(Trace::keep_if(self.trace_out.is_some())),
+        ))
+    }
+
+    /// `run`, its scopes recorded and written where the flags say, when they
+    /// ask for any.
+    pub fn record<T>(&self, run: impl FnOnce() -> Result<T>) -> Result<T> {
+        let recording = self.start_recording()?;
+        let ran = run()?;
+        if let Some(recording) = recording {
+            self.write(recording)?;
+        }
+        Ok(ran)
     }
 
     /// Writes what `recording` measured where the flags say.
+    #[expect(clippy::print_stdout, reason = "a run's report, to its terminal")]
     pub fn write(&self, recording: Recording) -> Result<()> {
         let report = recording.finish();
         if let Some(path) = &self.scope_timings_out {

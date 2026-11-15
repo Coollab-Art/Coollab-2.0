@@ -11,8 +11,8 @@ mod scenarios;
 
 use crate::test_harness::shared_gpu;
 use benchmark::{
-    BenchOutputs, Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator, GroupBudgets,
-    MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, read_report,
+    BenchOutputs, Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator,
+    GroupBudgets, MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport,
     record_budgets, spread_tolerance, verify_budgets, verify_timings_reliable,
 };
 use clap::Parser;
@@ -79,8 +79,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         );
     }
     let files = cli.outputs.files_of("editor")?;
-    // Read before measuring, so a wrong path fails at once, not minutes later.
-    let baseline: Option<ScenarioReport> = files.baseline.as_deref().map(read_report).transpose()?;
+    let baseline: Option<ScenarioReport> = files.read_baseline()?;
     let power = PowerState::of_this_machine();
     if kind == BudgetKind::Timings {
         verify_timings_reliable(power, action)?;
@@ -106,22 +105,18 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         "{:<30} {:>12} {:>12} {:>14} {:>16}",
         "scenario", "median (ms)", "p95 (ms)", "heap peak (MiB)", "allocations/run"
     );
-    let scope_recording = files.scopes.start_recording()?;
-    let scenarios_measured = measure(&sampler, &scenarios)?;
-    if let Some(recording) = scope_recording {
-        files.scopes.write(recording)?;
-    }
+    let scenarios_measured = files.scopes.record(|| measure(&sampler, &scenarios))?;
     let report = ScenarioReport {
         machine,
         build_profile,
         power,
         scenarios: scenarios_measured,
     };
-    if let Some(path) = &files.report {
+    if let Some(path) = &files.report_path {
         write_report(&report, path)?;
     }
-    if let (Some(path), Some(baseline)) = (&files.baseline, &baseline) {
-        print_changes(&report, baseline, path)?;
+    if let (Some(baseline_path), Some(baseline)) = (&files.baseline_path, &baseline) {
+        print_changes(&report, baseline, baseline_path)?;
     }
     let section = kind.section(&report.machine, build_profile);
     let measured = scenario_budgets(kind, &report.scenarios);
@@ -171,10 +166,14 @@ fn write_report(report: &ScenarioReport, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn print_changes(report: &ScenarioReport, before: &ScenarioReport, path: &Path) -> Result<()> {
+fn print_changes(
+    report: &ScenarioReport,
+    before: &ScenarioReport,
+    baseline_path: &Path,
+) -> Result<()> {
     let changes = report.changes_since(before)?;
     if changes.is_empty() {
-        println!("No significant change since {}.", path.display());
+        println!("No significant change since {}.", baseline_path.display());
     }
     for change in changes {
         println!(

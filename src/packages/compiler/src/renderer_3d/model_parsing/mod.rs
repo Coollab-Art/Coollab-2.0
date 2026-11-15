@@ -17,7 +17,7 @@ use std::sync::Arc;
 use utils::{Result, unsupported_in_browser};
 
 /// Represents where a texture's data lives
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextureSource {
     /// An external file on disk
     File(PathBuf),

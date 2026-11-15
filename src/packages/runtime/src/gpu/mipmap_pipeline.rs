@@ -6,8 +6,7 @@ use wgpu::{
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device, FragmentState,
     FrontFace, MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor,
     PrimitiveState, PrimitiveTopology, RenderPipeline, RenderPipelineDescriptor, ShaderStages,
-    StoreOp, TextureFormat, TextureSampleType, TextureViewDimension,
-    VertexState, include_wgsl,
+    StoreOp, TextureFormat, TextureSampleType, TextureViewDimension, VertexState, include_wgsl,
 };
 
 /// How many mip levels a texture of `size` has down to 1x1.
@@ -20,8 +19,8 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
     .max_mips(wgpu::TextureDimension::D2)
 }
 
-/// Generates a texture's mipmaps for one format, for `ImageData::mipmapped`.
-/// See `24-Mipmap Generation and LOD Bias.md` and `240-Mipmaps Where Read.md`.
+/// Generates a texture's mipmaps for one format. See
+/// `24-Mipmap Generation and LOD Bias.md` and `240-Mipmaps Where Read.md`.
 pub struct MipmapPipeline {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,
@@ -109,7 +108,7 @@ impl MipmapPipeline {
     /// timed when the frame is.
     pub fn generate(&self, device: &Device, frame: &mut FrameEncoder, texture: &PooledTexture) {
         let bind_groups = texture.mipmap_bind_groups(device, self);
-        for (bind_group, destination_view) in bind_groups.iter().zip(&texture.level_views()[1..]) {
+        for (bind_group, destination_view) in bind_groups.iter().zip(texture.higher_level_views()) {
             let mut render_pass = frame.begin_render_pass(
                 Some("MipmapPipeline"),
                 &[Some(wgpu::RenderPassColorAttachment {

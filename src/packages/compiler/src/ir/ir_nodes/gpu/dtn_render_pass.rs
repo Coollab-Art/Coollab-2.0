@@ -1,7 +1,11 @@
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::ir::ir_nodes::gpu::{BindingSlot, TextureSampling, binding_slot};
+use crate::ir::ir_nodes::gpu::BindingSlot;
+#[cfg(test)]
+use crate::ir::ir_nodes::gpu::{TextureSampling, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin};
+#[cfg(test)]
+use crate::pin::IntoOutputPin;
+use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin};
 use runtime::operations::prelude::*;
 use utils::{Result, unsupported_error};
 
@@ -49,8 +53,10 @@ impl DtnRenderPass {
     /// shader's name for the binding: any producer of the kind the layout
     /// declares there (checked at codegen). Codegen errors on a location the
     /// pipeline's layout doesn't declare, or bound twice. A render pass writes
-    /// no binding.
-    pub fn add_read_binding(
+    /// no binding. For tests: a texture bound this way is never given a mip chain,
+    /// which binding resolution (`BindGroupLayouts`) decides for a real pass.
+    #[cfg(test)]
+    pub(crate) fn add_read_binding(
         &mut self,
         name: impl Into<String>,
         location: BindingLocation,
@@ -60,12 +66,12 @@ impl DtnRenderPass {
             name,
             location,
             BindingAccess::Read,
-            TextureSampling::None,
+            TextureSampling::Ignored,
             producer,
         ));
     }
 
-    /// Bind resolved `slots` (`BindGroupLayouts::resolve_bindings`).
+    /// Bind resolved `slots` (`BindGroupLayouts::resolve_group_bindings`).
     /// Errs on a binding the shader writes, which a render pass cannot.
     pub fn add_bindings(&mut self, slots: Vec<BindingSlot>) -> Result<()> {
         for slot in slots {

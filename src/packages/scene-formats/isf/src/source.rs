@@ -166,7 +166,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         )
         .await?;
         graph.set_output(image);
-        let (module, codegen_warnings) = codegen(&graph, task).await?;
+        let (module, codegen_warnings) = codegen(graph, task).await?;
         warnings.extend(codegen_warnings);
         Ok((module, warnings))
     }

@@ -230,5 +230,5 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     }
     let image = graph.add_node(pass)?;
     graph.set_output(image);
-    codegen(&graph, task).await
+    codegen(graph, task).await
 }

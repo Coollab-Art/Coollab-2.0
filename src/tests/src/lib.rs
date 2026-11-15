@@ -111,6 +111,11 @@ pub(crate) fn move_to_crate_root(paths: &mut [&mut Option<PathBuf>]) -> Result<(
     for path in paths.iter_mut().filter_map(|path| path.as_mut()) {
         *path = std::path::absolute(&*path).context("the current directory is unreadable")?;
     }
+    enter_crate_root()
+}
+
+/// Makes the crate root the working directory, where the tests are found.
+pub(crate) fn enter_crate_root() -> Result<()> {
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR"))
         .context("Failed to set the working directory to the crate root")
 }
@@ -119,7 +124,10 @@ fn run() -> Result<ExitCode> {
     let total_start = Instant::now();
 
     let mut args = parse_cli_args()?;
-    move_to_crate_root(&mut [&mut args.scopes.scope_timings_out, &mut args.scopes.trace_out])?;
+    move_to_crate_root(&mut [
+        &mut args.scopes.scope_timings_out,
+        &mut args.scopes.trace_out,
+    ])?;
     if args.capture {
         runtime::verify_graphics_debugger().context("capturing with `--capture`")?;
     }

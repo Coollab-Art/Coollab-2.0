@@ -1,6 +1,6 @@
 use super::open_frame::{FrameReleases, OPEN_FRAMES};
-use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use super::{CacheStore, Generation, MemoryBytes, Pool};
+use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use crate::gpu::wgpu_context::OutOfGpuMemory;
 use crate::prelude::*;
 use derivative::Derivative;
@@ -279,14 +279,16 @@ pub(crate) struct TextureAllocation {
     texture: wgpu::Texture,
     #[derivative(Debug = "ignore")]
     whole_view: wgpu::TextureView,
-    /// One view per mip level, level 0 first.
     #[derivative(Debug = "ignore")]
-    level_views: Vec<wgpu::TextureView>,
-    /// Level `n`'s view bound to read it into level `n + 1`, with the
+    base_level_view: wgpu::TextureView,
+    /// One view per level above 0, level 1 first.
+    #[derivative(Debug = "ignore")]
+    higher_level_views: Vec<wgpu::TextureView>,
+    /// Each level but the last bound to be read into the next one, with the
     /// layout they were made for: the store's mipmap pipelines are made
     /// again when it is cleared.
     #[derivative(Debug = "ignore")]
-    mipmap_bind_groups: Mutex<Option<(wgpu::BindGroupLayout, Vec<wgpu::BindGroup>)>>,
+    mipmap_bind_groups: Mutex<Option<(wgpu::BindGroupLayout, Arc<[wgpu::BindGroup]>)>>,
 }
 
 impl PooledAllocation for TextureAllocation {
@@ -317,19 +319,18 @@ impl PooledAllocation for TextureAllocation {
             usage: spec.usage,
             view_formats: &[],
         });
-        let level_views = (0..spec.mip_level_count)
-            .map(|level| {
-                texture.create_view(&wgpu::TextureViewDescriptor {
-                    base_mip_level: level,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                })
+        let level_view = |level| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
             })
-            .collect();
+        };
         Self {
             whole_view: texture.create_view(&Default::default()),
+            base_level_view: level_view(0),
+            higher_level_views: (1..spec.mip_level_count).map(level_view).collect(),
             texture,
-            level_views,
             mipmap_bind_groups: Mutex::new(None),
         }
     }
@@ -418,22 +419,27 @@ impl PooledTexture {
     /// A view of its mip 0 alone: what a render attachment or a storage
     /// binding addresses.
     pub fn base_level_view(&self) -> &wgpu::TextureView {
-        // A texture has at least one level.
-        &self.0.lent().allocation.level_views[0]
+        &self.0.lent().allocation.base_level_view
     }
 
-    /// Each level's view, level 0 first.
-    pub(crate) fn level_views(&self) -> &[wgpu::TextureView] {
-        &self.0.lent().allocation.level_views
+    /// Each view of a level above 0, level 1 first.
+    pub(crate) fn higher_level_views(&self) -> &[wgpu::TextureView] {
+        &self.0.lent().allocation.higher_level_views
     }
 
-    /// The bind group reading each level but the last into the next one,
-    /// through `pipeline`.
+    /// Whether it has levels above 0: only a mipmapped image's texture does,
+    /// with every level down to 1x1.
+    pub fn has_mip_chain(&self) -> bool {
+        self.mip_level_count() > 1
+    }
+
+    /// One bind group per level but the last, reading it into the next,
+    /// through `pipeline`; made once per pipeline layout.
     pub(crate) fn mipmap_bind_groups(
         &self,
         device: &wgpu::Device,
         pipeline: &MipmapPipeline,
-    ) -> Vec<wgpu::BindGroup> {
+    ) -> Arc<[wgpu::BindGroup]> {
         let allocation = &self.0.lent().allocation;
         let mut kept = lock(&allocation.mipmap_bind_groups);
         if let Some((layout, bind_groups)) = &*kept
@@ -441,10 +447,9 @@ impl PooledTexture {
         {
             return bind_groups.clone();
         }
-        let bind_groups: Vec<_> = allocation
-            .level_views
-            .iter()
-            .take(allocation.level_views.len().saturating_sub(1))
+        let bind_groups: Arc<[_]> = std::iter::once(&allocation.base_level_view)
+            .chain(&allocation.higher_level_views)
+            .take(allocation.higher_level_views.len())
             .map(|source_view| pipeline.bind_group(device, source_view))
             .collect();
         *kept = Some((pipeline.bind_group_layout().clone(), bind_groups.clone()));

@@ -196,7 +196,7 @@ pub(crate) fn compile_source(
     let output = test_output(data_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
     let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
-        Ok(codegen(&expand(data_node)?, &task).await?.0)
+        Ok(codegen(expand(data_node)?, &task).await?.0)
     })?;
     Ok((Arc::new(module), output))
 }

@@ -1064,7 +1064,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
             "image",
             location(0, 0),
             BindingAccess::Write(WriteMode::Update),
-            TextureSampling::None,
+            TextureSampling::Ignored,
             image,
         )]);
         graph.add_node(pass)

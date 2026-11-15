@@ -22,7 +22,7 @@ static TASKS: LazyLock<Tasks> = LazyLock::new(|| {
 pub(crate) fn codegen_blocking(graph: &IrGraph) -> Result<Module> {
     let graph = graph.clone();
     TASKS.run_and_wait("codegen", |task| async move {
-        Ok(crate::ir::codegen(&graph, &task).await?.0)
+        Ok(crate::ir::codegen(graph, &task).await?.0)
     })
 }
 
@@ -30,7 +30,7 @@ pub(crate) fn codegen_blocking(graph: &IrGraph) -> Result<Module> {
 pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
     let graph = graph.clone();
     TASKS.run_and_wait("codegen", |task| async move {
-        Ok(crate::ir::codegen(&graph, &task).await?.1)
+        Ok(crate::ir::codegen(graph, &task).await?.1)
     })
 }
 

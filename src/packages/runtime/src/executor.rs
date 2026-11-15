@@ -294,14 +294,14 @@ impl Runtime {
         self.with_frame(|ctx| image_data.to_gpu_texture(ctx))
     }
 
-    /// The image as a texture with its mip chain, for a display that shows
-    /// it smaller than it is: a sampler reading its levels filters it rather
-    /// than aliasing (`ImageData::mipmapped`).
-    pub fn to_mipmapped_gpu_texture(&mut self, image_data: &ImageData) -> Result<PooledTexture> {
+    /// The image with its mip chain, on the GPU, for a display that shows it
+    /// smaller than it is: a sampler reading its levels filters it rather
+    /// than aliasing. Under [`ImageData::mipmapped_key`].
+    pub fn mipmapped(&mut self, image_data: &ImageData) -> Result<(ImageData, PooledTexture)> {
         self.with_frame(|ctx| {
-            image_data
-                .mipmapped(image_data.key(), ctx)?
-                .to_gpu_texture(ctx)
+            let mipmapped = image_data.mipmapped(image_data.mipmapped_key(), ctx)?;
+            let texture = mipmapped.to_gpu_texture(ctx)?;
+            Ok((mipmapped, texture))
         })
     }
 

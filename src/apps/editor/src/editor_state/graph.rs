@@ -419,12 +419,14 @@ impl EditorState {
         };
         // Two images of one key hold the same pixels: the one bound already
         // shows this frame.
-        if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
+        if (self.preview_texture.as_ref())
+            .is_some_and(|bound| bound.image.key() == image.mipmapped_key())
+        {
             return Ok(());
         }
         // egui samples it through every level when the panel is smaller than
         // the render.
-        let texture = runtime.to_mipmapped_gpu_texture(&image)?;
+        let (image, texture) = runtime.mipmapped(&image)?;
         let view = texture.whole_view().clone();
 
         match &mut self.preview_texture {

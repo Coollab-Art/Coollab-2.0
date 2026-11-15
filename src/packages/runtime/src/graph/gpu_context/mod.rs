@@ -71,7 +71,7 @@ impl FrameContext<'_> {
 
     /// No-op for a texture with a single mip level.
     pub fn generate_mipmaps(&mut self, texture: &PooledTexture) -> Result<()> {
-        if texture.mip_level_count() <= 1 {
+        if !texture.has_mip_chain() {
             return Ok(());
         }
         self.frame.count(Counter::MipmapGenerations);
@@ -338,9 +338,5 @@ impl<'a> GpuContext<'a> {
         bytes: &[u8],
     ) -> Result<PooledBuffer> {
         self.frame_context().upload_buffer(usage, bytes)
-    }
-
-    pub fn generate_mipmaps(&mut self, texture: &PooledTexture) -> Result<()> {
-        self.frame_context().generate_mipmaps(texture)
     }
 }

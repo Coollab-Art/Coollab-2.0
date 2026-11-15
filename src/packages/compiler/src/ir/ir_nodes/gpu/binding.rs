@@ -1,5 +1,6 @@
 use crate::pin::{InputPin, IntoOutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
+use std::collections::BTreeSet;
 
 /// One resource a pass binds. The pin takes any producer; codegen checks its
 /// data type, and how the shader accesses it, against the binding the
@@ -15,17 +16,40 @@ pub struct BindingSlot {
     pub sampling: TextureSampling,
 }
 
-/// How a pass's shader samples a binding: what decides whether the image
-/// bound there needs a mip chain (`place_mip_chains`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a pass's shader reads a binding's levels: what decides whether the
+/// image bound there gets a mip chain (`place_mip_chains`,
+/// `240-Mipmaps Where Read.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TextureSampling {
-    /// Not a sampled texture.
-    None,
+    /// Never given a mip chain: not a color texture the shader samples.
+    Ignored,
     /// A texture read at level 0 only.
     LevelZero,
-    /// A texture sampled at a level that may be above 0, through a sampler
-    /// that lets it.
+    /// A texture sampled at a level that may be above 0 through these
+    /// samplers, by their binding names: its levels are read when one's mode
+    /// lets them through.
+    AboveLevelZeroThrough(BTreeSet<String>),
+    /// A texture whose levels are read whatever the sampler: by a load or a
+    /// query naming a level, or through a sampler the shader leaves unnamed.
     AboveLevelZero,
+}
+
+impl TextureSampling {
+    /// Adds what another stage declaring the same binding reads of it.
+    pub(crate) fn merge(&mut self, other: TextureSampling) {
+        match (&mut *self, other) {
+            (TextureSampling::AboveLevelZero, _) => {}
+            (_, TextureSampling::AboveLevelZero) => *self = TextureSampling::AboveLevelZero,
+            (
+                TextureSampling::AboveLevelZeroThrough(samplers),
+                TextureSampling::AboveLevelZeroThrough(more),
+            ) => samplers.extend(more),
+            (_, TextureSampling::AboveLevelZeroThrough(more)) => {
+                *self = TextureSampling::AboveLevelZeroThrough(more);
+            }
+            (_, TextureSampling::LevelZero | TextureSampling::Ignored) => {}
+        }
+    }
 }
 
 pub(crate) fn binding_slot(

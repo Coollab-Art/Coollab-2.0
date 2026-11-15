@@ -84,7 +84,7 @@ impl Callee {
             let (parameters, outputs) = (parameters.clone(), outputs.clone());
             Box::pin(async move {
                 verify_signature(node.as_ref(), &parameters, &outputs)?;
-                codegen(&expand(node.clone_box())?, task).await
+                codegen(expand(node.clone_box())?, task).await
             })
         })
     }

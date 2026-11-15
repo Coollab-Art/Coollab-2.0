@@ -20,7 +20,6 @@ use runtime::operations::prelude::{
     SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
-use std::sync::Arc;
 use utils::OptionExt;
 use utils::Result;
 use values::prelude::{ColorValue, FloatValue, ImageSizeValue, IntValue, PathValue, Vec4Value};
@@ -1004,16 +1003,13 @@ impl TextureImages {
         graph: &mut IrGraph,
         texture: &TextureInfo,
     ) -> Result<OutputPin<DtyImage>> {
-        let same_source = |source: &TextureSource| match (source, &texture.source) {
-            (TextureSource::File(path), TextureSource::File(other)) => path == other,
-            // The model parser gives each reference to an embedded texture
-            // bytes of its own.
-            (TextureSource::InMemory(bytes), TextureSource::InMemory(other)) => {
-                Arc::ptr_eq(bytes, other) || bytes == other
-            }
-            _ => false,
-        };
-        if let Some((_, image)) = self.images.iter().find(|(source, _)| same_source(source)) {
+        // The model parser shares one embedded texture's bytes, which `Arc`'s
+        // `==` finds by pointer before comparing them.
+        if let Some((_, image)) = self
+            .images
+            .iter()
+            .find(|(source, _)| *source == texture.source)
+        {
             return Ok(*image);
         }
         let image = texture_image(graph, texture)?;

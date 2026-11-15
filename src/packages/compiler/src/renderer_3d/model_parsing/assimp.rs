@@ -1,5 +1,6 @@
 use super::{LightData, MeshData, ModelData, PbrMaterial, TextureInfo, TextureSource};
 use runtime::operations::prelude::{IndexData, MipmapMode, SamplerAddressMode, SamplerFilter};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use utils::Result;
@@ -48,30 +49,45 @@ impl GltfMaterialExt for asset_importer::Material {
     }
 }
 
+/// The model's embedded textures read so far, by their name (`*0`, `*1`...):
+/// every reference to one shares its bytes, so the renderer sees one texture.
+type EmbeddedTextures = HashMap<String, Arc<Vec<u8>>>;
+
 fn extract_texture(
     scene: &asset_importer::Scene,
     material: &asset_importer::Material,
     tex_type: asset_importer::TextureType,
     model_path: &Path,
+    embedded_textures: &mut EmbeddedTextures,
 ) -> Option<TextureInfo> {
     let tex_ref = material.texture_ref(tex_type, 0)?;
     let path_str = tex_ref.path_str();
 
     let source = if path_str.starts_with('*') {
-        // Embedded texture
-        let embedded = scene
-            .embedded_texture_by_name(path_str.as_ref())
-            .ok()
-            .flatten()?;
-        let data = embedded.data().ok()?;
-        let bytes = match data {
-            asset_importer::texture::TextureData::Compressed(b) => b,
-            asset_importer::texture::TextureData::Texels(t) => t
-                .into_iter()
-                .flat_map(|texel| [texel.r, texel.g, texel.b, texel.a])
-                .collect(),
+        let bytes = match embedded_textures.get(path_str.as_ref()) {
+            Some(bytes) => bytes.clone(),
+            None => {
+                let embedded = scene
+                    .embedded_texture_by_name(path_str.as_ref())
+                    .ok()
+                    .flatten()?;
+                let data = embedded.data().ok()?;
+                let bytes = match data {
+                    asset_importer::texture::TextureData::Compressed(b) => b,
+                    // TODO(3D) Raw texels have no header for `DtnDecodeImage` to read
+                    // their size from, so such a texture never decodes: build the
+                    // image from them and `embedded.width()` / `height()` instead.
+                    asset_importer::texture::TextureData::Texels(t) => t
+                        .into_iter()
+                        .flat_map(|texel| [texel.r, texel.g, texel.b, texel.a])
+                        .collect(),
+                };
+                let bytes = Arc::new(bytes);
+                embedded_textures.insert(path_str.to_string(), bytes.clone());
+                bytes
+            }
         };
-        TextureSource::InMemory(Arc::new(bytes))
+        TextureSource::InMemory(bytes)
     } else {
         // External texture
         let parent_dir = model_path.parent().unwrap_or_else(|| Path::new(""));
@@ -128,6 +144,7 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
 
     let mut parsed_meshes = Vec::new();
 
+    let mut embedded_textures = EmbeddedTextures::new();
     for mesh in scene.meshes() {
         if !mesh.has_vertices() {
             continue;
@@ -280,20 +297,19 @@ pub fn parse_model(path: &Path) -> Result<ModelData> {
             pbr_mat.is_transparent = mat.is_transparent();
             pbr_mat.alpha_cutoff = mat.alpha_cutoff();
 
+            let mut texture =
+                |tex_type| extract_texture(&scene, &mat, tex_type, path, &mut embedded_textures);
             pbr_mat.base_color_texture =
-                extract_texture(&scene, &mat, TextureType::BaseColor, path)
-                    .or_else(|| extract_texture(&scene, &mat, TextureType::Diffuse, path));
+                texture(TextureType::BaseColor).or_else(|| texture(TextureType::Diffuse));
 
             pbr_mat.metallic_roughness_texture =
-                extract_texture(&scene, &mat, TextureType::Unknown, path)
-                    .or_else(|| extract_texture(&scene, &mat, TextureType::Metalness, path));
+                texture(TextureType::Unknown).or_else(|| texture(TextureType::Metalness));
 
-            pbr_mat.normal_texture = extract_texture(&scene, &mat, TextureType::Normals, path);
+            pbr_mat.normal_texture = texture(TextureType::Normals);
             pbr_mat.emissive_texture =
-                extract_texture(&scene, &mat, TextureType::EmissionColor, path)
-                    .or_else(|| extract_texture(&scene, &mat, TextureType::Emissive, path));
-            pbr_mat.occlusion_texture = extract_texture(&scene, &mat, TextureType::Ambient, path)
-                .or_else(|| extract_texture(&scene, &mat, TextureType::Lightmap, path));
+                texture(TextureType::EmissionColor).or_else(|| texture(TextureType::Emissive));
+            pbr_mat.occlusion_texture =
+                texture(TextureType::Ambient).or_else(|| texture(TextureType::Lightmap));
             // Assimp doesn't seem to expose occlusion strength directly on the material via a standard accessor,
             // but for glTF we can try reading it from the custom property. It usually defaults to 1.0.
             pbr_mat.occlusion_strength = mat

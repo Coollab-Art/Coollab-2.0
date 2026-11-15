@@ -1,30 +1,28 @@
-//! Where an expanded unit's images need a mip chain. See
-//! `240-Mipmaps Where Read.md`.
+//! Where a unit's images need a mip chain. See `240-Mipmaps Where Read.md`.
 
 use crate::ir::{DtnMipmapped, IrGraph, IrNode, TextureSampling};
-use crate::pin::{IntoOutputPin, OutputPinAddress};
+use crate::pin::{IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
+use runtime::operations::prelude::MipmapMode;
+use utils::Result;
+use values::prelude::{EnumValueBridge, Value};
 
-/// Gives each image some pass samples above level 0 one `DtnMipmapped`, and
-/// binds it in its place wherever a pass samples that image - at level 0
-/// too, since the chain's level 0 is the image: one texture, rather than the
-/// image beside its mipmapped copy.
-pub(crate) fn place_mip_chains(graph: &mut IrGraph) {
-    // In the order the passes sample them, so the graph comes out the same
-    // every time.
-    let mut needing_mips: Vec<OutputPinAddress> = Vec::new();
-    for (image, sampling) in sampled_slots(graph) {
-        if sampling == TextureSampling::AboveLevelZero && !needing_mips.contains(&image) {
-            needing_mips.push(image);
+/// Gives one `DtnMipmapped` to each image that some pass reads above level
+/// 0, and binds it in the image's place wherever a pass samples that image -
+/// at level 0 too, so both read one texture rather than the image beside its
+/// mipmapped copy.
+pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
+    // In the order the passes read them, so the graph comes out the same every
+    // time.
+    let mut mipmapped_of: Vec<(OutputPinAddress, OutputPinAddress)> = Vec::new();
+    for image in images_read_above_level_zero(graph) {
+        if mipmapped_of.iter().any(|(of, _)| *of == image.address) {
+            continue;
         }
+        let address = image.address;
+        let mut mipmapped = DtnMipmapped::new();
+        mipmapped.image.connect(image)?;
+        mipmapped_of.push((address, graph.add_node(mipmapped).into_output_pin().address));
     }
-    let mipmapped_of: Vec<(OutputPinAddress, OutputPinAddress)> = needing_mips
-        .into_iter()
-        .map(|image| {
-            let mut node = DtnMipmapped::new();
-            node.image.from = Some(image);
-            (image, graph.add_node(node).into_output_pin().address)
-        })
-        .collect();
     for node in &mut graph.nodes {
         let bindings = match node {
             IrNode::RenderPass(pass) => &mut pass.bindings,
@@ -32,7 +30,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) {
             _ => continue,
         };
         for slot in bindings {
-            if slot.sampling == TextureSampling::None {
+            if slot.sampling == TextureSampling::Ignored {
                 continue;
             }
             if let Some(image) = slot.resource.from
@@ -42,20 +40,57 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) {
             }
         }
     }
+    Ok(())
 }
 
-/// Every pass binding of a sampled texture: its image and how it is
-/// sampled.
-fn sampled_slots(graph: &IrGraph) -> Vec<(OutputPinAddress, TextureSampling)> {
-    graph
-        .nodes
-        .iter()
-        .flat_map(|node| match node {
+/// The images the passes read above level 0, in the order they bind them.
+fn images_read_above_level_zero(graph: &IrGraph) -> Vec<OutputPin<TypedAtConstruction>> {
+    let mut images = Vec::new();
+    for node in &graph.nodes {
+        let bindings = match node {
             IrNode::RenderPass(pass) => pass.bindings.as_slice(),
             IrNode::ComputePass(pass) => pass.bindings.as_slice(),
-            _ => &[],
-        })
-        .filter(|slot| slot.sampling != TextureSampling::None)
-        .filter_map(|slot| Some((slot.resource.from?, slot.sampling)))
-        .collect()
+            _ => continue,
+        };
+        let sampler_of = |name: &str| {
+            bindings
+                .iter()
+                .find(|slot| slot.name == name)
+                .and_then(|slot| slot.resource.producer())
+        };
+        for slot in bindings {
+            let reads_levels = match &slot.sampling {
+                TextureSampling::Ignored | TextureSampling::LevelZero => false,
+                TextureSampling::AboveLevelZero => true,
+                // A sampler the pass doesn't bind, or whose mode is computed,
+                // lets them through: never too few levels.
+                TextureSampling::AboveLevelZeroThrough(samplers) => {
+                    samplers.iter().any(|sampler_name| {
+                        sampler_of(sampler_name).is_none_or(|sampler| {
+                            constant_mipmap_mode(graph, sampler.address) != Some(MipmapMode::Off)
+                        })
+                    })
+                }
+            };
+            if reads_levels && let Some(image) = slot.resource.producer() {
+                images.push(image);
+            }
+        }
+    }
+    images
+}
+
+/// The mode of the sampler `sampler_pin` points at, when a constant sets it.
+fn constant_mipmap_mode(graph: &IrGraph, sampler_pin: OutputPinAddress) -> Option<MipmapMode> {
+    let IrNode::Sampler(sampler) = graph.nodes.get(sampler_pin.node.0)? else {
+        return None;
+    };
+    let mode = sampler.mipmap_mode.producer()?;
+    let IrNode::Constant(constant) = graph.nodes.get(mode.address.node.0)? else {
+        return None;
+    };
+    let Value::Enum(value) = &constant.value else {
+        return None;
+    };
+    MipmapMode::resolve(value).ok()
 }

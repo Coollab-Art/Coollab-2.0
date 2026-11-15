@@ -1,8 +1,7 @@
 use crate::prelude::*;
 
-/// The image with its mip chain, for a pass that samples it above level 0:
-/// no other texture has one. Placed by the compiler in front of such a
-/// binding only. See `240-Mipmaps Where Read.md`.
+/// The image with its mip chain, for a pass that reads it above level 0: no
+/// other texture has one. See `240-Mipmaps Where Read.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMipmapped {
     pub label: Option<String>,

@@ -9,7 +9,8 @@
 use super::BindGroupLayouts;
 use super::bind_group_layout::BindGroupLayout;
 use super::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
-use crate::ir::{BindingSlot, DtnUniformBuffer, IrGraph, UboLayout, UniformProducers};
+use crate::data_graph::GraphBuilder;
+use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
@@ -181,7 +182,7 @@ impl ShaderInterface {
     /// can't wait for codegen.
     pub(crate) fn add_to_graph(
         self,
-        graph: &mut IrGraph,
+        graph: &mut impl GraphBuilder,
         inputs: Vec<InputPin<TypedAtConstruction>>,
         label_prefix: &str,
     ) -> Result<(BindGroupLayouts, Vec<BindingSlot>)> {
@@ -200,14 +201,14 @@ impl ShaderInterface {
         }
 
         let layouts = BindGroupLayouts::add_to_graph(graph, self.bind_group_layouts, label_prefix);
-        let groups = entries_per_group
-            .into_iter()
-            .enumerate()
-            // An empty group has no layout and binds nothing.
-            .filter(|(_, entries)| !entries.is_empty())
-            .map(|(group_index, entries)| (group_index as u32, entries))
-            .collect();
-        let bindings = layouts.resolve_bindings(graph, groups)?;
+        let mut bindings = Vec::new();
+        for (group_index, entries) in entries_per_group.into_iter().enumerate() {
+            if entries.is_empty() {
+                // An empty group has no layout and binds nothing.
+                continue;
+            }
+            bindings.extend(layouts.resolve_group_bindings(group_index as u32, entries)?);
+        }
 
         Ok((layouts, bindings))
     }

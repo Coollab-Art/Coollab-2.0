@@ -25,12 +25,15 @@ use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error};
 
 /// Codegens an expanded root graph into a module whose entry it is - its
-/// first output is the entry's output - and what compiled degraded. Every
-/// callee the graph holds starts compiling, each in a child task of `task`,
-/// before any is awaited; the graph is lowered once they all have, linking
-/// each.
+/// first output is the entry's output - and what compiled degraded. Its
+/// images read above level 0 get their mip chains first
+/// (`place_mip_chains`). Every callee the graph holds starts compiling, each
+/// in a child task of `task`, before any is awaited; the graph is lowered
+/// once they all have, linking each.
 #[tracing::instrument(skip_all)]
-pub async fn codegen(root: &IrGraph, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+pub async fn codegen(mut root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    place_mip_chains(&mut root)?;
+    let root = &root;
     let mut callees: Vec<&Callee> = Vec::new();
     for callee in root.callees() {
         // The nodes reaching one state share its initial value.

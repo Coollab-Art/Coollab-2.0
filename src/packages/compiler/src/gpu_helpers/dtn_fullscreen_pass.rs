@@ -207,9 +207,9 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data_graph::DataGraph;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
-    use crate::data_graph::DataGraph;
     use crate::test_utils::{codegen_blocking, compile_blocking};
     use runtime::operations::prelude::{MipmapMode, Operation, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
@@ -347,9 +347,9 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         assert!(codegen_blocking(&graph).is_ok());
     }
 
-    /// Passes sampling one image, each with its sample call and its
-    /// sampler's mode, and how many mip chains their module makes.
-    fn mipmapped_count(passes: &[(&str, MipmapMode)]) -> usize {
+    /// How many mip chains the module makes for a chain of passes sampling
+    /// one image, each with its sample call and its sampler's mode.
+    fn mip_chain_count(passes: &[(&str, MipmapMode)]) -> usize {
         let mut graph = DataGraph::new();
         let image = {
             let mut load = DtnLoadImage::new();
@@ -417,11 +417,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     fn a_texture_gets_a_mip_chain_only_where_the_shader_reads_its_levels() {
         let automatic = "textureSample(t_image, s_image, uv)";
         let level_zero = "textureSampleLevel(t_image, s_image, uv, 0.0)";
-        assert_eq!(mipmapped_count(&[(automatic, MipmapMode::Linear)]), 1);
-        assert_eq!(mipmapped_count(&[(automatic, MipmapMode::Off)]), 0);
-        assert_eq!(mipmapped_count(&[(level_zero, MipmapMode::Linear)]), 0);
+        assert_eq!(mip_chain_count(&[(automatic, MipmapMode::Linear)]), 1);
+        assert_eq!(mip_chain_count(&[(automatic, MipmapMode::Off)]), 0);
+        assert_eq!(mip_chain_count(&[(level_zero, MipmapMode::Linear)]), 0);
         assert_eq!(
-            mipmapped_count(&[
+            mip_chain_count(&[
                 (level_zero, MipmapMode::Linear),
                 (automatic, MipmapMode::Linear),
                 (automatic, MipmapMode::Nearest),

@@ -88,8 +88,8 @@ impl EditorState {
             .collect();
         let capture = (!due.is_empty()).then(|| -> Result<PooledTexture> {
             let capture_target = self.acquire_capture_target(target.size_in_pixels)?;
-            let view = capture_target.create_view(&wgpu::TextureViewDescriptor::default());
-            command_buffers.push(self.encode_egui_pass(&view, &paint_jobs, &screen_descriptor));
+            let view = capture_target.base_level_view();
+            command_buffers.push(self.encode_egui_pass(view, &paint_jobs, &screen_descriptor));
             Ok(capture_target)
         });
 

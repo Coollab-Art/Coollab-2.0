@@ -3,12 +3,12 @@
 //! `95-Uniform Buffer Pins and Backend Layout.md`.
 
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
-use super::mip_reads::textures_sampled_above_level_zero;
-use crate::ir::{UboField, UboLayout};
+use super::mip_reads::{LevelReads, textures_read_above_level_zero};
+use crate::ir::{TextureSampling, UboField, UboLayout};
 use runtime::operations::prelude::ShaderType;
 
 use runtime::operations::wgpu;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, internal_error, unsupported_error, user_error};
 use utils::{Result, list_by_similarity};
 
@@ -30,17 +30,16 @@ pub fn reflect_bind_group_layouts(
     // is the union of the stages that declare it.
     let mut bindings = BTreeMap::<(u32, u32), BindGroupLayoutEntry>::new();
     for &(module, stage) in stages {
-        let sampled_above_level_zero = textures_sampled_above_level_zero(module);
+        let read_above_level_zero = textures_read_above_level_zero(module);
         for (handle, global) in module.global_variables.iter() {
             let Some(resource_binding) = &global.binding else {
                 continue; // Not a bound resource (entry-point IO, private global, ...).
             };
             let mut entry = reflect_global(module, global, resource_binding, stage)?;
-            if let Some(samplers) = sampled_above_level_zero.get(&handle) {
-                entry.reads_mips_through = samplers
-                    .iter()
-                    .filter_map(|sampler| module.global_variables[*sampler].name.clone())
-                    .collect();
+            if entry.sampling == TextureSampling::LevelZero
+                && let Some(reads) = read_above_level_zero.get(&handle)
+            {
+                entry.sampling = sampling_of(module, reads);
             }
             let key = (resource_binding.group, resource_binding.binding);
             match bindings.get_mut(&key) {
@@ -51,11 +50,7 @@ pub fn reflect_bind_group_layouts(
                     if existing.name == entry.name && existing.entry.ty == entry.entry.ty =>
                 {
                     existing.entry.visibility |= entry.entry.visibility;
-                    for sampler in entry.reads_mips_through {
-                        if !existing.reads_mips_through.contains(&sampler) {
-                            existing.reads_mips_through.push(sampler);
-                        }
-                    }
+                    existing.sampling.merge(entry.sampling);
                 }
                 Some(existing) => {
                     return Err(user_error!(
@@ -81,6 +76,23 @@ pub fn reflect_bind_group_layouts(
         layouts[group_index as usize].entries.push(entry);
     }
     Ok(layouts)
+}
+
+/// How a texture read as `reads` is sampled, its samplers by name. One the
+/// shader leaves unnamed can't be bound by name, so its reads count whatever
+/// the sampler: never too few levels.
+fn sampling_of(module: &naga::Module, reads: &LevelReads) -> TextureSampling {
+    let LevelReads::Through(samplers) = reads else {
+        return TextureSampling::AboveLevelZero;
+    };
+    let names: Option<BTreeSet<String>> = samplers
+        .iter()
+        .map(|sampler| module.global_variables[*sampler].name.clone())
+        .collect();
+    match names {
+        Some(names) => TextureSampling::AboveLevelZeroThrough(names),
+        None => TextureSampling::AboveLevelZero,
+    }
 }
 
 /// One `@location` input of a vertex stage, as the buffer that feeds it: the
@@ -573,6 +585,15 @@ fn reflect_global(
         }
     };
 
+    // A depth texture has no levels to make (they are made by rendering
+    // `vec4f`); a storage texture is never sampled.
+    let sampling = match binding_type {
+        wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { .. },
+            ..
+        } => TextureSampling::LevelZero,
+        _ => TextureSampling::Ignored,
+    };
     Ok(BindGroupLayoutEntry {
         name,
         entry: wgpu::BindGroupLayoutEntry {
@@ -581,7 +602,7 @@ fn reflect_global(
             ty: binding_type,
             count: None,
         },
-        reads_mips_through: Vec::new(),
+        sampling,
     })
 }
 
