@@ -25,7 +25,7 @@ pub struct FrameEncoder {
     belt: StagingBelt,
     encoder: Option<wgpu::CommandEncoder>,
     store: CacheStore,
-    to_publish: Vec<Arc<KeyedOutputs>>,
+    to_publish: Vec<(Arc<KeyedOutputs>, Retention)>,
     /// Outputs this frame may read again, not worth publishing.
     held_for_the_frame: Vec<Arc<KeyedOutputs>>,
     open_frame: OpenFrame,
@@ -149,8 +149,8 @@ impl FrameEncoder {
     /// Publishes `outputs` in the store once the commands that wrote them
     /// are submitted: a frame on another thread reading them before would
     /// run before they are written. Never, if the frame is not submitted.
-    pub fn publish_on_submit(&mut self, outputs: Arc<KeyedOutputs>) {
-        self.to_publish.push(outputs);
+    pub fn publish_on_submit(&mut self, outputs: Arc<KeyedOutputs>, retention: Retention) {
+        self.to_publish.push((outputs, retention));
     }
 
     /// Keeps `outputs` for this frame to find again by key, without
@@ -164,6 +164,7 @@ impl FrameEncoder {
     pub fn find_held(&self, key: Key) -> Option<Arc<KeyedOutputs>> {
         self.to_publish
             .iter()
+            .map(|(outputs, _)| outputs)
             .chain(&self.held_for_the_frame)
             .find(|outputs| outputs.key == key)
             .cloned()
@@ -307,8 +308,8 @@ impl FrameEncoder {
             None => Ok(()),
         };
         if submitted.is_ok() {
-            for outputs in to_publish {
-                self.store.publish(outputs);
+            for (outputs, retention) in to_publish {
+                self.store.publish(outputs, retention);
             }
         }
         // Free either way: unsubmitted commands never run.
@@ -357,18 +358,21 @@ mod tests {
         let store = CacheStore::default();
         let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
         let key = Key::of(&1u8);
-        frame.publish_on_submit(Arc::new(KeyedOutputs {
-            key,
-            outputs: vec![Data::Image(ImageData::flat_color(
+        frame.publish_on_submit(
+            Arc::new(KeyedOutputs {
                 key,
-                1.,
-                0.,
-                0.,
-                1.,
-                ImageSize::ONE_PIXEL,
-            ))],
-            warnings: Vec::new(),
-        }));
+                outputs: vec![Data::Image(ImageData::flat_color(
+                    key,
+                    1.,
+                    0.,
+                    0.,
+                    1.,
+                    ImageSize::ONE_PIXEL,
+                ))],
+                warnings: Vec::new(),
+            }),
+            Retention::UntilIdle,
+        );
         // A copy out of a buffer that allows none: refused at submit.
         let spec = BufferSpec {
             size: 4,

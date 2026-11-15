@@ -1,7 +1,19 @@
 use super::pool::texture_bytes;
-use super::trim::FREE_LIFETIME_IN_PULLS;
+use super::trim::{FREE_LIFETIME, IDLE_LIFETIME};
 use super::*;
 use crate::Runtime;
+use std::time::Duration;
+
+const UNLIMITED: MemoryBytes = MemoryBytes {
+    vram: u64::MAX,
+    ram: u64::MAX,
+};
+
+/// A pull beginning at `since_start` on the store's clock.
+fn begin_pull_at(store: &CacheStore, pull: u64, since_start: Duration) {
+    store.begin_pull(PullId(pull));
+    store.set_time(since_start);
+}
 
 fn spec() -> TextureSpec {
     TextureSpec {
@@ -80,19 +92,32 @@ fn a_failed_memo_build_is_not_kept() {
     assert_eq!(*store.memo(key, || Ok(2u32)).unwrap(), 2);
 }
 
-/// Publishes, under `key`, an image holding a texture of its own.
+/// Publishes, under `key`, an image holding a texture of its own, kept
+/// until idle.
 fn publish_texture(store: &CacheStore, gpu: &GpuDevice, key: u64) -> Key {
+    publish_texture_with(store, gpu, key, Retention::UntilIdle)
+}
+
+fn publish_texture_with(
+    store: &CacheStore,
+    gpu: &GpuDevice,
+    key: u64,
+    retention: Retention,
+) -> Key {
     let key = Key::of(&key);
     let texture = store.acquire_texture(gpu, &spec()).unwrap();
-    store.publish(Arc::new(KeyedOutputs {
-        key,
-        outputs: vec![Data::Image(ImageData::from_gpu(
+    store.publish(
+        Arc::new(KeyedOutputs {
             key,
-            texture,
-            ColorSpace::Srgb,
-        ))],
-        warnings: Vec::new(),
-    }));
+            outputs: vec![Data::Image(ImageData::from_gpu(
+                key,
+                texture,
+                ColorSpace::Srgb,
+            ))],
+            warnings: Vec::new(),
+        }),
+        retention,
+    );
     key
 }
 
@@ -103,11 +128,14 @@ fn a_lost_device_takes_the_entries_holding_gpu_objects_only() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     let on_cpu = Key::of(&1u64);
-    store.publish(Arc::new(KeyedOutputs {
-        key: on_cpu,
-        outputs: vec![Data::Bytes(BytesData(Arc::new(vec![1, 2, 3])))],
-        warnings: Vec::new(),
-    }));
+    store.publish(
+        Arc::new(KeyedOutputs {
+            key: on_cpu,
+            outputs: vec![Data::Bytes(BytesData(Arc::new(vec![1, 2, 3])))],
+            warnings: Vec::new(),
+        }),
+        Retention::UntilIdle,
+    );
     let on_gpu = publish_texture(&store, runtime.gpu(), 2);
     store.forget_device();
     assert!(store.get(on_cpu).is_some());
@@ -135,16 +163,49 @@ fn a_free_allocation_nobody_takes_goes_whatever_the_caps() {
     let store = CacheStore::default();
     store.begin_pull(PullId(1));
     drop(store.acquire_texture(runtime.gpu(), &spec()).unwrap());
-    let unlimited = MemoryBytes {
-        vram: u64::MAX,
-        ram: u64::MAX,
-    };
-    store.begin_pull(PullId(1 + FREE_LIFETIME_IN_PULLS));
-    store.trim(unlimited);
+    begin_pull_at(&store, 2, FREE_LIFETIME);
+    store.trim(UNLIMITED);
     assert_eq!(store.bytes_in_use().vram, texture_bytes(&spec()));
-    store.begin_pull(PullId(2 + FREE_LIFETIME_IN_PULLS));
-    store.trim(unlimited);
+    begin_pull_at(&store, 3, FREE_LIFETIME + Duration::from_millis(1));
+    store.trim(UNLIMITED);
     assert_eq!(store.bytes_in_use().vram, 0);
+}
+
+/// What changes with time goes once nobody used it for a while, under the
+/// caps too; a costly constant, and what a simulation still holds, stay.
+#[test]
+fn an_entry_kept_until_idle_goes_once_unused_for_a_while() {
+    let runtime = Runtime::new_headless().unwrap();
+    let gpu = runtime.gpu();
+    let store = CacheStore::default();
+    store.begin_pull(PullId(1));
+    let idle = publish_texture(&store, gpu, 1);
+    let constant = publish_texture_with(&store, gpu, 2, Retention::WhileBudgetAllows);
+    let held_key = publish_texture(&store, gpu, 3);
+    let held = store.get(held_key).unwrap();
+    // A device object published `UntilIdle` is kept as one.
+    let sampler = Key::of(&4u64);
+    store.publish(
+        Arc::new(KeyedOutputs {
+            key: sampler,
+            outputs: vec![Data::Sampler(
+                gpu.device
+                    .create_sampler(&wgpu::SamplerDescriptor::default()),
+            )],
+            warnings: Vec::new(),
+        }),
+        Retention::UntilIdle,
+    );
+    begin_pull_at(&store, 2, IDLE_LIFETIME);
+    store.trim(UNLIMITED);
+    assert!(store.holds(idle));
+    begin_pull_at(&store, 3, IDLE_LIFETIME + Duration::from_millis(1));
+    store.trim(UNLIMITED);
+    assert!(!store.holds(idle));
+    assert!(store.holds(constant));
+    assert!(store.holds(held_key));
+    assert!(store.holds(sampler));
+    drop(held);
 }
 
 /// Over the cap, the free allocations go first, then the least recently
@@ -191,25 +252,31 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
     let store = CacheStore::default();
     store.begin_pull(PullId(1));
     let sampler = Key::of(&1u64);
-    store.publish(Arc::new(KeyedOutputs {
-        key: sampler,
-        outputs: vec![Data::Sampler(
-            gpu.device
-                .create_sampler(&wgpu::SamplerDescriptor::default()),
-        )],
-        warnings: Vec::new(),
-    }));
+    store.publish(
+        Arc::new(KeyedOutputs {
+            key: sampler,
+            outputs: vec![Data::Sampler(
+                gpu.device
+                    .create_sampler(&wgpu::SamplerDescriptor::default()),
+            )],
+            warnings: Vec::new(),
+        }),
+        Retention::UntilIdle,
+    );
     let shared = Key::of(&2u64);
     let texture = store.acquire_texture(gpu, &spec()).unwrap();
-    store.publish(Arc::new(KeyedOutputs {
-        key: shared,
-        outputs: vec![Data::Image(ImageData::from_gpu(
-            shared,
-            texture.clone(),
-            ColorSpace::Srgb,
-        ))],
-        warnings: Vec::new(),
-    }));
+    store.publish(
+        Arc::new(KeyedOutputs {
+            key: shared,
+            outputs: vec![Data::Image(ImageData::from_gpu(
+                shared,
+                texture.clone(),
+                ColorSpace::Srgb,
+            ))],
+            warnings: Vec::new(),
+        }),
+        Retention::UntilIdle,
+    );
     store.begin_pull(PullId(2));
     store.trim(MemoryBytes {
         vram: 0,

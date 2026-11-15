@@ -257,9 +257,14 @@ impl SimulationState {
 
     /// Publishes `outputs` once `frame` is submitted, which this simulation
     /// holds until its next step.
-    pub(super) fn publish(&self, frame: &mut FrameEncoder, outputs: Arc<KeyedOutputs>) {
+    pub(super) fn publish(
+        &self,
+        frame: &mut FrameEncoder,
+        outputs: Arc<KeyedOutputs>,
+        retention: Retention,
+    ) {
         self.keep_in_working_set(outputs.clone());
-        frame.publish_on_submit(outputs);
+        frame.publish_on_submit(outputs, retention);
     }
 
     /// What the call at `path`, running `function`, kept, to read: a fresh

@@ -36,8 +36,8 @@ pub struct Runtime {
     /// The staging memory uploads go through, lent to each frame's encoder:
     /// `None` while a frame holds it.
     staging_belt: Option<StagingBelt>,
-    /// How many pulls ran: what the next pull's `PullId` is, the clock the
-    /// store dates its entries and asked-for keys with.
+    /// How many pulls ran: what the next pull's `PullId` is, ordering the
+    /// store's entries the least recently used first.
     pull_count: u64,
     // TODO(Runtime) osc_manager
     /// What a relative file path resolves against. `None`: the working

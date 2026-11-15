@@ -19,6 +19,7 @@ use derivative::Derivative;
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
+use std::time::Duration;
 use tracing::debug;
 use utils::lock;
 
@@ -42,6 +43,17 @@ pub struct CacheStore {
     pool: Arc<Mutex<Pool>>,
     /// What the runtime did, counted by whoever holds the store.
     counters: Arc<RuntimeCounters>,
+    /// The origin of the times it ages entries and free allocations by.
+    started_at: StartedAt,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct StartedAt(web_time::Instant);
+
+impl Default for StartedAt {
+    fn default() -> Self {
+        Self(web_time::Instant::now())
+    }
 }
 
 /// What the store holds by key: the published outputs, the memos and the
@@ -52,8 +64,11 @@ struct Keyed {
     /// What the entries hold in RAM.
     cpu_bytes: u64,
     /// The pull the runtime is in: what an entry is stamped with when it is
-    /// published or read.
+    /// published or read, ordering the least recently used.
     current_pull: PullId,
+    /// The time since the store started, when it last read its clock (at a
+    /// pull, at an instantiation): what an entry's last use is dated by.
+    since_start: Duration,
     /// By the memo's type and key: two types may build one key. Never
     /// trimmed: a few pipelines and plans, bounded by the formats and
     /// lengths in use.
@@ -70,9 +85,10 @@ struct Keyed {
 impl Keyed {
     /// The published outputs under `key`, marked as used this pull.
     fn get_and_mark_used(&mut self, key: Key) -> Option<Arc<KeyedOutputs>> {
-        let pull = self.current_pull;
+        let (pull, time) = (self.current_pull, self.since_start);
         let entry = self.entries.get_mut(&key)?;
         entry.last_used = pull;
+        entry.last_used_at = time;
         Some(entry.outputs.clone())
     }
 }
@@ -80,8 +96,22 @@ impl Keyed {
 struct Entry {
     outputs: Arc<KeyedOutputs>,
     last_used: PullId,
+    last_used_at: Duration,
+    retention: Retention,
     /// What its outputs hold in RAM, counted when it was published.
     cpu_bytes: u64,
+}
+
+/// How long an entry is worth keeping. See `241-Cache Eviction by Age.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retention {
+    /// Dropped once unused for a while, whatever the budget: what changes
+    /// with time or inputs may never be asked for again.
+    UntilIdle,
+    /// Kept while the budget allows: a costly constant - an op's output
+    /// made of constants only, or a device object - costly to make again,
+    /// and never different.
+    WhileBudgetAllows,
 }
 
 /// Every texture and buffer the store made: how much they take, and the
@@ -90,7 +120,9 @@ struct Entry {
 struct Pool {
     free_textures: FreeLists<TextureSpec, TextureAllocation>,
     free_buffers: FreeLists<BufferSpec, wgpu::Buffer>,
-    current_pull: PullId,
+    /// The store's time when it last read its clock: what a free
+    /// allocation's release is dated by.
+    since_start: Duration,
     generation: Generation,
     /// The bytes of every allocation of this generation still alive - lent,
     /// in an entry, or free - estimated from its spec.
@@ -157,16 +189,28 @@ impl CacheStore {
     /// simulation or another, unless outputs of that key are already kept:
     /// those may be read by a frame not submitted yet, and the same key
     /// means the same content. Call only once the commands that wrote them
-    /// are submitted.
-    pub(crate) fn publish(&self, outputs: Arc<KeyedOutputs>) {
+    /// are submitted. Device objects are kept `WhileBudgetAllows`, whatever
+    /// `retention` says, and so is a kept entry published again as one: the
+    /// same key from a function feeding it constants.
+    pub(crate) fn publish(&self, outputs: Arc<KeyedOutputs>, retention: Retention) {
         let mut keyed = lock(&self.keyed);
-        if keyed.entries.contains_key(&outputs.key) {
+        if let Some(entry) = keyed.entries.get_mut(&outputs.key) {
+            if retention == Retention::WhileBudgetAllows {
+                entry.retention = retention;
+            }
             return;
         }
         let cpu_bytes = outputs.outputs.iter().map(Data::cpu_bytes).sum();
+        let retention = if outputs.outputs.iter().all(Data::is_device_object) {
+            Retention::WhileBudgetAllows
+        } else {
+            retention
+        };
         let entry = Entry {
             outputs,
             last_used: keyed.current_pull,
+            last_used_at: keyed.since_start,
+            retention,
             cpu_bytes,
         };
         keyed.cpu_bytes += cpu_bytes;
@@ -239,9 +283,28 @@ impl CacheStore {
         lock(&self.keyed).current_step += 1;
     }
 
+    /// Whether it keeps outputs under `key`, without marking them used.
+    #[cfg(test)]
+    pub(crate) fn holds(&self, key: Key) -> bool {
+        lock(&self.keyed).entries.contains_key(&key)
+    }
+
     pub fn begin_pull(&self, pull: PullId) {
         lock(&self.keyed).current_pull = pull;
-        lock(&self.pool).current_pull = pull;
+        self.read_clock();
+    }
+
+    /// Reads the store's clock, so what is used or released from now on is
+    /// dated now: at each pull, and when a simulation is instantiated, which
+    /// runs outside any pull.
+    pub(crate) fn read_clock(&self) {
+        self.set_time(self.started_at.0.elapsed());
+    }
+
+    /// Sets the store's time, `since_start`: what tests age entries with.
+    pub(crate) fn set_time(&self, since_start: Duration) {
+        lock(&self.keyed).since_start = since_start;
+        lock(&self.pool).since_start = since_start;
     }
 
     /// The blitter writing to `format`: compiling its shader and pipeline is
@@ -308,6 +371,7 @@ impl CacheStore {
             // Built from a default one, so a field added later is cleared too.
             let fresh = Keyed {
                 current_pull: keyed.current_pull,
+                since_start: keyed.since_start,
                 current_step: keyed.current_step,
                 ..Keyed::default()
             };
@@ -364,7 +428,7 @@ impl CacheStore {
                 .sum::<usize>()
         );
         let fresh = Pool {
-            current_pull: pool.current_pull,
+            since_start: pool.since_start,
             generation: Generation(pool.generation.0 + 1),
             ..Pool::default()
         };

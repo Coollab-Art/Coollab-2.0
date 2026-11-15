@@ -462,7 +462,7 @@ impl ImageData {
             warnings: Vec::new(),
         });
         match ctx.store.get_and_record_ask(key).1 {
-            KeyAsked::Again => ctx.frame.publish_on_submit(outputs),
+            KeyAsked::Again => ctx.frame.publish_on_submit(outputs, Retention::UntilIdle),
             KeyAsked::FirstTime => ctx.frame.hold_for_the_frame(outputs),
         }
         Ok(fitted)
@@ -497,7 +497,7 @@ impl ImageData {
             warnings: Vec::new(),
         });
         match ctx.store.get_and_record_ask(key).1 {
-            KeyAsked::Again => ctx.frame.publish_on_submit(upload),
+            KeyAsked::Again => ctx.frame.publish_on_submit(upload, Retention::UntilIdle),
             KeyAsked::FirstTime => ctx.frame.hold_for_the_frame(upload),
         }
         Ok(texture)

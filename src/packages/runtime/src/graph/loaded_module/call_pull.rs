@@ -221,7 +221,9 @@ impl<'a> CallPull<'a> {
                 // Without asking whether its key was asked for before: a
                 // warmed op's inputs are constants, so its key cannot move.
                 // A call's output is its callee's, which the callee kept.
-                Ok(Some(outputs)) if plan.publishes[index] => state.publish(shared.frame, outputs),
+                Ok(Some(outputs)) if plan.publishes[index] => {
+                    state.publish(shared.frame, outputs, function.retention_of(op));
+                }
                 Ok(_) => {}
                 // Left cold: the frame that needs it runs it, and reports it.
                 Err(error) if plan.reads_files[index] => {
@@ -346,7 +348,9 @@ impl<'a> CallPull<'a> {
         if let Some(outputs) = publishable
             && (self.ops[op.0].asked_before || is_placeholder || operation.is_job())
         {
-            state.read().publish(shared.frame, outputs);
+            state
+                .read()
+                .publish(shared.frame, outputs, self.function.retention_of(op));
         }
         Ok(())
     }
@@ -719,7 +723,7 @@ impl<'a> CallPull<'a> {
         if let Some(own) = &self.memory.root_outputs[root.0]
             && own.key == key
         {
-            state.publish(shared.frame, own.clone());
+            state.publish(shared.frame, own.clone(), self.function.retention_of(root));
         }
     }
 
@@ -1107,7 +1111,7 @@ fn volatile_key(key: Key) -> Key {
 /// constants or other such ops, and which call nothing, or functions that can
 /// run at load when the warm-up `makes_calls`. In index order, so an op's
 /// inputs are classified before it.
-fn warmable_ops(
+pub(super) fn warmable_ops(
     function: &Function,
     calls_at_load: &[CallsAtLoad],
     makes_calls: bool,

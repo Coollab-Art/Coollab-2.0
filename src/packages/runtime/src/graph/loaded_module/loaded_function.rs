@@ -4,6 +4,7 @@
     reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
 )]
 
+use super::call_pull::warmable_ops;
 use super::state::CallMemory;
 use crate::graph::PullKind;
 use crate::graph::key_pass::{ExternalLeaf, Leaf};
@@ -30,9 +31,18 @@ pub(super) struct LoadedFunction {
     /// A call of it can run in a module's warm-up: every op a step of it
     /// may run is warmable, and it reads nothing a frame provides.
     pub(super) runs_at_load: bool,
+    /// By op, how long the store keeps its outputs: `WhileBudgetAllows` for
+    /// one the warm-up could run, every call made (`warmable_ops`) - its
+    /// outputs never change. The store raises a device object to it anyway.
+    retentions: Vec<Retention>,
 }
 
 impl LoadedFunction {
+    #[expect(clippy::indexing_slicing, reason = "a per-op table, sized at load")]
+    pub(super) fn retention_of(&self, op: OpIndex) -> Retention {
+        self.retentions[op.0]
+    }
+
     /// The memory of a call of the function that kept nothing yet.
     pub(super) fn fresh_memory(&self) -> CallMemory {
         CallMemory::new(self.function.operations.len())
@@ -147,12 +157,23 @@ impl LoadedFunction {
                 .all(|(index, operation)| {
                     operation.is_warmable() && plan.calls_at_load[index] != CallsAtLoad::NeedAFrame
                 });
+        let retentions = warmable_ops(&function, &plan.calls_at_load, true)
+            .into_iter()
+            .map(|is_constant| {
+                if is_constant {
+                    Retention::WhileBudgetAllows
+                } else {
+                    Retention::UntilIdle
+                }
+            })
+            .collect();
         Ok(Self {
             id,
             plan,
             leaves,
             may_run_jobs,
             runs_at_load,
+            retentions,
             function,
             config_keys,
             constant_keys,

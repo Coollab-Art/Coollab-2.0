@@ -7,6 +7,7 @@ use derivative::Derivative;
 use std::collections::VecDeque;
 use std::hash::Hash;
 use std::sync::{Mutex, Weak};
+use std::time::Duration;
 use tracing::debug;
 use utils::lock;
 
@@ -247,7 +248,7 @@ impl<Allocation: PooledAllocation> Lent<Allocation> {
         if pool.generation != self.generation {
             return;
         }
-        let released = pool.current_pull;
+        let released = pool.since_start;
         Allocation::free_lists(&mut pool)
             .entry(self.spec)
             .or_default()
@@ -257,7 +258,7 @@ impl<Allocation: PooledAllocation> Lent<Allocation> {
 
 /// The free allocations of one kind, by spec, each list in release order:
 /// the oldest released first.
-pub(super) type FreeLists<Spec, Allocation> = HashMap<Spec, VecDeque<(Allocation, PullId)>>;
+pub(super) type FreeLists<Spec, Allocation> = HashMap<Spec, VecDeque<(Allocation, Duration)>>;
 
 pub(super) trait PooledAllocation: std::fmt::Debug + Sized {
     type Spec: Copy + std::fmt::Debug + Hash + Eq;

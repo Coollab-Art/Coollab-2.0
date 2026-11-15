@@ -42,6 +42,8 @@ pub enum Counter {
     InPlaceWrites,
     /// A store entry dropped to fit the memory budget.
     Evictions,
+    /// A store entry dropped for being unused a while (`Retention::UntilIdle`).
+    IdleEvictions,
     /// An image resized, on the CPU or the GPU: by an op, or to fit the
     /// render size at the output.
     Resizes,

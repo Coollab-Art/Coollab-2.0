@@ -151,6 +151,8 @@ impl LoadedModule {
         // Its slow ops' jobs run on the instantiating thread.
         let table = JobTable::default();
         let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
+        // Outside any pull: what it uses and frees is dated now.
+        runtime.store().read_clock();
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), runtime.store().clone());
         let mut shared = SharedContext {
             gpu: runtime.gpu(),

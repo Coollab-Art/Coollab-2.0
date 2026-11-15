@@ -259,6 +259,7 @@ pub(crate) fn create_bind_groups(
             location.binding_index
         ));
     }
+    let _scope = tracing::info_span!("create bind groups").entered();
     gpu.catch_errors("create a bind group", || {
         layouts
             .iter()
